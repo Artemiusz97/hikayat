@@ -205,6 +205,106 @@
                   "Outdoor Footwear Mats"
                 ]
               }
+            ],
+            "topology": "floorplan",
+            "corridor_hub": "loc_school_hallway",
+            "room_edges": [
+              {
+                "from": "loc_school_gate",
+                "to": "loc_entrance_foyer",
+                "edge_type": "archway",
+                "travel_minutes": 1
+              },
+              {
+                "from": "loc_entrance_foyer",
+                "to": "loc_school_hallway",
+                "edge_type": "archway",
+                "travel_minutes": 1
+              },
+              {
+                "from": "loc_school_hallway",
+                "to": "loc_homeroom",
+                "edge_type": "door",
+                "travel_minutes": 1
+              },
+              {
+                "from": "loc_school_hallway",
+                "to": "loc_freshman_class",
+                "edge_type": "door",
+                "travel_minutes": 1
+              },
+              {
+                "from": "loc_school_hallway",
+                "to": "loc_sophomore_class",
+                "edge_type": "door",
+                "travel_minutes": 1
+              },
+              {
+                "from": "loc_school_hallway",
+                "to": "loc_junior_class",
+                "edge_type": "door",
+                "travel_minutes": 1
+              },
+              {
+                "from": "loc_school_hallway",
+                "to": "loc_senior_class",
+                "edge_type": "door",
+                "travel_minutes": 1
+              },
+              {
+                "from": "loc_school_hallway",
+                "to": "loc_empty_class",
+                "edge_type": "door",
+                "travel_minutes": 1
+              },
+              {
+                "from": "loc_school_hallway",
+                "to": "loc_school_infirmary",
+                "edge_type": "door",
+                "travel_minutes": 1
+              },
+              {
+                "from": "loc_school_hallway",
+                "to": "loc_male_restroom",
+                "edge_type": "door",
+                "travel_minutes": 1
+              },
+              {
+                "from": "loc_school_hallway",
+                "to": "loc_female_restroom",
+                "edge_type": "door",
+                "travel_minutes": 1
+              },
+              {
+                "from": "loc_school_hallway",
+                "to": "loc_staff_room",
+                "edge_type": "door",
+                "travel_minutes": 1
+              },
+              {
+                "from": "loc_school_hallway",
+                "to": "loc_library",
+                "edge_type": "door",
+                "travel_minutes": 1
+              },
+              {
+                "from": "loc_school_hallway",
+                "to": "loc_science_lab",
+                "edge_type": "door",
+                "travel_minutes": 1
+              },
+              {
+                "from": "loc_school_hallway",
+                "to": "loc_under_stairwell",
+                "edge_type": "stairs",
+                "travel_minutes": 1
+              },
+              {
+                "from": "loc_school_hallway",
+                "to": "loc_rooftop",
+                "edge_type": "door",
+                "travel_minutes": 2
+              }
             ]
           },
           {
@@ -368,7 +468,79 @@
             ],
             "is_faction_hq": true,
             "club_tier": "major",
-            "faction_name": "Varsity Athletic Directorate"
+            "faction_name": "Varsity Athletic Directorate",
+            "topology": "floorplan",
+            "corridor_hub": "loc_athletics_foyer",
+            "room_edges": [
+              {
+                "from": "loc_athletics_foyer",
+                "to": "loc_gymnasium",
+                "edge_type": "archway",
+                "travel_minutes": 1
+              },
+              {
+                "from": "loc_athletics_foyer",
+                "to": "loc_athletics_board",
+                "edge_type": "archway",
+                "travel_minutes": 1
+              },
+              {
+                "from": "loc_athletics_foyer",
+                "to": "loc_athletics_equipment",
+                "edge_type": "door",
+                "travel_minutes": 2
+              },
+              {
+                "from": "loc_athletics_foyer",
+                "to": "loc_athletics_hydro_room",
+                "edge_type": "door",
+                "travel_minutes": 2
+              },
+              {
+                "from": "loc_athletics_foyer",
+                "to": "loc_sports_field",
+                "edge_type": "pathway",
+                "travel_minutes": 2
+              },
+              {
+                "from": "loc_athletics_foyer",
+                "to": "loc_pool",
+                "edge_type": "hallway",
+                "travel_minutes": 2
+              },
+              {
+                "from": "loc_athletics_foyer",
+                "to": "loc_martial_arts_dojo",
+                "edge_type": "hallway",
+                "travel_minutes": 2
+              },
+              {
+                "from": "loc_athletics_foyer",
+                "to": "loc_male_shower_room",
+                "edge_type": "door",
+                "travel_minutes": 2
+              },
+              {
+                "from": "loc_athletics_foyer",
+                "to": "loc_female_shower_room",
+                "edge_type": "door",
+                "travel_minutes": 2
+              },
+              {
+                "from": "loc_gymnasium",
+                "to": "loc_gym_equipment_vault",
+                "edge_type": "door",
+                "travel_minutes": 1
+              },
+              {
+                "from": "loc_sports_field",
+                "to": "loc_behind_gym_sheds",
+                "edge_type": "pathway",
+                "sound_transmission": "open",
+                "has_sightline": 0,
+                "travel_minutes": 2
+              }
+            ]
           },
           {
             "id": "bld_school_commons",
@@ -465,6 +637,64 @@
                   "Far Corner Window View"
                 ],
                 "sensory": "Muted oak partition quiet beside rain-spattered courtyard glass."
+              }
+            ],
+            "topology": "floorplan",
+            "corridor_hub": "loc_courtyard",
+            "room_edges": [
+              {
+                "from": "loc_courtyard",
+                "to": "loc_cafeteria",
+                "edge_type": "archway",
+                "sound_transmission": "open",
+                "has_sightline": 1,
+                "travel_minutes": 1
+              },
+              {
+                "from": "loc_courtyard",
+                "to": "loc_vending_pavilion",
+                "edge_type": "pathway",
+                "sound_transmission": "open",
+                "has_sightline": 1,
+                "travel_minutes": 1
+              },
+              {
+                "from": "loc_courtyard",
+                "to": "loc_greenhouse",
+                "edge_type": "pathway",
+                "sound_transmission": "open",
+                "has_sightline": 1,
+                "travel_minutes": 2
+              },
+              {
+                "from": "loc_courtyard",
+                "to": "loc_courtyard_trellis",
+                "edge_type": "pathway",
+                "sound_transmission": "open",
+                "has_sightline": 0,
+                "travel_minutes": 2
+              },
+              {
+                "from": "loc_greenhouse",
+                "to": "loc_gardening_shed",
+                "edge_type": "door",
+                "travel_minutes": 1
+              },
+              {
+                "from": "loc_cafeteria",
+                "to": "loc_cafeteria_balcony",
+                "edge_type": "archway",
+                "sound_transmission": "open",
+                "has_sightline": 1,
+                "travel_minutes": 1
+              },
+              {
+                "from": "loc_cafeteria",
+                "to": "loc_cafeteria_booths",
+                "edge_type": "internal",
+                "sound_transmission": "open",
+                "has_sightline": 1,
+                "travel_minutes": 1
               }
             ]
           },
@@ -564,6 +794,52 @@
                   "Snack Fridge & Hardware Counter"
                 ],
                 "sensory": "Warm RGB fan hum, energy-drink citrus, and brisk mechanical keyboard clacks."
+              }
+            ],
+            "topology": "floorplan",
+            "corridor_hub": "loc_clubroom_corridor",
+            "room_edges": [
+              {
+                "from": "loc_clubroom_corridor",
+                "to": "loc_old_east_music_room",
+                "edge_type": "door",
+                "travel_minutes": 1
+              },
+              {
+                "from": "loc_clubroom_corridor",
+                "to": "loc_fine_arts_studio",
+                "edge_type": "glass_partition",
+                "sound_transmission": "open",
+                "has_sightline": 1,
+                "travel_minutes": 1
+              },
+              {
+                "from": "loc_clubroom_corridor",
+                "to": "loc_broadcasting_room",
+                "edge_type": "glass_partition",
+                "sound_transmission": "muffled",
+                "has_sightline": 1,
+                "travel_minutes": 1
+              },
+              {
+                "from": "loc_clubroom_corridor",
+                "to": "loc_old_storage_3b",
+                "edge_type": "door",
+                "travel_minutes": 2
+              },
+              {
+                "from": "loc_clubroom_corridor",
+                "to": "loc_gaming_clubroom",
+                "edge_type": "door",
+                "travel_minutes": 1
+              },
+              {
+                "from": "loc_old_east_music_room",
+                "to": "loc_soundproof_booth",
+                "edge_type": "soundproof",
+                "sound_transmission": "blocked",
+                "has_sightline": 0,
+                "travel_minutes": 1
               }
             ]
           },
@@ -909,6 +1185,40 @@
                   "Hidden Contraband Locker"
                 ],
                 "sensory": "Warm cast-iron pipe radiance blended with worn wool rugs and cheap clove smoke."
+              }
+            ],
+            "topology": "floorplan",
+            "corridor_hub": "loc_ruined_hallway",
+            "room_edges": [
+              {
+                "from": "loc_ruined_hallway",
+                "to": "loc_derelict_gym",
+                "edge_type": "archway",
+                "travel_minutes": 2
+              },
+              {
+                "from": "loc_ruined_hallway",
+                "to": "loc_clock_tower",
+                "edge_type": "stairs",
+                "travel_minutes": 2
+              },
+              {
+                "from": "loc_ruined_hallway",
+                "to": "loc_old_infirmary",
+                "edge_type": "door",
+                "travel_minutes": 2
+              },
+              {
+                "from": "loc_ruined_hallway",
+                "to": "loc_sealed_custodian_closet",
+                "edge_type": "door",
+                "travel_minutes": 2
+              },
+              {
+                "from": "loc_ruined_hallway",
+                "to": "loc_delinquent_boiler_den",
+                "edge_type": "stairs",
+                "travel_minutes": 2
               }
             ]
           }
@@ -7568,7 +7878,77 @@
                 ],
                 "theme": "Fortified Civil Containment & Operations Headquarters",
                 "features": "Ballistic glass revolving doors, wall-mounted crisis monitors, biometric turnstiles, armed security details",
-                "sensory": "Hiss of pneumatic doors, distant radio chatter from dispatch, sharp aroma of espresso, humming server banks"
+                "sensory": "Hiss of pneumatic doors, distant radio chatter from dispatch, sharp aroma of espresso, humming server banks",
+                "topology": "floorplan",
+                "corridor_hub": "loc_hq_main_lobby",
+                "room_edges": [
+                  {
+                    "from": "loc_hq_main_lobby",
+                    "to": "loc_hq_executive_dispatch",
+                    "edge_type": "glass_partition",
+                    "sound_transmission": "muffled",
+                    "has_sightline": 1,
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_hq_main_lobby",
+                    "to": "loc_hq_canteen_cafe",
+                    "edge_type": "archway",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_hq_main_lobby",
+                    "to": "loc_hq_medical_bay",
+                    "edge_type": "door",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_hq_main_lobby",
+                    "to": "loc_hq_agent_dormitories",
+                    "edge_type": "hallway",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_hq_main_lobby",
+                    "to": "loc_hq_tactical_armory",
+                    "edge_type": "door",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_hq_main_lobby",
+                    "to": "loc_hq_research_division",
+                    "edge_type": "door",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_hq_tactical_armory",
+                    "to": "loc_hq_field_outfitter",
+                    "edge_type": "door",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_hq_tactical_armory",
+                    "to": "loc_hq_training_range",
+                    "edge_type": "soundproof",
+                    "sound_transmission": "blocked",
+                    "has_sightline": 0,
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_hq_research_division",
+                    "to": "loc_hq_containment_sector",
+                    "edge_type": "soundproof",
+                    "sound_transmission": "blocked",
+                    "has_sightline": 0,
+                    "travel_minutes": 3
+                  },
+                  {
+                    "from": "loc_hq_canteen_cafe",
+                    "to": "sub_hq_canteen_booths",
+                    "edge_type": "internal",
+                    "travel_minutes": 1
+                  }
+                ]
               },
               {
                 "id": "loc_metro_transit_terminal",
@@ -7850,7 +8230,60 @@
                 ],
                 "theme": "High-Volume Municipal Trauma & Triage Medical Center",
                 "features": "Fluorescent-lit corridors, rolling crash carts, psychic decontamination showers, sterile observation rooms",
-                "sensory": "Smell of antiseptic and rubbing alcohol, rhythmic chime of vital monitors, squeak of rubber soles on linoleum"
+                "sensory": "Smell of antiseptic and rubbing alcohol, rhythmic chime of vital monitors, squeak of rubber soles on linoleum",
+                "topology": "floorplan",
+                "corridor_hub": "loc_hosp_emergency_triage",
+                "room_edges": [
+                  {
+                    "from": "loc_hosp_emergency_triage",
+                    "to": "loc_hosp_inpatient_wing",
+                    "edge_type": "hallway",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_hosp_emergency_triage",
+                    "to": "loc_hosp_psych_ward",
+                    "edge_type": "door",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_hosp_emergency_triage",
+                    "to": "loc_hosp_morgue",
+                    "edge_type": "stairs",
+                    "sound_transmission": "muffled",
+                    "has_sightline": 0,
+                    "travel_minutes": 3
+                  },
+                  {
+                    "from": "loc_hosp_inpatient_wing",
+                    "to": "sub_hosp_rooftop_solarium",
+                    "edge_type": "stairs",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_hosp_inpatient_wing",
+                    "to": "loc_hosp_floor_13",
+                    "edge_type": "stairs",
+                    "sound_transmission": "muffled",
+                    "has_sightline": 0,
+                    "travel_minutes": 3
+                  },
+                  {
+                    "from": "loc_hosp_inpatient_wing",
+                    "to": "loc_hosp_theater_zero",
+                    "edge_type": "door",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_hosp_floor_13",
+                    "to": "sub_hosp_isolation_cell_1309",
+                    "edge_type": "soundproof",
+                    "sound_transmission": "blocked",
+                    "has_sightline": 1,
+                    "is_locked": 1,
+                    "travel_minutes": 1
+                  }
+                ]
               },
               {
                 "id": "loc_platform_zero",
@@ -8555,7 +8988,43 @@
                 ],
                 "theme": "Glass-Domed Tropical Botanical Conservatory & Aquarium",
                 "features": "Lush tropical palm canopies, misting irrigation overhead, illuminated aquatic tanks, winding cobblestone paths",
-                "sensory": "Warm humid air, gentle trickle of artificial waterfalls, earthy smell of wet soil and orchids, distant bird calls"
+                "sensory": "Warm humid air, gentle trickle of artificial waterfalls, earthy smell of wet soil and orchids, distant bird calls",
+                "topology": "floorplan",
+                "corridor_hub": "loc_bz_glass_biodomes",
+                "room_edges": [
+                  {
+                    "from": "loc_bz_glass_biodomes",
+                    "to": "loc_bz_abyssal_aquarium",
+                    "edge_type": "archway",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_bz_glass_biodomes",
+                    "to": "loc_bz_nocturnal_zoo",
+                    "edge_type": "pathway",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_bz_glass_biodomes",
+                    "to": "loc_bz_terrace_gift_cafe",
+                    "edge_type": "archway",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_bz_glass_biodomes",
+                    "to": "loc_bz_carnivorous_dome",
+                    "edge_type": "glass_partition",
+                    "sound_transmission": "blocked",
+                    "has_sightline": 1,
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_bz_abyssal_aquarium",
+                    "to": "loc_bz_tank_nine",
+                    "edge_type": "door",
+                    "travel_minutes": 2
+                  }
+                ]
               },
               {
                 "id": "loc_whispering_paleontology",
@@ -10855,7 +11324,49 @@
                 ],
                 "theme": "Vibrant Coastal Amusement Resort & Boardwalk Midway",
                 "features": "Twinkling neon midway lights, towering rollercoaster trestles, candy stalls, prize game booths",
-                "sensory": "Upbeat calliope music, sweet aroma of popcorn and funnel cakes, echoing laughter and whir of coaster machinery"
+                "sensory": "Upbeat calliope music, sweet aroma of popcorn and funnel cakes, echoing laughter and whir of coaster machinery",
+                "topology": "floorplan",
+                "corridor_hub": "loc_tp_main_midway",
+                "room_edges": [
+                  {
+                    "from": "loc_tp_main_midway",
+                    "to": "loc_tp_coaster_plaza",
+                    "edge_type": "pathway",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_tp_main_midway",
+                    "to": "loc_tp_ferris_wheel",
+                    "edge_type": "pathway",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_tp_main_midway",
+                    "to": "loc_tp_water_lagoon",
+                    "edge_type": "pathway",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_tp_main_midway",
+                    "to": "loc_tp_midnight_carousel",
+                    "edge_type": "pathway",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_tp_main_midway",
+                    "to": "loc_tp_haunted_mansion",
+                    "edge_type": "archway",
+                    "sound_transmission": "open",
+                    "has_sightline": 0,
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_tp_haunted_mansion",
+                    "to": "loc_tp_mirror_labyrinth",
+                    "edge_type": "door",
+                    "travel_minutes": 2
+                  }
+                ]
               },
               {
                 "id": "loc_fog_lighthouse",
@@ -11435,7 +11946,58 @@
                 ],
                 "theme": "Historic Mountain Buddhist Temple & Serene Sanctuary",
                 "features": "Ancient cypress timber beams, bronze incense cauldrons, weathered stone lanterns, woven talisman cords",
-                "sensory": "Drifting cedar incense smoke, gentle rustle of bamboo leaves, deep resonance of bronze temple bells"
+                "sensory": "Drifting cedar incense smoke, gentle rustle of bamboo leaves, deep resonance of bronze temple bells",
+                "topology": "floorplan",
+                "corridor_hub": "loc_et_main_sanctuary",
+                "room_edges": [
+                  {
+                    "from": "loc_et_torii_approach",
+                    "to": "loc_et_main_sanctuary",
+                    "edge_type": "pathway",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_et_main_sanctuary",
+                    "to": "loc_et_five_story_pagoda",
+                    "edge_type": "pathway",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_et_main_sanctuary",
+                    "to": "loc_et_zen_tea_garden",
+                    "edge_type": "archway",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_et_main_sanctuary",
+                    "to": "loc_et_onsen_bathhouse",
+                    "edge_type": "pathway",
+                    "sound_transmission": "open",
+                    "has_sightline": 0,
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_et_main_sanctuary",
+                    "to": "loc_et_weeping_statues",
+                    "edge_type": "archway",
+                    "sound_transmission": "open",
+                    "has_sightline": 0,
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_et_main_sanctuary",
+                    "to": "sub_et_abbot_audience_chamber",
+                    "edge_type": "door",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_et_five_story_pagoda",
+                    "to": "sub_et_sealed_reliquary_vault",
+                    "edge_type": "door",
+                    "is_locked": 1,
+                    "travel_minutes": 1
+                  }
+                ]
               },
               {
                 "id": "loc_es_lantern_tea_street",
@@ -14792,7 +15354,77 @@
                 ],
                 "theme": "Fortified Civil Containment & Operations Headquarters",
                 "features": "Ballistic glass revolving doors, wall-mounted crisis monitors, biometric turnstiles, armed security details",
-                "sensory": "Hiss of pneumatic doors, distant radio chatter from dispatch, sharp aroma of espresso, humming server banks"
+                "sensory": "Hiss of pneumatic doors, distant radio chatter from dispatch, sharp aroma of espresso, humming server banks",
+                "topology": "floorplan",
+                "corridor_hub": "loc_hq_main_lobby",
+                "room_edges": [
+                  {
+                    "from": "loc_hq_main_lobby",
+                    "to": "loc_hq_executive_dispatch",
+                    "edge_type": "glass_partition",
+                    "sound_transmission": "muffled",
+                    "has_sightline": 1,
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_hq_main_lobby",
+                    "to": "loc_hq_canteen_cafe",
+                    "edge_type": "archway",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_hq_main_lobby",
+                    "to": "loc_hq_medical_bay",
+                    "edge_type": "door",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_hq_main_lobby",
+                    "to": "loc_hq_agent_dormitories",
+                    "edge_type": "hallway",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_hq_main_lobby",
+                    "to": "loc_hq_tactical_armory",
+                    "edge_type": "door",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_hq_main_lobby",
+                    "to": "loc_hq_research_division",
+                    "edge_type": "door",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_hq_tactical_armory",
+                    "to": "loc_hq_field_outfitter",
+                    "edge_type": "door",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_hq_tactical_armory",
+                    "to": "loc_hq_training_range",
+                    "edge_type": "soundproof",
+                    "sound_transmission": "blocked",
+                    "has_sightline": 0,
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_hq_research_division",
+                    "to": "loc_hq_containment_sector",
+                    "edge_type": "soundproof",
+                    "sound_transmission": "blocked",
+                    "has_sightline": 0,
+                    "travel_minutes": 3
+                  },
+                  {
+                    "from": "loc_hq_canteen_cafe",
+                    "to": "sub_hq_canteen_booths",
+                    "edge_type": "internal",
+                    "travel_minutes": 1
+                  }
+                ]
               },
               {
                 "id": "loc_metro_transit_terminal",
@@ -15074,7 +15706,60 @@
                 ],
                 "theme": "High-Volume Municipal Trauma & Triage Medical Center",
                 "features": "Fluorescent-lit corridors, rolling crash carts, psychic decontamination showers, sterile observation rooms",
-                "sensory": "Smell of antiseptic and rubbing alcohol, rhythmic chime of vital monitors, squeak of rubber soles on linoleum"
+                "sensory": "Smell of antiseptic and rubbing alcohol, rhythmic chime of vital monitors, squeak of rubber soles on linoleum",
+                "topology": "floorplan",
+                "corridor_hub": "loc_hosp_emergency_triage",
+                "room_edges": [
+                  {
+                    "from": "loc_hosp_emergency_triage",
+                    "to": "loc_hosp_inpatient_wing",
+                    "edge_type": "hallway",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_hosp_emergency_triage",
+                    "to": "loc_hosp_psych_ward",
+                    "edge_type": "door",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_hosp_emergency_triage",
+                    "to": "loc_hosp_morgue",
+                    "edge_type": "stairs",
+                    "sound_transmission": "muffled",
+                    "has_sightline": 0,
+                    "travel_minutes": 3
+                  },
+                  {
+                    "from": "loc_hosp_inpatient_wing",
+                    "to": "sub_hosp_rooftop_solarium",
+                    "edge_type": "stairs",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_hosp_inpatient_wing",
+                    "to": "loc_hosp_floor_13",
+                    "edge_type": "stairs",
+                    "sound_transmission": "muffled",
+                    "has_sightline": 0,
+                    "travel_minutes": 3
+                  },
+                  {
+                    "from": "loc_hosp_inpatient_wing",
+                    "to": "loc_hosp_theater_zero",
+                    "edge_type": "door",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_hosp_floor_13",
+                    "to": "sub_hosp_isolation_cell_1309",
+                    "edge_type": "soundproof",
+                    "sound_transmission": "blocked",
+                    "has_sightline": 1,
+                    "is_locked": 1,
+                    "travel_minutes": 1
+                  }
+                ]
               },
               {
                 "id": "loc_platform_zero",
@@ -15779,7 +16464,43 @@
                 ],
                 "theme": "Glass-Domed Tropical Botanical Conservatory & Aquarium",
                 "features": "Lush tropical palm canopies, misting irrigation overhead, illuminated aquatic tanks, winding cobblestone paths",
-                "sensory": "Warm humid air, gentle trickle of artificial waterfalls, earthy smell of wet soil and orchids, distant bird calls"
+                "sensory": "Warm humid air, gentle trickle of artificial waterfalls, earthy smell of wet soil and orchids, distant bird calls",
+                "topology": "floorplan",
+                "corridor_hub": "loc_bz_glass_biodomes",
+                "room_edges": [
+                  {
+                    "from": "loc_bz_glass_biodomes",
+                    "to": "loc_bz_abyssal_aquarium",
+                    "edge_type": "archway",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_bz_glass_biodomes",
+                    "to": "loc_bz_nocturnal_zoo",
+                    "edge_type": "pathway",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_bz_glass_biodomes",
+                    "to": "loc_bz_terrace_gift_cafe",
+                    "edge_type": "archway",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_bz_glass_biodomes",
+                    "to": "loc_bz_carnivorous_dome",
+                    "edge_type": "glass_partition",
+                    "sound_transmission": "blocked",
+                    "has_sightline": 1,
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_bz_abyssal_aquarium",
+                    "to": "loc_bz_tank_nine",
+                    "edge_type": "door",
+                    "travel_minutes": 2
+                  }
+                ]
               },
               {
                 "id": "loc_whispering_paleontology",
@@ -17737,7 +18458,109 @@
                 ],
                 "theme": "Modern Multi-Story High School Academic Building",
                 "features": "Wide linoleum corridors, rows of steel lockers, homeroom classrooms with desks, faculty staff office",
-                "sensory": "Echoing footsteps in hallways, scent of dry-erase markers and chalk dust, rhythmic chime of the class bell"
+                "sensory": "Echoing footsteps in hallways, scent of dry-erase markers and chalk dust, rhythmic chime of the class bell",
+                "topology": "floorplan",
+                "corridor_hub": "loc_school_hallway",
+                "room_edges": [
+                  {
+                    "from": "sub_school_gate",
+                    "to": "loc_school_hallway",
+                    "edge_type": "archway",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_school_hallway",
+                    "to": "sub_homeroom",
+                    "edge_type": "door",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_school_hallway",
+                    "to": "loc_freshman_class",
+                    "edge_type": "door",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_school_hallway",
+                    "to": "loc_sophomore_class",
+                    "edge_type": "door",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_school_hallway",
+                    "to": "loc_junior_class",
+                    "edge_type": "door",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_school_hallway",
+                    "to": "loc_senior_class",
+                    "edge_type": "door",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_school_hallway",
+                    "to": "loc_empty_class",
+                    "edge_type": "door",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_school_hallway",
+                    "to": "loc_school_infirmary",
+                    "edge_type": "door",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_school_hallway",
+                    "to": "loc_male_restroom",
+                    "edge_type": "door",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_school_hallway",
+                    "to": "loc_female_restroom",
+                    "edge_type": "door",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_school_hallway",
+                    "to": "loc_staff_room",
+                    "edge_type": "door",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_school_hallway",
+                    "to": "sub_school_library",
+                    "edge_type": "door",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_school_hallway",
+                    "to": "loc_science_lab",
+                    "edge_type": "door",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_school_hallway",
+                    "to": "loc_under_stairwell",
+                    "edge_type": "stairs",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_school_hallway",
+                    "to": "loc_school_rooftop",
+                    "edge_type": "door",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_school_rooftop",
+                    "to": "sub_school_rooftop_tank_alcove",
+                    "edge_type": "archway",
+                    "sound_transmission": "open",
+                    "has_sightline": 0,
+                    "travel_minutes": 1
+                  }
+                ]
               },
               {
                 "id": "loc_school_courtyard",
@@ -17841,7 +18664,65 @@
                 ],
                 "theme": "Open School Courtyard & Student Cafeteria",
                 "features": "Brick courtyard seating, central shade trees, bustling lunch counters, vending machine alcoves",
-                "sensory": "Lively laughter of students, clatter of plastic food trays, warm aroma of freshly baked bread and lunch curry"
+                "sensory": "Lively laughter of students, clatter of plastic food trays, warm aroma of freshly baked bread and lunch curry",
+                "topology": "floorplan",
+                "corridor_hub": "sub_courtyard_plaza",
+                "room_edges": [
+                  {
+                    "from": "sub_courtyard_plaza",
+                    "to": "sub_school_cafeteria",
+                    "edge_type": "archway",
+                    "sound_transmission": "open",
+                    "has_sightline": 1,
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "sub_courtyard_plaza",
+                    "to": "sub_vending_alcove",
+                    "edge_type": "pathway",
+                    "sound_transmission": "open",
+                    "has_sightline": 1,
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "sub_courtyard_plaza",
+                    "to": "loc_greenhouse",
+                    "edge_type": "pathway",
+                    "sound_transmission": "open",
+                    "has_sightline": 1,
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "sub_courtyard_plaza",
+                    "to": "loc_courtyard_trellis",
+                    "edge_type": "pathway",
+                    "sound_transmission": "open",
+                    "has_sightline": 0,
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_greenhouse",
+                    "to": "loc_gardening_shed",
+                    "edge_type": "door",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "sub_school_cafeteria",
+                    "to": "loc_cafeteria_balcony",
+                    "edge_type": "archway",
+                    "sound_transmission": "open",
+                    "has_sightline": 1,
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "sub_school_cafeteria",
+                    "to": "loc_cafeteria_booths",
+                    "edge_type": "internal",
+                    "sound_transmission": "open",
+                    "has_sightline": 1,
+                    "travel_minutes": 1
+                  }
+                ]
               },
               {
                 "id": "loc_school_athletics",
@@ -18008,7 +18889,79 @@
                 "sensory": "Squeak of rubber sneakers on wood, rhythmic bounce of basketballs, smell of sports floor polish and fresh sweat",
                 "is_faction_hq": true,
                 "club_tier": "major",
-                "faction_name": "Varsity Athletic Directorate"
+                "faction_name": "Varsity Athletic Directorate",
+                "topology": "floorplan",
+                "corridor_hub": "loc_athletics_foyer",
+                "room_edges": [
+                  {
+                    "from": "loc_athletics_foyer",
+                    "to": "loc_gymnasium",
+                    "edge_type": "archway",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_athletics_foyer",
+                    "to": "loc_athletics_board",
+                    "edge_type": "archway",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_athletics_foyer",
+                    "to": "loc_athletics_equipment",
+                    "edge_type": "door",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_athletics_foyer",
+                    "to": "loc_athletics_hydro_room",
+                    "edge_type": "door",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_athletics_foyer",
+                    "to": "sub_athletic_track",
+                    "edge_type": "pathway",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_athletics_foyer",
+                    "to": "loc_pool",
+                    "edge_type": "hallway",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_athletics_foyer",
+                    "to": "loc_martial_arts_dojo",
+                    "edge_type": "hallway",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_athletics_foyer",
+                    "to": "loc_male_shower_room",
+                    "edge_type": "door",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_athletics_foyer",
+                    "to": "loc_female_shower_room",
+                    "edge_type": "door",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_gymnasium",
+                    "to": "loc_gym_equipment_vault",
+                    "edge_type": "door",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "sub_athletic_track",
+                    "to": "loc_behind_gym_sheds",
+                    "edge_type": "pathway",
+                    "sound_transmission": "open",
+                    "has_sightline": 0,
+                    "travel_minutes": 2
+                  }
+                ]
               },
               {
                 "id": "loc_school_clubs",
@@ -18111,7 +19064,53 @@
                 ],
                 "theme": "Student Council Chambers & Extracurricular Club Wing",
                 "features": "Decorated clubroom doors, bulletin boards cluttered with event posters, meeting tables, acoustic rehearsal rooms",
-                "sensory": "Muffled brass instruments tuning down the hall, rustle of committee paperwork, excited chatter of club members"
+                "sensory": "Muffled brass instruments tuning down the hall, rustle of committee paperwork, excited chatter of club members",
+                "topology": "floorplan",
+                "corridor_hub": "sub_club_corridor",
+                "room_edges": [
+                  {
+                    "from": "sub_club_corridor",
+                    "to": "loc_old_east_music_room",
+                    "edge_type": "door",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "sub_club_corridor",
+                    "to": "loc_fine_arts_studio",
+                    "edge_type": "glass_partition",
+                    "sound_transmission": "open",
+                    "has_sightline": 1,
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "sub_club_corridor",
+                    "to": "loc_broadcasting_room",
+                    "edge_type": "glass_partition",
+                    "sound_transmission": "muffled",
+                    "has_sightline": 1,
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "sub_club_corridor",
+                    "to": "loc_old_storage_3b",
+                    "edge_type": "door",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "sub_club_corridor",
+                    "to": "loc_gaming_clubroom",
+                    "edge_type": "door",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_old_east_music_room",
+                    "to": "loc_soundproof_booth",
+                    "edge_type": "soundproof",
+                    "sound_transmission": "blocked",
+                    "has_sightline": 0,
+                    "travel_minutes": 1
+                  }
+                ]
               },
               {
                 "id": "loc_student_council_facility",
@@ -18493,7 +19492,59 @@
                 "theme": "Derelict Old School Wing & Clock Tower",
                 "features": "Dust-covered school desks, warped floorboards, broken clockwork gears, boarded classroom windows",
                 "sensory": "Settling groans of old timber, smell of damp dust and mildew, faint mechanical ticking from the ruined tower",
-                "is_anomalous": true
+                "is_anomalous": true,
+                "topology": "floorplan",
+                "corridor_hub": "loc_ruined_hallway",
+                "room_edges": [
+                  {
+                    "from": "sub_old_wing_doors",
+                    "to": "loc_ruined_hallway",
+                    "edge_type": "archway",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_ruined_hallway",
+                    "to": "loc_derelict_gym",
+                    "edge_type": "archway",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_ruined_hallway",
+                    "to": "sub_clock_tower_gears",
+                    "edge_type": "stairs",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_ruined_hallway",
+                    "to": "loc_old_infirmary",
+                    "edge_type": "door",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_ruined_hallway",
+                    "to": "loc_sealed_custodian_closet",
+                    "edge_type": "door",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_ruined_hallway",
+                    "to": "sub_old_storage_3b",
+                    "edge_type": "door",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_ruined_hallway",
+                    "to": "loc_delinquent_boiler_den",
+                    "edge_type": "stairs",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_sealed_custodian_closet",
+                    "to": "sub_custodian_boiler_locker",
+                    "edge_type": "door",
+                    "travel_minutes": 1
+                  }
+                ]
               },
               {
                 "id": "loc_13th_stairwell",
@@ -18805,7 +19856,49 @@
                 ],
                 "theme": "Vibrant Coastal Amusement Resort & Boardwalk Midway",
                 "features": "Twinkling neon midway lights, towering rollercoaster trestles, candy stalls, prize game booths",
-                "sensory": "Upbeat calliope music, sweet aroma of popcorn and funnel cakes, echoing laughter and whir of coaster machinery"
+                "sensory": "Upbeat calliope music, sweet aroma of popcorn and funnel cakes, echoing laughter and whir of coaster machinery",
+                "topology": "floorplan",
+                "corridor_hub": "loc_tp_main_midway",
+                "room_edges": [
+                  {
+                    "from": "loc_tp_main_midway",
+                    "to": "loc_tp_coaster_plaza",
+                    "edge_type": "pathway",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_tp_main_midway",
+                    "to": "loc_tp_ferris_wheel",
+                    "edge_type": "pathway",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_tp_main_midway",
+                    "to": "loc_tp_water_lagoon",
+                    "edge_type": "pathway",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_tp_main_midway",
+                    "to": "loc_tp_midnight_carousel",
+                    "edge_type": "pathway",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_tp_main_midway",
+                    "to": "loc_tp_haunted_mansion",
+                    "edge_type": "archway",
+                    "sound_transmission": "open",
+                    "has_sightline": 0,
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_tp_haunted_mansion",
+                    "to": "loc_tp_mirror_labyrinth",
+                    "edge_type": "door",
+                    "travel_minutes": 2
+                  }
+                ]
               },
               {
                 "id": "loc_fog_lighthouse",
@@ -19385,7 +20478,58 @@
                 ],
                 "theme": "Historic Mountain Buddhist Temple & Serene Sanctuary",
                 "features": "Ancient cypress timber beams, bronze incense cauldrons, weathered stone lanterns, woven talisman cords",
-                "sensory": "Drifting cedar incense smoke, gentle rustle of bamboo leaves, deep resonance of bronze temple bells"
+                "sensory": "Drifting cedar incense smoke, gentle rustle of bamboo leaves, deep resonance of bronze temple bells",
+                "topology": "floorplan",
+                "corridor_hub": "loc_et_main_sanctuary",
+                "room_edges": [
+                  {
+                    "from": "loc_et_torii_approach",
+                    "to": "loc_et_main_sanctuary",
+                    "edge_type": "pathway",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_et_main_sanctuary",
+                    "to": "loc_et_five_story_pagoda",
+                    "edge_type": "pathway",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_et_main_sanctuary",
+                    "to": "loc_et_zen_tea_garden",
+                    "edge_type": "archway",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_et_main_sanctuary",
+                    "to": "loc_et_onsen_bathhouse",
+                    "edge_type": "pathway",
+                    "sound_transmission": "open",
+                    "has_sightline": 0,
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_et_main_sanctuary",
+                    "to": "loc_et_weeping_statues",
+                    "edge_type": "archway",
+                    "sound_transmission": "open",
+                    "has_sightline": 0,
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_et_main_sanctuary",
+                    "to": "sub_et_abbot_audience_chamber",
+                    "edge_type": "door",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_et_five_story_pagoda",
+                    "to": "sub_et_sealed_reliquary_vault",
+                    "edge_type": "door",
+                    "is_locked": 1,
+                    "travel_minutes": 1
+                  }
+                ]
               },
               {
                 "id": "loc_es_lantern_tea_street",
@@ -22742,7 +23886,77 @@
                 ],
                 "theme": "Fortified Civil Containment & Operations Headquarters",
                 "features": "Ballistic glass revolving doors, wall-mounted crisis monitors, biometric turnstiles, armed security details",
-                "sensory": "Hiss of pneumatic doors, distant radio chatter from dispatch, sharp aroma of espresso, humming server banks"
+                "sensory": "Hiss of pneumatic doors, distant radio chatter from dispatch, sharp aroma of espresso, humming server banks",
+                "topology": "floorplan",
+                "corridor_hub": "loc_hq_main_lobby",
+                "room_edges": [
+                  {
+                    "from": "loc_hq_main_lobby",
+                    "to": "loc_hq_executive_dispatch",
+                    "edge_type": "glass_partition",
+                    "sound_transmission": "muffled",
+                    "has_sightline": 1,
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_hq_main_lobby",
+                    "to": "loc_hq_canteen_cafe",
+                    "edge_type": "archway",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_hq_main_lobby",
+                    "to": "loc_hq_medical_bay",
+                    "edge_type": "door",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_hq_main_lobby",
+                    "to": "loc_hq_agent_dormitories",
+                    "edge_type": "hallway",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_hq_main_lobby",
+                    "to": "loc_hq_tactical_armory",
+                    "edge_type": "door",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_hq_main_lobby",
+                    "to": "loc_hq_research_division",
+                    "edge_type": "door",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_hq_tactical_armory",
+                    "to": "loc_hq_field_outfitter",
+                    "edge_type": "door",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_hq_tactical_armory",
+                    "to": "loc_hq_training_range",
+                    "edge_type": "soundproof",
+                    "sound_transmission": "blocked",
+                    "has_sightline": 0,
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_hq_research_division",
+                    "to": "loc_hq_containment_sector",
+                    "edge_type": "soundproof",
+                    "sound_transmission": "blocked",
+                    "has_sightline": 0,
+                    "travel_minutes": 3
+                  },
+                  {
+                    "from": "loc_hq_canteen_cafe",
+                    "to": "sub_hq_canteen_booths",
+                    "edge_type": "internal",
+                    "travel_minutes": 1
+                  }
+                ]
               },
               {
                 "id": "loc_metro_transit_terminal",
@@ -23024,7 +24238,60 @@
                 ],
                 "theme": "High-Volume Municipal Trauma & Triage Medical Center",
                 "features": "Fluorescent-lit corridors, rolling crash carts, psychic decontamination showers, sterile observation rooms",
-                "sensory": "Smell of antiseptic and rubbing alcohol, rhythmic chime of vital monitors, squeak of rubber soles on linoleum"
+                "sensory": "Smell of antiseptic and rubbing alcohol, rhythmic chime of vital monitors, squeak of rubber soles on linoleum",
+                "topology": "floorplan",
+                "corridor_hub": "loc_hosp_emergency_triage",
+                "room_edges": [
+                  {
+                    "from": "loc_hosp_emergency_triage",
+                    "to": "loc_hosp_inpatient_wing",
+                    "edge_type": "hallway",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_hosp_emergency_triage",
+                    "to": "loc_hosp_psych_ward",
+                    "edge_type": "door",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_hosp_emergency_triage",
+                    "to": "loc_hosp_morgue",
+                    "edge_type": "stairs",
+                    "sound_transmission": "muffled",
+                    "has_sightline": 0,
+                    "travel_minutes": 3
+                  },
+                  {
+                    "from": "loc_hosp_inpatient_wing",
+                    "to": "sub_hosp_rooftop_solarium",
+                    "edge_type": "stairs",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_hosp_inpatient_wing",
+                    "to": "loc_hosp_floor_13",
+                    "edge_type": "stairs",
+                    "sound_transmission": "muffled",
+                    "has_sightline": 0,
+                    "travel_minutes": 3
+                  },
+                  {
+                    "from": "loc_hosp_inpatient_wing",
+                    "to": "loc_hosp_theater_zero",
+                    "edge_type": "door",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_hosp_floor_13",
+                    "to": "sub_hosp_isolation_cell_1309",
+                    "edge_type": "soundproof",
+                    "sound_transmission": "blocked",
+                    "has_sightline": 1,
+                    "is_locked": 1,
+                    "travel_minutes": 1
+                  }
+                ]
               },
               {
                 "id": "loc_platform_zero",
@@ -23729,7 +24996,43 @@
                 ],
                 "theme": "Glass-Domed Tropical Botanical Conservatory & Aquarium",
                 "features": "Lush tropical palm canopies, misting irrigation overhead, illuminated aquatic tanks, winding cobblestone paths",
-                "sensory": "Warm humid air, gentle trickle of artificial waterfalls, earthy smell of wet soil and orchids, distant bird calls"
+                "sensory": "Warm humid air, gentle trickle of artificial waterfalls, earthy smell of wet soil and orchids, distant bird calls",
+                "topology": "floorplan",
+                "corridor_hub": "loc_bz_glass_biodomes",
+                "room_edges": [
+                  {
+                    "from": "loc_bz_glass_biodomes",
+                    "to": "loc_bz_abyssal_aquarium",
+                    "edge_type": "archway",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_bz_glass_biodomes",
+                    "to": "loc_bz_nocturnal_zoo",
+                    "edge_type": "pathway",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_bz_glass_biodomes",
+                    "to": "loc_bz_terrace_gift_cafe",
+                    "edge_type": "archway",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_bz_glass_biodomes",
+                    "to": "loc_bz_carnivorous_dome",
+                    "edge_type": "glass_partition",
+                    "sound_transmission": "blocked",
+                    "has_sightline": 1,
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_bz_abyssal_aquarium",
+                    "to": "loc_bz_tank_nine",
+                    "edge_type": "door",
+                    "travel_minutes": 2
+                  }
+                ]
               },
               {
                 "id": "loc_whispering_paleontology",
@@ -26029,7 +27332,49 @@
                 ],
                 "theme": "Vibrant Coastal Amusement Resort & Boardwalk Midway",
                 "features": "Twinkling neon midway lights, towering rollercoaster trestles, candy stalls, prize game booths",
-                "sensory": "Upbeat calliope music, sweet aroma of popcorn and funnel cakes, echoing laughter and whir of coaster machinery"
+                "sensory": "Upbeat calliope music, sweet aroma of popcorn and funnel cakes, echoing laughter and whir of coaster machinery",
+                "topology": "floorplan",
+                "corridor_hub": "loc_tp_main_midway",
+                "room_edges": [
+                  {
+                    "from": "loc_tp_main_midway",
+                    "to": "loc_tp_coaster_plaza",
+                    "edge_type": "pathway",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_tp_main_midway",
+                    "to": "loc_tp_ferris_wheel",
+                    "edge_type": "pathway",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_tp_main_midway",
+                    "to": "loc_tp_water_lagoon",
+                    "edge_type": "pathway",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_tp_main_midway",
+                    "to": "loc_tp_midnight_carousel",
+                    "edge_type": "pathway",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_tp_main_midway",
+                    "to": "loc_tp_haunted_mansion",
+                    "edge_type": "archway",
+                    "sound_transmission": "open",
+                    "has_sightline": 0,
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_tp_haunted_mansion",
+                    "to": "loc_tp_mirror_labyrinth",
+                    "edge_type": "door",
+                    "travel_minutes": 2
+                  }
+                ]
               },
               {
                 "id": "loc_fog_lighthouse",
@@ -26609,7 +27954,58 @@
                 ],
                 "theme": "Historic Mountain Buddhist Temple & Serene Sanctuary",
                 "features": "Ancient cypress timber beams, bronze incense cauldrons, weathered stone lanterns, woven talisman cords",
-                "sensory": "Drifting cedar incense smoke, gentle rustle of bamboo leaves, deep resonance of bronze temple bells"
+                "sensory": "Drifting cedar incense smoke, gentle rustle of bamboo leaves, deep resonance of bronze temple bells",
+                "topology": "floorplan",
+                "corridor_hub": "loc_et_main_sanctuary",
+                "room_edges": [
+                  {
+                    "from": "loc_et_torii_approach",
+                    "to": "loc_et_main_sanctuary",
+                    "edge_type": "pathway",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_et_main_sanctuary",
+                    "to": "loc_et_five_story_pagoda",
+                    "edge_type": "pathway",
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_et_main_sanctuary",
+                    "to": "loc_et_zen_tea_garden",
+                    "edge_type": "archway",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_et_main_sanctuary",
+                    "to": "loc_et_onsen_bathhouse",
+                    "edge_type": "pathway",
+                    "sound_transmission": "open",
+                    "has_sightline": 0,
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_et_main_sanctuary",
+                    "to": "loc_et_weeping_statues",
+                    "edge_type": "archway",
+                    "sound_transmission": "open",
+                    "has_sightline": 0,
+                    "travel_minutes": 2
+                  },
+                  {
+                    "from": "loc_et_main_sanctuary",
+                    "to": "sub_et_abbot_audience_chamber",
+                    "edge_type": "door",
+                    "travel_minutes": 1
+                  },
+                  {
+                    "from": "loc_et_five_story_pagoda",
+                    "to": "sub_et_sealed_reliquary_vault",
+                    "edge_type": "door",
+                    "is_locked": 1,
+                    "travel_minutes": 1
+                  }
+                ]
               },
               {
                 "id": "loc_es_lantern_tea_street",

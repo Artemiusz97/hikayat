@@ -1,7 +1,10 @@
 from __future__ import annotations
 from typing import Any
+import logging
 import re
 import db
+
+log = logging.getLogger(__name__)
 import namegen
 import game_engine
 from game_engine.core import *
@@ -121,7 +124,7 @@ def _build_canonical_name_resolver(
     return first_to_canon, full_canon_case
 
 
-def process_scene_npcs(result: dict, session: dict, new_loc: str, old_loc: str, actions: list = None, staged_npcs: list = None, party: list = None) -> list[dict]:
+def process_scene_npcs(result: dict, session: dict, new_loc: str, old_loc: str, actions: list = None, staged_npcs: list = None, party: list = None, stage_info: dict = None) -> list[dict]:
 
     """
 
@@ -256,7 +259,12 @@ def process_scene_npcs(result: dict, session: dict, new_loc: str, old_loc: str, 
             _sess_world_nodes = db.get_session_world_nodes(sess_id) or []
         except Exception:
             _sess_world_nodes = []
-        closed_world_active = bool(world_roster_list or _sess_world_nodes)
+        closed_world_active = bool(
+            world_roster_list
+            or _sess_world_nodes
+            or (isinstance(session, dict) and session.get("current_node_id"))
+            or (isinstance(stage_info, dict) and stage_info.get("effective_node_id"))
+        )
         if closed_world_active and world_roster_list:
             try:
                 from mechanics.world import is_npc_on_active_shift, resolve_anchor_schedule_nodes
@@ -1489,14 +1497,29 @@ def process_scene_npcs(result: dict, session: dict, new_loc: str, old_loc: str, 
                 ru_name = str(ru.get("npc_name") or ru.get("name") or "").strip().lower()
                 if ru_name:
                     rel_deltas[ru_name] = int(ru.get("delta_score") or ru.get("delta") or 0)
+        _has_struct_anchor = bool(
+            any(
+                isinstance(a, dict) and str(a.get("target_prop_slug") or "").strip()
+                for a in (actions or [])
+            )
+            or (isinstance(stage_info, dict) and stage_info.get("player_took_prop_anchor_this_turn"))
+        )
+        _anchored_keys = stage_info.get("anchored_actor_keys") if isinstance(stage_info, dict) else None
         update_stage_blocking_and_composure_post_turn(
             session=session,
             actions=actions or [],
             narrative=full_narr.lower(),
             rel_deltas=rel_deltas,
+            actor_poses=result.get("actor_poses"),
+            stage_npcs=final_npcs,
+            party=party,
+            player_has_structured_anchor=_has_struct_anchor,
+            anchored_actor_keys=_anchored_keys,
+            target_node_id=(result.get("current_node_id") if isinstance(result, dict) else None) or (session.get("current_node_id") if session else None),
+            location_changed=bool(new_loc != old_loc),
         )
-    except Exception:
-        pass
+    except Exception as _blk_err:
+        log.warning("Post-turn stage blocking/composure update failed: %s", _blk_err, exc_info=True)
 
     if closed_world_active and isinstance(result, dict):
         _cw_surviving_low = {

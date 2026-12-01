@@ -1716,9 +1716,38 @@ def _reduce_physical_state_and_memories(
     cosmetic_actors = {}
     raw_actor_poses = outcome.get("actor_poses") or {}
     if isinstance(raw_actor_poses, dict):
+        from game_engine.npcs.cast_planner import is_closed_world_session, resolve_present_pose_actor
+
+        _is_cw_pose = is_closed_world_session(session, session_id)
+        _filter_poses = bool(_is_cw_pose or outcome.get("_cast_rejections") or isinstance(outcome.get("npcs_present"), list))
+        _party_names_pose = {"player", "you"}
+        for _pm_entry in (party or []):
+            _pmc = _pm_entry[0] if isinstance(_pm_entry, (tuple, list)) and _pm_entry else _pm_entry
+            if isinstance(_pmc, dict) and _pmc.get("name"):
+                _party_names_pose.add(str(_pmc["name"]).strip().lower())
+        if isinstance(session, dict) and session.get("character_name"):
+            _party_names_pose.add(str(session["character_name"]).strip().lower())
+        _raw_pres_npcs = (
+            outcome.get("npcs_present")
+            if isinstance(outcome.get("npcs_present"), list)
+            else ((session.get("current_npcs") if isinstance(session, dict) else None) or [])
+        )
+        _present_plus_enemies = list(_raw_pres_npcs or []) + list(outcome.get("nearby_enemies") or [])
         for a_name, pose_val in raw_actor_poses.items():
             if not a_name or not str(a_name).strip():
                 continue
+            _a_clean_p = str(a_name).strip()
+            _a_low_p = _a_clean_p.lower()
+            _canon_pose_key = _a_clean_p
+            if _filter_poses and _a_low_p not in _party_names_pose:
+                _matched_npc_p = resolve_present_pose_actor(
+                    _a_clean_p,
+                    _present_plus_enemies,
+                    party_names=_party_names_pose,
+                )
+                if not _matched_npc_p:
+                    continue
+                _canon_pose_key = _matched_npc_p
             if hasattr(pose_val, "model_dump"):
                 pose_val = pose_val.model_dump()
             if isinstance(pose_val, dict):
@@ -1728,9 +1757,9 @@ def _reduce_physical_state_and_memories(
                 if pose_val.get("holding") is not None and str(pose_val.get("holding")).strip():
                     entry_pose["holding"] = str(pose_val["holding"]).strip()[:100]
                 if entry_pose:
-                    cosmetic_actors[str(a_name).strip()] = entry_pose
+                    cosmetic_actors[_canon_pose_key] = entry_pose
             elif isinstance(pose_val, str) and pose_val.strip():
-                cosmetic_actors[str(a_name).strip()] = {"posture": pose_val.strip()[:100]}
+                cosmetic_actors[_canon_pose_key] = {"posture": pose_val.strip()[:100]}
 
     # Fallback to legacy keys if provided by test or legacy callers
     legacy_updates = (

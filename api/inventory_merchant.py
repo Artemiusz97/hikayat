@@ -1070,7 +1070,16 @@ async def get_merchant_shop(
     if is_phone_shop:
         from mechanics.system.phone import get_phone_branding
 
-        ph_brand = get_phone_branding(scen_key, session=session, is_student=is_student)
+        m_set_uid = int(char.get("user_id") or user_id)
+        m_u_set = (await adb(db.get_settings, m_set_uid) or {}) if m_set_uid else {}
+        m_ui_lang = str(
+            (m_u_set or {}).get("ui_language")
+            or (m_u_set or {}).get("language")
+            or session.get("ui_language")
+            or session.get("language")
+            or "en"
+        )
+        ph_brand = get_phone_branding(scen_key, session=session, is_student=is_student, language=m_ui_lang)
         if effective_store_mode == STORE_MODE_SCHOOL_MART:
             merchant_name = ph_brand.get("school_shop_app_name", "SchoolMart")
             merchant_desc = "Student co-op essentials with automatic -20% student discount."

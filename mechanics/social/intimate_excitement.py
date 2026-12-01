@@ -1920,10 +1920,68 @@ def evaluate_anatomy_excitement_modifiers(
     }
 
 
-def roll_partner_demand(partner_contact: Dict[str, Any], *, has_bystanders: bool = False) -> bool:
+def derive_excitement_status_key(status: str, meter: int = 0) -> str:
+    """Maps a raw excitement status label and meter value to a canonical 5-language i18n key."""
+    st_low = str(status or "").strip().lower()
+    if st_low:
+        if "climaxed (spent)" in st_low:
+            return "climaxed_spent"
+        if "climaxed (hypersensitive)" in st_low:
+            return "climaxed_hypersensitive"
+        if "climax reached" in st_low or "climax" in st_low:
+            return "climax_reached"
+        if "turned off" in st_low or "recoiling" in st_low:
+            return "turned_off_recoiling"
+        if "aftershocks" in st_low:
+            return "aftershocks"
+        if "cooling down" in st_low:
+            return "cooling_down"
+        if "cooled down" in st_low:
+            return "cooled_down"
+        if "lingering heat" in st_low:
+            return "lingering_heat"
+        if "catching breath" in st_low:
+            return "catching_breath"
+        if "watching with arousal" in st_low:
+            return "watching_with_arousal"
+        if "on the brink" in st_low or "edging" in st_low:
+            return "on_the_brink"
+        if "deepening pleasure" in st_low:
+            return "deepening_pleasure"
+        if "maintaining rhythm" in st_low:
+            return "maintaining_rhythm"
+        if "sensual warmth" in st_low:
+            return "sensual_warmth"
+        if "arousal building" in st_low:
+            return "arousal_building"
+        if "warming up" in st_low:
+            return "warming_up"
+
+    m_val = int(meter or 0)
+    if m_val >= 100:
+        return "climax_reached"
+    if m_val >= 75:
+        return "on_the_brink"
+    if m_val >= 50:
+        return "deepening_pleasure"
+    if m_val > 0:
+        return "arousal_building"
+    return "warming_up"
+
+
+def roll_partner_demand(
+    partner_contact: Dict[str, Any],
+    *,
+    has_bystanders: bool = False,
+    session_id: Optional[Any] = None,
+    turn_number: Optional[int] = None,
+    partner_id: Optional[str] = None,
+) -> bool:
     """
     Computes whether an unsatisfied partner demands manual or oral stimulation
     based on their intimate dynamic, erotic openness, and active Hidden Fire contrast.
+    When (session_id, turn_number, partner_id) context is supplied, hashes deterministically
+    via MD5 instead of consuming global random state.
     """
     from mechanics.social.persona.intimacy.constants import OPENNESS_HIDDEN_FIRE_DEMAND_BONUS
     from mechanics.social.persona.intimacy.logic import (
@@ -1982,6 +2040,20 @@ def roll_partner_demand(partner_contact: Dict[str, Any], *, has_bystanders: bool
             hf_bonus = OPENNESS_HIDDEN_FIRE_DEMAND_BONUS
 
     final_chance = max(0.05, min(0.95, base_rate + mod + hf_bonus))
+    if session_id is not None or turn_number is not None or partner_id is not None:
+        eff_pid = str(
+            partner_id
+            or (
+                (partner_contact.get("npc_id") or partner_contact.get("name"))
+                if isinstance(partner_contact, dict)
+                else ""
+            )
+            or "partner"
+        ).strip().lower()
+        seed_str = f"partner_demand:{session_id}:{turn_number}:{eff_pid}"
+        digest = hashlib.md5(seed_str.encode("utf-8")).hexdigest()
+        roll_val = (int(digest[:8], 16) % 10000) / 10000.0
+        return roll_val < final_chance
     import random
     return random.random() < final_chance
 
@@ -2010,6 +2082,7 @@ def compute_excitement_step(
     relationship_track: Optional[str] = None,
     shared_intimate_count: Optional[int] = None,
     is_hostile: Optional[bool] = None,
+    action_succeeded: bool = True,
 ) -> Dict[str, Any]:
     """
     Executes a turn step on the intimate excitement meters.
@@ -2370,6 +2443,12 @@ def compute_excitement_step(
     if refractory_downgraded:
         act_type = "foreplay_nongenital"
 
+    if not action_succeeded:
+        for _cl_sup in partner_classifications.values():
+            if not _cl_sup.get("turn_off_triggered"):
+                _cl_sup["player_stimulated"] = False
+                _cl_sup["partner_stimulated"] = False
+
     player_stimulated = any(cl["player_stimulated"] for cl in partner_classifications.values())
     _ev_arousal_mult = 1.0
     if isinstance(session, dict) and session.get("id"):
@@ -2482,7 +2561,9 @@ def compute_excitement_step(
     p_pref_mult = round(sum(p_pref_cands) / len(p_pref_cands), 4) if p_pref_cands else 1.0
 
     p_delta = 0
-    if male_spent:
+    if not action_succeeded:
+        p_delta = 0
+    elif male_spent:
         p_delta = 0
     elif player_stimulated:
         p_data["idle_turns"] = 0
@@ -2556,6 +2637,8 @@ def compute_excitement_step(
                 n_d["aroused_turns"] = max(0, n_d["aroused_turns"] - 1)
             if n_d["turn_off_strikes"] >= 2 or (action_check_margin is not None and action_check_margin <= -5):
                 any_turn_off_terminated = True
+        elif not action_succeeded:
+            n_delta = 0
         elif cl["partner_stimulated"]:
             n_d["idle_turns"] = 0
             n_d["aroused_turns"] = 3
@@ -2746,6 +2829,8 @@ def compute_excitement_step(
         )
     )
 
+    curr_turn = int((session or {}).get("turn_count") or len((session or {}).get("history") or []) or 0)
+    sess_id_val = (session or {}).get("id") if isinstance(session, dict) else None
     player_newly_climaxed = False
     # Check Player Climax
     if male_spent:
@@ -2769,8 +2854,26 @@ def compute_excitement_step(
             ]
             if unsatisfied:
                 curr_excitement["premature_finish"] = True
-                unsatisfied_contacts = [t[2] for t in partner_actor_tuples if t[0] in unsatisfied]
-                curr_excitement["partner_demanded"] = any(roll_partner_demand(c) for c in unsatisfied_contacts) if unsatisfied_contacts else roll_partner_demand(primary_contact)
+                unsatisfied_tuples = [t for t in partner_actor_tuples if t[0] in unsatisfied]
+                if unsatisfied_tuples:
+                    curr_excitement["partner_demanded"] = any(
+                        roll_partner_demand(
+                            t[2],
+                            has_bystanders=eff_has_bystanders,
+                            session_id=sess_id_val,
+                            turn_number=curr_turn,
+                            partner_id=str(t[2].get("npc_id") or t[0]),
+                        )
+                        for t in unsatisfied_tuples
+                    )
+                else:
+                    curr_excitement["partner_demanded"] = roll_partner_demand(
+                        primary_contact,
+                        has_bystanders=eff_has_bystanders,
+                        session_id=sess_id_val,
+                        turn_number=curr_turn,
+                        partner_id=str((primary_contact.get("npc_id") if isinstance(primary_contact, dict) else "") or partner_name),
+                    )
                 curr_excitement["unsatisfied_partner"] = unsatisfied[0]
                 curr_excitement["unsatisfied_partners"] = unsatisfied
             else:
@@ -2783,7 +2886,6 @@ def compute_excitement_step(
             curr_day = (session or {}).get("current_day", 1)
             curr_min = (session or {}).get("current_minute", 480)
             target_abs = (curr_day * 1440) + curr_min + cooldown_dur
-            curr_turn = int((session or {}).get("turn_count") or len((session or {}).get("history") or []) or 0)
             curr_excitement["refractory_until_minute"] = target_abs
             curr_excitement["refractory_until_turn"] = curr_turn + 3
             curr_excitement["cooldown_notified"] = False
@@ -2859,18 +2961,27 @@ def compute_excitement_step(
     )
     curr_excitement["all_cooled_down"] = all_cooled_down
 
+    p_data["status_key"] = derive_excitement_status_key(p_data.get("status", ""), p_data.get("meter", 0))
+    for _, n_d, _ in partner_actor_tuples:
+        n_d["status_key"] = derive_excitement_status_key(n_d.get("status", ""), n_d.get("meter", 0))
+
     partner_meters_list = [
         {
             "name": t[0],
             "meter": t[1]["meter"],
             "delta": t[1].get("delta", 0),
             "status": t[1].get("status", "Warming Up"),
+            "status_key": t[1]["status_key"],
             "climaxed": bool(partner_climaxes.get(t[0], False)),
+            "turn_off_triggered": bool(partner_classifications.get(t[0], {}).get("turn_off_triggered", False)),
             "idle_turns": t[1].get("idle_turns", 0),
         }
         for t in partner_actor_tuples
     ]
 
+    any_turn_off_triggered = bool(any(cl.get("turn_off_triggered") for cl in partner_classifications.values()))
+    turn_off_partners_list = [n_k for n_k, cl in partner_classifications.items() if cl.get("turn_off_triggered")]
+    hypersensitive_recoil = bool(player_newly_climaxed and is_female_player)
     curr_excitement["turn_off_terminated"] = any_turn_off_terminated
 
     return {
@@ -2878,8 +2989,12 @@ def compute_excitement_step(
         "act_type": act_type,
         "player_meter": p_data["meter"],
         "player_delta": p_delta,
+        "player_status": p_data.get("status", "Warming Up"),
+        "player_status_key": p_data["status_key"],
         "partner_meter": primary_n_data["meter"],
         "partner_delta": primary_n_data["delta"],
+        "partner_status": primary_n_data.get("status", "Warming Up"),
+        "partner_status_key": primary_n_data["status_key"],
         "sensitive_spot_matched": any_spot_matched,
         "matched_spot": matched_spot_val,
         "partner_climaxed": climax_st.get("partner_climaxed", False),
@@ -2909,7 +3024,10 @@ def compute_excitement_step(
         "preference_modifiers": partner_pref_mods,
         "triggered_body_preferences": triggered_body_preferences,
         "triggered_intimate_discoveries": triggered_intimate_discoveries,
+        "turn_off_triggered": any_turn_off_triggered,
+        "turn_off_partners": turn_off_partners_list,
         "turn_off_terminated": any_turn_off_terminated,
+        "hypersensitive_recoil": hypersensitive_recoil,
     }
 
 
@@ -4269,7 +4387,10 @@ def resolve_pre_turn_intimacy_and_clothing(
     3. Computes the excitement step pre-turn and caches the result in session['_pre_turn_excitement_res'].
     4. Generates [MANDATORY CLIMAX DIRECTIVE] instructions when meters peak so narrative matches state 100%.
     """
-    from mechanics.social.physical_state import is_erotic_intimate_contact
+    from mechanics.social.physical_state import (
+        detect_intimate_disengagement,
+        is_erotic_intimate_contact,
+    )
 
     player_char = session.get("player_character")
     if not player_char and party:
@@ -4470,6 +4591,14 @@ def resolve_pre_turn_intimacy_and_clothing(
                         continue
                     cloth[slot] = "Disheveled"
 
+    was_already_erotic = is_erotic_intimate_contact(physical_state.get("intimate_contact", ""))
+    is_explicit_disengage = bool(
+        selected_act_dict.get("ends_dialogue")
+        or r_intent.get("ends_dialogue")
+        or sub_intent == "aftercare"
+        or detect_intimate_disengagement(actions or [])
+    )
+
     if sub_intent == "redress":
         from mechanics.social.physical_state import redress_actor_to_canonical
         physical_state["intimate_contact"] = "none"
@@ -4480,14 +4609,14 @@ def resolve_pre_turn_intimacy_and_clothing(
             if isinstance(_adata, dict) and isinstance(_adata.get("clothing"), dict):
                 _adata["clothing"] = redress_actor_to_canonical(_adata["clothing"], _adata.get("canonical_outfit"))
         physical_state["dropped_clothing"] = []
-    elif selected_act_dict.get("ends_dialogue") or r_intent.get("ends_dialogue") or sub_intent == "aftercare":
+    elif is_explicit_disengage:
         physical_state["intimate_contact"] = "none"
         if isinstance(physical_state.get("excitement"), dict):
             physical_state["excitement"]["active"] = False
     elif is_check_success and (is_genital_or_escalated or refractory_soft_gated):
         t_str = target_npc or partner_name
-        physical_state["intimate_contact"] = f"{sub_intent} with {t_str}"
-    elif not is_check_success:
+        physical_state["intimate_contact"] = f"{sub_intent or act_type} with {t_str}"
+    elif not is_check_success and not was_already_erotic:
         physical_state["intimate_contact"] = "none"
 
     is_erotic = (
@@ -4517,8 +4646,14 @@ def resolve_pre_turn_intimacy_and_clothing(
             sub_intent=orig_sub_intent if refractory_soft_gated else (sub_intent or None),
             target_npc=target_npc or None,
             action_check_margin=_pre_margin,
+            action_succeeded=is_check_success,
         )
         session["_pre_turn_excitement_res"] = excitement_res
+        if excitement_res and excitement_res.get("turn_off_terminated"):
+            physical_state["intimate_contact"] = "none"
+            if isinstance(physical_state.get("excitement"), dict):
+                physical_state["excitement"]["active"] = False
+                physical_state["excitement"]["last_act"] = "none"
 
         if excitement_res:
             # Qualitative zero-number anatomy reaction cues

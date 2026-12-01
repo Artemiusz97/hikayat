@@ -77,7 +77,15 @@ async def get_phone_state(session_id: int, user_id: int = Query(...), request: R
 
     player_profile = resolve_player_age_profile(session, char_row)
     is_student = bool(player_profile.get("is_student"))
-    branding = get_phone_branding(scen_key, session=session, is_student=is_student)
+    ph_set = await adb(db.get_settings, canonical_id) if canonical_id else {}
+    ph_ui_lang = str(
+        (ph_set or {}).get("ui_language")
+        or (ph_set or {}).get("language")
+        or session.get("ui_language")
+        or session.get("language")
+        or "en"
+    )
+    branding = get_phone_branding(scen_key, session=session, is_student=is_student, language=ph_ui_lang)
     pending_appts = await adb(db.get_phone_appointments, session_id, status="pending")
     arrived_appts = await adb(db.get_phone_appointments, session_id, status="arrived")
     appointments = (pending_appts or []) + (arrived_appts or [])
@@ -134,7 +142,10 @@ async def get_phone_state(session_id: int, user_id: int = Query(...), request: R
     phone_fow_ctx = None
     for c in contacts:
         if is_unlocked_contact(c, party_names, met_in_story_names=met_names) and can_player_dm_contact(
-            c, party_names=party_names, scenario=str((session or {}).get("scenario") or "fantasy")
+            c,
+            party_names=party_names,
+            scenario=str((session or {}).get("scenario") or "fantasy"),
+            preloaded_session=session,
         ):
             uc_copy = dict(c)
             _uc_bi = uc_copy.get("basic_info")
@@ -151,7 +162,6 @@ async def get_phone_state(session_id: int, user_id: int = Query(...), request: R
             if not uc_copy.get("debug_revealed"):
                 if not phone_fow_loaded:
                     phone_fow_loaded = True
-                    ph_set = await adb(db.get_settings, canonical_id) if canonical_id else {}
                     ph_dbg = bool((ph_set or {}).get("debug_reveal_all_info", 0))
                     ph_cid = int(char_id or 0)
                     phone_fow_ctx = (
@@ -249,7 +259,7 @@ async def get_phone_state(session_id: int, user_id: int = Query(...), request: R
     comms_status = await adb(check_realm_comms_available, session_id, session.get("current_node_id"))
     spirit_relay_active = bool(comms_status.get("spirit_relay_active"))
     ph_lang = str(
-        (await adb(db.get_settings, canonical_id) if canonical_id else {} or {}).get("ui_language")
+        (ph_set or {}).get("ui_language")
         or session.get("narration_language")
         or session.get("language")
         or "en"
@@ -267,7 +277,9 @@ async def get_phone_state(session_id: int, user_id: int = Query(...), request: R
         "player_profile": player_profile,
         "image_gen_enabled": session.get("image_gen_enabled", 0),
         "branding": {
+            "device_key": branding.get("device_key", "smartphone") if branding else "smartphone",
             "device_name": branding.get("device_name", "📱 Smartphone") if branding else "📱 Smartphone",
+            "localized_device_label": branding.get("localized_device_label", "Smartphone") if branding else "Smartphone",
             "os_name": branding.get("os_name", "Mobile OS") if branding else "Mobile OS",
             "feed_app_name": branding.get("feed_app_name", "Feed") if branding else "Feed",
             "dm_app_name": branding.get("dm_app_name", "Messages") if branding else "Messages",
@@ -433,7 +445,10 @@ async def send_peerpulse_friend_request(session_id: int, req: PeerPulseFriendReq
     phone_fow_ctx = None
     for c in contacts:
         if is_unlocked_contact(c, party_names, met_in_story_names=met_names) and can_player_dm_contact(
-            c, party_names=party_names, scenario=str((session or {}).get("scenario") or "fantasy")
+            c,
+            party_names=party_names,
+            scenario=str((session or {}).get("scenario") or "fantasy"),
+            preloaded_session=session,
         ):
             uc_copy = dict(c)
             _uc_bi = uc_copy.get("basic_info")
@@ -667,7 +682,12 @@ async def send_npc_message(session_id: int, npc_id: str, req: PhoneMessageReques
                 detail=f"{contact.get('name', 'This contact')}'s line is disconnected — they perished during an anomaly breach.",
             )
 
-        if not can_player_dm_contact(contact, party_names=party_names_dm, scenario=scen_key):
+        if not can_player_dm_contact(
+            contact,
+            party_names=party_names_dm,
+            scenario=scen_key,
+            preloaded_session=session,
+        ):
             raise HTTPException(
                 status_code=403,
                 detail="You don't have their contact info yet. Exchange phone numbers or connect on PeerPulse first.",

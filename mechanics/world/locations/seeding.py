@@ -1078,7 +1078,110 @@ def ensure_session_locations_seeded(session_id: int, scenario_key: str = "high_s
 
         return
 
+    epoch = db.get_session_schema_epoch(session_id) if session_id else 1
+    if epoch >= 2 and session_id:
+        from .hierarchy import resolve_session_location_tokens, resolve_default_sublocation, format_tiered_location_string
+        from .graph_seeder import ensure_session_spatial_graph_seeded
+        from .realms import ensure_default_realm_wrapper
 
+        pre_existing_sl_rows = []
+        pre_existing_wnodes = db.get_session_world_nodes(session_id) or []
+        if not pre_existing_wnodes:
+            with db.get_conn() as conn:
+                pre_existing_sl_rows = [
+                    dict(r)
+                    for r in conn.execute(
+                        "SELECT location_id, zone_name, primary_name, sub_name, atmosphere, is_dynamic "
+                        "FROM session_locations WHERE session_id = ? ORDER BY id ASC",
+                        (session_id,),
+                    ).fetchall()
+                ]
+
+        ensure_session_spatial_graph_seeded(session_id, scenario_key, char_name=char_name)
+        ensure_default_realm_wrapper(session_id, scenario_key)
+
+        if pre_existing_sl_rows:
+            with db.UnitOfWork():
+                for sl_row in pre_existing_sl_rows:
+                    z_pre = resolve_session_location_tokens(session_id, str(sl_row.get("zone_name") or ""), scenario_key, char_name)
+                    p_pre = resolve_session_location_tokens(session_id, str(sl_row.get("primary_name") or ""), scenario_key, char_name)
+                    s_pre = resolve_session_location_tokens(session_id, str(sl_row.get("sub_name") or ""), scenario_key, char_name)
+                    if not z_pre or not p_pre:
+                        continue
+                    db.save_session_location(
+                        session_id=session_id,
+                        location_id=str(sl_row.get("location_id") or ""),
+                        zone_name=z_pre,
+                        primary_name=p_pre,
+                        sub_name=s_pre,
+                        atmosphere=str(sl_row.get("atmosphere") or ""),
+                        is_dynamic=int(sl_row.get("is_dynamic") or 0),
+                    )
+
+        wnodes = db.get_session_world_nodes(session_id) or []
+        if wnodes:
+            node_map = {n["node_id"]: n for n in wnodes if n.get("node_id")}
+            dirty_nodes = [
+                n for n in wnodes
+                if "{" in (n.get("name") or "") or (n.get("name") or "").strip().lower() == "main area"
+            ]
+            if dirty_nodes:
+                with db.get_conn() as conn:
+                    for dn in dirty_nodes:
+                        cur_nm = str(dn.get("name") or "")
+                        fixed_nm = resolve_session_location_tokens(session_id, cur_nm, scenario_key, char_name)
+                        if fixed_nm.strip().lower() == "main area":
+                            parent = node_map.get(dn.get("parent_id")) if dn.get("parent_id") else None
+                            gparent = node_map.get(parent.get("parent_id")) if (parent and parent.get("parent_id")) else None
+                            p_lbl = parent["name"] if parent else cur_nm
+                            z_lbl = gparent["name"] if gparent else (parent["name"] if parent else "")
+                            fixed_nm = resolve_default_sublocation(
+                                p_lbl,
+                                z_lbl,
+                                session_id=session_id,
+                                scenario_key=scenario_key,
+                                char_name=char_name,
+                                nodes_by_id=node_map,
+                            )
+                        if fixed_nm and fixed_nm != cur_nm:
+                            conn.execute(
+                                "UPDATE world_nodes SET name=? WHERE session_id=? AND node_id=?",
+                                (fixed_nm, session_id, dn["node_id"]),
+                            )
+            sess_cur = db.get_session(session_id)
+            if sess_cur:
+                cur_loc_str = str(sess_cur.get("current_location") or "")
+                if "main area" in cur_loc_str.lower() or "{" in cur_loc_str:
+                    cz, cp, cs = parse_tiered_location(
+                        cur_loc_str,
+                        scenario_key=scenario_key,
+                        session_id=session_id,
+                        char_name=char_name,
+                    )
+                    if cs.strip().lower() == "main area":
+                        cs = resolve_default_sublocation(
+                            cp,
+                            cz,
+                            session_id=session_id,
+                            scenario_key=scenario_key,
+                            char_name=char_name,
+                            nodes_by_id=node_map,
+                        )
+                    healed_loc = format_tiered_location_string(cz, cp, cs)
+                    if healed_loc != cur_loc_str:
+                        db.update_session(session_id, current_location=healed_loc)
+
+            has_school_campus = is_school_scenario(scenario_key) or scenario_data.has_school_campus_mechanics(scenario_key)
+            school_name = get_session_school_name(session_id, scenario_key) if has_school_campus else None
+            _reconcile_faction_hq_locations(session_id, scenario_key, school_name)
+            _heal_misplaced_school_hq_locations(session_id, scenario_key)
+            _heal_agency_residence_and_entrances(session_id, scenario_key)
+            sess = db.get_session(session_id)
+            if sess and not sess.get("current_node_id") and sess.get("current_location"):
+                init_nid = db.resolve_node_id_from_location(session_id, sess["current_location"])
+                if init_nid:
+                    db.update_session(session_id, current_node_id=init_nid)
+            return
 
     existing = db.get_session_locations(session_id)
 

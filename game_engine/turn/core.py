@@ -12,7 +12,7 @@ from mechanics.social.relationships import safe_get_contacts
 from mechanics.narrative.intent import *
 from .dialogue import _build_dialogue_prompt_block
 from .prompts import _build_quest_and_bounty_directives, _build_player_actions_text, _build_history_context
-from game_engine.turn_context import TurnExecutionContext
+from game_engine.turn_context import SpatialGraphView, TurnExecutionContext
 from config import LLM_PASS2_TIMEOUT, LLM_STREAM_TOTAL_DEADLINE
 import scenario_data
 from game_engine.core import is_nsfw_scenario, uses_nsfw_model
@@ -419,6 +419,7 @@ __all__ = [
     "TURN_ON_PHYSICAL_ITEMS",
     "TURN_ON_SCALY_AQUATIC_ITEMS",
     "TURN_ON_WINGED_ITEMS",
+    "SpatialGraphView",
     "TurnExecutionContext",
     "TurnOutcome",
     "UNDERGARMENT_COLOR_PALETTES",

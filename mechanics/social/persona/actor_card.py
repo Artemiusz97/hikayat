@@ -17,7 +17,7 @@ Implements 3-Tier Situational Persona Gating:
       act preferences, intimate experience canon, excitement meter and climax rules.
 """
 from __future__ import annotations
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Set
 import hashlib
 import json
 import re
@@ -53,7 +53,7 @@ from mechanics.social.persona.intimacy.logic import (
     sanitize_sensitive_spots_for_species,
 )
 from mechanics.social.persona.intimacy.appearance import clean_attribute_list_string
-from mechanics.social.relationships import get_unlocked_info_level
+from mechanics.social.relationships import MAX_RELATIONSHIP, get_unlocked_info_level
 from mechanics.world.schedules import (
     get_time_block_key,
     is_schedule_transition_imminent,
@@ -145,15 +145,84 @@ def derive_scene_activity(
     return "Resting comfortably in the room, taking in the surroundings at an easy pace"
 
 
+_STATION_ROLE_PROP_HINTS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
+    (("librarian", "archivist", "bookkeeper"), ("librarian counter", "circulation", "counter", "desk", "book", "archive", "study table")),
+    (("barista", "bartender", "barkeep", "innkeeper", "merchant", "shopkeeper", "vendor", "trader", "clerk", "cashier", "receptionist", "quartermaster"), ("counter", "bar", "booth", "stall", "register", "checkout", "desk")),
+    (("teacher", "professor", "instructor", "faculty", "sensei"), ("podium", "lectern", "faculty desk", "chalkboard", "whiteboard", "desk")),
+    (("guard", "sentry", "security", "watchman", "knight", "officer", "prefect", "hall monitor"), ("guard post", "entryway", "gate", "door", "doorway", "walkway", "checkpoint")),
+    (("nurse", "doctor", "healer", "medic", "counselor"), ("examination bed", "diagnostic", "medicine", "guidance alcove", "desk", "curtain")),
+    (("council", "president", "executive", "director", "chairman"), ("executive desk", "meeting table", "podium", "desk", "table")),
+    (("coach", "athlete", "captain", "swimmer"), ("bleacher", "bench", "starting block", "track", "court", "tatami", "equipment")),
+)
+
+
+def _format_spot_for_prop(prop_name: str, role_low: str = "") -> str:
+    p_clean = str(prop_name or "").strip()
+    p_low = p_clean.lower()
+    if any(k in p_low for k in ("chair", "bench", "booth", "sofa", "couch", "bleacher", "stool", "tatami", "bed")):
+        return f"seated at {p_clean}"
+    if any(k in p_low for k in ("table", "desk")) and not any(r in role_low for r in ("teacher", "professor", "council", "guard")):
+        return f"seated at {p_clean}"
+    if any(k in p_low for k in ("counter", "podium", "lectern", "bar")) and any(
+        r in role_low for r in ("librarian", "barista", "bartender", "barkeep", "merchant", "clerk", "cashier", "teacher", "professor", "quartermaster", "receptionist")
+    ):
+        return f"standing behind {p_clean}"
+    if any(k in p_low for k in ("corner", "alcove", "shadow", "curtain", "partition")):
+        return f"settled near {p_clean}"
+    return f"positioned near {p_clean}"
+
+
+def _pick_room_prop_for_npc(
+    npc_name: str,
+    role_low: str,
+    node_props: List[Dict[str, Any]],
+    *,
+    node_id: str = "",
+    current_location: str = "",
+    occupied_slugs: Optional[Set[str]] = None,
+) -> tuple[str, str]:
+    valid_props: list[tuple[str, str]] = []
+    for raw_p in node_props:
+        if isinstance(raw_p, dict) and raw_p.get("name"):
+            nm = str(raw_p["name"]).strip()
+            sl = str(raw_p.get("slug") or re.sub(r"[-\s]+", "_", re.sub(r"[^\w\s-]", "", nm.lower()).strip())).strip()
+            if nm and sl:
+                valid_props.append((sl, nm))
+        elif isinstance(raw_p, str) and raw_p.strip():
+            nm = raw_p.strip()
+            sl = re.sub(r"[-\s]+", "_", re.sub(r"[^\w\s-]", "", nm.lower()).strip()) or "prop"
+            valid_props.append((sl, nm))
+    if not valid_props:
+        return "", ""
+
+    for role_kws, prop_kws in _STATION_ROLE_PROP_HINTS:
+        if any(rk in role_low for rk in role_kws):
+            for pk in prop_kws:
+                for sl, nm in valid_props:
+                    if pk in nm.lower():
+                        return sl, nm
+
+    occ = occupied_slugs or set()
+    pool = [(sl, nm) for sl, nm in valid_props if sl not in occ] or valid_props
+    seed_key = f"{str(npc_name or '').strip().lower()}|{str(node_id or current_location or '').strip().lower()}"
+    digest = hashlib.sha1(seed_key.encode("utf-8")).digest()
+    idx = int.from_bytes(digest[:4], "big") % len(pool)
+    return pool[idx]
+
+
 def derive_initial_micro_blocking(
     npc: Dict[str, Any],
     current_location: str = "",
     time_slot: str = "morning",
     stage_role: str = "room_bystander",
+    *,
+    node_props: Optional[List[Dict[str, Any]]] = None,
+    node_id: str = "",
+    occupied_slugs: Optional[Set[str]] = None,
 ) -> Dict[str, str]:
     """
-    Derives deterministic initial physical micro-blocking (spot, posture, active prop, prop focus, proximity)
-    for an NPC staged in a room.
+    Derives deterministic initial physical micro-blocking (spot, posture, active prop, prop focus, proximity, anchor_prop)
+    for an NPC staged in a room, grounded in actual room props when available.
     """
     if not isinstance(npc, dict):
         return {
@@ -161,6 +230,8 @@ def derive_initial_micro_blocking(
             "active_prop": "a personal satchel",
             "prop_focus": "paused_attentive" if stage_role in ("active_partner", "party_companion") else "absorbed",
             "proximity": "side_by_side" if stage_role == "party_companion" else ("conversational_distance" if stage_role == "active_partner" else "across_room"),
+            "anchor_prop_slug": "",
+            "anchor_prop_name": "",
         }
 
     basic = npc.get("basic_info") or {}
@@ -225,11 +296,27 @@ def derive_initial_micro_blocking(
         spot = "leaning against the room wall"
         prop = "a small personal notebook"
 
+    anchor_slug = ""
+    anchor_name = ""
+    if node_props:
+        anchor_slug, anchor_name = _pick_room_prop_for_npc(
+            str(npc.get("name") or ""),
+            role,
+            node_props,
+            node_id=node_id,
+            current_location=current_location,
+            occupied_slugs=occupied_slugs,
+        )
+        if anchor_name:
+            spot = _format_spot_for_prop(anchor_name, role_low=role)
+
     return {
         "spot_and_posture": spot,
         "active_prop": prop,
         "prop_focus": focus,
         "proximity": prox,
+        "anchor_prop_slug": anchor_slug,
+        "anchor_prop_name": anchor_name,
     }
 
 
@@ -632,14 +719,61 @@ def build_actor_direction_card(
         lines.append(f"  * Visible Tell: {npc.get('visible_tell_text')}")
     lines.append(f"  * Immediate Agenda: {agenda}")
 
-    # Situational Speech Register
-    from mechanics.social.roster_tags import derive_age_group, is_school_scenario
-    if is_school_scenario(scen_key):
-        npc_age = npc.get("age_group") or derive_age_group(grade=npc.get("grade") or basic.get("grade") or "", role=role, scen_key=scen_key)
-        if npc_age == "adult":
-            lines.append("  * Speech Register: Adult authority / professional figure. Expects respectful formality from students (e.g. Mr./Ms./Dr./Coach/Sensei). Speaks with authoritative guidance, mentorship, or adult discipline; never uses teenage peer slang.")
-        else:
-            lines.append("  * Speech Register: Student peer. Uses casual, contemporary youth banter with fellow students. Uses polite respect and formal address when speaking to adults/faculty.")
+    # Situational Speech Register (Unified across ALL scenarios)
+    from mechanics.social.hierarchy import (
+        resolve_social_standing as _ac_resolve_standing,
+        resolve_deference_protocol as _ac_resolve_protocol,
+        build_actor_speech_register_line as _ac_build_register,
+    )
+    _ac_sess = session if isinstance(session, dict) else {}
+    _ac_factions = _ac_sess.get("_cached_factions") or _ac_sess.get("factions")
+    _ac_lang = str(_ac_sess.get("narration_language") or _ac_sess.get("language") or "en")
+    _ac_cur_min = _ac_sess.get("current_minute", curr_min)
+    _ac_npc_st = _ac_resolve_standing(
+        npc,
+        factions=_ac_factions,
+        scenario=scen_key,
+        is_player=False,
+        location=curr_loc,
+        current_minute=_ac_cur_min,
+    )
+    _ac_proto = None
+    if isinstance(player_char, dict) and player_char:
+        _ac_proto = _ac_resolve_protocol(
+            player_char,
+            npc,
+            session=_ac_sess,
+            factions=_ac_factions,
+            relationship={"affinity": score, "track": track},
+            bystanders=bystander_names or [],
+            location=curr_loc,
+            is_private=not bool(bystander_names),
+            language=_ac_lang,
+            narrative_style=str(_ac_sess.get("narrative_style") or ""),
+            is_speaker_player=True,
+            is_target_player=False,
+        )
+        # Check reverse_superior if casual upward result and player outranks NPC
+        if _ac_proto.mode == "peer_casual":
+            _ac_rev_proto = _ac_resolve_protocol(
+                npc,
+                player_char,
+                session=_ac_sess,
+                factions=_ac_factions,
+                relationship={"affinity": score, "track": track},
+                bystanders=bystander_names or [],
+                location=curr_loc,
+                is_private=not bool(bystander_names),
+                language=_ac_lang,
+                narrative_style=str(_ac_sess.get("narrative_style") or ""),
+                is_speaker_player=False,
+                is_target_player=True,
+            )
+            if _ac_rev_proto.is_reverse:
+                _ac_proto = _ac_rev_proto
+    _reg_line = _ac_build_register(_ac_npc_st, _ac_proto, language=_ac_lang)
+    if _reg_line:
+        lines.append(f"  * {_reg_line}")
 
     # Micro-Blocking & Prop Continuity
     blocking = npc.get("micro_blocking")
@@ -663,6 +797,21 @@ def build_actor_direction_card(
     if not in_active_erotic:
         lines.append(f"  * Physical Blocking & Prop: Proximity is {prox.replace('_', ' ')}; currently {spot} with {prop} (Prop Focus: {focus.replace('_', ' ')}).")
         lines.append(f"  * [CHOICE & PROP GROUNDING: `next_choices` should include at least 1 option that interacts with {name}'s physical spot, proximity, or active prop ({prop}).]")
+    else:
+        grounded_surface = ""
+        if isinstance(session, dict):
+            grounded_surface = str(session.get("focal_point") or "").strip()
+            if not grounded_surface and isinstance(session.get("scene_stage_state"), dict):
+                p_anc_map = session["scene_stage_state"].get("player_anchors")
+                if isinstance(p_anc_map, dict):
+                    for _anc_v in p_anc_map.values():
+                        if isinstance(_anc_v, dict) and _anc_v.get("focal_point"):
+                            grounded_surface = str(_anc_v["focal_point"]).strip()
+                            break
+        if not grounded_surface and isinstance(blocking, dict):
+            grounded_surface = str(blocking.get("anchor_prop_name") or "").strip()
+        if grounded_surface and "outside the locked entrance" not in grounded_surface.lower():
+            lines.append(f"  * [GROUNDED SCENE SURFACE: {grounded_surface}]")
 
     # Live Scene Composure Momentum
     comp_state = npc.get("composure_state")
@@ -933,7 +1082,7 @@ def build_actor_direction_card(
 
     # ── Relational Memory & Open Threads ──
     lines.append("[Relational Standing & Open Threads]")
-    lines.append(f"  * Affinity: {score}/100 ({track.capitalize()} Track)")
+    lines.append(f"  * Affinity: {score}/{MAX_RELATIONSHIP} ({track.capitalize()} Track)")
     emo_tone = str(npc.get("emotional_tone") or "").strip()
     if emo_tone:
         lines.append(f"  * Emotional State toward Player: {emo_tone.capitalize()}")

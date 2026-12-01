@@ -17,7 +17,6 @@ import {
   ScrollText,
   Share2,
   Sliders,
-  Smartphone,
   User,
   Users,
   X,
@@ -55,7 +54,7 @@ import { usePhone } from '../hooks/usePhone';
 import { useSettings } from '../hooks/useSettings';
 import { useUiPreferences } from '../theme/UiPreferencesProvider';
 import { formatCleanLocation } from '../utils/locationFormat';
-import { formatCleanDeviceName } from '../utils/consumables';
+import { resolveLocalizedDeviceName } from '../utils/phoneDevice';
 import { isAnomalousScenarioKey, isValidSessionId } from '../utils/session';
 import { matchesNpcIdentity, resolveSceneNpcProfile } from '../utils/npcProfile';
 import { isAnomalousNpc, normalizeActorName } from '../utils/sceneTargets';
@@ -135,6 +134,8 @@ const GameView = ({
   const [targetContactPulse, setTargetContactPulse] = useState(0);
   const [inspectedSceneNpc, setInspectedSceneNpc] = useState(null);
   const [phoneInitialNpc, setPhoneInitialNpc] = useState(null);
+  const [prefillActionText, setPrefillActionText] = useState('');
+  const [prefillActionPulse, setPrefillActionPulse] = useState(0);
   const [isStealthActive, setIsStealthActive] = useState(false);
   const [stealthError, setStealthError] = useState(null);
   const stealthPendingRef = useRef(false);
@@ -641,15 +642,12 @@ const GameView = ({
   const isSmartphoneAvailable = Boolean(
     session?.smartphone_available ?? phone.phoneData?.is_supported ?? phone.phoneData?.supported ?? false
   );
-  const cleanDeviceName = formatCleanDeviceName(
-    phone.branding?.device_name || t('nav.smartphone', 'Smartphone')
-  );
+  const cleanDeviceName = resolveLocalizedDeviceName(t, phone.branding, session);
   const phoneAlertCount =
     (phone.appointments?.length || 0) + (phone.mediaGallery?.length || 0);
   const hasUtilityAlert = Boolean(
     character?.pending_stat_points ||
       unreadChatCount > 0 ||
-      hasPhoneAlerts ||
       (isAnomalous &&
         (session?.contracts_hud?.has_breach ||
           session?.contracts_hud?.available_count > 0))
@@ -775,6 +773,17 @@ const GameView = ({
     handleConsumeTargetContact,
   };
 
+  const handlePrefillAction = useCallback((text) => {
+    const clean = String(text || '');
+    if (!clean) return;
+    setPrefillActionText(clean);
+    setPrefillActionPulse((prev) => prev + 1);
+  }, []);
+
+  const handleConsumePrefillAction = useCallback(() => {
+    setPrefillActionText('');
+  }, []);
+
   const topLeftControlsProps = {
     session,
     leftPanel: hud.leftPanel,
@@ -783,6 +792,12 @@ const GameView = ({
     processingTurn: turnBusy,
     inCombat,
     hasUtilityAlert,
+    isSmartphoneAvailable,
+    onOpenPhone: () => setPhoneModalOpen(true),
+    phoneModalOpen,
+    hasPhoneAlerts,
+    phoneAlertCount,
+    cleanDeviceName,
     onToggleUtility: () => toggleLeftPanel('utility'),
     onToggleWorldMap: handleToggleWorldMapDrawer,
     onOpenTimeSkip: () => {
@@ -838,6 +853,7 @@ const GameView = ({
     <ActionPanel
       choices={session.choices || []}
       session={session}
+      currentUserId={user?.user_id}
       selectedCombatTarget={selectedCombatTarget}
       onSelectCombatTarget={setSelectedCombatTarget}
       onAction={handleAction}
@@ -874,6 +890,9 @@ const GameView = ({
       onExitToDashboard={exitToDashboard}
       collapsed={hud.actionBarCollapsed}
       onToggleCollapse={() => toggleHudField('actionBarCollapsed')}
+      prefillActionText={prefillActionText}
+      prefillActionPulse={prefillActionPulse}
+      onConsumePrefillAction={handleConsumePrefillAction}
     />
   );
 
@@ -904,7 +923,7 @@ const GameView = ({
                       origin="left"
                       className={`pointer-events-auto flex-1 min-h-0 flex overflow-hidden ${
                         hud.leftPanel === 'map'
-                          ? 'w-[min(48vw,clamp(30rem,32vw,39rem))]'
+                          ? 'w-[min(56vw,clamp(36rem,39vw,47rem))]'
                           : 'w-[min(46vw,clamp(26.5rem,30vw,37rem))]'
                       }`}
                     >
@@ -947,7 +966,7 @@ const GameView = ({
               </AnimatePresence>
             </div>
 
-            {/* Bottom Dock Row: Collapsible Special Actions Dock + Dedicated Smartphone + Action Choices */}
+            {/* Bottom Dock Row: Collapsible Special Actions Dock + Action Choices */}
             <div className="shrink-0 flex items-end gap-3 min-w-0">
               <AcrylicPanel
                 variant="panel"
@@ -1009,26 +1028,6 @@ const GameView = ({
                 </CollapsibleSection>
               </AcrylicPanel>
 
-              {isSmartphoneAvailable && (
-                <MotionButton
-                  type="button"
-                  disabled={inCombat}
-                  onClick={() => setPhoneModalOpen(true)}
-                  title={hasPhoneAlerts ? `${cleanDeviceName} (${phoneAlertCount})` : cleanDeviceName}
-                  aria-label={cleanDeviceName}
-                  className={`hk-acrylic-pill w-10 h-10 grid place-items-center shrink-0 relative ${
-                    phoneModalOpen
-                      ? 'text-fantasy-accent ring-1 ring-fantasy-accent/60'
-                      : 'text-gray-100 hover:text-fantasy-accent'
-                  } disabled:opacity-45 disabled:cursor-not-allowed`}
-                >
-                  <Smartphone size={18} />
-                  {hasPhoneAlerts && (
-                    <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-pink-400 animate-pulse" />
-                  )}
-                </MotionButton>
-              )}
-
               <div className="flex-1 min-w-0">
                 {renderActionPanel()}
               </div>
@@ -1042,7 +1041,7 @@ const GameView = ({
             </div>
 
             <div className="flex-1 min-h-0 flex flex-col justify-between gap-2.5">
-              <div className="min-h-0 flex flex-col gap-2 max-h-[54%] pointer-events-auto">
+              <div className="min-h-0 flex-initial flex flex-col gap-2 pointer-events-auto">
                 <EpistemicWatchStrip
                   session={session}
                   collapsed={hud.epistemicCollapsed}
@@ -1055,16 +1054,17 @@ const GameView = ({
                   onQuickAction={handleAction}
                   collapsed={hud.npcsCollapsed}
                   onToggleCollapse={() => toggleHudField('npcsCollapsed')}
-                  className="flex-1"
+                  className="min-h-0"
                 />
               </div>
 
-              <div className="min-h-0 flex flex-col justify-end max-h-[46%] pointer-events-auto">
+              <div className="min-h-0 shrink-0 flex flex-col justify-end max-h-[42%] pointer-events-auto">
                 <LatestOutcomeCard
                   session={session}
                   collapsed={hud.outcomeCollapsed}
                   onToggleCollapse={() => toggleHudField('outcomeCollapsed')}
                   onOpenHistory={() => setHistoryModalOpen(true)}
+                  className="max-h-full"
                 />
               </div>
             </div>
@@ -1089,7 +1089,7 @@ const GameView = ({
           </main>
 
           {/* Slim Non-Scrolling Bottom Quick-Access Strip */}
-          <div className={`shrink-0 grid ${isSmartphoneAvailable ? 'grid-cols-[repeat(4,minmax(0,1fr))_2.75rem]' : 'grid-cols-4'} gap-1.5`}>
+          <div className="shrink-0 grid grid-cols-4 gap-1.5">
             <MotionButton
               onClick={() => setMobileSheet('npcs')}
               className="hk-acrylic-pill min-h-[2.75rem] sm:h-10 py-1 px-1.5 sm:px-2 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-xs font-semibold text-gray-100 min-w-0 relative"
@@ -1131,26 +1131,6 @@ const GameView = ({
                 <span className="sm:static absolute top-1.5 right-2 w-1.5 h-1.5 rounded-full bg-fantasy-accent animate-pulse shrink-0" />
               )}
             </MotionButton>
-
-            {isSmartphoneAvailable && (
-              <MotionButton
-                type="button"
-                disabled={inCombat}
-                onClick={() => setPhoneModalOpen(true)}
-                title={hasPhoneAlerts ? `${cleanDeviceName} (${phoneAlertCount})` : cleanDeviceName}
-                aria-label={cleanDeviceName}
-                className={`hk-acrylic-pill min-h-[2.75rem] sm:h-10 py-1 px-1.5 flex items-center justify-center min-w-0 relative ${
-                  phoneModalOpen
-                    ? 'text-fantasy-accent ring-1 ring-fantasy-accent/60'
-                    : 'text-gray-100 hover:text-fantasy-accent'
-                } disabled:opacity-45 disabled:cursor-not-allowed`}
-              >
-                <Smartphone size={16} />
-                {hasPhoneAlerts && (
-                  <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-pink-400 animate-pulse shrink-0" />
-                )}
-              </MotionButton>
-            )}
           </div>
         </div>
       )}
@@ -1183,7 +1163,11 @@ const GameView = ({
                     exit={reducedMotion ? { opacity: 0 } : { opacity: 0, x: -24 }}
                     transition={reducedMotion ? { duration: 0.14 } : SPRING_PANEL}
                     onClick={(e) => e.stopPropagation()}
-                    className="hk-acrylic relative w-[min(30rem,94dvw)] h-full flex overflow-hidden z-10"
+                    className={`hk-acrylic relative ${
+                      hud.leftPanel === 'map'
+                        ? 'w-[min(35rem,94dvw)]'
+                        : 'w-[min(30rem,94dvw)]'
+                    } h-full flex overflow-hidden z-10`}
                   >
                     <GameLeftDrawerContent {...leftDrawerProps} />
                   </motion.div>
@@ -1316,11 +1300,13 @@ const GameView = ({
         settings={settings}
         inCombat={inCombat}
         isStealthActive={isStealthActive}
+        waitingForParty={waitingForParty}
         processingTurn={turnBusy}
         rerollImage={rerollImage}
         rerollingImage={rerollingImage}
         handleFastTravel={handleFastTravel}
         handleAction={handleAction}
+        handlePrefillAction={handlePrefillAction}
         handleSessionLoaded={handleSessionLoaded}
         refreshCharacter={refreshCharacter}
         historyModalOpen={historyModalOpen}

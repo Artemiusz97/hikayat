@@ -9,14 +9,19 @@ Handles:
 4. Fog-of-War `"???"` Dossier fact selection, Gift preference auto-unmasking, and co-op earshot fan-out.
 """
 
+import logging
 import re
 from typing import Any
 
 import db
+from mechanics.narrative.intent import is_movement_intent
 from mechanics.social import locales, pacing
+from mechanics.social.hierarchy.resolver import clear_npc_etiquette_strikes
 from mechanics.social.relationships import safe_get_contacts
 import mechanics.social.persona as persona
 import mechanics.social.relationship_graph as rg
+
+log = logging.getLogger(__name__)
 
 RESPECTS_FRICTION_TOKENS: tuple[str, ...] = (
     "proud",
@@ -385,8 +390,23 @@ def evaluate_social_turn_consequences(
                 pass
 
     # 4. Clearing Clear-the-Air gate when a clear_the_air stance succeeds
+    #    Gate reset + etiquette strike reset commit together in one UnitOfWork (nested-safe).
+    cleared_etiquette_strikes: dict[str, int] | None = None
     if cat == "clear_the_air" and tier in ("success", "crit_success", "critical_success") and session_id:
-        db.clear_clear_the_air_gate(session_id, npc_name)
+        try:
+            with db.UnitOfWork():
+                db.clear_clear_the_air_gate(session_id, npc_name)
+                sess_cta = db.get_session(session_id) or {}
+                raw_strikes = sess_cta.get("etiquette_strikes")
+                if isinstance(raw_strikes, dict) and raw_strikes:
+                    cleaned_strikes = clear_npc_etiquette_strikes(raw_strikes, npc_name)
+                    if len(cleaned_strikes) != len(raw_strikes):
+                        db.update_session(session_id, extra={"etiquette_strikes": cleaned_strikes or None})
+                    cleared_etiquette_strikes = cleaned_strikes
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception as cta_exc:
+            log.warning("Clear-the-Air reset failed for %s in session %s: %s", npc_name, session_id, cta_exc)
 
     # 5. Connected bystander reactions (partners, allies, rivals; unrelated bystanders stay 0)
     bystander_deltas = _evaluate_bystander_deltas(
@@ -419,6 +439,7 @@ def evaluate_social_turn_consequences(
         "rival_sparked": rival_sparked,
         "bystander_deltas": bystander_deltas,
         "discoveries": discoveries,
+        "cleared_etiquette_strikes": cleared_etiquette_strikes,
     }
 
 
@@ -1312,6 +1333,8 @@ def apply_v50_social_turn_for_npc(
         )
         magic_backfire = bool(conseq.get("magic_backfire"))
         adj_delta = int(conseq.get("adjusted_affinity_delta") or 0)
+        if conseq.get("cleared_etiquette_strikes") is not None and isinstance(session, dict):
+            session["etiquette_strikes"] = dict(conseq["cleared_etiquette_strikes"])
 
         is_on_date = False
         try:
@@ -1531,9 +1554,27 @@ def finalize_v50_social_turn(
         return
     sess = session if isinstance(session, dict) else {}
     primary_act = actions[0] if (actions and isinstance(actions[0], dict)) else None
-    active_dps = list(outcome.get("dialogue_partners") or sess.get("dialogue_partners") or [])
+    _out_dps = outcome.get("dialogue_partners")
+    active_dps = list(
+        _out_dps
+        if ("dialogue_partners" in outcome and _out_dps is not None)
+        else (sess.get("dialogue_partners") or [])
+    )
     if not is_intimate_turn and active_dps:
-        lead_dp = str((primary_act or {}).get("target_npc") or active_dps[0] or "").strip()
+        _p_intent = str((primary_act or {}).get("intent") or "").strip().lower()
+        _cand_tgt = (
+            str((primary_act or {}).get("target_npc") or "").strip()
+            if (_p_intent == "accompanied_travel" or not is_movement_intent(_p_intent))
+            else ""
+        )
+        _known_scene_or_dp = {str(x).strip().lower() for x in active_dps if str(x or "").strip()}
+        for _sn in (all_scene_npcs or []):
+            _sn_nm = (_sn.get("name") if isinstance(_sn, dict) else str(_sn or "")).strip()
+            if _sn_nm:
+                _known_scene_or_dp.add(_sn_nm.lower())
+        if _cand_tgt and _cand_tgt.lower() not in _known_scene_or_dp:
+            _cand_tgt = ""
+        lead_dp = (_cand_tgt or str(active_dps[0] or "")).strip()
         if lead_dp and db.canon_social_npc_id(lead_dp) not in handled_npc_ids:
             extra = apply_v50_social_turn_for_npc(
                 session_id=session_id,
@@ -1564,7 +1605,7 @@ def finalize_v50_social_turn(
             dedup_pills.append(p)
 
     outcome["social_feedback_pills"] = dedup_pills
-    if latest_mood and (outcome.get("dialogue_partners") or sess.get("dialogue_partners")):
+    if latest_mood and active_dps:
         outcome["active_dialogue_mood"] = latest_mood
     else:
         outcome["active_dialogue_mood"] = None

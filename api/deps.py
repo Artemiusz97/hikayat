@@ -544,6 +544,7 @@ class StartAdventureRequest(BaseModel):
     appearance: Optional[Dict[str, Any]] = None
     slot: Optional[int] = 1
     character_id: Optional[int] = None
+    async_start: Optional[bool] = False
 
     @field_validator("scenario", mode="before")
     @classmethod
@@ -569,6 +570,9 @@ class ActionRequest(BaseModel):
     combat_target: Optional[str] = None
     intent: Optional[str] = None
     target_npc: Optional[str] = None
+    target_prop_slug: Optional[str] = None
+    prop_action: Optional[str] = None
+    sub_intent: Optional[str] = None
     skip_minutes: Optional[int] = None
     sleep_mode: Optional[str] = None
     is_stealth: Optional[bool] = False

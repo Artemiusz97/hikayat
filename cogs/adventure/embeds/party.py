@@ -172,7 +172,7 @@ def _party_vitals_text(session: dict) -> str:
     return _truncate_field_value("\n".join(lines), 1024)
 
 
-def _location_text(session: dict, char_name: str = "") -> str:
+def _location_text(session: dict, char_name: str = "", user_id: int | None = None) -> str:
     loc = session.get("current_location") or "Unknown"
     from mechanics.world.locations import get_zone_emoji, is_transit_location, parse_tiered_location
     if is_transit_location(loc):
@@ -181,6 +181,19 @@ def _location_text(session: dict, char_name: str = "") -> str:
     z, p, s = parse_tiered_location(loc, scen_key, session_id=session.get("id", 0), char_name=char_name)
     z_emoji = get_zone_emoji(z, scen_key)
     loc_str = f"{z_emoji} {format_tiered_location_string(z, p, s)}"
+    stage_st = session.get("scene_stage_state") if isinstance(session.get("scene_stage_state"), dict) else {}
+    from mechanics.world.locations import get_player_anchor_record
+
+    p_anchor = get_player_anchor_record(session, user_id=user_id, char_name=char_name)
+    focal_pt = str(p_anchor.get("focal_point") or "").strip()
+    if focal_pt and focal_pt.lower() not in loc_str.lower():
+        cover_tag = " 🛡️" if p_anchor.get("cover_active") else ""
+        loc_str = f"{loc_str} • 📍 {focal_pt}{cover_tag}"
+    barrier = stage_st.get("active_threshold_barrier")
+    if isinstance(barrier, dict) and barrier.get("label"):
+        b_lbl = str(barrier["label"]).strip()
+        if b_lbl and b_lbl.lower() != focal_pt.lower():
+            loc_str = f"{loc_str} • 🔒 {b_lbl}"
     return _truncate_field_value(loc_str, 1024)
 
 

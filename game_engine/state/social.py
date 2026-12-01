@@ -3,6 +3,7 @@ from typing import Dict, Any, List, Optional, Set
 from .constants import *
 from .helpers import get_combined_narrative, is_check_success
 from .reducers import _evaluate_npc_milestones, _resolve_current_turn_1based
+from mechanics.social.hierarchy import prune_stale_etiquette_strikes
 import re
 import sqlite3
 import logging
@@ -196,6 +197,62 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
                         add_commitment(**(cm_op.get("kwargs") or {}))
             except Exception as _cm_err:
                 log.warning("Failed committing staged commitment ops: %s", _cm_err)
+
+        staged_strikes = _pre_social.get("staged_etiquette_strikes") or {}
+        if staged_strikes and isinstance(staged_strikes, dict):
+            try:
+                # Always merge against the DB row (never a possibly stale in-memory copy, e.g. after a
+                # Clear-the-Air reset wrote the DB but not the caller's session dict).
+                fresh_s = db.get_session(session_id) or {}
+                existing_es = dict(fresh_s.get("etiquette_strikes") or {})
+                merged_es = prune_stale_etiquette_strikes(existing_es, staged_strikes)
+                db.update_session(session_id, extra={"etiquette_strikes": merged_es or None})
+                if isinstance(session, dict):
+                    session["etiquette_strikes"] = merged_es
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception as _es_err:
+                log.warning("Failed committing staged etiquette strikes: %s", _es_err)
+
+        staged_cta_ops = _pre_social.get("staged_clear_the_air_ops") or []
+        if staged_cta_ops:
+            _cta_turn = int(
+                (outcome.get("_target_turn") if isinstance(outcome, dict) else 0)
+                or (session.get("turn_count") if isinstance(session, dict) else 0)
+                or 1
+            )
+            for cta_op in staged_cta_ops:
+                if not isinstance(cta_op, dict) or not cta_op.get("npc_name"):
+                    continue
+                try:
+                    db.set_clear_the_air_gate(
+                        session_id,
+                        str(cta_op["npc_name"]),
+                        reason=str(cta_op.get("reason") or "etiquette_breach"),
+                        turn_updated=_cta_turn,
+                    )
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception as _cta_err:
+                    log.warning("Failed committing staged etiquette Clear-the-Air gate: %s", _cta_err)
+
+        etq_aff_deltas = _pre_social.get("etiquette_affinity_deltas") or {}
+        if etq_aff_deltas and isinstance(etq_aff_deltas, dict):
+            for _etq_npc, _etq_d in etq_aff_deltas.items():
+                if not _etq_npc or not int(_etq_d or 0):
+                    continue
+                try:
+                    db.upsert_contact(
+                        session_id=session_id,
+                        npc_id=str(_etq_npc).strip().lower().replace(" ", "_"),
+                        name=str(_etq_npc).strip(),
+                        character_id=first_char_id,
+                        delta_score=int(_etq_d),
+                    )
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception as _ead_err:
+                    log.debug("Failed applying etiquette affinity delta for %s: %s", _etq_npc, _ead_err)
   
     # Commit staged or inline epistemic containment actions (hush_bribe, confide, deny, proof, etc.)
     _containment_sub_set = {
@@ -2452,6 +2509,12 @@ def resolve_pre_turn_social_and_disclosures(
     revealed_attributes: List[str] = []
     disclosed_appearances: List[Dict[str, Any]] = []
     staged_commitment_ops: List[Dict[str, Any]] = []
+    staged_etiquette_strikes: Dict[str, int] = {}
+    staged_clear_the_air_ops: List[Dict[str, Any]] = []
+    forced_dialogue_exit_npcs: List[str] = []
+    etiquette_breach_turn: bool = False
+    etiquette_affinity_deltas: Dict[str, int] = {}
+    etiquette_faction_updates: List[Dict[str, Any]] = []
 
     # Check whether any co-op action explicitly addresses or targets specific NPC(s) (D15)
     from game_engine.matching import matches_keyword_boundary
@@ -3032,6 +3095,192 @@ def resolve_pre_turn_social_and_disclosures(
         except Exception as e:
             log.warning("Pre-turn faction resolution error: %s", e)
 
+    # Deterministic Pre-Turn Hierarchy Etiquette Escalation (Intent-Fair: neutral=0, respectful=+1, breach=Strike 1/2)
+    # prepare.py already attaches `_etiquette_eval` for each submitted action; DB reads here are lazy and
+    # batched so neutral / pre-evaluated turns cost zero queries. Combat turns never evaluate etiquette.
+    try:
+        from mechanics.social.hierarchy import (
+            classify_player_etiquette_intent as _st_classify_etq,
+            resolve_deference_protocol as _st_resolve_proto,
+        )
+        from mechanics.social.relationships import is_contact_eligible as _st_is_eligible
+
+        _etq_candidates: List[tuple] = []
+        if not session.get("nearby_enemies"):
+            for _a_etq in norm_actions:
+                _ev_pre = _a_etq.get("_etiquette_eval") if isinstance(_a_etq.get("_etiquette_eval"), dict) else None
+                if _ev_pre is not None and str(_ev_pre.get("verdict") or "neutral") == "neutral":
+                    continue
+                _a_lbl = str(_a_etq.get("label") or _a_etq.get("action") or "").strip()
+                _tgt_nm_e = str((_ev_pre or {}).get("target_npc") or _a_etq.get("target_npc") or primary_target or "").strip()
+                if _tgt_nm_e and (_ev_pre is not None or _a_lbl):
+                    _etq_candidates.append((_a_lbl, _ev_pre, _tgt_nm_e))
+
+        _etq_cache: Dict[str, Any] = {}
+
+        def _etq_prime_all() -> None:
+            if not session_id:
+                _etq_cache.setdefault("factions", list(session.get("_cached_factions") or []))
+                _etq_cache.setdefault("lore", [])
+                _etq_cache.setdefault("contacts", {})
+                return
+
+            def _do_prime() -> None:
+                _etq_cache["factions"] = list(session.get("_cached_factions") or (db.get_factions(session_id) or []))
+                _etq_cache["lore"] = list((db.get_lorebook(session_id) or {}).get("person") or [])
+                _c_map: Dict[str, Dict[str, Any]] = {}
+                for _c_r in (db.get_contacts(session_id, character_id=first_char_id) or []):
+                    if isinstance(_c_r, dict):
+                        for _ck in (_c_r.get("name"), _c_r.get("npc_id")):
+                            if _ck:
+                                _c_map[str(_ck).strip().lower()] = _c_r
+                _etq_cache["contacts"] = _c_map
+
+            if db.is_in_uow():
+                _do_prime()
+            else:
+                with db.ReadUnitOfWork():
+                    _do_prime()
+
+        def _etq_data(key: str) -> Any:
+            if key not in _etq_cache:
+                _etq_prime_all()
+            return _etq_cache[key]
+
+        _etq_stage = session.get("pre_turn_stage_npcs") or session.get("current_npcs") or []
+        _etq_lang = str(session.get("narration_language") or session.get("language") or "en")
+        _etq_day = int(session.get("current_day") or 1)
+        _etq_scen = str(session.get("scenario") or "fantasy")
+        _etq_strikes_cur = dict(session.get("etiquette_strikes") or {}) if isinstance(session.get("etiquette_strikes"), dict) else {}
+        _etq_bumped_keys: Set[str] = set()
+
+        for _a_lbl, _ev_etq, _tgt_nm_e in _etq_candidates:
+            _tgt_low_e = _tgt_nm_e.lower()
+            _c_row_e = _etq_data("contacts").get(_tgt_low_e) or _etq_data("contacts").get(_tgt_low_e.replace(" ", "_"))
+            _st_ent_e = next((n for n in _etq_stage if isinstance(n, dict) and str(n.get("name", "")).strip().lower() == _tgt_low_e), {})
+            _lr_ent_e = next((l for l in _etq_data("lore") if isinstance(l, dict) and str(l.get("name", "")).strip().lower() == _tgt_low_e), {})
+            _merged_e = dict(_lr_ent_e)
+            _merged_e.update(_st_ent_e)
+            if isinstance(_c_row_e, dict):
+                for _ck_e in ("relationship_score", "track", "basic_info", "gender", "unlocked_traits"):
+                    if _c_row_e.get(_ck_e) is not None and not _merged_e.get(_ck_e):
+                        _merged_e[_ck_e] = _c_row_e[_ck_e]
+            if not _merged_e.get("name"):
+                _merged_e["name"] = _tgt_nm_e
+
+            if _ev_etq is None:
+                _bys_e = [
+                    n for n in _etq_stage
+                    if isinstance(n, dict) and n.get("name") and str(n.get("name")).strip().lower() != _tgt_low_e
+                ]
+                try:
+                    from mechanics.social import relationship_graph as _rg_etq
+                    _ties_etq = (_rg_etq.get_ties(session_id, _tgt_low_e.replace(" ", "_")) or []) if session_id else []
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception:
+                    _ties_etq = []
+                _proto_st = _st_resolve_proto(
+                    player_char,
+                    _merged_e,
+                    session=session,
+                    factions=_etq_data("factions"),
+                    relationship=_c_row_e or _merged_e,
+                    social_ties=_ties_etq,
+                    bystanders=_bys_e,
+                    location=str(session.get("current_location") or ""),
+                    is_private=not bool(_bys_e),
+                    language=_etq_lang,
+                    narrative_style=str(session.get("narrative_style") or ""),
+                    is_speaker_player=True,
+                    is_target_player=False,
+                )
+                _ev_etq = _st_classify_etq(_a_lbl, _proto_st, language=_etq_lang)
+
+            if not isinstance(_ev_etq, dict):
+                continue
+            _verdict = str(_ev_etq.get("verdict") or "neutral")
+            if _verdict == "neutral":
+                continue
+
+            _t_bi = _merged_e.get("basic_info") if isinstance(_merged_e.get("basic_info"), dict) else {}
+            _t_role = str(_merged_e.get("role") or _t_bi.get("role") or "")
+            _t_srt = str(_merged_e.get("social_role_type") or _t_bi.get("social_role_type") or "")
+            _t_eligible = bool(
+                _st_is_eligible(name=_merged_e, role=_t_role, scenario=_etq_scen, session_id=session_id, social_role_type=_t_srt)
+            )
+            _t_fac = str(_t_bi.get("faction") or _t_bi.get("faction_affiliation") or _merged_e.get("faction") or "").strip()
+            if not _t_fac and _verdict == "breach":
+                for _kf_e in _etq_data("factions"):
+                    if not isinstance(_kf_e, dict):
+                        continue
+                    _fid_e = str(_kf_e.get("faction_id") or "")
+                    if _fid_e and _fid_e == str(_t_bi.get("faction_id") or _merged_e.get("faction_id") or ""):
+                        _t_fac = str(_kf_e.get("name") or _fid_e)
+                        break
+                    for _lr_e in (_kf_e.get("leadership_roster") or []):
+                        if isinstance(_lr_e, dict) and str(_lr_e.get("name") or "").strip().lower() == _tgt_low_e:
+                            _t_fac = str(_kf_e.get("name") or _fid_e)
+                            break
+                    if _t_fac:
+                        break
+
+            if _verdict == "respectful":
+                directives.append(
+                    f"[PRE-TURN ETIQUETTE GOODWILL]: {_tgt_nm_e} notes {player_name}'s proper respect and formal address, answering with warmer regard."
+                )
+                if _t_eligible:
+                    etiquette_affinity_deltas[_tgt_nm_e] = etiquette_affinity_deltas.get(_tgt_nm_e, 0) + 1
+            elif _verdict == "breach":
+                etiquette_breach_turn = True
+                _s_key_e = f"{_etq_day}:{_tgt_low_e}"
+                if _s_key_e in _etq_bumped_keys:
+                    # At most one strike per NPC per turn: multiple breaches in one turn never skip the Strike 1 warning.
+                    continue
+                _etq_bumped_keys.add(_s_key_e)
+                _cur_strk = int(staged_etiquette_strikes.get(_s_key_e, _etq_strikes_cur.get(_s_key_e, 0)) or 0) + 1
+                _t_tier_e = int(_ev_etq.get("target_tier") or 3)
+                if _cur_strk == 1:
+                    staged_etiquette_strikes[_s_key_e] = 1
+                    _pen_1 = -5 if _t_tier_e >= 5 else -3
+                    if _t_eligible:
+                        etiquette_affinity_deltas[_tgt_nm_e] = etiquette_affinity_deltas.get(_tgt_nm_e, 0) + _pen_1
+                    if _t_fac:
+                        etiquette_faction_updates.append({
+                            "faction_name": _t_fac,
+                            "delta_score": -3,
+                            "notes": f"Etiquette breach (Strike 1) toward {_tgt_nm_e}.",
+                            "_pre_turn_resolved": True,
+                        })
+                    directives.append(
+                        f"[PRE-TURN ETIQUETTE BREACH — STRIKE 1]: {_tgt_nm_e} visibly bristles at {player_name}'s breach of protocol and delivers a sharp formal reprimand (warning only — keep dialogue open)."
+                    )
+                else:
+                    staged_etiquette_strikes[_s_key_e] = 2
+                    if _t_eligible:
+                        etiquette_affinity_deltas[_tgt_nm_e] = etiquette_affinity_deltas.get(_tgt_nm_e, 0) - 6
+                    if _t_fac:
+                        etiquette_faction_updates.append({
+                            "faction_name": _t_fac,
+                            "delta_score": -5,
+                            "notes": f"Repeated etiquette breach (Strike 2) toward {_tgt_nm_e}.",
+                            "_pre_turn_resolved": True,
+                        })
+                    staged_clear_the_air_ops.append({"npc_name": _tgt_nm_e, "reason": "etiquette_breach"})
+                    if _tgt_nm_e not in forced_dialogue_exit_npcs:
+                        forced_dialogue_exit_npcs.append(_tgt_nm_e)
+                    directives.append(
+                        f"[PRE-TURN ETIQUETTE BREACH — STRIKE 2 (AUDIENCE TERMINATED)]: {_tgt_nm_e} coldly terminates the audience and dismisses {player_name} from their presence. "
+                        f"Transition cleanly back to Open Exploration so the player can later make formal amends via Clear the Air (NEVER kill, arrest-softlock, or fail quests)."
+                    )
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception as _etq_pre_err:
+        log.debug("Pre-turn etiquette escalation skipped: %s", _etq_pre_err)
+
+    if etiquette_faction_updates:
+        faction_updates.extend(etiquette_faction_updates)
+
     containment_ops: List[Dict[str, Any]] = []
     _ep_subs = {
         "hush_bribe",
@@ -3148,7 +3397,7 @@ def resolve_pre_turn_social_and_disclosures(
         target_npc=primary_target,
         location_str=session.get("current_location", ""),
     )
-    if witness_res.get("witness_spotted") and witness_res.get("directive"):
+    if (witness_res.get("witness_spotted") or witness_res.get("sightline_warning")) and witness_res.get("directive"):
         directives.append(witness_res["directive"])
 
     res = {
@@ -3165,6 +3414,11 @@ def resolve_pre_turn_social_and_disclosures(
         "witness_detection": witness_res,
         "containment_ops": containment_ops,
         "pending_outfit_requests": pending_outfit_requests,
+        "staged_etiquette_strikes": staged_etiquette_strikes,
+        "staged_clear_the_air_ops": staged_clear_the_air_ops,
+        "forced_dialogue_exit_npcs": forced_dialogue_exit_npcs,
+        "etiquette_breach_turn": etiquette_breach_turn,
+        "etiquette_affinity_deltas": etiquette_affinity_deltas,
     }
     session["_pre_turn_social_res"] = res
     return res

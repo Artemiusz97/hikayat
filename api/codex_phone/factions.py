@@ -61,6 +61,11 @@ def _factions_need_seed_or_sync(session_id: int) -> bool:
             )
             if not (isinstance(existing_roster, list) and len(existing_roster) == expected_cnt):
                 return True
+            anom_state = session.get("anomalous_faction_state")
+            if not (isinstance(anom_state, dict) and anom_state.get("faction_archetype_key")):
+                return True
+            if not session.get("world_ending_anomaly"):
+                return True
         for f in raw_factions:
             roster = f.get("leadership_roster") or []
             if is_spirit_court_faction(f):
@@ -105,7 +110,9 @@ def _enrich_factions_list(session_id: int, user_id: int | None = None, *, allow_
                 log.warning("Faction lazy-seed/sync failed for session %s: %s", session_id, exc)
 
         agent_dossier = (
-            get_agent_dossier_summary(session_id, lookup_uid) if is_anom else {"is_anomalous_incursions": False}
+            get_agent_dossier_summary(session_id, lookup_uid, persist_db=allow_seed)
+            if is_anom
+            else {"is_anomalous_incursions": False}
         )
         if is_anom and isinstance(agent_dossier, dict):
             arc_key = str(session.get("current_arc") or session.get("chapter_number") or session.get("act_number") or 1)

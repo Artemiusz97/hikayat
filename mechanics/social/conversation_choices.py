@@ -766,22 +766,44 @@ def is_choice_allowed_for_partner_profile(
                 if not any(vd in dest_raw or dest_raw in vd for vd in valid_dests if len(vd) >= 4):
                     return False
 
-    # Block flirt_chemistry / romantic advances on Faculty, Merchants, Clerks, and non-contact roles
+    # Block flirt_chemistry / romantic advances on Faculty, Merchants, Clerks, and non-contact roles.
+    # Phone contact exchange is gated strictly on contact eligibility (not flirt eligibility) with session context.
     scen_key = str((session or {}).get("scenario") or "fantasy")
-    if str(c_dict.get("intent") or "").lower() == "party_recruit":
+    c_intent = str(c_dict.get("intent") or "").lower()
+    if c_intent == "party_recruit":
         scen_low = scen_key.lower()
         if int(profile.get("score", 0)) < 0 or "slice_of_life" in scen_low or ("high_school" in scen_low and "anomalous" not in scen_low):
             return False
+    if c_intent == "phone_contact_exchange":
+        from mechanics.social.relationships import is_contact_eligible
+        sess_id_chk = int((session or {}).get("id") or 0) if isinstance(session, dict) else 0
+        target_ent = (
+            profile.get("contact")
+            or profile.get("scene_npc")
+            or profile.get("lore_entity")
+            or str(profile.get("name") or "")
+        )
+        return bool(
+            is_contact_eligible(
+                target_ent,
+                role=str(profile.get("role") or ""),
+                scenario=scen_key,
+                session_id=sess_id_chk,
+                preloaded_session=session if isinstance(session, dict) else None,
+                skip_session_lookup=not bool(sess_id_chk),
+            )
+        )
     allows_flirt = deck._npc_allows_flirt(
         str(profile.get("name") or ""),
         profile.get("scene_npc"),
         profile.get("contact"),
         scen_key,
+        session=session if isinstance(session, dict) else None,
     )
     if not allows_flirt:
         if (
             str(c_dict.get("category") or "").lower() == "flirt_chemistry"
-            or str(c_dict.get("intent") or "").lower() in ("romantic_confession", "phone_contact_exchange")
+            or c_intent == "romantic_confession"
             or _ROMANTIC_ADVANCE_RE.search(lbl)
         ):
             return False
@@ -789,10 +811,19 @@ def is_choice_allowed_for_partner_profile(
     return True
 
 
-def build_pinned_leave_choice(partners: List[str]) -> Dict[str, Any]:
+def build_pinned_leave_choice(
+    partners: List[str],
+    protocol: Any = None,
+    *,
+    language: str = "en",
+) -> Dict[str, Any]:
     """Builds the standardized, pinned Band 4 Leave Conversation choice."""
     clean_partners = [str(p).strip() for p in (partners or []) if str(p).strip()]
-    label = f"Leave conversation with {clean_partners[0]}" if len(clean_partners) == 1 else "Leave conversation"
+    if protocol is not None:
+        from mechanics.social.hierarchy import build_formal_exit_label
+        label = build_formal_exit_label(clean_partners, protocol=protocol, language=language)
+    else:
+        label = f"Leave conversation with {clean_partners[0]}" if len(clean_partners) == 1 else "Leave conversation"
     return {
         "label": label,
         "stat": "NONE",
@@ -1597,6 +1628,8 @@ def pin_dialogue_exit_last(
     choices: List[Dict[str, Any]],
     partners: Optional[List[str]],
     max_total: int = 8,
+    protocol: Any = None,
+    language: str = "en",
 ) -> List[Dict[str, Any]]:
     """Keeps Stage 2 locks intact, pins Pre-Exit Utilities right above Leave Conversation, and caps at max_total."""
     clean_partners = [str(p).strip() for p in (partners or []) if str(p).strip()]
@@ -1625,7 +1658,11 @@ def pin_dialogue_exit_last(
             )
         ):
             if exit_choice is None:
-                exit_choice = c if c.get("_pinned_dialogue_exit") else build_pinned_leave_choice(clean_partners)
+                exit_choice = (
+                    c
+                    if c.get("_pinned_dialogue_exit")
+                    else build_pinned_leave_choice(clean_partners, protocol=protocol, language=language)
+                )
             continue
         if _is_pre_exit_utility_choice(c):
             utilities.append(c)
@@ -1633,7 +1670,7 @@ def pin_dialogue_exit_last(
             body.append(c)
 
     if exit_choice is None:
-        exit_choice = build_pinned_leave_choice(clean_partners)
+        exit_choice = build_pinned_leave_choice(clean_partners, protocol=protocol, language=language)
 
     utilities.sort(key=_utility_sort_rank)
     avail_body = max(0, max_total - 1 - len(utilities))
@@ -1667,6 +1704,7 @@ def ensure_active_dialogue_exit_choice(
     partners: Any = ...,
     outcome: Optional[Dict[str, Any]] = None,
     max_total: int = 8,
+    protocol: Any = None,
 ) -> List[Any]:
     """Ensures active non-combat, non-intimate, non-barrier dialogue menus retain a pinned Leave option."""
     if not choices or any(not isinstance(c, dict) for c in choices):

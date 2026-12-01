@@ -8,6 +8,7 @@ import {
   Settings,
 } from 'lucide-react';
 import { formatClockTime } from '../../utils/timeFormat';
+import { resolveLocalizedDeviceName } from '../../utils/phoneDevice';
 import { useUiPreferences } from '../../theme/UiPreferencesProvider';
 import { resolveTimeOfDayPhase, TIME_OF_DAY_GRADES } from '../../theme/backgrounds';
 import { EASE_OUT, SPRING_PANEL, isTopEscapeLayer, registerEscapeLayer } from '../Common/MotionPrimitives';
@@ -418,7 +419,7 @@ const PhoneModal = ({
             ref={phoneDialogRef}
             role="dialog"
             aria-modal="true"
-            aria-label={branding?.device_name || t('nav.smartphone', 'Smartphone')}
+            aria-label={resolveLocalizedDeviceName(t, branding, session)}
             data-phone-style={uiStyle}
             tabIndex={-1}
             initial={reduced ? { opacity: 0 } : { opacity: 0, y: 18, scale: 0.96 }}

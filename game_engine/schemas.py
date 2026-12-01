@@ -41,14 +41,14 @@ SCENE_SCHEMA = f"""{{
   "image_prompt": "string, a short (1-2 sentence) visual description of the opening scene"
 }}"""
 
-ACTOR_POSE_FIELD = """{"Character Name": {"posture": "standing|seated|kneeling|leaning|...", "holding": "item name or Empty hands"}}"""
+ACTOR_POSE_FIELD = """{"Character Name": {"posture": "standing|seated|kneeling|leaning|...", "holding": "item name or Empty hands", "anchor_prop": "optional room prop [slug] or spot", "proximity": "optional: across_room|conversational_distance|side_by_side|personal_space"}}"""
 
 OUTCOME_SCHEMA = f"""{{
   "scene_title": "string, 2-5 word atmospheric narrative chapter heading (e.g. 'Echoes in the Stacks')",
   "outcome_narrative": "string, paragraphs narrating exclusively the execution and immediate consequence of the NEW action: (1) how the player carries out their immediate choice with class/race flavor, (2) the immediate outcome and instant NPC reaction based on the check tier. Focus strictly on executing the player's immediate decision. NEVER repeat, recap, or re-quote past dialogue/events from RECENT HISTORY; start immediately from the new action and move forward. FOLLOW THE ACTIVE STYLE DIRECTIVE for paragraph count and vocabulary tone. For 'Failure' or 'Critical Failure', enforce FAIL-FORWARD: narrate complications, escalations, or success-at-a-cost rather than static roadblocks. Do NOT contradict the check tier.",
   "next_narrative": "string, paragraphs establishing exclusively the subsequent scene aftermath: environmental shifts, physical atmosphere, what NPCs do or say next, and new tension leading into the upcoming choices. Do NOT re-narrate or re-hash the action execution from `outcome_narrative`. FOLLOW THE ACTIVE STYLE DIRECTIVE for paragraph count and vocabulary tone. FOLLOW THE ACTIVE DIALOGUE DIRECTIVE for how much spoken dialogue to include.",
   "next_choices": [
-    {{"label": "string (contextual roleplay or exploration action matching active PACING word count)", "stat": "STR|PER|END|CHA|INT|AGI|LUK|ITEM|NONE", "requirement": 0-12, "mp_cost": 0, "topic_id": "string (optional: exact topic_id from [PRE-TURN SOCIAL SEEDS] when in dialogue, else empty)", "category": "string (optional: social category from [PRE-TURN SOCIAL SEEDS] when in dialogue, else empty)", "intent": "general_action|dialogue_init|dialogue_exit|movement|social_invite|phone_contact_exchange|romantic_confession|affection_touch|intimate_act|disclosure_inquiry|investigate_clue|area_scout|stealth_covert|rest_sleep|party_recruit|gift_offer|merchant_trade|inspect_board|media_capture|phone_comm", "sub_intent": "string (optional: kiss|foreplay|manual_give|manual_receive|manual_mutual|oral_give|oral_receive|oral_mutual|intercourse|anal_give|anal_receive|anal_mutual|aftercare|redress|date|confession|lockpick|pickpocket|gamble|use_item|deduce_clues|explore|combat_flee or empty)", "target_npc": "string (exact NPC name if targeting an NPC, else empty)", "ends_dialogue": false, "dismisses_npc": false, "gold_spent": 0, "triggers_loot_roll": false}}
+    {{"label": "string (contextual roleplay or exploration action matching active PACING word count)", "stat": "STR|PER|END|CHA|INT|AGI|LUK|ITEM|NONE", "requirement": 0-12, "mp_cost": 0, "topic_id": "string (optional: exact topic_id from [PRE-TURN SOCIAL SEEDS] when in dialogue, else empty)", "category": "string (optional: social category from [PRE-TURN SOCIAL SEEDS] when in dialogue, else empty)", "intent": "general_action|dialogue_init|dialogue_exit|movement|social_invite|phone_contact_exchange|romantic_confession|affection_touch|intimate_act|disclosure_inquiry|investigate_clue|area_scout|stealth_covert|rest_sleep|party_recruit|gift_offer|merchant_trade|inspect_board|media_capture|phone_comm", "sub_intent": "string (optional: kiss|foreplay|manual_give|manual_receive|manual_mutual|oral_give|oral_receive|oral_mutual|intercourse|anal_give|anal_receive|anal_mutual|aftercare|redress|date|confession|lockpick|pickpocket|gamble|use_item|deduce_clues|explore|combat_flee or empty)", "target_npc": "string (exact NPC name if targeting an NPC, else empty)", "target_prop_slug": "string (optional: exact [slug] of target room prop if interacting with/moving to/hiding behind one, else empty)", "prop_action": "string (optional: move|hide|search|interact or empty)", "ends_dialogue": false, "dismisses_npc": false, "gold_spent": 0, "triggers_loot_roll": false}}
   ],
   "cast_events": [{CAST_EVENT_FIELD}],
   "actor_poses": {ACTOR_POSE_FIELD},
@@ -77,12 +77,12 @@ NARRATIVE_SENTINEL_FORMAT = """Respond using these exact section headers in plai
 <Raw prose paragraphs establishing the subsequent scene aftermath, environmental atmosphere, NPC reactions/dialogue, and forward tension. Do NOT re-hash @@OUTCOME.>
 
 @@CHOICES
-- <STR|PER|END|CHA|INT|AGI|LUK|ITEM|NONE> | <0-12> | [optional: topic_id=<id> | category=<cat> | ends_dialogue=true | target=<Exact NPC Name>] | <contextual action label matching active PACING word count>
+- <STR|PER|END|CHA|INT|AGI|LUK|ITEM|NONE> | <0-12> | [optional: topic_id=<id> | category=<cat> | ends_dialogue=true | target=<Exact NPC Name> | target_prop_slug=<prop_slug> | prop_action=<move|hide|search|interact>] | <contextual action label matching active PACING word count>
 (Provide 2-5 genuinely meaningful choices grounded strictly in the immediate room and present NPCs. Free actions use NONE | 0.)
 
 @@META
 memory: <1 concise sentence of notable personal fact/promise an active NPC remembers, or none>
-pose: <Character Name> | <posture> | <held item or Empty hands>
+pose: <Character Name> | <posture> | <held item or Empty hands> | [optional: anchor_prop=<prop_slug_or_spot> | proximity=<across_room|conversational_distance|side_by_side|personal_space>]
 cast: <arrive|depart|engage> | <Exact NPC Name> | <male|female> | <short physical descriptor> | <brief reason>
 epistemic: <Target NPC> | <fact_key> | <1-line summary> | <proof_ref>
 (Omit any @@META line that does not apply this turn.)"""
@@ -99,7 +99,7 @@ COMBAT_SENTINEL_FORMAT = """Respond using these exact section headers in plain t
 
 @@META
 memory: <1 concise sentence if a memorable combat turning point occurred, or none>
-pose: <Character Name> | <posture> | <held item or Empty hands>
+pose: <Character Name> | <posture> | <held item or Empty hands> | [optional: anchor_prop=<prop_slug_or_spot> | proximity=<across_room|conversational_distance|side_by_side|personal_space>]
 cast: <arrive|depart|engage> | <Exact NPC Name> | <male|female> | <short physical descriptor> | <brief reason>
 (Omit any @@META line that does not apply this turn.)"""
 
@@ -119,6 +119,8 @@ CLASSIFY_SCHEMA = """{
   "sub_intent": "string (optional: kiss|foreplay|manual_give|manual_receive|manual_mutual|oral_give|oral_receive|oral_mutual|intercourse|anal_give|anal_receive|anal_mutual|aftercare|redress|date|confession|lockpick|pickpocket|gamble|use_item|deduce_clues|explore|combat_flee or empty)",
   "target_npc": "string (exact NPC name if targeting an NPC, else empty)",
   "target_location": "string (destination place name if intent is movement, else empty)",
+  "target_prop_slug": "string (exact [slug] from Room Props if action targets a listed room prop in any language, or short spot label, else empty)",
+  "prop_action": "string (move|hide|search|interact or empty)",
   "ends_dialogue": false,
   "dismisses_npc": false,
   "gold_spent": 0,

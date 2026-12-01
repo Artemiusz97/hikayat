@@ -16,6 +16,20 @@ from typing import Dict, Any, List, Optional, Set
 
 logger = logging.getLogger("hikayat.mechanics.narrative.intent")
 
+MOVEMENT_INTENTS: frozenset[str] = frozenset({
+    "movement",
+    "travel",
+    "fast_travel",
+    "move",
+    "move_location",
+    "accompanied_travel",
+})
+
+
+def is_movement_intent(intent: Any) -> bool:
+    """Return True when `intent` represents a spatial movement or travel action."""
+    return str(intent or "").strip().lower() in MOVEMENT_INTENTS
+
 
 # ==============================================================================
 # 1. INTENT CATEGORIES & DATA SCHEMAS
@@ -327,6 +341,10 @@ RESIDENCE_VISIT_RE = re.compile(
 HALLWAY_CORRIDOR_RE = re.compile(
     r"\b(?:hallway|corridor|hallways|corridors|stairwell|stairs|passage|passageway)\b",
     re.I
+)
+_HALLWAY_ENTER_PREFIX_RE = re.compile(
+    r"\b(?:enter|step\s+(?:out\s+)?into|walk\s+into|into)\s+",
+    re.I,
 )
 
 # Room / Facility exit patterns
@@ -1048,7 +1066,7 @@ def classify_action_intent(action_text: str, context: Optional[IntentContext] = 
             )
 
         # Check hallway/corridor transitions
-        if HALLWAY_CORRIDOR_RE.search(act_lower) and any(pfx in act_lower for pfx in ("enter ", "step into ", "walk into ", "step out into ", "into ")):
+        if HALLWAY_CORRIDOR_RE.search(act_lower) and _HALLWAY_ENTER_PREFIX_RE.search(act_lower):
             return ActionIntent(
                 category=IntentCategory.MOVEMENT,
                 target_entity="Hallway",

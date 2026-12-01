@@ -2,6 +2,7 @@
 from __future__ import annotations
 from contextlib import nullcontext
 from typing import Any, Tuple, Optional
+import copy
 import json
 import logging
 import random
@@ -13,11 +14,14 @@ from game_engine.npcs.presence import classify_scene_npcs
 from game_engine.core import _get_npc_name
 from game_engine.turn_context import resolve_target_turn
 from mechanics.world.locations import (
+    RESERVED_STAGE_STATE_KEYS,
     extract_movement_destination,
     get_primary_location_name,
     get_zone_location_name,
-    parse_tiered_location,
+    humanize_focal_point,
     is_location_engine_enabled,
+    parse_tiered_location,
+    resolve_player_actor_key,
 )
 from mechanics.world.mobility import (
     get_session_dialogue_partners,
@@ -27,6 +31,150 @@ from mechanics.social.relationships import safe_get_contacts
 from mechanics.world.schedules import get_time_block_key
 
 log = logging.getLogger(__name__)
+
+
+def _resolve_anchor_char_name(
+    act_obj: Any,
+    party: Any = None,
+    fallback: str = "",
+) -> str:
+    """Resolves canonical character name for a player anchor record to avoid runtime DB lookups."""
+    if isinstance(act_obj, dict):
+        nm = str(act_obj.get("character_name") or act_obj.get("char_name") or "").strip()
+        if nm:
+            return nm
+        raw_uid = act_obj.get("user_id")
+        if raw_uid is not None and party:
+            try:
+                target_uid = int(raw_uid)
+            except (TypeError, ValueError):
+                target_uid = None
+            if target_uid is not None:
+                for item in party:
+                    c_row = item[0] if isinstance(item, (tuple, list)) and item else item
+                    if isinstance(c_row, dict) and str(c_row.get("user_id") or "") == str(target_uid):
+                        p_nm = str(c_row.get("name") or "").strip()
+                        if p_nm:
+                            return p_nm
+    return str(fallback or "").strip()
+
+
+def _resolve_action_anchor_update(
+    act_obj: Any,
+    *,
+    sess_id: Any,
+    raw_curr: str,
+    curr_node_id: Optional[str],
+    scen_key: str,
+    detailed_props: list[dict],
+    char_name: str = "",
+) -> dict[str, Any]:
+    """Resolves micro-spatial anchor intent (`step_out`, `focal_point`, or `architectural_room`) for a single action."""
+    from mechanics.world.locations.movement import resolve_hybrid_sublocation_or_focal_point
+    from mechanics.world.locations.seeds import STEP_OUT_COVER_KEYWORDS, resolve_actor_anchor_prop
+
+    act_lbl = act_obj.get("label", "") if isinstance(act_obj, dict) else str(act_obj or "")
+    act_low = act_lbl.lower()
+    act_sub = str(act_obj.get("sub_intent") or "").strip().lower() if isinstance(act_obj, dict) else ""
+    act_int = str(act_obj.get("intent") or "").strip().lower() if isinstance(act_obj, dict) else ""
+    act_slug = str(act_obj.get("target_prop_slug") or "").strip() if isinstance(act_obj, dict) else ""
+    act_prop_action = str(act_obj.get("prop_action") or "").strip().lower() if isinstance(act_obj, dict) else ""
+
+    is_step_out = (
+        act_sub == "step_out_cover"
+        or any(k in act_low for k in STEP_OUT_COVER_KEYWORDS)
+    )
+    if is_step_out:
+        return {
+            "matched": True,
+            "kind": "step_out",
+            "focal_point": "",
+            "anchor_prop_slug": "",
+            "cover_active": False,
+            "location": raw_curr,
+            "node_id": curr_node_id,
+        }
+
+    wants_cover = (
+        act_prop_action == "hide"
+        or bool(isinstance(act_obj, dict) and (act_obj.get("is_stealth") or act_obj.get("stance") == "stealth"))
+        or act_sub == "hide"
+        or act_int == "stealth_covert"
+        or any(k in act_low for k in ("take cover", "hide behind", "duck behind", "crouch behind", "shelter behind", "slip behind"))
+    )
+
+    # Priority 1: Structured target_prop_slug (matches seeded room prop OR accepts plausible unlisted spot as ephemeral focal_point)
+    if act_slug:
+        anchor_info = resolve_actor_anchor_prop(
+            act_slug,
+            detailed_props,
+            session_id=int(sess_id or 0),
+            node_id=str(curr_node_id or ""),
+            scenario_key=scen_key,
+            char_name=char_name,
+        )
+        prop_info = anchor_info.get("prop_info") or {}
+        can_cover = bool(prop_info.get("is_hiding_spot") or int(prop_info.get("cover_bonus") or 0) >= 2)
+        if anchor_info.get("anchor_prop_slug") or anchor_info.get("anchor_prop_name"):
+            is_eph = bool(anchor_info.get("is_ephemeral"))
+            raw_fp_label = str(
+                (anchor_info.get("anchor_prop_name") if is_eph else (anchor_info.get("matched_prop_name") or anchor_info.get("anchor_prop_name")))
+                or act_slug
+            )
+            fp_label = humanize_focal_point(
+                raw_fp_label,
+                detailed_props=detailed_props,
+                session_id=int(sess_id or 0),
+                node_id=str(curr_node_id or ""),
+                scenario_key=scen_key,
+                char_name=char_name,
+            )
+            return {
+                "matched": True,
+                "kind": "focal_point",
+                "focal_point": fp_label,
+                "anchor_prop_slug": "" if is_eph else str(anchor_info.get("anchor_prop_slug") or ""),
+                "is_ephemeral": is_eph,
+                "cover_active": bool(wants_cover and can_cover),
+                "location": raw_curr,
+                "node_id": curr_node_id,
+            }
+
+    hybrid_res = resolve_hybrid_sublocation_or_focal_point(sess_id, raw_curr, curr_node_id, act_lbl, scen_key=scen_key)
+    if not hybrid_res.get("matched"):
+        return {"matched": False}
+    if hybrid_res.get("kind") == "focal_point":
+        fp_val = str(hybrid_res.get("focal_point") or "").strip()
+        anchor_info = resolve_actor_anchor_prop(
+            fp_val,
+            detailed_props,
+            session_id=int(sess_id or 0),
+            node_id=str(curr_node_id or ""),
+            scenario_key=scen_key,
+            char_name=char_name,
+        )
+        is_eph = bool(anchor_info.get("is_ephemeral"))
+        fp_val = humanize_focal_point(
+            fp_val,
+            detailed_props=detailed_props,
+            session_id=int(sess_id or 0),
+            node_id=str(curr_node_id or ""),
+            scenario_key=scen_key,
+            char_name=char_name,
+        )
+        prop_info = anchor_info.get("prop_info") or {}
+        can_cover = bool(prop_info.get("is_hiding_spot") or int(prop_info.get("cover_bonus") or 0) >= 2)
+        return {
+            "matched": True,
+            "kind": "focal_point",
+            "focal_point": fp_val,
+            "anchor_prop_slug": "" if is_eph else str(anchor_info.get("anchor_prop_slug") or ""),
+            "is_ephemeral": is_eph,
+            "cover_active": bool(wants_cover and can_cover),
+            "location": hybrid_res.get("location") or raw_curr,
+            "node_id": hybrid_res.get("node_id") or curr_node_id,
+        }
+    return hybrid_res
 
 
 def _session_has_world_nodes(sess_id: Any) -> bool:
@@ -795,15 +943,51 @@ def compute_pre_turn_stage(
                 mig_res = migrate_session_to_spatial_graph(sess_id)
                 if mig_res and mig_res.get("current_node_id"):
                     session["current_node_id"] = mig_res["current_node_id"]
+                if ctx is not None:
+                    ctx.invalidate("spatial_graph")
             except Exception:
                 pass
     old_primary = get_primary_location_name(raw_curr)
     parsed_z = get_zone_location_name(raw_curr) if raw_curr else ""
 
+    session["travel_minutes_elapsed"] = 0
     is_movement = False
     movement_dest_str = ""
     effective_location = raw_curr
-    focal_point: Optional[str] = session.get("focal_point") or None
+    _entry_fp_cname = _resolve_anchor_char_name(
+        actions[0] if actions else None,
+        party=party,
+        fallback=str(session.get("character_name") or ""),
+    )
+    focal_point: Optional[str] = (
+        humanize_focal_point(
+            session.get("focal_point"),
+            session_id=int(sess_id or 0),
+            node_id=str(session.get("current_node_id") or ""),
+            scenario_key=scen_key,
+            char_name=_entry_fp_cname,
+        )
+        or None
+    )
+    old_focal_point: Optional[str] = focal_point
+    route_traversed_nodes: list[str] = []
+    prev_node_id: str = str(session.get("current_node_id") or "").strip()
+    _existing_stage_st = session.get("scene_stage_state") if isinstance(session.get("scene_stage_state"), dict) else {}
+    player_anchors: dict[str, dict[str, Any]] = (
+        copy.deepcopy(_existing_stage_st.get("player_anchors"))
+        if isinstance(_existing_stage_st.get("player_anchors"), dict)
+        else {}
+    )
+    active_barrier: Optional[dict[str, Any]] = (
+        copy.deepcopy(_existing_stage_st.get("active_threshold_barrier"))
+        if isinstance(_existing_stage_st.get("active_threshold_barrier"), dict)
+        else None
+    )
+    lead_act_key = resolve_player_actor_key(actions[0] if actions else None, session=session, party=party)
+    lead_anchor_shifted = False
+    lead_action_stealth_or_retreat = False
+    player_took_prop_anchor_this_turn = False
+    anchored_actor_keys: set[str] = set()
     stage_directives: list[str] = []
     schedule_departed_npcs: list[str] = []
     effective_node_id: Optional[str] = None
@@ -827,6 +1011,16 @@ def compute_pre_turn_stage(
 
     cached_stage_contacts: Optional[list] = None
     cached_stage_roster: Optional[list] = None
+
+    def _get_gv():
+        if ctx is not None and sess_id and hasattr(ctx, "spatial_graph"):
+            gv = ctx.spatial_graph
+            return gv if getattr(gv, "nodes_by_id", None) is not None else None
+        return None
+
+    def _invalidate_gv() -> None:
+        if ctx is not None and hasattr(ctx, "invalidate"):
+            ctx.invalidate("spatial_graph")
 
     def _get_stage_contacts() -> list:
         nonlocal cached_stage_contacts
@@ -1006,7 +1200,7 @@ def compute_pre_turn_stage(
 
     # Check movement intent across actions (only when not in active combat)
     if not is_movement and not is_in_combat(session) and actions:
-        from mechanics.world.locations.movement import is_movement_action, resolve_hybrid_sublocation_or_focal_point
+        from mechanics.world.locations.movement import is_movement_action
 
         _ALLOWED_FREEFORM_MOVE_INTENTS = (
             "", "general_action", "movement", "travel", "fast_travel", "move",
@@ -1135,11 +1329,15 @@ def compute_pre_turn_stage(
                     move_action_intent = a_int
 
         curr_nid = session.get("current_node_id") or (db.resolve_node_id_from_location(sess_id, raw_curr) if sess_id else None)
+        _gv = _get_gv()
         curr_realm_id = ""
         if sess_id and curr_nid:
             try:
-                from mechanics.world.locations.realms import get_node_realm_id
-                curr_realm_id = get_node_realm_id(sess_id, str(curr_nid))
+                if _gv is not None and _gv.nodes_by_id:
+                    curr_realm_id = _gv.realm_id_by_node.get(str(curr_nid), "")
+                else:
+                    from mechanics.world.locations.realms import get_node_realm_id
+                    curr_realm_id = get_node_realm_id(sess_id, str(curr_nid))
             except Exception:
                 curr_realm_id = ""
 
@@ -1157,7 +1355,13 @@ def compute_pre_turn_stage(
                 a_int = str(a.get("intent") or "").strip().lower() if isinstance(a, dict) else ""
                 if a_int not in _ALLOWED_FREEFORM_MOVE_INTENTS:
                     continue
-                matched_nid = match_freeform_spatial_destination(sess_id, curr_nid, lbl, intent=a_int)
+                matched_nid = match_freeform_spatial_destination(
+                    sess_id,
+                    curr_nid,
+                    lbl,
+                    intent=a_int,
+                    graph_view=_gv,
+                )
                 if matched_nid:
                     target_nid = matched_nid
                     break
@@ -1218,14 +1422,62 @@ def compute_pre_turn_stage(
 
             # Open-World vs. Campus Freeform Unmatched Destination Resolution (D10)
             if not target_nid and (target_loc_candidate or move_action_lbl):
-                cand_lbl = move_action_lbl or (actions[0].get("label", "") if isinstance(actions[0], dict) else str(actions[0]))
+                cand_act = actions[0] if actions else {}
+                cand_lbl = move_action_lbl or (cand_act.get("label", "") if isinstance(cand_act, dict) else str(cand_act))
                 # Check micro-positioning / hybrid sub-location first so local room props aren't flagged as invalid exits
-                hybrid_probe = resolve_hybrid_sublocation_or_focal_point(sess_id, raw_curr, curr_nid, cand_lbl, scen_key=scen_key)
+                from mechanics.world.locations.seeds import get_detailed_node_props
+                _probe_props = (
+                    get_detailed_node_props(
+                        int(sess_id or 0),
+                        str(curr_nid or ""),
+                        scenario_key=scen_key,
+                        props_ctx=_gv.props_ctx if _gv is not None else None,
+                    )
+                    if curr_nid
+                    else []
+                )
+                _probe_act = cand_act if isinstance(cand_act, dict) and cand_act.get("label") == cand_lbl else {"label": cand_lbl, "target_prop_slug": cand_act.get("target_prop_slug") if isinstance(cand_act, dict) else ""}
+                _probe_cname = _resolve_anchor_char_name(cand_act, party=party)
+                hybrid_probe = _resolve_action_anchor_update(
+                    _probe_act,
+                    sess_id=sess_id,
+                    raw_curr=raw_curr,
+                    curr_node_id=curr_nid,
+                    scen_key=scen_key,
+                    detailed_props=_probe_props,
+                    char_name=_probe_cname,
+                )
                 is_threshold_turn_back = any(k in cand_lbl.lower() for k in ("turn back", "step away", "step back", "return to campus"))
                 if hybrid_probe.get("matched") and not (is_privacy_action and not privacy_check_passed):
-                    if hybrid_probe.get("kind") == "focal_point":
-                        focal_point = hybrid_probe.get("focal_point")
+                    if hybrid_probe.get("kind") == "step_out":
+                        _pa_step = {"focal_point": "", "anchor_prop_slug": "", "cover_active": False}
+                        if _probe_cname:
+                            _pa_step["char_name"] = _probe_cname
+                        player_anchors[lead_act_key] = _pa_step
+                        player_took_prop_anchor_this_turn = True
+                        anchored_actor_keys.add(lead_act_key)
+                        focal_point = ""
+                        session["focal_point"] = ""
+                        lead_anchor_shifted = True
+                    elif hybrid_probe.get("kind") == "focal_point":
+                        _prev_a_p = dict(player_anchors.get(lead_act_key) or {})
+                        _new_fp_p = str(hybrid_probe.get("focal_point") or "")
+                        _new_slug_p = str(hybrid_probe.get("anchor_prop_slug") or "")
+                        _new_cov_p = bool(hybrid_probe.get("cover_active", False))
+                        focal_point = _new_fp_p
                         session["focal_point"] = focal_point
+                        _pa_fp = {
+                            "focal_point": _new_fp_p,
+                            "anchor_prop_slug": _new_slug_p,
+                            "cover_active": _new_cov_p,
+                        }
+                        if _probe_cname:
+                            _pa_fp["char_name"] = _probe_cname
+                        player_anchors[lead_act_key] = _pa_fp
+                        player_took_prop_anchor_this_turn = True
+                        anchored_actor_keys.add(lead_act_key)
+                        if _prev_a_p.get("anchor_prop_slug") != _new_slug_p or _prev_a_p.get("focal_point") != _new_fp_p:
+                            lead_anchor_shifted = True
                         if hybrid_probe.get("location") and hybrid_probe["location"] != raw_curr:
                             effective_location = hybrid_probe["location"]
                             movement_dest_str = effective_location
@@ -1252,6 +1504,8 @@ def compute_pre_turn_stage(
                         if target_nid:
                             effective_node_id = target_nid
                             session["current_node_id"] = target_nid
+                            _invalidate_gv()
+                            _gv = _get_gv()
                 elif not hybrid_probe.get("matched") and not is_threshold_turn_back:
                     unmatched_res = resolve_unmatched_movement_destination(
                         sess_id,
@@ -1267,6 +1521,8 @@ def compute_pre_turn_stage(
                             stage_directives.append(unmatched_res["directive"])
                     elif unmatched_res.get("spawned_node_id"):
                         target_nid = unmatched_res["spawned_node_id"]
+                        _invalidate_gv()
+                        _gv = _get_gv()
                         if unmatched_res.get("directive"):
                             stage_directives.append(unmatched_res["directive"])
 
@@ -1286,7 +1542,11 @@ def compute_pre_turn_stage(
                 is_at_access_point_in_memory,
             )
             _cur_turn_num = len(session.get("history") or []) + 1
-            _nodes_map_v = {n["node_id"]: n for n in (db.get_session_world_nodes(sess_id) or []) if n.get("node_id")}
+            _nodes_map_v = (
+                dict(_gv.nodes_by_id)
+                if (_gv is not None and _gv.nodes_by_id)
+                else {n["node_id"]: n for n in (db.get_session_world_nodes(sess_id) or []) if n.get("node_id")}
+            )
             if move_sub_intent == "starship_jump":
                 _v_rid = vessel_realm_candidate or curr_realm_id
                 _v_rules = get_realm_rules(_nodes_map_v.get(_v_rid))
@@ -1297,7 +1557,10 @@ def compute_pre_turn_stage(
                 else:
                     _j_res = execute_starship_jump(sess_id, _v_rid, target_realm_candidate, turn_number=_cur_turn_num, persist_db=persist_db)
                     if _j_res.get("success"):
-                        if not persist_db:
+                        if persist_db:
+                            _invalidate_gv()
+                            _gv = _get_gv()
+                        else:
                             pending_realm_ops["starship_jump"] = {
                                 "vessel_realm_id": _v_rid,
                                 "target_realm_id": target_realm_candidate,
@@ -1334,7 +1597,10 @@ def compute_pre_turn_stage(
                         persist_db=persist_db,
                     )
                     if _rc_res.get("success"):
-                        if not persist_db:
+                        if persist_db:
+                            _invalidate_gv()
+                            _gv = _get_gv()
+                        else:
                             pending_realm_ops["recall_starship"] = {
                                 "vessel_realm_id": _rc_res.get("vessel_realm_id", vessel_realm_candidate),
                                 "current_node_id": str(curr_nid),
@@ -1388,6 +1654,9 @@ def compute_pre_turn_stage(
                     turn_number=_cur_turn_u,
                     from_node_id=str(curr_nid or ""),
                 )
+                if _ur.get("ok"):
+                    _invalidate_gv()
+                    _gv = _get_gv()
             else:
                 _ct_chk = can_unseal_chinatown_shortcut(sess_id, user_id=_uid_u or None)
                 _ur = {"ok": False}
@@ -1431,11 +1700,20 @@ def compute_pre_turn_stage(
                 get_realm_rules,
                 is_at_access_point_in_memory,
             )
-            _nodes_list_r = db.get_session_world_nodes(sess_id) or []
-            _nodes_map_r = {n["node_id"]: n for n in _nodes_list_r if n.get("node_id")}
-            _edges_list_r = db.get_session_world_edges(sess_id) or []
-            _eff_curr_realm = curr_realm_id or (get_node_realm_id_in_memory(str(curr_nid), _nodes_map_r) if curr_nid else "")
-            _target_realm = target_realm_candidate or get_node_realm_id_in_memory(str(target_nid), _nodes_map_r)
+            _use_gv_route = _gv is not None and bool(_gv.nodes)
+            _nodes_list_r = list(_gv.nodes) if _use_gv_route else (db.get_session_world_nodes(sess_id) or [])
+            _nodes_map_r = dict(_gv.nodes_by_id) if _use_gv_route else {n["node_id"]: n for n in _nodes_list_r if n.get("node_id")}
+            _edges_list_r = list(_gv.edges) if _use_gv_route else (db.get_session_world_edges(sess_id) or [])
+            _eff_curr_realm = curr_realm_id or (
+                _gv.realm_id_by_node.get(str(curr_nid), "")
+                if _use_gv_route and curr_nid
+                else (get_node_realm_id_in_memory(str(curr_nid), _nodes_map_r) if curr_nid else "")
+            )
+            _target_realm = target_realm_candidate or (
+                _gv.realm_id_by_node.get(str(target_nid), "")
+                if _use_gv_route
+                else get_node_realm_id_in_memory(str(target_nid), _nodes_map_r)
+            )
             route: list[str] = []
             _allow_cross = False
 
@@ -1470,7 +1748,7 @@ def compute_pre_turn_stage(
                     )
                 elif _portals_here or _is_folklore_threshold_cross:
                     _allow_cross = True
-                    route = find_spatial_path(sess_id, curr_nid, target_nid, allow_cross_realm=True)
+                    route = find_spatial_path(sess_id, curr_nid, target_nid, allow_cross_realm=True, graph_view=_gv)
                 else:
                     _ap_info = find_nearest_access_point_for_realm(sess_id, str(curr_nid), _target_realm)
                     _ap_nid_raw = (_ap_info.get("access_point_node_id") or _ap_info.get("node_id") or _ap_info.get("from_node_id")) if _ap_info else ""
@@ -1479,7 +1757,7 @@ def compute_pre_turn_stage(
                         _ap_nm = str(_ap_info.get("access_point_name") or _ap_info.get("from_node_name") or _ap_nid)
                         target_nid = _ap_nid
                         target_loc_candidate = ""
-                        route = [str(curr_nid)] if str(curr_nid) == _ap_nid else find_spatial_path(sess_id, curr_nid, _ap_nid, allow_cross_realm=False)
+                        route = [str(curr_nid)] if str(curr_nid) == _ap_nid else find_spatial_path(sess_id, curr_nid, _ap_nid, allow_cross_realm=False, graph_view=_gv)
                         stage_directives.append(
                             f"[STAGE DIRECTION — ACCESS POINT ARRIVAL]: Direct cross-realm fast travel is blocked; routed first to Access Point {_ap_nm}."
                         )
@@ -1490,16 +1768,16 @@ def compute_pre_turn_stage(
                             "[STAGE DIRECTION — CROSS-REALM ROUTE UNAVAILABLE]: No known Access Point leads to that realm from here."
                         )
             else:
-                route = find_spatial_path(sess_id, curr_nid, target_nid, allow_cross_realm=False)
+                route = find_spatial_path(sess_id, curr_nid, target_nid, allow_cross_realm=False, graph_view=_gv)
 
             if not route and not blocked_invalid_exit:
-                dest_node = db.get_world_node(sess_id, target_nid)
+                dest_node = _gv.get_node(target_nid) if _use_gv_route else db.get_world_node(sess_id, target_nid)
                 if dest_node and is_node_hidden(dest_node):
                     stage_directives.append("[STAGE DIRECTION — ACCESS BLOCKED]: Location is hidden or undiscovered.")
                     blocked_invalid_exit = True
                     session["travel_minutes_elapsed"] = 0
             elif route and not blocked_invalid_exit:
-                dest_node = db.get_world_node(sess_id, target_nid)
+                dest_node = _gv.get_node(target_nid) if _use_gv_route else db.get_world_node(sess_id, target_nid)
                 dest_primary = (dest_node.get("name") if dest_node else "") or ""
                 t_comps, l_patrons = classify_scene_npcs(session, actions, old_primary=old_primary, dest_primary=dest_primary)
                 traveling_companions = list(t_comps or [])
@@ -1537,14 +1815,23 @@ def compute_pre_turn_stage(
                     party=party, actions=actions,
                     traveling_companions=traveling_companions,
                     persist_db=persist_db,
+                    graph_view=_gv,
                 )
+                if persist_db and (route_res.get("unlocked_edges") or route_res.get("unlocked_nodes")):
+                    _invalidate_gv()
+                    _gv = _get_gv()
                 if isinstance(route_res.get("staged_folklore_ops"), dict) and route_res["staged_folklore_ops"]:
                     pending_folklore_ops.update(route_res["staged_folklore_ops"])
                 is_movement = True
+                route_traversed_nodes = list(route_res.get("traversed_nodes") or [])
                 effective_location = route_res["effective_location"]
                 effective_node_id = route_res["effective_node_id"]
                 movement_dest_str = effective_location
-                _dest_realm_after = get_node_realm_id_in_memory(str(effective_node_id or ""), _nodes_map_r) if effective_node_id else ""
+                _dest_realm_after = (
+                    _gv.realm_id_by_node.get(str(effective_node_id or ""), "")
+                    if _use_gv_route and effective_node_id
+                    else (get_node_realm_id_in_memory(str(effective_node_id or ""), _nodes_map_r) if effective_node_id else "")
+                )
                 if not route_res.get("gated"):
                     from mechanics.world.locations.folklore_spirit_realm import (
                         SPIRIT_REALM_ID as _FK_SPIRIT_REALM_ID,
@@ -1564,6 +1851,7 @@ def compute_pre_turn_stage(
                         )
                         if persist_db:
                             _on_bd_exit(sess_id, _vk_bd, turn_number=_fk_tnum)
+                            _invalidate_gv()
                         else:
                             pending_folklore_ops["backdoor_attune_village"] = _vk_bd
                         stage_directives.append(
@@ -1572,6 +1860,7 @@ def compute_pre_turn_stage(
                     if _in_xroads(str(effective_node_id or "")):
                         if persist_db:
                             _on_xroads_visit(sess_id, turn_number=_fk_tnum)
+                            _invalidate_gv()
                         else:
                             pending_folklore_ops["visit_spirit_crossroads"] = True
                     if _eff_curr_realm == _FK_SPIRIT_REALM_ID and _dest_realm_after == _FK_SPIRIT_REALM_ID:
@@ -1588,6 +1877,7 @@ def compute_pre_turn_stage(
                             if not _already_in_vk:
                                 if persist_db:
                                     _on_ov_enter(sess_id, _vk_ov, turn_number=_fk_tnum)
+                                    _invalidate_gv()
                                 else:
                                     pending_folklore_ops["overland_enter_village"] = _vk_ov
                 if _eff_curr_realm and _dest_realm_after and _dest_realm_after != _eff_curr_realm:
@@ -1596,6 +1886,7 @@ def compute_pre_turn_stage(
                     _cur_turn_num_d = len(session.get("history") or []) + 1
                     if persist_db:
                         discover_realm(sess_id, _dest_realm_after, turn_number=_cur_turn_num_d)
+                        _invalidate_gv()
                     else:
                         pending_realm_ops["discover_realm_id"] = {
                             "realm_id": _dest_realm_after,
@@ -1665,9 +1956,43 @@ def compute_pre_turn_stage(
                     movement_dest_str = target_loc_candidate
                     session["current_location"] = target_loc_candidate
 
-                if route_res.get("focal_point") and not (is_privacy_action and priv_nudge_act and not priv_nudge_act.get("focal_point")):
-                    focal_point = route_res["focal_point"]
-                    session["focal_point"] = focal_point
+                if route_res.get("gated"):
+                    if effective_node_id and effective_node_id != prev_node_id:
+                        for p_k in list(player_anchors.keys()):
+                            player_anchors[p_k] = {
+                                "focal_point": "",
+                                "anchor_prop_slug": "",
+                                "cover_active": False,
+                            }
+                    active_barrier = route_res.get("active_threshold_barrier") or {
+                        "barrier_node_id": str(route_res.get("barrier_node_id") or ""),
+                        "label": str(route_res.get("focal_point") or "Outside the Locked Entrance"),
+                        "reason_code": str((route_res.get("access_gate") or {}).get("reason_code") or "locked"),
+                    }
+                    existing_lead_a = player_anchors.get(lead_act_key) or {}
+                    if route_res.get("focal_point") and not existing_lead_a.get("anchor_prop_slug"):
+                        focal_point = route_res["focal_point"]
+                        session["focal_point"] = focal_point
+                else:
+                    if effective_node_id and effective_node_id != prev_node_id:
+                        active_barrier = None
+                        session.pop("barrier_obstacle_choices", None)
+                        focal_point = str(route_res.get("focal_point") or "").strip() or None
+                        session["focal_point"] = focal_point
+                        for p_k in list(player_anchors.keys()):
+                            player_anchors[p_k] = {
+                                "focal_point": str(route_res.get("focal_point") or ""),
+                                "anchor_prop_slug": "",
+                                "cover_active": False,
+                            }
+                    if route_res.get("focal_point") and not (is_privacy_action and priv_nudge_act and not priv_nudge_act.get("focal_point")):
+                        focal_point = route_res["focal_point"]
+                        session["focal_point"] = focal_point
+                        player_anchors[lead_act_key] = {
+                            "focal_point": str(focal_point or ""),
+                            "anchor_prop_slug": "",
+                            "cover_active": False,
+                        }
                 if curr_nid:
                     session["previous_node_id"] = curr_nid
                     if "extra" not in session or not isinstance(session["extra"], dict):
@@ -1770,7 +2095,7 @@ def compute_pre_turn_stage(
                 }
                 if route_res.get("barrier_choices"):
                     session["barrier_obstacle_choices"] = list(route_res["barrier_choices"])
-                else:
+                elif not route_res.get("gated"):
                     session.pop("barrier_obstacle_choices", None)
 
         # Hydrated fallback ONLY when session does not yet have a spatial graph node
@@ -1841,39 +2166,111 @@ def compute_pre_turn_stage(
                         effective_location = f"{dest_z} ➔ {dest_p} ➔ {loc_prompt_target}"
                     break
 
-        # If not moving between primary facilities, evaluate hybrid sublocation or tactical focal point
+        # If not moving between primary facilities, evaluate hybrid sublocation or tactical focal point (per-player in co-op)
         if not party_cohesion_deferred and not blocked_invalid_exit and not is_movement and actions and not (is_privacy_action and not privacy_check_passed):
-            act_lbl = actions[0].get("label", "") if isinstance(actions[0], dict) else str(actions[0])
             c_node = session.get("current_node_id") or (db.resolve_node_id_from_location(sess_id, raw_curr) if sess_id else None)
-            hybrid_res = resolve_hybrid_sublocation_or_focal_point(sess_id, raw_curr, c_node, act_lbl, scen_key=scen_key)
-            if hybrid_res.get("matched"):
-                if hybrid_res.get("kind") == "focal_point":
-                    focal_point = hybrid_res["focal_point"]
-                    session["focal_point"] = focal_point
-                    if hybrid_res.get("location") and hybrid_res["location"] != raw_curr:
-                        effective_location = hybrid_res["location"]
-                        movement_dest_str = effective_location
-                        session["current_location"] = effective_location
-                        is_movement = True
-                        if is_privacy_action and privacy_check_passed and privacy_partner_name:
-                            p_low = privacy_partner_name.lower().strip()
-                            existing_comp_names = {_get_npc_name(c).lower() for c in traveling_companions if _get_npc_name(c)}
-                            if p_low not in existing_comp_names:
-                                p_npc = next((n for n in (session.get("current_npcs") or []) if _get_npc_name(n).lower() == p_low), None)
-                                if p_npc:
-                                    traveling_companions.append(p_npc)
-                                else:
-                                    traveling_companions.append({"name": privacy_partner_name, "role": "Dialogue Partner", "status_effects": ["Present"]})
-                                existing_comp_names.add(p_low)
-                    stage_directives.append(f"[STAGE DIRECTION — MICRO-POSITIONING]: Player moved to focal position '{focal_point}' within {effective_location}.")
-                elif hybrid_res.get("kind") == "architectural_room":
+            from mechanics.world.locations.seeds import get_detailed_node_props
+            _gv_props = _get_gv()
+            _stage_room_props = (
+                get_detailed_node_props(
+                    int(sess_id or 0),
+                    str(c_node or ""),
+                    scenario_key=scen_key,
+                    props_ctx=_gv_props.props_ctx if _gv_props is not None else None,
+                )
+                if c_node
+                else []
+            )
+            for _act_idx, _act_obj in enumerate(actions):
+                _act_key = resolve_player_actor_key(_act_obj, session=session, party=party)
+                _prev_anchor = dict(player_anchors.get(_act_key) or {})
+                _act_cname = _resolve_anchor_char_name(_act_obj, party=party)
+                _upd_anchor = _resolve_action_anchor_update(
+                    _act_obj,
+                    sess_id=sess_id,
+                    raw_curr=raw_curr,
+                    curr_node_id=c_node,
+                    scen_key=scen_key,
+                    detailed_props=_stage_room_props,
+                    char_name=_act_cname,
+                )
+                if not _upd_anchor.get("matched"):
+                    continue
+                if _upd_anchor.get("kind") == "step_out":
+                    _pa_step2 = {
+                        "focal_point": "",
+                        "anchor_prop_slug": "",
+                        "cover_active": False,
+                    }
+                    if _act_cname:
+                        _pa_step2["char_name"] = _act_cname
+                    player_anchors[_act_key] = _pa_step2
+                    player_took_prop_anchor_this_turn = True
+                    anchored_actor_keys.add(_act_key)
+                    if _act_idx == 0:
+                        focal_point = ""
+                        session["focal_point"] = ""
+                        lead_anchor_shifted = True
+                        stage_directives.append(
+                            f"[STAGE DIRECTION — MICRO-POSITIONING]: Player stepped out from cover into {effective_location}."
+                        )
+                elif _upd_anchor.get("kind") == "focal_point":
+                    _new_fp = str(_upd_anchor.get("focal_point") or "")
+                    _new_slug = str(_upd_anchor.get("anchor_prop_slug") or "")
+                    _new_cov = bool(_upd_anchor.get("cover_active", False))
+                    _pa_fp2 = {
+                        "focal_point": _new_fp,
+                        "anchor_prop_slug": _new_slug,
+                        "cover_active": _new_cov,
+                    }
+                    if _act_cname:
+                        _pa_fp2["char_name"] = _act_cname
+                    player_anchors[_act_key] = _pa_fp2
+                    player_took_prop_anchor_this_turn = True
+                    anchored_actor_keys.add(_act_key)
+                    if _act_idx == 0:
+                        focal_point = _new_fp
+                        session["focal_point"] = focal_point
+                        if _prev_anchor.get("anchor_prop_slug") != _new_slug or _prev_anchor.get("focal_point") != _new_fp:
+                            lead_anchor_shifted = True
+                        _act_lbl_low = str(_act_obj.get("label", "") if isinstance(_act_obj, dict) else _act_obj).lower()
+                        _act_sub_low = str(_act_obj.get("sub_intent", "") if isinstance(_act_obj, dict) else "").lower()
+                        lead_action_stealth_or_retreat = bool(
+                            _new_cov
+                            or _act_sub_low in ("hide", "dialogue_exit")
+                            or (isinstance(_act_obj, dict) and (_act_obj.get("is_stealth") or _act_obj.get("stance") == "stealth"))
+                            or any(k in _act_lbl_low for k in ("hide", "sneak", "duck", "crouch", "step back", "back away", "retreat", "walk away"))
+                        )
+                        if _upd_anchor.get("location") and _upd_anchor["location"] != raw_curr:
+                            effective_location = _upd_anchor["location"]
+                            movement_dest_str = effective_location
+                            session["current_location"] = effective_location
+                            is_movement = True
+                            if is_privacy_action and privacy_check_passed and privacy_partner_name:
+                                p_low = privacy_partner_name.lower().strip()
+                                existing_comp_names = {_get_npc_name(c).lower() for c in traveling_companions if _get_npc_name(c)}
+                                if p_low not in existing_comp_names:
+                                    p_npc = next((n for n in (session.get("current_npcs") or []) if _get_npc_name(n).lower() == p_low), None)
+                                    if p_npc:
+                                        traveling_companions.append(p_npc)
+                                    else:
+                                        traveling_companions.append({"name": privacy_partner_name, "role": "Dialogue Partner", "status_effects": ["Present"]})
+                                    existing_comp_names.add(p_low)
+                        stage_directives.append(f"[STAGE DIRECTION — MICRO-POSITIONING]: Player moved to focal position '{focal_point}' within {effective_location}.")
+                elif _upd_anchor.get("kind") == "architectural_room" and _act_idx == 0:
                     is_movement = True
-                    effective_location = hybrid_res["location"]
+                    effective_location = _upd_anchor["location"]
                     movement_dest_str = effective_location
                     session["current_location"] = effective_location
-                    if hybrid_res.get("node_id"):
-                        effective_node_id = hybrid_res["node_id"]
+                    if _upd_anchor.get("node_id"):
+                        effective_node_id = _upd_anchor["node_id"]
                         session["current_node_id"] = effective_node_id
+                    active_barrier = None
+                    session.pop("barrier_obstacle_choices", None)
+                    focal_point = None
+                    session["focal_point"] = None
+                    for p_k in list(player_anchors.keys()):
+                        player_anchors[p_k] = {"focal_point": "", "anchor_prop_slug": "", "cover_active": False}
                     pz, pp, _ = parse_tiered_location(effective_location, scen_key, session_id=sess_id)
                     t_comps, l_patrons = classify_scene_npcs(session, actions, old_primary=old_primary, dest_primary=pp)
                     traveling_companions = t_comps or []
@@ -2242,7 +2639,7 @@ def compute_pre_turn_stage(
     else:
         # Same location: start with current_npcs
         old_npcs = session.get("current_npcs") or []
-        curr_min = int(session.get("current_minute", 480) or 480)
+        curr_min = int(480 if session.get("current_minute") is None else session.get("current_minute"))
         curr_day = int(session.get("current_day", 1) or 1)
         prev_min = session.get("_prev_turn_minute")
         prev_day = session.get("_prev_turn_day")
@@ -2288,7 +2685,11 @@ def compute_pre_turn_stage(
             _add_stage_npc(n)
 
         # Traveling/temporary companions and party members who are with the player
-        for comp in (session.get("temporary_companions") or []) + (party or session.get("party") or []):
+        for comp in (
+            list(session.get("temporary_companions") or [])
+            + list(session.get("party_npcs") or [])
+            + list(party or session.get("party") or [])
+        ):
             if isinstance(comp, dict) and comp.get("name"):
                 c_name = comp.get("name")
                 c_low_same = c_name.strip().lower()
@@ -2359,12 +2760,15 @@ def compute_pre_turn_stage(
         # Multi-Turn Threshold Evaluation (Turn 2 breach / intercom / sneak / truancy attempt)
         curr_loc = session.get("current_location", "")
         action_str = " ".join(str(a.get("label", "") if isinstance(a, dict) else a) for a in (actions or [])).lower()
+        _has_threshold_action_kw = any(w in action_str for w in (
+            "sneak in", "sneak out", "pick the lock", "pick lock", "climb", "scale", "fence",
+            "ring the intercom", "talk your way", "convince the gatekeeper", "excuse", "slip away",
+            "return to campus", "turn back", "step away", "unlock",
+        ))
         is_threshold_turn = (
-            "outside the locked entrance" in curr_loc.lower()
-            or any(w in action_str for w in (
-                "sneak in", "sneak out", "pick the lock", "pick lock", "climb", "scale", "fence",
-                "ring the intercom", "talk your way", "convince the gatekeeper", "excuse", "slip away", "return to campus"
-            ))
+            bool(active_barrier)
+            or "outside the locked entrance" in curr_loc.lower()
+            or _has_threshold_action_kw
         )
         focal_low = str(session.get("focal_point") or "").lower()
         curr_nid_thresh = str(session.get("current_node_id") or "")
@@ -2376,16 +2780,29 @@ def compute_pre_turn_stage(
             or any(w in action_str for w in ("atonement", "sacred aburaage", "bunga rampai", "black myrrh", "cypress incense", "present sacred offering", "outsider toll", "pay toll"))
         ):
             is_threshold_turn = True
+        if player_took_prop_anchor_this_turn and not _has_threshold_action_kw:
+            # Player ducked behind / stepped out of a hallway prop while halted at a threshold:
+            # keep `active_threshold_barrier` & `barrier_obstacle_choices` intact without wiping `focal_point`.
+            is_threshold_turn = False
         if is_threshold_turn and sess_id:
-            curr_node_id = session.get("current_node_id") or db.resolve_node_id_from_location(sess_id, curr_loc)
+            curr_node_id = (
+                (active_barrier.get("barrier_node_id") if isinstance(active_barrier, dict) else None)
+                or session.get("current_node_id")
+                or db.resolve_node_id_from_location(sess_id, curr_loc)
+            )
             if curr_node_id:
                 try:
                     from mechanics.world.locations.access_gate import evaluate_node_access_gate
+                    _gv_gate = _get_gv()
                     access_gate_info = evaluate_node_access_gate(
                         sess_id, curr_node_id, session,
                         actions=actions, party=party, companions=session.get("temporary_companions", []),
                         persist_db=persist_db,
+                        graph_view=_gv_gate,
                     )
+                    if persist_db and (not access_gate_info.get("gated") or access_gate_info.get("unlocked_by")):
+                        _invalidate_gv()
+                        _gv_gate = _get_gv()
                     if isinstance(access_gate_info.get("staged_folklore_ops"), dict) and access_gate_info["staged_folklore_ops"]:
                         pending_folklore_ops.update(access_gate_info["staged_folklore_ops"])
                     if access_gate_info.get("prompt_directive") and access_gate_info["prompt_directive"] not in stage_directives:
@@ -2396,6 +2813,10 @@ def compute_pre_turn_stage(
                         if patrol_nm and patrol_nm not in new_partners:
                             new_partners.append(patrol_nm)
                     elif not access_gate_info.get("gated"):
+                        active_barrier = None
+                        session.pop("barrier_obstacle_choices", None)
+                        for p_k in list(player_anchors.keys()):
+                            player_anchors[p_k] = {"focal_point": "", "anchor_prop_slug": "", "cover_active": False}
                         if access_gate_info.get("returned_to_campus"):
                             from mechanics.world.locations.seeds import get_session_school_name
                             school_zone = get_session_school_name(sess_id, scen_key) or "Main Academy Campus"
@@ -2408,10 +2829,22 @@ def compute_pre_turn_stage(
                             curr_node_id = access_gate_info["resolved_target_node_id"]
                             effective_node_id = curr_node_id
                             session["current_node_id"] = curr_node_id
-                            res_node = db.get_world_node(sess_id, curr_node_id)
+                            res_node = (
+                                _gv_gate.get_node(curr_node_id)
+                                if _gv_gate is not None
+                                else db.get_world_node(sess_id, curr_node_id)
+                            )
                             if res_node:
-                                p_node = db.get_world_node(sess_id, res_node["parent_id"]) if res_node.get("parent_id") else None
-                                z_node = db.get_world_node(sess_id, p_node["parent_id"]) if (p_node and p_node.get("parent_id")) else p_node
+                                p_node = (
+                                    (_gv_gate.get_node(res_node["parent_id"]) if _gv_gate is not None else db.get_world_node(sess_id, res_node["parent_id"]))
+                                    if res_node.get("parent_id")
+                                    else None
+                                )
+                                z_node = (
+                                    (_gv_gate.get_node(p_node["parent_id"]) if _gv_gate is not None else db.get_world_node(sess_id, p_node["parent_id"]))
+                                    if (p_node and p_node.get("parent_id"))
+                                    else p_node
+                                )
                                 zn = z_node["name"] if z_node else "Commercial District"
                                 pn = p_node["name"] if (p_node and res_node.get("node_type") == "ROOM") else res_node["name"]
                                 sn = res_node["name"] if res_node.get("node_type") == "ROOM" else "Main Area"
@@ -2421,7 +2854,7 @@ def compute_pre_turn_stage(
                             # Unlocked! Clear threshold sub-location and move inside!
                             from mechanics.world.locations.pathfinding import format_node_hierarchy
                             effective_node_id = curr_node_id
-                            node_loc = format_node_hierarchy(sess_id, curr_node_id) if curr_node_id else ""
+                            node_loc = format_node_hierarchy(sess_id, curr_node_id, graph_view=_gv_gate) if curr_node_id else ""
                             if node_loc and "➔" in node_loc:
                                 effective_location = node_loc
                             else:
@@ -2458,7 +2891,15 @@ def compute_pre_turn_stage(
                             curr_node_id = access_gate_info["node_id"]
                             effective_node_id = curr_node_id
                             session["current_node_id"] = curr_node_id
-                        focal_point = access_gate_info.get("focal_point") or "Outside the Locked Entrance"
+                        active_barrier = access_gate_info.get("threshold_barrier") or {
+                            "barrier_node_id": str(access_gate_info.get("node_id") or curr_node_id or ""),
+                            "label": str(access_gate_info.get("focal_point") or "Outside the Locked Entrance"),
+                            "reason_code": str(access_gate_info.get("reason_code") or "locked"),
+                        }
+                        if access_gate_info.get("barrier_choices"):
+                            session["barrier_obstacle_choices"] = list(access_gate_info["barrier_choices"])
+                        if not (player_anchors.get(lead_act_key) or {}).get("anchor_prop_slug"):
+                            focal_point = access_gate_info.get("focal_point") or "Outside the Locked Entrance"
                 except Exception:
                     pass
 
@@ -2467,7 +2908,7 @@ def compute_pre_turn_stage(
         try:
             from mechanics.world.waypoints.matching import check_location_matches_waypoint
 
-            wit_curr_min = int(session.get("current_minute", 480) or 480)
+            wit_curr_min = int(480 if session.get("current_minute") is None else session.get("current_minute"))
             wit_is_daytime = 420 <= (wit_curr_min % 1440) < 1320
             wit_dest_nid = (
                 effective_node_id
@@ -2982,13 +3423,19 @@ def compute_pre_turn_stage(
 
     # Ensure stage_role and attention_ring tag on all stage_npcs
     partner_set = {p.strip().lower() for p in new_partners}
+    _waiting_out_role = _get_waiting_outside_names_low()
+    companion_set = {
+        _get_npc_name(c).strip().lower()
+        for c in (list(session.get("party_npcs") or []) + list(session.get("temporary_companions") or []))
+        if _get_npc_name(c) and _get_npc_name(c).strip().lower() not in _waiting_out_role
+    }
     for npc in stage_npcs:
         nm = _get_npc_name(npc).strip().lower()
         if nm in partner_set:
             npc["stage_role"] = "active_partner"
             npc["attention_ring"] = "ring_1_primary"
         else:
-            s_role = npc.get("stage_role", "room_bystander")
+            s_role = "party_companion" if nm in companion_set else npc.get("stage_role", "room_bystander")
             npc["stage_role"] = s_role
             if s_role == "party_companion":
                 npc["attention_ring"] = "ring_2_attentive_peer"
@@ -3010,25 +3457,149 @@ def compute_pre_turn_stage(
 
     # Synchronize micro-blocking and in-scene composure momentum with session["scene_stage_state"]
 
-    curr_min = int(session.get("current_minute", 480) or 480)
+    curr_min = int(480 if session.get("current_minute") is None else session.get("current_minute"))
     time_block = session.get("time_slot") or get_time_block_key(curr_min)
     scene_stage_state = session.setdefault("scene_stage_state", {})
+    curr_turn_val = _resolve_active_turn_1based(session)
+    saved_pending_inv = [
+        dict(x) for x in (scene_stage_state.get("pending_acoustic_investigators") or ())
+        if isinstance(x, dict)
+    ]
+    saved_ac_warn_turn = scene_stage_state.get("acoustic_warning_turn")
+    saved_sc_civilians = [
+        dict(x) for x in (scene_stage_state.get("acoustic_scattered_civilians") or ())
+        if isinstance(x, dict)
+    ]
+    saved_sight_warn_turn = scene_stage_state.get("sightline_warning_turn")
+    saved_sight_warn_meta = (
+        dict(scene_stage_state["sightline_warning_meta"])
+        if isinstance(scene_stage_state.get("sightline_warning_meta"), dict)
+        else None
+    )
+
+    blocking_node_id = (
+        effective_node_id
+        or session.get("current_node_id")
+        or (db.resolve_node_id_from_location(sess_id, effective_location) if sess_id else None)
+    )
+    from mechanics.world.locations.seeds import (
+        classify_node_prop as _classify_node_prop_sm,
+        get_detailed_node_props as _get_detailed_props_sm,
+        get_room_contextual_props as _get_ctx_props_sm,
+        slugify_location as _slugify_prop_sm,
+    )
+    room_detailed_props: list[dict[str, Any]] = []
+    if sess_id and blocking_node_id:
+        try:
+            _gv_blk = _get_gv()
+            room_detailed_props = _get_detailed_props_sm(
+                int(sess_id),
+                str(blocking_node_id),
+                scenario_key=scen_key,
+                props_ctx=_gv_blk.props_ctx if _gv_blk is not None else None,
+            )
+        except Exception:
+            room_detailed_props = []
+    if not room_detailed_props:
+        room_detailed_props = [
+            {**_classify_node_prop_sm(p_lbl), "slug": _slugify_prop_sm(p_lbl)}
+            for p_lbl in _get_ctx_props_sm(effective_location)
+        ]
+    room_prop_slugs = {str(rp.get("slug") or "") for rp in room_detailed_props if rp.get("slug")}
 
     if is_movement:
         traveling_names = {_get_npc_name(c).strip().lower() for c in traveling_companions if _get_npc_name(c)}
         pruned_state = {}
         for k_nm, v_state in scene_stage_state.items():
+            if k_nm in RESERVED_STAGE_STATE_KEYS:
+                continue
             if k_nm in traveling_names:
                 if isinstance(v_state, dict) and "micro_blocking" in v_state:
                     v_state["micro_blocking"]["proximity"] = "side_by_side"
+                    if v_state["micro_blocking"].get("anchor_prop_slug") not in room_prop_slugs:
+                        v_state["micro_blocking"]["anchor_prop_slug"] = ""
+                        v_state["micro_blocking"]["anchor_prop_name"] = ""
                 pruned_state[k_nm] = v_state
         session["scene_stage_state"] = pruned_state
         scene_stage_state = pruned_state
-        if sess_id and persist_db:
-            try:
-                db.update_session(sess_id, extra={"scene_stage_state": pruned_state})
-            except Exception:
-                pass
+    else:
+        if saved_ac_warn_turn is not None and curr_turn_val > int(saved_ac_warn_turn):
+            scene_stage_state.pop("acoustic_warning_turn", None)
+            scene_stage_state.pop("acoustic_scattered_civilians", None)
+        elif saved_sc_civilians:
+            scene_stage_state["acoustic_scattered_civilians"] = saved_sc_civilians
+        lead_cov_now = bool((player_anchors.get(lead_act_key) or {}).get("cover_active"))
+        if saved_sight_warn_turn is not None and (
+            curr_turn_val > int(saved_sight_warn_turn) + 1 or lead_cov_now
+        ):
+            scene_stage_state.pop("sightline_warning_turn", None)
+            scene_stage_state.pop("sightline_warning_meta", None)
+        elif saved_sight_warn_meta is not None:
+            scene_stage_state["sightline_warning_meta"] = saved_sight_warn_meta
+
+    scene_stage_state["player_anchors"] = player_anchors
+    scene_stage_state["active_threshold_barrier"] = active_barrier
+
+    if saved_pending_inv:
+        scene_stage_state["pending_acoustic_investigators"] = saved_pending_inv
+        try:
+            from mechanics.world.locations.propagation import resolve_pending_acoustic_arrivals
+            arr_res = resolve_pending_acoustic_arrivals(
+                session,
+                effective_node_id=str(blocking_node_id or effective_node_id or ""),
+                stage_npcs=stage_npcs,
+                scene_stage_state=scene_stage_state,
+                lead_act_key=lead_act_key,
+                graph_view=_get_gv(),
+                curr_turn=curr_turn_val,
+            )
+            for arr_npc in (arr_res.get("arrived_npcs") or []):
+                _add_stage_npc(arr_npc)
+            for arr_dir in (arr_res.get("directives") or []):
+                if arr_dir and arr_dir not in stage_directives:
+                    stage_directives.append(arr_dir)
+        except Exception as _arr_err:
+            log.debug("resolve_pending_acoustic_arrivals skipped: %s", _arr_err)
+
+    if blocking_node_id and actions and not blocked_invalid_exit:
+        try:
+            from mechanics.world.locations.propagation import evaluate_one_hop_acoustic_propagation
+            ac_res = evaluate_one_hop_acoustic_propagation(
+                session,
+                actions,
+                effective_node_id=str(blocking_node_id),
+                stage_npcs=stage_npcs,
+                scene_stage_state=scene_stage_state,
+                graph_view=_get_gv(),
+                curr_turn=curr_turn_val,
+                current_day=int(session.get("current_day", 1) or 1),
+                current_minute=curr_min,
+                scen_key=scen_key,
+            )
+            for ac_dir in (ac_res.get("directives") or []):
+                if ac_dir and ac_dir not in stage_directives:
+                    stage_directives.append(ac_dir)
+        except Exception as _ac_err:
+            log.debug("evaluate_one_hop_acoustic_propagation skipped: %s", _ac_err)
+
+    if is_movement and sess_id and persist_db:
+        try:
+            db.update_session(sess_id, extra={"scene_stage_state": scene_stage_state})
+        except Exception:
+            pass
+
+    occupied_prop_slugs: set[str] = {
+        str((v_st.get("micro_blocking") or {}).get("anchor_prop_slug") or "")
+        for k_st, v_st in scene_stage_state.items()
+        if k_st not in RESERVED_STAGE_STATE_KEYS
+        and isinstance(v_st, dict)
+        and isinstance(v_st.get("micro_blocking"), dict)
+        and (v_st["micro_blocking"].get("anchor_prop_slug") in room_prop_slugs)
+    } - {""}
+
+    lead_anchor_rec = player_anchors.get(lead_act_key) or {}
+    lead_anchor_slug = str(lead_anchor_rec.get("anchor_prop_slug") or "").strip()
+    lead_anchor_name = str(lead_anchor_rec.get("focal_point") or focal_point or "").strip()
 
     for npc in stage_npcs:
         nm = _get_npc_name(npc)
@@ -3037,13 +3608,18 @@ def compute_pre_turn_stage(
         nm_low = nm.strip().lower()
         s_role = npc.get("stage_role", "room_bystander")
 
-        if nm_low not in scene_stage_state:
+        if nm_low not in scene_stage_state or not isinstance(scene_stage_state.get(nm_low), dict):
             initial_blocking = derive_initial_micro_blocking(
                 npc,
                 current_location=effective_location,
                 time_slot=time_block,
                 stage_role=s_role,
+                node_props=room_detailed_props,
+                node_id=str(blocking_node_id or ""),
+                occupied_slugs=occupied_prop_slugs,
             )
+            if initial_blocking.get("anchor_prop_slug"):
+                occupied_prop_slugs.add(initial_blocking["anchor_prop_slug"])
             scene_stage_state[nm_low] = {
                 "micro_blocking": initial_blocking,
                 "composure_state": "composed",
@@ -3051,11 +3627,43 @@ def compute_pre_turn_stage(
             }
         else:
             st = scene_stage_state[nm_low]
-            if npc.get("stage_role") == "active_partner" and isinstance(st.get("micro_blocking"), dict):
-                if st["micro_blocking"].get("proximity") == "across_room":
-                    st["micro_blocking"]["proximity"] = "conversational_distance"
-                if st["micro_blocking"].get("prop_focus") == "absorbed":
-                    st["micro_blocking"]["prop_focus"] = "paused_attentive"
+            mb = st.setdefault("micro_blocking", {})
+            if not mb.get("anchor_prop_slug") and room_detailed_props:
+                reanchored = derive_initial_micro_blocking(
+                    npc,
+                    current_location=effective_location,
+                    time_slot=time_block,
+                    stage_role=s_role,
+                    node_props=room_detailed_props,
+                    node_id=str(blocking_node_id or ""),
+                    occupied_slugs=occupied_prop_slugs,
+                )
+                mb["anchor_prop_slug"] = reanchored.get("anchor_prop_slug", "")
+                mb["anchor_prop_name"] = reanchored.get("anchor_prop_name", "")
+                if not mb.get("spot_and_posture") or is_movement:
+                    mb["spot_and_posture"] = reanchored.get("spot_and_posture", mb.get("spot_and_posture", ""))
+                if mb["anchor_prop_slug"]:
+                    occupied_prop_slugs.add(mb["anchor_prop_slug"])
+            if npc.get("stage_role") == "active_partner":
+                if mb.get("proximity") == "across_room":
+                    mb["proximity"] = "conversational_distance"
+                if mb.get("prop_focus") == "absorbed":
+                    mb["prop_focus"] = "paused_attentive"
+
+        st_entry = scene_stage_state[nm_low]
+        mb_entry = st_entry.get("micro_blocking") if isinstance(st_entry, dict) else None
+        if isinstance(mb_entry, dict) and not lead_action_stealth_or_retreat and str(npc.get("disposition") or "").lower() != "hostile":
+            if lead_anchor_shifted and (lead_anchor_slug or lead_anchor_name) and s_role in ("party_companion", "active_partner"):
+                mb_entry["anchor_prop_slug"] = lead_anchor_slug
+                mb_entry["anchor_prop_name"] = lead_anchor_name
+                mb_entry["proximity"] = "side_by_side" if s_role == "party_companion" else "conversational_distance"
+                if mb_entry.get("prop_focus") == "absorbed":
+                    mb_entry["prop_focus"] = "paused_attentive"
+            elif lead_anchor_slug and mb_entry.get("anchor_prop_slug") == lead_anchor_slug:
+                if mb_entry.get("proximity") == "across_room":
+                    mb_entry["proximity"] = "side_by_side" if s_role == "party_companion" else "conversational_distance"
+                if mb_entry.get("prop_focus") == "absorbed":
+                    mb_entry["prop_focus"] = "paused_attentive"
 
         npc["micro_blocking"] = dict(scene_stage_state[nm_low].get("micro_blocking") or {})
         npc["composure_state"] = scene_stage_state[nm_low].get("composure_state", "composed")
@@ -3198,11 +3806,42 @@ def compute_pre_turn_stage(
         if crowd_dir not in stage_directives:
             stage_directives.append(crowd_dir)
 
+    _lead_char_fp = _resolve_anchor_char_name(
+        actions[0] if actions else None,
+        party=party,
+        fallback=str(session.get("character_name") or ""),
+    )
+    if focal_point:
+        focal_point = (
+            humanize_focal_point(
+                focal_point,
+                session_id=int(sess_id or 0),
+                node_id=str(resolved_node_id or ""),
+                scenario_key=scen_key,
+                char_name=_lead_char_fp,
+            )
+            or None
+        )
+        session["focal_point"] = focal_point
+
     ret_stage = {
         "is_movement": is_movement,
         "effective_location": effective_location,
         "effective_node_id": resolved_node_id,
+        "departed_node_id": (
+            prev_node_id
+            if (resolved_node_id and prev_node_id and str(resolved_node_id) != str(prev_node_id))
+            else ""
+        ),
         "focal_point": focal_point,
+        "old_focal_point": old_focal_point,
+        "route_traversed_nodes": list(route_traversed_nodes),
+        "travel_minutes_elapsed": int(session.get("travel_minutes_elapsed") or 0),
+        "player_took_prop_anchor_this_turn": player_took_prop_anchor_this_turn,
+        "anchored_actor_keys": sorted(anchored_actor_keys),
+        "player_anchors": player_anchors,
+        "active_threshold_barrier": active_barrier,
+        "scene_stage_state": scene_stage_state,
         "movement_dest_str": movement_dest_str,
         "old_location": raw_curr,
         "traveling_companions": traveling_companions,
@@ -3238,21 +3877,320 @@ def compute_pre_turn_stage(
     return ret_stage
 
 
+def apply_llm_actor_pose_micro_updates(
+    session: dict,
+    actor_poses: dict | None,
+    *,
+    actions: list | None = None,
+    stage_npcs: list | None = None,
+    party: list | None = None,
+    detailed_props: list[dict] | None = None,
+    player_has_structured_anchor: bool = False,
+    anchored_actor_keys: Any = None,
+    target_node_id: Optional[str] = None,
+    location_changed: bool = False,
+) -> dict[str, Any]:
+    """
+    Validates LLM `actor_poses` (`anchor_prop`, `proximity`) against room props and present `stage_npcs`:
+    - Player `anchor_prop` applies per actor only when Priority 1 (`target_prop_slug` or prose/step-out anchor) did not already lock that actor.
+    - Origin-room props echoed during travel are rejected rather than teleported into the destination room.
+    - Plausible unlisted micro-spots become ephemeral `focal_point`s (humanized cleanly without mutating `props`).
+    - Present NPCs receive validated `anchor_prop_slug`/`anchor_prop_name` and `proximity` updates via unique personal token matching.
+    - Absent NPCs are strictly rejected to preserve cast isolation.
+    """
+    summary: dict[str, Any] = {
+        "player_focal_updated": False,
+        "npc_anchor_updated": [],
+        "npc_proximity_updated": set(),
+        "rejected_absent_npcs": [],
+    }
+    if not isinstance(session, dict) or not isinstance(actor_poses, dict) or not actor_poses:
+        return summary
+
+    from game_engine.npcs.cast_planner import resolve_present_pose_actor
+    from mechanics.world.locations.seeds import (
+        classify_node_prop,
+        get_detailed_node_props,
+        get_room_contextual_props,
+        resolve_actor_anchor_prop,
+        slugify_location,
+    )
+
+    scene_stage_state = session.setdefault("scene_stage_state", {})
+    player_anchors = scene_stage_state.setdefault("player_anchors", {})
+    sess_id = int(session.get("id") or 0)
+    scen_key = str(session.get("scenario") or "high_school_drama").strip()
+    curr_nid = str(target_node_id or session.get("current_node_id") or "").strip()
+    if not curr_nid and sess_id and session.get("current_location"):
+        try:
+            curr_nid = str(db.resolve_node_id_from_location(sess_id, session["current_location"]) or "").strip()
+        except Exception:
+            curr_nid = ""
+    prev_nid_travel = str(session.get("previous_node_id") or "").strip()
+    origin_props_cache: Optional[list[dict]] = None
+
+    def _is_origin_room_prop_leak(raw_val: str) -> bool:
+        nonlocal origin_props_cache
+        if not (location_changed and prev_nid_travel and prev_nid_travel != curr_nid and raw_val):
+            return False
+        if origin_props_cache is None:
+            try:
+                origin_props_cache = get_detailed_node_props(sess_id, prev_nid_travel, scenario_key=scen_key) or []
+            except Exception:
+                origin_props_cache = []
+        if not origin_props_cache:
+            return False
+        orig_chk = resolve_actor_anchor_prop(
+            raw_val,
+            origin_props_cache,
+            session_id=sess_id,
+            node_id=prev_nid_travel,
+            scenario_key=scen_key,
+        )
+        return bool(orig_chk.get("anchor_prop_slug") and not orig_chk.get("is_ephemeral"))
+
+    if detailed_props is None:
+        if curr_nid:
+            detailed_props = get_detailed_node_props(sess_id, curr_nid, scenario_key=scen_key)
+        elif session.get("current_location"):
+            detailed_props = [
+                {**classify_node_prop(lbl), "slug": slugify_location(lbl)}
+                for lbl in get_room_contextual_props(str(session["current_location"]))
+                if lbl
+            ]
+        else:
+            detailed_props = []
+
+    def _resolve_safe_anchor(raw_anchor_val: str, *, char_name: str = "") -> Optional[tuple[str, str, dict]]:
+        anchor_info = resolve_actor_anchor_prop(
+            raw_anchor_val,
+            detailed_props,
+            session_id=sess_id,
+            node_id=curr_nid,
+            scenario_key=scen_key,
+            char_name=char_name,
+        )
+        is_eph = bool(anchor_info.get("is_ephemeral"))
+        if is_eph and _is_origin_room_prop_leak(raw_anchor_val):
+            return None
+        raw_fp_label = str(
+            (anchor_info.get("anchor_prop_name") if is_eph else (anchor_info.get("matched_prop_name") or anchor_info.get("anchor_prop_name")))
+            or raw_anchor_val
+        )[:100]
+        fp_label = (
+            humanize_focal_point(
+                raw_fp_label,
+                detailed_props=detailed_props,
+                session_id=sess_id,
+                node_id=curr_nid,
+                scenario_key=scen_key,
+                char_name=char_name,
+            )
+            or raw_fp_label
+        )[:100]
+        anc_slug = "" if is_eph else str(anchor_info.get("anchor_prop_slug") or "")
+        return fp_label, anc_slug, dict(anchor_info.get("prop_info") or {})
+
+    # Identify player names, co-op user IDs, and per-player actions without leaking across co-op teammates
+    action_by_char_low: dict[str, dict] = {}
+    action_by_uid: dict[str, dict] = {}
+    for act_it in (actions or []):
+        if not isinstance(act_it, dict):
+            continue
+        cn = str(act_it.get("character_name") or (act_it.get("char") or {}).get("name") or "").strip().lower()
+        if cn:
+            action_by_char_low[cn] = act_it
+        a_uid = act_it.get("user_id") if act_it.get("user_id") is not None else (act_it.get("char") or {}).get("user_id")
+        if a_uid is not None:
+            action_by_uid[str(a_uid)] = act_it
+
+    is_multi_party = len(party or []) > 1 or len(action_by_uid) > 1 or len(action_by_char_low) > 1
+    single_default_act = actions[0] if (actions and len(party or []) <= 1 and len(actions) == 1 and isinstance(actions[0], dict)) else None
+    player_name_meta: dict[str, tuple[Optional[dict], Optional[Any], str]] = {}
+    if not is_multi_party:
+        _solo_uid = session.get("user_id") or session.get("host_user_id")
+        _solo_cname = str(session.get("character_name") or "")
+        player_name_meta["player"] = (single_default_act, _solo_uid, _solo_cname)
+        player_name_meta["you"] = (single_default_act, _solo_uid, _solo_cname)
+    elif len(actions or []) == 1 and isinstance(actions[0], dict):
+        _act0 = actions[0]
+        _act0_uid = _act0.get("user_id") if _act0.get("user_id") is not None else (_act0.get("char") or {}).get("user_id")
+        _act0_cname = _resolve_anchor_char_name(_act0, party=party, fallback=str(session.get("character_name") or ""))
+        if _act0_uid is not None or _act0_cname:
+            player_name_meta["player"] = (_act0, _act0_uid, _act0_cname)
+            player_name_meta["you"] = (_act0, _act0_uid, _act0_cname)
+    if session.get("character_name"):
+        sc_nm = str(session["character_name"]).strip()
+        sc_low = sc_nm.lower()
+        sc_uid = session.get("user_id") or session.get("host_user_id")
+        player_name_meta[sc_low] = (
+            action_by_char_low.get(sc_low) or (action_by_uid.get(str(sc_uid)) if sc_uid is not None else None) or single_default_act,
+            sc_uid,
+            sc_nm,
+        )
+    for entry in (party or []):
+        p_char = entry[0] if isinstance(entry, (tuple, list)) and entry else entry
+        if isinstance(p_char, dict) and p_char.get("name"):
+            p_nm = str(p_char["name"]).strip()
+            p_low = p_nm.lower()
+            p_uid = p_char.get("user_id")
+            matched_act = action_by_char_low.get(p_low) or (action_by_uid.get(str(p_uid)) if p_uid is not None else None) or single_default_act
+            player_name_meta[p_low] = (matched_act, p_uid, p_nm)
+    for cn_low, cn_act in action_by_char_low.items():
+        if cn_low not in player_name_meta:
+            cn_uid = cn_act.get("user_id") if cn_act.get("user_id") is not None else (cn_act.get("char") or {}).get("user_id")
+            cn_disp = str(cn_act.get("character_name") or (cn_act.get("char") or {}).get("name") or "").strip()
+            player_name_meta[cn_low] = (cn_act, cn_uid, cn_disp)
+
+    explicit_anchored_keys = {str(k) for k in (anchored_actor_keys or ()) if k}
+    lead_key = resolve_player_actor_key(actions[0] if actions else None, session=session, party=party)
+
+    # Strict present-NPC lookup from `stage_npcs`
+    auth_npcs = stage_npcs if stage_npcs is not None else (session.get("pre_turn_stage_npcs") or session.get("current_npcs") or [])
+    party_names_set = set(player_name_meta.keys()) | {"player", "you"}
+
+    stealth_st = session.get("stealth_state") if isinstance(session.get("stealth_state"), dict) else {}
+    stealth_mode_active = str(stealth_st.get("stance") or "").lower() == "stealth" or str(stealth_st.get("player_stance") or "").lower() == "stealth"
+    valid_prox_set = {"across_room", "conversational_distance", "side_by_side", "personal_space"}
+
+    for raw_actor, raw_pose in actor_poses.items():
+        actor_clean = str(raw_actor or "").strip()
+        if not actor_clean:
+            continue
+        pose = raw_pose.model_dump() if hasattr(raw_pose, "model_dump") else (raw_pose if isinstance(raw_pose, dict) else {})
+        if not isinstance(pose, dict):
+            continue
+        raw_anchor = str(pose.get("anchor_prop") or "").strip()
+        raw_prox = str(pose.get("proximity") or "").strip().lower().replace("-", "_").replace(" ", "_")
+        valid_prox = raw_prox if raw_prox in valid_prox_set else ""
+        actor_low = actor_clean.lower()
+        if actor_low in ("player", "you") and actor_low not in player_name_meta:
+            continue
+
+        # Player actor handling (Priority 2: yield per actor to Priority 1 / pre-turn structured or step-out anchor)
+        if actor_low in player_name_meta:
+            if not raw_anchor:
+                continue
+            act_ref, actor_uid, party_cname = player_name_meta[actor_low]
+            if act_ref is None and actor_uid is not None:
+                act_ref = action_by_uid.get(str(actor_uid))
+            key_act_obj = (
+                act_ref
+                if (isinstance(act_ref, dict) and (actor_uid is not None or isinstance(act_ref.get("char"), dict)))
+                else (
+                    {"user_id": actor_uid, "char": {"name": party_cname or actor_clean}}
+                    if (actor_uid is not None or party_cname or actor_clean)
+                    else None
+                )
+            )
+            act_key = resolve_player_actor_key(
+                key_act_obj,
+                user_id=actor_uid,
+                session=session,
+                party=party,
+            )
+            actor_has_struct_anchor = bool(
+                (act_key in explicit_anchored_keys)
+                or (isinstance(act_ref, dict) and str(act_ref.get("target_prop_slug") or "").strip())
+                or (player_has_structured_anchor and not explicit_anchored_keys and (not is_multi_party or act_key == lead_key))
+            )
+            if actor_has_struct_anchor:
+                continue
+            _pose_cname = _resolve_anchor_char_name(act_ref, party=party, fallback=party_cname or actor_clean)
+            resolved_p = _resolve_safe_anchor(raw_anchor, char_name=_pose_cname)
+            if resolved_p is None:
+                continue
+            fp_label, anc_slug, prop_info = resolved_p
+            can_cover = bool(prop_info.get("is_hiding_spot") or int(prop_info.get("cover_bonus") or 0) >= 2)
+            act_wants_cov = bool(
+                isinstance(act_ref, dict)
+                and (
+                    act_ref.get("is_stealth")
+                    or act_ref.get("stance") == "stealth"
+                    or act_ref.get("sub_intent") == "hide"
+                    or act_ref.get("prop_action") == "hide"
+                )
+            )
+            cover_active = bool((stealth_mode_active or act_wants_cov) and can_cover)
+            _pa_pose = {
+                "focal_point": fp_label,
+                "anchor_prop_slug": anc_slug,
+                "cover_active": cover_active,
+            }
+            if _pose_cname:
+                _pa_pose["char_name"] = _pose_cname
+            player_anchors[act_key] = _pa_pose
+            if act_key == lead_key or (not is_multi_party and len(player_anchors) == 1):
+                session["focal_point"] = fp_label
+                session["_llm_pose_focal_point"] = fp_label
+            summary["player_focal_updated"] = True
+            continue
+
+        # Present NPC validation (strictly reject absent NPCs)
+        matched_npc_disp = resolve_present_pose_actor(actor_clean, auth_npcs, party_names=party_names_set)
+        if not matched_npc_disp:
+            summary["rejected_absent_npcs"].append(actor_clean)
+            continue
+        matched_npc_key = matched_npc_disp.strip().lower()
+
+        npc_state = scene_stage_state.setdefault(
+            matched_npc_key,
+            {"micro_blocking": {"proximity": "conversational_distance", "prop_focus": "relaxed"}},
+        )
+        if not isinstance(npc_state, dict):
+            continue
+        mb = npc_state.setdefault("micro_blocking", {})
+        if raw_anchor:
+            resolved_n = _resolve_safe_anchor(raw_anchor, char_name=matched_npc_disp)
+            if resolved_n is not None:
+                fp_label, anc_slug, _ = resolved_n
+                mb["anchor_prop_slug"] = anc_slug
+                mb["anchor_prop_name"] = fp_label
+                summary["npc_anchor_updated"].append(matched_npc_key)
+        if valid_prox:
+            mb["proximity"] = valid_prox
+            summary["npc_proximity_updated"].add(matched_npc_key)
+
+    return summary
+
+
 def update_stage_blocking_and_composure_post_turn(
     session: dict,
     actions: list,
     narrative: str,
     rel_deltas: dict = None,
+    *,
+    actor_poses: dict | None = None,
+    stage_npcs: list | None = None,
+    party: list | None = None,
+    detailed_props: list[dict] | None = None,
+    player_has_structured_anchor: bool = False,
+    anchored_actor_keys: Any = None,
+    target_node_id: Optional[str] = None,
+    location_changed: bool = False,
 ) -> dict:
     """
     Deterministically evolves everyday micro-blocking (proximity, prop focus)
     and in-scene composure momentum (composed, flustered, warm_softened, prickly_defensive, intrigued)
-    based on the player's turn actions, relationship score deltas, and generated narrative.
+    based on Priority 2 validated `actor_poses`, turn actions, relationship score deltas, and narrative.
     """
     if not isinstance(session, dict):
         return {}
 
     scene_stage_state = session.setdefault("scene_stage_state", {})
+    pose_summary = apply_llm_actor_pose_micro_updates(
+        session,
+        actor_poses,
+        actions=actions,
+        stage_npcs=stage_npcs,
+        party=party,
+        detailed_props=detailed_props,
+        player_has_structured_anchor=player_has_structured_anchor,
+        anchored_actor_keys=anchored_actor_keys,
+        target_node_id=target_node_id,
+        location_changed=location_changed,
+    )
+    llm_prox_updated = set(pose_summary.get("npc_proximity_updated") or ())
     if not scene_stage_state:
         return scene_stage_state
 
@@ -3283,7 +4221,7 @@ def update_stage_blocking_and_composure_post_turn(
 
     import namegen
     for npc_name_k, state in scene_stage_state.items():
-        if not isinstance(state, dict):
+        if npc_name_k in RESERVED_STAGE_STATE_KEYS or not isinstance(state, dict):
             continue
 
         mb = state.setdefault("micro_blocking", {})
@@ -3296,26 +4234,27 @@ def update_stage_blocking_and_composure_post_turn(
         def _name_in(text: str) -> bool:
             return npc_name_k in text or npc_name_norm in text or any(f" {tok}" in f" {text}" for tok in npc_tokens)
 
-        # 1. Proximity Evolution
-        is_touch = (
-            any(kw in combined_text and _name_in(combined_text) for kw in touch_kws)
-            or (_name_in(act_text) and any(kw in act_text for kw in touch_kws))
-            or (_name_in(combined_text) and "hold" in combined_text and "hand" in combined_text)
-            or (_name_in(combined_text) and "take" in combined_text and "hand" in combined_text)
-        )
-        if is_touch:
-            mb["proximity"] = "personal_space"
-            mb["prop_focus"] = "set_aside"
-        elif any(kw in combined_text and _name_in(combined_text) for kw in approach_kws) or (_name_in(act_text) and any(kw in act_text for kw in approach_kws)):
-            if cur_prox == "across_room":
-                mb["proximity"] = "conversational_distance"
-            elif cur_prox == "conversational_distance":
-                mb["proximity"] = "side_by_side"
-            if mb.get("prop_focus") == "absorbed":
-                mb["prop_focus"] = "paused_attentive"
-        elif any(kw in combined_text and _name_in(combined_text) for kw in retreat_kws) or (_name_in(act_text) and any(kw in act_text for kw in retreat_kws)):
-            mb["proximity"] = "across_room"
-            mb["prop_focus"] = "absorbed"
+        # 1. Proximity Evolution (Priority 3 fallback only if Priority 2 actor_poses did not set proximity)
+        if npc_name_k not in llm_prox_updated:
+            is_touch = (
+                any(kw in combined_text and _name_in(combined_text) for kw in touch_kws)
+                or (_name_in(act_text) and any(kw in act_text for kw in touch_kws))
+                or (_name_in(combined_text) and "hold" in combined_text and "hand" in combined_text)
+                or (_name_in(combined_text) and "take" in combined_text and "hand" in combined_text)
+            )
+            if is_touch:
+                mb["proximity"] = "personal_space"
+                mb["prop_focus"] = "set_aside"
+            elif any(kw in combined_text and _name_in(combined_text) for kw in approach_kws) or (_name_in(act_text) and any(kw in act_text for kw in approach_kws)):
+                if cur_prox == "across_room":
+                    mb["proximity"] = "conversational_distance"
+                elif cur_prox == "conversational_distance":
+                    mb["proximity"] = "side_by_side"
+                if mb.get("prop_focus") == "absorbed":
+                    mb["prop_focus"] = "paused_attentive"
+            elif any(kw in combined_text and _name_in(combined_text) for kw in retreat_kws) or (_name_in(act_text) and any(kw in act_text for kw in retreat_kws)):
+                mb["proximity"] = "across_room"
+                mb["prop_focus"] = "absorbed"
 
         # 2. Composure Momentum Evolution
         cur_comp = state.get("composure_state", "composed")

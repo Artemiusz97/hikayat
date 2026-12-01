@@ -895,7 +895,8 @@ async def generate_chapter_plan_with_resilience(
         "1. Every non-climax `location` / `target_location` MUST be chosen verbatim from CANDIDATE_ROOMS (never invent rooms and never reuse the climax room).\n"
         f"{mode_rules}"
         "5. NEVER include raw HP, MP, DC numbers, dice math, or `[ITEM_JSON]` tags in any text.\n"
-        "6. Output ONLY JSON matching schema: {'title': str, 'objective': str, 'masked_climax_teaser': str, 'optional_specs': [...], 'optional_hooks': [str], 'stages': [{'stage_index': int, 'stage_label': str, 'is_climax_stage': bool, 'target_location': str, 'target_npc': str, 'approaches': [str], 'beat_contract': {'player_verb': str, 'reveal': str, 'handover': str, 'next_pointer': str}, 'key_clue': {'title': str, 'lead_text': str}, 'clue_sources': [...]}]}."
+        "6. Output ONLY JSON matching schema: {'title': str, 'objective': str, 'masked_climax_teaser': str, 'optional_specs': [...], 'optional_hooks': [str], 'stages': [{'stage_index': int, 'stage_label': str, 'is_climax_stage': bool, 'target_location': str, 'target_npc': str, 'approaches': [str], 'beat_contract': {'player_verb': str, 'reveal': str, 'handover': str, 'next_pointer': str}, 'key_clue': {'title': str, 'lead_text': str}, 'clue_sources': [...]}]}.\n"
+        "7. Keep every title, stage_label, approach_hint, lead_text, and beat_contract string concise (<= 16 words) so the entire JSON fits cleanly in one response."
     )
     usr_prompt = json.dumps(
         {
@@ -918,7 +919,8 @@ async def generate_chapter_plan_with_resilience(
 
     for attempt in range(2):
         rem = deadline - time.monotonic()
-        if rem < 2.5:
+        min_rem = 2.5 if attempt == 0 else 8.0
+        if rem < min_rem:
             break
         prompt_to_send = usr_prompt
         if attempt == 1 and last_errors:
@@ -930,12 +932,14 @@ async def generate_chapter_plan_with_resilience(
             raw = await llm_client.call_llm_json(
                 sys_prompt,
                 prompt_to_send,
-                max_tokens=1800,
+                max_tokens=2400,
                 retries=0,
                 is_nsfw=is_nsfw,
                 use_utility=True,
                 timeout=rem,
                 response_model=ChapterPlan,
+                suppress_cot=True,
+                max_continuations=1,
             )
             plan_obj = ChapterPlan.model_validate(raw if isinstance(raw, dict) else {})
             if not plan_obj.title or len(plan_obj.title) < 3:
@@ -1075,7 +1079,14 @@ async def generate_chapter_plan_with_resilience(
             last_errors = [str(exc)]
             log.info("ChapterPlan attempt %d failed for %s: %s", attempt + 1, quest_id, exc)
             cause = getattr(exc, "__cause__", None)
-            if isinstance(exc, (TimeoutError, asyncio.TimeoutError)) or isinstance(cause, (TimeoutError, asyncio.TimeoutError)) or "timed out" in str(exc).lower():
+            if (
+                isinstance(exc, (TimeoutError, asyncio.TimeoutError))
+                or isinstance(cause, (TimeoutError, asyncio.TimeoutError))
+                or "timed out" in str(exc).lower()
+                or llm_client._is_model_overloaded_error(cause or exc)
+                or llm_client._is_model_overloaded_error(exc)
+                or llm_client._is_non_retriable_error(cause or exc)
+            ):
                 break
 
     return None

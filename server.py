@@ -91,14 +91,143 @@ from api import (
 
 import argparse
 import asyncio
+import http.client
 import os
+import secrets
+import socket
 import sys
+import threading
+import time
+import webbrowser
 from contextlib import asynccontextmanager
 import llm_client
 from bin import tunnel
 
 logging.basicConfig(level=logging.INFO)
 
+
+
+def _is_no_browser_requested() -> bool:
+    if "--no-browser" in sys.argv:
+        return True
+    return os.getenv("HIKAYAT_NO_BROWSER", "").strip().lower() in ("true", "1", "yes")
+
+
+def _get_browser_target(host: str, port: int) -> tuple[str, str]:
+    """Return (probe_host, browser_url) for a bound server host and port."""
+    host_clean = (host or "").strip()
+    if host_clean in ("", "0.0.0.0", "localhost"):
+        return ("127.0.0.1", f"http://localhost:{port}")
+    if host_clean == "::":
+        return ("::1", f"http://localhost:{port}")
+    if host_clean in ("::1", "[::1]"):
+        return ("::1", f"http://[::1]:{port}")
+    if ":" in host_clean and not host_clean.startswith("["):
+        return (host_clean, f"http://[{host_clean}]:{port}")
+    return (host_clean.strip("[]"), f"http://{host_clean}:{port}")
+
+
+def _notify_startup_ready() -> None:
+    """Signal the parent launcher process once lifespan startup completes."""
+    port_raw = os.getenv("_HIKAYAT_READY_PORT", "").strip()
+    token = os.getenv("_HIKAYAT_READY_TOKEN", "").strip()
+    if not (port_raw and token and port_raw.isdigit()):
+        return
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.sendto(token.encode("ascii"), ("127.0.0.1", int(port_raw)))
+    except Exception:
+        pass
+
+
+def _wait_for_http_ready(
+    probe_host: str,
+    port: int,
+    stop_event: threading.Event,
+    timeout: float = 10.0,
+) -> bool:
+    """Poll the local HTTP server directly (bypassing proxies) until ready or stopped."""
+    deadline = time.monotonic() + timeout
+    while not stop_event.is_set() and time.monotonic() < deadline:
+        conn: http.client.HTTPConnection | None = None
+        try:
+            conn = http.client.HTTPConnection(probe_host, port, timeout=1.0)
+            conn.request("GET", "/api/server/public-url")
+            resp = conn.getresponse()
+            resp.read()
+            if resp.status < 500:
+                return not stop_event.is_set()
+        except (OSError, http.client.HTTPException):
+            pass
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+        if stop_event.wait(0.1):
+            return False
+    return False
+
+
+def _start_browser_auto_open(
+    host: str,
+    port: int,
+    *,
+    settle_delay: float = 0.15,
+    ready_timeout: float = 120.0,
+    http_timeout: float = 10.0,
+) -> tuple[threading.Event, threading.Thread, socket.socket]:
+    """Wait for the first lifespan-ready signal and open the default browser once."""
+    ready_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    ready_sock.bind(("127.0.0.1", 0))
+    ready_sock.settimeout(0.25)
+    ready_port = ready_sock.getsockname()[1]
+    ready_token = secrets.token_hex(16)
+    os.environ["_HIKAYAT_READY_PORT"] = str(ready_port)
+    os.environ["_HIKAYAT_READY_TOKEN"] = ready_token
+
+    stop_event = threading.Event()
+
+    def _watch_and_open() -> None:
+        got_ready = False
+        deadline = time.monotonic() + ready_timeout
+        try:
+            while not stop_event.is_set() and time.monotonic() < deadline:
+                try:
+                    payload, _addr = ready_sock.recvfrom(256)
+                except socket.timeout:
+                    continue
+                except OSError:
+                    return
+                if payload.decode("ascii", errors="ignore") == ready_token:
+                    got_ready = True
+                    break
+        finally:
+            try:
+                ready_sock.close()
+            except OSError:
+                pass
+
+        if not got_ready or stop_event.is_set():
+            return
+        if stop_event.wait(settle_delay):
+            return
+
+        probe_host, browser_url = _get_browser_target(host, port)
+        if _wait_for_http_ready(probe_host, port, stop_event, timeout=http_timeout) and not stop_event.is_set():
+            try:
+                opened = webbrowser.open(browser_url)
+                if opened:
+                    print(f"[Web UI] Opened browser at {browser_url}")
+                else:
+                    print(f"[Web UI] Auto-open browser did not report success; open {browser_url} manually.")
+            except Exception as e:
+                print(f"[Web UI] Could not automatically open browser ({e}); open {browser_url} manually.")
+
+    thread = threading.Thread(target=_watch_and_open, name="hikayat-browser-open", daemon=True)
+    thread.start()
+    return (stop_event, thread, ready_sock)
 
 
 def _is_share_requested() -> bool:
@@ -173,6 +302,7 @@ async def lifespan(app: FastAPI):
     # Pre-warm LLM model capability cache in background so turns have zero parameter mismatches
     if not is_test_mode:
         asyncio.create_task(llm_client.probe_all_configured_models())
+        _notify_startup_ready()
 
     yield
 
@@ -287,16 +417,29 @@ if __name__ == "__main__":
     parser.add_argument("--share", action="store_true", help="Generate a public Automatic1111/Forge style link")
     parser.add_argument("--share-provider", type=str, default="cloudflare", choices=["cloudflare", "tailscale", "serveo", "localhost.run", "pinggy"], help="Tunnel provider")
     parser.add_argument("--no-reload", action="store_true", help="Disable auto-reload")
+    parser.add_argument("--no-browser", action="store_true", help="Do not automatically open the web browser on startup")
     args, _ = parser.parse_known_args()
 
     if args.share:
         os.environ["HIKAYAT_SHARE"] = "true"
         os.environ["HIKAYAT_SHARE_PROVIDER"] = args.share_provider
 
+    browser_stop_event: threading.Event | None = None
+    browser_ready_sock: socket.socket | None = None
+    if (
+        not args.no_browser
+        and not _is_no_browser_requested()
+        and os.getenv("HIKAYAT_TEST_MODE", "").strip().lower() not in ("1", "true", "yes")
+    ):
+        browser_stop_event, _browser_thread, browser_ready_sock = _start_browser_auto_open(args.host, args.port)
+
     reload_flag = not args.no_reload
     print(f"Starting Hikayat server on http://{args.host}:{args.port} (reload={reload_flag})...")
     try:
-        uvicorn.run("server:app", host=args.host, port=args.port, reload=reload_flag)
+        run_kwargs = {"host": args.host, "port": args.port, "reload": reload_flag}
+        if reload_flag:
+            run_kwargs["reload_excludes"] = ["data/*", "web/*", "*.db", "*.db-wal", "*.db-shm"]
+        uvicorn.run("server:app", **run_kwargs)
     except OSError as err:
         win_err = getattr(err, "winerror", None)
         err_str = str(err).lower()
@@ -310,4 +453,14 @@ if __name__ == "__main__":
             print("=" * 72 + "\n")
             sys.exit(1)
         raise
+    finally:
+        if browser_stop_event is not None:
+            browser_stop_event.set()
+        if browser_ready_sock is not None:
+            try:
+                browser_ready_sock.close()
+            except OSError:
+                pass
+        os.environ.pop("_HIKAYAT_READY_PORT", None)
+        os.environ.pop("_HIKAYAT_READY_TOKEN", None)
 

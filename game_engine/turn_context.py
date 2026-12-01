@@ -1,11 +1,355 @@
 from __future__ import annotations
 
 import json
+from collections import defaultdict
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any, Optional, Set
 
 import db
 from mechanics.narrative.intent import classify_action_intent
+
+
+@dataclass
+class SpatialGraphView:
+    """
+    Per-turn cached snapshot of session spatial topology (`world_nodes`, `world_edges`),
+    parsed node states, prebuilt directed/undirected adjacency maps, realm index, and props index.
+    Hydrated inside `ReadUnitOfWork` on `TurnExecutionContext` and invalidated on mid-turn mutations.
+    """
+
+    session_id: int
+    scenario_key: str = ""
+    char_name: str = ""
+    nodes: list[dict[str, Any]] = field(default_factory=list)
+    nodes_by_id: dict[str, dict[str, Any]] = field(default_factory=dict)
+    state_by_id: dict[str, dict[str, Any]] = field(default_factory=dict)
+    edges: list[dict[str, Any]] = field(default_factory=list)
+    directed_adj: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    undirected_adj: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    edge_lookup: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
+    explicit_directed_edges: set[tuple[str, str]] = field(default_factory=set)
+    discovered_nodes: set[str] = field(default_factory=set)
+    realm_id_by_node: dict[str, str] = field(default_factory=dict)
+    props_ctx: dict[str, Any] = field(default_factory=dict)
+    _path_adj_cache: dict[tuple[bool, bool, frozenset[str]], dict[str, list[tuple[str, int]]]] = field(
+        default_factory=dict, repr=False
+    )
+    _access_eval_ctx: Optional[dict[str, Any]] = field(default=None, repr=False)
+    _access_eval_ctx_has_session: bool = field(default=False, init=False, repr=False)
+
+    @classmethod
+    def build(
+        cls,
+        session_id: int,
+        scenario_key: str = "",
+        char_name: str = "",
+        *,
+        nodes: Optional[list[dict[str, Any]]] = None,
+        edges: Optional[list[dict[str, Any]]] = None,
+    ) -> "SpatialGraphView":
+        """Builds an immutable-snapshot view of a session's spatial graph inside the active connection/UoW."""
+        from mechanics.world.locations.realms import (
+            get_node_realm_id_in_memory,
+            parse_node_state_json,
+        )
+        from mechanics.world.locations.seeds import build_node_props_index
+
+        eff_scen = str(scenario_key or "high_school_drama").strip() or "high_school_drama"
+        eff_char = str(char_name or "").strip()
+        if session_id and not scenario_key:
+            try:
+                s_row = db.get_session(session_id) or {}
+                eff_scen = str(s_row.get("scenario") or eff_scen)
+            except Exception:
+                pass
+
+        nodes_list = list(nodes) if nodes is not None else (db.get_session_world_nodes(session_id) or [] if session_id else [])
+        raw_edges_list = list(edges) if edges is not None else (db.get_session_world_edges(session_id) or [] if session_id else [])
+        edges_list: list[dict[str, Any]] = []
+        for raw_e in raw_edges_list:
+            if not isinstance(raw_e, dict):
+                continue
+            ecopy = dict(raw_e)
+            eff_s, eff_v = db.normalize_edge_propagation(
+                ecopy.get("edge_type"),
+                ecopy.get("sound_transmission"),
+                ecopy.get("has_sightline"),
+            )
+            ecopy["sound_transmission"] = eff_s
+            ecopy["has_sightline"] = eff_v
+            edges_list.append(ecopy)
+
+        nodes_by_id: dict[str, dict[str, Any]] = {}
+        state_by_id: dict[str, dict[str, Any]] = {}
+        discovered_nodes: set[str] = set()
+        for n in nodes_list:
+            if not isinstance(n, dict):
+                continue
+            nid = str(n.get("node_id") or "")
+            if not nid:
+                continue
+            nodes_by_id[nid] = n
+            parsed_st = parse_node_state_json(n)
+            state_by_id[nid] = parsed_st
+            if int(n.get("is_dynamic") or 0) == 1 or (
+                parsed_st.get("discovered") is True and not parsed_st.get("is_hidden")
+            ):
+                discovered_nodes.add(nid)
+
+        realm_id_by_node: dict[str, str] = {
+            nid: get_node_realm_id_in_memory(nid, nodes_by_id)
+            for nid in nodes_by_id
+        }
+
+        explicit_directed_edges: set[tuple[str, str]] = {
+            (str(e.get("from_node_id") or ""), str(e.get("to_node_id") or ""))
+            for e in edges_list
+            if isinstance(e, dict) and e.get("from_node_id") and e.get("to_node_id")
+        }
+        directed_adj: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        undirected_adj: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        edge_lookup: dict[tuple[str, str], dict[str, Any]] = {}
+
+        for e in edges_list:
+            if not isinstance(e, dict):
+                continue
+            u = str(e.get("from_node_id") or "")
+            v = str(e.get("to_node_id") or "")
+            if not u or not v:
+                continue
+            directed_adj[u].append(e)
+            edge_lookup[(u, v)] = e
+            undirected_adj[u].append(e)
+            if u != v:
+                undirected_adj[v].append(e)
+            if int(e.get("is_bidirectional", 1) or 0) != 0 and (v, u) not in explicit_directed_edges:
+                directed_adj[v].append(e)
+                edge_lookup.setdefault((v, u), e)
+
+        props_ctx = build_node_props_index(
+            session_id,
+            scenario_key=eff_scen,
+            char_name=eff_char,
+            all_nodes=nodes_list,
+            node_by_id=nodes_by_id,
+            state_by_id=state_by_id,
+        )
+
+        return cls(
+            session_id=session_id,
+            scenario_key=eff_scen,
+            char_name=eff_char,
+            nodes=nodes_list,
+            nodes_by_id=nodes_by_id,
+            state_by_id=state_by_id,
+            edges=edges_list,
+            directed_adj=dict(directed_adj),
+            undirected_adj=dict(undirected_adj),
+            edge_lookup=edge_lookup,
+            explicit_directed_edges=explicit_directed_edges,
+            discovered_nodes=discovered_nodes,
+            realm_id_by_node=realm_id_by_node,
+            props_ctx=props_ctx,
+        )
+
+    def _resolve_node_key(self, node_id: str) -> str:
+        nid = str(node_id or "").strip()
+        if not nid:
+            return ""
+        if nid in self.nodes_by_id:
+            return nid
+        from db.world import _LEGACY_NODE_ID_ALIASES, _SCHOOL_CLUB_NODE_ID_FALLBACKS
+
+        alias = _LEGACY_NODE_ID_ALIASES.get(nid)
+        if alias and alias in self.nodes_by_id:
+            return alias
+        for cand in _SCHOOL_CLUB_NODE_ID_FALLBACKS.get(nid.lower(), ()):
+            if cand in self.nodes_by_id:
+                return cand
+        return ""
+
+    def get_node(self, node_id: str) -> Optional[dict[str, Any]]:
+        """Returns cached node dict matching `db.get_world_node` alias and fallback rules."""
+        resolved = self._resolve_node_key(node_id)
+        return dict(self.nodes_by_id[resolved]) if resolved else None
+
+    def get_node_state(self, node_id: str) -> dict[str, Any]:
+        """Returns parsed `state_json` dict for `node_id` from snapshot cache."""
+        resolved = self._resolve_node_key(node_id)
+        if not resolved:
+            return {}
+        return dict(self.state_by_id.get(resolved) or {})
+
+    def get_edge(self, from_node_id: str, to_node_id: str) -> dict[str, Any]:
+        """Returns cached edge dict matching `pathfinding.get_edge_between` semantics."""
+        if not self.session_id or not from_node_id or not to_node_id:
+            return {
+                "from_node_id": from_node_id,
+                "to_node_id": to_node_id,
+                "travel_minutes": 2,
+                "is_locked": 0,
+                "edge_type": "hallway",
+                "is_bidirectional": 1,
+                "sound_transmission": "open",
+                "has_sightline": 0,
+            }
+        src = self._resolve_node_key(from_node_id) or str(from_node_id)
+        dst = self._resolve_node_key(to_node_id) or str(to_node_id)
+        direct = self.edge_lookup.get((src, dst))
+        if direct is None and (src != from_node_id or dst != to_node_id):
+            direct = self.edge_lookup.get((from_node_id, to_node_id))
+        if direct is not None:
+            return dict(direct)
+        from_node = self.nodes_by_id.get(src)
+        to_node = self.nodes_by_id.get(dst)
+        if from_node and to_node:
+            if from_node.get("parent_id") == dst or to_node.get("parent_id") == src:
+                return {
+                    "from_node_id": from_node_id,
+                    "to_node_id": to_node_id,
+                    "travel_minutes": 1,
+                    "is_locked": 0,
+                    "edge_type": "internal",
+                    "is_bidirectional": 1,
+                    "sound_transmission": "open",
+                    "has_sightline": 0,
+                }
+        return {
+            "from_node_id": from_node_id,
+            "to_node_id": to_node_id,
+            "travel_minutes": 2,
+            "is_locked": 0,
+            "edge_type": "hallway",
+            "is_bidirectional": 1,
+            "sound_transmission": "open",
+            "has_sightline": 0,
+        }
+
+    def get_one_hop_edges(self, node_id: str) -> list[dict[str, Any]]:
+        """
+        Returns deduplicated direct 1-hop neighbor edges for `node_id`, skipping self-loops,
+        `REALM`/`ZONE` containers, and container `FACILITY` parent back-edges.
+        """
+        resolved = self._resolve_node_key(node_id) or str(node_id or "").strip()
+        if not resolved:
+            return []
+        curr_node = self.nodes_by_id.get(resolved) or {}
+        curr_parent = str(curr_node.get("parent_id") or "").strip()
+
+        by_neighbor: dict[str, tuple[bool, dict[str, Any]]] = {}
+        for raw_e in (self.directed_adj.get(resolved) or ()):
+            if not isinstance(raw_e, dict):
+                continue
+            u = str(raw_e.get("from_node_id") or "")
+            v = str(raw_e.get("to_node_id") or "")
+            is_explicit_forward = (u == resolved)
+            if u == resolved and v and v != resolved:
+                nb_id = v
+            elif v == resolved and u and u != resolved and int(raw_e.get("is_bidirectional", 1) or 0) != 0:
+                nb_id = u
+            else:
+                continue
+
+            nb_node = self.nodes_by_id.get(nb_id)
+            if nb_node is not None:
+                nb_type = str(nb_node.get("node_type") or "").upper()
+                if nb_type in ("REALM", "ZONE"):
+                    continue
+                if nb_id == curr_parent and nb_type == "FACILITY":
+                    continue
+
+            eff_s, eff_v = db.normalize_edge_propagation(
+                raw_e.get("edge_type"),
+                raw_e.get("sound_transmission"),
+                raw_e.get("has_sightline"),
+            )
+            ed_out = dict(raw_e)
+            ed_out["from_node_id"] = resolved
+            ed_out["to_node_id"] = nb_id
+            ed_out["sound_transmission"] = eff_s
+            ed_out["has_sightline"] = eff_v
+            if nb_node is not None and not ed_out.get("to_node_name"):
+                ed_out["to_node_name"] = nb_node.get("name") or nb_id
+                ed_out["to_node_type"] = nb_node.get("node_type") or "ROOM"
+
+            prev = by_neighbor.get(nb_id)
+            if prev is None or (is_explicit_forward and not prev[0]):
+                by_neighbor[nb_id] = (is_explicit_forward, ed_out)
+
+        out = [item[1] for item in by_neighbor.values()]
+        out.sort(key=lambda x: (int(x.get("travel_minutes", 0) or 0), str(x.get("to_node_id") or "")))
+        return out
+
+    def is_descendant_of(self, node_id: str, ancestor_id: str) -> bool:
+        """In-memory descendant check matching `db.is_descendant_of` semantics."""
+        if not node_id or not ancestor_id:
+            return False
+        if node_id == ancestor_id:
+            return True
+        from db.world import _LEGACY_NODE_ID_ALIASES
+
+        if _LEGACY_NODE_ID_ALIASES.get(node_id) == ancestor_id or node_id == _LEGACY_NODE_ID_ALIASES.get(ancestor_id):
+            return True
+        anc_target = _LEGACY_NODE_ID_ALIASES.get(ancestor_id, ancestor_id)
+        curr = self.get_node(node_id)
+        visited: set[str] = set()
+        while curr and curr.get("parent_id"):
+            pid = str(curr["parent_id"])
+            if pid in visited:
+                break
+            visited.add(pid)
+            p_node = self.get_node(pid)
+            if not p_node:
+                break
+            if str(p_node.get("node_id") or "") in (ancestor_id, anc_target):
+                return True
+            curr = p_node
+        return False
+
+    def get_path_adjacency(
+        self,
+        *,
+        include_hidden: bool = False,
+        allow_cross_realm: bool = False,
+        extra_discovered: Optional[Set[str]] = None,
+    ) -> dict[str, list[tuple[str, int]]]:
+        """Returns cached weighted Dijkstra adjacency lists for pathfinding."""
+        extra = frozenset(extra_discovered or ())
+        key = (bool(include_hidden), bool(allow_cross_realm), extra)
+        if key not in self._path_adj_cache:
+            from mechanics.world.locations.pathfinding import _build_path_adjacency
+
+            disc = self.discovered_nodes | set(extra)
+            self._path_adj_cache[key] = _build_path_adjacency(
+                self.nodes,
+                self.nodes_by_id,
+                self.edges,
+                disc,
+                include_hidden=include_hidden,
+                allow_cross_realm=allow_cross_realm,
+                realm_id_by_node=self.realm_id_by_node,
+            )
+        return self._path_adj_cache[key]
+
+    def get_access_eval_context(self, *, session: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+        """Lazily builds and caches `build_access_eval_context` using the already-loaded `nodes`."""
+        if self._access_eval_ctx is None or (session is not None and not self._access_eval_ctx_has_session):
+            from mechanics.world.locations.access_gate import build_access_eval_context
+
+            self._access_eval_ctx = build_access_eval_context(
+                self.session_id,
+                scen_key=self.scenario_key,
+                session=session,
+                all_nodes=self.nodes,
+            )
+            self._access_eval_ctx_has_session = session is not None
+        return self._access_eval_ctx
+
+    def clear_volatile_caches(self) -> None:
+        """Clears derived path/access caches when mid-turn DB state may have changed."""
+        self._path_adj_cache.clear()
+        self._access_eval_ctx = None
+        self._access_eval_ctx_has_session = False
 
 
 def _derive_story_quest(all_quests: list[dict] | None) -> dict | None:
@@ -264,6 +608,11 @@ class TurnExecutionContext:
             self._cache.pop("story_quest", None)
             self._cache.pop("all_quests", None)
             self._cache.pop("active_waypoints", None)
+            sg = self._cache.get("spatial_graph")
+            if isinstance(sg, SpatialGraphView):
+                sg.clear_volatile_caches()
+        elif key in ("spatial_graph", "world_nodes", "world_edges", "props_state", "realms"):
+            self._cache.pop("spatial_graph", None)
 
     def hydrate_snapshot(self) -> "TurnExecutionContext":
         """Hydrate TurnExecutionContext DB caches in-place inside a single ReadUnitOfWork snapshot."""
@@ -280,6 +629,14 @@ class TurnExecutionContext:
         if scenario_data.is_mechanic_enabled(scen_key_pre, "faction_reputation") and not db.get_factions(self.session_id):
             from mechanics.social.factions import ensure_session_factions_seeded
             ensure_session_factions_seeded(self.session_id, scen_key_pre)
+
+        lead_char_name = ""
+        if self.party and isinstance(self.party[0], (tuple, list)) and self.party[0] and isinstance(self.party[0][0], dict):
+            lead_char_name = str(self.party[0][0].get("name") or "")
+        elif self.party and isinstance(self.party[0], dict):
+            lead_char_name = str(self.party[0].get("name") or "")
+        else:
+            lead_char_name = str((self.session or {}).get("character_name") or "")
 
         with db.ReadUnitOfWork():
             world_bundle = game_engine._load_known_world(self.session_id, seed_factions=False)
@@ -305,6 +662,11 @@ class TurnExecutionContext:
             )
             self._cache["school_directory_map"] = db.get_school_directory_batch(self.session_id)
             self._cache["epistemic_matrix"] = db.preload_epistemic_matrix(self.session_id) or {}
+            self._cache["spatial_graph"] = SpatialGraphView.build(
+                self.session_id,
+                scenario_key=scen_key_pre,
+                char_name=lead_char_name,
+            )
 
             present_names = [
                 n.get("name", "") if isinstance(n, dict) else str(n)
@@ -313,6 +675,24 @@ class TurnExecutionContext:
             ]
             self.npc_memories_by_name(present_names, per_npc_limit=5)
         return self
+
+    @property
+    def spatial_graph(self) -> SpatialGraphView:
+        if "spatial_graph" not in self._cache:
+            scen_key = str((self.session or {}).get("scenario") or "")
+            lead_char_name = ""
+            if self.party and isinstance(self.party[0], (tuple, list)) and self.party[0] and isinstance(self.party[0][0], dict):
+                lead_char_name = str(self.party[0][0].get("name") or "")
+            elif self.party and isinstance(self.party[0], dict):
+                lead_char_name = str(self.party[0].get("name") or "")
+            else:
+                lead_char_name = str((self.session or {}).get("character_name") or "")
+            self._cache["spatial_graph"] = SpatialGraphView.build(
+                self.session_id,
+                scenario_key=scen_key,
+                char_name=lead_char_name,
+            )
+        return self._cache["spatial_graph"]
 
     @classmethod
     def load_snapshot(

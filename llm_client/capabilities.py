@@ -47,9 +47,14 @@ def get_candidate_models(
     NSFW scenarios cascade only within NSFW models:
       [(nsfw_client, NSFW_LLM_MODEL), (nsfw_client, nsfw_fallback_1), ...]
       — never crosses over into the standard (potentially censored) model.
+      When use_utility=True, NSFW_LLM_UTILITY_MODEL is tried first, followed by
+      NSFW_LLM_FALLBACK_MODELS and finally NSFW_LLM_MODEL as a last-resort NSFW
+      fallback if not already listed.
 
     Standard scenarios cascade only within standard models:
       [(default_client, LLM_MODEL), (default_client, fallback_1), ...]
+      When use_utility=True, LLM_UTILITY_MODEL is tried first, followed by
+      LLM_FALLBACK_MODELS and finally LLM_MODEL if not already listed.
 
     If is_nsfw=True but no NSFW client is configured, falls back to the standard
     chain as a last resort (i.e. NSFW credentials are simply not set up yet).
@@ -77,6 +82,13 @@ def get_candidate_models(
                     candidates.append((_nsfw_client, fb))
                     seen.add(pair_key)
 
+        if use_utility and NSFW_LLM_MODEL and NSFW_LLM_MODEL.strip():
+            primary_nsfw = NSFW_LLM_MODEL.strip()
+            pair_key = (id(_nsfw_client), primary_nsfw)
+            if pair_key not in seen:
+                candidates.append((_nsfw_client, primary_nsfw))
+                seen.add(pair_key)
+
         if candidates:
             return _prioritize_healthy_candidates(candidates)
 
@@ -94,6 +106,13 @@ def get_candidate_models(
             if pair_key not in seen:
                 candidates.append((_client, fb))
                 seen.add(pair_key)
+
+    if use_utility and LLM_MODEL and LLM_MODEL.strip():
+        primary_std = LLM_MODEL.strip()
+        pair_key = (id(_client), primary_std)
+        if pair_key not in seen:
+            candidates.append((_client, primary_std))
+            seen.add(pair_key)
 
     return _prioritize_healthy_candidates(candidates)
 
@@ -238,7 +257,9 @@ def _is_non_retriable_error(e: Exception) -> bool:
 
 
 def _is_model_overloaded_error(e: Exception) -> bool:
-    """Return True if a 429/API error indicates the upstream model is overloaded or out of quota and should fast-failover."""
+    """Return True if a 429/503/API error indicates the upstream model is overloaded, unavailable, or out of quota and should fast-failover."""
+    if getattr(e, "status_code", None) == 503:
+        return True
     err_msg = str(e).lower()
     if any(
         marker in err_msg
@@ -248,6 +269,10 @@ def _is_model_overloaded_error(e: Exception) -> bool:
             "choose another model",
             "daily_rpd_limit_exceeded",
             "insufficient_quota",
+            "model_temporarily_unavailable",
+            "temporarily unavailable",
+            "service_unavailable",
+            "service unavailable",
         )
     ):
         return True
@@ -255,7 +280,14 @@ def _is_model_overloaded_error(e: Exception) -> bool:
     if isinstance(body, dict):
         err_dict = body.get("error") if isinstance(body.get("error"), dict) else body
         code = str(err_dict.get("code") or "").lower()
-        if code in ("model_overloaded", "daily_rpd_limit_exceeded", "insufficient_quota"):
+        err_type = str(err_dict.get("type") or "").lower()
+        if code in (
+            "model_overloaded",
+            "daily_rpd_limit_exceeded",
+            "insufficient_quota",
+            "model_temporarily_unavailable",
+            "service_unavailable",
+        ) or err_type == "service_unavailable":
             return True
     return False
 

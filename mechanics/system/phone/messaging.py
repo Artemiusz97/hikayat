@@ -1,5 +1,5 @@
 from __future__ import annotations
-from typing import Any
+from typing import Any, List, Optional
 import mechanics.system.phone
 import json
 import logging
@@ -180,7 +180,15 @@ def enqueue_autonomy_hangout_ping(session_id: int, ping: dict) -> bool:
     return True
 
 
-async def generate_contact_dm_reply(session: dict, contact: dict, player_char: dict, user_message: str, intent: str = "chat") -> dict:
+async def generate_contact_dm_reply(
+    session: dict,
+    contact: dict,
+    player_char: dict,
+    user_message: str,
+    intent: str = "chat",
+    *,
+    group_participants: Optional[List[dict]] = None,
+) -> dict:
     """Generates an in-character text message reply from an NPC contact resolved via skill check and fast LLM."""
     session_id = session["id"]
     contact_name = contact.get("name", "Contact")
@@ -229,10 +237,14 @@ async def generate_contact_dm_reply(session: dict, contact: dict, player_char: d
                             ping = _roster_bi.get("pending_hangout_ping")
                 except Exception:
                     ping = None
-        return p_appts, ex_appt, c_day, c_min, d_limits, ping
+            try:
+                dm_facs = db.get_factions(session_id) or []
+            except Exception:
+                dm_facs = []
+        return p_appts, ex_appt, c_day, c_min, d_limits, ping, dm_facs
 
     # Check if there is an active pending appointment, time/limits, and hangout ping with this contact
-    pending_appts, existing_appointment, current_day, current_minute, daily_limits, active_ping = await db.adb(_load_dm_limits_and_ping)
+    pending_appts, existing_appointment, current_day, current_minute, daily_limits, active_ping, _dm_factions = await db.adb(_load_dm_limits_and_ping)
     if isinstance(active_ping, dict) and active_ping.get("expires_day") is not None:
         try:
             if int(current_day) > int(active_ping["expires_day"]):
@@ -1050,6 +1062,30 @@ async def generate_contact_dm_reply(session: dict, contact: dict, player_char: d
         speaker_gender=str(contact.get("gender") or basic.get("gender") or ""),
         recipient_gender=str(player_char.get("gender") or session.get("lead_character_gender") or ""),
     )
+    _dm_msg_lang = str(session.get("narration_language") or session.get("language") or "en")
+    from mechanics.system.phone.player_dm import _dm_thread_has_incognito_member, _resolve_dm_protocol_for_targets
+    from mechanics.social.hierarchy import build_dm_hierarchy_directive, build_formal_dm_fallback_reply
+    _dm_reply_proto = _resolve_dm_protocol_for_targets(
+        session,
+        player_char,
+        contact,
+        group_participants=group_participants,
+        factions=_dm_factions,
+        is_player_sender=False,
+    )
+    _dm_reply_hier_dir = build_dm_hierarchy_directive(
+        _dm_reply_proto,
+        sender_is_player=False,
+        is_group=bool(group_participants),
+        language=_dm_msg_lang,
+        has_incognito_member=bool(group_participants)
+        and _dm_thread_has_incognito_member(session, contact, group_participants=group_participants, factions=_dm_factions),
+    )
+    _emoji_line_dm = (
+        "- Honor `[HIERARCHY OVERRIDE]` strictly: avoid casual slang or playful emojis when station protocol forbids them.\n"
+        if _dm_reply_hier_dir
+        else "- Use emojis, casual punctuation, and tone matching your personality.\n"
+    )
     system_prompt = (
         f"You are roleplaying as {contact_name}, an NPC contact in a {scen_key} story.\n"
         f"Your Role: {role}. Personality Traits: {traits}. Relationship Affinity: {score} ({track.capitalize()} track).\n"
@@ -1057,13 +1093,14 @@ async def generate_contact_dm_reply(session: dict, contact: dict, player_char: d
         f"Format: Mobile text message reply in {branding['dm_app_name']}.\n"
         f"Guidelines:\n"
         f"- Write a short, in-character text message reply (1-3 sentences).\n"
-        f"- Use emojis, casual punctuation, and tone matching your personality.\n"
+        f"{_emoji_line_dm}"
         f"- ANTI-REPETITION MANDATE: Do NOT reuse the same phrasing, adjectives, poses, or outfit descriptions that appear in recent messages in Conversation History. Always keep it fresh and varied!\n"
         f"- Tone & Reaction MUST match the skill check tier:\n"
         f"  * Critical Success: Deeply impressed, thrilled, or charmed. Set positive affinity_delta.\n"
         f"  * Success: Respond warmly, positively, or playfully. Set positive affinity_delta.\n"
         f"  * Failure: Distracted, awkward, or polite refusal.\n"
         f"  * Critical Failure: Cringe, annoyed, offended, or firm rejection.\n"
+        + (f"{_dm_reply_hier_dir}\n" if _dm_reply_hier_dir else "")
         + time_schedule_hint
         + intent_guidelines
         + sq_hint
@@ -1092,6 +1129,7 @@ async def generate_contact_dm_reply(session: dict, contact: dict, player_char: d
     reply_text = result.get("reply_text")
     if not reply_text:
         if intent == "meetup":
+            _is_formal_fb = bool(getattr(_dm_reply_proto, "suppress_casual_banter", False) or getattr(_dm_reply_proto, "is_reverse", False))
             if check_result.succeeded:
                 rend_cand = result.get("rendezvous_location", "")
                 if not rend_cand and known_locations:
@@ -1100,15 +1138,25 @@ async def generate_contact_dm_reply(session: dict, contact: dict, player_char: d
                     s_name = loc_item.get("sub_name", "")
                     rend_cand = f"{p_name}" + (f" ({s_name})" if s_name else "")
                     result["rendezvous_location"] = rend_cand
-                venue_str = rend_cand or "our favorite spot"
-                if is_romantic:
+                venue_str = rend_cand or "our appointed venue"
+                if _is_formal_fb:
+                    base_fb = build_formal_dm_fallback_reply(_dm_reply_proto, player_char.get("name", "there"), language=_dm_msg_lang)
+                    reply_text = f"{base_fb} ({venue_str})"
+                elif is_romantic:
                     reply_text = f"I'd love that! Why don't we meet at {venue_str} in a bit? 🌹"
                 else:
                     reply_text = f"Sounds great! Let's meet at {venue_str} in a bit 👍"
             else:
-                reply_text = "I'm a bit tied up right now, but let's definitely catch up another time! 😊"
+                if _is_formal_fb:
+                    reply_text = build_formal_dm_fallback_reply(_dm_reply_proto, player_char.get("name", "there"), language=_dm_msg_lang)
+                else:
+                    reply_text = "I'm a bit tied up right now, but let's definitely catch up another time! 😊"
         else:
-            reply_text = f"Hey {player_char.get('name', 'there')}! Got your message, let's catch up soon."
+            reply_text = build_formal_dm_fallback_reply(
+                _dm_reply_proto,
+                player_char.get("name", "there"),
+                language=_dm_msg_lang,
+            )
 
     # Safeguard: if check succeeded and intent is an ask for photo/video, ensure bracketed media description is attached
     if check_result.succeeded and intent in ("nsfw_photo", "nsfw_video", "spicy_ask", "ask_spicy", "photo", "video", "photo_ask", "ask_photo"):

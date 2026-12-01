@@ -158,6 +158,7 @@ class GameLoopMixin:
                         xp_by_user={new_char["name"]: xp_gained},
                         session_id=session_id,
                         primary_tier=primary_tier,
+                        language=str(session.get("narration_language") or session.get("language") or "en"),
                     )
                     await self._safe_send(interaction, embeds=outcome_embeds)
 
@@ -318,6 +319,7 @@ class GameLoopMixin:
                         xp_by_user={},
                         session_id=session_id,
                         primary_tier=primary_tier,
+                        language=str(session.get("narration_language") or session.get("language") or "en"),
                     )
                     await self._safe_send(interaction, embeds=outcome_embeds)
                     
@@ -573,6 +575,7 @@ class GameLoopMixin:
                         xp_by_user=xp_by_name,
                         session_id=session_id,
                         primary_tier=primary_tier,
+                        language=str(session.get("narration_language") or session.get("language") or "en"),
                     )
                     await self._safe_send(interaction, embeds=outcome_embeds)
 

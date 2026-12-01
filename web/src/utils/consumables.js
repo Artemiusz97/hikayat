@@ -96,13 +96,6 @@ const NARRATIVE_KEYWORDS = [
   'pheromone',
 ];
 
-export const formatCleanDeviceName = (rawName) => {
-  const cleaned = String(rawName || 'Smartphone')
-    .replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, '')
-    .trim();
-  return cleaned || 'Smartphone';
-};
-
 export const isKeyQuestItem = (item) => {
   if (!item || typeof item !== 'object') return false;
   if (item?.inspect_data?.is_key_item) return true;
@@ -173,7 +166,7 @@ export const getConsumableUsageMode = (item) => {
   }
 
   const hasMech =
-    /(?:heal|restor|cure|\+|hp|mp|atk|def|eva|dt|dr|mikstura|pulih|heilen|治疗|恢复)/i.test(eff) ||
+    /(?:\bheal|\brestor|\bcure|\+|\bhp\b|\bmp\b|\batk\b|\bdef\b|\beva\b|\bdt\b|\bdr\b|mikstura|pulih|heilen|治疗|恢复)/i.test(eff) ||
     ['healing', 'mana', 'antidote'].some((kw) => name.includes(kw));
 
   const hasNarr =

@@ -125,6 +125,9 @@ async def _execute_action_locked(
             "combat_target": req.combat_target,
             "intent": getattr(req, "intent", None) or (req.action.get("intent") if isinstance(req.action, dict) else None),
             "target_npc": getattr(req, "target_npc", None) or (req.action.get("target_npc") if isinstance(req.action, dict) else None),
+            "target_prop_slug": getattr(req, "target_prop_slug", None) or (req.action.get("target_prop_slug") if isinstance(req.action, dict) else None),
+            "prop_action": getattr(req, "prop_action", None) or (req.action.get("prop_action") if isinstance(req.action, dict) else None),
+            "sub_intent": getattr(req, "sub_intent", None) or (req.action.get("sub_intent") if isinstance(req.action, dict) else None),
             "skip_minutes": getattr(req, "skip_minutes", None) if getattr(req, "skip_minutes", None) is not None else (req.action.get("skip_minutes") if isinstance(req.action, dict) else None),
             "sleep_mode": getattr(req, "sleep_mode", None) or (req.action.get("sleep_mode") if isinstance(req.action, dict) else None),
             "is_stealth": is_stealth_req,
@@ -258,7 +261,7 @@ async def _execute_action_locked(
                 msg = "The generative models are currently overloaded or unavailable. Your action was saved. Please try again in a moment."
                 status_code = 503
             else:
-                msg = f"Engine failed to resolve the turn: {str(e)}"
+                msg = "Engine failed to resolve the turn. Please try again."
                 status_code = 500
             if broadcast_error or is_started_fn():
                 _record_last_turn_error(req.session_id, msg, turn_id=_turn_id)
@@ -605,7 +608,7 @@ async def _execute_retry_narration_locked(
                 msg = "The generative models are currently overloaded or unavailable. Please try again in a moment."
                 status_code = 503
             else:
-                msg = f"Failed to retry scene: {str(e)}"
+                msg = "Failed to retry scene. Please try again."
                 status_code = 500
             if broadcast_error or is_started_fn():
                 _record_last_turn_error(req.session_id, msg, turn_id=_turn_id)
@@ -778,7 +781,7 @@ async def _execute_opening_retry_locked(
                     await adb(db.restore_opening_retry_state, pre_retry_snap)
                 except Exception as restore_err:
                     logger.warning("Failed restoring Turn-0 retry state for session %s: %s", req.session_id, restore_err)
-            msg = f"Failed to retry opening scene: {str(e)}"
+            msg = "Failed to retry opening scene. Please try again."
             if broadcast_error:
                 _record_last_turn_error(req.session_id, msg, turn_id=_turn_id)
                 err_sess = await _load_error_session_snapshot(req.session_id, eff_uid)

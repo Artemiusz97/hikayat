@@ -393,6 +393,65 @@ def get_body_preference_label(key: str, language: str = "en") -> str:
     return getattr(en, "BODY_PREFERENCE_LABELS", {}).get(norm, norm.replace("_", " ").title())
 
 
+def get_excitement_status_label(key: str, language: str = "en") -> str:
+    """Return a localized excitement meter status or band label with English fallback."""
+    norm = str(key or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if not norm:
+        return ""
+    lang = (language or "en").lower().strip()[:2]
+    mod = LOCALES.get(lang, en)
+    labels = getattr(mod, "EXCITEMENT_STATUS_LABELS", {}) or {}
+    if norm in labels:
+        return labels[norm]
+    return getattr(en, "EXCITEMENT_STATUS_LABELS", {}).get(norm, norm.replace("_", " ").title())
+
+
+def get_excitement_ui_label(key: str, language: str = "en") -> str:
+    """Return a localized excitement outcome/callout label with English fallback."""
+    norm = str(key or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if not norm:
+        return ""
+    lang = (language or "en").lower().strip()[:2]
+    mod = LOCALES.get(lang, en)
+    labels = getattr(mod, "EXCITEMENT_UI_LABELS", {}) or {}
+    if norm in labels:
+        return labels[norm]
+    return getattr(en, "EXCITEMENT_UI_LABELS", {}).get(norm, norm.replace("_", " ").title())
+
+
+def get_room_anchor_label(key: str, language: str = "en") -> str:
+    """Return a localized room-anchor HUD/choice label with English fallback."""
+    norm = str(key or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if not norm:
+        return ""
+    lang = (language or "en").lower().strip()[:2]
+    mod = LOCALES.get(lang, en)
+    labels = getattr(mod, "ROOM_ANCHOR_LABELS", {}) or {}
+    if norm in labels:
+        return labels[norm]
+    return getattr(en, "ROOM_ANCHOR_LABELS", {}).get(norm, norm.replace("_", " ").title())
+
+
+def format_room_anchor_template(key: str, prop: str, language: str = "en") -> str:
+    """Formats a room-anchor choice or action template with a prop display name in the target language."""
+    tmpl = get_room_anchor_label(key, language=language)
+    prop_clean = str(prop or "").strip()
+    return tmpl.replace("{prop}", prop_clean)
+
+
+def get_phone_device_name(device_key: str, language: str = "en") -> str:
+    """Return the localized display name for a scenario phone/hub device key."""
+    norm = str(device_key or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if not norm:
+        norm = "smartphone"
+    lang = (language or "en").lower().strip()[:2]
+    mod = LOCALES.get(lang, en)
+    labels = getattr(mod, "PHONE_DEVICE_NAMES", {}) or {}
+    if norm in labels:
+        return labels[norm]
+    return getattr(en, "PHONE_DEVICE_NAMES", {}).get(norm, norm.replace("_", " ").title())
+
+
 __all__ = [
     "SUPPORTED_LOCALES",
     "LOCALES",
@@ -427,6 +486,11 @@ __all__ = [
     "get_rear_size_label",
     "get_rear_texture_label",
     "get_body_preference_label",
+    "get_excitement_status_label",
+    "get_excitement_ui_label",
+    "get_room_anchor_label",
+    "format_room_anchor_template",
+    "get_phone_device_name",
     "en",
     "pl",
     "ms",

@@ -143,6 +143,40 @@ async def generate_gossip_feed_posts(session: dict, force_refresh: bool = False)
     except Exception:
         pass
     from game_engine.prompt_layout import build_side_channel_language_directive
+    try:
+        from mechanics.social.hierarchy import build_gossip_hierarchy_directive
+        _gf_cached_factions = session.get("_cached_factions")
+
+        def _gf_read_bundle() -> tuple:
+            with db.ReadUnitOfWork():
+                facs = _gf_cached_factions if _gf_cached_factions else (db.get_factions(session_id) or [])
+                lore = (db.get_lorebook(session_id) or {}).get("person") or []
+                cons = db.get_contacts(session_id) or []
+            return list(facs or []), list(lore), list(cons)
+
+        if session_id:
+            _gf_factions, _gf_lore, _gf_contacts = await db.adb(_gf_read_bundle)
+        else:
+            _gf_factions, _gf_lore, _gf_contacts = list(_gf_cached_factions or []), [], []
+        _gf_npcs_by_low: dict[str, dict] = {}
+        for _g_src in (_gf_lore + _gf_contacts + list(session.get("current_npcs") or [])):
+            if isinstance(_g_src, dict) and _g_src.get("name"):
+                _gk = str(_g_src["name"]).strip().lower()
+                _merged_g = dict(_gf_npcs_by_low.get(_gk) or {})
+                _merged_g.update(_g_src)
+                _gf_npcs_by_low[_gk] = _merged_g
+        _gf_dir = build_gossip_hierarchy_directive(
+            list(_gf_npcs_by_low.values()),
+            factions=_gf_factions,
+            scenario=scen_key,
+            language=str(session.get("narration_language") or session.get("language") or "en"),
+        )
+        if _gf_dir:
+            system_prompt += f"\n{_gf_dir}\n"
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        pass
     feed_lang_dir = build_side_channel_language_directive(
         session,
         text_fields=("posts[].content", "posts[].tag", "posts[].time_ago"),

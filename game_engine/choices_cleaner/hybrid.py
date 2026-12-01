@@ -223,6 +223,7 @@ def _collect_priority_engine_buttons(
                 if p
             }
             lore_people = db.get_lorebook(session_id).get("person", []) if session_id else []
+            scene_npcs_for_c = session.get("current_npcs") or stage_info.get("stage_npcs") or []
             for partner in new_partners:
                 if not partner:
                     continue
@@ -238,19 +239,37 @@ def _collect_priority_engine_buttons(
                 lore_ent = next(
                     (p for p in lore_people if p.get("name", "").lower() == p_lower), {}
                 )
+                scene_ent = next(
+                    (
+                        n
+                        for n in scene_npcs_for_c
+                        if isinstance(n, dict) and str(n.get("name") or "").strip().lower() == p_lower
+                    ),
+                    {},
+                )
                 t_role = str(
                     lore_ent.get("role")
                     or lore_ent.get("occupation")
                     or b_info_c.get("role")
                     or b_info_c.get("occupation")
+                    or scene_ent.get("role")
                     or ""
                 ).lower()
                 t_desc = str(
-                    lore_ent.get("description") or b_info_c.get("description") or ""
+                    lore_ent.get("description") or b_info_c.get("description") or scene_ent.get("description") or ""
                 ).lower()
-                t_grade = str(lore_ent.get("grade") or b_info_c.get("grade") or "")
+                t_grade = str(lore_ent.get("grade") or b_info_c.get("grade") or scene_ent.get("grade") or "")
                 t_srt = str(
-                    lore_ent.get("social_role_type") or b_info_c.get("social_role_type") or ""
+                    lore_ent.get("social_role_type")
+                    or b_info_c.get("social_role_type")
+                    or scene_ent.get("social_role_type")
+                    or ""
+                )
+                t_age = str(
+                    lore_ent.get("age_group")
+                    or b_info_c.get("age_group")
+                    or scene_ent.get("age_group")
+                    or ""
                 )
                 if not is_contact_eligible(
                     name=partner,
@@ -259,11 +278,18 @@ def _collect_priority_engine_buttons(
                     description=t_desc,
                     scenario=scen_key,
                     social_role_type=t_srt,
+                    age_group=t_age,
                     session_id=session_id,
+                    preloaded_session=session,
                 ):
                     continue
                 if (
-                    can_player_dm_contact(existing_c, party_names_lower, scenario=scen_key)
+                    can_player_dm_contact(
+                        existing_c,
+                        party_names_lower,
+                        scenario=scen_key,
+                        preloaded_session=session,
+                    )
                     or p_lower in party_names_lower
                 ):
                     continue
@@ -542,6 +568,7 @@ def build_hybrid_turn_choices(
         current_npcs=eff_npcs,
         session_id=session_id,
         departed_npcs=eff_departed,
+        session=session,
     )
 
     if in_active_intimate_turn:
@@ -683,7 +710,11 @@ def build_hybrid_turn_choices(
     )
 
     if in_active_dialogue_turn and not in_active_intimate_turn and not has_access_barrier:
-        merged_choices = pin_dialogue_exit_last(merged_choices, new_partners, max_total=8)
+        merged_choices = pin_dialogue_exit_last(
+            merged_choices,
+            new_partners,
+            max_total=8,
+        )
 
     merged_choices = order_choices_canonically(
         merged_choices,

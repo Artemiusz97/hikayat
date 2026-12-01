@@ -23,6 +23,7 @@ Hikayat uses a product-adapted **Semantic Versioning** scheme (`MAJOR.MINOR.PATC
 
 | Version | Release Date | Type | Primary Milestone / Theme |
 | :--- | :--- | :--- | :--- |
+| **v3.8.0** | 2026-12-01 | Minor | Spatial Graph Consolidation & Migration 65 (`SpatialGraphView`, floorplans, 1-hop acoustic/sightline propagation, Room Anchors & Prop Cover), Social Hierarchy & Cultural Deference Engine (`mechanics/social/hierarchy/`), Closed-World Cast Continuity, Non-Blocking Embarkation Polling, Browser Auto-Open & Qualitative Excitement Mode. |
 | **v3.7.0** | 2026-11-27 | Minor | Multi-Realm World Hierarchy & Dynamic Rifts (`realms/`, Migration 63), Veiled Spirit Realm v2 & 3 Spirit Courts with 90+ Sworn Ally Summons (Migrations 62/64), Dual-Form Al-Ghul, Categorized Online Store & SchoolMart, 24h Analog Clock Dial, Stature/Anatomy Reaction Engine, Tailscale Security & Full Package Decomposition. |
 | **v3.6.0** | 2026-11-22 | Minor | Core Monolith Package Decompositions (`db/core/`, `db/social/`, `api/adventure/`, `services/turn/`, `game_engine/turn/`), Persistence SQL Purity, Expanded Python & ESLint 9 Quality Gates, and Concurrency/Audit Hardening. |
 | **v3.5.0** | 2026-11-22 | Minor | Zero-Turn Scene Examine & Tactical Intel, Declarative 41-Table Session Registry (`db/registry.py`) & Pooled `ReadUnitOfWork`, Acrylic Glassmorphism UI & 12 `.webp` Scenario Backdrops, Drop-In Custom Fonts (`custom_fonts/`), 5-Mode Consumables & Scenario Currencies. |
@@ -60,6 +61,21 @@ Hikayat uses a product-adapted **Semantic Versioning** scheme (`MAJOR.MINOR.PATC
 ---
 
 ## Release Details
+
+### [v3.8.0] - 2026-12-01
+
+#### Added & Enhanced
+- **Spatial Graph Consolidation, Floorplans, Room Anchors & 1-Hop Propagation (`SpatialGraphView`, Migration 65, `mechanics/world/locations/propagation.py`)**:
+  - Consolidated Epoch-2 campaigns onto `world_nodes` with per-turn cached `SpatialGraphView` (`game_engine/turn_context.py`), eliminating redundant SQLite queries and `session_locations` writes while keeping Epoch-1 legacy saves intact.
+  - Added **Migration 65 (`world_edges_sound_transmission_and_sightline_v65`)**, corridor-hub floorplans across flagship multi-room buildings, legacy save-slot round-trip backfill (`db/saves.py`), 1-hop acoustic investigator arrivals & bleed (`evaluate_one_hop_acoustic_propagation`, `resolve_pending_acoustic_arrivals`, `apply_acoustic_alert_bump`), split-policy 1-hop sightline witness detection (`evaluate_pre_turn_witness_detection`), prop cover stealth bonuses (`resolve_actor_cover_bonus`), turn rollback `node_props_state` snapshots (`db/sessions.py`), `CosmeticActorPose` schemas (`models/llm_schemas.py`), and interactive Room Anchor & Cover actions in `ExamineModal.jsx` and `ActionPanel.jsx`.
+- **Social Hierarchy, Cultural Deference & Etiquette Consequence Engine (`mechanics/social/hierarchy/`)**:
+  - Added the 3-file hierarchy engine (`catalog.py`, `resolver.py`, `formatting.py`) spanning all 21 faction templates, `SocialStanding` & `DeferenceProtocol` resolution, 5-language honorifics (including non-binary address registers), formal conversation decks/exits, two-stage etiquette strike escalation with rollback & atonement (`game_engine/state/social.py`), Pass-8 5-language quote auditing (`audit_and_guard_hierarchy_quotes`), and hierarchy-aware Phone DMs, group threads, and gossip feeds.
+- **Closed-World Cast Authority & Phase-Split Travel Continuity (`game_engine/npcs/`, `game_engine/turn/pre_turn.py`, `services/turn/prepare.py`)**:
+  - Enforced closed-world cast lock prompts (`is_closed_world_session`, `resolve_present_pose_actor`), `npcs_present` canonicalization, origin-room prop leak filtering during room travel (`apply_llm_actor_pose_micro_updates`), step-out/co-op player anchor isolation, and departure vs. arrival travel directive phase splitting.
+- **Non-Blocking Embarkation Polling, Browser Auto-Open & LLM/Choice Resilience (`api/adventure/routes_session.py`, `server.py`, `llm_client/`, `game_engine/choices_cleaner/pipeline.py`)**:
+  - Converted `POST /api/adventure/start` into non-blocking background embarkation with `GET /api/adventure/start-status/{user_id}/{start_id}` polling and client auto-recovery (`useGameSession.js`), added `LLM_OPENING_TIMEOUT=75.0` (`.env.example`, `config.py`), added readiness-gated local browser auto-open (`--no-browser` / `HIKAYAT_NO_BROWSER=1`), hardened strict JSON extraction and 400/503/timeout fallback behavior (`llm_client/parsing.py`, `chapter_plan.py`), and enforced canonical choice tier priority.
+- **Qualitative Excitement Meter Mode, Localized Phone Branding & 5-Language Parity (`SettingsModal.jsx`, `WorldOutcomeSidebar.jsx`, `phoneDevice.js`, `localization/`)**:
+  - Added the *Numeric + Label* vs. *Qualitative Only* **Excitement Meter Display** setting across Web and Discord (`cogs/adventure/embeds/scene.py`, `derive_excitement_status_key`, `roll_partner_demand`), localized phone device branding (`_localize_phone_branding`), read-only faction dossier UoW safety (`api/codex_phone/factions.py`), and synchronized `2,042` web JSON locale keys + Python locale dictionaries across `en`, `pl`, `ms`, `zh`, and `de`.
 
 ### [v3.7.0] - 2026-11-27
 

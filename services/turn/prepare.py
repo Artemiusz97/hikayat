@@ -1,14 +1,123 @@
 from __future__ import annotations
 
 import json
+import math
 import random
 import re
 import db
 from db import adb
 import game_engine
+import localization
 import scenario_data
+from mechanics.world.locations.seeds import get_detailed_node_props
+from models.llm_schemas import _coerce_prop_action, _coerce_target_prop_slug
 from typing import Any, Dict, List, Optional
 from .models import _get_turn_service, log, logger
+
+
+def _safe_minute(val: Any, default: int = 480) -> int:
+    """Safely parses a minute value, preserving `0` (midnight) while handling None or empty strings."""
+    if val is None or (isinstance(val, str) and not val.strip()):
+        return default
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return default
+
+
+def _safe_int(val: Any, default: int = 0) -> int:
+    """Safely coerces untrusted numeric values to `int` without raising TypeError/OverflowError."""
+    if val is None:
+        return default
+    if isinstance(val, bool):
+        return int(val)
+    if isinstance(val, float):
+        return int(val) if math.isfinite(val) else default
+    if isinstance(val, str):
+        s = val.strip()
+        if not s:
+            return default
+        try:
+            f_val = float(s)
+        except (TypeError, ValueError, OverflowError):
+            return default
+        return int(f_val) if math.isfinite(f_val) else default
+    try:
+        return int(val)
+    except (TypeError, ValueError, OverflowError):
+        return default
+
+
+_WAIT_REST_SIMPLE_RE = re.compile(
+    r"^(?:wait|rest|sleep|nap|pass(?: the)? time)(?:\s+for\s+\d+(?:\.\d+)?\s+(?:minutes?|hours?))?\.?$",
+    re.I,
+)
+_WAIT_MODAL_TMPL_RE = re.compile(
+    r"^I wait and pass the time for \d+(?:\.\d+)? (?:minutes?|hours?) until Day \d+ at [0-9: ]{1,8}(?:AM|PM)?\.$",
+    re.I,
+)
+_SLEEP_MODAL_TMPL_RE = re.compile(
+    r"^I turn in (?:for the night )?on the ([\w '\-/()]{1,48}) and sleep "
+    r"(?:for \d+(?:\.\d+)? (?:minutes?|hours?) while outside mortal time remains frozen"
+    r"|until morning at [0-9: ]{1,8}(?:AM|PM)?)\.$",
+    re.I,
+)
+_NAP_MODAL_TMPL_RE = re.compile(
+    r"^I lie down on the ([\w '\-/()]{1,48}) and take a \d+(?:\.\d+)? (?:minutes?|hours?) nap "
+    r"(?:while outside mortal time remains frozen|until [0-9: ]{1,8}(?:AM|PM)?)\.$",
+    re.I,
+)
+_SURF_CONJ_RE = re.compile(r"\b(?:and|then|while|after|before)\b", re.I)
+
+
+def _is_safe_wait_rest_label(text: Any) -> bool:
+    """Returns True only when wait/rest prose is empty, canonical short text, or a known TimeSkipModal template."""
+    s = str(text or "").strip()
+    if not s:
+        return True
+    if _WAIT_REST_SIMPLE_RE.fullmatch(s) or _WAIT_MODAL_TMPL_RE.fullmatch(s):
+        return True
+    m_surf = _SLEEP_MODAL_TMPL_RE.fullmatch(s) or _NAP_MODAL_TMPL_RE.fullmatch(s)
+    if m_surf:
+        return not bool(_SURF_CONJ_RE.search(m_surf.group(1)))
+    return False
+
+
+async def _load_room_props_for_validation(
+    session_id: Any,
+    session: Any,
+    *,
+    char_name: str = "",
+    current_day: Optional[int] = None,
+) -> List[Dict[str, Any]]:
+    """Loads current-room props (graph node props, else contextual location props) for client prop validation."""
+    if not isinstance(session, dict):
+        return []
+    nid = str(session.get("current_node_id") or "").strip()
+    loc = str(session.get("current_location") or "").strip()
+    if not nid and session_id and loc:
+        nid = str(await adb(db.resolve_node_id_from_location, int(session_id), loc) or "").strip()
+    if nid:
+        props = await adb(
+            get_detailed_node_props,
+            int(session_id or 0),
+            nid,
+            scenario_key=str(session.get("scenario") or ""),
+            char_name=char_name,
+            current_day=current_day,
+        )
+        if props:
+            return [dict(p) for p in props if isinstance(p, dict)]
+    if not loc:
+        return []
+    from mechanics.world.locations.seeds import classify_node_prop, get_room_contextual_props, slugify_location
+
+    return [
+        {"name": lbl, **classify_node_prop(lbl), "slug": slugify_location(lbl)}
+        for lbl in (get_room_contextual_props(loc) or ())
+        if lbl
+    ]
+
 
 async def _reconcile_client_direct_choice(
     session_id: int,
@@ -76,6 +185,10 @@ async def _reconcile_client_direct_choice(
         "effective_dc_mod",
         "telltale_revealed",
         "_activity_reconciled",
+        "target_prop_slug",
+        "prop_action",
+        "sub_intent",
+        "_etiquette_eval",
     ):
         cleaned.pop(_strip_k, None)
 
@@ -306,22 +419,68 @@ async def _reconcile_client_direct_choice(
         cleaned.pop("target_node_id", None)
         cleaned.pop("target_location", None)
 
-    # 5. Verified Inventory Item Use (ownership validated strictly below at stat == 'ITEM')
-    if str(raw_dc.get("stat") or "").upper() == "ITEM" or cleaned.get("item_name"):
-        cleaned["stat"] = "ITEM"
-        cleaned["requirement"] = 0
-        cleaned["mp_cost"] = 0
-        cleaned["label"] = raw_lbl or f"Use {cleaned.get('item_name', 'item')}"
-        return cleaned
+    # 5. Verified Inventory Item Use (ownership validated strictly before stamping ITEM)
+    if (
+        str(raw_dc.get("stat") or "").upper() == "ITEM"
+        or cleaned.get("item_name")
+        or cleaned.get("item_id")
+        or isinstance(cleaned.get("item"), dict)
+    ):
+        cand_item_id = _safe_int(
+            cleaned.get("item_id")
+            or (cleaned["item"].get("id") if isinstance(cleaned.get("item"), dict) else 0),
+            0,
+        )
+        cand_item_name = str(
+            cleaned.get("item_name")
+            or (cleaned["item"].get("name") if isinstance(cleaned.get("item"), dict) else "")
+            or ""
+        ).strip()
+        try:
+            inv = await adb(db.get_inventory, user_id)
+        except Exception:
+            inv = []
+        matched_inv = None
+        for _inv_row in (inv or []):
+            if not isinstance(_inv_row, dict):
+                continue
+            _inv_id = _safe_int(_inv_row.get("id"), 0)
+            _inv_name = str(_inv_row.get("name") or "").strip()
+            if cand_item_id > 0 and _inv_id == cand_item_id:
+                matched_inv = _inv_row
+                break
+            if cand_item_name and _inv_name and _inv_name.lower() == cand_item_name.lower():
+                matched_inv = _inv_row
+                break
+        if matched_inv is not None:
+            matched_nm = str(matched_inv.get("name") or "item").strip() or "item"
+            cleaned["stat"] = "ITEM"
+            cleaned["requirement"] = 0
+            cleaned["mp_cost"] = 0
+            cleaned["item_id"] = matched_inv.get("id")
+            cleaned["item_name"] = matched_nm
+            cleaned["item"] = dict(matched_inv)
+            cleaned["label"] = (
+                raw_lbl
+                if (raw_lbl and matched_nm.lower() in raw_lbl.lower())
+                else f"Use {matched_nm}"
+            )
+            return cleaned
+        for _it_k in ("item_id", "item_name", "item", "item_consumed"):
+            cleaned.pop(_it_k, None)
 
     # 6. Verified Non-Combat Wait/Rest or Present-NPC Dialogue Initiation
     raw_intent = str(cleaned.get("intent") or req_intent or "").strip().lower()
     if not active_enemies and raw_intent in ("wait_time", "rest_sleep"):
-        cleaned["stat"] = "NONE"
-        cleaned["requirement"] = 0
-        cleaned["mp_cost"] = 0
-        cleaned["label"] = raw_lbl or "Wait"
-        return cleaned
+        if _is_safe_wait_rest_label(raw_lbl):
+            cleaned["stat"] = "NONE"
+            cleaned["requirement"] = 0
+            cleaned["mp_cost"] = 0
+            cleaned["intent"] = raw_intent
+            cleaned["label"] = raw_lbl or ("Rest" if raw_intent == "rest_sleep" else "Wait")
+            return cleaned
+        for _w_k in ("intent", "skip_minutes", "sleep_mode"):
+            cleaned.pop(_w_k, None)
     if not active_enemies and (raw_intent == "dialogue_init" or raw_dc.get("_npc_speak_choice")):
         t_npc = str(cleaned.get("target_npc") or "").strip().lower()
         curr_npcs = (session.get("current_npcs") if isinstance(session, dict) else None) or []
@@ -531,7 +690,7 @@ async def _reconcile_client_direct_choice(
         try:
             from mechanics.world.anomalous_sites import build_site_harvest_choices, build_site_puzzle_choices
             _cur_day_s = int((session or {}).get("current_day", 1) or 1)
-            _cur_min_s = int((session or {}).get("current_minute", 720) or 720)
+            _cur_min_s = _safe_minute((session or {}).get("current_minute"), 720)
             _cur_loc_s = str((session or {}).get("current_location") or "")
             _cur_nid_s = str((session or {}).get("current_node_id") or "")
             _cur_scen_s = str((session or {}).get("scenario") or "anomalous_incursions")
@@ -699,7 +858,7 @@ async def _reconcile_client_direct_choice(
     cleaned.update({
         "stat": c_stat,
         "requirement": enforced_req,
-        "mp_cost": max(0, int(cleaned.get("mp_cost", 0) or 0)),
+        "mp_cost": max(0, _safe_int(cleaned.get("mp_cost"), 0)),
         "action_category": cleaned.get("action_category") or ("dialogue" if c_stat == "CHA" else "custom"),
         "intent": cleaned.get("intent") or "general_action",
         "label": raw_lbl or "Action",
@@ -780,6 +939,9 @@ async def prepare_and_roll_action(
     req_target_type = raw_pick.get("target_type")
     req_target_name = raw_pick.get("target_name") or raw_pick.get("target_npc")
     req_target_user_id = raw_pick.get("target_user_id")
+    req_prop_slug_early = _coerce_target_prop_slug(raw_pick.get("target_prop_slug"))
+    req_prop_action_early = _coerce_prop_action(raw_pick.get("prop_action"))
+    req_sub_intent_early = str(raw_pick.get("sub_intent") or "").strip().lower()
     is_item_action = bool(raw_pick.get("is_item_action") or raw_pick.get("stat") == "ITEM")
     is_stealth_req = bool(
         raw_pick.get("is_stealth")
@@ -813,6 +975,28 @@ async def prepare_and_roll_action(
             req_target_name = nested.get("target_name") or nested.get("target_npc")
         if req_target_user_id is None and nested.get("target_user_id") is not None:
             req_target_user_id = nested.get("target_user_id")
+        if not req_prop_slug_early and nested.get("target_prop_slug"):
+            req_prop_slug_early = _coerce_target_prop_slug(nested.get("target_prop_slug"))
+        if not req_prop_action_early and nested.get("prop_action"):
+            req_prop_action_early = _coerce_prop_action(nested.get("prop_action"))
+        if not req_sub_intent_early and nested.get("sub_intent"):
+            req_sub_intent_early = str(nested.get("sub_intent") or "").strip().lower()
+
+    _rejected_custom_prop_meta = False
+    _blocked_spoofed_wait = False
+    # Untrusted Web picks: client-supplied prop/sub-intent metadata is only honored on custom
+    # turns after server-side validation against the live room props (see custom branch below).
+    _untrusted_pick = bool(raw_pick.get("_untrusted_client_pick"))
+    _client_prop_validated = False
+    _fp_is_step_out = False
+    _fp_is_anchor_act = False
+    _is_custom_shape = bool(custom_text and choice_index is None and not direct_choice)
+    if _untrusted_pick and not _is_custom_shape:
+        req_prop_slug_early = ""
+        req_prop_action_early = ""
+        req_sub_intent_early = ""
+    if req_prop_action_early == "hide" and not _is_custom_shape:
+        is_stealth_req = True
 
     user_settings = _pre_bundle.get("settings") or {}
     check_mode = user_settings.get("debug_check_mode", "off")
@@ -1072,9 +1256,104 @@ async def prepare_and_roll_action(
     elif custom_text:
         is_custom = True
         action_type = "custom"
+        _prop_fast_matched: Optional[Dict[str, Any]] = None
+        _fp_is_step_out = req_sub_intent_early == "step_out_cover"
+        _fp_is_anchor_act = bool(req_prop_action_early in ("move", "hide") or _fp_is_step_out)
+        if req_prop_slug_early and (req_prop_action_early or _fp_is_step_out):
+            _fp_is_cover = req_prop_action_early == "hide" and not _fp_is_step_out
+            _fp_char_name = str((char or {}).get("name") or "") if isinstance(char, dict) else ""
+            _fp_cur_day = int(session.get("current_day") or 1) if isinstance(session, dict) else 1
+            _fp_props = await _load_room_props_for_validation(
+                session_id,
+                session,
+                char_name=_fp_char_name,
+                current_day=_fp_cur_day,
+            )
+            _slug_low = req_prop_slug_early.lower()
+            _cand_prop = next(
+                (
+                    p for p in (_fp_props or ())
+                    if isinstance(p, dict)
+                    and (
+                        str(p.get("slug") or "").strip().lower() == _slug_low
+                        or str(p.get("name") or "").strip().lower() == _slug_low
+                    )
+                ),
+                None,
+            )
+            if isinstance(_cand_prop, dict):
+                _p_name = str(_cand_prop.get("name") or "").strip()
+                _p_slug = str(_cand_prop.get("slug") or req_prop_slug_early).strip()
+                _server_prop_labels = {
+                    str(_sc_item.get("label") or _sc_item.get("text") or "").strip().casefold()
+                    for _sc_item in (choices if isinstance(choices, list) else ())
+                    if (
+                        isinstance(_sc_item, dict)
+                        and _sc_item.get("_server_stamped")
+                        and str(_sc_item.get("target_prop_slug") or "").strip().lower() == _p_slug.lower()
+                        and str(_sc_item.get("label") or _sc_item.get("text") or "").strip()
+                    )
+                }
+                if _fp_is_anchor_act:
+                    _can_cov = bool(_cand_prop.get("is_hiding_spot") or int(_cand_prop.get("cover_bonus") or 0) >= 2)
+                    if not _fp_is_cover or _can_cov:
+                        _tmpl_key = "step_out_prop" if _fp_is_step_out else ("take_cover_prop" if _fp_is_cover else "move_to_prop")
+                        _allowed_labels = {
+                            localization.format_room_anchor_template(_tmpl_key, _p_name, language=lg).strip().casefold()
+                            for lg in localization.SUPPORTED_LOCALES
+                            if _p_name
+                        } | _server_prop_labels
+                        if str(custom_text).strip().casefold() in _allowed_labels:
+                            _client_prop_validated = True
+                            req_prop_slug_early = _p_slug
+                            if not (isinstance(session, dict) and session.get("nearby_enemies")):
+                                _prop_fast_matched = {
+                                    "slug": _p_slug,
+                                    "is_cover_act": _fp_is_cover,
+                                }
+                elif req_prop_action_early in ("search", "interact"):
+                    # Non-anchor prop actions keep their verified slug only when custom_text matches
+                    # a server/localized prop prompt (anti-spoofing) and still roll via classification.
+                    _cust_cf = str(custom_text).strip().casefold()
+                    _non_anchor_ok = not _untrusted_pick
+                    if _untrusted_pick:
+                        if req_prop_action_early == "search":
+                            _allowed_search_labels = {
+                                localization.format_room_anchor_template("search_prop", _p_name, language=lg).strip().casefold()
+                                for lg in localization.SUPPORTED_LOCALES
+                                if _p_name
+                            } | _server_prop_labels
+                            _non_anchor_ok = _cust_cf in _allowed_search_labels
+                        else:
+                            _non_anchor_ok = (
+                                _cust_cf in _server_prop_labels
+                                or (bool(_p_name) and _p_name.casefold() in _cust_cf)
+                            )
+                    if _non_anchor_ok:
+                        _client_prop_validated = True
+                        req_prop_slug_early = _p_slug
+        if not _client_prop_validated and (
+            _fp_is_anchor_act
+            or (_untrusted_pick and (req_prop_slug_early or req_prop_action_early or req_sub_intent_early))
+        ):
+            _rejected_custom_prop_meta = True
+
+        _wait_rest_requested = (
+            req_skip_minutes is not None
+            or req_sleep_mode in ("sleep", "nap", "wait")
+            or req_intent in ("wait_time", "rest_sleep")
+        )
+        if _wait_rest_requested and _untrusted_pick and custom_text and not _is_safe_wait_rest_label(custom_text):
+            req_skip_minutes = None
+            req_sleep_mode = ""
+            if req_intent in ("wait_time", "rest_sleep"):
+                req_intent = ""
+            _wait_rest_requested = False
+            _blocked_spoofed_wait = True
+
         if (
             not (isinstance(session, dict) and session.get("nearby_enemies"))
-            and (req_skip_minutes is not None or req_sleep_mode in ("sleep", "nap", "wait") or req_intent in ("wait_time", "rest_sleep"))
+            and _wait_rest_requested
         ):
             classification = {
                 "stat": "NONE",
@@ -1082,6 +1361,26 @@ async def prepare_and_roll_action(
                 "mp_cost": 0,
                 "action_category": "rest" if req_sleep_mode in ("sleep", "nap") or req_intent == "rest_sleep" else "wait",
                 "intent": req_intent or ("rest_sleep" if req_sleep_mode in ("sleep", "nap") else "wait_time"),
+            }
+            chosen = dict(classification)
+            chosen["label"] = custom_text
+            chosen["text"] = custom_text
+        elif _prop_fast_matched is not None:
+            is_cover_act = bool(_prop_fast_matched["is_cover_act"])
+            if is_cover_act:
+                is_stealth_req = True
+            classification = {
+                "stat": "NONE",
+                "requirement": 0,
+                "mp_cost": 0,
+                "action_category": "stealth" if is_cover_act else "movement",
+                "intent": "stealth_covert" if is_cover_act else "movement",
+                "sub_intent": "hide" if is_cover_act else (req_sub_intent_early or ""),
+                "target_prop_slug": _prop_fast_matched["slug"],
+                "prop_action": "move" if req_sub_intent_early == "step_out_cover" else req_prop_action_early,
+                "is_stealth": is_cover_act,
+                "stance": "stealth" if is_cover_act else None,
+                "fast_path": True,
             }
             chosen = dict(classification)
             chosen["label"] = custom_text
@@ -1106,7 +1405,7 @@ async def prepare_and_roll_action(
                         node_id=str(session.get("current_node_id") or ""),
                         scen_key=str(session.get("scenario") or "anomalous_incursions"),
                         current_day=int(session.get("current_day", 1) or 1),
-                        current_minute=int(session.get("current_minute", 720) or 720),
+                        current_minute=_safe_minute(session.get("current_minute"), 720),
                         inventory=inventory,
                         session=session,
                     )
@@ -1182,8 +1481,8 @@ async def prepare_and_roll_action(
             chosen["_seed_reconciled"] = True
 
     stat = str(chosen.get("stat", "STR") or "STR").upper()
-    req_val = int(chosen.get("requirement", 5 if not is_custom else 6) or 0)
-    mp_cost = int(chosen.get("mp_cost", 0) or 0)
+    req_val = _safe_int(chosen.get("requirement", 5 if not is_custom else 6), 5 if not is_custom else 6)
+    mp_cost = max(0, _safe_int(chosen.get("mp_cost", 0), 0))
     mp_spent = mp_cost
     label_text = str(chosen.get("label") or chosen.get("text") or custom_text or "Action")
     if session_id and str(chosen.get("intent") or req_intent or "").strip().lower() == "property_purchase":
@@ -1242,7 +1541,7 @@ async def prepare_and_roll_action(
             session_id=int(session_id or 0),
             location_name=str(session.get("current_location") or "") if isinstance(session, dict) else "",
             node_id=str(session.get("current_node_id") or "") if isinstance(session, dict) else "",
-            current_minute=int(session.get("current_minute", 720) or 720) if isinstance(session, dict) else 720,
+            current_minute=_safe_minute(session.get("current_minute"), 720) if isinstance(session, dict) else 720,
             scen_key=str(session.get("scenario") or "") if isinstance(session, dict) else "",
         )
         if _blocked_slp:
@@ -1320,7 +1619,7 @@ async def prepare_and_roll_action(
                 req_val += 2
 
     # ── Gold Spending / Bribe Clamping Rule (staged for atomic commit) ───
-    requested_gold = int(
+    requested_gold = _safe_int(
         chosen.get("gold_spent")
         or chosen.get("gold_cost")
         or classification.get("gold_spent")
@@ -1363,6 +1662,8 @@ async def prepare_and_roll_action(
                 target_item_obj = verified_inv_item
             elif is_standalone_direct_choice and enforce_explicit_mp:
                 raise PermissionError(f"Item '{target_item_name}' is not in your inventory!")
+        elif is_standalone_direct_choice and enforce_explicit_mp and target_item_obj is None:
+            raise PermissionError("Item is not in your inventory!")
         if target_item_name and chosen.get("item_consumed", True) and target_item_obj is not None:
             from mechanics.combat import is_in_combat as _item_is_combat
             if not (isinstance(session, dict) and _item_is_combat(session)):
@@ -1569,7 +1870,7 @@ async def prepare_and_roll_action(
                 from mechanics.social import pacing as _ts_pacing
                 from mechanics.social.conversation_choices import _infer_social_category_from_choice
                 _cur_day_ts = int(session.get("current_day") or 1)
-                _cur_min_ts = int(session.get("current_minute") or 480)
+                _cur_min_ts = _safe_minute(session.get("current_minute"), 480)
                 _comp_ts = await adb(
                     lambda: _ts_pacing.sync_and_get_composure(
                         int(session["id"]),
@@ -1719,6 +2020,102 @@ async def prepare_and_roll_action(
         except Exception as _btn_err:
             log.debug("record_break_the_news_gossip skipped: %s", _btn_err)
 
+    _etiquette_eval: dict | None = None
+    if isinstance(session, dict) and not session.get("nearby_enemies"):
+        _etq_target = str(
+            (target_candidates[0] if target_candidates else "")
+            or sess_dp
+            or session.get("dialogue_partner")
+            or ""
+        ).strip()
+        if not _etq_target:
+            _lbl_e_low = label_text.lower()
+            for _cn in (session.get("current_npcs") or []):
+                _cn_nm = str(_cn.get("name") if isinstance(_cn, dict) else _cn or "").strip()
+                if _cn_nm and len(_cn_nm) >= 3 and _cn_nm.lower() in _lbl_e_low:
+                    _etq_target = _cn_nm
+                    break
+        if _etq_target:
+            try:
+                from mechanics.social.hierarchy import (
+                    classify_player_etiquette_intent as _ts_classify_etq,
+                    resolve_deference_protocol as _ts_resolve_proto,
+                )
+
+                def _resolve_etiquette_bundle() -> dict | None:
+                    _factions_e: list = []  # always fresh: _cached_factions may be from a previous turn
+                    _lore_ppl_e: list = []
+                    _contact_e: dict | None = None
+                    _ties_e: list = []
+                    _sid_e = int(session.get("id") or 0)
+                    if _sid_e:
+                        with db.ReadUnitOfWork():
+                            if not _factions_e:
+                                _factions_e = db.get_factions(_sid_e) or []
+                            _lore_ppl_e = (db.get_lorebook(_sid_e).get("person") or [])
+                            _cid_e = int((char or {}).get("id") or 0)
+                            _contact_e = db.get_contact(_sid_e, _etq_target, _cid_e) or db.get_contact(
+                                _sid_e, _etq_target.lower().replace(" ", "_"), _cid_e
+                            )
+                            try:
+                                from mechanics.social import relationship_graph as _rg_e
+                                _ties_e = _rg_e.get_ties(_sid_e, _etq_target.lower().replace(" ", "_")) or []
+                            except Exception:
+                                _ties_e = []
+                    _stage_e = session.get("pre_turn_stage_npcs") or session.get("current_npcs") or []
+                    _st_ent = next(
+                        (n for n in _stage_e if isinstance(n, dict) and str(n.get("name", "")).strip().lower() == _etq_target.lower()),
+                        {},
+                    )
+                    _lr_ent = next(
+                        (l for l in _lore_ppl_e if isinstance(l, dict) and str(l.get("name", "")).strip().lower() == _etq_target.lower()),
+                        {},
+                    )
+                    _tgt_ent = dict(_lr_ent)
+                    _tgt_ent.update(_st_ent)
+                    if not _tgt_ent.get("name"):
+                        _tgt_ent["name"] = _etq_target
+                    if isinstance(_contact_e, dict):
+                        for _ck_e in ("relationship_score", "track", "gender", "unlocked_traits"):
+                            if _contact_e.get(_ck_e) is not None and not _tgt_ent.get(_ck_e):
+                                _tgt_ent[_ck_e] = _contact_e[_ck_e]
+                    _bystanders_e = [
+                        n for n in _stage_e
+                        if isinstance(n, dict) and n.get("name") and str(n.get("name")).strip().lower() != _etq_target.lower()
+                    ]
+                    _proto_e = _ts_resolve_proto(
+                        char,
+                        _tgt_ent,
+                        session=session,
+                        factions=_factions_e,
+                        relationship=_contact_e or _tgt_ent,
+                        social_ties=_ties_e,
+                        bystanders=_bystanders_e,
+                        location=str(session.get("current_location") or ""),
+                        is_private=not bool(_bystanders_e),
+                        language=str(session.get("narration_language") or session.get("language") or "en"),
+                        narrative_style=str(session.get("narrative_style") or ""),
+                        is_speaker_player=True,
+                        is_target_player=False,
+                    )
+                    return _ts_classify_etq(
+                        label_text,
+                        _proto_e,
+                        language=str(session.get("narration_language") or session.get("language") or "en"),
+                    )
+
+                _etiquette_eval = await adb(_resolve_etiquette_bundle)
+                if isinstance(_etiquette_eval, dict) and stat not in ("NONE", "FREE", "ITEM") and req_val > 0:
+                    _etq_mod = int(_etiquette_eval.get("dc_mod") or 0)
+                    if _etq_mod < 0 and stat == "CHA":
+                        req_val = max(1, req_val + _etq_mod)
+                    elif _etq_mod > 0:
+                        req_val = min(15, max(1, req_val + _etq_mod))
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception as _etq_err:
+                log.debug("Pre-roll etiquette evaluation skipped: %s", _etq_err)
+
     if stat not in ("NONE", "FREE", "ITEM") and req_val > 0:
         req_val = max(1, req_val)
 
@@ -1818,7 +2215,38 @@ async def prepare_and_roll_action(
     # ── Intent & Category Normalization ──────────────────────────────────
     act_intent = req_intent or chosen.get("intent") or (classification.get("intent") if is_custom else None)
     act_target = req_target_npc or chosen.get("target_npc") or (classification.get("target_npc") if is_custom else None)
-    act_sub_intent = chosen.get("sub_intent") or (classification.get("sub_intent") if is_custom else "") or ""
+    _nested_pick = raw_pick.get("action") if isinstance(raw_pick.get("action"), dict) else {}
+    if _untrusted_pick:
+        # Untrusted clients may only steer prop metadata on custom turns validated against live room props
+        _allow_raw_prop = bool(is_custom and _client_prop_validated)
+        _raw_sub_cand = str(raw_pick.get("sub_intent") or _nested_pick.get("sub_intent") or "").strip().lower()
+        if _allow_raw_prop and _raw_sub_cand == "hide" and _fp_is_anchor_act and req_prop_action_early == "hide":
+            _raw_sub_intent = "hide"
+        elif _allow_raw_prop and _raw_sub_cand == "step_out_cover" and _fp_is_step_out:
+            _raw_sub_intent = "step_out_cover"
+        else:
+            _raw_sub_intent = ""
+    else:
+        _allow_raw_prop = not (is_custom and _rejected_custom_prop_meta)
+        _raw_sub_intent = raw_pick.get("sub_intent") or _nested_pick.get("sub_intent") or ""
+    act_sub_intent = (
+        _raw_sub_intent
+        or chosen.get("sub_intent")
+        or (classification.get("sub_intent") if is_custom else "")
+        or ""
+    )
+    act_prop_action = _coerce_prop_action(
+        ((raw_pick.get("prop_action") or _nested_pick.get("prop_action")) if _allow_raw_prop else "")
+        or chosen.get("prop_action")
+        or (classification.get("prop_action") if is_custom else "")
+        or ""
+    )
+    req_target_prop_slug = _coerce_target_prop_slug(
+        ((req_prop_slug_early or raw_pick.get("target_prop_slug") or _nested_pick.get("target_prop_slug")) if _allow_raw_prop else "")
+        or chosen.get("target_prop_slug")
+        or (classification.get("target_prop_slug") if is_custom else "")
+        or ""
+    )
     act_ends_dialogue = bool(chosen.get("ends_dialogue") or (classification.get("ends_dialogue") if is_custom else False))
 
     intent_source = "choice_tag" if (not is_custom and chosen.get("intent")) else ("utility_llm" if is_custom else "fallback")
@@ -1836,6 +2264,14 @@ async def prepare_and_roll_action(
         if not act_sub_intent and parsed_i.sub_target:
             act_sub_intent = parsed_i.sub_target
 
+    if act_prop_action == "hide":
+        is_stealth_req = True
+        if not act_sub_intent:
+            act_sub_intent = "hide"
+        if act_intent == "general_action":
+            act_intent = "stealth_covert"
+            act_cat = "stealth"
+
     if act_intent == "dialogue_exit":
         act_ends_dialogue = True
 
@@ -1843,6 +2279,8 @@ async def prepare_and_roll_action(
         "intent": act_intent,
         "sub_intent": act_sub_intent,
         "target_npc": act_target or "",
+        "target_prop_slug": req_target_prop_slug,
+        "prop_action": act_prop_action,
         "ends_dialogue": act_ends_dialogue,
         "source": intent_source,
     }
@@ -1904,14 +2342,20 @@ async def prepare_and_roll_action(
 
         if actor_inventory is None:
             actor_inventory = list(preloaded_inventory) if preloaded_inventory is not None else await adb(db.get_inventory, user_id, char)
+        req_target_prop_slug = _coerce_target_prop_slug(
+            req_target_prop_slug
+            or (raw_pick.get("target_prop_slug") if _allow_raw_prop else "")
+            or chosen.get("target_prop_slug")
+            or ""
+        )
         env_ctx = resolve_scene_environment_context(session)
-        curr_min_st = session.get("current_minute", 480)
+        curr_min_st = _safe_minute(session.get("current_minute"), 480) if isinstance(session, dict) else 480
         base_req = int(chosen.get("requirement", req_val) or req_val) if not is_custom else int(classification.get("requirement", req_val) or req_val)
         dc_mod_stealth = max(0, int(req_val) - base_req)
 
         is_distraction_action = bool(
             chosen.get("sub_intent") == "stealth_distract"
-            or raw_pick.get("sub_intent") == "stealth_distract"
+            or act_sub_intent == "stealth_distract"
             or (
                 is_covert_intent
                 and any(k in lbl_low for k in ("distract", "diversion", "throw stone", "throw a stone", "small stone", "pebble", "noise distraction", "divert attention", "decoy"))
@@ -1969,6 +2413,8 @@ async def prepare_and_roll_action(
                             "action_type": chosen.get("choice_type", "stealth"),
                             "custom_action_text": label_text,
                             "target_npc": act_target,
+                            "target_prop_slug": req_target_prop_slug,
+                            "prop_action": act_prop_action,
                         },
                         target_entity={"name": act_target} if act_target else None,
                         party=stealth_party,
@@ -1997,8 +2443,10 @@ async def prepare_and_roll_action(
         or (classification.get("dismisses_npc") if is_custom else "")
         or ""
     ).strip()
-    raw_skip = req_skip_minutes if req_skip_minutes is not None else (
-        chosen.get("skip_minutes") if chosen.get("skip_minutes") is not None else chosen.get("wait_minutes")
+    raw_skip = None if _blocked_spoofed_wait else (
+        req_skip_minutes if req_skip_minutes is not None else (
+            chosen.get("skip_minutes") if chosen.get("skip_minutes") is not None else chosen.get("wait_minutes")
+        )
     )
     action = dict(chosen) if not is_custom else {}
     action.update({
@@ -2029,6 +2477,13 @@ async def prepare_and_roll_action(
         "intent": act_intent,
         "sub_intent": act_sub_intent,
         "target_npc": act_target or "",
+        "target_prop_slug": _coerce_target_prop_slug(
+            req_target_prop_slug
+            or (raw_pick.get("target_prop_slug") if _allow_raw_prop else "")
+            or chosen.get("target_prop_slug")
+            or ""
+        ),
+        "prop_action": act_prop_action,
         "ends_dialogue": act_ends_dialogue,
         "_quest_dialogue_handoff": bool(chosen.get("_quest_dialogue_handoff", False)),
         "dismisses_npc": act_dismisses_npc,
@@ -2075,10 +2530,10 @@ async def prepare_and_roll_action(
         "stealth_state": session.get("stealth_state") if isinstance(session, dict) else None,
         "_prev_stealth_state": prev_stealth_state,
         "stealth_outcome": stealth_outcome,
-        "skip_minutes": int(raw_skip) if raw_skip not in (None, "") else 0,
+        "skip_minutes": max(0, _safe_int(raw_skip, 0)),
         "sleep_mode": str(req_sleep_mode or chosen.get("sleep_mode") or ""),
         "property_id": str(chosen.get("property_id") or ""),
-        "price": int(chosen.get("price") or 0) if chosen.get("price") else 0,
+        "price": max(0, _safe_int(chosen.get("price"), 0)),
         "topic_id": str(chosen.get("topic_id") or ""),
         "category": str(chosen.get("category") or ""),
         "is_covert_ability": bool(chosen.get("is_covert_ability")),
@@ -2092,6 +2547,8 @@ async def prepare_and_roll_action(
         "ward_item_name": str(chosen.get("ward_item_name") or ""),
         "_deferred_dossier_discoveries": deferred_dossier_discoveries,
     })
+    if isinstance(_etiquette_eval, dict):
+        action["_etiquette_eval"] = dict(_etiquette_eval)
     if not action.get("active_recall") and isinstance(session, dict) and session.get("id") and label_text:
         from game_engine.turn.generation import extract_deterministic_recall_query
         from db.memory import active_recall_search

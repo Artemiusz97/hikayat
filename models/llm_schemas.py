@@ -33,11 +33,96 @@ _VALID_SUB_INTENTS = {
 }
 
 
+_VALID_PROP_ACTIONS = frozenset({"", "move", "hide", "search", "interact"})
+_PROP_ACTION_ALIASES = {
+    "walk": "move",
+    "approach": "move",
+    "go": "move",
+    "step_out": "move",
+    "step_out_cover": "move",
+    "cover": "hide",
+    "duck": "hide",
+    "crouch": "hide",
+    "conceal": "hide",
+    "take_cover": "hide",
+    "inspect": "search",
+    "examine": "search",
+    "investigate": "search",
+    "loot": "search",
+    "scout": "search",
+    "use": "interact",
+    "open": "interact",
+    "tamper": "interact",
+    "touch": "interact",
+}
+
+_VALID_PROXIMITY_VALUES = frozenset({
+    "across_room",
+    "conversational_distance",
+    "side_by_side",
+    "personal_space",
+})
+_PROXIMITY_ALIASES = {
+    "across": "across_room",
+    "far": "across_room",
+    "distant": "across_room",
+    "conversational": "conversational_distance",
+    "nearby": "conversational_distance",
+    "near": "conversational_distance",
+    "close": "side_by_side",
+    "next_to": "side_by_side",
+    "beside": "side_by_side",
+    "intimate": "personal_space",
+    "touching": "personal_space",
+}
+
+
 def _strip_wrapping_quotes(val: Any) -> str:
     s = str(val or "").strip()
     while len(s) >= 2 and s[0] == s[-1] and s[0] in ("'", '"'):
         s = s[1:-1].strip()
     return s
+
+
+def _coerce_target_prop_slug(v: Any) -> str:
+    if v is None or isinstance(v, (bool, int, float, list, dict)):
+        return ""
+    s = _strip_wrapping_quotes(str(v).replace("\x00", "")).strip()
+    # Strip control characters / newlines and bracket punctuation so untrusted slugs can never smuggle
+    # pseudo-directives (e.g. "[SYSTEM: ...]") into narrator stage directions.
+    s = re.sub(r"[\x00-\x1f\x7f]+", " ", s)
+    s = s.replace("[", " ").replace("]", " ")
+    s = re.sub(r"\s+", " ", s).strip()
+    if not s or s.lower() in ("none", "null", "undefined", "n/a", "empty", "-"):
+        return ""
+    return s[:80].strip()
+
+
+def _coerce_prop_action(v: Any) -> str:
+    if v is None or isinstance(v, (bool, list, dict)):
+        return ""
+    s = _strip_wrapping_quotes(str(v).replace("\x00", "")).strip().lower().replace("-", "_").replace(" ", "_")
+    if not s or s in ("none", "null", "undefined", "n/a", "-"):
+        return ""
+    if s in _VALID_PROP_ACTIONS:
+        return s
+    return _PROP_ACTION_ALIASES.get(s, "")
+
+
+def _coerce_anchor_prop(v: Any) -> Optional[str]:
+    cleaned = _coerce_target_prop_slug(v)
+    return cleaned if cleaned else None
+
+
+def _coerce_proximity(v: Any) -> Optional[str]:
+    if v is None or isinstance(v, (bool, list, dict)):
+        return None
+    s = _strip_wrapping_quotes(str(v).replace("\x00", "")).strip().lower().replace("-", "_").replace(" ", "_")
+    if not s or s in ("none", "null", "undefined", "n/a", "-"):
+        return None
+    if s in _VALID_PROXIMITY_VALUES:
+        return s
+    return _PROXIMITY_ALIASES.get(s)
 
 
 def _coerce_bool_value(v: Any) -> bool:
@@ -172,6 +257,8 @@ class Choice(DictAccessibleModel):
     target_npc: Optional[str] = Field(default="")
     target_node_id: Optional[str] = Field(default="")
     target_location: Optional[str] = Field(default="")
+    target_prop_slug: Optional[str] = Field(default="")
+    prop_action: Optional[str] = Field(default="")
     ends_dialogue: bool = Field(default=False)
     dismisses_npc: bool = Field(default=False)
     quest_id: Optional[str] = Field(default="")
@@ -237,6 +324,16 @@ class Choice(DictAccessibleModel):
             return ""
         s = _strip_wrapping_quotes(v)
         return "" if s.lower() in ("none", "null", "undefined") else s
+
+    @field_validator("target_prop_slug", mode="before")
+    @classmethod
+    def coerce_choice_prop_slug(cls, v: Any) -> str:
+        return _coerce_target_prop_slug(v)
+
+    @field_validator("prop_action", mode="before")
+    @classmethod
+    def coerce_choice_prop_action(cls, v: Any) -> str:
+        return _coerce_prop_action(v)
 
 class PropUpdate(DictAccessibleModel):
     model_config = ConfigDict(extra="allow")
@@ -592,19 +689,33 @@ class NarrationOutcome(DictAccessibleModel):
         return _filter_valid_choices_list(v)
 
 
-class CosmeticActorPose(BaseModel):
-    """Cosmetic-only actor pose update (posture and held prop). Mechanical clothing/intimacy/tether are Python-owned."""
+class CosmeticActorPose(DictAccessibleModel):
+    """Cosmetic-only actor pose & micro-spatial update. Mechanical clothing/intimacy/tether are Python-owned."""
     model_config = ConfigDict(extra="ignore")
     posture: Optional[str] = None
     holding: Optional[str] = None
+    anchor_prop: Optional[str] = None
+    proximity: Optional[str] = None
 
     @field_validator("posture", "holding", mode="before")
     @classmethod
     def coerce_pose_str(cls, v: Any) -> Optional[str]:
-        if v is None:
+        if v is None or isinstance(v, (bool, list, dict)):
             return None
-        s = str(v).replace("\x00", "").strip()[:100]
-        return s if s else None
+        s = _strip_wrapping_quotes(str(v).replace("\x00", "")).strip()[:100]
+        if not s or s.lower() in ("none", "null", "undefined", "n/a"):
+            return None
+        return s
+
+    @field_validator("anchor_prop", mode="before")
+    @classmethod
+    def coerce_pose_anchor_prop(cls, v: Any) -> Optional[str]:
+        return _coerce_anchor_prop(v)
+
+    @field_validator("proximity", mode="before")
+    @classmethod
+    def coerce_pose_proximity(cls, v: Any) -> Optional[str]:
+        return _coerce_proximity(v)
 
 
 _EPISTEMIC_SIGNAL_KINDS = frozenset({
@@ -741,14 +852,29 @@ class DeterministicTurnNarration(DictAccessibleModel):
             if not k_str:
                 continue
             if isinstance(val, str) and val.strip():
-                out[k_str] = {"posture": val.strip()}
+                p_clean = _strip_wrapping_quotes(val.replace("\x00", "")).strip()[:100]
+                if p_clean and p_clean.lower() not in ("none", "null", "undefined", "n/a"):
+                    out[k_str] = {"posture": p_clean}
             elif isinstance(val, dict):
-                pose_dict = {}
-                if val.get("posture") is not None and str(val.get("posture")).strip():
-                    pose_dict["posture"] = str(val["posture"]).strip()[:100]
-                if val.get("holding") is not None and str(val.get("holding")).strip():
-                    pose_dict["holding"] = str(val["holding"]).strip()[:100]
-                out[k_str] = pose_dict
+                pose_dict: Dict[str, Any] = {}
+                raw_posture = val.get("posture")
+                if raw_posture is not None and not isinstance(raw_posture, (bool, list, dict)):
+                    p_str = _strip_wrapping_quotes(str(raw_posture).replace("\x00", "")).strip()[:100]
+                    if p_str and p_str.lower() not in ("none", "null", "undefined", "n/a"):
+                        pose_dict["posture"] = p_str
+                raw_holding = val.get("holding")
+                if raw_holding is not None and not isinstance(raw_holding, (bool, list, dict)):
+                    h_str = _strip_wrapping_quotes(str(raw_holding).replace("\x00", "")).strip()[:100]
+                    if h_str and h_str.lower() not in ("none", "null", "undefined", "n/a"):
+                        pose_dict["holding"] = h_str
+                anc_val = _coerce_anchor_prop(val.get("anchor_prop"))
+                if anc_val:
+                    pose_dict["anchor_prop"] = anc_val
+                prox_val = _coerce_proximity(val.get("proximity"))
+                if prox_val:
+                    pose_dict["proximity"] = prox_val
+                if pose_dict:
+                    out[k_str] = pose_dict
             elif isinstance(val, BaseModel):
                 out[k_str] = val
         return out
@@ -1111,6 +1237,8 @@ class ActionClassification(DictAccessibleModel):
     target_npc: Optional[str] = Field(default="")
     target_node_id: Optional[str] = Field(default="")
     target_location: Optional[str] = Field(default="")
+    target_prop_slug: Optional[str] = Field(default="")
+    prop_action: Optional[str] = Field(default="")
     ends_dialogue: bool = Field(default=False)
     dismisses_npc: bool = Field(default=False)
     quest_id: Optional[str] = Field(default="")
@@ -1174,6 +1302,16 @@ class ActionClassification(DictAccessibleModel):
             return ""
         s = str(v).strip()
         return "" if s.lower() in ("none", "null", "undefined", "n/a") else s
+
+    @field_validator("target_prop_slug", mode="before")
+    @classmethod
+    def coerce_ac_prop_slug(cls, v: Any) -> str:
+        return _coerce_target_prop_slug(v)
+
+    @field_validator("prop_action", mode="before")
+    @classmethod
+    def coerce_ac_prop_action(cls, v: Any) -> str:
+        return _coerce_prop_action(v)
 
     @field_validator("targets_sub_obj_id", mode="before")
     @classmethod
@@ -1246,6 +1384,8 @@ class ActionCommand(DictAccessibleModel):
     target_npc: Optional[str] = None
     target_node_id: str = ""
     target_location: str = ""
+    target_prop_slug: Optional[str] = Field(default="")
+    prop_action: Optional[str] = Field(default="")
     ends_dialogue: bool = False
     dismisses_npc: bool = False
     combat_target: Optional[str] = None
@@ -1264,6 +1404,16 @@ class ActionCommand(DictAccessibleModel):
     item: Optional[Dict[str, Any]] = None
     item_consumed: bool = False
     active_recall: Optional[Any] = None
+
+    @field_validator("target_prop_slug", mode="before")
+    @classmethod
+    def coerce_cmd_prop_slug(cls, v: Any) -> str:
+        return _coerce_target_prop_slug(v)
+
+    @field_validator("prop_action", mode="before")
+    @classmethod
+    def coerce_cmd_prop_action(cls, v: Any) -> str:
+        return _coerce_prop_action(v)
 
 
 class CampaignEndGoal(DictAccessibleModel):

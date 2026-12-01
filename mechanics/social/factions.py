@@ -2596,6 +2596,9 @@ def _reconcile_school_starter_factions_and_rivals(session_id: int, scen_key: str
     """
     import db
 
+    if db.is_in_readonly_uow():
+        return
+
     is_school = is_school_scenario(scen_key) or scenario_data.is_anomalous_high_school_scenario(scen_key)
     if not is_school or not existing:
         return
@@ -2802,6 +2805,8 @@ def ensure_starter_factions(session_id: int, scenario_key: str = "fantasy") -> l
 
     scen_key = scenario_key or "fantasy"
     existing = db.get_factions(session_id)
+    if db.is_in_readonly_uow():
+        return existing
     if existing:
         _reconcile_school_starter_factions_and_rivals(session_id, scen_key, existing)
         return sync_faction_rosters_with_contacts(session_id)
@@ -2945,6 +2950,7 @@ def get_anomalous_faction_state(
     import db
     from mechanics.social.origin_mode import is_student_operative
 
+    can_write = bool(persist_db) and not db.is_in_readonly_uow()
     session = db.get_session(session_id) or {}
     scen_key = str(session.get("scenario") or "fantasy")
     if not scenario_data.is_anomalous_incursions_scenario(scen_key):
@@ -2952,7 +2958,7 @@ def get_anomalous_faction_state(
 
     factions = (
         ensure_starter_factions(session_id, scen_key)
-        if persist_db
+        if can_write
         else (db.get_factions(session_id) or [])
     )
     lookup_uid = user_id or session.get("host_user_id")
@@ -3010,7 +3016,7 @@ def get_anomalous_faction_state(
             "mandatory_bounty_id": str(state.get("mandatory_bounty_id") or ""),
             "last_rollover_day": int(state.get("last_rollover_day", 1) or 1),
         }
-        if persist_db:
+        if can_write:
             save_anomalous_faction_state(session_id, state, user_id=lookup_uid)
     else:
         arch = state.get("faction_archetype_key", "public_agency")
@@ -3474,18 +3480,24 @@ def join_or_transfer_anomalous_faction(
     }
 
 
-def get_agent_dossier_summary(session_id: int, user_id: int | None = None) -> Dict[str, Any]:
+def get_agent_dossier_summary(
+    session_id: int,
+    user_id: int | None = None,
+    *,
+    persist_db: bool = True,
+) -> Dict[str, Any]:
     """
     Returns the complete Agent Dossier & 5-Tier Promotion Meter summary for Dual UI display
     in both the Factions/Codex Modal and the Smartphone Bounty/Dispatch App.
     """
     import db
     import namegen
+    can_write = bool(persist_db) and not db.is_in_readonly_uow()
     session = db.get_session(session_id) or {}
     scen_key = str(session.get("scenario") or "fantasy")
     if not scenario_data.is_anomalous_incursions_scenario(scen_key):
         return {"is_anomalous_incursions": False}
-    state = get_anomalous_faction_state(session_id, user_id=user_id)
+    state = get_anomalous_faction_state(session_id, user_id=user_id, persist_db=can_write)
     arch = state.get("faction_archetype_key", "public_agency")
     rep = int(state.get("promotion_rep", 0) or 0)
     tier_info = get_anomalous_promotion_tier_info(rep, arch)
@@ -3495,11 +3507,12 @@ def get_agent_dossier_summary(session_id: int, user_id: int | None = None) -> Di
     cataclysm = session.get("world_ending_anomaly")
     if not cataclysm:
         cataclysm = namegen.generate_world_ending_anomaly_profile(hash_val=int(session_id or 1))
-        try:
-            db.update_session(session_id, extra={"world_ending_anomaly": cataclysm})
-            session["world_ending_anomaly"] = cataclysm
-        except Exception:
-            pass
+        if can_write:
+            try:
+                db.update_session(session_id, extra={"world_ending_anomaly": cataclysm})
+                session["world_ending_anomaly"] = cataclysm
+            except Exception:
+                pass
     contained_log = session.get("contained_anomalies_log") or []
     daily_incursions = session.get("daily_incursions") or session.get("daily_breaches") or []
     return {

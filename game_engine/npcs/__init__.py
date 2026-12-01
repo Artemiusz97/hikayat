@@ -4,6 +4,8 @@ from .cast_planner import (
     render_stage_plan,
     apply_cast_events,
     get_cast_state,
+    is_closed_world_session,
+    resolve_present_pose_actor,
     save_cast_state,
 )
 """NPC dialogue tracking, room presence, and post-turn entity reconciliation."""
@@ -35,9 +37,13 @@ from .reconciliation import (
     process_scene_npcs,
     _sanitize_outcome_person_names,
 )
+from mechanics.world.locations import get_player_anchor_record
 from .stage_manager import (
+    RESERVED_STAGE_STATE_KEYS,
+    apply_llm_actor_pose_micro_updates,
     compute_pre_turn_stage,
     format_ring2_attentive_peer_cues,
+    resolve_player_actor_key,
     resolve_post_turn_stage_delta,
     update_stage_blocking_and_composure_post_turn,
     derive_initial_micro_blocking,
@@ -49,6 +55,8 @@ __all__ = [
     "render_stage_plan",
     "apply_cast_events",
     "get_cast_state",
+    "is_closed_world_session",
+    "resolve_present_pose_actor",
     "save_cast_state",
     "DIALOGUE_STALL_VERBS",
     "DIALOGUE_TITLE_WORDS",
@@ -72,8 +80,12 @@ __all__ = [
     "_distribute_fallback_locations",
     "process_scene_npcs",
     "_sanitize_outcome_person_names",
+    "RESERVED_STAGE_STATE_KEYS",
+    "apply_llm_actor_pose_micro_updates",
     "compute_pre_turn_stage",
     "format_ring2_attentive_peer_cues",
+    "get_player_anchor_record",
+    "resolve_player_actor_key",
     "resolve_post_turn_stage_delta",
     "update_stage_blocking_and_composure_post_turn",
     "derive_initial_micro_blocking",

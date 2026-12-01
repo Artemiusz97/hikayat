@@ -58,6 +58,7 @@ from .quest_agency import (
 from .state import *
 from .turn import *
 from .turn_context import (
+    SpatialGraphView,
     TurnExecutionContext,
     TurnContext,
     TurnClockStage,
@@ -105,3 +106,16 @@ from mechanics.combat.merchant import (
     evaluate_items_for_sale,
 )
 from mechanics.world.locations import reconcile_movement_location
+from mechanics.social.hierarchy import (
+    DeferenceProtocol,
+    SocialStanding,
+    audit_and_guard_hierarchy_quotes,
+    build_actor_speech_register_line,
+    build_dialogue_hierarchy_directive,
+    build_formal_exit_label,
+    build_room_hierarchy_block,
+    classify_player_etiquette_intent,
+    resolve_deference_protocol,
+    resolve_room_hierarchy,
+    resolve_social_standing,
+)

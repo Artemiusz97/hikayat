@@ -619,6 +619,28 @@ def normalize_stature_tier(stature_str: str) -> str:
     return "average"
 
 
+_HALF_BEAST_BUILD_SPECIES_KEYWORDS = (
+    "cat", "neko", "fox", "kitsune", "fennec", "ferret", "weasel",
+    "rabbit", "bunny", "mouse", "rat", "hamster", "squirrel", "hedgehog",
+    "wolf", "tiger", "lion", "bear", "dragon", "minotaur", "rhino",
+    "elephant", "ox", "boar", "bovine", "cheetah", "bird", "avian",
+    "reptile", "snake",
+)
+
+
+def _is_half_beast_build_race(race_str: str) -> bool:
+    """Return True for half-beast / beast-hybrid species using standard build weights."""
+    norm_r = str(race_str or "").strip().lower().replace("-", "_")
+    if not norm_r or norm_r == "kitsune:humanoid":
+        return False
+    if is_half_beast_race(norm_r):
+        return True
+    return bool(re.search(r"(?:^|[_\s])half(?:$|[_\s])", norm_r)) and any(
+        (bool(re.search(r"\box(?:en)?\b", norm_r)) if kw == "ox" else kw in norm_r)
+        for kw in _HALF_BEAST_BUILD_SPECIES_KEYWORDS
+    )
+
+
 def get_stature_distribution_for_race(race_str: str, gender: str = "") -> Dict[str, float]:
     """Returns the 6-tier probability distribution dictionary for a given race or species and gender.
     - Miniature races (dwarf, gnome, halfling, goblin, kobold, pixie, fairy): 100% miniature for all genders.
@@ -654,7 +676,7 @@ def get_stature_distribution_for_race(race_str: str, gender: str = "") -> Dict[s
         return dict(STATURE_WEIGHTS_MINIATURE)
 
     # 2. Hybrids / Half-Beast default to Standard
-    if "half" in r or "hybrid" in r:
+    if "half" in r or "hybrid" in r or _is_half_beast_build_race(r):
         return _pick_gender_table(STATURE_WEIGHTS_MALE_STANDARD, STATURE_WEIGHTS_FEMALE_STANDARD)
 
     # 3. Tiny/Smallest Beastfolk (rabbit, mouse, etc.)
@@ -722,6 +744,7 @@ def roll_dynamic_physique(
       * male excludes Voluptuous
       * female excludes Muscular
       * orang_bunian excludes Stocky, Chubby
+    - Half-beast species follow Standard physique probabilities (no beast race skew).
     - Soft probability weights for height, gender, and race (no role/occupation weighting).
     """
     raw_g = (gender or "female").strip().lower()
@@ -816,13 +839,14 @@ def roll_dynamic_physique(
         if "Slim" in weights:
             weights["Slim"] *= 0.6
 
-    is_small_beast = any(
+    is_half_beast = _is_half_beast_build_race(r)
+    is_small_beast = not is_half_beast and any(
         k in r for k in (
             "cat", "neko", "fox", "kitsune", "fennec", "rabbit", "bunny",
             "mouse", "rat", "hamster", "squirrel", "hedgehog", "ferret", "weasel",
         )
     )
-    is_large_beast = not is_small_beast and any(
+    is_large_beast = not is_half_beast and not is_small_beast and any(
         (bool(re.search(r"\box(en)?\b", r)) if k == "ox" else k in r)
         for k in ("wolf", "tiger", "lion", "bear", "dragon", "orc", "minotaur", "rhino", "elephant", "ox", "boar", "bovine")
     )

@@ -949,6 +949,10 @@ def apply_outcome(
                                 db.remove_item_by_name(int(k_it["user_id"]), str(k_it["name"]))
                     except Exception:
                         pass
+            if ctx is not None and (
+                sp_mut.get("unlocked_nodes") or sp_mut.get("unlocked_edges")
+            ):
+                ctx.invalidate("spatial_graph")
 
         # ── D3 Atomic Commit Step 2: Staged Clock / Sleep / Nap Progression ────
         if isinstance(outcome, dict) and isinstance(outcome.get("_staged_time_op"), dict) and session_id:
@@ -1140,6 +1144,8 @@ def apply_outcome(
                                     conn=uow_conn,
                                 )
                         session = db.get_session(session_id) or session
+                        if ctx is not None:
+                            ctx.invalidate("spatial_graph")
                 except (NameError, UnboundLocalError, ImportError, TypeError):
                     raise
                 except Exception as _rlm_err:
@@ -1174,6 +1180,8 @@ def apply_outcome(
                         outcome["focal_point"] = None
                         outcome["nearby_enemies"] = []
                     session = db.get_session(session_id) or session
+                    if ctx is not None:
+                        ctx.invalidate("spatial_graph")
             except (NameError, UnboundLocalError, ImportError, TypeError):
                 raise
             except Exception as _fk_c_err:
@@ -1186,6 +1194,8 @@ def apply_outcome(
                     if _pc_ops.get("collapse_realm_id"):
                         from mechanics.world.locations.realms import collapse_dynamic_realm
                         collapse_dynamic_realm(int(session_id), str(_pc_ops["collapse_realm_id"]), conn=uow_conn)
+                        if ctx is not None:
+                            ctx.invalidate("spatial_graph")
                     if isinstance(_pc_ops.get("collapse_anomalous_site"), dict):
                         from mechanics.world.anomalous_sites import collapse_anomalous_site_on_extraction
                         _cas = _pc_ops["collapse_anomalous_site"]
@@ -1196,6 +1206,8 @@ def apply_outcome(
                             int(_cas.get("day") or 1),
                             int(_cas.get("turn") or 1),
                         )
+                        if ctx is not None:
+                            ctx.invalidate("spatial_graph")
                     for _se_uid, _se_list in (_pc_ops.get("status_effects_by_uid") or {}).items():
                         db.set_status_effects(int(_se_uid), list(_se_list))
                     if "party_npcs" in _pc_ops:
@@ -1620,21 +1632,35 @@ def apply_outcome(
         except Exception as _st_e:
             log.warning("Failed reducing stealth turn outcome: %s", _st_e)
 
-        # ── D3 Atomic Commit Step 4: Staged Scene Residue ──────────────────────
+        # ── D3 Atomic Commit Step 4: Staged Scene Residue & Prop Deltas ───────
         if isinstance(outcome, dict) and isinstance(outcome.get("_staged_scene_residue"), dict) and session_id:
             sr_info = outcome["_staged_scene_residue"]
-            if sr_info.get("node_id"):
+            sr_nid = str(sr_info.get("node_id") or "").strip()
+            sr_dep_nid = str(sr_info.get("departed_node_id") or "").strip()
+            if sr_nid or sr_dep_nid:
                 try:
                     with db.savepoint(uow_conn, "sp_apply_scene_residue"):
+                        _snap_turn_cnt = int((session or {}).get("turn_count") or 0)
+                        for _snap_nid in (sr_nid, sr_dep_nid):
+                            if _snap_nid:
+                                db.ensure_turn_node_props_snapshot(
+                                    session_id,
+                                    _snap_turn_cnt,
+                                    _snap_nid,
+                                    conn=uow_conn,
+                                )
                         from mechanics.world.locations.access_gate import record_turn_scene_residue
                         record_turn_scene_residue(
                             session_id,
-                            str(sr_info["node_id"]),
+                            sr_nid,
                             session or {},
                             outcome,
                             actions,
                             unlocked_by=str(sr_info.get("unlocked_by") or ""),
+                            departed_node_id=sr_dep_nid,
                         )
+                        if ctx is not None:
+                            ctx.invalidate("spatial_graph")
                 except Exception as _sr_e:
                     log.warning("Failed recording turn scene residue: %s", _sr_e)
         # ── Nearby Enemies & Player Resonance Pips Persistence ──
@@ -1654,6 +1680,8 @@ def apply_outcome(
                     sess_updates["combat_threat_ledger"] = session["combat_threat_ledger"]
                 if "combat_boss_telegraph" in session and session["combat_boss_telegraph"] is not None:
                     sess_updates["combat_boss_telegraph"] = session["combat_boss_telegraph"]
+                if isinstance(session.get("scene_stage_state"), dict):
+                    sess_updates.setdefault("extra", {})["scene_stage_state"] = session["scene_stage_state"]
             if isinstance(outcome, dict):
                 if "combat_threat_ledger" in outcome and outcome["combat_threat_ledger"] is not None:
                     sess_updates["combat_threat_ledger"] = outcome["combat_threat_ledger"]

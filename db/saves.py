@@ -1221,6 +1221,32 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
         except (sqlite3.Error, TypeError, ValueError, json.JSONDecodeError) as exc:
             _log.warning("Post-load v57/v60 anomalous location backfill skipped for session %s: %s", new_session_id, exc)
 
+        # Backfill Migration 65 edge sound_transmission / has_sightline when loading pre-v65 or partial save slots
+        try:
+            saved_edges = child_data.get("world_edges") or []
+            edge_dicts = [e for e in saved_edges if isinstance(e, dict)]
+            is_pre_v65_edges = bool(edge_dicts) and all(
+                ("sound_transmission" not in e or "has_sightline" not in e)
+                for e in edge_dicts
+            )
+            has_missing_or_empty_edge_prop = any(
+                (
+                    not str(e.get("sound_transmission") or "").strip()
+                    or e.get("has_sightline") is None
+                    or (isinstance(e.get("has_sightline"), str) and not e.get("has_sightline").strip())
+                )
+                for e in edge_dicts
+            )
+            if is_pre_v65_edges or has_missing_or_empty_edge_prop:
+                from .core.migrations_backfills import _migrate_world_edges_propagation_v65
+                _migrate_world_edges_propagation_v65(
+                    conn,
+                    session_id=new_session_id,
+                    only_null_or_empty=not is_pre_v65_edges,
+                )
+        except (sqlite3.Error, TypeError, ValueError) as exc:
+            _log.warning("Post-load v65 edge propagation backfill skipped for session %s: %s", new_session_id, exc)
+
         # Run registered post-load hooks (FTS5 rebuild, ID remaps, relations materialization, properties)
         ran_post_hooks: set[str] = set()
         for spec in load_specs:

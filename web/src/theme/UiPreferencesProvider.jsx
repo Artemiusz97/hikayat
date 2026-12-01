@@ -15,6 +15,8 @@ export const CLOCK_FORMATS = ['12h', '24h'];
 export const DEFAULT_CLOCK_FORMAT = '24h';
 export const TIME_SKIP_CONTROLS = ['slider', 'dial'];
 export const DEFAULT_TIME_SKIP_CONTROL = 'dial';
+export const EXCITEMENT_METER_MODES = ['numeric', 'qualitative'];
+export const DEFAULT_EXCITEMENT_METER_MODE = 'numeric';
 export const PHONE_UI_STYLES = ['classic', 'glass'];
 export const PHONE_CAROUSEL_POOLS = ['all_builtin', 'scenario_and_photos', 'photos_only', 'custom'];
 export const PHONE_WALLPAPER_FOCALS = ['top', 'center', 'bottom'];
@@ -61,7 +63,10 @@ const sanitizeSessionWallpapers = (rawMap) => {
         typeof val.url === 'string' &&
         val.url.trim()
     )
-    .slice(-MAX_STORED_SESSION_WALLPAPERS);
+    .map(([sid, val], idx) => [sid, val, Number(val.updatedAt) || 0, idx])
+    .sort((a, b) => (a[2] !== b[2] ? a[2] - b[2] : a[3] - b[3]))
+    .slice(-MAX_STORED_SESSION_WALLPAPERS)
+    .map(([sid, val]) => [sid, val]);
   return Object.fromEntries(entries);
 };
 
@@ -97,6 +102,7 @@ const DEFAULT_PREFS = {
   readingMode: 'continuous',
   clockFormat: DEFAULT_CLOCK_FORMAT,
   timeSkipControl: DEFAULT_TIME_SKIP_CONTROL,
+  excitementMeterMode: DEFAULT_EXCITEMENT_METER_MODE,
   uiFont: THEME_DEFAULT_FONT_ID,
   narrationFont: THEME_DEFAULT_FONT_ID,
   ambientSceneBackdrop: false,
@@ -140,6 +146,9 @@ export const readStoredPrefs = () => {
     const timeSkipControl = TIME_SKIP_CONTROLS.includes(parsed.timeSkipControl)
       ? parsed.timeSkipControl
       : DEFAULT_PREFS.timeSkipControl;
+    const excitementMeterMode = EXCITEMENT_METER_MODES.includes(parsed.excitementMeterMode)
+      ? parsed.excitementMeterMode
+      : DEFAULT_PREFS.excitementMeterMode;
     const uiFont =
       typeof parsed.uiFont === 'string' && parsed.uiFont.trim()
         ? parsed.uiFont.trim()
@@ -202,6 +211,7 @@ export const readStoredPrefs = () => {
       readingMode,
       clockFormat,
       timeSkipControl,
+      excitementMeterMode,
       uiFont,
       narrationFont,
       ambientSceneBackdrop,
@@ -341,6 +351,15 @@ export const UiPreferencesProvider = ({ children }) => {
     );
   }, []);
 
+  const setExcitementMeterMode = useCallback((mode) => {
+    if (!EXCITEMENT_METER_MODES.includes(mode)) return;
+    setPrefs((prev) =>
+      prev.excitementMeterMode === mode
+        ? prev
+        : { ...prev, excitementMeterMode: mode }
+    );
+  }, []);
+
   const setTextScale = useCallback((scale) => {
     const next = clampTextScale(scale);
     setPrefs((prev) =>
@@ -437,12 +456,17 @@ export const UiPreferencesProvider = ({ children }) => {
         if (!(sidKey in currentMap)) return prev;
         delete currentMap[sidKey];
       } else {
+        const maxUpdatedAt = Object.values(currentMap).reduce(
+          (acc, entry) => Math.max(acc, Number(entry?.updatedAt) || 0),
+          0
+        );
         delete currentMap[sidKey];
         currentMap[sidKey] = {
           type: wallpaperEntryOrNull.type === 'scene' ? 'scene' : 'npc_photo',
           id: wallpaperEntryOrNull.id ?? null,
           url: String(wallpaperEntryOrNull.url),
           label: String(wallpaperEntryOrNull.label || ''),
+          updatedAt: Math.max(Date.now(), maxUpdatedAt + 1),
         };
       }
       const trimmed = sanitizeSessionWallpapers(currentMap);
@@ -480,6 +504,8 @@ export const UiPreferencesProvider = ({ children }) => {
       setClockFormat,
       timeSkipControl: prefs.timeSkipControl,
       setTimeSkipControl,
+      excitementMeterMode: prefs.excitementMeterMode,
+      setExcitementMeterMode,
       ambientSceneBackdrop: prefs.ambientSceneBackdrop,
       setAmbientSceneBackdrop,
       hud: prefs.hud,
@@ -505,6 +531,7 @@ export const UiPreferencesProvider = ({ children }) => {
       setReadingMode,
       setClockFormat,
       setTimeSkipControl,
+      setExcitementMeterMode,
       setAmbientSceneBackdrop,
       setHudField,
       toggleHudField,

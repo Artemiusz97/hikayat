@@ -115,14 +115,26 @@ def format_tiered_location_in_memory(
     node_id: str,
     nodes_by_id: Mapping[str, Mapping[str, Any]],
     fallback_zone: str = "World Region",
+    *,
+    session_id: int = 0,
 ) -> str:
-    """Formats a node_id into canonical 'Zone ➔ Facility ➔ Room' strictly in memory."""
+    """Canonical in-memory 3-tier formatter ('Zone ➔ Facility ➔ Room', supporting compact/pocket realms)."""
     nid = str(node_id or "").strip()
     if not nid or not isinstance(nodes_by_id, Mapping):
         return ""
     target = nodes_by_id.get(nid)
     if not target:
         return ""
+
+    from ..hierarchy import resolve_default_sublocation
+
+    def _resolve_main_area(p_name: str, z_name: str) -> str:
+        return resolve_default_sublocation(
+            p_name,
+            z_name,
+            session_id=session_id,
+            nodes_by_id=nodes_by_id,
+        )
 
     roles = get_node_hierarchy_roles_in_memory(nid, nodes_by_id)
     realm_node = roles.get("realm")
@@ -137,6 +149,7 @@ def format_tiered_location_in_memory(
                     n for n in nodes_by_id.values()
                     if str(n.get("node_type") or "").upper() == child_type
                     and str(n.get("parent_id") or "") == nid
+                    and str(n.get("node_id") or "") != nid
                 ),
                 None,
             )
@@ -145,6 +158,7 @@ def format_tiered_location_in_memory(
                     str(child["node_id"]),
                     nodes_by_id,
                     fallback_zone=fallback_zone,
+                    session_id=session_id,
                 )
         r_name = str(target.get("name") or fallback_zone)
         return f"{r_name} ➔ {r_name} ➔ Central Area"
@@ -160,17 +174,19 @@ def format_tiered_location_in_memory(
             None,
         )
         p_name = str(fac.get("name") or z_name) if fac else z_name
-        parent_for_room = str(fac["node_id"]) if fac else nid
+        parent_for_room = str(fac["node_id"]) if (fac and fac.get("node_id")) else nid
         child_room = next(
             (
                 n for n in nodes_by_id.values()
                 if str(n.get("node_type") or "").upper() == "ROOM"
                 and str(n.get("parent_id") or "") == parent_for_room
-                and str(n.get("name") or "").strip().lower() != "main area"
+                and str(n.get("name") or "").strip().lower() not in ("", "main area")
             ),
             None,
         )
-        s_name = str(child_room["name"]) if child_room else "Main Area"
+        s_name = str(child_room.get("name") or "").strip() if child_room else ""
+        if not s_name or s_name.lower() == "main area":
+            s_name = _resolve_main_area(p_name, z_name)
         return f"{z_name} ➔ {p_name} ➔ {s_name}"
 
     if n_type == "FACILITY":
@@ -185,11 +201,13 @@ def format_tiered_location_in_memory(
                 n for n in nodes_by_id.values()
                 if str(n.get("node_type") or "").upper() == "ROOM"
                 and str(n.get("parent_id") or "") == nid
-                and str(n.get("name") or "").strip().lower() != "main area"
+                and str(n.get("name") or "").strip().lower() not in ("", "main area")
             ),
             None,
         )
-        s_name = str(child_room["name"]) if child_room else "Main Area"
+        s_name = str(child_room.get("name") or "").strip() if child_room else ""
+        if not s_name or s_name.lower() == "main area":
+            s_name = _resolve_main_area(p_name, z_name)
         return f"{z_name} ➔ {p_name} ➔ {s_name}"
 
     z_name = str(
@@ -204,7 +222,9 @@ def format_tiered_location_in_memory(
         or target.get("name")
         or nid
     )
-    s_name = str(target.get("name") or "Main Area").strip() or "Main Area"
+    s_name = str(target.get("name") or "").strip()
+    if not s_name or s_name.lower() == "main area":
+        s_name = _resolve_main_area(p_name, z_name)
     return f"{z_name} ➔ {p_name} ➔ {s_name}"
 
 

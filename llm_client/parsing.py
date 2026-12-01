@@ -40,6 +40,8 @@ _CHOICE_ONLY_KEYS = frozenset(
         "action_type",
         "target",
         "item_name",
+        "target_prop_slug",
+        "prop_action",
     }
 )
 
@@ -304,7 +306,7 @@ def _parse_sentinel_choice_line(line: str) -> dict[str, Any] | None:
     for seg in parts[opt_start:]:
         clean_seg = seg.strip().strip("[]").strip()
         kv_m = re.match(
-            r"^(ends_dialogue|dismisses_npc|topic_id|category|target|target_npc|intent|sub_intent|mp_cost|gold_spent|dc|req|requirement|quest_id|stat)\s*=\s*(.+)$",
+            r"^(ends_dialogue|dismisses_npc|topic_id|category|target|target_npc|target_prop_slug|prop_slug|prop_action|intent|sub_intent|mp_cost|gold_spent|dc|req|requirement|quest_id|stat)\s*=\s*(.+)$",
             clean_seg,
             re.IGNORECASE,
         )
@@ -321,6 +323,9 @@ def _parse_sentinel_choice_line(line: str) -> dict[str, Any] | None:
                 "dismisses_npc",
                 "topic_id",
                 "category",
+                "target_prop_slug",
+                "prop_slug",
+                "prop_action",
                 "intent",
                 "sub_intent",
                 "quest_id",
@@ -350,6 +355,16 @@ def _parse_sentinel_choice_line(line: str) -> dict[str, Any] | None:
             elif k in ("target", "target_npc"):
                 if v and v.lower() not in ("none", "null"):
                     choice_obj["target_npc"] = v
+            elif k in ("target_prop_slug", "prop_slug"):
+                from models.llm_schemas import _coerce_target_prop_slug
+                slug_clean = _coerce_target_prop_slug(v)
+                if slug_clean:
+                    choice_obj["target_prop_slug"] = slug_clean
+            elif k == "prop_action":
+                from models.llm_schemas import _coerce_prop_action
+                norm_act = _coerce_prop_action(v)
+                if norm_act:
+                    choice_obj["prop_action"] = norm_act
             elif v and v.lower() not in ("none", "null"):
                 choice_obj[k] = v
         elif dc_colon_m:
@@ -384,16 +399,64 @@ def _parse_sentinel_meta_line(line: str, meta_out: dict[str, Any]) -> None:
         return
 
     if k_low in ("pose", "actor_pose"):
+        from models.llm_schemas import _coerce_anchor_prop, _coerce_proximity
         parts = [p.strip() for p in v_str.split("|")]
         actor = parts[0] if parts else ""
-        if actor and actor.lower() not in ("none", "null"):
+        if actor and actor.lower() not in ("none", "null", "n/a"):
             pose_dict: dict[str, str] = {}
-            if len(parts) > 1 and parts[1] and parts[1].lower() not in ("none", "null"):
-                pose_dict["posture"] = parts[1][:100]
-            if len(parts) > 2 and parts[2] and parts[2].lower() not in ("none", "null"):
-                pose_dict["holding"] = parts[2][:100]
+            pos_vals: list[str] = []
+            for seg in parts[1:]:
+                clean_seg = seg.strip().strip("[]").strip()
+                if not clean_seg:
+                    continue
+                kv_p = re.match(
+                    r"^(posture|holding|anchor_prop|anchor|prop|proximity|prox)\s*[:=]\s*(.+)$",
+                    clean_seg,
+                    re.IGNORECASE,
+                )
+                if kv_p:
+                    pk = kv_p.group(1).lower()
+                    pv = _strip_wrapping_quotes(kv_p.group(2))
+                    if pk == "posture":
+                        if pv and pv.lower() not in ("none", "null", "n/a", "-"):
+                            pose_dict["posture"] = pv[:100]
+                    elif pk == "holding":
+                        if pv and pv.lower() not in ("none", "null", "n/a", "-"):
+                            pose_dict["holding"] = pv[:100]
+                    elif pk in ("anchor_prop", "anchor", "prop"):
+                        anc_v = _coerce_anchor_prop(pv)
+                        if anc_v:
+                            pose_dict["anchor_prop"] = anc_v
+                    elif pk in ("proximity", "prox"):
+                        prx_canon = _coerce_proximity(pv)
+                        if prx_canon:
+                            pose_dict["proximity"] = prx_canon
+                else:
+                    pos_vals.append(seg)
+            if len(pos_vals) > 0:
+                p0 = _strip_wrapping_quotes(pos_vals[0])
+                if p0 and p0.lower() not in ("none", "null", "n/a", "-"):
+                    pose_dict.setdefault("posture", p0[:100])
+            if len(pos_vals) > 1:
+                p1 = _strip_wrapping_quotes(pos_vals[1])
+                if p1 and p1.lower() not in ("none", "null", "n/a", "-"):
+                    pose_dict.setdefault("holding", p1[:100])
+            if len(pos_vals) > 2:
+                p2 = _strip_wrapping_quotes(pos_vals[2]).strip("[]").strip()
+                if p2 and p2.lower() not in ("none", "null", "n/a", "-"):
+                    prx2_canon = _coerce_proximity(p2)
+                    if prx2_canon and "proximity" not in pose_dict and len(pos_vals) == 3:
+                        pose_dict["proximity"] = prx2_canon
+                    else:
+                        anc2 = _coerce_anchor_prop(p2)
+                        if anc2:
+                            pose_dict.setdefault("anchor_prop", anc2)
+            if len(pos_vals) > 3:
+                prx3_canon = _coerce_proximity(pos_vals[3])
+                if prx3_canon:
+                    pose_dict.setdefault("proximity", prx3_canon)
             if pose_dict:
-                meta_out["actor_poses"][actor] = pose_dict
+                meta_out.setdefault("actor_poses", {})[actor] = pose_dict
         return
 
     if k_low in ("cast", "cast_event"):
@@ -619,6 +682,40 @@ def _normalize_truncated_prefix(raw_text: str) -> str:
     return cleaned
 
 
+def _has_strict_valid_json_payload(
+    clean_text: str,
+    response_model: Type[BaseModel] | None = None,
+    required_any_keys: list[list[str]] | None = None,
+) -> bool:
+    """Return True only when strict `json.loads` extracts a non-empty valid payload (never using json_repair)."""
+    try:
+        stripped = _strip_reasoning_blocks(clean_text)
+        if not stripped:
+            return False
+        candidate_strs = [f.strip() for f in _JSON_FENCE_RE.findall(stripped) if f.strip()]
+        unfenced = re.sub(r"^\s*```(?:json)?\s*", "", stripped, flags=re.IGNORECASE)
+        unfenced = re.sub(r"\s*```\s*$", "", unfenced).strip()
+        if unfenced:
+            candidate_strs.extend(_find_balanced_json_blocks(unfenced))
+            if unfenced not in candidate_strs:
+                candidate_strs.append(unfenced)
+        for cand in candidate_strs:
+            try:
+                parsed = json.loads(cand)
+            except Exception:
+                continue
+            if isinstance(parsed, dict) and parsed:
+                if required_any_keys:
+                    if not all(any(k in parsed for k in key_group) for key_group in required_any_keys):
+                        continue
+                if response_model:
+                    response_model.model_validate(parsed)
+                return True
+    except Exception:
+        return False
+    return False
+
+
 def _is_response_complete(
     raw_text: str,
     finish_reason: str | None,
@@ -634,30 +731,8 @@ def _is_response_complete(
         if not clean.endswith("}") and not clean.endswith("]"):
             return False
         # Check if the JSON is actually already complete without repair (e.g. trailing whitespace/newlines after valid JSON)
-        try:
-            stripped = _strip_reasoning_blocks(clean)
-            candidate_strs = [f.strip() for f in _JSON_FENCE_RE.findall(stripped) if f.strip()]
-            if not candidate_strs:
-                unfenced = re.sub(r"^\s*```(?:json)?\s*", "", stripped, flags=re.IGNORECASE)
-                unfenced = re.sub(r"\s*```\s*$", "", unfenced).strip()
-                candidate_strs = [unfenced]
-            for cand in candidate_strs:
-                try:
-                    parsed = json.loads(cand)
-                except Exception:
-                    continue
-                if isinstance(parsed, dict) and parsed:
-                    if required_any_keys:
-                        for key_group in required_any_keys:
-                            if not any(k in parsed for k in key_group):
-                                return False
-                    if response_model:
-                        response_model.model_validate(parsed)
-                    return True
-        except Exception:
-            return False
-        return False
+        return _has_strict_valid_json_payload(clean, response_model, required_any_keys)
 
     if not clean.endswith("}") and not clean.endswith("]"):
-        return False
+        return _has_strict_valid_json_payload(clean, response_model, required_any_keys)
     return True

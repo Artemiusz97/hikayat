@@ -19,6 +19,13 @@ import { resolveNpcDemographics } from '../../utils/npcDemographics';
 import { isAnomalousNpc, normalizeActorName } from '../../utils/sceneTargets';
 import { resolveDialoguePartnerSet as resolveDialoguePartners } from '../../utils/npcProfile';
 import { formatScenarioCurrency } from '../../utils/currency';
+import { useUiPreferences } from '../../theme/UiPreferencesProvider';
+import {
+  deriveExcitementStatusKey,
+  formatExcitementDelta,
+  getExcitementDisplayText,
+  getLocalizedActTypeLabel,
+} from '../../utils/excitementMeter';
 import {
   AcrylicPanel,
   CollapsibleSection,
@@ -470,6 +477,8 @@ export const PresentNpcsCard = ({
   className = '',
 }) => {
   const { t } = useTranslation();
+  const { excitementMeterMode } = useUiPreferences();
+  const isQualitative = excitementMeterMode === 'qualitative';
   const npcs = Array.isArray(session?.current_npcs) ? session.current_npcs : [];
   const dialoguePartners = useMemo(
     () => resolveDialoguePartners(session),
@@ -584,12 +593,20 @@ export const PresentNpcsCard = ({
               physExc?.actors && typeof physExc.actors === 'object'
                 ? physExc.actors
                 : {};
+            const climaxMap =
+              session?.physical_state?.climax_state?.partner_climaxes &&
+              typeof session.physical_state.climax_state.partner_climaxes ===
+                'object'
+                ? session.physical_state.climax_state.partner_climaxes
+                : {};
             let actorExc =
               npc?.excitement_meter !== undefined &&
               npc?.excitement_meter !== null
                 ? {
                     meter: Number(npc.excitement_meter),
+                    delta: npc.excitement_delta,
                     status: npc.excitement_status,
+                    statusKey: npc.excitement_status_key,
                     climaxed: npc.excitement_climaxed,
                     active: npc.excitement_active,
                   }
@@ -597,6 +614,19 @@ export const PresentNpcsCard = ({
 
             if (!actorExc && physActors) {
               const cleanN = name.toLowerCase().trim();
+              let matchedClim = false;
+              for (const [ck, cv] of Object.entries(climaxMap)) {
+                const cleanCk = String(ck || '').toLowerCase().trim();
+                if (
+                  cleanCk &&
+                  (cleanCk === cleanN ||
+                    cleanN.includes(cleanCk) ||
+                    cleanCk.includes(cleanN))
+                ) {
+                  matchedClim = Boolean(cv);
+                  break;
+                }
+              }
               for (const [k, v] of Object.entries(physActors)) {
                 const cleanK = String(k || '').toLowerCase().trim();
                 if (
@@ -605,7 +635,16 @@ export const PresentNpcsCard = ({
                     cleanN.includes(cleanK) ||
                     cleanK.includes(cleanN))
                 ) {
-                  actorExc = v;
+                  actorExc = v
+                    ? {
+                        ...v,
+                        climaxed: Boolean(
+                          v.climaxed ||
+                            matchedClim ||
+                            Number(v.climaxes_count || 0) > 0
+                        ),
+                      }
+                    : null;
                   break;
                 }
               }
@@ -630,8 +669,10 @@ export const PresentNpcsCard = ({
                 } else if (intUp.partner_meter !== undefined && isPartner) {
                   actorExc = {
                     meter: intUp.partner_meter,
-                    status: intUp.act_type,
-                    climaxed: intUp.simultaneous_partner_climax,
+                    delta: intUp.partner_delta,
+                    status: intUp.partner_status || '',
+                    statusKey: intUp.partner_status_key || '',
+                    climaxed: Boolean(intUp.partner_climaxed),
                   };
                 }
               }
@@ -926,37 +967,76 @@ export const PresentNpcsCard = ({
                 )}
 
                 {/* Row 3: Excitement Meter */}
-                {showExcitement && (
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[10px]">
-                      <span className="font-semibold text-rose-300 flex items-center gap-1">
-                        <span>💋</span>
-                        <span>{t('scene.excitement', 'Excitement')}</span>
-                        {actorExc?.climaxed && (
-                          <span className="text-amber-300 font-bold">💥</span>
-                        )}
-                        {actorExc?.status && (
-                          <span className="text-[9px] font-mono font-normal text-rose-400">
-                            ({actorExc.status})
+                {showExcitement &&
+                  (() => {
+                    const resolvedStatusKey =
+                      actorExc?.statusKey ||
+                      actorExc?.status_key ||
+                      deriveExcitementStatusKey(actorExc?.status, excMeter);
+                    const statusLabel = getExcitementDisplayText({
+                      statusKey: resolvedStatusKey,
+                      rawStatus: actorExc?.status,
+                      meter: excMeter,
+                      climaxed: Boolean(actorExc?.climaxed),
+                      mode: excitementMeterMode,
+                      t,
+                    });
+                    const deltaText = !isQualitative
+                      ? formatExcitementDelta(actorExc?.delta)
+                      : '';
+                    const isTurnOff =
+                      resolvedStatusKey === 'turned_off_recoiling';
+                    return (
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-1.5 text-[10px]">
+                          <span className="font-semibold text-rose-300 flex items-center gap-1 min-w-0 truncate">
+                            <span>💋</span>
+                            <span>{t('scene.excitement', 'Excitement')}</span>
+                            {actorExc?.climaxed && (
+                              <span className="text-amber-300 font-bold">💥</span>
+                            )}
+                            {statusLabel && (
+                              <span
+                                className={`text-[9px] font-mono font-normal truncate ${
+                                  isTurnOff ? 'text-amber-300' : 'text-rose-400'
+                                }`}
+                              >
+                                ({statusLabel})
+                              </span>
+                            )}
                           </span>
-                        )}
-                      </span>
-                      <span className="font-mono font-bold text-rose-300 tabular-nums">
-                        {excMeter}%
-                      </span>
-                    </div>
-                    <div className="h-1 w-full bg-gray-500/20 rounded-full overflow-hidden">
-                      <div
-                        className={`h-full rounded-full transition-all duration-500 bg-gradient-to-r from-rose-500 via-pink-500 to-red-500 ${
-                          excMeter >= 80 ? 'animate-pulse' : ''
-                        }`}
-                        style={{
-                          width: `${Math.min(100, Math.max(0, excMeter))}%`,
-                        }}
-                      />
-                    </div>
-                  </div>
-                )}
+                          {!isQualitative && (
+                            <span className="flex items-center gap-1 shrink-0 font-mono font-bold tabular-nums">
+                              {deltaText && (
+                                <span
+                                  className={`text-[9px] px-1 py-0.5 rounded ${
+                                    Number(actorExc?.delta) > 0
+                                      ? 'bg-emerald-500/20 text-emerald-300'
+                                      : 'bg-amber-500/20 text-amber-300'
+                                  }`}
+                                >
+                                  {deltaText}
+                                </span>
+                              )}
+                              <span className="text-rose-300">{excMeter}%</span>
+                            </span>
+                          )}
+                        </div>
+                        <div className="h-1 w-full bg-gray-500/20 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all duration-500 bg-gradient-to-r ${
+                              isTurnOff
+                                ? 'from-amber-500 to-red-500'
+                                : 'from-rose-500 via-pink-500 to-red-500'
+                            } ${excMeter >= 80 ? 'animate-pulse' : ''}`}
+                            style={{
+                              width: `${Math.min(100, Math.max(0, excMeter))}%`,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                 {/* Row 3.5: Activity, Epistemic, Tell & Join Activity */}
                 {(npc?.activity_tag ||
@@ -1091,6 +1171,8 @@ export const PresentNpcsCard = ({
 
 const OutcomeDetailsBlock = ({ item, session }) => {
   const { t } = useTranslation();
+  const { excitementMeterMode } = useUiPreferences();
+  const isQualitative = excitementMeterMode === 'qualitative';
   const theme = getOutcomeTierTheme(
     item.checkTier,
     item.tierLabel,
@@ -1265,71 +1347,281 @@ const OutcomeDetailsBlock = ({ item, session }) => {
         </div>
       )}
 
-      {item.intimateUpdate && item.intimateUpdate.active && (
-        <div className="pt-2 border-t border-fantasy-border/25 space-y-1.5">
-          <div className="flex items-center justify-between font-semibold text-pink-300 text-[11px]">
-            <span className="flex items-center gap-1">
-              <span>💋</span>
-              <span>{t('outcomes.intimate_excitement', 'Intimate Excitement & Arousal')}</span>
-            </span>
-            {item.intimateUpdate.act_type && (
-              <span className="hk-chip bg-pink-500/20 text-pink-200 text-[9px] uppercase font-mono">
-                {item.intimateUpdate.act_type === 'foreplay_nongenital'
-                  ? t('outcomes.foreplay', 'Foreplay')
-                  : item.intimateUpdate.act_type.replace(/_/g, ' ')}
-              </span>
-            )}
-          </div>
-          <div className="space-y-0.5 text-[10px]">
-            <div className="flex justify-between text-pink-100">
-              <span>
-                {item.characterName} (You){' '}
-                {item.intimateUpdate.player_climaxed ? '💥' : ''}
-              </span>
-              <span className="font-mono text-pink-300 font-bold">
-                {item.intimateUpdate.player_meter}%
-              </span>
-            </div>
-            <div className="w-full bg-gray-500/20 rounded-full h-1.5 overflow-hidden">
-              <div
-                className="h-full rounded-full bg-gradient-to-r from-pink-500 via-rose-500 to-red-500"
-                style={{
-                  width: `${Math.min(100, item.intimateUpdate.player_meter)}%`,
-                }}
-              />
-            </div>
-          </div>
-          {(item.intimateUpdate.partner_meters?.length > 0
-            ? item.intimateUpdate.partner_meters
-            : [
-                {
-                  name:
-                    session?.dialogue_partner ||
-                    item.intimateUpdate.partner_name ||
-                    'Partner',
-                  meter: item.intimateUpdate.partner_meter,
-                },
-              ]
-          ).map((p, pIdx) => (
-            <div key={`pm-${pIdx}`} className="space-y-0.5 text-[10px]">
-              <div className="flex justify-between text-pink-100">
-                <span>
-                  {p.name || 'Partner'} {p.climaxed ? '💥' : ''}
+      {item.intimateUpdate &&
+        (item.intimateUpdate.active ||
+          item.intimateUpdate.turn_off_triggered ||
+          item.intimateUpdate.turn_off_terminated) &&
+        (() => {
+          const intUp = item.intimateUpdate;
+          const playerMeter = Number(intUp.player_meter ?? 0);
+          const playerDelta = formatExcitementDelta(intUp.player_delta);
+          const playerRawStatus = intUp.player_status || '';
+          const playerStatusKey =
+            intUp.player_status_key ||
+            deriveExcitementStatusKey(playerRawStatus, playerMeter);
+          const playerStatusLabel = getExcitementDisplayText({
+            statusKey: playerStatusKey,
+            rawStatus: playerRawStatus,
+            meter: playerMeter,
+            climaxed: Boolean(intUp.player_climaxed),
+            mode: excitementMeterMode,
+            t,
+          });
+          const partnerList =
+            intUp.partner_meters?.length > 0
+              ? intUp.partner_meters
+              : [
+                  {
+                    name:
+                      session?.dialogue_partner ||
+                      intUp.partner_name ||
+                      'Partner',
+                    meter: Number(intUp.partner_meter ?? 0),
+                    delta: intUp.partner_delta,
+                    status: intUp.partner_status || '',
+                    status_key: intUp.partner_status_key || '',
+                    climaxed: Boolean(intUp.partner_climaxed),
+                  },
+                ];
+          const turnOffDetected =
+            Boolean(intUp.turn_off_triggered) ||
+            partnerList.some(
+              (p) =>
+                (p.status_key ||
+                  deriveExcitementStatusKey(p.status, p.meter)) ===
+                'turned_off_recoiling'
+            );
+          const unsatisfiedNames = Array.isArray(intUp.unsatisfied_partners)
+            ? intUp.unsatisfied_partners.filter(Boolean)
+            : partnerList
+                .filter(
+                  (p) =>
+                    p.name && !p.climaxed && Number(p.meter ?? 0) < 100
+                )
+                .map((p) => p.name);
+          const showSharedClimax =
+            !intUp.mutual_group_climax &&
+            !intUp.simultaneous_partner_climax &&
+            Boolean(intUp.player_climaxed) &&
+            Boolean(intUp.partner_climaxed) &&
+            !intUp.premature_finish;
+          const showHypersensitive =
+            Boolean(intUp.hypersensitive_recoil) ||
+            Boolean(intUp.female_multiorgasmic) ||
+            playerStatusKey === 'climaxed_hypersensitive';
+
+          return (
+            <div className="pt-2 border-t border-fantasy-border/25 space-y-1.5">
+              <div className="flex items-center justify-between font-semibold text-pink-300 text-[11px]">
+                <span className="flex items-center gap-1">
+                  <span>💋</span>
+                  <span>
+                    {t(
+                      'outcomes.intimate_excitement',
+                      'Intimate Excitement & Arousal'
+                    )}
+                  </span>
                 </span>
-                <span className="font-mono text-rose-300 font-bold">
-                  {p.meter}%
-                </span>
+                {intUp.act_type && (
+                  <span className="hk-chip bg-pink-500/20 text-pink-200 text-[9px] uppercase font-mono">
+                    {getLocalizedActTypeLabel(intUp.act_type, t)}
+                  </span>
+                )}
               </div>
-              <div className="w-full bg-gray-500/20 rounded-full h-1.5 overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-rose-500 via-pink-500 to-red-500"
-                  style={{ width: `${Math.min(100, p.meter)}%` }}
-                />
+
+              <div className="space-y-0.5 text-[10px]">
+                <div className="flex items-center justify-between gap-1.5 text-pink-100">
+                  <span className="truncate">
+                    {item.characterName} (You){' '}
+                    {intUp.player_climaxed ? '💥' : ''}
+                  </span>
+                  <span className="flex items-center gap-1 shrink-0">
+                    <span className="text-pink-200/90 font-medium">
+                      {playerStatusLabel}
+                    </span>
+                    {!isQualitative && playerDelta && (
+                      <span
+                        className={`font-mono text-[9px] px-1 rounded ${
+                          Number(intUp.player_delta) < 0
+                            ? 'bg-red-500/20 text-red-200'
+                            : 'bg-pink-500/20 text-pink-200'
+                        }`}
+                      >
+                        {playerDelta}
+                      </span>
+                    )}
+                    {!isQualitative && (
+                      <span className="font-mono text-pink-300 font-bold">
+                        {playerMeter}%
+                      </span>
+                    )}
+                  </span>
+                </div>
+                <div className="w-full bg-gray-500/20 rounded-full h-1.5 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-pink-500 via-rose-500 to-red-500"
+                    style={{
+                      width: `${Math.max(0, Math.min(100, playerMeter))}%`,
+                    }}
+                  />
+                </div>
               </div>
+
+              {partnerList.map((p, pIdx) => {
+                const pMeter = Number(p.meter ?? 0);
+                const pDelta = formatExcitementDelta(p.delta);
+                const pRawStatus = p.status || '';
+                const pStatusKey =
+                  p.status_key ||
+                  deriveExcitementStatusKey(pRawStatus, pMeter);
+                const pStatusLabel = getExcitementDisplayText({
+                  statusKey: pStatusKey,
+                  rawStatus: pRawStatus,
+                  meter: pMeter,
+                  climaxed: Boolean(p.climaxed),
+                  mode: excitementMeterMode,
+                  t,
+                });
+
+                return (
+                  <div key={`pm-${pIdx}`} className="space-y-0.5 text-[10px]">
+                    <div className="flex items-center justify-between gap-1.5 text-pink-100">
+                      <span className="truncate">
+                        {p.name || 'Partner'} {p.climaxed ? '💥' : ''}
+                      </span>
+                      <span className="flex items-center gap-1 shrink-0">
+                        <span className="text-rose-200/90 font-medium">
+                          {pStatusLabel}
+                        </span>
+                        {!isQualitative && pDelta && (
+                          <span
+                            className={`font-mono text-[9px] px-1 rounded ${
+                              Number(p.delta) < 0
+                                ? 'bg-red-500/20 text-red-200'
+                                : 'bg-rose-500/20 text-rose-200'
+                            }`}
+                          >
+                            {pDelta}
+                          </span>
+                        )}
+                        {!isQualitative && (
+                          <span className="font-mono text-rose-300 font-bold">
+                            {pMeter}%
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                    <div className="w-full bg-gray-500/20 rounded-full h-1.5 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-rose-500 via-pink-500 to-red-500"
+                        style={{ width: `${Math.max(0, Math.min(100, pMeter))}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+
+              {intUp.sensitive_spot_matched && intUp.matched_spot && (
+                <div className="text-[10px] px-2 py-1 rounded bg-pink-500/15 border border-pink-400/30 text-pink-200">
+                  ✨ {t('outcomes.sensitive_spot', 'Sensitive Spot')}:{' '}
+                  <span className="font-semibold">{intUp.matched_spot}</span>{' '}
+                  {!isQualitative
+                    ? `(+6% ${t('outcomes.bonus', 'Bonus')})`
+                    : `(${t('outcomes.bonus', 'Bonus')})`}
+                </div>
+              )}
+
+              {intUp.mutual_group_climax && (
+                <div className="text-[10px] px-2 py-1 rounded bg-rose-500/20 border border-rose-400/40 text-rose-100 font-medium">
+                  💞{' '}
+                  {t(
+                    'outcomes.mutual_climax',
+                    'Mutual Group Climax! Peak euphoria shared across partners.'
+                  )}
+                </div>
+              )}
+
+              {intUp.simultaneous_partner_climax && (
+                <div className="text-[10px] px-2 py-1 rounded bg-rose-500/20 border border-rose-400/40 text-rose-100 font-medium">
+                  💘{' '}
+                  {t(
+                    'outcomes.partner_climax',
+                    'Partner Climax! Heightened intimacy & loyalty resonance.'
+                  )}
+                </div>
+              )}
+
+              {showSharedClimax && (
+                <div className="text-[10px] px-2 py-1 rounded bg-rose-500/20 border border-rose-400/40 text-rose-100 font-medium">
+                  💞{' '}
+                  {t(
+                    'outcomes.shared_climax',
+                    'Shared Climax! Both reached peak ecstasy together.'
+                  )}
+                </div>
+              )}
+
+              {intUp.turn_off_terminated ? (
+                <div className="text-[10px] px-2 py-1 rounded bg-red-500/20 border border-red-400/40 text-red-200">
+                  🚫{' '}
+                  {t(
+                    'outcomes.turn_off_terminated',
+                    'Turn-Off Boundary: Partner recoiled and stopped the encounter.'
+                  )}
+                </div>
+              ) : (
+                turnOffDetected && (
+                  <div className="text-[10px] px-2 py-1 rounded bg-amber-500/15 border border-amber-400/35 text-amber-200">
+                    ⚠️{' '}
+                    {t(
+                      'outcomes.turn_off_recoil',
+                      'Turn-Off Recoil: Partner pulled back from the act.'
+                    )}
+                  </div>
+                )
+              )}
+
+              {intUp.premature_finish && (
+                <div className="text-[10px] px-2 py-1 rounded bg-amber-500/15 border border-amber-400/35 text-amber-200 space-y-0.5">
+                  <div className="font-semibold">
+                    ⚡{' '}
+                    {t(
+                      'outcomes.premature_exhaustion',
+                      'Premature Finish (Exhaustion)'
+                    )}
+                  </div>
+                  {unsatisfiedNames.length > 0 && (
+                    <div>
+                      {t('outcomes.partner_unsatisfied_named', {
+                        names: unsatisfiedNames.join(', '),
+                        defaultValue: '{{names}} left unsatisfied',
+                      })}
+                    </div>
+                  )}
+                  {intUp.partner_demanded && (
+                    <div className="text-amber-100">
+                      🔥{' '}
+                      {t(
+                        'outcomes.partner_demand_warning',
+                        'Partner expects you to keep going and finish them!'
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {showHypersensitive && (
+                <div className="text-[10px] px-2 py-1 rounded bg-pink-500/10 border border-pink-400/25 text-pink-200/90">
+                  💫{' '}
+                  {t(
+                    'outcomes.hypersensitive_recoil',
+                    'Hypersensitive aftershock — overstimulation slows the next peak.'
+                  )}
+                </div>
+              )}
             </div>
-          ))}
-        </div>
-      )}
+          );
+        })()}
 
       {item.questUpdates.length > 0 && (
         <div className="pt-2 border-t border-fantasy-border/25 space-y-1.5">
@@ -1510,13 +1802,13 @@ const WorldOutcomeSidebar = ({
         onQuickAction={onQuickAction}
         selectedNpcName={selectedNpcName}
         isSheet={isMobileDrawer}
-        className="flex-1"
+        className={isMobileDrawer ? 'flex-1' : 'min-h-0'}
       />
       <LatestOutcomeCard
         session={session}
         onOpenHistory={onOpenHistory}
         isSheet={isMobileDrawer}
-        className="flex-1"
+        className={isMobileDrawer ? 'flex-1' : 'shrink-0 max-h-[42%]'}
       />
     </div>
   );

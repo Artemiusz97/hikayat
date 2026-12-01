@@ -1,4 +1,4 @@
-import { Compass, Map, MapPin, WifiOff } from 'lucide-react';
+import { Compass, Map, MapPin, Smartphone, WifiOff } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { MotionButton } from '../components/Common/MotionPrimitives';
 import {
@@ -16,6 +16,12 @@ const GameTopLeftControls = ({
   processingTurn = false,
   inCombat = false,
   hasUtilityAlert = false,
+  isSmartphoneAvailable = false,
+  onOpenPhone,
+  phoneModalOpen = false,
+  hasPhoneAlerts = false,
+  phoneAlertCount = 0,
+  cleanDeviceName = '',
   onToggleUtility,
   onToggleWorldMap,
   onOpenTimeSkip,
@@ -72,7 +78,7 @@ const GameTopLeftControls = ({
     <div
       className={
         compact
-          ? 'flex items-center gap-1.5 min-w-0 flex-1'
+          ? 'flex flex-wrap items-center gap-1.5 min-w-0 flex-1'
           : 'flex flex-wrap items-center gap-1.5 min-w-0'
       }
     >
@@ -83,7 +89,9 @@ const GameTopLeftControls = ({
               ? `${realmHud.realm_name} · ${t('atlas.docked_at', 'Docked:')} ${realmHud.docked_realm_name}`
               : realmHud.realm_name
           }
-          className="hk-acrylic-pill min-h-10 h-auto py-1.5 px-2.5 inline-flex items-center gap-1.5 text-xs font-semibold text-cyan-200 border border-cyan-500/40 shrink-0 max-w-[11rem]"
+          className={`hk-acrylic-pill min-h-10 h-auto py-1.5 px-2.5 inline-flex items-center gap-1.5 text-xs font-semibold text-cyan-200 border border-cyan-500/40 shrink-0 ${
+            compact ? 'max-w-[7.5rem] sm:max-w-[11rem]' : 'max-w-[11rem]'
+          }`}
         >
           <span aria-hidden="true">{realmHud.portal_icon || '🌀'}</span>
           <span className="truncate">{realmHud.realm_name}</span>
@@ -98,7 +106,11 @@ const GameTopLeftControls = ({
       <MotionButton
         onClick={onToggleUtility}
         aria-expanded={leftPanel === 'utility'}
-        aria-label={t('nav.utility', 'Utilities')}
+        aria-label={
+          hasUtilityAlert
+            ? `${t('nav.utility', 'Utilities')} — ${t('nav.utility_alerts', 'Alerts active')}`
+            : t('nav.utility', 'Utilities')
+        }
         title={t('nav.utility', 'Utilities')}
         className={`hk-acrylic-pill w-10 h-10 grid place-items-center shrink-0 relative ${
           leftPanel === 'utility'
@@ -108,9 +120,37 @@ const GameTopLeftControls = ({
       >
         <Compass size={18} />
         {hasUtilityAlert && (
-          <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-fantasy-accent animate-pulse" />
+          <>
+            <span aria-hidden="true" className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-fantasy-accent animate-pulse" />
+            <span className="sr-only">{t('nav.utility_alerts', 'Alerts active')}</span>
+          </>
         )}
       </MotionButton>
+
+      {isSmartphoneAvailable && (
+        <MotionButton
+          type="button"
+          disabled={inCombat}
+          onClick={onOpenPhone}
+          title={hasPhoneAlerts ? `${cleanDeviceName} (${phoneAlertCount})` : cleanDeviceName}
+          aria-label={hasPhoneAlerts ? `${cleanDeviceName} (${phoneAlertCount})` : cleanDeviceName}
+          className={`hk-acrylic-pill w-10 h-10 grid place-items-center shrink-0 relative ${
+            phoneModalOpen
+              ? 'text-fantasy-accent ring-1 ring-fantasy-accent/60'
+              : 'text-gray-100 hover:text-fantasy-accent'
+          } disabled:opacity-45 disabled:cursor-not-allowed`}
+        >
+          <Smartphone size={18} />
+          {hasPhoneAlerts && (
+            <>
+              <span aria-hidden="true" className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-pink-400 animate-pulse" />
+              <span className="sr-only">
+                {`${cleanDeviceName} (${phoneAlertCount})`}
+              </span>
+            </>
+          )}
+        </MotionButton>
+      )}
 
       <MotionButton
         onClick={onToggleWorldMap}
@@ -130,13 +170,15 @@ const GameTopLeftControls = ({
         onClick={onToggleWorldMap}
         title={session?.current_location || locationLabel}
         className={`hk-acrylic-pill min-h-10 h-auto py-1.5 px-3.5 inline-flex items-center gap-2 text-left min-w-0 ${
-          compact ? 'flex-1' : 'max-w-[clamp(10rem,13vw,22rem)]'
+          compact ? 'flex-1 min-w-[5.5rem]' : 'max-w-[clamp(10rem,13vw,22rem)]'
         }`}
       >
         <MapPin size={14} className="text-fantasy-accent shrink-0" />
-        <span className="text-xs font-semibold text-gray-100 truncate">
-          {locationLabel}
-        </span>
+        <div className="min-w-0 flex-1 flex flex-col">
+          <span className="text-xs font-semibold text-gray-100 truncate">
+            {locationLabel}
+          </span>
+        </div>
       </MotionButton>
 
       <MotionButton

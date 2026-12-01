@@ -9,7 +9,7 @@ _IS_TEST_MODE = os.getenv("HIKAYAT_TEST_MODE", "").strip().lower() in ("1", "tru
 if not _IS_TEST_MODE:
     load_dotenv()
 
-APP_VERSION = "3.7.0"
+APP_VERSION = "3.8.0"
 
 DISCORD_TOKEN = os.getenv("DISCORD_TOKEN")
 
@@ -56,6 +56,8 @@ LLM_SUPPRESS_NARRATION_COT = os.getenv("LLM_SUPPRESS_NARRATION_COT", "true").low
 ENABLE_DYNAMIC_MULTIPASS = os.getenv("ENABLE_DYNAMIC_MULTIPASS", "true").lower() in ("true", "1", "yes")
 LLM_PASS1_TIMEOUT = float(os.getenv("LLM_PASS1_TIMEOUT", "45.0"))
 LLM_PASS2_TIMEOUT = float(os.getenv("LLM_PASS2_TIMEOUT", str(LLM_REQUEST_TIMEOUT)))
+# Per-candidate timeout (seconds) for Turn-0 opening scene generation so sluggish models fail over promptly
+LLM_OPENING_TIMEOUT = float(os.getenv("LLM_OPENING_TIMEOUT", "75.0"))
 
 # Sampling temperatures
 LLM_TEMPERATURE = float(os.getenv("LLM_TEMPERATURE", "0.85"))

@@ -17,9 +17,11 @@ from typing import Dict, Any, List, Optional, Tuple
 
 import db
 import game_engine
+import namegen
 import scenario_data
 from mechanics.narrative.intent import (
     is_dialogue_exit_action,
+    is_movement_intent,
     get_resolved_intent,
 )
 from mechanics.world.mobility import (
@@ -56,6 +58,7 @@ class CastPlan:
     rejections: List[Dict[str, Any]] = field(default_factory=list)
     has_exited_convo: bool = False
     stealth_active: bool = False
+    closed_world: bool = False
 
 
 def get_cast_state(session: dict) -> dict:
@@ -202,7 +205,7 @@ def plan_pre_turn(
     joined_node_prev = str(session.get("_joined_activity_node_id") or "")
     moved_via_action = any(
         isinstance(a, dict)
-        and str(a.get("intent") or "").strip().lower() in ("move_location", "movement", "travel", "fast_travel")
+        and is_movement_intent(a.get("intent"))
         and (
             (a.get("target_location") and str(a["target_location"]).strip() != str(old_loc or "").strip())
             or (a.get("target_node_id") and str(a["target_node_id"]).strip() != curr_node_now)
@@ -360,7 +363,6 @@ def plan_pre_turn(
                 )
             )
             if is_dismiss and t_name:
-                import namegen
                 matched_dismissed = []
                 for n in current_npcs:
                     nm = game_engine._get_npc_name(n).strip()
@@ -382,7 +384,6 @@ def plan_pre_turn(
 
     # 6. Social intent + target NPC -> Dialogue Initiation (word-boundary matched; blocked while stealth_active)
     if not has_exited_convo and not stealth_active:
-        import namegen
         social_intents = {
             "dialogue_init", "social_invite", "join_activity", "romantic_confession",
             "gift_offer", "disclosure_inquiry", "affection_touch", "party_recruit",
@@ -462,7 +463,6 @@ def plan_pre_turn(
 
     # 7. Idle Turn Counter (3 non-involving turns -> automatic disengagement)
     if not has_exited_convo and current_partners:
-        import namegen
         action_labels = " ".join(str(a.get("label") or "") for a in actions if isinstance(a, dict))
         action_targets = [str(a.get("target_npc") or "").strip() for a in actions if isinstance(a, dict) and a.get("target_npc")]
         surviving_partners = []
@@ -505,6 +505,9 @@ def plan_pre_turn(
 
     save_cast_state(session, cast_state, persist_db=persist_db)
 
+    _sess_id_cp = session.get("id") if isinstance(session, dict) else None
+    _cw_active = is_closed_world_session(session, _sess_id_cp, stage_info=stage_info)
+
     return CastPlan(
         present_npcs=current_npcs,
         dialogue_partners=current_partners,
@@ -512,7 +515,39 @@ def plan_pre_turn(
         departing_npcs=departing_npcs,
         has_exited_convo=has_exited_convo,
         stealth_active=stealth_active,
+        closed_world=_cw_active,
     )
+
+
+def is_closed_world_session(
+    session: Any,
+    session_id: Any = None,
+    *,
+    stage_info: Any = None,
+) -> bool:
+    """Return True when the session operates under deterministic spatial/roster closed-world rules."""
+    if isinstance(stage_info, dict) and stage_info.get("effective_node_id"):
+        return True
+    if isinstance(session, dict) and session.get("current_node_id"):
+        return True
+    sid = session_id if session_id is not None else (session.get("id") if isinstance(session, dict) else None)
+    if not sid:
+        return False
+    try:
+        sid_int = int(sid)
+    except (TypeError, ValueError):
+        return False
+    try:
+        if db.get_session_world_nodes(sid_int):
+            return True
+    except Exception:
+        pass
+    try:
+        if db.get_world_roster(sid_int, include_legacy_rosters=False):
+            return True
+    except Exception:
+        pass
+    return False
 
 
 def render_stage_plan(plan: CastPlan) -> str:
@@ -532,11 +567,19 @@ def render_stage_plan(plan: CastPlan) -> str:
         "CRITICAL CAST DIRECTIVES:",
         "- SILENT ROOM BYSTANDERS MUST NOT initiate conversation, interrogate, or speak aloud with the player this turn.",
         "- If Active Dialogue Partners is 'None', EVERY character present in the scene MUST STOP talking with the player.",
-        "- You may suggest dynamic scene entries, exits, or conversation initiations via the `cast_events` JSON array.",
-        "- CAST CONTINUITY: Characters from RECENT HISTORY who are NOT listed in PRESENT CHARACTERS are NOT in the scene. "
-        "Do NOT narrate them acting or speaking. If a person must (re)enter or is newly on-screen, emit a `cast_events` "
-        "`arrive` with a personal name (invent one for an unnamed person), `gender`, and `descriptor`, and use that name in the prose."
     ]
+    if getattr(plan, "closed_world", False):
+        lines.extend([
+            "- CLOSED-WORLD CAST LOCK: ONLY characters explicitly listed under PRESENT CHARACTERS IN IMMEDIATE SCENE are physically in this room right now.",
+            "- NEVER invent new named strangers or pull off-screen characters (from RECENT HISTORY, facility rosters, or quest leads) into the room as speaking/acting participants unless a lawful known contact or companion arrives via an `@@META` `cast: arrive | Exact Name | ...` line. Assign active scene roles strictly to the named characters listed in PRESENT CHARACTERS IN IMMEDIATE SCENE.",
+        ])
+    else:
+        lines.extend([
+            "- You may suggest dynamic scene entries, exits, or conversation initiations via `@@META` `cast: arrive|depart|engage | Exact Name | ...` lines.",
+            "- CAST CONTINUITY: Characters from RECENT HISTORY who are NOT listed in PRESENT CHARACTERS IN IMMEDIATE SCENE are NOT in the scene. "
+            "Do NOT narrate them acting or speaking. If a person must (re)enter or is newly on-screen, emit an `@@META` `cast: arrive | Exact Name | ...` line "
+            "(with a personal name — invent one for an unnamed person — plus gender and descriptor), and use that name in the prose.",
+        ])
     if plan.stealth_active:
         lines.append(
             "[STAGE PLAN — STEALTH ACTIVE]: The protagonist is hidden in active stealth. "
@@ -555,6 +598,41 @@ def _locations_overlap(loc_a: str, loc_b: str) -> bool:
     a_leaf = a.split("➔")[-1].strip()
     b_leaf = b.split("➔")[-1].strip()
     return bool(a_leaf and b_leaf and (a_leaf == b_leaf or a_leaf in b_leaf or b_leaf in a_leaf))
+
+
+def resolve_present_pose_actor(
+    raw_name: str,
+    present_list: list,
+    party_names: Optional[set[str]] = None,
+) -> Optional[str]:
+    """Resolve an `actor_poses` key cleanly to a canonical NPC name in `present_list`.
+
+    Matches exact full names first (case-insensitive), then unique disambiguated
+    personal tokens (`namegen.get_unique_person_tokens(..., min_len=2)`),
+    rejecting standalone honorifics/particles and ambiguous multi-NPC collisions.
+    """
+    q = (raw_name or "").strip()
+    if not q:
+        return None
+    q_low = q.lower()
+    p_set = {str(p).strip().lower() for p in (party_names or ()) if str(p or "").strip()}
+    if q_low in p_set:
+        return None
+    for n in (present_list or []):
+        nm = game_engine._get_npc_name(n).strip()
+        if nm and nm.lower() == q_low:
+            return nm
+    matches: list[str] = []
+    for n in (present_list or []):
+        nm = game_engine._get_npc_name(n).strip()
+        if not nm:
+            continue
+        toks = namegen.get_unique_person_tokens(nm, peer_names=present_list, min_len=2)
+        if q_low in toks:
+            matches.append(nm)
+    if len(matches) == 1:
+        return matches[0]
+    return None
 
 
 def _resolve_present_npc_name(npc_name: str, present_list: list, party_names: set) -> Optional[str]:

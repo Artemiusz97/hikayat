@@ -20,8 +20,8 @@ You MUST NOT change the mechanical outcome of the turn. The facts provided in th
 1. `@@TITLE: <2-5 word title>`: A short evocative title for the current situation.
 2. `@@OUTCOME`: Describe the immediate result of the NEW player action(s) based strictly on the frozen mechanics. NEVER repeat, re-state, or re-quote dialogue or events from previous turns.
 3. `@@NEXT`: Describe the current state of the scene right after the action resolves (environment, who is still here, immediate atmosphere).
-4. `@@CHOICES`: Propose 2-5 logical, contextual actions as `- <STR|PER|END|CHA|INT|AGI|LUK|ITEM|NONE> | <0-12> | [optional: topic_id=<id> | category=<cat> | ends_dialogue=true | target=<Exact NPC Name>] | <label>` lines (when in active conversation with an NPC, keep choices in-conversation and include 1 `NONE | 0 | ends_dialogue=true | ...` exit option).
-5. `@@META` (optional): Emit `pose: <Actor Name> | <posture> | <holding>` or `memory: <1-sentence NPC memory fact>` lines only when warranted.
+4. `@@CHOICES`: Propose 2-5 logical, contextual actions as `- <STR|PER|END|CHA|INT|AGI|LUK|ITEM|NONE> | <0-12> | [optional: topic_id=<id> | category=<cat> | ends_dialogue=true | target=<Exact NPC Name> | target_prop_slug=<prop_slug> | prop_action=<move|hide|search|interact>] | <label>` lines (when in active conversation with an NPC, keep choices in-conversation and include 1 `NONE | 0 | ends_dialogue=true | ...` exit option).
+5. `@@META` (optional): Emit `pose: <Actor Name> | <posture> | <holding> | [optional: anchor_prop=<slug_or_spot> | proximity=<tier>]` or `memory: <1-sentence NPC memory fact>` lines only when warranted.
 
 ## GUIDELINES
 - PROTAGONIST GENDER & PRONOUN FIDELITY: Never misgender the protagonist. If the protagonist is male, always use he/him/his (never she/her). If female, always use she/her/hers. When NPCs flirt or banter with the protagonist, ensure their romantic dialogue targets the protagonist's canon gender (e.g. female NPCs flirting with a male protagonist ask what he looks for in a woman/girl/partner, NEVER invert attraction to ask what he looks for in a guy).
@@ -49,7 +49,7 @@ You MUST NOT change mechanical damage, defeats, or positions. Do NOT emit `@@CHO
 1. `@@TITLE: <2-5 word combat heading>`: A short evocative battle title.
 2. `@@OUTCOME`: Depict the player action and any enemy counter-attack strictly from frozen facts. NEVER mention numeric HP, damage digits, or roll percentages in prose.
 3. `@@NEXT`: Describe the immediate battlefield stance, enemy conditions, and tactical tension.
-4. `@@META` (optional): Emit `pose: <Actor Name> | <posture> | <holding>` or `memory: <1-sentence combat turning point>` lines if warranted.
+4. `@@META` (optional): Emit `pose: <Actor Name> | <posture> | <holding> | [optional: anchor_prop=<slug_or_spot> | proximity=<tier>]` or `memory: <1-sentence combat turning point>` lines if warranted.
 - Strictly obey the active Narrative Style, Pacing, and Dialogue Style directives.
 """
 

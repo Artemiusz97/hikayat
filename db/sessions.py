@@ -1,4 +1,5 @@
 from __future__ import annotations
+from contextlib import nullcontext
 from typing import Callable, Optional, Any
 import db
 import json
@@ -441,8 +442,8 @@ def update_session(session_id: int, **kwargs):
                 # Filter out None values so callers can delete keys by setting them to None
                 cleaned_extra = {k: v for k, v in existing_extra.items() if v is not None}
                 kwargs["extra_json"] = json.dumps(cleaned_extra, default=str)
-            except Exception:
-                pass
+            except Exception as extra_exc:
+                log.warning("update_session(%s): extra_update merge failed: %s", session_id, extra_exc)
 
         fields = {}
         phys_update_to_sync: dict | None = None
@@ -530,38 +531,194 @@ def get_turn_snapshot(session_id: int) -> dict:
         except json.JSONDecodeError:
             return {}
 
+def _read_node_props_state_tx(conn: Any, session_id: int, node_id: str) -> dict[str, Any]:
+    """Reads `props_state` from `world_nodes.state_json` inside an active connection."""
+    if not session_id or not node_id:
+        return {}
+    row = conn.execute(
+        "SELECT state_json FROM world_nodes WHERE session_id = ? AND node_id = ?",
+        (int(session_id), str(node_id)),
+    ).fetchone()
+    if not row or not row["state_json"]:
+        return {}
+    try:
+        parsed = json.loads(row["state_json"]) if isinstance(row["state_json"], str) else dict(row["state_json"])
+    except Exception:
+        return {}
+    if isinstance(parsed, dict) and isinstance(parsed.get("props_state"), dict):
+        return json.loads(json.dumps(parsed["props_state"], default=str))
+    return {}
+
+
+def _restore_node_props_state_tx(conn: Any, session_id: int, node_id: str, props_state: Any) -> None:
+    """Restores `props_state` on `world_nodes.state_json` inside an active transaction."""
+    if not session_id or not node_id:
+        return
+    row = conn.execute(
+        "SELECT state_json FROM world_nodes WHERE session_id = ? AND node_id = ?",
+        (int(session_id), str(node_id)),
+    ).fetchone()
+    if not row:
+        return
+    cur_state: dict[str, Any] = {}
+    if row["state_json"]:
+        try:
+            parsed = json.loads(row["state_json"]) if isinstance(row["state_json"], str) else dict(row["state_json"])
+            if isinstance(parsed, dict):
+                cur_state = parsed
+        except Exception:
+            cur_state = {}
+    if isinstance(props_state, dict) and props_state:
+        cur_state["props_state"] = dict(props_state)
+    else:
+        cur_state.pop("props_state", None)
+    conn.execute(
+        "UPDATE world_nodes SET state_json = ? WHERE session_id = ? AND node_id = ?",
+        (json.dumps(cur_state, default=str), int(session_id), str(node_id)),
+    )
+
+
+def ensure_turn_node_props_snapshot(
+    session_id: int,
+    turn_count: int,
+    node_id: str,
+    *,
+    conn: Any = None,
+) -> None:
+    """Captures pre-turn `props_state` for `node_id` once per turn before post-turn prop deltas mutate it."""
+    if not session_id or not node_id:
+        return
+    nid_str = str(node_id).strip()
+    if not nid_str:
+        return
+    ctx = nullcontext(conn) if conn is not None else get_conn()
+    with ctx as c:
+        row = c.execute(
+            "SELECT last_turn_snapshot_json, extra_json FROM sessions WHERE id = ?",
+            (int(session_id),),
+        ).fetchone()
+        if not row:
+            return
+        try:
+            snap_obj = json.loads(row["last_turn_snapshot_json"] or "{}")
+        except Exception:
+            snap_obj = {}
+        if not isinstance(snap_obj, dict):
+            snap_obj = {}
+        try:
+            cur_extra = json.loads(row["extra_json"] or "{}")
+        except Exception:
+            cur_extra = {}
+        if not isinstance(cur_extra, dict):
+            cur_extra = {}
+
+        t_int = int(turn_count or 0)
+        t_key = str(t_int)
+        snap_dirty = False
+        extra_dirty = False
+        baseline_props: Optional[dict[str, Any]] = None
+
+        pre_t = snap_obj.get("pre_turn")
+        if isinstance(pre_t, dict):
+            pre_tc = pre_t.get("pre_turn_count")
+            if pre_tc is not None and int(pre_tc) == t_int:
+                nps = pre_t.get("node_props_state")
+                if not isinstance(nps, dict):
+                    nps = {}
+                if nid_str not in nps:
+                    baseline_props = _read_node_props_state_tx(c, int(session_id), nid_str)
+                    nps[nid_str] = baseline_props
+                    pre_t["node_props_state"] = nps
+                    snap_dirty = True
+
+        snap_map = cur_extra.get("_turn_location_snapshots")
+        if isinstance(snap_map, dict) and isinstance(snap_map.get(t_key), dict):
+            loc_entry = snap_map[t_key]
+            loc_nps = loc_entry.get("node_props_state")
+            if not isinstance(loc_nps, dict):
+                loc_nps = {}
+            if nid_str not in loc_nps:
+                if baseline_props is None:
+                    baseline_props = _read_node_props_state_tx(c, int(session_id), nid_str)
+                loc_nps[nid_str] = baseline_props
+                loc_entry["node_props_state"] = loc_nps
+                extra_dirty = True
+
+        if snap_dirty and extra_dirty:
+            c.execute(
+                "UPDATE sessions SET last_turn_snapshot_json = ?, extra_json = ? WHERE id = ?",
+                (json.dumps(snap_obj, default=str), json.dumps(cur_extra, default=str), int(session_id)),
+            )
+        elif snap_dirty:
+            c.execute(
+                "UPDATE sessions SET last_turn_snapshot_json = ? WHERE id = ?",
+                (json.dumps(snap_obj, default=str), int(session_id)),
+            )
+        elif extra_dirty:
+            c.execute(
+                "UPDATE sessions SET extra_json = ? WHERE id = ?",
+                (json.dumps(cur_extra, default=str), int(session_id)),
+            )
+
+
 def set_turn_snapshot(session_id: int, snapshot: dict):
     upd_extra: dict[str, Any] | None = None
-    if isinstance(snapshot, dict) and isinstance(snapshot.get("pre_turn"), dict):
-        pre_t = snapshot["pre_turn"]
-        if pre_t.get("pre_turn_count") is not None:
-            try:
-                t_key = str(int(pre_t["pre_turn_count"]))
-                with get_conn() as conn:
+    with UnitOfWork() as conn:
+        if isinstance(snapshot, dict) and isinstance(snapshot.get("pre_turn"), dict):
+            pre_t = snapshot["pre_turn"]
+            pre_t["scene_stage_state"] = (
+                dict(pre_t["scene_stage_state"])
+                if isinstance(pre_t.get("scene_stage_state"), dict)
+                else {}
+            )
+            pre_nid = str(pre_t.get("current_node_id") or "").strip()
+            if pre_nid:
+                nps_map = pre_t.get("node_props_state")
+                if not isinstance(nps_map, dict):
+                    nps_map = {}
+                if pre_nid not in nps_map:
+                    nps_map[pre_nid] = _read_node_props_state_tx(conn, int(session_id), pre_nid)
+                    pre_t["node_props_state"] = nps_map
+            if pre_t.get("pre_turn_count") is not None:
+                try:
+                    t_key = str(int(pre_t["pre_turn_count"]))
                     row = conn.execute("SELECT extra_json FROM sessions WHERE id=?", (session_id,)).fetchone()
-                cur_extra = {}
-                if row and row["extra_json"]:
-                    try:
-                        cur_extra = json.loads(row["extra_json"]) or {}
-                    except Exception:
-                        cur_extra = {}
-                snap_map = dict(cur_extra.get("_turn_location_snapshots") or {}) if isinstance(cur_extra.get("_turn_location_snapshots"), dict) else {}
-                snap_map[t_key] = {
-                    "location": str(pre_t.get("location") or ""),
-                    "current_node_id": str(pre_t.get("current_node_id") or ""),
-                    "focal_point": str(pre_t.get("focal_point") or ""),
-                    "waiting_outside_companions": list(pre_t.get("waiting_outside_companions") or []),
-                }
-                if len(snap_map) > 50:
-                    sorted_keys = sorted(snap_map.keys(), key=lambda k: int(k) if str(k).lstrip("-").isdigit() else -1)
-                    snap_map = {k: snap_map[k] for k in sorted_keys[-50:]}
-                upd_extra = {"_turn_location_snapshots": snap_map}
-            except (TypeError, ValueError):
-                upd_extra = None
-    if upd_extra:
-        update_session(session_id, last_turn_snapshot=snapshot, extra=upd_extra)
-    else:
-        update_session(session_id, last_turn_snapshot=snapshot)
+                    cur_extra = {}
+                    if row and row["extra_json"]:
+                        try:
+                            cur_extra = json.loads(row["extra_json"]) or {}
+                        except Exception:
+                            cur_extra = {}
+                    snap_map = dict(cur_extra.get("_turn_location_snapshots") or {}) if isinstance(cur_extra.get("_turn_location_snapshots"), dict) else {}
+                    snap_entry: dict[str, Any] = {
+                        "location": str(pre_t.get("location") or ""),
+                        "current_node_id": str(pre_t.get("current_node_id") or ""),
+                        "focal_point": str(pre_t.get("focal_point") or ""),
+                        "waiting_outside_companions": list(pre_t.get("waiting_outside_companions") or []),
+                    }
+                    if isinstance(pre_t.get("node_props_state"), dict):
+                        snap_entry["node_props_state"] = dict(pre_t["node_props_state"])
+                    snap_entry["scene_stage_state"] = (
+                        dict(pre_t["scene_stage_state"])
+                        if isinstance(pre_t.get("scene_stage_state"), dict)
+                        else {}
+                    )
+                    snap_entry["etiquette_strikes"] = (
+                        dict(pre_t["etiquette_strikes"])
+                        if isinstance(pre_t.get("etiquette_strikes"), dict)
+                        else {}
+                    )
+                    snap_map[t_key] = snap_entry
+                    if len(snap_map) > 50:
+                        sorted_keys = sorted(snap_map.keys(), key=lambda k: int(k) if str(k).lstrip("-").isdigit() else -1)
+                        snap_map = {k: snap_map[k] for k in sorted_keys[-50:]}
+                    upd_extra = {"_turn_location_snapshots": snap_map}
+                except (TypeError, ValueError):
+                    upd_extra = None
+        if upd_extra:
+            update_session(session_id, last_turn_snapshot=snapshot, extra=upd_extra)
+        else:
+            update_session(session_id, last_turn_snapshot=snapshot)
 
 def get_session_physical_state(session_id: int) -> dict:
     """Materializes session physical state from normalized actor_physical_states + actor_garments and room metadata."""
@@ -1062,6 +1219,8 @@ def reset_session_for_opening_retry(session_id: int, user_id: int = 0) -> None:
                 extra_dict = {}
         prop_name = str(extra_dict.pop("opening_starting_prop_name", "") or "").strip()
         extra_dict.pop("stealth_state", None)
+        extra_dict.pop("scene_stage_state", None)
+        extra_dict.pop("_turn_location_snapshots", None)
         extra_dict.pop("player_resonance_pips", None)
         extra_dict.pop("telemetry_calibrations_used", None)
         extra_dict.pop("anomaly_field_log", None)
@@ -1079,6 +1238,7 @@ def reset_session_for_opening_retry(session_id: int, user_id: int = 0) -> None:
         extra_dict.pop("folklore_villager_roster", None)
         extra_dict.pop("folklore_roster_pc_bucket", None)
         extra_dict.pop("folklore_free_tokens_granted", None)
+        extra_dict.pop("etiquette_strikes", None)
         extra_dict.pop("spirit_realm_state", None)
         extra_dict.pop("spirit_crossroads_roster", None)
         extra_dict.pop("leyline_spirit_passage_unlocked", None)
@@ -1514,6 +1674,44 @@ def rollback_session_normalized_state_after_turn(
                     ):
                         cur_extra["waiting_outside_companions"] = list(loc_snap["waiting_outside_companions"])
                         extra_dirty = True
+                if isinstance(loc_snap, dict) and isinstance(loc_snap.get("scene_stage_state"), dict):
+                    cur_extra["scene_stage_state"] = dict(loc_snap["scene_stage_state"])
+                    extra_dirty = True
+                elif "scene_stage_state" in cur_extra:
+                    cur_extra.pop("scene_stage_state", None)
+                    extra_dirty = True
+                if isinstance(loc_snap, dict) and isinstance(loc_snap.get("etiquette_strikes"), dict):
+                    if loc_snap["etiquette_strikes"]:
+                        cur_extra["etiquette_strikes"] = dict(loc_snap["etiquette_strikes"])
+                    else:
+                        cur_extra.pop("etiquette_strikes", None)
+                    extra_dirty = True
+
+                # Restore pre-turn props_state for all nodes touched in turns > t_num
+                props_restore_map: dict[str, Any] = {}
+                if isinstance(cur_extra.get("_turn_location_snapshots"), dict):
+                    snap_map_rb = cur_extra["_turn_location_snapshots"]
+                    ordered_keys = sorted(
+                        (
+                            sk
+                            for sk in snap_map_rb
+                            if str(sk).lstrip("-").isdigit() and int(sk) >= t_num
+                        ),
+                        key=lambda k: int(k),
+                    )
+                    for sk in ordered_keys:
+                        sv = snap_map_rb.get(sk)
+                        if isinstance(sv, dict) and isinstance(sv.get("node_props_state"), dict):
+                            for r_nid, r_pstate in sv["node_props_state"].items():
+                                props_restore_map.setdefault(str(r_nid), r_pstate)
+                if isinstance(pre_t, dict) and pre_tc >= t_num and isinstance(pre_t.get("node_props_state"), dict):
+                    for r_nid, r_pstate in pre_t["node_props_state"].items():
+                        if pre_tc == t_num:
+                            props_restore_map[str(r_nid)] = r_pstate
+                        else:
+                            props_restore_map.setdefault(str(r_nid), r_pstate)
+                for r_nid, r_pstate in props_restore_map.items():
+                    _restore_node_props_state_tx(conn, session_id, r_nid, r_pstate)
 
                 if isinstance(cur_extra.get("_turn_location_snapshots"), dict):
                     pruned_snaps = {
@@ -1568,6 +1766,15 @@ def rollback_session_normalized_state_after_turn(
                             "UPDATE sessions SET combat_boss_telegraph_json = ?, updated_at = ? WHERE id = ?",
                             (bt_str, time.time(), session_id),
                         )
+                    # etiquette_strikes: only the snapshot taken AT the rollback target turn is authoritative;
+                    # older multi-turn rewinds are already restored from _turn_location_snapshots above.
+                    if "etiquette_strikes" in pre_t and pre_tc == t_num:
+                        _pre_es = pre_t.get("etiquette_strikes")
+                        if isinstance(_pre_es, dict) and _pre_es:
+                            cur_extra["etiquette_strikes"] = dict(_pre_es)
+                        else:
+                            cur_extra.pop("etiquette_strikes", None)
+                        extra_dirty = True
                     if (
                         "player_resonance_pips" in pre_t
                         or "telemetry_calibrations_used" in pre_t

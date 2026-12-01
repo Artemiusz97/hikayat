@@ -2378,7 +2378,7 @@ def resolve_hybrid_sublocation_or_focal_point(
                 pz_curr, pp_curr, ps_curr = parse_tiered_location(current_location, scen_key, session_id=session_id)
                 room_props = get_node_props(session_id, current_node_id or "", scenario_key=scen_key)
                 act_low = str(action_text).lower()
-                if any(w in act_low for w in ("sit", "stand", "lean", "move", "walk", "step", "behind", "beside", "under", "at the", "by the", "near the", "hide", "crouch", "for privacy")):
+                if any(w in act_low for w in ("sit", "stand", "lean", "move", "walk", "step", "behind", "beside", "under", "at the", "by the", "near the", "hide", "crouch", "duck", "cover", "for privacy")):
                     arch_keywords = ("balcony", "terrace", "alcove", "booth", "shed", "veranda", "patio", "observatory", "mezzanine", "chamber", "vault", "cellar", "crypt", "nook")
                     for prop in room_props:
                         if prop.lower() in act_low:
@@ -2446,15 +2446,17 @@ def resolve_hybrid_sublocation_or_focal_point(
             if existing_child:
                 new_node_id = existing_child["node_id"]
             else:
-                db.save_session_location(
-                    session_id=session_id,
-                    location_id=child_node_id,
-                    zone_name=pz,
-                    primary_name=pp,
-                    sub_name=sub_name,
-                    atmosphere="Enclosed interior chamber",
-                    is_dynamic=1,
-                )
+                epoch = db.get_session_schema_epoch(session_id) if session_id else 1
+                if not (epoch >= 2 and fac_id and nodes):
+                    db.save_session_location(
+                        session_id=session_id,
+                        location_id=child_node_id,
+                        zone_name=pz,
+                        primary_name=pp,
+                        sub_name=sub_name,
+                        atmosphere="Enclosed interior chamber",
+                        is_dynamic=1,
+                    )
                 if fac_id:
                     db.save_world_node(
                         session_id=session_id,
