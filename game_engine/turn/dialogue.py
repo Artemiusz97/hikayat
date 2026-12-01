@@ -496,6 +496,9 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
     from mechanics.combat import is_in_combat
     scen_key = session.get('scenario', 'fantasy')
     dialogue_prompt_block = ""
+    partner_protocols: list = []
+    lead_protocol = None
+    session_lang = str(session.get("narration_language") or session.get("language") or "en")
 
     lead_char = party[0][0] if party and isinstance(party[0], (tuple, list)) else (party[0] if party and isinstance(party[0], dict) else {})
     if not lead_char and actions and isinstance(actions[0], dict) and isinstance(actions[0].get("char"), dict):
@@ -668,14 +671,18 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
             from mechanics.social.relationships import can_player_dm_contact, is_contact_eligible, calculate_contact_exchange_dc
             party_names_lower = {str(p.get("name", "")).strip().lower() for p in party_npcs}
             lore_people = db.get_lorebook(session["id"]).get("person", []) if session.get("id") else []
+            stage_npcs_dlg = session.get("pre_turn_stage_npcs") or session.get("current_npcs") or []
             for partner in new_partners:
                 if not partner:
                     continue
-                lore_ent = next((p for p in lore_people if p.get("name", "").lower() == partner.lower()), {})
-                t_role = str(lore_ent.get("role") or lore_ent.get("occupation") or "").lower()
-                t_desc = str(lore_ent.get("description") or "").lower()
-                t_grade = str(lore_ent.get("grade") or (lore_ent.get("basic_info") or {}).get("grade") or "")
-                t_srt = str(lore_ent.get("social_role_type") or (lore_ent.get("basic_info") or {}).get("social_role_type") or "")
+                p_low_ce = partner.lower().strip()
+                lore_ent = next((p for p in lore_people if p.get("name", "").lower() == p_low_ce), {})
+                stage_ent = next((n for n in stage_npcs_dlg if isinstance(n, dict) and str(n.get("name") or "").strip().lower() == p_low_ce), {})
+                t_role = str(lore_ent.get("role") or lore_ent.get("occupation") or stage_ent.get("role") or "").lower()
+                t_desc = str(lore_ent.get("description") or stage_ent.get("description") or "").lower()
+                t_grade = str(lore_ent.get("grade") or (lore_ent.get("basic_info") or {}).get("grade") or stage_ent.get("grade") or "")
+                t_srt = str(lore_ent.get("social_role_type") or (lore_ent.get("basic_info") or {}).get("social_role_type") or stage_ent.get("social_role_type") or "")
+                t_age = str(lore_ent.get("age_group") or (lore_ent.get("basic_info") or {}).get("age_group") or stage_ent.get("age_group") or "")
                 if not is_contact_eligible(
                     name=partner,
                     role=t_role,
@@ -683,11 +690,13 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
                     description=t_desc,
                     scenario=_scen_name,
                     social_role_type=t_srt,
+                    age_group=t_age,
                     session_id=session.get("id"),
+                    preloaded_session=session,
                 ):
                     continue
                 existing_c = db.get_contact(session["id"], partner) if session.get("id") else None
-                if can_player_dm_contact(existing_c, party_names_lower, scenario=_scen_name) or partner.lower() in party_names_lower:
+                if can_player_dm_contact(existing_c, party_names_lower, scenario=_scen_name, preloaded_session=session) or partner.lower() in party_names_lower:
                     continue
                 cd = db.get_contact_request_cooldown(session["id"], partner) if session.get("id") else 0
                 if cd == 0:
@@ -1062,8 +1071,7 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
                     this_p_clim = bool(partner_climaxes_map.get(p_clim_k or p, False)) if partner_climaxes_map else (partner_peaked or p_val >= 100)
 
                     if premature_finish and not this_p_clim and p_val < 100:
-                        from mechanics.social.intimate_excitement import roll_partner_demand
-                        partner_demanded = roll_partner_demand(matched_c) if matched_c else excitement_data.get("partner_demanded", True)
+                        partner_demanded = bool(excitement_data.get("partner_demanded", True))
                         if partner_demanded:
                             intimate_dynamic_openness_blocks.append(
                                 f"  * [PREMATURE PLAYER FINISH & UNSATISFIED PARTNER DEMAND ({p})]: The player character has finished, but {p} is STILL UNSATISFIED!{gauge_str} "
@@ -1235,6 +1243,82 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
         from mechanics.social.physical_state import is_erotic_intimate_contact as _is_erotic_ic_early
         _in_active_erotic_dlg = bool(_in_active_erotic_dlg or (is_nsfw and not _is_disengaging_dlg and _is_erotic_ic_early(_dlg_ic_early)))
 
+        try:
+            from mechanics.social.hierarchy import resolve_deference_protocol as _dlg_resolve_proto
+            _h_factions = session.get("_cached_factions")
+            if _h_factions is None and isinstance(getattr(ctx, "world_bundle", None), dict):
+                _h_factions = ctx.world_bundle.get("factions")
+            if _h_factions is None and session.get("id"):
+                _h_factions = db.get_factions(session["id"]) or []
+            _h_contacts = getattr(ctx, "contacts", None) or []
+            _h_lore_ppl: list = []
+            if isinstance(getattr(ctx, "world_bundle", None), dict):
+                _h_lore_ppl = ((ctx.world_bundle.get("lore") or {}).get("person")) or []
+            elif session.get("id"):
+                _h_lore_ppl = (db.get_lorebook(session["id"]).get("person") or [])
+            _h_stage = session.get("pre_turn_stage_npcs") or session.get("current_npcs") or []
+            _dp_low_set = {str(p).strip().lower() for p in new_partners if p}
+            _h_bystanders = [
+                n for n in _h_stage
+                if isinstance(n, dict) and n.get("name") and str(n.get("name")).strip().lower() not in _dp_low_set
+            ]
+            _h_is_priv = not bool(_h_bystanders) and len(new_partners) <= 1
+            for _dp_nm in new_partners:
+                if not _dp_nm:
+                    continue
+                _dp_low = str(_dp_nm).strip().lower()
+                _st_ent = next((n for n in _h_stage if isinstance(n, dict) and str(n.get("name", "")).strip().lower() == _dp_low), {})
+                _lr_ent = next((l for l in _h_lore_ppl if isinstance(l, dict) and str(l.get("name", "")).strip().lower() == _dp_low), {})
+                _ct_ent = next((c for c in _h_contacts if isinstance(c, dict) and str(c.get("name", "")).strip().lower() == _dp_low), {})
+                _merged_tgt = dict(_lr_ent)
+                _merged_tgt.update(_st_ent)
+                if not _merged_tgt.get("name"):
+                    _merged_tgt["name"] = _dp_nm
+                if _ct_ent:
+                    for _ck in ("relationship_score", "track", "gender", "unlocked_traits"):
+                        if _ct_ent.get(_ck) is not None and not _merged_tgt.get(_ck):
+                            _merged_tgt[_ck] = _ct_ent[_ck]
+                _p_proto = _dlg_resolve_proto(
+                    lead_char,
+                    _merged_tgt,
+                    session=session,
+                    factions=_h_factions,
+                    relationship=_ct_ent or _merged_tgt,
+                    bystanders=_h_bystanders,
+                    location=_dlg_cur_loc,
+                    is_private=_h_is_priv,
+                    language=session_lang,
+                    narrative_style=str(session.get("narrative_style") or ""),
+                    is_speaker_player=True,
+                    is_target_player=False,
+                )
+                if _p_proto.mode == "peer_casual":
+                    _rev_p = _dlg_resolve_proto(
+                        _merged_tgt,
+                        lead_char,
+                        session=session,
+                        factions=_h_factions,
+                        relationship=_ct_ent or _merged_tgt,
+                        bystanders=_h_bystanders,
+                        location=_dlg_cur_loc,
+                        is_private=_h_is_priv,
+                        language=session_lang,
+                        narrative_style=str(session.get("narrative_style") or ""),
+                        is_speaker_player=False,
+                        is_target_player=True,
+                    )
+                    if _rev_p.is_reverse:
+                        _p_proto = _rev_p
+                partner_protocols.append(_p_proto)
+            if partner_protocols:
+                lead_protocol = partner_protocols[0]
+                session["_active_dialogue_protocols"] = partner_protocols
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            partner_protocols = []
+            lead_protocol = None
+
         _dealt_social_seeds_section = ""
         if _in_active_erotic_dlg or not new_partners:
             session.pop("_dealt_social_seeds", None)
@@ -1253,6 +1337,7 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
                     current_npcs=session.get("pre_turn_stage_npcs") or session.get("current_npcs") or [],
                     desired_count=_seed_count,
                     last_narrative=_last_narr_txt,
+                    protocol=lead_protocol,
                 )
                 session["_dealt_social_seeds"] = _dealt
                 _mood_note = ""
@@ -1438,6 +1523,7 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
             _dlg_ic = str(_dlg_phys.get("intimate_contact", "")).lower() if _dlg_phys else ""
             from mechanics.social.physical_state import is_erotic_intimate_contact as _is_erotic_ic
             _in_active_erotic_dlg = bool(_in_active_erotic_dlg or (is_nsfw and not _is_disengaging_dlg and _is_erotic_ic(_dlg_ic)))
+            _is_formal_audience = bool(lead_protocol is not None and lead_protocol.suppress_casual_banter and not _in_active_erotic_dlg)
             if _in_active_erotic_dlg:
 
                 _social_next_choices_block = (
@@ -1455,17 +1541,25 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
                     f"  - CHOICE LABEL PROSE INTEGRITY (STRICT): The 'label' field must contain ONLY in-world narrative action text (e.g. 'Ask {partner_str} how their day has been'). NEVER include raw JSON field names, LaTeX math formatting (\\text, \\mathbf), stat badges, spoiler icons, or requirement numbers inside the label prose.\n"
                 )
 
+            _dlg_mode_header = (
+                f"ACTIVE DIALOGUE MODE: FORMAL AUDIENCE & HIERARCHICAL PROTOCOL (Addressing: {partner_str}):\n"
+                f"- The party is conducting a structured audience/exchange with {partner_str} governed by active social hierarchy protocol.\n"
+                if _is_formal_audience
+                else f"ACTIVE 1-ON-1 OR GROUP DIALOGUE MODE: SOCIAL HANGOUT & INTERACTION (Talking to: {partner_str}):\n- The party is hanging out in face-to-face dialogue with {partner_str}.\n"
+            )
+            _dlg_tone_block = (
+                f"- TONE & ATMOSPHERE: Maintain dignified formal posture, ceremonial or institutional weight, and strict deference protocol (do NOT invent casual hangout teasing or buddy banter).\n"
+                if _is_formal_audience
+                else f"- TONE & ATMOSPHERE: This is a lively, character-driven social/personal hangout (NOT a high-stakes investigation, council conspiracy, or melodramatic soliloquy).\n\n- DO NOT DEFAULT TO SCHEMING, CONSPIRACIES, OR COUNCIL/LOGISTICS POLITICS unless the player explicitly chooses to steer the conversation there.\n"
+            )
+
             dialogue_prompt_block = (
 
-                f"ACTIVE 1-ON-1 OR GROUP DIALOGUE MODE: SOCIAL HANGOUT & INTERACTION (Talking to: {partner_str}):\n"
-
-                f"- The party is hanging out in face-to-face dialogue with {partner_str}.\n"
+                f"{_dlg_mode_header}"
 
                 f"{_two_way_conv_directive}"
 
-                f"- TONE & ATMOSPHERE: This is a lively, character-driven social/personal hangout (NOT a high-stakes investigation, council conspiracy, or melodramatic soliloquy).\n"
-
-                f"- DO NOT DEFAULT TO SCHEMING, CONSPIRACIES, OR COUNCIL/LOGISTICS POLITICS unless the player explicitly chooses to steer the conversation there.\n"
+                f"{_dlg_tone_block}"
 
                 f"- CHARACTER VOICE & ANTI-CLICHÉ RULES:\n"
 
@@ -1623,38 +1717,15 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
 
 
 
-    if new_partners:
-        from mechanics.social.roster_tags import (
-            derive_age_group,
-            get_dialogue_register,
-            format_dialogue_register_directive,
-            is_school_scenario,
+    if new_partners and partner_protocols:
+        from mechanics.social.hierarchy import build_dialogue_hierarchy_directive
+        _hier_dir = build_dialogue_hierarchy_directive(
+            partner_protocols,
+            language=session_lang,
+            narrative_style=str(session.get("narrative_style") or ""),
         )
-        if is_school_scenario(scen_key):
-            session_lang = session.get("language") or "en"
-            pl_age = "teen"
-            lore_people = db.get_lorebook(session["id"]).get("person", []) if session.get("id") else []
-            for partner in new_partners:
-                if not partner:
-                    continue
-                p_ent = next((p for p in lore_people if str(p.get("name", "")).lower() == partner.lower()), {})
-                p_basic = p_ent.get("basic_info") if isinstance(p_ent.get("basic_info"), dict) else {}
-                p_role = str(p_ent.get("role") or p_basic.get("role") or p_basic.get("occupation") or "")
-                p_grade = str(p_ent.get("grade") or p_basic.get("grade") or "")
-                p_srt = str(p_ent.get("social_role_type") or p_basic.get("social_role_type") or "")
-                p_age = derive_age_group(grade=p_grade, role=p_role, social_role_type=p_srt, scen_key=scen_key)
-                reg = get_dialogue_register(speaker_age_group=pl_age, listener_age_group=p_age)
-                if reg in ("formal", "instructive"):
-                    reg_dir = format_dialogue_register_directive(
-                        speaker_name=pl_name,
-                        listener_name=partner,
-                        register=reg,
-                        listener_role=p_role,
-                        language=session_lang,
-                        speaker_traits=lead_char.get("traits") or [],
-                    )
-                    if reg_dir:
-                        dialogue_prompt_block += f"\n- {reg_dir}\n"
+        if _hier_dir:
+            dialogue_prompt_block += f"\n{_hier_dir}\n"
 
     return dialogue_prompt_block
 

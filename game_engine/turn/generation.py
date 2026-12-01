@@ -1,4 +1,5 @@
 from __future__ import annotations
+from contextlib import nullcontext
 from typing import Any, Optional, List
 from .constants import *
 import db
@@ -10,7 +11,7 @@ from mechanics.social.persona import *
 from mechanics.narrative.intent import *
 from game_engine.core import VALID_STATS, is_nsfw_scenario
 from game_engine.schemas import CLASSIFY_SCHEMA
-from config import LLM_PASS1_TIMEOUT
+from config import LLM_OPENING_TIMEOUT, LLM_PASS1_TIMEOUT, LLM_REQUEST_TIMEOUT
 import namegen
 import logging
 log = logging.getLogger(__name__)
@@ -540,16 +541,25 @@ async def generate_opening_scene(session: dict, party: list) -> OpeningScene:
     )
     try:
         import llm_client
+        opening_timeout = (
+            min(float(LLM_REQUEST_TIMEOUT), float(LLM_OPENING_TIMEOUT))
+            if LLM_OPENING_TIMEOUT > 0
+            else float(LLM_REQUEST_TIMEOUT)
+        )
         with llm_client.narration_sampling_context(
             session,
             is_nsfw=scenario_data.uses_nsfw_model(session.get("scenario")),
         ):
             result = await game_engine.call_llm_json(
                 system_prompt, user_prompt,
+                retries=0,
                 is_nsfw=scenario_data.uses_nsfw_model(session.get("scenario")),
+                timeout=opening_timeout,
                 response_model=OpeningScene,
                 required_any_keys=[["narrative", "next_narrative", "outcome_narrative"]],
                 system_zones=(zone_0, zone_1, zone_1b),
+                suppress_cot=True,
+                max_continuations=1,
             )
     except Exception as llm_err:
         log.warning("Opening scene LLM generation failed (%s); engaging deterministic fallback.", llm_err)
@@ -684,6 +694,24 @@ async def generate_opening_scene(session: dict, party: list) -> OpeningScene:
 
         if hook_focal_point and not res_deep.get("focal_point"):
             res_deep["focal_point"] = hook_focal_point
+        if res_deep.get("focal_point"):
+            _open_cname = str(
+                (
+                    party[0][0].get("name")
+                    if (party and isinstance(party[0], (tuple, list)) and isinstance(party[0][0], dict))
+                    else (party[0].get("name") if (party and isinstance(party[0], dict)) else "")
+                )
+                or (session.get("character_name") if isinstance(session, dict) else "")
+                or ""
+            ).strip()
+            res_deep["focal_point"] = await adb(
+                humanize_focal_point,
+                res_deep.get("focal_point"),
+                session_id=int(session.get("id") or 0),
+                node_id=str(res_deep.get("current_node_id") or session.get("current_node_id") or ""),
+                scenario_key=scen_key,
+                char_name=_open_cname,
+            )
         if visual_cues and not res_deep.get("visual_cues"):
             res_deep["visual_cues"] = visual_cues
 
@@ -1293,9 +1321,111 @@ ACTION_CLASSIFIER_SYSTEM_RULES = f"""You classify a single custom player action 
 - Attributes: STR (might/force), PER (observation/ranged), END (stamina/resilience), CHA (persuasion/presence), INT (lore/magic/deduction), AGI (reflexes/stealth), LUK (fortune), ITEM (using a carried item).
 - Set `requirement` between 2 (trivial) and 12 (heroic). Set `mp_cost` > 0 only when casting a learned spell.
 - Match `target_npc` to an exact name from Present NPCs / Dialogue Partner when applicable, or `""`.
+- If the action (in any language: en, pl, ms, zh, de) moves to, hides behind, searches, or interacts with one of the listed `Room Props`, set `target_prop_slug` to its exact `[slug]` (or a short spot label if unlisted) and `prop_action` to `move|hide|search|interact`; otherwise leave both empty `""`.
 - If the action (in any language: en, pl, ms, zh, de) attempts one of the listed Local Open Quest Beats, set `targets_quest_id` to its exact `quest_id`, `targets_sub_obj_id` to its integer `sub_obj_id` (or `null`), and `quest_approach` to the governing stat; otherwise leave them empty/`null`.
 - Return ONLY one valid JSON object matching this exact schema (no markdown fences, no commentary):
 {CLASSIFY_SCHEMA}"""
+
+
+def _collect_room_props_for_classifier(
+    session_id: int,
+    curr_node_id: str,
+    curr_loc_val: str,
+    *,
+    scen_key: str = "",
+) -> List[Dict[str, Any]]:
+    """Synchronously loads detailed room props (with canonical slugs) for custom-action classification."""
+    try:
+        from mechanics.world.locations.seeds import (
+            classify_node_prop,
+            get_detailed_node_props,
+            get_room_contextual_props,
+            slugify_location,
+        )
+
+        nid = str(curr_node_id or "").strip()
+        if not nid and session_id and curr_loc_val:
+            try:
+                nid = str(db.resolve_node_id_from_location(int(session_id), curr_loc_val) or "").strip()
+            except Exception:
+                nid = ""
+        if nid:
+            props = get_detailed_node_props(
+                int(session_id or 0),
+                nid,
+                scenario_key=str(scen_key or "high_school_drama"),
+            )
+            if props:
+                return props
+        if curr_loc_val:
+            return [
+                {**classify_node_prop(name), "slug": slugify_location(name)}
+                for name in get_room_contextual_props(curr_loc_val)
+                if name
+            ]
+    except Exception:
+        pass
+    return []
+
+
+def _infer_classifier_prop_action(action_text: str, intent: str, sub_intent: str) -> str:
+    act_low = str(action_text or "").strip().lower()
+    if sub_intent == "hide" or intent == "stealth_covert" or any(
+        k in act_low for k in ("hide", "cover", "duck", "crouch", "shelter", "conceal")
+    ):
+        return "hide"
+    if intent in ("investigate_clue", "area_scout") or sub_intent in ("deduce_clues", "search", "inspect") or any(
+        k in act_low for k in ("search", "inspect", "examine", "investigate", "check", "loot")
+    ):
+        return "search"
+    if any(k in act_low for k in ("open", "tamper", "unlock", "use", "sabotage", "touch", "pull", "push")):
+        return "interact"
+    return "move"
+
+
+def _bind_prop_slug_from_text_or_llm(
+    action_text: str,
+    raw_slug: Any,
+    raw_prop_action: Any,
+    room_props: List[Dict[str, Any]],
+    *,
+    intent: str = "",
+    sub_intent: str = "",
+) -> tuple[str, str]:
+    """Resolves `target_prop_slug` against `room_props` (or retains plausible unlisted spot) + normalized `prop_action`."""
+    from mechanics.world.locations.seeds import resolve_actor_anchor_prop, slugify_location
+
+    cand_slug = str(raw_slug or "").strip().strip("[]").strip("\"'").strip()
+    if cand_slug.lower() in ("none", "null", "undefined", "n/a"):
+        cand_slug = ""
+    cand_act = str(raw_prop_action or "").strip().lower().replace("-", "_").replace(" ", "_")
+    valid_acts = {"move", "hide", "search", "interact"}
+    if cand_act not in valid_acts:
+        cand_act = ""
+
+    resolved_slug = ""
+    if cand_slug and room_props:
+        cand_low = cand_slug.lower()
+        cand_norm = slugify_location(cand_slug)
+        for p in room_props:
+            p_slug = str(p.get("slug") or "").strip()
+            p_name = str(p.get("name") or "").strip().lower()
+            if p_slug and (cand_low == p_slug.lower() or cand_norm == p_slug.lower() or cand_low == p_name):
+                resolved_slug = p_slug
+                break
+        if not resolved_slug:
+            anc = resolve_actor_anchor_prop(cand_slug, room_props)
+            resolved_slug = str(anc.get("anchor_prop_slug") or "").strip() or cand_slug[:80]
+    elif cand_slug:
+        resolved_slug = cand_slug[:80]
+
+    if not resolved_slug and action_text and room_props:
+        anc = resolve_actor_anchor_prop(action_text, room_props)
+        resolved_slug = str(anc.get("anchor_prop_slug") or "").strip()
+
+    if resolved_slug and not cand_act:
+        cand_act = _infer_classifier_prop_action(action_text, intent, sub_intent)
+    return resolved_slug, cand_act
 
 
 def _collect_local_quest_beats_for_classifier(
@@ -1384,16 +1514,33 @@ async def classify_custom_action(session: dict, char: dict, inventory: list, act
     parsed = classify_action_intent(action_text, ctx)
 
     local_quest_beats: list[str] = []
+    room_props: list[dict] = []
     sess_id_val = int(session.get("id") or 0) if isinstance(session, dict) else 0
     curr_loc_val = str(session.get("current_location") or "").strip() if isinstance(session, dict) else ""
-    if sess_id_val:
-        local_quest_beats = await adb(
-            _collect_local_quest_beats_for_classifier,
-            sess_id_val,
-            curr_loc_val,
-            session=session,
-            cur_npcs=cur_npcs,
-        )
+    curr_nid_val = str(session.get("current_node_id") or "").strip() if isinstance(session, dict) else ""
+    scen_val = str(session.get("scenario") or "default").strip() if isinstance(session, dict) else "default"
+
+    def _load_classifier_local_bundle() -> tuple[list[str], list[dict]]:
+        with db.ReadUnitOfWork() if sess_id_val else nullcontext():
+            beats = (
+                _collect_local_quest_beats_for_classifier(
+                    sess_id_val,
+                    curr_loc_val,
+                    session=session,
+                    cur_npcs=cur_npcs,
+                )
+                if sess_id_val
+                else []
+            )
+            props = _collect_room_props_for_classifier(
+                sess_id_val,
+                curr_nid_val,
+                curr_loc_val,
+                scen_key=scen_val,
+            )
+            return beats, props
+
+    local_quest_beats, room_props = await adb(_load_classifier_local_bundle)
 
     _FAST_PATH_EXEMPT_INTENTS = frozenset({
         IntentCategory.DIALOGUE_EXIT,
@@ -1410,6 +1557,16 @@ async def classify_custom_action(session: dict, char: dict, inventory: list, act
         else await adb(_fast_path_classify_ambient_action, action_text, ctx, parsed=parsed, session=session)
     )
     if fast_action is not None:
+        fp_slug, fp_prop_act = _bind_prop_slug_from_text_or_llm(
+            action_text,
+            fast_action.get("target_prop_slug"),
+            fast_action.get("prop_action"),
+            room_props,
+            intent=str(fast_action.get("intent") or ""),
+            sub_intent=str(fast_action.get("sub_intent") or ""),
+        )
+        fast_action["target_prop_slug"] = fp_slug
+        fast_action["prop_action"] = fp_prop_act
         return fast_action
 
     primitives = await adb(_extract_deterministic_action_primitives, action_text, session=session, parsed=parsed)
@@ -1447,8 +1604,19 @@ async def classify_custom_action(session: dict, char: dict, inventory: list, act
         if local_quest_beats
         else ""
     )
+    room_props_str = ", ".join(
+        f"[{p['slug']}] {p['name']}"
+        for p in room_props[:12]
+        if isinstance(p, dict) and p.get("slug") and p.get("name")
+    )
+    room_props_block = (
+        f"Room Props (use exact [slug] for target_prop_slug): {room_props_str}\n"
+        if room_props_str
+        else ""
+    )
     user_prompt = (
         f"Location: {session.get('current_location', 'Unknown')}\n"
+        f"{room_props_block}"
         f"Present NPCs: {', '.join(cur_npcs[:8]) or 'None'}\n"
         f"Dialogue Partner: {', '.join(dp_list) or 'None'}\n"
         f"Enemies Nearby: {enemies_compact}\n"
@@ -1457,7 +1625,7 @@ async def classify_custom_action(session: dict, char: dict, inventory: list, act
         f"Last Turn: {last_turn_snip or 'Opening scene'}\n\n"
         f"{local_beats_block}"
         f"Custom action: {fence_player_action(action_text, max_len=400)}\n\n"
-        f"Decide governing Attribute, requirement (2-12), intent, sub_intent, and target_npc. If spell, set mp_cost.\n"
+        f"Decide governing Attribute, requirement (2-12), intent, sub_intent, target_npc, target_prop_slug, and prop_action. If spell, set mp_cost.\n"
     )
 
     try:
@@ -1484,10 +1652,21 @@ async def classify_custom_action(session: dict, char: dict, inventory: list, act
             "action_category": "generic"
         }
 
-    # Structured intent, sub_intent, and target_npc resolution
+    # Structured intent, sub_intent, target_npc, and prop anchoring resolution
     llm_intent = str(res_dict.get("intent") or "").lower().strip()
     llm_sub = str(res_dict.get("sub_intent") or "").lower().strip()
     llm_target = str(res_dict.get("target_npc") or "").strip()
+
+    bound_slug, bound_prop_action = _bind_prop_slug_from_text_or_llm(
+        action_text,
+        res_dict.get("target_prop_slug"),
+        res_dict.get("prop_action"),
+        room_props,
+        intent=llm_intent or parsed.category.value,
+        sub_intent=llm_sub or parsed.sub_target or "",
+    )
+    res_dict["target_prop_slug"] = bound_slug
+    res_dict["prop_action"] = bound_prop_action
 
     if llm_intent and llm_intent != "general_action":
         res_dict["intent"] = llm_intent
@@ -1497,9 +1676,18 @@ async def classify_custom_action(session: dict, char: dict, inventory: list, act
             res_dict["requirement"] = 0
             res_dict["mp_cost"] = 0
     else:
-        # Fall back to regex-parsed intent
-        res_dict["intent"] = parsed.category.value
-        res_dict["action_category"] = parsed.category.value
+        # Fall back to regex-parsed intent, or elevate from structured prop_action across any language
+        if bound_prop_action == "hide":
+            res_dict["intent"] = "stealth_covert"
+            res_dict["action_category"] = "stealth_covert"
+            if not llm_sub and not parsed.sub_target:
+                llm_sub = "hide"
+        elif bound_prop_action == "search" and parsed.category == IntentCategory.GENERAL_ACTION:
+            res_dict["intent"] = "investigate_clue"
+            res_dict["action_category"] = "investigate_clue"
+        else:
+            res_dict["intent"] = parsed.category.value
+            res_dict["action_category"] = parsed.category.value
 
     res_dict["sub_intent"] = llm_sub or parsed.sub_target or ""
     res_dict["target_npc"] = llm_target or parsed.target_entity or ""

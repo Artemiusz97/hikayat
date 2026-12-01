@@ -34,6 +34,7 @@ def build_outcome_embeds(
     xp_by_user: dict | None = None,
     session_id: int | None = None,
     primary_tier: str = "success",
+    language: str = "en",
 ) -> list[discord.Embed]:
     """Build the Result embed for both solo/turn-based and sync modes.
 
@@ -251,8 +252,14 @@ def build_outcome_embeds(
 
     # ── Intimate Excitement Progress ───────────────────────────────────────
     intimate_up = outcome.get("intimate_update")
-    if intimate_up and isinstance(intimate_up, dict) and intimate_up.get("active"):
+    if intimate_up and isinstance(intimate_up, dict) and (
+        intimate_up.get("active")
+        or intimate_up.get("turn_off_triggered")
+        or intimate_up.get("turn_off_terminated")
+    ):
+        from localization import get_excitement_ui_label
         from mechanics.social.intimate_excitement import format_compact_discord_meter
+        eff_lang = str(outcome.get("language") or outcome.get("narration_language") or language or "en").strip().lower()
         lead_name = "Player"
         if outcome.get("character_outcomes"):
             lead_name = outcome["character_outcomes"][0].get("name", "Player")
@@ -285,19 +292,22 @@ def build_outcome_embeds(
         )
         field_val = discord_meter_line
         if intimate_up.get("mutual_group_climax"):
-            field_val += "\n✨ **Mutual Group Climax!** Shared peak in passionate release."
+            field_val += f"\n✨ **{get_excitement_ui_label('mutual_climax', eff_lang)}**"
         elif intimate_up.get("simultaneous_partner_climax"):
-            field_val += "\n✨ **Simultaneous Climax!** Multiple partners peak together."
+            field_val += f"\n✨ **{get_excitement_ui_label('partner_climax', eff_lang)}**"
         if intimate_up.get("sensitive_spot_matched") and intimate_up.get("matched_spot"):
-            field_val += f"\n✨ **Sensitive Spot:** {intimate_up['matched_spot']} (+6% bonus)"
+            field_val += f"\n✨ **{get_excitement_ui_label('sensitive_spot', eff_lang)}:** {intimate_up['matched_spot']} (+6% {get_excitement_ui_label('bonus', eff_lang)})"
+        if intimate_up.get("turn_off_terminated"):
+            field_val += f"\n⚠️ **{get_excitement_ui_label('turn_off_terminated', eff_lang)}**"
+        elif intimate_up.get("turn_off_triggered"):
+            field_val += f"\n⚠️ **{get_excitement_ui_label('turn_off_recoil', eff_lang)}**"
+        if intimate_up.get("hypersensitive_recoil") or intimate_up.get("female_multiorgasmic"):
+            field_val += f"\n💫 **{get_excitement_ui_label('hypersensitive_recoil', eff_lang)}**"
         if intimate_up.get("premature_finish"):
-            unsat_list = intimate_up.get("unsatisfied_partners") or []
-            if len(unsat_list) >= 2:
-                field_val += f"\n⚠️ **Spent:** Stamina depleted while {', '.join(unsat_list[:-1])} and {unsat_list[-1]} remain unsatisfied."
-            elif intimate_up.get("unsatisfied_partner"):
-                field_val += f"\n⚠️ **Spent:** Stamina depleted while {intimate_up['unsatisfied_partner']} remains unsatisfied."
-            else:
-                field_val += "\n⚠️ **Spent:** Stamina depleted while partner remains unsatisfied."
+            unsat_list = [str(u).strip() for u in (intimate_up.get("unsatisfied_partners") or []) if str(u or "").strip()]
+            unsat_names = ", ".join(unsat_list) or str(intimate_up.get("unsatisfied_partner") or "").strip()
+            unsat_suffix = f" ({unsat_names})" if unsat_names else ""
+            field_val += f"\n⚠️ **{get_excitement_ui_label('premature_exhaustion', eff_lang)}**{unsat_suffix}"
         _safe_add_field(breakdown_embed, name="💋 Intimate Excitement", value=field_val, inline=False)
 
     # ── Combat Resolution — victory / defeat notices ───────────────────────
@@ -548,7 +558,13 @@ def scene_embed(session: dict, actor_char: dict, scene_title: str, narrative: st
             story_embed.set_image(url=embed_url)
 
     dash_embed = discord.Embed(title="⚙️ Game Dashboard", color=discord.Color.gold())
-    _safe_add_field(dash_embed, name="📍 Location", value=_location_text(session, char_name=actor_char.get("name", "")), inline=False)
+    _actor_uid = actor_char.get("user_id") if isinstance(actor_char, dict) else None
+    _safe_add_field(
+        dash_embed,
+        name="📍 Location",
+        value=_location_text(session, char_name=(actor_char or {}).get("name", ""), user_id=_actor_uid),
+        inline=False,
+    )
 
     from mechanics.system.time_engine import format_time_header
     c_day = session.get("current_day") or 1
@@ -628,8 +644,14 @@ def sync_scene_embed(session: dict, party: list, scene_title: str, narrative: st
 
     first_p = party[0][0] if (party and isinstance(party[0], (tuple, list)) and party[0]) else (party[0] if party else None)
     first_char_name = first_p.get("name", "") if isinstance(first_p, dict) else ""
+    first_uid = first_p.get("user_id") if isinstance(first_p, dict) else None
     dash_embed = discord.Embed(title="⚙️ Game Dashboard", color=discord.Color.teal())
-    _safe_add_field(dash_embed, name="📍 Location", value=_location_text(session, char_name=first_char_name), inline=False)
+    _safe_add_field(
+        dash_embed,
+        name="📍 Location",
+        value=_location_text(session, char_name=first_char_name, user_id=first_uid),
+        inline=False,
+    )
     c_day = session.get("current_day") or 1
     c_min = session.get("current_minute") if session.get("current_minute") is not None else 480
 

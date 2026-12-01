@@ -4,18 +4,53 @@ import random
 import re
 import db
 import game_engine
+import namegen
 import scenario_data
 from typing import Any, Optional
 from contextlib import nullcontext
 from db import adb
 from game_engine.core import is_nsfw_scenario
+from game_engine.npcs.cast_planner import _matches_name_boundary
 from game_engine.turn_context import TurnExecutionContext
 from .dialogue import _build_dialogue_prompt_block
 from .encounter_narrative import _get_enemy_base_name, _infer_incursion_action_from_label
 from .generation import log
 from .phase_state import PreTurnState
 from .prompts import _build_history_context, _build_player_actions_text, _build_quest_and_bounty_directives
-from mechanics.world.locations import extract_movement_destination, get_primary_location_name, get_zone_location_name, is_hub_location, parse_tiered_location
+from mechanics.narrative.intent import is_movement_intent
+from mechanics.world.locations import extract_movement_destination, get_clean_leaf_location, get_primary_location_name, get_zone_location_name, is_hub_location, parse_tiered_location
+
+
+_AMBIGUOUS_FIRST_TOKENS = frozenset({
+    "will", "may", "can", "shall", "must", "mark", "chase", "grant", "grace",
+    "bill", "hope", "faith", "joy", "ward", "page", "lane", "park", "hall",
+    "court", "west", "east", "north", "south", "miss", "rose", "reed",
+    "dean", "cole", "drew", "wade", "gage", "clay",
+})
+
+
+def _label_mentions_npc(npc_name: str, text_lbl: str, *, peer_names: Any = None) -> bool:
+    """Return True when `text_lbl` unmistakably names `npc_name` or a disambiguated token."""
+    nm_clean = (npc_name or "").strip()
+    lbl_clean = (text_lbl or "").strip()
+    if not nm_clean or not lbl_clean:
+        return False
+    if _matches_name_boundary(nm_clean, lbl_clean):
+        return True
+    toks = namegen.get_unique_person_tokens(nm_clean, peer_names=peer_names, min_len=2)
+    for tok in toks:
+        t_low = str(tok or "").strip().lower()
+        if not t_low:
+            continue
+        if " " in t_low:
+            if _matches_name_boundary(t_low, lbl_clean):
+                return True
+        elif t_low in _AMBIGUOUS_FIRST_TOKENS:
+            if re.search(r"(?<!\w)" + re.escape(t_low.capitalize()) + r"(?!\w)", lbl_clean):
+                return True
+        elif _matches_name_boundary(t_low, lbl_clean):
+            return True
+    return False
 
 
 async def run_pre_turn_phase(
@@ -57,7 +92,7 @@ async def run_pre_turn_phase(
     scen_key = session.get("scenario", "fantasy") if isinstance(session, dict) else "fantasy"
 
     prev_day = int(session.get("current_day", 1) or 1) if isinstance(session, dict) else 1
-    prev_min = int(session.get("current_minute", 480) or 480) if isinstance(session, dict) else 480
+    prev_min = int(480 if session.get("current_minute") is None else session.get("current_minute")) if isinstance(session, dict) else 480
     party_uids: list = []
     if not is_retry:
         if session_id_val:
@@ -65,10 +100,10 @@ async def run_pre_turn_phase(
                 prev_day, prev_min, _ = await db.adb(db.get_session_time, session_id_val)
             except Exception:
                 prev_day = int(session.get("current_day", 1) or 1)
-                prev_min = int(session.get("current_minute", 480) or 480)
+                prev_min = int(480 if session.get("current_minute") is None else session.get("current_minute"))
         else:
             prev_day = int(session.get("current_day", 1) or 1)
-            prev_min = int(session.get("current_minute", 480) or 480)
+            prev_min = int(480 if session.get("current_minute") is None else session.get("current_minute"))
 
         session["_prev_turn_day"] = prev_day
         session["_prev_turn_minute"] = prev_min
@@ -478,44 +513,54 @@ async def run_pre_turn_phase(
         "manual_give", "manual_receive", "manual_mutual",
         "anal_give", "anal_receive", "anal_mutual",
     }
+    _is_nsfw_pre = bool(is_nsfw_scenario(session.get("scenario")))
     _initiating_erotic_act = False
     _has_redress_or_aftercare_act = False
-    for _pa in (actions or []):
-        if not isinstance(_pa, dict):
-            continue
-        _pchk = _pa.get("check")
-        _ptier = getattr(_pchk, "tier", None) or (_pchk.get("tier") if isinstance(_pchk, dict) else None)
-        _pa_ok = not (_pa.get("success") is False or _ptier in ("fail", "crit_fail"))
-        _pa_ri = _pa.get("resolved_intent") if isinstance(_pa.get("resolved_intent"), dict) else {}
-        _pa_sub = str(_pa_ri.get("sub_intent") or _pa.get("sub_intent") or "").lower().strip()
-        _pa_int = str(_pa_ri.get("intent") or _pa.get("intent") or "").lower().strip()
-        if _pa_sub in ("aftercare", "redress"):
-            _has_redress_or_aftercare_act = True
-        if not _pa_ok:
-            continue
-        if _pa_sub in _EROTIC_SUB_INTENTS_CORE or (_pa_int == "intimate_act" and _pa_sub not in ("kiss", "foreplay", "aftercare", "redress", "")):
-            _initiating_erotic_act = True
-            break
-        if not _pa_sub and not _pa_int:
-            _pa_lbl = str(_pa.get("label") or "")
-            if _pa_lbl:
-                for _cp_cand in _cand_core_partners:
-                    if _core_classify_act(_pa_lbl, intimate_contact_str=_pre_ic_str, partner_name=_cp_cand).get("act_type", "none") not in ("none", "foreplay_nongenital"):
-                        _initiating_erotic_act = True
-                        break
-            if _initiating_erotic_act:
+    if _is_nsfw_pre:
+        for _pa in (actions or []):
+            if not isinstance(_pa, dict):
+                continue
+            _pchk = _pa.get("check")
+            _ptier = getattr(_pchk, "tier", None) or (_pchk.get("tier") if isinstance(_pchk, dict) else None)
+            _pa_ok = not (_pa.get("success") is False or _ptier in ("fail", "crit_fail"))
+            _pa_ri = _pa.get("resolved_intent") if isinstance(_pa.get("resolved_intent"), dict) else {}
+            _pa_sub = str(_pa_ri.get("sub_intent") or _pa.get("sub_intent") or "").lower().strip()
+            _pa_int = str(_pa_ri.get("intent") or _pa.get("intent") or "").lower().strip()
+            if _pa_sub in ("aftercare", "redress"):
+                _has_redress_or_aftercare_act = True
+            if not _pa_ok:
+                continue
+            if _pa_sub in _EROTIC_SUB_INTENTS_CORE or (_pa_int == "intimate_act" and _pa_sub not in ("kiss", "foreplay", "aftercare", "redress", "")):
+                _initiating_erotic_act = True
                 break
+            if not _pa_sub and not _pa_int:
+                _pa_lbl = str(_pa.get("label") or "")
+                if _pa_lbl:
+                    for _cp_cand in _cand_core_partners:
+                        if _core_classify_act(_pa_lbl, intimate_contact_str=_pre_ic_str, partner_name=_cp_cand).get("act_type", "none") not in ("none", "foreplay_nongenital"):
+                            _initiating_erotic_act = True
+                            break
+                if _initiating_erotic_act:
+                    break
 
-    _in_intimate_for_core = (
-        not _core_is_disengage(actions)
+    _in_intimate_for_core = bool(
+        _is_nsfw_pre
+        and not _core_is_disengage(actions)
         and (_core_is_erotic(_pre_ic_str) or _initiating_erotic_act)
     )
     _should_run_pre_intimacy = bool(
-        _in_intimate_for_core
-        or _core_is_erotic(_pre_ic_str)
-        or _has_redress_or_aftercare_act
+        _is_nsfw_pre
+        and (
+            _in_intimate_for_core
+            or _core_is_erotic(_pre_ic_str)
+            or _has_redress_or_aftercare_act
+        )
     )
-    _in_aftercare_for_core = (not _core_is_disengage(actions)) and ("aftercare" in _pre_ic_str.lower() or _has_redress_or_aftercare_act)
+    _in_aftercare_for_core = bool(
+        _is_nsfw_pre
+        and (not _core_is_disengage(actions))
+        and ("aftercare" in _pre_ic_str.lower() or _has_redress_or_aftercare_act)
+    )
 
     simultaneity_note = ""
     if len(actions) > 1:
@@ -868,10 +913,6 @@ async def run_pre_turn_phase(
         if bdir and bdir not in directive_note:
             directive_note += f"\n{bdir}\n"
 
-    if cast_plan is not None:
-        stage_plan_text = render_stage_plan(cast_plan)
-        directive_note += f"\n{stage_plan_text}\n"
-
     # --- DETERMINISTIC PRE-TURN ENGINES (Python-First, 0 Arbiter LLM calls) ---
     from game_engine.state.core import resolve_pre_turn_vitals_and_resources
     from game_engine.state.social import resolve_pre_turn_social_and_disclosures
@@ -906,6 +947,28 @@ async def run_pre_turn_phase(
     for s_dir in (pre_social_res.get("directives") or []):
         if s_dir and s_dir not in directive_note:
             directive_note += f"\n{s_dir}\n"
+    if isinstance(session, dict):
+        session["_etiquette_breach_turn"] = bool(pre_social_res.get("etiquette_breach_turn"))
+    _forced_exit_etq = [
+        str(x).strip().lower()
+        for x in (pre_social_res.get("forced_dialogue_exit_npcs") or [])
+        if str(x or "").strip()
+    ]
+    if _forced_exit_etq:
+        _f_set_etq = set(_forced_exit_etq)
+        new_partners[:] = [p for p in new_partners if str(p or "").strip().lower() not in _f_set_etq]
+        if cast_plan is not None:
+            cast_plan.dialogue_partners = [
+                p for p in (cast_plan.dialogue_partners or []) if str(p or "").strip().lower() not in _f_set_etq
+            ]
+        if isinstance(session, dict):
+            _rem_dps = [
+                p for p in (session.get("dialogue_partners") or []) if str(p or "").strip().lower() not in _f_set_etq
+            ]
+            session["dialogue_partners"] = _rem_dps
+            session["dialogue_partner"] = _rem_dps[0] if _rem_dps else None
+        if not new_partners:
+            has_exited_convo = True
     if isinstance(hs_turn_events, dict) and hs_turn_events:
         if hs_turn_events.get("override_location"):
             effective_location = hs_turn_events["override_location"]
@@ -919,6 +982,12 @@ async def run_pre_turn_phase(
         for hs_dir in (hs_turn_events.get("directives") or []):
             if hs_dir and hs_dir not in directive_note:
                 directive_note += f"\n{hs_dir}\n"
+
+    # Render the Stage Plan only AFTER etiquette forced exits / HS events have pruned dialogue partners,
+    # so the LLM never sees a terminated audience partner listed as still active.
+    if cast_plan is not None:
+        stage_plan_text = render_stage_plan(cast_plan)
+        directive_note += f"\n{stage_plan_text}\n"
 
     _anom_domain_res: dict = {}
     _staged_domain_vitals: dict | None = None
@@ -994,7 +1063,7 @@ async def run_pre_turn_phase(
         log.warning("Failed evaluating anomalous domain effects: %s", _dom_err)
 
     pre_intimate_res = None
-    if _should_run_pre_intimacy:
+    if _is_nsfw_pre and _should_run_pre_intimacy:
         from mechanics.social.intimate_excitement import resolve_pre_turn_intimacy_and_clothing
         pre_intimate_res = resolve_pre_turn_intimacy_and_clothing(
             session, party, actions, new_partners=new_partners
@@ -1055,7 +1124,7 @@ async def run_pre_turn_phase(
                         check_or_roll_school_hours_anomalous_incident,
                         int(session["id"]),
                         int(session.get("current_day", 1) or 1),
-                        int(session.get("current_minute", 480) or 480),
+                        int(480 if session.get("current_minute") is None else session.get("current_minute")),
                     )
                     if _day_inc:
                         _has_active_incursion_here = True
@@ -1290,7 +1359,7 @@ async def run_pre_turn_phase(
         )
     ):
         from mechanics.combat.enemies import generate_balanced_encounter, should_allow_random_encounter
-        _cur_min_enc = int(session.get("current_minute", 720) or 720)
+        _cur_min_enc = int(720 if session.get("current_minute") is None else session.get("current_minute"))
         allow_enc, enc_prob = should_allow_random_encounter(
             scen_key=scen_key,
             location_name=_enc_loc,
@@ -1358,28 +1427,56 @@ async def run_pre_turn_phase(
     # --- TRAVEL & TRANSIT DIRECTIVE ---
 
     if not is_in_combat(session):
+        _origin_loc_pre = str(stage_info.get("old_location") or session.get("current_location") or "")
+        _origin_z_pre = get_zone_location_name(_origin_loc_pre) if _origin_loc_pre else ""
+        _origin_p_pre = get_primary_location_name(_origin_loc_pre) if _origin_loc_pre else ""
+        _old_fp_pre = str(stage_info.get("old_focal_point") or "").strip()
 
+        async def _extract_dest_from_action_or_stage(act_obj: Any, act_label: str) -> tuple[str, str, str] | None:
+            _cname = str(session.get("character_name") or "")
+            t_loc_act = str(act_obj.get("target_location") or "").strip() if isinstance(act_obj, dict) else ""
+            if not t_loc_act and isinstance(act_obj, dict):
+                t_nid_act = str(act_obj.get("target_node_id") or "").strip()
+                if t_nid_act and session.get("id"):
+                    try:
+                        t_loc_act = str(await adb(db.format_node_tiered_location, session["id"], t_nid_act) or "").strip()
+                    except Exception:
+                        t_loc_act = ""
+            if t_loc_act:
+                tz, tp, ts = parse_tiered_location(t_loc_act, scen_key, session_id=session["id"], char_name=_cname)
+                if tz and tp:
+                    return (tz, tp, ts or "")
+            parsed_d = extract_movement_destination(act_label, session["id"], current_zone=_origin_z_pre, scen_key=scen_key)
+            if parsed_d:
+                return (parsed_d[0], parsed_d[1], parsed_d[2] if len(parsed_d) > 2 else "")
+            if stage_info.get("is_movement") and effective_location and effective_location != _origin_loc_pre:
+                tz, tp, ts = parse_tiered_location(effective_location, scen_key, session_id=session["id"], char_name=_cname)
+                if tz and tp:
+                    return (tz, tp, ts or "")
+            return None
+
+        _travel_dir_emitted = False
         for a in actions:
+            if _travel_dir_emitted:
+                break
             a_int = str(a.get("intent") or "").strip().lower() if isinstance(a, dict) else ""
-            if a_int and a_int not in ("general_action", "movement", "travel", "fast_travel", "move"):
+            has_struct_dest = isinstance(a, dict) and bool(a.get("target_location") or a.get("target_node_id"))
+            if a_int and a_int != "general_action" and not is_movement_intent(a_int) and not has_struct_dest:
                 continue
 
             label = a.get("label", "") if isinstance(a, dict) else str(a)
 
-            raw_curr = session.get("current_location", "")
-
-            parsed_z = get_zone_location_name(raw_curr) if raw_curr else ""
-
-            action_dest = extract_movement_destination(label, session["id"], current_zone=parsed_z, scen_key=scen_key)
+            action_dest = await _extract_dest_from_action_or_stage(a, label)
 
             if action_dest:
+                _travel_dir_emitted = True
 
-                dest_z, dest_p = action_dest
+                dest_z, dest_p, dest_sub = action_dest
                 movement_dest_str = f'{dest_z} \u2794 {dest_p}'
 
-                cur_loc = session.get("current_location", "")
+                cur_loc = _origin_loc_pre
 
-                old_primary = get_primary_location_name(cur_loc)
+                old_primary = _origin_p_pre
 
                 is_crit_fail = bool(a.get("check") and getattr(a["check"], "tier", "") == "crit_fail")
 
@@ -1387,110 +1484,183 @@ async def run_pre_turn_phase(
 
                     directive_note += (
 
-                        f"\n[TRAVEL COMPLICATION DIRECTIVE]: The party attempted to travel to [{dest_z} ➔ {dest_p}] but suffered a Critical Failure! "
+                        f"\n[TRAVEL COMPLICATION DIRECTIVE]: The party attempted to travel from [{cur_loc or old_primary}] to [{dest_z} ➔ {dest_p}] but suffered a Critical Failure! "
 
-                        f"Narrate a sudden catastrophe, ambush, or hazard blocking their journey on route.\n"
+                        f"Narrate their departure attempt and a sudden catastrophe, ambush, or hazard blocking their journey on route.\n"
 
                     )
 
                 else:
-
-                    traveling_companions, left_behind_patrons = game_engine.classify_scene_npcs(session, actions, old_primary=old_primary, dest_primary=dest_p)
-
-                    comp_names = [c["name"] for c in traveling_companions if c.get("name")]
-
-                    patron_names = [p["name"] for p in left_behind_patrons if p.get("name")]
-
-                    
-
-                    comp_str = ", ".join(comp_names) if comp_names else "None (traveling solo)"
-
-                    # Check if action or active quest specifies a target resident / station within dest_p
-                    target_station_sub = None
-                    target_resident_name = None
-                    lbl_lower = (label or "").lower()
-
-                    facility_residents = []
-                    try:
-                        facility_residents = await adb(
-                            db.get_school_characters_by_facility,
-                            session["id"],
-                            f"{dest_z} ➔ {dest_p}",
-                            limit=6,
-                        )
-                    except Exception:
-                        facility_residents = []
-
-                    # 1. Check if action mentions one of the facility residents
-                    for fr in facility_residents:
-                        fr_nm = (fr.get("name") or "").strip().lower()
-                        if fr_nm and (fr_nm in lbl_lower or (len(fr_nm.split()) > 1 and fr_nm.split()[0] in lbl_lower)):
-                            fr_fac = fr.get("primary_facility") or ""
-                            if fr_fac:
-                                _, _, fr_s = parse_tiered_location(fr_fac, scen_key, session_id=session["id"])
-                                if fr_s and fr_s not in ("Main Area", ""):
-                                    target_station_sub = fr_s
-                                    target_resident_name = fr.get("name")
-                                    break
-
-                    # 2. Check active quest sub-objectives if not found yet
-                    if not target_station_sub:
-                        try:
-                            for sub_objs in (await adb(db.get_active_quest_sub_objectives, session["id"])):
-                                for so in sub_objs:
-                                    if not so.get("completed"):
-                                        t_loc = so.get("target_location", "")
-                                        t_npc = (so.get("target_npc") or "").strip().lower()
-                                        if t_loc:
-                                            qz, qp, qs = parse_tiered_location(t_loc, scen_key, session_id=session["id"])
-                                            if qp.lower() == dest_p.lower() and qs and qs not in ("Main Area", ""):
-                                                if not t_npc or (t_npc in lbl_lower or (len(t_npc.split()) > 1 and t_npc.split()[0] in lbl_lower)):
-                                                    target_station_sub = qs
-                                                    target_resident_name = so.get("target_npc")
-                                                    break
-                                if target_station_sub:
-                                    break
-                        except Exception:
-                            pass
-
                     is_gated = bool(stage_info.get("access_gate", {}).get("gated"))
-                    if not is_gated:
-                        from mechanics.world.locations import get_clean_leaf_location
-                        eff_leaf = get_clean_leaf_location(effective_location) if effective_location else ""
-                        loc_prompt_target = target_station_sub or eff_leaf or "Main Area"
-                        directive_note += (
-                            f"\n[TRAVEL ARRIVAL & ESTABLISHMENT DEPARTURE DIRECTIVE]:\n"
-                            f"- The party has departed [{old_primary}] and arrived at [{dest_z} ➔ {dest_p}].\n"
-                            f"- Arrival Destination: '{dest_z} ➔ {dest_p} ➔ {loc_prompt_target}'. Depict the party arriving at this exact sub-area.\n"
-                        )
-                    if target_resident_name and target_station_sub:
-                        directive_note += f"- Target Resident: {target_resident_name} is stationed at {target_station_sub}.\n"
-                    directive_note += f"- Companions traveling with the party: {comp_str}.\n"
+                    is_blocked_exit = bool(stage_info.get("blocked_invalid_exit"))
+                    if not is_gated and not is_blocked_exit:
+                        traveling_companions, left_behind_patrons = game_engine.classify_scene_npcs(session, actions, old_primary=old_primary, dest_primary=dest_p)
+                        comp_names = [c["name"] for c in traveling_companions if c.get("name")]
+                        patron_names = [p["name"] for p in left_behind_patrons if p.get("name")]
+                        comp_str = ", ".join(comp_names) if comp_names else "None (traveling solo)"
 
-                    if patron_names:
-                        patron_str = ", ".join(patron_names)
-                        directive_note += (
-                            f"- Patrons left behind at {old_primary} (DO NOT NARRATE OR DEPICT IN THIS SCENE): {patron_str}.\n"
-                        )
-                    directive_note += f"- Local environment: Introduce or focus on local NPCs native to {dest_p}.\n"
+                        _is_cw = bool(getattr(cast_plan, "closed_world", False))
+                        _staged_here_low = {
+                            game_engine._get_npc_name(sn).strip().lower()
+                            for sn in (pre_turn_stage_npcs or [])
+                            if game_engine._get_npc_name(sn)
+                        }
+                        _filter_cw_or_staged = bool(_is_cw or pre_turn_stage_npcs)
 
-                    if facility_residents:
-                        resident_lines = []
+                        # Check if action or active quest specifies a target resident / station within dest_p
+                        target_station_sub = None
+                        target_resident_name = None
+
+                        facility_residents = []
+                        if not _is_cw:
+                            try:
+                                facility_residents = await adb(
+                                    db.get_school_characters_by_facility,
+                                    session["id"],
+                                    f"{dest_z} ➔ {dest_p}",
+                                    limit=6,
+                                )
+                            except Exception:
+                                facility_residents = []
+                            if _filter_cw_or_staged and facility_residents:
+                                facility_residents = [
+                                    fr for fr in facility_residents
+                                    if str(fr.get("name") or "").strip().lower() in _staged_here_low
+                                ]
+
+                        # 1. Check if action mentions one of the facility residents
                         for fr in facility_residents:
-                            fr_name = fr.get("name")
-                            fr_role = fr.get("role") or ""
-                            fr_gender = fr.get("gender") or ""
-                            fr_fac = fr.get("primary_facility") or ""
-                            _, _, fr_s = parse_tiered_location(fr_fac, scen_key, session_id=session["id"]) if fr_fac else ("", "", "")
-                            station_txt = f" @ {fr_s}" if fr_s and fr_s not in ("Main Area", "") else ""
-                            gender_txt = f", {fr_gender}" if fr_gender else ""
-                            resident_lines.append(f"  * {fr_name} ({fr_role}{gender_txt}){station_txt}")
-                        if resident_lines:
+                            fr_nm = str(fr.get("name") or "").strip()
+                            if fr_nm and _label_mentions_npc(fr_nm, label, peer_names=facility_residents):
+                                fr_fac = fr.get("primary_facility") or ""
+                                if fr_fac:
+                                    _, _, fr_s = parse_tiered_location(fr_fac, scen_key, session_id=session["id"])
+                                    if fr_s and fr_s not in ("Main Area", ""):
+                                        target_station_sub = fr_s
+                                        target_resident_name = fr.get("name")
+                                        break
+
+                        # 2. Check active quest sub-objectives if not found yet
+                        if not target_station_sub:
+                            try:
+                                for sub_objs in (await adb(db.get_active_quest_sub_objectives, session["id"])):
+                                    for so in sub_objs:
+                                        if not so.get("completed"):
+                                            t_loc = so.get("target_location", "")
+                                            t_npc_raw = str(so.get("target_npc") or "").strip()
+                                            t_npc_allowed = (not t_npc_raw) or (not _filter_cw_or_staged) or (t_npc_raw.lower() in _staged_here_low)
+                                            if t_loc and t_npc_allowed:
+                                                qz, qp, qs = parse_tiered_location(t_loc, scen_key, session_id=session["id"])
+                                                if qp.lower() == dest_p.lower() and qs and qs not in ("Main Area", ""):
+                                                    if not t_npc_raw or _label_mentions_npc(t_npc_raw, label):
+                                                        target_station_sub = qs
+                                                        target_resident_name = t_npc_raw or None
+                                                        break
+                                    if target_station_sub:
+                                        break
+                            except Exception:
+                                pass
+
+                        eff_leaf = ""
+                        if effective_location and effective_location != cur_loc:
+                            _raw_leaf = get_clean_leaf_location(effective_location, default="")
+                            if _raw_leaf and _raw_leaf.strip().lower() != dest_p.strip().lower():
+                                eff_leaf = _raw_leaf
+                        loc_prompt_target = target_station_sub or eff_leaf or dest_sub
+                        dest_full_str = (
+                            f"{dest_z} ➔ {dest_p} ➔ {loc_prompt_target}"
+                            if (loc_prompt_target and loc_prompt_target.strip().lower() != dest_p.strip().lower())
+                            else f"{dest_z} ➔ {dest_p}"
+                        )
+                        if not loc_prompt_target:
+                            loc_prompt_target = dest_p
+                        orig_leaf = get_clean_leaf_location(cur_loc, default="") if cur_loc else ""
+                        travel_mins = int(stage_info.get("travel_minutes_elapsed") or 0)
+                        trav_ids = list(stage_info.get("route_traversed_nodes") or [])
+                        route_hop_names: list[str] = []
+                        if session.get("id") and len(trav_ids) >= 2:
+                            try:
+                                def _resolve_route_hop_names() -> list[str]:
+                                    w_nodes = db.get_session_world_nodes(session["id"]) or []
+                                    id_to_nm = {str(n.get("node_id") or ""): str(n.get("name") or "").strip() for n in w_nodes if isinstance(n, dict)}
+                                    out_nms: list[str] = []
+                                    for nid_hop in trav_ids:
+                                        nm_h = id_to_nm.get(str(nid_hop), "")
+                                        if nm_h and (not out_nms or out_nms[-1].lower() != nm_h.lower()):
+                                            out_nms.append(nm_h)
+                                    return out_nms
+                                route_hop_names = await adb(_resolve_route_hop_names)
+                            except Exception:
+                                route_hop_names = []
+                        same_primary = bool(old_primary and dest_p and old_primary.strip().lower() == dest_p.strip().lower())
+                        origin_spot_clause = f" (starting spot: {_old_fp_pre})" if _old_fp_pre else ""
+                        route_clause = (
+                            " ➔ ".join(route_hop_names[:6])
+                            if len(route_hop_names) >= 2
+                            else f"{old_primary or cur_loc} ➔ {dest_p}"
+                        )
+                        time_clause = f" (~{travel_mins} min transit)" if travel_mins > 0 else ""
+                        if not same_primary or travel_mins >= 5:
                             directive_note += (
-                                f"- Canonical Facility Occupants stationed at {dest_p}:\n"
-                                + "\n".join(resident_lines) + "\n"
-                                f"- Roster & Presence Guidance: Focus interaction on the active scene characters. Other room occupants may be working quietly at their designated stations or away in class. Do not seat one character at another occupant's specific desk or station.\n"
+                                f"\n[TRAVEL DEPARTURE, TRANSIT & ARRIVAL DIRECTIVE]:\n"
+                                f"- Departure Origin: '{cur_loc or old_primary}'{origin_spot_clause}.\n"
+                                f"- Transit Path: {route_clause}{time_clause}.\n"
+                                f"- Arrival Destination: '{dest_full_str}'.\n"
+                                f"- `@@OUTCOME` (Result Narration — DEPARTURE & TRANSIT): Begin in '{cur_loc or old_primary}' and explicitly narrate how the protagonist wraps up or steps away from that location, exits {old_primary or 'the prior site'}, and travels the route toward {dest_p}. Do NOT start `@@OUTCOME` already inside '{loc_prompt_target}'.\n"
+                                f"- `@@NEXT` (Scene Continuation — ARRIVAL): Depict crossing the threshold into '{dest_full_str}', establishing the destination's props and atmosphere and encountering ONLY the characters in `PRESENT CHARACTERS IN IMMEDIATE SCENE`.\n"
                             )
+                        else:
+                            directive_note += (
+                                f"\n[LOCAL TRANSITION — LEAVING & ENTERING DIRECTIVE]:\n"
+                                f"- Origin Room: '{orig_leaf or cur_loc}'{origin_spot_clause} -> Destination Room: '{loc_prompt_target}' inside {dest_p}.\n"
+                                f"- `@@OUTCOME` (Result Narration — LEAVING & WALKING OVER): Narrate stepping away from '{orig_leaf or cur_loc}', leaving the room, and moving through {dest_p} to reach '{loc_prompt_target}'.\n"
+                                f"- `@@NEXT` (Scene Continuation — ENTRY): Depict entering '{dest_full_str}' and interacting with the immediate room and ONLY characters in `PRESENT CHARACTERS IN IMMEDIATE SCENE`.\n"
+                            )
+                        if target_resident_name and target_station_sub:
+                            directive_note += f"- Target Resident: {target_resident_name} is stationed at {target_station_sub}.\n"
+                        directive_note += f"- Companions traveling with the party: {comp_str}.\n"
+
+                        if patron_names:
+                            patron_str = ", ".join(patron_names)
+                            directive_note += (
+                                f"- Patrons left behind at {old_primary} (DO NOT NARRATE OR DEPICT IN THIS SCENE): {patron_str}.\n"
+                            )
+                        _arrival_cast_emitted = bool(_is_cw or pre_turn_stage_npcs)
+                        if _arrival_cast_emitted:
+                            staged_names_csv = ", ".join(
+                                game_engine._get_npc_name(sn)
+                                for sn in (pre_turn_stage_npcs or [])
+                                if game_engine._get_npc_name(sn)
+                            ) or "None (Empty room)"
+                            directive_note += (
+                                f"- Arrival Room Cast (Authoritative): ONLY depict {staged_names_csv} inside '{dest_full_str}' on arrival. "
+                                f"Do NOT invent new named locals or pull off-room facility occupants into the scene.\n"
+                            )
+                        else:
+                            directive_note += f"- Local environment: Introduce or focus on local NPCs native to {dest_p}.\n"
+
+                        if facility_residents:
+                            resident_lines = []
+                            for fr in facility_residents:
+                                fr_name = fr.get("name")
+                                fr_role = fr.get("role") or ""
+                                fr_gender = fr.get("gender") or ""
+                                fr_fac = fr.get("primary_facility") or ""
+                                _, _, fr_s = parse_tiered_location(fr_fac, scen_key, session_id=session["id"]) if fr_fac else ("", "", "")
+                                station_txt = f" @ {fr_s}" if fr_s and fr_s not in ("Main Area", "") else ""
+                                gender_txt = f", {fr_gender}" if fr_gender else ""
+                                resident_lines.append(f"  * {fr_name} ({fr_role}{gender_txt}){station_txt}")
+                            if resident_lines:
+                                if _arrival_cast_emitted:
+                                    directive_note += (
+                                        f"- Staged Facility Occupants present at {dest_full_str}:\n"
+                                        + "\n".join(resident_lines) + "\n"
+                                    )
+                                else:
+                                    directive_note += (
+                                        f"- Optional Local Facility Directory for {dest_p} (off-room unless introduced):\n"
+                                        + "\n".join(resident_lines) + "\n"
+                                    )
 
 
 
@@ -1567,6 +1737,8 @@ async def run_pre_turn_phase(
                 )
                 ensure_session_locations_seeded(sid_val, scen_key, char_name=_lead_nm_seed)
                 _seeded_locs_pre_read = True
+                if ctx is not None:
+                    ctx.invalidate("spatial_graph")
 
         uow_cm = db.ReadUnitOfWork() if sid_val else nullcontext()
         with uow_cm:
@@ -1575,9 +1747,9 @@ async def run_pre_turn_phase(
                 try:
                     c_day, c_min, _ = db.get_session_time(sid_val)
                 except Exception:
-                    c_day, c_min = int(session.get("current_day", 1) or 1), int(session.get("current_minute", 480) or 480)
+                    c_day, c_min = int(session.get("current_day", 1) or 1), int(480 if session.get("current_minute") is None else session.get("current_minute"))
             else:
-                c_day, c_min = int(session.get("current_day", 1) or 1), int(session.get("current_minute", 480) or 480)
+                c_day, c_min = int(session.get("current_day", 1) or 1), int(480 if session.get("current_minute") is None else session.get("current_minute"))
 
             w_bundle = dict(ctx.world_bundle) if sid_val else game_engine._load_known_world(sid_val, seed_factions=False)
             w_bundle["session"] = session

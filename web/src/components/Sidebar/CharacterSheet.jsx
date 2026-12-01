@@ -741,7 +741,7 @@ const CharacterSheet = ({
             />
           </button>
           <CollapsibleSection isOpen={skillsOpen}>
-            <div className="space-y-1.5 max-h-72 overflow-y-auto custom-scrollbar pr-1 pt-0.5">
+            <div className="space-y-1.5 pt-0.5">
               {character.learned_spells.map((sp, idx) => {
                 const mpCost = Number(sp.mp_cost || 0);
                 const canAffordMp = (character.mp ?? 0) >= mpCost;

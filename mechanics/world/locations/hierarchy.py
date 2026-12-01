@@ -2,7 +2,7 @@ from __future__ import annotations
 from .constants import *
 import json
 import re
-from typing import Any, Optional, Tuple
+from typing import Any, Mapping, Optional, Tuple
 import db
 from .seeds import *
 
@@ -401,6 +401,8 @@ def resolve_default_sublocation(
     session_id: int = 0,
     scenario_key: str = "fantasy",
     char_name: str = "",
+    *,
+    nodes_by_id: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> str:
     """
     Deterministically resolves a grounded, context-appropriate Tier-3 sub-location
@@ -411,10 +413,14 @@ def resolve_default_sublocation(
     p_low = p_clean.lower()
     z_low = z_clean.lower()
 
-    # 1. Check seeded world_nodes for this session first
-    if session_id and p_clean:
+    # 1. Check seeded world_nodes (in-memory first if provided, else SQLite)
+    if p_clean and (nodes_by_id is not None or session_id):
         try:
-            nodes = db.get_session_world_nodes(session_id)
+            nodes = (
+                list(nodes_by_id.values())
+                if isinstance(nodes_by_id, Mapping)
+                else db.get_session_world_nodes(session_id)
+            )
             if nodes:
                 fac_node = next(
                     (

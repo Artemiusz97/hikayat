@@ -27,11 +27,13 @@ const GameViewModals = ({
   settings,
   inCombat,
   isStealthActive,
+  waitingForParty = false,
   processingTurn,
   rerollImage,
   rerollingImage,
   handleFastTravel,
   handleAction,
+  handlePrefillAction,
   handleSessionLoaded,
   refreshCharacter,
   historyModalOpen,
@@ -179,6 +181,7 @@ const GameViewModals = ({
           user={user}
           inCombat={inCombat}
           processing={processingTurn}
+          waitingForParty={waitingForParty}
           onTargetUseItem={(target) => {
             setExamineModalOpen(false);
             setUseItemInitialTarget(target);
@@ -194,12 +197,25 @@ const GameViewModals = ({
             handleAction({
               choice_index: null,
               direct_choice: {
-                label: `Pick up ${displayName || rawName}`,
+                label: t('examine.pickup_action_label', {
+                  item: displayName || rawName,
+                  defaultValue: `Pick up ${displayName || rawName}`,
+                }),
                 pickup_item_name: rawName,
                 stat: 'FREE',
                 requirement: 0,
               },
             });
+          }}
+          onPropAction={(payload) => {
+            setExamineModalOpen(false);
+            handleAction(payload);
+          }}
+          onPrefillAction={(txt) => {
+            setExamineModalOpen(false);
+            if (handlePrefillAction) {
+              handlePrefillAction(txt);
+            }
           }}
           onOpenWorldMap={(locName) => {
             setWorldMapTargetLocation(locName);

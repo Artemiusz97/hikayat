@@ -22,9 +22,9 @@ TURN_OUTPUT_RULES = """TURN OUTPUT REQUIREMENTS:
 - STRICT PHYSICAL PRESENCE ISOLATION: Characters listed under 'Contacts elsewhere in the world (NOT present in this scene)' or any characters stationed in other locations MUST NOT physically appear, perform actions, stand nearby, react, or be in the immediate room. NEVER write sentences depicting an absent character standing, watching, holding items, or speaking in the scene unless the player explicitly travels to them or summons them. Spoken in-character dialogue referring to or asking about an absent person is allowed, but their physical presence or direct action is strictly prohibited.
 - PRE-TURN MECHANICAL AUTHORITY: All HP, MP, Gold, Inventory, Relationship Affinity, Location, and Quest Stage updates have ALREADY been resolved deterministically by the engine in the `[PRE-TURN ...]` directives. Narrate those exact outcomes faithfully without inventing contradictory transactions.
 - ITEM POSSESSION GROUNDING: Personal items, snacks, food, drinks, and belongings held by or associated with NPCs remain strictly NPC property and cannot transfer to the player without an explicit narrative handoff. In `@@CHOICES`, NEVER generate choices offering, giving, or sharing an item ('your [item]', 'half your [item]') unless that item is explicitly in the player's carried inventory. If an NPC holds or eats an item/prop, choices may only comment on or ask about their item.
-- `@@META` (`pose:` / `actor_poses`): Optionally update cosmetic `posture` and `holding` for characters whose physical stance or held prop changed during the prose.
+- `@@META` (`pose:` / `actor_poses`): Optionally update cosmetic `posture`, `holding`, and (only for actors physically present in the immediate room) optional `anchor_prop` (`[slug]` from Room Props or short spot) and `proximity` (`across_room|conversational_distance|side_by_side|personal_space`) when their position shifted during prose.
 - `@@META` (`memory:`): Output a 1-sentence memory fact if a meaningful promise, personal disclosure, or emotional moment occurred with a present NPC this turn; otherwise omit or write `none`.
-- `@@META` (`cast:`): Optional narrative-suggested cast lines (`arrive|depart|engage | Exact Name | male|female | short descriptor | reason`). CAST CONTRACT: Only characters listed in the STAGE PLAN are present. If your prose shows ANY other person physically acting or speaking on-screen (including someone remembered from RECENT HISTORY), you MUST emit a `cast: arrive | ...` line for them with a personal name, gender, and descriptor; otherwise do not depict them.
+- `@@META` (`cast:`): Optional cast lines (`arrive|depart|engage | Exact Name | male|female | short descriptor | reason`). CAST CONTRACT: Only characters listed under `PRESENT CHARACTERS IN IMMEDIATE SCENE` in the STAGE PLAN are physically in the room right now. Do NOT depict off-screen, un-staged, or invented named people acting or speaking on-screen unless they lawfully enter via a validated `cast: arrive | ...` event; never fabricate strangers or substitute un-staged roster names for staged characters.
 - PROTAGONIST TITLE EXCLUSIVITY: Refer to the protagonist only as "you" or by name, never by their class/role title, and never describe an NPC using the protagonist's own class/role title.
 - NO PHANTOM COMBAT WHEN NEARBY_ENEMIES IS EMPTY: When `Enemies currently present` / `nearby_enemies` is empty (`None`), do NOT narrate active physical combat, monsters/entities lunging to attack, or weapon clashes unless an active `[ANOMALOUS CONTAINMENT OUTCOME DIRECTIVE]` or `[STAGE DIRECTION]` explicitly initiates combat this turn. You may depict atmospheric anomalies, spatial distortion, or forensic clues, but physical combat only occurs when hostile enemies are present in the scene state."""
 
@@ -66,7 +66,9 @@ TURN NARRATION RULES:
 - **Forward Temporal Momentum & Dialogue Craft:**
   * `@@OUTCOME` executes ONLY the NEW player action right now — NEVER recap, summarize, or re-quote dialogue/events already in `RECENT HISTORY`. `@@NEXT` moves forward into immediate aftermath and tension without repeating `@@OUTCOME`.
   * Give characters distinct voices, concrete tangible topics/anecdotes, and grounded pacing. STRICTLY BANNED: protagonist sycophancy ("You're different from the others", "It's... refreshing", "mask slipping" in casual talk), artificial universal stutters ("I-I...", "w-what...") unless canonically stuttering, and fourth-wall engine terms (`Sub-Objective #`, `DC check`, `quest log`, `stats`, `NPC`) inside prose or quotes.
-- **Caseboard Confrontations:** When speaking with a suspect linked to a verified deduction in `INVESTIGATION EVIDENCE CASEBOARD`, offer a prominent `[REVEAL EVIDENCE]` or `[CONFRONT]` choice in `@@CHOICES`."""
+- **Caseboard Confrontations:** When speaking with a suspect linked to a verified deduction in `INVESTIGATION EVIDENCE CASEBOARD`, offer a prominent `[REVEAL EVIDENCE]` or `[CONFRONT]` choice in `@@CHOICES`.
+- **Social Hierarchy & Deference Protocol:** Honor `[ROOM HIERARCHY & PROTOCOL]` and `[DIALOGUE HIERARCHY DIRECTIVE]` in all spoken quotes (using domain/culture titles and formal spoken T-V pronouns `Sie`/`Pan`/`Pani`/`Tuanku`/`Patik`/`您` where directed, while preserving the active narrator prose style including `noir`, `witty`, `shakespearean`, or `brainrot` comedic contrast).
+- **Reverse Superior Address Scope:** For `reverse_superior` (subordinate or commoner NPCs addressing a high-rank faction-leader or noble player), apply honorific titles strictly inside spoken NPC quotes while narrator prose strictly preserves `PROTAGONIST TITLE EXCLUSIVITY` using second-person `"you"`."""
 
 COMBAT_TURN_MODE_RULES = """You are the Game Master in COMBAT ENCOUNTER state.
 Active hostile enemies are locked in battle with the party!
@@ -301,9 +303,9 @@ def build_language_directive(session: dict, kind: Kind = "turn") -> str:
         "the `@@TITLE` heading, `@@OUTCOME` and `@@NEXT` prose, and all `@@CHOICES` action labels"
     )
     schema_rule = (
-        "Keep all JSON keys (e.g. 'narrative', 'choices'), stat abbreviations (STR, PER, END, CHA, INT, AGI, LUK, NONE), and status effect codes strictly in English."
+        "Keep all JSON keys (e.g. 'narrative', 'choices'), enum codes ('target_prop_slug', 'prop_action', 'anchor_prop', 'proximity'), stat abbreviations (STR, PER, END, CHA, INT, AGI, LUK, NONE), and status effect codes strictly in English."
         if is_opening else
-        "Keep all section headers (`@@TITLE:`, `@@OUTCOME`, `@@NEXT`, `@@CHOICES`, `@@META`), `@@META` keys (`memory:`, `pose:`, `cast:`, `epistemic:`), and stat abbreviations (STR, PER, END, CHA, INT, AGI, LUK, ITEM, NONE) strictly in English."
+        "Keep all section headers (`@@TITLE:`, `@@OUTCOME`, `@@NEXT`, `@@CHOICES`, `@@META`), `@@META` keys (`memory:`, `pose:`, `cast:`, `epistemic:`), structured tags/enums (`topic_id=`, `category=`, `target_prop_slug=`, `prop_action=move|hide|search|interact`, `anchor_prop=`, `proximity=across_room|conversational_distance|side_by_side|personal_space`), and stat abbreviations (STR, PER, END, CHA, INT, AGI, LUK, ITEM, NONE) strictly in English."
     )
     style_line = _style_voice_directive_for_lang(lang, eff_style, is_sms=False)
     if lang == "pl":
@@ -612,7 +614,11 @@ def _party_build_signature(party: list | None) -> str:
                 if sp
             )
         )
-        parts.append(f"{char.get('name')}:{lvl}:{stats}:{eq_sig}:{sp_names}")
+        fac_id = str(char.get("joined_faction_id") or "")
+        fac_rank = str(char.get("faction_rank") or 0)
+        fac_title = str(char.get("faction_title") or "")
+        c_class = str(char.get("char_class") or "")
+        parts.append(f"{char.get('name')}:{lvl}:{stats}:{eq_sig}:{sp_names}:{fac_id}:{fac_rank}:{fac_title}:{c_class}")
     return "|".join(parts)
 
 

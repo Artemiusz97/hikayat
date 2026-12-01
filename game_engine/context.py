@@ -870,6 +870,8 @@ def _scene_context_text(session_id: int, current_location: str,
 
     contacts_by_name: dict = {}
     school_dir: dict = {}
+    _h_present_npcs: list = list(current_npcs or [])
+    _loaded_lead_char: dict | None = None
     if lore["person"] or contacts or current_npcs:
         scene_npc_names = {e.get("name", "").lower().strip() for e in (current_npcs or []) if isinstance(e, dict)}
 
@@ -983,11 +985,30 @@ def _scene_context_text(session_id: int, current_location: str,
             if isinstance(pn, dict) and pn.get("name")
         }
 
+        _ctx_standing_cache: dict[str, Any] = {}
+
+        def _get_ctx_standing(src_ent: dict) -> Any:
+            s_key = str(src_ent.get("name") or "").strip().lower()
+            if s_key and s_key in _ctx_standing_cache:
+                return _ctx_standing_cache[s_key]
+            from mechanics.social.hierarchy import resolve_social_standing
+            st = resolve_social_standing(src_ent, factions=factions, scenario=scen_key, location=current_location)
+            if s_key:
+                _ctx_standing_cache[s_key] = st
+            return st
+
         def _is_spotlight_person(p_ent: dict, c_rec: dict, live_rec: dict | None) -> bool:
             p_nm_l = str(p_ent.get("name") or "").strip().lower()
             if c_rec or p_nm_l in party_nm_lows or p_nm_l in active_dp_lows:
                 return True
             src = live_rec if isinstance(live_rec, dict) else p_ent
+            if src.get("is_sovereign") or src.get("is_royal_heir") or p_ent.get("is_sovereign") or p_ent.get("is_royal_heir"):
+                return True
+            try:
+                if _get_ctx_standing(src).authority_tier >= 4:
+                    return True
+            except Exception:
+                pass
             if src.get("presence_tier") in (1, 2, 3) or src.get("stage_role") == "active_partner":
                 return True
             if src.get("is_unique_proprietor") or src.get("quest_pinned") or src.get("is_quest_target"):
@@ -1004,6 +1025,7 @@ def _scene_context_text(session_id: int, current_location: str,
                 return False
             return True
 
+        _h_present_npcs = list(present_persons) if present_persons else list(current_npcs or [])
         for p in present_persons:
             p_name_low = str(p.get("name") or "").lower().strip()
             c_data_chk = contacts_by_name.get(p_name_low, {})
@@ -1023,8 +1045,16 @@ def _scene_context_text(session_id: int, current_location: str,
                     tell_s = f" | Tell: {str(src_b['visible_tell_text']).strip()}"
                 elif (src_b.get("basic_info") or {}).get("hidden_secret_revealed") and (src_b.get("basic_info") or {}).get("hidden_secret"):
                     tell_s = f" | Secret: {str((src_b.get('basic_info') or {})['hidden_secret'])[:60]}"
+                rank_tag_s = ""
+                try:
+                    _b_st = _get_ctx_standing(src_b)
+                    if _b_st.authority_tier in (2, 3) and not _b_st.is_incognito:
+                        _rt = (_b_st.title or _b_st.domain.replace("_", " ").title())[:18].strip()
+                        rank_tag_s = f" [T{_b_st.authority_tier} {_rt}]"
+                except Exception:
+                    rank_tag_s = ""
                 act_part = f", {act_s}" if act_s else ""
-                bystander_micro_cards.append(f"- {p['name']} ({role_s}; {gen_short}, {race_s}, {cue_s}{act_part}{tell_s})")
+                bystander_micro_cards.append(f"- {p['name']} ({role_s}; {gen_short}, {race_s}, {cue_s}{act_part}{tell_s}){rank_tag_s}")
                 continue
 
             raw_gen = str(p.get("gender") or "").strip().lower()
@@ -1317,8 +1347,8 @@ def _scene_context_text(session_id: int, current_location: str,
 
                 if relation_candidates:
                     cand_str = "; ".join(relation_candidates[:5])
-                    lines.append(f"ESTABLISHED RELATIONS POOL: {cand_str}")
-                    lines.append("CASTING DIRECTIVE: When introducing secondary characters, peers, rivals, bounty/quest givers, or hallway encounters in this location, PRIORITIZE casting from this established relations pool before inventing new strangers.")
+                    lines.append(f"ESTABLISHED RELATIONS POOL (Off-Screen Social Network — NOT in this immediate room unless listed in PRESENT CHARACTERS IN IMMEDIATE SCENE): {cand_str}")
+                    lines.append("CASTING DIRECTIVE: These relations are off-screen background connections only. NEVER depict them physically entering, standing in, or speaking in the current room or emit direct dialogue choices unless they are explicitly listed in PRESENT CHARACTERS IN IMMEDIATE SCENE.")
 
     # Inject campus facility directory characters for high school / academy scenarios
     from mechanics.world.mobility import is_campus_scenario
@@ -1358,8 +1388,8 @@ def _scene_context_text(session_id: int, current_location: str,
                     race_str = f", {format_race_display(ac['race'])}" if ac.get("race") else ""
                     act_str = f" — Activity: {ac['activity']}" if ac.get("activity") else ""
                     dir_entries.append(f"{name_str} ({grade_str}{gen_str}{race_str} — {role_str}{club_str}{sib_str}{act_str})")
-                lines.append("Campus Directory & Ambient Residents (Stationed/frequenting this facility): " + "; ".join(dir_entries))
-                lines.append("FACILITY POPULATION DIRECTIVE: Feel free to depict these canonical facility residents in ambient descriptions or dialogue choices if appropriate.")
+                lines.append("Off-Room Campus Directory Roster (Elsewhere in this facility — NOT in this immediate room unless listed in PRESENT CHARACTERS IN IMMEDIATE SCENE): " + "; ".join(dir_entries))
+                lines.append("FACILITY POPULATION DIRECTIVE: Reference only as off-screen school peers in dialogue or rumor; do NOT depict them physically standing, acting, or speaking in the current room or emit direct choices targeting them unless they appear in PRESENT CHARACTERS IN IMMEDIATE SCENE.")
         except Exception:
             pass
     elif scenario_data.is_anomalous_incursions_scenario(scen_key):
@@ -1397,8 +1427,8 @@ def _scene_context_text(session_id: int, current_location: str,
                     race_str = f", {format_race_display(ag['race'])}" if ag.get("race") else ""
                     act_str = f" — Activity: {ag['activity']}" if ag.get("activity") else ""
                     ag_entries.append(f"{name_str} ({grade_str}{gen_str}{race_str} — {role_str}{fac_str}{sib_str}{act_str})")
-                lines.append("Metropolitan Operatives & Ambient Special Agents (On-shift/frequenting this site): " + "; ".join(ag_entries))
-                lines.append("FACILITY POPULATION DIRECTIVE: Feel free to depict these canonical Special Agents in ambient descriptions or dialogue choices if appropriate.")
+                lines.append("Off-Room Metropolitan & Facility Operatives (Elsewhere in this district/site — NOT in this immediate room unless listed in PRESENT CHARACTERS IN IMMEDIATE SCENE): " + "; ".join(ag_entries))
+                lines.append("FACILITY POPULATION DIRECTIVE: Reference only as off-screen colleagues in dialogue or dispatch flavor; do NOT depict them physically standing, acting, or speaking in the current room or emit direct choices targeting them unless they appear in PRESENT CHARACTERS IN IMMEDIATE SCENE.")
         except Exception:
             pass
 
@@ -1413,6 +1443,7 @@ def _scene_context_text(session_id: int, current_location: str,
             if member_ids:
                 char = db.get_character(member_ids[0], session_id=session.get("id"))
                 if char:
+                    _loaded_lead_char = char
                     player_faction_id = char.get("joined_faction_id", "") or ""
                     player_rank = char.get("faction_rank", 0) or 0
                     player_title = char.get("faction_title", "") or ""
@@ -1469,6 +1500,38 @@ def _scene_context_text(session_id: int, current_location: str,
                                     f"Resident active leadership present: {', '.join(roster_parts)}. "
                                     f"When writing the scene, portray their presence/observations and report them in `npcs_present` and `entity_audit`."
                                 )
+
+    try:
+        from mechanics.social.hierarchy import build_room_hierarchy_block, resolve_room_hierarchy
+        _h_party = (
+            (session.get("party") if isinstance(session, dict) else None)
+            or (world.get("party") if isinstance(world, dict) else None)
+            or ([_loaded_lead_char] if _loaded_lead_char else [])
+        )
+        _h_sess = dict(session) if isinstance(session, dict) else {"scenario": scen_key, "current_location": current_location}
+        if world.get("party_npcs") and not _h_sess.get("party_npcs"):
+            _h_sess["party_npcs"] = world["party_npcs"]
+        if isinstance(session, dict) and factions:
+            session["_cached_factions"] = factions
+        _room_h = resolve_room_hierarchy(
+            _h_sess,
+            _h_party,
+            _h_present_npcs,
+            factions=factions,
+            lore_people=lore.get("person"),
+            relationships=contacts_by_name,
+        )
+        if isinstance(session, dict):
+            session["_room_hierarchy_cache"] = _room_h
+        _h_lang = str((_h_sess.get("narration_language") or _h_sess.get("language") or "en"))
+        _h_style = str(_h_sess.get("narrative_style") or "")
+        _h_block = build_room_hierarchy_block(_room_h, language=_h_lang, narrative_style=_h_style)
+        if _h_block:
+            lines.append(_h_block)
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        pass
 
     sid_int = int(session_id or 0)
     if sid_int > 0:

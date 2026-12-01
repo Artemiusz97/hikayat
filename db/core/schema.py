@@ -428,6 +428,8 @@ CREATE TABLE IF NOT EXISTS world_edges (
     skill_check_type    TEXT DEFAULT '',
     skill_check_dc      INTEGER DEFAULT 0,
     created_at          REAL,
+    sound_transmission  TEXT DEFAULT 'muffled',
+    has_sightline       INTEGER DEFAULT 0,
     UNIQUE(session_id, from_node_id, to_node_id)
 );
 

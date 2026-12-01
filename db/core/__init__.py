@@ -66,6 +66,7 @@ from .migrations_backfills import (
     _migrate_outlaw_factions_v60,
     _migrate_phone_appointments_to_commitments,
     _migrate_self_heal_main_area_and_roster_drift_v32,
+    _migrate_world_edges_propagation_v65,
     _migrate_zone_split_and_hidden_villages_v49,
     _strip_legacy_session_fk_constraints,
 )

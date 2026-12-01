@@ -26,60 +26,49 @@ import db
 logger = logging.getLogger(__name__)
 
 
-def format_node_hierarchy(session_id: int, node_id: str) -> str:
+def format_node_hierarchy(
+    session_id: int,
+    node_id: str,
+    *,
+    graph_view: Any = None,
+    fallback_zone: str = "World Region",
+) -> str:
     """
     Deterministically formats a node_id into a canonical 3-tier location string:
     'Zone ➔ Facility ➔ Room' (or 'Realm ➔ Facility ➔ Room' / 'Realm ➔ Realm ➔ Room' for compact/pocket realms).
     """
     if not session_id or not node_id:
         return ""
-    nodes = db.get_session_world_nodes(session_id)
-    if not nodes:
-        return str(node_id)
-    node_map = {n["node_id"]: n for n in nodes if n.get("node_id")}
-    node = node_map.get(node_id)
-    if not node:
-        return str(node_id)
-    from .hierarchy import resolve_default_sublocation
-    from .realms import get_node_hierarchy_roles_in_memory
+    if graph_view is not None and getattr(graph_view, "nodes_by_id", None):
+        from .realms import format_tiered_location_in_memory
 
-    ntype = str(node.get("node_type") or "ROOM").upper()
-    roles = get_node_hierarchy_roles_in_memory(node_id, node_map)
-    realm_node = roles.get("realm")
-    zone_node = roles.get("zone")
-    fac_node = roles.get("facility")
-
-    if ntype == "ROOM":
-        z_name = (zone_node.get("name") if zone_node else (realm_node.get("name") if realm_node else None)) or "Main Academy Campus"
-        f_name = (fac_node.get("name") if fac_node else (realm_node.get("name") if realm_node else None)) or "Main Facility"
-        r_name = node.get("name") or ""
-        if not r_name or r_name.strip().lower() == "main area":
-            r_name = resolve_default_sublocation(f_name, z_name, session_id=session_id)
-        return f"{z_name} ➔ {f_name} ➔ {r_name}"
-    if ntype == "FACILITY":
-        z_name = (zone_node.get("name") if zone_node else (realm_node.get("name") if realm_node else None)) or "Main Academy Campus"
-        f_name = node.get("name") or "Main Facility"
-        child_room = next((n for n in nodes if n.get("node_type") == "ROOM" and n.get("parent_id") == node_id and (n.get("name") or "").strip().lower() != "main area"), None)
-        r_name = child_room["name"] if child_room else resolve_default_sublocation(f_name, z_name, session_id=session_id)
-        return f"{z_name} ➔ {f_name} ➔ {r_name}"
-    if ntype == "ZONE":
-        z_name = node.get("name") or "Main Academy Campus"
-        fac = next((n for n in nodes if n.get("node_type") == "FACILITY" and n.get("parent_id") == node_id), None)
-        f_name = fac["name"] if fac else z_name
-        r_name = resolve_default_sublocation(f_name, z_name, session_id=session_id)
-        return f"{z_name} ➔ {f_name} ➔ {r_name}"
-    if ntype == "REALM":
-        return db.format_node_tiered_location(session_id, node_id) or (node.get("name") or str(node_id))
-    return node.get("name") or str(node_id)
+        formatted = format_tiered_location_in_memory(
+            node_id,
+            graph_view.nodes_by_id,
+            fallback_zone=fallback_zone,
+            session_id=session_id,
+        )
+        return formatted or str(node_id)
+    formatted = db.format_node_tiered_location(session_id, node_id, fallback_zone=fallback_zone)
+    return formatted or str(node_id)
 
 
-def get_edge_between(session_id: int, from_node_id: str, to_node_id: str) -> dict:
+def get_edge_between(
+    session_id: int,
+    from_node_id: str,
+    to_node_id: str,
+    *,
+    graph_view: Any = None,
+) -> dict:
     """
     Retrieves the edge definition between two adjacent nodes in world_edges.
     Falls back to implicit parent-child transitions (1 minute, unlocked).
     """
     if not session_id or not from_node_id or not to_node_id:
         return {"from_node_id": from_node_id, "to_node_id": to_node_id, "travel_minutes": 2, "is_locked": 0, "edge_type": "hallway", "is_bidirectional": 1}
+
+    if graph_view is not None:
+        return graph_view.get_edge(from_node_id, to_node_id)
 
     with db.get_conn() as conn:
         # Check direct edge
@@ -138,77 +127,74 @@ def is_node_hidden(node: Optional[dict]) -> bool:
     return False
 
 
-def find_spatial_path(
-    session_id: int,
-    from_node_id: str,
-    to_node_id: str,
-    include_hidden: bool = False,
+def _collect_discovered_nodes_from_list(
+    nodes: list[dict[str, Any]],
     discovered_nodes: Optional[Set[str]] = None,
-    allow_cross_realm: bool = False,
-) -> List[str]:
-    """
-    Finds the shortest path of node IDs from from_node_id to to_node_id
-    using Dijkstra's algorithm across world_edges plus implicit parent-child transitions.
-    Excludes hidden nodes (or nodes inside hidden REALMs) unless discovered (A6).
-    Blocks cross-realm paths unless `allow_cross_realm=True`, and even then traverses
-    cross-realm links strictly via `PORTAL_EDGE_TYPES`.
-    Returns an ordered list of node IDs: [from_node_id, ..., to_node_id].
-    """
-    if not session_id or not from_node_id or not to_node_id:
-        return []
-    if from_node_id == to_node_id:
-        return [from_node_id]
-
+) -> Set[str]:
     discovered = set(discovered_nodes or [])
-    with db.get_conn() as conn:
-        disc_rows = conn.execute(
-            "SELECT node_id, is_dynamic, state_json FROM world_nodes WHERE session_id = ? AND (is_dynamic = 1 OR state_json LIKE '%discovered%')",
-            (session_id,)
-        ).fetchall()
-        for dr in disc_rows:
-            if int(dr["is_dynamic"] or 0) == 1:
-                discovered.add(dr["node_id"])
-            else:
-                try:
-                    _st = json.loads(dr["state_json"] or "{}") if isinstance(dr["state_json"], str) else (dr["state_json"] or {})
-                except Exception:
-                    _st = {}
-                if isinstance(_st, dict) and _st.get("discovered") is True and not _st.get("is_hidden"):
-                    discovered.add(dr["node_id"])
+    for n in nodes:
+        if not isinstance(n, dict) or not n.get("node_id"):
+            continue
+        nid = str(n["node_id"])
+        if int(n.get("is_dynamic") or 0) == 1:
+            discovered.add(nid)
+            continue
+        raw_st = n.get("state_json")
+        if raw_st and "discovered" in str(raw_st):
+            try:
+                _st = json.loads(raw_st) if isinstance(raw_st, str) else raw_st
+            except Exception:
+                _st = {}
+            if isinstance(_st, dict) and _st.get("discovered") is True and not _st.get("is_hidden"):
+                discovered.add(nid)
+    return discovered
 
-    edges = db.get_session_world_edges(session_id)
-    nodes = db.get_session_world_nodes(session_id)
-    node_map = {n["node_id"]: n for n in nodes if n.get("node_id")}
 
+def _build_path_adjacency(
+    nodes: list[dict[str, Any]],
+    node_map: Dict[str, dict[str, Any]],
+    edges: list[dict[str, Any]],
+    discovered: Set[str],
+    *,
+    include_hidden: bool = False,
+    allow_cross_realm: bool = False,
+    realm_id_by_node: Optional[Dict[str, str]] = None,
+) -> Dict[str, List[Tuple[str, int]]]:
+    """Builds Dijkstra adjacency lists over `edges` plus implicit entrance/isolated FACILITY<->ROOM transitions."""
     from .realms import (
         PORTAL_EDGE_TYPES,
         get_node_realm_id_in_memory,
         is_node_or_realm_hidden_in_memory,
     )
+    from mechanics.world.locations.seeds import is_entrance_sublocation
 
-    from_realm = get_node_realm_id_in_memory(from_node_id, node_map)
-    to_realm = get_node_realm_id_in_memory(to_node_id, node_map)
-    if not allow_cross_realm and from_realm and to_realm and from_realm != to_realm:
-        return []
-
-    to_node_obj = node_map.get(to_node_id)
-    if (is_node_hidden(to_node_obj) or is_node_or_realm_hidden_in_memory(to_node_id, node_map, discovered)) and not include_hidden:
-        if to_node_id not in discovered:
-            return []
+    def _realm_id(nid: str) -> str:
+        if realm_id_by_node is not None:
+            return realm_id_by_node.get(nid, "")
+        return get_node_realm_id_in_memory(nid, node_map)
 
     explicit_directed_edges = {
         (e.get("from_node_id"), e.get("to_node_id"))
         for e in edges
         if e.get("from_node_id") and e.get("to_node_id")
     }
-    adj = defaultdict(list)
+    adj: Dict[str, List[Tuple[str, int]]] = defaultdict(list)
+    existing_pairs = set()
+    nodes_with_edges = set()
+
     for e in edges:
         u = e.get("from_node_id")
         v = e.get("to_node_id")
-        w = max(1, int(e.get("travel_minutes") or 2))
-        etype = str(e.get("edge_type") or "")
         if not u or not v:
             continue
+        existing_pairs.add((u, v))
+        nodes_with_edges.add(u)
+        nodes_with_edges.add(v)
+        if e.get("is_bidirectional", 1):
+            existing_pairs.add((v, u))
+
+        w = max(1, int(e.get("travel_minutes") or 2))
+        etype = str(e.get("edge_type") or "")
         if etype == "leyline_spirit_passage" and int(e.get("is_locked") or 0) == 1 and not include_hidden:
             continue
         # Skip hard-sealed lockdown portal edges (no key/skill bypass)
@@ -221,8 +207,8 @@ def find_spatial_path(
         ):
             continue
 
-        u_realm = get_node_realm_id_in_memory(u, node_map)
-        v_realm = get_node_realm_id_in_memory(v, node_map)
+        u_realm = _realm_id(u)
+        v_realm = _realm_id(v)
         if u_realm and v_realm and u_realm != v_realm:
             if not allow_cross_realm or etype not in PORTAL_EDGE_TYPES:
                 continue
@@ -247,18 +233,6 @@ def find_spatial_path(
                 adj[v].append((u, w))
 
     # Add implicit parent-child transitions between FACILITY and ROOM if no direct edge exists
-    existing_pairs = set()
-    nodes_with_edges = set()
-    for e in edges:
-        u_id = e.get("from_node_id")
-        v_id = e.get("to_node_id")
-        existing_pairs.add((u_id, v_id))
-        nodes_with_edges.add(u_id)
-        nodes_with_edges.add(v_id)
-        if e.get("is_bidirectional", 1):
-            existing_pairs.add((v_id, u_id))
-
-    from mechanics.world.locations.seeds import is_entrance_sublocation
     for n in nodes:
         pid = n.get("parent_id")
         nid = n.get("node_id")
@@ -267,7 +241,12 @@ def find_spatial_path(
             if (pid, nid) not in existing_pairs:
                 s_json = n.get("state_json")
                 s_parsed = (json.loads(s_json) if isinstance(s_json, str) and s_json else s_json) if s_json else {}
-                is_ent = bool(n.get("is_entrance") == 1 or (isinstance(s_parsed, dict) and s_parsed.get("is_entrance") == 1) or is_entrance_sublocation(n.get("name") or "") or is_entrance_sublocation(nid or ""))
+                is_ent = bool(
+                    n.get("is_entrance") == 1
+                    or (isinstance(s_parsed, dict) and s_parsed.get("is_entrance") == 1)
+                    or is_entrance_sublocation(n.get("name") or "")
+                    or is_entrance_sublocation(nid or "")
+                )
                 has_any_edge = nid in nodes_with_edges
                 if is_ent or not has_any_edge:
                     n_hidden = bool(
@@ -278,6 +257,94 @@ def find_spatial_path(
                     if not n_hidden:
                         adj[pid].append((nid, 1))
                         adj[nid].append((pid, 1))
+
+    return adj
+
+
+def find_spatial_path(
+    session_id: int,
+    from_node_id: str,
+    to_node_id: str,
+    include_hidden: bool = False,
+    discovered_nodes: Optional[Set[str]] = None,
+    allow_cross_realm: bool = False,
+    *,
+    graph_view: Any = None,
+) -> List[str]:
+    """
+    Finds the shortest path of node IDs from from_node_id to to_node_id
+    using Dijkstra's algorithm across world_edges plus implicit parent-child transitions.
+    Excludes hidden nodes (or nodes inside hidden REALMs) unless discovered (A6).
+    Blocks cross-realm paths unless `allow_cross_realm=True`, and even then traverses
+    cross-realm links strictly via `PORTAL_EDGE_TYPES`.
+    Returns an ordered list of node IDs: [from_node_id, ..., to_node_id].
+    """
+    if not session_id or not from_node_id or not to_node_id:
+        return []
+    if from_node_id == to_node_id:
+        return [from_node_id]
+
+    from .realms import (
+        get_node_realm_id_in_memory,
+        is_node_or_realm_hidden_in_memory,
+    )
+
+    if graph_view is not None:
+        node_map = graph_view.nodes_by_id
+        discovered = set(graph_view.discovered_nodes) | set(discovered_nodes or [])
+        from_realm = graph_view.realm_id_by_node.get(from_node_id, "")
+        to_realm = graph_view.realm_id_by_node.get(to_node_id, "")
+        if not allow_cross_realm and from_realm and to_realm and from_realm != to_realm:
+            return []
+        to_node_obj = node_map.get(to_node_id)
+        if (is_node_hidden(to_node_obj) or is_node_or_realm_hidden_in_memory(to_node_id, node_map, discovered)) and not include_hidden:
+            if to_node_id not in discovered:
+                return []
+        adj = graph_view.get_path_adjacency(
+            include_hidden=include_hidden,
+            allow_cross_realm=allow_cross_realm,
+            extra_discovered=discovered_nodes,
+        )
+    else:
+        discovered = set(discovered_nodes or [])
+        with db.get_conn() as conn:
+            disc_rows = conn.execute(
+                "SELECT node_id, is_dynamic, state_json FROM world_nodes WHERE session_id = ? AND (is_dynamic = 1 OR state_json LIKE '%discovered%')",
+                (session_id,)
+            ).fetchall()
+            for dr in disc_rows:
+                if int(dr["is_dynamic"] or 0) == 1:
+                    discovered.add(dr["node_id"])
+                else:
+                    try:
+                        _st = json.loads(dr["state_json"] or "{}") if isinstance(dr["state_json"], str) else (dr["state_json"] or {})
+                    except Exception:
+                        _st = {}
+                    if isinstance(_st, dict) and _st.get("discovered") is True and not _st.get("is_hidden"):
+                        discovered.add(dr["node_id"])
+
+        edges = db.get_session_world_edges(session_id)
+        nodes = db.get_session_world_nodes(session_id)
+        node_map = {n["node_id"]: n for n in nodes if n.get("node_id")}
+
+        from_realm = get_node_realm_id_in_memory(from_node_id, node_map)
+        to_realm = get_node_realm_id_in_memory(to_node_id, node_map)
+        if not allow_cross_realm and from_realm and to_realm and from_realm != to_realm:
+            return []
+
+        to_node_obj = node_map.get(to_node_id)
+        if (is_node_hidden(to_node_obj) or is_node_or_realm_hidden_in_memory(to_node_id, node_map, discovered)) and not include_hidden:
+            if to_node_id not in discovered:
+                return []
+
+        adj = _build_path_adjacency(
+            nodes,
+            node_map,
+            edges,
+            discovered,
+            include_hidden=include_hidden,
+            allow_cross_realm=allow_cross_realm,
+        )
 
     dist = {from_node_id: 0}
     parent: Dict[str, Optional[str]] = {from_node_id: None}
@@ -314,6 +381,8 @@ def build_barrier_obstacle_choices(
     edge: dict = None,
     session: dict = None,
     party: list = None,
+    *,
+    graph_view: Any = None,
 ) -> list[dict]:
     """
     Constructs deterministic barrier breach/turnback choices when movement is halted at an obstacle:
@@ -324,10 +393,13 @@ def build_barrier_obstacle_choices(
     """
     edge = edge or {}
     session = session or {}
-    barrier_node = db.get_world_node(session_id, barrier_node_id) if session_id and barrier_node_id else None
+    if graph_view is not None:
+        barrier_node = graph_view.get_node(barrier_node_id) if barrier_node_id else None
+        curr_node = graph_view.get_node(current_node_id) if current_node_id else None
+    else:
+        barrier_node = db.get_world_node(session_id, barrier_node_id) if session_id and barrier_node_id else None
+        curr_node = db.get_world_node(session_id, current_node_id) if session_id and current_node_id else None
     b_name = (barrier_node.get("name") if barrier_node else barrier_node_id) or "Area"
-
-    curr_node = db.get_world_node(session_id, current_node_id) if session_id and current_node_id else None
     c_name = (curr_node.get("name") if curr_node else current_node_id) or "Current Area"
 
     choices: list[dict] = []
@@ -392,6 +464,8 @@ def evaluate_spatial_route(
     actions: list = None,
     traveling_companions: list = None,
     persist_db: bool = True,
+    *,
+    graph_view: Any = None,
 ) -> dict[str, Any]:
     """
     Evaluates a planned multi-node route:
@@ -464,11 +538,23 @@ def evaluate_spatial_route(
             if cand_tier in ("critical_success", "crit_success", "success", "partial_success"):
                 break
 
+    active_gv = graph_view
+
+    def _get_node_rt(nid: str) -> Optional[dict]:
+        if active_gv is not None:
+            return active_gv.get_node(nid)
+        return db.get_world_node(session_id, nid)
+
+    def _get_state_rt(nid: str) -> dict:
+        if active_gv is not None:
+            return active_gv.get_node_state(nid)
+        return db.get_world_node_state(session_id, nid)
+
     # Step through each hop
     for i in range(len(route_node_ids) - 1):
         u = route_node_ids[i]
         v = route_node_ids[i + 1]
-        edge = get_edge_between(session_id, u, v)
+        edge = get_edge_between(session_id, u, v, graph_view=active_gv)
         travel_cost = max(1, int(edge.get("travel_minutes") or 2))
 
         # 1. Edge Lock Check (A3)
@@ -501,6 +587,9 @@ def evaluate_spatial_route(
                             "UPDATE world_edges SET is_locked = 0 WHERE session_id = ? AND ((from_node_id = ? AND to_node_id = ?) OR (from_node_id = ? AND to_node_id = ? AND is_bidirectional = 1))",
                             (session_id, u, v, v, u)
                         )
+                    if active_gv is not None:
+                        active_gv.clear_volatile_caches()
+                        active_gv = None
 
                 # Standard keys remain in inventory; single-use keys are consumed (A3)
                 is_single_use = (
@@ -542,12 +631,15 @@ def evaluate_spatial_route(
                                 "UPDATE world_edges SET is_locked = 0 WHERE session_id = ? AND ((from_node_id = ? AND to_node_id = ?) OR (from_node_id = ? AND to_node_id = ? AND is_bidirectional = 1))",
                                 (session_id, u, v, v, u)
                             )
+                        if active_gv is not None:
+                            active_gv.clear_volatile_caches()
+                            active_gv = None
                 else:
                     # Halt at preceding accessible node u (Q3, A1)
                     gated = True
                     barrier_node_id = v
                     last_gate_res = {"gated": True, "node_id": v, "reason_code": "locked_edge"}
-                    v_node = db.get_world_node(session_id, v)
+                    v_node = _get_node_rt(v)
                     v_name = (v_node.get("name") if v_node else v) or v
                     stage_directives.append(
                         f"[STAGE DIRECTION — ACCESS BLOCKED]: The pathway to {v_name} is locked. "
@@ -562,7 +654,7 @@ def evaluate_spatial_route(
                 gated = True
                 barrier_node_id = v
                 last_gate_res = {"gated": True, "node_id": v, "reason_code": "transit_fare"}
-                v_node = db.get_world_node(session_id, v)
+                v_node = _get_node_rt(v)
                 v_name = (v_node.get("name") if v_node else v) or v
                 stage_directives.append(
                     f"[STAGE DIRECTION — ACCESS BLOCKED]: Transit requires {edge.get('lock_key_item')} to travel to {v_name}."
@@ -575,6 +667,7 @@ def evaluate_spatial_route(
             session_id, v, session,
             actions=actions, party=party, companions=traveling_companions,
             persist_db=persist_db,
+            graph_view=active_gv,
         )
         if isinstance(gate_res.get("staged_folklore_ops"), dict) and gate_res["staged_folklore_ops"]:
             staged_folklore_ops.update(gate_res["staged_folklore_ops"])
@@ -582,7 +675,7 @@ def evaluate_spatial_route(
             gated = True
             barrier_node_id = v
             last_gate_res = gate_res
-            v_node = db.get_world_node(session_id, v)
+            v_node = _get_node_rt(v)
             v_name = (v_node.get("name") if v_node else v) or v
             reason = gate_res.get("reason") or gate_res.get("reason_label") or "Access restricted"
             stage_directives.append(
@@ -597,12 +690,12 @@ def evaluate_spatial_route(
         # 4. Mid-Route Ambush / Encounter Interruption (A11)
         if v != route_node_ids[-1]:
             # Intermediate node check
-            v_state = db.get_world_node_state(session_id, v)
+            v_state = _get_state_rt(v)
             if v_state.get("active_ambush") or v_state.get("hostile_patrol"):
                 accumulated_minutes += travel_cost
                 effective_node_id = v
                 traversed_nodes.append(v)
-                v_node = db.get_world_node(session_id, v)
+                v_node = _get_node_rt(v)
                 v_name = (v_node.get("name") if v_node else v) or v
                 stage_directives.append(
                     f"[STAGE DIRECTION — AMBUSH INTERRUPTION]: Journey interrupted at {v_name}! Hostile forces block the route."
@@ -618,7 +711,7 @@ def evaluate_spatial_route(
                     accumulated_minutes += travel_cost
                     effective_node_id = v
                     traversed_nodes.append(v)
-                    v_node = db.get_world_node(session_id, v)
+                    v_node = _get_node_rt(v)
                     v_name = (v_node.get("name") if v_node else v) or v
                     stage_directives.append(
                         f"[STAGE DIRECTION — STEALTH CHECKPOINT HALT]: Covert movement halted at {v_name}. "
@@ -633,17 +726,17 @@ def evaluate_spatial_route(
         traversed_nodes.append(v)
 
     if gated and barrier_node_id:
-        b_node = db.get_world_node(session_id, barrier_node_id)
+        b_node = _get_node_rt(barrier_node_id)
         v_name = (b_node.get("name") if b_node else barrier_node_id) or barrier_node_id
         if last_gate_res and last_gate_res.get("halt_location_override"):
             effective_location = last_gate_res["halt_location_override"]
             override_nid = str(last_gate_res.get("node_id") or "").strip()
-            if override_nid and db.get_world_node(session_id, override_nid):
+            if override_nid and _get_node_rt(override_nid):
                 effective_node_id = override_nid
             halt_focal_point = last_gate_res.get("focal_point") or f"Outside the Locked Entrance ({v_name})"
         else:
-            u_node = db.get_world_node(session_id, effective_node_id)
-            u_loc = format_node_hierarchy(session_id, effective_node_id)
+            u_node = _get_node_rt(effective_node_id)
+            u_loc = format_node_hierarchy(session_id, effective_node_id, graph_view=active_gv)
             gate_reason = str((last_gate_res or {}).get("reason_code") or "")
             if gate_reason in ("locked_edge", "transit_fare") or (u_node and u_node.get("node_type") == "ROOM"):
                 effective_location = u_loc
@@ -657,10 +750,10 @@ def evaluate_spatial_route(
                     effective_location = f"{u_loc} ➔ Outside the Locked Entrance ({v_name})"
                 halt_focal_point = (last_gate_res or {}).get("focal_point") or f"Outside the Locked Entrance ({v_name})"
     else:
-        effective_location = format_node_hierarchy(session_id, effective_node_id)
+        effective_location = format_node_hierarchy(session_id, effective_node_id, graph_view=active_gv)
 
     # 5. Companion Privacy Filter (A2, A9)
-    dest_node = db.get_world_node(session_id, effective_node_id)
+    dest_node = _get_node_rt(effective_node_id)
     privacy_lvl = str((dest_node.get("privacy_level") if dest_node else "public") or "public").lower()
 
     active_companions = list(traveling_companions or [])
@@ -709,13 +802,17 @@ def evaluate_spatial_route(
     else:
         # Returning to public or semi-private space: Auto-rejoin waiting companions (A9),
         # unless destination realm itself enforces restrict_companions.
-        from mechanics.world.locations.realms import get_realm_rules_for_node
+        from mechanics.world.locations.realms import get_realm_rules, get_realm_rules_for_node
 
-        _dest_r_rules_pf = (
-            get_realm_rules_for_node(session_id, effective_node_id)
-            if (session_id and effective_node_id)
-            else {}
-        )
+        if active_gv is not None and effective_node_id:
+            _r_id_pf = active_gv.realm_id_by_node.get(str(effective_node_id), "")
+            _dest_r_rules_pf = get_realm_rules(active_gv.get_node(_r_id_pf)) if _r_id_pf else {}
+        else:
+            _dest_r_rules_pf = (
+                get_realm_rules_for_node(session_id, effective_node_id)
+                if (session_id and effective_node_id)
+                else {}
+            )
         previously_waiting = session.get("waiting_outside_companions") or []
         if previously_waiting and not _dest_r_rules_pf.get("restrict_companions"):
             active_companions.extend(previously_waiting)
@@ -731,7 +828,7 @@ def evaluate_spatial_route(
         if isinstance(last_gate_res, dict) and last_gate_res.get("barrier_choices"):
             barrier_choices = list(last_gate_res["barrier_choices"])
         else:
-            barrier_edge = get_edge_between(session_id, effective_node_id, barrier_node_id)
+            barrier_edge = get_edge_between(session_id, effective_node_id, barrier_node_id, graph_view=active_gv)
             barrier_choices = build_barrier_obstacle_choices(
                 session_id=session_id,
                 current_node_id=effective_node_id,
@@ -739,15 +836,31 @@ def evaluate_spatial_route(
                 edge=barrier_edge,
                 session=session,
                 party=party,
+                graph_view=active_gv,
             )
         last_gate_res = dict(last_gate_res) if isinstance(last_gate_res, dict) else {"gated": True}
         last_gate_res.update({"barrier_node_id": barrier_node_id, "barrier_choices": barrier_choices})
+
+    active_threshold_barrier = None
+    if gated and barrier_node_id:
+        b_node_tb = _get_node_rt(barrier_node_id)
+        b_name_tb = (b_node_tb.get("name") if b_node_tb else barrier_node_id) or barrier_node_id
+        if isinstance(last_gate_res, dict) and isinstance(last_gate_res.get("threshold_barrier"), dict):
+            active_threshold_barrier = dict(last_gate_res["threshold_barrier"])
+        else:
+            active_threshold_barrier = {
+                "barrier_node_id": str(barrier_node_id),
+                "label": str(halt_focal_point or f"Outside the Locked Entrance ({b_name_tb})"),
+                "reason_code": str((last_gate_res or {}).get("reason_code") or "locked"),
+                "node_name": str(b_name_tb),
+            }
 
     return {
         "success": not gated,
         "effective_node_id": effective_node_id,
         "effective_location": effective_location,
         "focal_point": halt_focal_point,
+        "active_threshold_barrier": active_threshold_barrier,
         "traversed_nodes": traversed_nodes,
         "travel_minutes": accumulated_minutes,
         "gated": gated,
@@ -1012,11 +1125,53 @@ def resolve_safe_open_eviction_destination(
     return ("", current_location)
 
 
+class _LocalMatchGraphView:
+    """Lightweight single-call cache built lazily when match_freeform_spatial_destination runs without SpatialGraphView."""
+
+    def __init__(self, session_id: int, nodes: list[dict[str, Any]], node_map: dict[str, dict[str, Any]]) -> None:
+        from .realms import get_node_realm_id_in_memory
+
+        self.session_id = session_id
+        self.nodes = nodes
+        self.nodes_by_id = node_map
+        self.edges = db.get_session_world_edges(session_id) or []
+        self.discovered_nodes = _collect_discovered_nodes_from_list(nodes)
+        self.realm_id_by_node = {
+            nid: get_node_realm_id_in_memory(nid, node_map)
+            for nid in node_map
+        }
+        self._adj_cache: dict[tuple[bool, bool, frozenset[str]], dict[str, list[tuple[str, int]]]] = {}
+
+    def get_path_adjacency(
+        self,
+        *,
+        include_hidden: bool = False,
+        allow_cross_realm: bool = False,
+        extra_discovered: Optional[Set[str]] = None,
+    ) -> dict[str, list[tuple[str, int]]]:
+        extra = frozenset(extra_discovered or ())
+        key = (bool(include_hidden), bool(allow_cross_realm), extra)
+        if key not in self._adj_cache:
+            disc = self.discovered_nodes | set(extra)
+            self._adj_cache[key] = _build_path_adjacency(
+                self.nodes,
+                self.nodes_by_id,
+                self.edges,
+                disc,
+                include_hidden=include_hidden,
+                allow_cross_realm=allow_cross_realm,
+                realm_id_by_node=self.realm_id_by_node,
+            )
+        return self._adj_cache[key]
+
+
 def match_freeform_spatial_destination(
     session_id: int,
     current_node_id: str,
     action_text: str,
     intent: Optional[str] = None,
+    *,
+    graph_view: Any = None,
 ) -> Optional[str]:
     """
     Fuzzy matches freeform player movement text against reachable nodes in SQLite world_nodes (A10).
@@ -1050,11 +1205,12 @@ def match_freeform_spatial_destination(
     if not is_movement_action(action_text):
         return None
 
-    nodes = db.get_session_world_nodes(session_id)
+    nodes = list(graph_view.nodes) if graph_view is not None else db.get_session_world_nodes(session_id)
     if not nodes:
         return None
 
-    node_map = {n["node_id"]: n for n in nodes}
+    node_map = dict(graph_view.nodes_by_id) if graph_view is not None else {n["node_id"]: n for n in nodes}
+    local_gv: Any = graph_view
 
     def _get_root_zone_id(nid: str) -> str:
         curr = nid
@@ -1140,16 +1296,18 @@ def match_freeform_spatial_destination(
                             matched_len = max(matched_len, len(w))
 
         if matched_len > 0 and (matched_len > longest_match_len or (matched_len == longest_match_len and best_match is not None)):
-            path = find_spatial_path(session_id, current_node_id, nid)
+            if local_gv is None:
+                local_gv = _LocalMatchGraphView(session_id, nodes, node_map)
+            path = find_spatial_path(session_id, current_node_id, nid, graph_view=local_gv)
             if not path:
                 continue
             # Partial/token matches must stay within a reasonable multi-hop path
             if not is_exact_full_name:
-                if not same_root_zone and len(path) > 8:
+                if not same_root_zone and len(path) > 10:
                     continue
-                if len(path) > 10:
+                if len(path) > 12:
                     continue
-            elif len(path) > 16:
+            elif len(path) > 18:
                 continue
             if matched_len > longest_match_len or len(path) < best_path_len:
                 best_match = nid

@@ -16,6 +16,50 @@ from ..deps import (
 _BACKGROUND_TASKS: set[asyncio.Task] = set()
 _IN_FLIGHT_TURN_TASKS: dict[int, dict[str, Any]] = {}
 _LAST_TURN_ERRORS: dict[int, dict[str, Any]] = {}
+_IN_FLIGHT_START_TASKS: dict[int, dict[str, Any]] = {}
+_START_JOBS: dict[str, dict[str, Any]] = {}
+
+
+def _prune_completed_start_jobs(now: float | None = None) -> None:
+    """Prune expired completed/failed embarkation jobs and bound registry size."""
+    cur_now = time.time() if now is None else float(now)
+    expired = [
+        sid
+        for sid, job in _START_JOBS.items()
+        if job.get("finished_at") is not None and (cur_now - float(job["finished_at"])) > 600.0
+    ]
+    for sid in expired:
+        _START_JOBS.pop(sid, None)
+    if len(_START_JOBS) > 64:
+        finished_sorted = sorted(
+            (
+                (float(job.get("finished_at") or job.get("started_at") or 0.0), sid)
+                for sid, job in _START_JOBS.items()
+                if job.get("finished_at") is not None
+            ),
+            key=lambda pair: pair[0],
+        )
+        for _, sid in finished_sorted[: max(0, len(_START_JOBS) - 64)]:
+            _START_JOBS.pop(sid, None)
+
+
+def _get_active_in_flight_start(user_id: int) -> dict[str, Any] | None:
+    """Return active embarkation task entry for `user_id` if still running."""
+    entry = _IN_FLIGHT_START_TASKS.get(int(user_id or 0))
+    if not entry:
+        return None
+    task = entry.get("task")
+    if isinstance(task, asyncio.Task) and task.done():
+        return None
+    return entry
+
+
+def _get_start_job(start_id: str) -> dict[str, Any] | None:
+    """Fetch an embarkation job status entry by `start_id`."""
+    key = str(start_id or "").strip()
+    if not key:
+        return None
+    return _START_JOBS.get(key)
 
 
 def _get_enrich_session_fn():

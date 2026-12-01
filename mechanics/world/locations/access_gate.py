@@ -1124,6 +1124,8 @@ def evaluate_node_access_gate(
     party: list = None,
     companions: list = None,
     persist_db: bool = True,
+    *,
+    graph_view: Any = None,
 ) -> dict[str, Any]:
     """
     Evaluates whether player travel to target_node_id is halted by a lock, curfew,
@@ -1132,13 +1134,31 @@ def evaluate_node_access_gate(
     if not session_id or not target_node_id:
         return {"gated": False}
 
-    node = db.get_world_node(session_id, target_node_id)
+    def _get_node(nid: str):
+        if graph_view is not None:
+            return graph_view.get_node(nid)
+        return db.get_world_node(session_id, nid)
+
+    def _get_node_state(nid: str) -> dict:
+        if graph_view is not None:
+            return graph_view.get_node_state(nid)
+        return db.get_world_node_state(session_id, nid)
+
+    node = _get_node(target_node_id)
     if not node:
         return {"gated": False}
 
-    db_day, db_min, _ = db.get_session_time(session_id)
-    curr_day = int(session.get("current_day") if (isinstance(session, dict) and session.get("current_day") is not None) else db_day)
-    curr_min = int(session.get("current_minute") if (isinstance(session, dict) and session.get("current_minute") is not None) else db_min)
+    if (
+        isinstance(session, dict)
+        and session.get("current_day") is not None
+        and session.get("current_minute") is not None
+    ):
+        curr_day = int(session["current_day"])
+        curr_min = int(session["current_minute"])
+    else:
+        db_day, db_min, _ = db.get_session_time(session_id)
+        curr_day = int(session.get("current_day") if (isinstance(session, dict) and session.get("current_day") is not None) else db_day)
+        curr_min = int(session.get("current_minute") if (isinstance(session, dict) and session.get("current_minute") is not None) else db_min)
     safe_min = curr_min % 1440
     scen_key = (session.get("scenario") if isinstance(session, dict) else "") or "high_school_drama"
 
@@ -1152,7 +1172,7 @@ def evaluate_node_access_gate(
     )
     time_block = (session.get("time_slot") if isinstance(session, dict) else None) or get_time_block_key(curr_min)
 
-    fac_node = db.get_world_node(session_id, node["parent_id"]) if (node.get("parent_id") and node.get("node_type") == "ROOM") else None
+    fac_node = _get_node(node["parent_id"]) if (node.get("parent_id") and node.get("node_type") == "ROOM") else None
     display_name = node.get("name") or target_node_id
     fac_name = fac_node.get("name") if fac_node else display_name
     low_id = target_node_id.lower()
@@ -1210,9 +1230,9 @@ def evaluate_node_access_gate(
     if is_high_school_setting(scen_key) and not is_weekend(curr_day) and (480 <= safe_min < 900):
         raw_curr_loc = (session.get("current_location") if isinstance(session, dict) else "") or ""
         curr_node_id = (session.get("current_node_id") if isinstance(session, dict) else "") or ""
-        curr_node_obj = db.get_world_node(session_id, curr_node_id) if curr_node_id else None
+        curr_node_obj = _get_node(curr_node_id) if curr_node_id else None
         curr_parent_obj = (
-            db.get_world_node(session_id, curr_node_obj["parent_id"])
+            _get_node(curr_node_obj["parent_id"])
             if (curr_node_obj and curr_node_obj.get("parent_id"))
             else None
         )
@@ -1227,18 +1247,20 @@ def evaluate_node_access_gate(
         if low_id == "loc_school_gate" and "return to campus" in current_action_label:
             if persist_db:
                 db.update_world_node_state(session_id, "loc_school_gate", {"pending_truancy_target_node_id": "", "pending_truancy_target_name": ""})
+                if graph_view is not None:
+                    graph_view.clear_volatile_caches()
             return {"gated": False, "returned_to_campus": True}
 
         # If player is halted at loc_school_gate on Turn 2 and attempts an outbound truancy breach
-        gate_state = db.get_world_node_state(session_id, "loc_school_gate")
+        gate_state = _get_node_state("loc_school_gate")
         if low_id == "loc_school_gate" and is_breach_action and gate_state.get("pending_truancy_target_node_id"):
             pending_id = gate_state["pending_truancy_target_node_id"]
-            pending_node = db.get_world_node(session_id, pending_id)
+            pending_node = _get_node(pending_id)
             if pending_node:
                 node = pending_node
                 target_node_id = pending_id
                 low_id = pending_id.lower()
-                fac_node = db.get_world_node(session_id, node["parent_id"]) if (node.get("parent_id") and node.get("node_type") == "ROOM") else None
+                fac_node = _get_node(node["parent_id"]) if (node.get("parent_id") and node.get("node_type") == "ROOM") else None
                 display_name = node.get("name") or target_node_id
                 fac_name = fac_node.get("name") if fac_node else display_name
                 target_on_campus = False
@@ -1292,6 +1314,8 @@ def evaluate_node_access_gate(
                             "loc_school_gate",
                             {"truancy_unlocked_day": curr_day, "pending_truancy_target_node_id": "", "pending_truancy_target_name": ""}
                         )
+                        if graph_view is not None:
+                            graph_view.clear_volatile_caches()
                     return {
                         "gated": False,
                         "unlocked_by": "agency_contract_permit" if (is_permit_action and permit_valid) else "truancy_bypass",
@@ -1333,6 +1357,8 @@ def evaluate_node_access_gate(
                         "loc_school_gate",
                         {"pending_truancy_target_node_id": target_node_id, "pending_truancy_target_name": display_name}
                     )
+                    if graph_view is not None:
+                        graph_view.clear_volatile_caches()
                 return {
                     "gated": True,
                     "node_id": "loc_school_gate",
@@ -1385,7 +1411,7 @@ def evaluate_node_access_gate(
         return {"gated": False}
 
     # 1b. Love Hotel Automated Suite Rental (`$40` Mirrored Suite / `$80` Rooftop Jacuzzi Suite + Partner Waiver)
-    node_state_raw = db.get_world_node_state(session_id, target_node_id)
+    node_state_raw = _get_node_state(target_node_id)
     if low_id in ("sub_love_hotel_mirrored", "sub_love_hotel_jacuzzi") or node_state_raw.get("suite_fee"):
         suite_fee = int(node_state_raw.get("suite_fee") or (80 if "jacuzzi" in low_id else 40))
         suite_bonus = 3 if "jacuzzi" in low_id else 1
@@ -1422,6 +1448,8 @@ def evaluate_node_access_gate(
                     target_node_id,
                     {"suite_paid_day": curr_day, "unlocked_until_day": curr_day, "last_unlock_reason": "partner_treated_suite"},
                 )
+                if graph_view is not None:
+                    graph_view.clear_volatile_caches()
             if isinstance(session, dict):
                 session["active_love_hotel_suite_bonus"] = suite_bonus
             return {
@@ -1544,7 +1572,16 @@ def evaluate_node_access_gate(
         return veil_gate_res
 
     # 2. Check access info & existing unlocks
-    q_gate_snap = build_active_quest_gate_snapshot(session_id)
+    gv_eval_ctx = (
+        graph_view.get_access_eval_context(session=session if isinstance(session, dict) else None)
+        if graph_view is not None
+        else None
+    )
+    q_gate_snap = (
+        gv_eval_ctx.get("quest_gate_snapshot")
+        if isinstance(gv_eval_ctx, dict)
+        else build_active_quest_gate_snapshot(session_id)
+    )
     access_info = get_node_effective_access_info(
         session_id,
         target_node_id,
@@ -1553,6 +1590,7 @@ def evaluate_node_access_gate(
         scen_key=scen_key,
         session=session if isinstance(session, dict) else None,
         quest_gate_snapshot=q_gate_snap,
+        eval_ctx=gv_eval_ctx,
     )
     if access_info["is_unlocked"]:
         res = {"gated": False}
@@ -1594,6 +1632,8 @@ def evaluate_node_access_gate(
     if (unbought_realty is None) and INVENTORY_UNLOCK_KEY_RE.search(inv_str):
         if persist_db:
             record_node_unlock(session_id, target_node_id, unlock_type="permanent", current_day=curr_day, reason="key")
+            if graph_view is not None:
+                graph_view.clear_volatile_caches()
         return {"gated": False, "unlocked_by": "key"}
 
     # 4. Check Accompanying Companion Authority
@@ -1601,6 +1641,8 @@ def evaluate_node_access_gate(
         if isinstance(comp, dict) and has_npc_authority_for_node(comp, node, fac_node):
             if persist_db:
                 record_node_unlock(session_id, target_node_id, unlock_type="day", current_day=curr_day, reason="companion_authority")
+                if graph_view is not None:
+                    graph_view.clear_volatile_caches()
             return {"gated": False, "unlocked_by": "companion_authority", "authorized_npc": comp.get("name")}
 
     # 5. Check Illicit / Scheduled Rendezvous (Edge Case 2)
@@ -1610,7 +1652,10 @@ def evaluate_node_access_gate(
         appt_loc = appt.get("rendezvous_location") or ""
         is_match = False
         if appt_target:
-            is_match = db.is_descendant_of(session_id, target_node_id, appt_target) or db.is_descendant_of(session_id, appt_target, target_node_id)
+            if graph_view is not None:
+                is_match = graph_view.is_descendant_of(target_node_id, appt_target) or graph_view.is_descendant_of(appt_target, target_node_id)
+            else:
+                is_match = db.is_descendant_of(session_id, target_node_id, appt_target) or db.is_descendant_of(session_id, appt_target, target_node_id)
         elif appt_loc:
             from mechanics.world.waypoints import check_location_matches_waypoint
             is_match = check_location_matches_waypoint(display_name, appt_loc) or check_location_matches_waypoint(appt_loc, display_name)
@@ -1618,6 +1663,8 @@ def evaluate_node_access_gate(
         if is_match:
             if persist_db:
                 record_node_unlock(session_id, target_node_id, unlock_type="day", current_day=curr_day, reason="illicit_rendezvous")
+                if graph_view is not None:
+                    graph_view.clear_volatile_caches()
             return {
                 "gated": False,
                 "unlocked_by": "illicit_rendezvous",
@@ -1708,6 +1755,8 @@ def evaluate_node_access_gate(
             if has_spare_key or is_cohabitant:
                 if persist_db:
                     record_node_unlock(session_id, target_node_id, unlock_type="day", current_day=curr_day, reason="spare_key")
+                    if graph_view is not None:
+                        graph_view.clear_volatile_caches()
                 return {"gated": False, "unlocked_by": "spare_key", "resident_name": res_name}
 
             from mechanics.world.presence_graph import is_deceased_or_arrested
@@ -1776,18 +1825,22 @@ def evaluate_node_access_gate(
                     elif is_high_bond and safe_min < 1320:
                         if persist_db:
                             record_node_unlock(session_id, target_node_id, unlock_type="day", current_day=curr_day, reason="resident_welcome")
+                            if graph_view is not None:
+                                graph_view.clear_volatile_caches()
                         return {"gated": False, "unlocked_by": "resident_welcome", "resident_name": res_name}
                 else:
                     if is_high_bond and safe_min < 1320:
                         if persist_db:
                             record_node_unlock(session_id, target_node_id, unlock_type="day", current_day=curr_day, reason="resident_welcome")
+                            if graph_view is not None:
+                                graph_view.clear_volatile_caches()
                         return {"gated": False, "unlocked_by": "resident_welcome", "resident_name": res_name}
 
     # 7. Check Current Action Check Result (Breach / Persuasion Attempt & Escalating Complication)
     q_gate_eval = _get_active_quest_gate_context(session_id, node, fac_node, quest_gate_snapshot=q_gate_snap)
     is_active_quest_room = bool(q_gate_eval.get("is_active_quest_room"))
     quest_rush_dc = min(12, 6 + max(1, int(q_gate_eval.get("min_danger_tier") or 1))) if is_active_quest_room else 12
-    state = db.get_world_node_state(session_id, target_node_id)
+    state = _get_node_state(target_node_id)
     failed_block_tag = f"{curr_day}_{time_block}"
     is_lock_jammed = False if is_active_quest_room else (state.get("failed_block") == failed_block_tag)
 
@@ -1813,11 +1866,15 @@ def evaluate_node_access_gate(
                         reveal_hidden_club_facility(session_id, "loc_nsfw_club_facility")
                     except Exception:
                         pass
+                if graph_view is not None:
+                    graph_view.clear_volatile_caches()
             return {"gated": False, "unlocked_by": "skill_check"}
         else:
             # Action Failed: lock out for this time block and evict to nearest open public node (active quest rooms never jam)
             if persist_db and not is_active_quest_room:
                 db.update_world_node_state(session_id, target_node_id, {"failed_block": failed_block_tag})
+                if graph_view is not None:
+                    graph_view.clear_volatile_caches()
             from .pathfinding import resolve_safe_open_eviction_destination
             evict_nid, evict_loc = resolve_safe_open_eviction_destination(
                 session_id,
@@ -2143,6 +2200,7 @@ def evaluate_node_access_gate(
         f"{trespass_note}"
     )
 
+    barrier_label = f"Outside the Locked Entrance ({reason_label})"
     return {
         "gated": True,
         "node_id": target_node_id,
@@ -2151,10 +2209,190 @@ def evaluate_node_access_gate(
         "reason_code": reason_code,
         "reason_label": reason_label,
         "is_trespassing": is_trespassing,
-        "focal_point": f"Outside the Locked Entrance ({reason_label})",
+        "focal_point": barrier_label,
+        "threshold_barrier": {
+            "barrier_node_id": str(target_node_id or ""),
+            "facility_node_id": str(fac_node.get("node_id") if fac_node else (target_node_id or "")),
+            "label": barrier_label,
+            "reason_code": str(reason_code or "locked"),
+            "reason_label": str(reason_label or ""),
+            "node_name": str(display_name or ""),
+        },
         "prompt_directive": prompt_directive,
         "barrier_choices": barrier_choices
     }
+
+
+def persist_turn_prop_deltas(
+    session_id: int,
+    node_id: str,
+    session: dict,
+    result: dict,
+    actions: list,
+    *,
+    departed_node_id: str = "",
+) -> dict:
+    """Persists sparse `props_state` deltas on turn search/loot/hide/tamper actions and clears stale cover."""
+    if not session_id:
+        return {}
+    from .seeds import (
+        compute_node_active_quest_signature,
+        get_detailed_node_props,
+        resolve_actor_anchor_prop,
+    )
+
+    updated_props: dict[str, dict] = {}
+    with db.UnitOfWork():
+        if departed_node_id and str(departed_node_id) != str(node_id or ""):
+            try:
+                dep_state = db.get_world_node_props_state(int(session_id), str(departed_node_id)) or {}
+                for p_slug, p_delta in dep_state.items():
+                    if isinstance(p_delta, dict) and p_delta.get("cover_active"):
+                        db.update_world_node_prop_delta(int(session_id), str(departed_node_id), str(p_slug), {"cover_active": False})
+            except Exception:
+                pass
+
+        if not node_id:
+            return updated_props
+
+        scen_key = str((session or {}).get("scenario") or "high_school_drama")
+        curr_day = int((session or {}).get("current_day", 1) or 1)
+        try:
+            curr_day = int(db.get_session_time(int(session_id))[0] or curr_day)
+        except Exception:
+            pass
+        active_quest_sig = compute_node_active_quest_signature(int(session_id), str(node_id))
+        detailed_props = get_detailed_node_props(
+            int(session_id),
+            str(node_id),
+            scenario_key=scen_key,
+            current_day=curr_day,
+            active_quest_sig=active_quest_sig,
+        )
+        if not detailed_props:
+            return updated_props
+
+        stage_st = (session or {}).get("scene_stage_state") if isinstance((session or {}).get("scene_stage_state"), dict) else {}
+        p_anchors = stage_st.get("player_anchors") if isinstance(stage_st.get("player_anchors"), dict) else {}
+        active_cover_slugs = {
+            str(rec.get("anchor_prop_slug") or "").strip()
+            for rec in p_anchors.values()
+            if isinstance(rec, dict) and rec.get("cover_active") and rec.get("anchor_prop_slug")
+        }
+        for dp in detailed_props:
+            dp_slug = str(dp.get("slug") or "")
+            if not dp_slug:
+                continue
+            if dp_slug in active_cover_slugs and not dp.get("cover_active"):
+                updated_props[dp_slug] = db.update_world_node_prop_delta(
+                    int(session_id), str(node_id), dp["name"], {"cover_active": True}
+                )
+            elif dp_slug not in active_cover_slugs and dp.get("cover_active"):
+                updated_props[dp_slug] = db.update_world_node_prop_delta(
+                    int(session_id), str(node_id), dp["name"], {"cover_active": False}
+                )
+
+        has_quest_clue = bool(isinstance(result, dict) and result.get("quest_updates"))
+        act_list = list(actions or [])
+        if not act_list and has_quest_clue:
+            act_list = [{"label": str((session or {}).get("focal_point") or ""), "intent": "investigate_clue"}]
+
+        _SEARCH_KWS = ("search", "investigate", "inspect", "examine", "rummage", "look through", "check the", "scan the", "read the", "study the", "scout")
+        _LOOT_KWS = ("loot", "pick up", "take ", "grab ", "steal ", "pilfer", "scavenge", "pocket ")
+        _HIDE_KWS = ("take cover", "hide behind", "duck behind", "crouch behind", "shelter behind", "slip behind")
+        _TAMPER_KWS = ("tamper", "sabotage", "break open", "pry open", "force open", "lockpick", "pick lock", "pick the lock", "smash ", "ransack", "overturn")
+        _STEP_OUT_KWS = ("step out from", "step out of cover", "leave cover", "emerge from cover")
+
+        for act in act_list:
+            act_dict = act if isinstance(act, dict) else {"label": str(act or "")}
+            lbl = str(act_dict.get("label") or act_dict.get("custom_action_text") or "").strip()
+            lbl_low = lbl.lower()
+            act_intent = str(act_dict.get("intent") or "").strip().lower()
+            act_sub = str(act_dict.get("sub_intent") or "").strip().lower()
+            act_slug = str(act_dict.get("target_prop_slug") or "").strip()
+            act_prop_action = str(act_dict.get("prop_action") or "").strip().lower()
+
+            is_search = bool(
+                has_quest_clue
+                or act_prop_action == "search"
+                or act_intent in ("investigate_clue", "area_scout", "deduce_clues")
+                or act_sub in ("investigate", "search", "inspect", "scout")
+                or any(kw in lbl_low for kw in _SEARCH_KWS)
+            )
+            is_loot = bool(
+                act_dict.get("triggers_loot_roll")
+                or act_sub in ("loot", "pickup", "steal")
+                or any(kw in lbl_low for kw in _LOOT_KWS)
+            )
+            is_step_out = bool(act_sub == "step_out_cover" or any(kw in lbl_low for kw in _STEP_OUT_KWS))
+            is_hide = bool(
+                not is_step_out
+                and (
+                    act_prop_action == "hide"
+                    or act_sub == "hide"
+                    or act_dict.get("is_stealth")
+                    or act_dict.get("stance") == "stealth"
+                    or any(kw in lbl_low for kw in _HIDE_KWS)
+                )
+            )
+            is_tamper = bool(
+                act_sub in ("sabotage", "tamper", "break_in", "lockpick")
+                or any(kw in lbl_low for kw in _TAMPER_KWS)
+                or (act_prop_action == "interact" and any(kw in lbl_low for kw in ("tamper", "sabotage", "break", "pry", "force", "smash", "unlock", "crack")))
+            )
+
+            if not (is_search or is_loot or is_hide or is_tamper or is_step_out):
+                continue
+
+            matched_props: list[dict] = []
+            if act_slug:
+                for dp in detailed_props:
+                    if dp.get("slug") == act_slug:
+                        matched_props.append(dp)
+                        break
+            if not matched_props and lbl_low:
+                for dp in detailed_props:
+                    p_low = str(dp.get("name") or "").strip().lower()
+                    if p_low and p_low in lbl_low:
+                        matched_props.append(dp)
+            if not matched_props:
+                fp_probe = str((session or {}).get("focal_point") or "").strip()
+                if fp_probe:
+                    anc = resolve_actor_anchor_prop(
+                        fp_probe,
+                        detailed_props,
+                        session_id=int(session_id),
+                        node_id=str(node_id),
+                        scenario_key=scen_key,
+                    )
+                    anc_slug = str(anc.get("anchor_prop_slug") or "")
+                    if anc_slug:
+                        for dp in detailed_props:
+                            if dp.get("slug") == anc_slug:
+                                matched_props.append(dp)
+                                break
+
+            for mp in matched_props:
+                delta: dict[str, Any] = {}
+                if is_search:
+                    delta["is_searched"] = True
+                    delta["searched_day"] = int(curr_day)
+                    delta["searched_quest_sig"] = active_quest_sig
+                if is_loot:
+                    delta["is_looted"] = True
+                    delta["disturbed"] = True
+                if is_step_out:
+                    delta["cover_active"] = False
+                elif is_hide and (mp.get("is_hiding_spot") or int(mp.get("cover_bonus") or 0) >= 2):
+                    delta["cover_active"] = True
+                if is_tamper:
+                    delta["disturbed"] = True
+                if delta:
+                    updated_props[str(mp["slug"])] = db.update_world_node_prop_delta(
+                        int(session_id), str(node_id), mp["name"], delta
+                    )
+
+    return updated_props
 
 
 def record_turn_scene_residue(
@@ -2163,13 +2401,30 @@ def record_turn_scene_residue(
     session: dict,
     result: dict,
     actions: list,
-    unlocked_by: str = ""
+    unlocked_by: str = "",
+    *,
+    departed_node_id: str = "",
 ) -> str | None:
     """
     Evaluates notable moments from this turn and updates a rolling 3-memory log (with priority pinning)
-    in state_json for the current room node and its parent facility node.
+    in state_json for the current room node and its parent facility node, and persists sparse prop deltas.
     """
-    if not session_id or not node_id:
+    if not session_id:
+        return None
+
+    try:
+        persist_turn_prop_deltas(
+            int(session_id),
+            str(node_id or ""),
+            session or {},
+            result or {},
+            actions or [],
+            departed_node_id=str(departed_node_id or ""),
+        )
+    except Exception:
+        pass
+
+    if not node_id:
         return None
 
     node = db.get_world_node(session_id, node_id)
@@ -2197,25 +2452,6 @@ def record_turn_scene_residue(
                 new_memory_text = f"Day {curr_day}: Discovered clue: {snip}."
                 priority = 2
                 break
-        # Persist sparse prop delta if a room prop was searched or focused during clue discovery
-        try:
-            from mechanics.world.locations.seeds import get_node_props
-            room_props = get_node_props(
-                session_id, node_id,
-                scenario_key=str((session or {}).get("scenario") or "high_school_drama"),
-            )
-            if room_props:
-                focal_str = str(session.get("focal_point") or "").lower()
-                act_labels = " ".join(
-                    str(a.get("label") or a) if isinstance(a, dict) else str(a)
-                    for a in (actions or [])
-                ).lower()
-                for rp in room_props:
-                    rp_low = str(rp).strip().lower()
-                    if rp_low and (rp_low in focal_str or rp_low in act_labels):
-                        db.update_world_node_prop_delta(session_id, node_id, rp, {"is_searched": True})
-        except Exception:
-            pass
     # 3. Breach / Unlock Event (Priority 2)
     elif unlocked_by in ("skill_check", "key", "illicit_rendezvous"):
         node_name = node.get("name", "the entrance")

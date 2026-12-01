@@ -790,9 +790,9 @@ def format_props_tags(
     """Extracts and formats active interactive room props and focal anchors into Danbooru tags."""
     tags: List[str] = []
 
-    # 1. Focal point anchor
+    # 1. Focal point anchor (prioritized first)
     fp_clean = (focal_point or "").strip().lower()
-    if fp_clean:
+    if fp_clean and "outside the locked entrance" not in fp_clean:
         if "desk" in fp_clean:
             tags.append("wooden student desk, open textbook, notebook, stationery")
         elif any(k in fp_clean for k in ("podium", "lectern")):
@@ -807,6 +807,24 @@ def format_props_tags(
             tags.append("stone fountain, water basin")
         elif any(k in fp_clean for k in ("railing", "fence")):
             tags.append("at chain-link fence railing")
+        elif any(k in fp_clean for k in ("bookshelf", "bookshelves", "book aisle")):
+            tags.append("tall bookshelves with books, library aisle")
+        elif any(k in fp_clean for k in ("sofa", "couch", "booth")):
+            tags.append("cushioned booth seating, sofa")
+        elif "locker" in fp_clean:
+            tags.append("metal lockers, corridor wall")
+        elif "vending" in fp_clean:
+            tags.append("illuminated vending machines")
+        elif "bleacher" in fp_clean:
+            tags.append("wooden bleachers, gymnasium benches")
+        elif "curtain" in fp_clean:
+            tags.append("drawn privacy curtains")
+        elif "table" in fp_clean:
+            tags.append("wooden table, tabletop details")
+        else:
+            clean_fp = _clean_tag(fp_clean.replace("behind the ", "").replace("under the ", "").replace("the ", ""))
+            if clean_fp and len(clean_fp) < 40:
+                tags.append(clean_fp)
 
     # 2. Extract prop names
     extracted_names: List[str] = []
@@ -999,6 +1017,13 @@ def compose_turn_image_prompt(
     location = outcome.get("location") or session.get("current_location") or ""
     scene_title = outcome.get("scene_title") or session.get("scene_title") or ""
     focal_point = outcome.get("focal_point") or session.get("focal_point") or ""
+    if not focal_point and isinstance(session.get("scene_stage_state"), dict):
+        p_ancs = session["scene_stage_state"].get("player_anchors")
+        if isinstance(p_ancs, dict):
+            for _anc in p_ancs.values():
+                if isinstance(_anc, dict) and _anc.get("focal_point"):
+                    focal_point = str(_anc["focal_point"])
+                    break
     scenery_archetype_tags, is_indoor = format_scenery_archetype_tags(
         location=location,
         scene_title=scene_title,
@@ -1017,6 +1042,16 @@ def compose_turn_image_prompt(
     # 3. Active Room Props & Focal Anchors
     physical_state = outcome.get("_physical_state") or session.get("physical_state") or {}
     raw_props = outcome.get("props") or (physical_state.get("props") if isinstance(physical_state, dict) else None) or session.get("props")
+    curr_nid_img = str(outcome.get("current_node_id") or session.get("current_node_id") or "").strip()
+    if not raw_props and (curr_nid_img or location):
+        try:
+            from mechanics.world.locations.seeds import get_detailed_node_props, get_room_contextual_props
+            if curr_nid_img:
+                raw_props = get_detailed_node_props(int(session_id or 0), curr_nid_img, scenario_key=scen_key)
+            else:
+                raw_props = get_room_contextual_props(location)
+        except Exception:
+            raw_props = None
     props_tags = format_props_tags(props_data=raw_props, focal_point=focal_point, max_props=3)
 
     # 4. Weather, Seasonal Particles & Atmospheric Dust

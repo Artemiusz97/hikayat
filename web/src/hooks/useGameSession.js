@@ -5,6 +5,31 @@ import { useSceneImagePoll } from './session/useSceneImagePoll';
 import { useTurnTransport } from './session/useTurnTransport';
 import { useSessionSocket } from './session/useSessionSocket';
 
+const waitWithSignal = (ms, signal) =>
+  new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      const abortErr = new Error('Aborted');
+      abortErr.name = 'AbortError';
+      reject(abortErr);
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timerId);
+      const abortErr = new Error('Aborted');
+      abortErr.name = 'AbortError';
+      reject(abortErr);
+    };
+    const timerId = setTimeout(() => {
+      if (signal) {
+        signal.removeEventListener('abort', onAbort);
+      }
+      resolve();
+    }, ms);
+    if (signal) {
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+  });
+
 export const useGameSession = (user, character) => {
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -322,6 +347,10 @@ export const useGameSession = (user, character) => {
       nearby_enemies: [],
     });
 
+    const embarkStartedSec = Date.now() / 1000;
+    const targetSlot = Number(options.slot || 1);
+    let serverStartedSec = null;
+
     try {
       const data = await apiCall('/api/adventure/start', {
         timeout: 240000,
@@ -334,20 +363,138 @@ export const useGameSession = (user, character) => {
           mode: mode,
           capacity: options.capacity,
           tags: options.tags,
+          async_start: true,
         }),
       });
-      if (turnGenerationRef.current !== startGen) {
+      if (turnGenerationRef.current !== startGen || abortCtrl.signal.aborted) {
         return null;
       }
 
-      setSession(data.session);
+      let finalData = data;
+      if (data?.status === 'accepted' && data?.start_id) {
+        if (Number.isFinite(Number(data?.started_at))) {
+          serverStartedSec = Number(data.started_at);
+        }
+        const pollDeadline = Date.now() + 360000;
+        finalData = null;
+        while (Date.now() < pollDeadline) {
+          await waitWithSignal(2000, abortCtrl.signal);
+          if (turnGenerationRef.current !== startGen || abortCtrl.signal.aborted) {
+            return null;
+          }
+          let pollData = null;
+          try {
+            pollData = await apiCall(
+              `/api/adventure/start-status/${user.user_id}/${encodeURIComponent(data.start_id)}`,
+              {
+                timeout: 15000,
+                signal: abortCtrl.signal,
+              }
+            );
+          } catch (pollErr) {
+            if (
+              pollErr?.isUserAbort ||
+              pollErr?.name === 'AbortError' ||
+              turnGenerationRef.current !== startGen ||
+              abortCtrl.signal.aborted
+            ) {
+              return null;
+            }
+            if (pollErr?.status === 404) {
+              throw pollErr;
+            }
+            if (pollErr?.status === 401 || pollErr?.status === 403) {
+              pollErr.isTerminalStartError = true;
+              throw pollErr;
+            }
+            console.warn('Transient embarkation poll error, retrying...', pollErr);
+            continue;
+          }
+          if (turnGenerationRef.current !== startGen || abortCtrl.signal.aborted) {
+            return null;
+          }
+          if (pollData?.status === 'completed' && pollData.session) {
+            finalData = pollData;
+            break;
+          }
+          if (pollData?.status === 'failed') {
+            const failErr = new Error(pollData.error || 'Failed to embark on adventure.');
+            failErr.status = pollData.status_code || 500;
+            failErr.isTerminalStartError = true;
+            throw failErr;
+          }
+        }
+        if (!finalData?.session) {
+          throw new Error('Embarkation timed out while waiting for the server.');
+        }
+      }
+
+      setSession(finalData.session);
       setPartyChatMessages([]);
-      connectWebSocket(data.session.id);
+      connectWebSocket(finalData.session.id);
       setLastSyncTimestamp(Date.now());
-      return data;
+      return finalData;
     } catch (err) {
       if (err?.isUserAbort || err?.name === 'AbortError' || turnGenerationRef.current !== startGen) {
         return null;
+      }
+      const status = Number(err?.status || 0);
+      const isNonRetryableClientErr = status >= 400 && status < 500 && status !== 404 && status !== 408;
+      if (!err?.isTerminalStartError && !isNonRetryableClientErr) {
+        try {
+          const refStartedSec = serverStartedSec ?? embarkStartedSec;
+          let recovered = null;
+          const activeRes = await apiCall(`/api/adventure/active-session/${user.user_id}`, {
+            timeout: 15000,
+            signal: abortCtrl.signal,
+          });
+          if (turnGenerationRef.current !== startGen || abortCtrl.signal.aborted) {
+            return null;
+          }
+          const activeSess = activeRes?.session;
+          if (
+            activeSess &&
+            isValidSessionId(activeSess.id) &&
+            Number(activeSess.slot || targetSlot) === targetSlot &&
+            Number(activeSess.created_at || 0) >= refStartedSec - 15 &&
+            (activeSess.narrative || activeSess.scene_title)
+          ) {
+            recovered = activeSess;
+          }
+          if (!recovered && options.character_id) {
+            const listRes = await apiCall(`/api/adventure/character-sessions/${options.character_id}`, {
+              timeout: 15000,
+              signal: abortCtrl.signal,
+            });
+            if (turnGenerationRef.current !== startGen || abortCtrl.signal.aborted) {
+              return null;
+            }
+            recovered =
+              (listRes?.sessions || []).find(
+                (s) =>
+                  isValidSessionId(s?.id) &&
+                  Number(s.slot || 1) === targetSlot &&
+                  Number(s.created_at || 0) >= refStartedSec - 15 &&
+                  (s.narrative || s.scene_title)
+              ) || null;
+          }
+          if (recovered) {
+            setSession(recovered);
+            setPartyChatMessages([]);
+            connectWebSocket(recovered.id);
+            setLastSyncTimestamp(Date.now());
+            return { success: true, session: recovered };
+          }
+        } catch (recErr) {
+          if (
+            recErr?.isUserAbort ||
+            recErr?.name === 'AbortError' ||
+            turnGenerationRef.current !== startGen ||
+            abortCtrl.signal.aborted
+          ) {
+            return null;
+          }
+        }
       }
       setSession(null);
       setPausedOnDashboard(true);

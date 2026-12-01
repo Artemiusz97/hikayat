@@ -563,7 +563,7 @@ def _seed_facility_and_rooms_tx(
             "is_hidden", "discovered", "veil_village_key", "veil_token_item",
             "is_anomalous", "mundane_name", "is_faction_hq", "is_minor_club_hq",
             "has_bounty_board", "has_merchant_shop", "is_transit_hub",
-            "club_tier", "faction_name",
+            "club_tier", "faction_name", "topology", "corridor_hub",
         )
         if k in primary
     }
@@ -736,28 +736,142 @@ def _seed_facility_and_rooms_tx(
     room_to_room_mins = 3 if is_mega_complex else 2
     room_edge_type = "hallway" if is_mega_complex else "door"
 
+    raw_room_edges = primary.get("room_edges") or []
+    topology_mode = str(primary.get("topology") or "").strip().lower()
+    is_floorplan = (topology_mode == "floorplan") or bool(raw_room_edges)
+
+    if not is_floorplan:
+        for r_id in room_nodes:
+            if r_id != entrance_node_id:
+                p_sub = room_parent_sub_map.get(r_id)
+                if p_sub and (p_sub not in room_nodes or p_sub == r_id):
+                    log.warning("Invalid parent_sub_id '%s' for room '%s' in facility '%s'; falling back to entrance.", p_sub, r_id, p_id)
+                    p_sub = None
+
+                if p_sub:
+                    is_edge_locked = 1 if room_locked_map.get(r_id) else 0
+                    check_type = "AGI" if is_edge_locked else ""
+                    check_dc = 12 if is_edge_locked else 0
+                    db.save_world_edge(session_id, p_sub, r_id, travel_minutes=1, edge_type="door", is_locked=is_edge_locked, skill_check_type=check_type, skill_check_dc=check_dc)
+                else:
+                    is_edge_locked = 1 if room_locked_map.get(r_id) else 0
+                    check_type = "AGI" if is_edge_locked else ""
+                    check_dc = 12 if is_edge_locked else 0
+                    db.save_world_edge(session_id, entrance_node_id, r_id, travel_minutes=ent_to_room_mins, edge_type=room_edge_type, is_locked=is_edge_locked, skill_check_type=check_type, skill_check_dc=check_dc)
+
+        interior_rooms = [r for r in room_nodes if r != entrance_node_id and not room_parent_sub_map.get(r)]
+        for i in range(len(interior_rooms)):
+            for j in range(i + 1, len(interior_rooms)):
+                db.save_world_edge(session_id, interior_rooms[i], interior_rooms[j], travel_minutes=room_to_room_mins, edge_type=room_edge_type)
+        return
+
+    # Opt-in flagship corridor/chokepoint floorplan wiring (skips O(k^2) interior cliques).
+    room_set = set(room_nodes)
+    wired_pairs: set[tuple[str, str]] = set()
+    conn_adj: dict[str, set[str]] = {r: set() for r in room_nodes}
+
+    def _wire_floorplan_edge(
+        u: str,
+        v: str,
+        *,
+        travel_minutes: int = 2,
+        edge_type: str = "door",
+        is_bidirectional: int = 1,
+        is_locked: int | None = None,
+        lock_key_item: str = "",
+        skill_check_type: str = "",
+        skill_check_dc: int = 0,
+        sound_transmission: str | None = None,
+        has_sightline: int | bool | None = None,
+    ) -> None:
+        if u not in room_set or v not in room_set or u == v:
+            return
+        if is_locked is None:
+            is_locked_val = 1 if room_locked_map.get(v) else 0
+        else:
+            is_locked_val = 1 if int(is_locked) else 0
+        chk_type = skill_check_type or ("AGI" if is_locked_val else "")
+        chk_dc = int(skill_check_dc) if skill_check_dc else (12 if is_locked_val else 0)
+        db.save_world_edge(
+            session_id,
+            u,
+            v,
+            travel_minutes=max(1, int(travel_minutes or 1)),
+            edge_type=str(edge_type or "door"),
+            is_bidirectional=1 if int(is_bidirectional) else 0,
+            is_locked=is_locked_val,
+            lock_key_item=str(lock_key_item or ""),
+            skill_check_type=chk_type,
+            skill_check_dc=chk_dc,
+            sound_transmission=sound_transmission,
+            has_sightline=has_sightline,
+        )
+        wired_pairs.add((u, v))
+        conn_adj.setdefault(u, set()).add(v)
+        if int(is_bidirectional):
+            wired_pairs.add((v, u))
+            conn_adj.setdefault(v, set()).add(u)
+
+    for re_spec in raw_room_edges:
+        if not isinstance(re_spec, dict):
+            continue
+        u = str(re_spec.get("from") or "").strip()
+        v = str(re_spec.get("to") or "").strip()
+        if u in room_set and v in room_set and u != v:
+            _wire_floorplan_edge(
+                u,
+                v,
+                travel_minutes=int(re_spec.get("travel_minutes", 2) or 2),
+                edge_type=str(re_spec.get("edge_type") or "door"),
+                is_bidirectional=int(re_spec.get("is_bidirectional", 1)),
+                is_locked=re_spec.get("is_locked"),
+                lock_key_item=str(re_spec.get("lock_key_item") or ""),
+                skill_check_type=str(re_spec.get("skill_check_type") or ""),
+                skill_check_dc=int(re_spec.get("skill_check_dc") or 0),
+                sound_transmission=re_spec.get("sound_transmission"),
+                has_sightline=re_spec.get("has_sightline"),
+            )
+
     for r_id in room_nodes:
-        if r_id != entrance_node_id:
-            p_sub = room_parent_sub_map.get(r_id)
-            if p_sub and (p_sub not in room_nodes or p_sub == r_id):
-                log.warning("Invalid parent_sub_id '%s' for room '%s' in facility '%s'; falling back to entrance.", p_sub, r_id, p_id)
-                p_sub = None
+        if r_id == entrance_node_id:
+            continue
+        p_sub = room_parent_sub_map.get(r_id)
+        if p_sub and p_sub in room_set and p_sub != r_id and (p_sub, r_id) not in wired_pairs:
+            _wire_floorplan_edge(p_sub, r_id, travel_minutes=1, edge_type="door")
 
-            if p_sub:
-                is_edge_locked = 1 if room_locked_map.get(r_id) else 0
-                check_type = "AGI" if is_edge_locked else ""
-                check_dc = 12 if is_edge_locked else 0
-                db.save_world_edge(session_id, p_sub, r_id, travel_minutes=1, edge_type="door", is_locked=is_edge_locked, skill_check_type=check_type, skill_check_dc=check_dc)
-            else:
-                is_edge_locked = 1 if room_locked_map.get(r_id) else 0
-                check_type = "AGI" if is_edge_locked else ""
-                check_dc = 12 if is_edge_locked else 0
-                db.save_world_edge(session_id, entrance_node_id, r_id, travel_minutes=ent_to_room_mins, edge_type=room_edge_type, is_locked=is_edge_locked, skill_check_type=check_type, skill_check_dc=check_dc)
+    corridor_hub = str(primary.get("corridor_hub") or "").strip()
+    if corridor_hub in room_set:
+        if entrance_node_id and corridor_hub != entrance_node_id and (entrance_node_id, corridor_hub) not in wired_pairs:
+            _wire_floorplan_edge(entrance_node_id, corridor_hub, travel_minutes=1, edge_type="hallway")
+        for r_id in room_nodes:
+            if r_id in (entrance_node_id, corridor_hub) or room_parent_sub_map.get(r_id):
+                continue
+            if not conn_adj.get(r_id):
+                _wire_floorplan_edge(corridor_hub, r_id, travel_minutes=2, edge_type="door")
 
-    interior_rooms = [r for r in room_nodes if r != entrance_node_id and not room_parent_sub_map.get(r)]
-    for i in range(len(interior_rooms)):
-        for j in range(i + 1, len(interior_rooms)):
-            db.save_world_edge(session_id, interior_rooms[i], interior_rooms[j], travel_minutes=room_to_room_mins, edge_type=room_edge_type)
+    # Guarantee 100% interior BFS connectivity from entrance_node_id
+    if entrance_node_id and entrance_node_id in room_set:
+        from collections import deque
+
+        def _bfs_reachable(start: str) -> set[str]:
+            seen_r: set[str] = {start}
+            q: deque[str] = deque([start])
+            while q:
+                cur_r = q.popleft()
+                for nb_r in conn_adj.get(cur_r, ()):
+                    if nb_r not in seen_r:
+                        seen_r.add(nb_r)
+                        q.append(nb_r)
+            return seen_r
+
+        reached = _bfs_reachable(entrance_node_id)
+        fallback_hub = corridor_hub if (corridor_hub in reached and corridor_hub in room_set) else entrance_node_id
+        for r_id in room_nodes:
+            if r_id not in reached:
+                _wire_floorplan_edge(fallback_hub, r_id, travel_minutes=2, edge_type="door")
+                reached = _bfs_reachable(entrance_node_id)
+                if corridor_hub in reached and corridor_hub in room_set:
+                    fallback_hub = corridor_hub
 
 
 def _seed_session_spatial_graph_tx(session_id: int, scenario_key: str = "high_school_drama", char_name: str = "") -> None:

@@ -561,7 +561,11 @@ def is_stealth_context_warranted(
         if ic and ic not in ("none", "false", "0"):
             return True
 
-    # 4. Locked threshold barrier in focal_point / current_location
+    # 4. Locked threshold barrier in scene_stage_state or focal_point / current_location
+    stage_st = session.get("scene_stage_state") if isinstance(session.get("scene_stage_state"), dict) else {}
+    active_barrier = stage_st.get("active_threshold_barrier") if isinstance(stage_st, dict) else None
+    if isinstance(active_barrier, dict) and (active_barrier.get("barrier_node_id") or active_barrier.get("label")):
+        return True
     if any(
         k in combined_loc
         for k in (
@@ -688,8 +692,11 @@ def is_stealth_context_warranted(
         if any(k in scen for k in ("high_school", "highschool", "school", "academy", "slice_of_life", "anomalous", "urban_anomalies")):
             return False
 
-    # Classic dungeon/fantasy/cyberpunk scenarios allow stealth unless in an explicitly mundane classroom/home
-    if any(k in combined_loc for k in ("homeroom", "classroom", "cafeteria", "swimming pool", "main gymnasium")):
+    # Classic dungeon/fantasy/cyberpunk scenarios allow stealth unless in an open civilian/mundane venue
+    if any(
+        k in combined_loc
+        for k in ("homeroom", "classroom", "cafeteria", "swimming pool", "main gymnasium") + _CIVILIAN_LOCATION_KEYWORDS
+    ):
         return False
     return True
 
@@ -741,7 +748,10 @@ def is_strict_trespass_or_restricted_stealth_zone(
         except Exception:
             pass
 
-    combined = f"{curr_loc.lower()} {str(session.get('focal_point') or '').lower()} {act_lbl}"
+    stage_st_z = session.get("scene_stage_state") if isinstance(session.get("scene_stage_state"), dict) else {}
+    active_barrier_z = stage_st_z.get("active_threshold_barrier") if isinstance(stage_st_z, dict) else None
+    barrier_lbl_z = str(active_barrier_z.get("label") or "") if isinstance(active_barrier_z, dict) else ""
+    combined = f"{curr_loc.lower()} {str(session.get('focal_point') or '').lower()} {barrier_lbl_z.lower()} {act_lbl}"
     if any(
         k in combined
         for k in (
@@ -751,6 +761,33 @@ def is_strict_trespass_or_restricted_stealth_zone(
     ):
         return True
     return False
+
+
+def apply_acoustic_alert_bump(
+    session: Dict[str, Any],
+    *,
+    sound_transmission: str = "open",
+    action_noise: int = 25,
+    cause: str = "adjacent_acoustic_alert",
+) -> Dict[str, Any]:
+    """
+    Raises stealth suspicion/alert on a loud 1-hop acoustic event without bypassing
+    the player's 1-turn tactical response window (`blocked` edges emit zero bump).
+    """
+    st = get_session_stealth_state(session)
+    tx = str(sound_transmission or "blocked").strip().lower()
+    if tx == "blocked":
+        return st
+    bump = 25 if tx == "open" else 15
+    cur_meter = int(st.get("detection_meter", 0) or 0)
+    new_meter = max(cur_meter, min(85, cur_meter + bump))
+    new_stage = get_alert_stage(new_meter)
+    st["detection_meter"] = new_meter
+    st["alert_level"] = new_stage
+    st["noise_level"] = max(int(st.get("noise_level", 0) or 0), int(action_noise or 0))
+    st["last_alert_cause"] = cause
+    st["alert_event"] = cause
+    return set_session_stealth_state(session, st)
 
 
 def apply_stealth_distraction(session: Dict[str, Any], reduction: int = 30) -> Dict[str, Any]:
@@ -979,6 +1016,53 @@ def classify_detection_escalation(session: Optional[Dict[str, Any]]) -> Tuple[bo
     return True, False
 
 
+def resolve_actor_cover_bonus(
+    session: Optional[Dict[str, Any]],
+    user_id: Optional[int] = None,
+    *,
+    action_text: str = "",
+    target_prop_slug: str = "",
+    is_stealth_action: bool = False,
+) -> int:
+    """Resolves active prop cover_bonus (0, 2 light, 4 heavy) for an actor's stealth check."""
+    if not isinstance(session, dict):
+        return 0
+    from mechanics.world.locations.seeds import get_player_anchor_record, resolve_actor_anchor_prop
+
+    anchor_rec = get_player_anchor_record(session, user_id=user_id)
+    cover_active = bool(anchor_rec.get("cover_active"))
+    probe_target = str(target_prop_slug or anchor_rec.get("anchor_prop_slug") or anchor_rec.get("focal_point") or "").strip()
+    if not probe_target:
+        return 0
+
+    sid = int(session.get("id") or 0)
+    curr_nid = str(session.get("current_node_id") or "").strip()
+    scen = str(session.get("scenario") or "high_school_drama").strip()
+    anchor_info = resolve_actor_anchor_prop(
+        probe_target,
+        session_id=sid,
+        node_id=curr_nid,
+        scenario_key=scen,
+    )
+    prop_info = anchor_info.get("prop_info") or {}
+    c_bonus = int(prop_info.get("cover_bonus") or 0)
+    if c_bonus <= 0 and prop_info.get("is_hiding_spot"):
+        c_bonus = 2
+    if c_bonus <= 0:
+        return 0
+
+    if cover_active:
+        return c_bonus
+    if is_stealth_action and (
+        bool(target_prop_slug)
+        or bool(anchor_info.get("anchor_prop_slug"))
+        or bool(prop_info.get("is_hiding_spot"))
+        or any(k in f"{probe_target} {action_text}".lower() for k in ("behind", "under", "cover", "hide", "duck", "crouch"))
+    ):
+        return c_bonus
+    return 0
+
+
 def compute_choice_stealth_odds(
     session: Optional[Dict[str, Any]],
     actor_char: Optional[Dict[str, Any]],
@@ -1027,6 +1111,13 @@ def compute_choice_stealth_odds(
     status_effects = actor_char.get("status_effects") or []
     is_invisible = any("invisib" in str(eff).lower() or "optical_camo" in str(eff).lower() for eff in status_effects)
     action_noise = calculate_action_noise(choice.get("action_type", ""), lbl_low)
+    cover_bonus = resolve_actor_cover_bonus(
+        session,
+        user_id=eff_uid,
+        action_text=lbl_low,
+        target_prop_slug=str(choice.get("target_prop_slug") or ""),
+        is_stealth_action=bool(hidden_now or is_covert_choice),
+    )
 
     odds = calculate_opposed_stealth_odds(
         actor_stats=actor_char.get("stats") or actor_char,
@@ -1040,6 +1131,7 @@ def compute_choice_stealth_odds(
         crowd_density=str((session.get("crowd_state") or {}).get("density") or "") if isinstance(session, dict) else "",
         action_is_overt=any(w in lbl_low for w in ("attack", "assault", "strike", "break", "smash", "cast", "intim", "flash", "grope", "strip", "rob")),
         action_noise=action_noise,
+        cover_bonus=cover_bonus,
     )
     return int(odds["success_chance"])
 
@@ -1083,6 +1175,13 @@ def resolve_stealth_action(
 
     current_stage = st.get("alert_level", ALERT_UNAWARE)
     luck = int(actor_stats.get("LUK", actor_stats.get("luk", 3)) or 3)
+    cover_bonus = resolve_actor_cover_bonus(
+        session,
+        user_id=eff_uid,
+        action_text=action_label,
+        target_prop_slug=str(action_data.get("target_prop_slug") or ""),
+        is_stealth_action=True,
+    )
 
     check_res, odds = resolve_opposed_stealth_check(
         actor_stats=actor_stats,
@@ -1099,6 +1198,7 @@ def resolve_stealth_action(
         luck=luck,
         check_mode=check_mode,
         dc_modifier=dc_modifier,
+        cover_bonus=cover_bonus,
     )
 
     new_meter, new_stage = accumulate_detection(

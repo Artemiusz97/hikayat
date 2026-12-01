@@ -13,6 +13,7 @@ from db import adb
 import llm_client
 import scenario_data
 from mechanics.narrative.examine import build_examine_snapshot, scrub_examine_prose
+from mechanics.world.locations.seeds import get_player_anchor_record
 
 log = logging.getLogger(__name__)
 
@@ -60,9 +61,9 @@ def _clear_examine_cache_all() -> None:
         _SESSION_EPOCHS.clear()
 
 
-db.register_session_rollback_hook = getattr(db, "register_session_rollback_hook", None)
-if callable(db.register_session_rollback_hook):
-    db.register_session_rollback_hook(invalidate_examine_cache)
+_register_rb_hook = getattr(db, "register_session_rollback_hook", None)
+if callable(_register_rb_hook):
+    _register_rb_hook(invalidate_examine_cache)
 
 
 def _make_examine_cache_key(
@@ -70,12 +71,22 @@ def _make_examine_cache_key(
     snapshot: Dict[str, Any],
     user_id: int,
     user_settings: Optional[Dict[str, Any]],
+    *,
+    raw_props_state: Optional[Dict[str, Any]] = None,
 ) -> Tuple[Any, ...]:
     sid = int(session.get("id") or snapshot.get("session_id") or 0)
     turn_num = int(session.get("turn_count") or len(session.get("history") or []) or 0)
     env = snapshot.get("environment") or {}
     loc = str(env.get("location") or "")
     sub_loc = str(env.get("sub_location") or "")
+    anchor_rec = get_player_anchor_record(session, user_id=user_id)
+    focal_point = (
+        str(env.get("focal_point") or ""),
+        str(session.get("focal_point") or ""),
+        str(anchor_rec.get("focal_point") or ""),
+        str(anchor_rec.get("anchor_prop_slug") or ""),
+        bool(anchor_rec.get("cover_active")),
+    )
     node_id = str(session.get("current_node_id") or "")
     lang = str(
         (user_settings or {}).get("narration_language")
@@ -127,11 +138,38 @@ def _make_examine_cache_key(
         )
         for c in (snapshot.get("clues") or [])
     )
+    room_props_sig = tuple(
+        (
+            str(rp.get("slug") or ""),
+            bool(rp.get("is_searched")),
+            bool(rp.get("is_looted")),
+            bool(rp.get("cover_active")),
+            bool(rp.get("disturbed")),
+            tuple(rp.get("anchored_npcs") or ()),
+        )
+        for rp in (snapshot.get("room_props") or [])
+        if isinstance(rp, dict)
+    )
+    if raw_props_state is None:
+        raw_props_state = {}
+        in_running_loop = False
+        try:
+            asyncio.get_running_loop()
+            in_running_loop = True
+        except RuntimeError:
+            in_running_loop = False
+        if sid and node_id and not in_running_loop:
+            try:
+                raw_props_state = db.get_world_node_props_state(sid, node_id) or {}
+            except Exception:
+                raw_props_state = {}
+    raw_props_sig = json.dumps(raw_props_state, sort_keys=True, default=str) if raw_props_state else ""
     return (
         sid,
         turn_num,
         loc,
         sub_loc,
+        focal_point,
         node_id,
         int(user_id),
         str(snapshot.get("per_tier") or "medium"),
@@ -144,6 +182,8 @@ def _make_examine_cache_key(
         npcs_sig,
         objects_sig,
         clues_sig,
+        room_props_sig,
+        raw_props_sig,
     )
 
 
@@ -229,6 +269,24 @@ def _build_examine_prompts(
             {k: o.get(k) for k in ("display_name", "description", "kind")}
             for o in (snapshot.get("objects") or [])
         ],
+        "room_props": [
+            {
+                k: rp.get(k)
+                for k in (
+                    "name",
+                    "archetype",
+                    "is_hiding_spot",
+                    "cover_tier",
+                    "is_searched",
+                    "is_looted",
+                    "cover_active",
+                    "disturbed",
+                    "anchored_npcs",
+                )
+            }
+            for rp in (snapshot.get("room_props") or [])
+            if isinstance(rp, dict)
+        ],
         "clues": [
             {k: c.get(k) for k in ("title", "lead_text", "category")}
             for c in (snapshot.get("clues") or [])
@@ -257,7 +315,7 @@ async def get_examine_payload(
     When include_prose=False, returns instant live structured state + cached prose if already warm.
     When include_prose=True, generates and caches concise sensory prose scoped to current turn/state.
     """
-    def _hydrate_examine_bundle() -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
+    def _hydrate_examine_bundle() -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
         with db.ReadUnitOfWork():
             session_row = db.get_session(int(session_id))
             if not session_row:
@@ -274,14 +332,22 @@ async def get_examine_payload(
                 user_settings=u_settings,
                 user_id=int(user_id),
             )
-            return sess, ch, u_settings, snap
+            cur_nid = str(sess.get("current_node_id") or "").strip()
+            props_st = db.get_world_node_props_state(int(session_id), cur_nid) or {} if cur_nid else {}
+            return sess, ch, u_settings, snap, props_st
 
     sid_int = int(session_id)
     with _CACHE_LOCK:
         start_epoch = _SESSION_EPOCHS.get(sid_int, 0)
-    session, char, user_settings, snapshot = await adb(_hydrate_examine_bundle)
+    session, char, user_settings, snapshot, props_st = await adb(_hydrate_examine_bundle)
 
-    cache_key = _make_examine_cache_key(session, snapshot, int(user_id), user_settings)
+    cache_key = _make_examine_cache_key(
+        session,
+        snapshot,
+        int(user_id),
+        user_settings,
+        raw_props_state=props_st,
+    )
     cached_prose = _get_cached_prose(cache_key)
     if cached_prose:
         snapshot["narrative_prose"] = cached_prose

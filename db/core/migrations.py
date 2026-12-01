@@ -15,6 +15,7 @@ from .migrations_backfills import (
     _migrate_outlaw_factions_v60,
     _migrate_folklore_spirit_realm_v52,
     _migrate_folklore_spirit_realm_v64,
+    _migrate_world_edges_propagation_v65,
     _migrate_dynamic_social_overhaul_v50,
     _migrate_main_quest_bounty_overhaul_v51,
     _migrate_combat_evolution_v53,
@@ -992,6 +993,17 @@ SCHEMA_MIGRATIONS.append(
     )
 )
 
+SCHEMA_MIGRATIONS.append(
+    (
+        65,
+        "world_edges_sound_transmission_and_sightline_v65",
+        [
+            "ALTER TABLE world_edges ADD COLUMN sound_transmission TEXT DEFAULT 'muffled'",
+            "ALTER TABLE world_edges ADD COLUMN has_sightline INTEGER DEFAULT 0",
+        ],
+    )
+)
+
 CURRENT_SCHEMA_VERSION: int = SCHEMA_MIGRATIONS[-1][0]
 
 
@@ -1049,6 +1061,8 @@ def run_schema_migrations(conn: sqlite3.Connection) -> list[int]:
                 )
         if version == 64:
             _migrate_folklore_spirit_realm_v64(conn)
+        if version == 65:
+            _migrate_world_edges_propagation_v65(conn)
         conn.execute(
             "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
             (version, name, time.time()),

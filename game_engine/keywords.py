@@ -1886,12 +1886,81 @@ def sanitize_narrator_prose(
         act_label = actions[0].get("label", "") if isinstance(actions[0], dict) else str(actions[0])
 
     lead_char_name = "You"
+    lead_char_obj: dict = {}
     if party and isinstance(party, list) and party[0]:
         lead_c = party[0][0] if isinstance(party[0], (tuple, list)) else party[0]
-        if isinstance(lead_c, dict) and lead_c.get("name"):
-            lead_char_name = str(lead_c["name"])
+        if isinstance(lead_c, dict):
+            lead_char_obj = lead_c
+            if lead_c.get("name"):
+                lead_char_name = str(lead_c["name"])
     elif actions and isinstance(actions, list) and isinstance(actions[0], dict) and isinstance(actions[0].get("char"), dict):
+        lead_char_obj = actions[0]["char"]
         lead_char_name = str(actions[0]["char"].get("name") or "You")
+
+    _hier_lang = str(sess.get("narration_language") or sess.get("language") or "en")
+    _hier_is_breach = bool(
+        sess.get("_etiquette_breach_turn")
+        or (result.get("_pre_turn_social") or {}).get("etiquette_breach_turn")
+        or any(
+            isinstance(a, dict) and (a.get("_etiquette_eval") or {}).get("verdict") == "breach"
+            for a in (actions or [])
+        )
+    )
+    _hier_protocols: list = list(sess.get("_active_dialogue_protocols") or [])
+    if not _hier_protocols and isinstance(sess.get("_room_hierarchy_cache"), dict):
+        _p2n_map = (sess["_room_hierarchy_cache"].get("player_to_npc_protocols") or {})
+        if isinstance(_p2n_map, dict):
+            _hier_protocols.extend(_p2n_map.values())
+    if not _hier_protocols and isinstance(sess.get("current_npcs"), list) and not _hier_is_breach:
+        try:
+            from mechanics.social.hierarchy import resolve_deference_protocol as _kw_resolve_proto
+            _kw_factions = sess.get("_cached_factions")
+            _kw_loc = str(sess.get("current_location") or "")
+            _kw_lead_low = str(lead_char_name or "").strip().lower()
+            _kw_room: list = [n for n in sess["current_npcs"] if isinstance(n, dict) and n.get("name")]
+            for _kw_pc in list(sess.get("party_npcs") or []) + list(party or []):
+                _kw_pc_obj = _kw_pc[0] if isinstance(_kw_pc, (tuple, list)) and _kw_pc else _kw_pc
+                if isinstance(_kw_pc_obj, dict) and str(_kw_pc_obj.get("name") or "").strip().lower() not in ("", _kw_lead_low):
+                    _kw_room.append({"name": str(_kw_pc_obj["name"])})
+            for _kn in sess["current_npcs"]:
+                if isinstance(_kn, dict) and _kn.get("name"):
+                    _kn_low = str(_kn["name"]).strip().lower()
+                    _kw_bys = [b for b in _kw_room if str(b.get("name") or "").strip().lower() != _kn_low]
+                    _kw_rel = {"affinity": _kn.get("affinity") or _kn.get("relationship_score") or 0, "track": _kn.get("track") or "", "status": _kn.get("relationship") or _kn.get("relationship_status") or ""}
+                    _kp = _kw_resolve_proto(
+                        lead_char_obj or {"name": lead_char_name},
+                        _kn,
+                        session=sess,
+                        factions=_kw_factions,
+                        location=_kw_loc,
+                        is_private=not _kw_bys, bystanders=_kw_bys, relationship=_kw_rel,
+                        language=_hier_lang,
+                        narrative_style=str(sess.get("narrative_style") or ""),
+                        is_speaker_player=True,
+                        is_target_player=False,
+                    )
+                    if _kp.mode != "peer_casual":
+                        _hier_protocols.append(_kp)
+                    else:
+                        _kp_rev = _kw_resolve_proto(
+                            _kn,
+                            lead_char_obj or {"name": lead_char_name},
+                            session=sess,
+                            factions=_kw_factions,
+                            location=_kw_loc,
+                            is_private=not _kw_bys, bystanders=_kw_bys, relationship=_kw_rel,
+                            language=_hier_lang,
+                            narrative_style=str(sess.get("narrative_style") or ""),
+                            is_speaker_player=False,
+                            is_target_player=True,
+                        )
+                        if _kp_rev.is_reverse:
+                            _hier_protocols.append(_kp_rev)
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            pass
+    _hier_violations: list[dict] = []
 
     def _clean_field(text: str, is_next: bool) -> str:
         if not text or not isinstance(text, str):
@@ -1916,6 +1985,16 @@ def sanitize_narrator_prose(
         text = sanitize_dialogue_canon_and_attraction_integrity(
             text, session=sess, result=result, actions=actions, party=party
         )
+        if _hier_protocols and not _hier_is_breach:
+            from mechanics.social.hierarchy import audit_and_guard_hierarchy_quotes
+            text, _f_viols = audit_and_guard_hierarchy_quotes(
+                text,
+                _hier_protocols,
+                language=_hier_lang,
+                is_etiquette_breach_turn=_hier_is_breach,
+            )
+            if _f_viols:
+                _hier_violations.extend(_f_viols)
         return text
 
     if result.get("scene_title") and isinstance(result["scene_title"], str):
@@ -1930,5 +2009,8 @@ def sanitize_narrator_prose(
 
     if result.get("narrative"):
         result["narrative"] = _clean_field(result["narrative"], is_next=True)
+
+    if _hier_violations:
+        result["_hierarchy_audit_violations"] = _hier_violations
 
     return result

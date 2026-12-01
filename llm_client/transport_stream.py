@@ -390,7 +390,7 @@ async def _call_llm_json_stream_live(
                                     init_err, kwargs, cache_key, model_name, max_tokens
                                 ):
                                     continue
-                                if _is_non_retriable_error(init_err):
+                                if _is_non_retriable_error(init_err) or _is_model_overloaded_error(init_err):
                                     raise
                                 err_str = str(init_err).lower()
                                 stripped = False
@@ -698,6 +698,14 @@ async def _call_llm_json_stream_live(
                     last_stream_err = e
                     if _is_non_retriable_error(e):
                         raise
+                    if _is_model_overloaded_error(e):
+                        trip_model_circuit(model_name, cooldown_sec=60.0)
+                        log.warning(
+                            "Model '%s' is unavailable/overloaded upstream (%s). Cascading immediately to next fallback candidate...",
+                            model_name,
+                            type(e).__name__,
+                        )
+                        break
 
                     err_str = str(e).lower()
                     if "stream_options" in err_str:

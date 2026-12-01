@@ -8,10 +8,13 @@ from typing import Any, Optional
 from contextlib import nullcontext
 from db import adb
 from mechanics.combat import is_in_combat
+from mechanics.narrative.intent import is_movement_intent
 from mechanics.social.relationships import safe_get_contacts
 from mechanics.system.time_engine import calculate_action_time_cost, is_sleep_action
+from mechanics.world.locations import humanize_focal_point, resolve_player_actor_key
 from models.llm_schemas import TurnOutcome
 from .encounter_narrative import ensure_enemy_encounter_narrative
+from game_engine.npcs.cast_planner import resolve_present_pose_actor
 from .generation import log
 from .phase_state import PreTurnState, PromptAssemblyState
 
@@ -39,6 +42,11 @@ async def run_post_turn_phase(
     from mechanics.system.time_engine import advance_time, apply_sleep_rest
     from mechanics.world.locations import is_location_engine_enabled
     _staged_time_op = pre_state._staged_time_op
+    _lead_fp_cname = str(
+        (party[0][0].get("name") if (party and isinstance(party[0], (tuple, list)) and isinstance(party[0][0], dict)) else (party[0].get("name") if (party and isinstance(party[0], dict)) else ""))
+        or (session.get("character_name") if isinstance(session, dict) else "")
+        or ""
+    ).strip()
     cast_plan = pre_state.cast_plan
     ctx = pre_state.ctx
     effective_location = pre_state.effective_location
@@ -536,8 +544,41 @@ async def run_post_turn_phase(
                 result["_pre_turn_consumed"] = list(pre_vitals_res["consumed_items"])
             if pre_vitals_res.get("loot_items_rolled"):
                 result["_authorized_loot"] = list(pre_vitals_res["loot_items_rolled"])
-        if pre_social_res and pre_social_res.get("faction_updates") and not result.get("faction_updates"):
-            result["faction_updates"] = list(pre_social_res["faction_updates"])
+        if pre_social_res and pre_social_res.get("faction_updates"):
+            _res_fus = result.setdefault("faction_updates", [])
+            _seen_fu = {
+                (
+                    str(f.get("faction_name") or f.get("name") or "").strip().lower(),
+                    int(f.get("delta_score") or f.get("delta") or 0),
+                    str(f.get("notes") or "").strip(),
+                )
+                for f in _res_fus
+                if isinstance(f, dict)
+            }
+            for _pfu in pre_social_res["faction_updates"]:
+                if not isinstance(_pfu, dict):
+                    continue
+                _fu_sig = (
+                    str(_pfu.get("faction_name") or _pfu.get("name") or "").strip().lower(),
+                    int(_pfu.get("delta_score") or _pfu.get("delta") or 0),
+                    str(_pfu.get("notes") or "").strip(),
+                )
+                if _fu_sig not in _seen_fu:
+                    _seen_fu.add(_fu_sig)
+                    _res_fus.append(dict(_pfu))
+        if pre_social_res and pre_social_res.get("forced_dialogue_exit_npcs"):
+            _pt_forced = {str(x).strip().lower() for x in pre_social_res["forced_dialogue_exit_npcs"] if x}
+            if _pt_forced:
+                _cur_dps = [
+                    p for p in (result.get("dialogue_partners") or [])
+                    if str(p or "").strip().lower() not in _pt_forced
+                ]
+                result["dialogue_partners"] = _cur_dps
+                if _cur_dps:
+                    result["dialogue_partner"] = _cur_dps[0]
+                else:
+                    result["dialogue_partner"] = None
+                    result["has_exited_convo"] = True
         if pre_social_res and pre_social_res.get("faction_promotion_result") and not result.get("faction_promotion_result"):
             result["faction_promotion_result"] = pre_social_res["faction_promotion_result"]
         if pre_social_res and pre_social_res.get("fulfilled_commitments") and not result.get("fulfilled_commitments"):
@@ -829,11 +870,22 @@ async def run_post_turn_phase(
             def _resolve_post_llm_location() -> tuple[str, Any, Any, Optional[str]]:
                 with db.ReadUnitOfWork() if session.get("id") else nullcontext():
                     from mechanics.world.locations.realms import get_node_realm_id
+                    _gv_post = (
+                        ctx.spatial_graph
+                        if (ctx is not None and session.get("id") and hasattr(ctx, "spatial_graph"))
+                        else None
+                    )
+                    if _gv_post is not None and not _gv_post.nodes_by_id:
+                        _gv_post = None
                     curr_nid = session.get("current_node_id") or (
                         db.resolve_node_id_from_location(session["id"], old_loc) if session.get("id") else None
                     )
                     curr_realm_id = (
-                        get_node_realm_id(session["id"], str(curr_nid))
+                        (
+                            _gv_post.realm_id_by_node.get(str(curr_nid), "")
+                            if _gv_post is not None
+                            else get_node_realm_id(session["id"], str(curr_nid))
+                        )
                         if session.get("id") and curr_nid
                         else ""
                     )
@@ -854,7 +906,11 @@ async def run_post_turn_phase(
                         )
                         # Anti-hallucination teleport wall: never cross realms without a pre-staged portal traversal
                         if cand_post_nid and curr_realm_id and not stage_info.get("crossed_realm"):
-                            cand_realm_id = get_node_realm_id(session["id"], str(cand_post_nid))
+                            cand_realm_id = (
+                                _gv_post.realm_id_by_node.get(str(cand_post_nid), "")
+                                if _gv_post is not None
+                                else get_node_realm_id(session["id"], str(cand_post_nid))
+                            )
                             if cand_realm_id and cand_realm_id != curr_realm_id:
                                 cand_post_nid = None
                         if cand_post_nid and cand_post_nid != curr_nid and session.get("id"):
@@ -862,12 +918,22 @@ async def run_post_turn_phase(
                                 from mechanics.world.locations.pathfinding import find_spatial_path
                                 from mechanics.world.locations.movement import is_movement_action
                                 has_move_or_quest_trigger = any(
-                                    (isinstance(a, dict) and (a.get("is_quest_action") or a.get("quest_id") or a.get("target_location") or a.get("target_node_id") or a.get("intent") in ("movement", "travel", "fast_travel", "move", "social_invite", "accompanied_travel")))
+                                    (isinstance(a, dict) and (a.get("is_quest_action") or a.get("quest_id") or a.get("target_location") or a.get("target_node_id") or is_movement_intent(a.get("intent")) or a.get("intent") == "social_invite"))
                                     or is_movement_action(a.get("label", "") if isinstance(a, dict) else str(a))
                                     for a in (actions or [])
                                 )
-                                if has_move_or_quest_trigger and find_spatial_path(session["id"], curr_nid, cand_post_nid):
-                                    r_loc = db.format_node_tiered_location(session["id"], cand_post_nid) or result.get("location") or old_loc
+                                if has_move_or_quest_trigger and find_spatial_path(
+                                    session["id"], curr_nid, cand_post_nid, graph_view=_gv_post
+                                ):
+                                    r_loc = (
+                                        db.format_node_tiered_location(
+                                            session["id"],
+                                            cand_post_nid,
+                                            nodes_by_id=_gv_post.nodes_by_id if _gv_post is not None else None,
+                                        )
+                                        or result.get("location")
+                                        or old_loc
+                                    )
                                     eff_nid_ov = cand_post_nid
                             except Exception:
                                 pass
@@ -889,6 +955,14 @@ async def run_post_turn_phase(
         result["location"] = new_loc
         result["current_node_id"] = new_node_id
         if focal_point is not None:
+            focal_point = await adb(
+                humanize_focal_point,
+                focal_point,
+                session_id=int(session.get("id") or 0),
+                node_id=str(new_node_id or ""),
+                scenario_key=scen_key,
+                char_name=_lead_fp_cname,
+            )
             result["focal_point"] = focal_point
         if new_loc != old_loc:
             if effective_location == new_loc:
@@ -910,7 +984,8 @@ async def run_post_turn_phase(
                 old_loc=old_loc,
                 actions=actions,
                 staged_npcs=staged_seed,
-                party=party
+                party=party,
+                stage_info=stage_info,
             )
         except Exception:
             result["npcs_present"] = staged_seed
@@ -1149,9 +1224,10 @@ async def run_post_turn_phase(
                 "unlocked_nodes": stage_info.get("unlocked_nodes") or [],
                 "consumed_key_items": stage_info.get("consumed_key_items") or [],
             }
-        if session.get("id") and new_node_id:
+        if session.get("id") and (new_node_id or stage_info.get("departed_node_id")):
             result["_staged_scene_residue"] = {
-                "node_id": new_node_id,
+                "node_id": str(new_node_id or ""),
+                "departed_node_id": str(stage_info.get("departed_node_id") or ""),
                 "unlocked_by": stage_info.get("access_gate", {}).get("unlocked_by", ""),
             }
         if stage_info.get("pending_folklore_ops"):
@@ -1768,9 +1844,66 @@ async def run_post_turn_phase(
         if new_partners and not _in_intimate_for_core and not game_engine.get_active_enemies(res):
             try:
                 from mechanics.social.conversation_choices import pin_dialogue_exit_last
-                hybrid_choices = pin_dialogue_exit_last(hybrid_choices, new_partners, max_total=8)
+                hybrid_choices = pin_dialogue_exit_last(
+                    hybrid_choices,
+                    new_partners,
+                    max_total=8,
+                )
             except Exception as _pin_err:
                 log.warning("Failed pinning dialogue exit choice: %s", _pin_err)
+
+        _pres_and_party_low = {
+            game_engine._get_npc_name(n).strip().lower()
+            for n in (res.get("npcs_present") or session.get("current_npcs") or [])
+            if game_engine._get_npc_name(n)
+        } | {
+            str(enm.get("name") or "").strip().lower()
+            for enm in (res.get("nearby_enemies") or session.get("nearby_enemies") or [])
+            if isinstance(enm, dict) and enm.get("name")
+        }
+        if isinstance(session, dict) and session.get("character_name"):
+            _pres_and_party_low.add(str(session["character_name"]).strip().lower())
+        for _pm_ch in (party or []):
+            _p_obj_ch = _pm_ch[0] if isinstance(_pm_ch, (tuple, list)) and _pm_ch else _pm_ch
+            if isinstance(_p_obj_ch, dict) and _p_obj_ch.get("name"):
+                _pres_and_party_low.add(str(_p_obj_ch["name"]).strip().lower())
+        _rej_target_low: set[str] = {
+            str(rj.get("npc") or "").strip().lower()
+            for rj in (res.get("_cast_rejections") or [])
+            if isinstance(rj, dict) and rj.get("npc")
+        }
+        _present_objs_for_pose = list(
+            res.get("npcs_present") or session.get("current_npcs") or []
+        ) + list(res.get("nearby_enemies") or session.get("nearby_enemies") or [])
+        for _ap_nm in (res.get("actor_poses") or {}):
+            _ap_str = str(_ap_nm or "").strip()
+            _ap_low = _ap_str.lower()
+            if _ap_low and _ap_low not in ("player", "you") and _ap_low not in _pres_and_party_low:
+                if not resolve_present_pose_actor(
+                    _ap_str,
+                    _present_objs_for_pose,
+                    party_names=_pres_and_party_low | {"player", "you"},
+                ):
+                    _rej_target_low.add(_ap_low)
+        for _ag_r in (
+            session.get("anomalous_agent_roster")
+            or ((session.get("extra") or {}).get("anomalous_agent_roster") if isinstance(session.get("extra"), dict) else None)
+            or []
+        ):
+            if isinstance(_ag_r, dict) and _ag_r.get("name"):
+                _ag_low = str(_ag_r["name"]).strip().lower()
+                if _ag_low not in _pres_and_party_low:
+                    _rej_target_low.add(_ag_low)
+        if _rej_target_low:
+            hybrid_choices = [
+                ch for ch in hybrid_choices
+                if not (
+                    isinstance(ch, dict)
+                    and not is_movement_intent(ch.get("intent"))
+                    and str(ch.get("intent") or "").strip().lower() != "phone_comm"
+                    and str(ch.get("target_npc") or "").strip().lower() in _rej_target_low
+                )
+            ]
 
         hybrid_choices = game_engine.order_choices_canonically(
             hybrid_choices,
@@ -1786,9 +1919,43 @@ async def run_post_turn_phase(
         res["_site_items_gained"] = _pre_turn_site_items_by_uid
 
     if isinstance(res, dict):
-        if "focal_point" in stage_info:
-            res["focal_point"] = stage_info["focal_point"]
-            session["focal_point"] = stage_info["focal_point"]
+        _end_nid_fp = str(res.get("current_node_id") or session.get("current_node_id") or "")
+        _end_sid_fp = int(session.get("id") or 0) if isinstance(session, dict) else 0
+        _llm_pose_fp = session.pop("_llm_pose_focal_point", None) if isinstance(session, dict) else None
+        _anchored_end = set(stage_info.get("anchored_actor_keys") or ())
+        _lead_end_key = resolve_player_actor_key(actions[0] if actions else None, session=session, party=party)
+        _lead_took_struct = (
+            (_lead_end_key in _anchored_end)
+            if _anchored_end
+            else bool(stage_info.get("player_took_prop_anchor_this_turn"))
+        )
+        if _llm_pose_fp and not _lead_took_struct:
+            _clean_llm_fp = await adb(
+                humanize_focal_point,
+                _llm_pose_fp,
+                session_id=_end_sid_fp,
+                node_id=_end_nid_fp,
+                scenario_key=scen_key,
+                char_name=_lead_fp_cname,
+            )
+            res["focal_point"] = _clean_llm_fp
+            session["focal_point"] = _clean_llm_fp
+        elif "focal_point" in stage_info:
+            _raw_stage_fp = stage_info["focal_point"]
+            _clean_stage_fp = (
+                await adb(
+                    humanize_focal_point,
+                    _raw_stage_fp,
+                    session_id=_end_sid_fp,
+                    node_id=_end_nid_fp,
+                    scenario_key=scen_key,
+                    char_name=_lead_fp_cname,
+                )
+                if _raw_stage_fp
+                else _raw_stage_fp
+            )
+            res["focal_point"] = _clean_stage_fp
+            session["focal_point"] = _clean_stage_fp
         if session.get("id"):
             if "previous_node_id" in session:
                 res["_staged_previous_node_id"] = session["previous_node_id"]

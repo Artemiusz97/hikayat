@@ -106,6 +106,7 @@ async def call_llm_json(
     system_zones: tuple[str, ...] | list[str] | None = None,
     output_protocol: str | None = None,
     suppress_cot: bool | None = None,
+    max_continuations: int | None = None,
 ) -> dict:
     """Call the LLM and parse a structured dict out of the response with automatic retries and failover."""
     record_tape = not _IN_STREAM_CALL.get()
@@ -143,6 +144,7 @@ async def call_llm_json(
             system_zones=system_zones,
             output_protocol=output_protocol,
             suppress_cot=suppress_cot,
+            max_continuations=max_continuations,
         )
         if record_tape:
             _append_llm_tape_entry("json", response_model=response_model, ok=True, result=res)
@@ -196,6 +198,7 @@ async def _call_llm_json_live(
     system_zones: tuple[str, ...] | list[str] | None = None,
     output_protocol: str | None = None,
     suppress_cot: bool | None = None,
+    max_continuations: int | None = None,
 ) -> dict:
     sampling_profile = _ACTIVE_SAMPLING_PROFILE.get() if not use_utility else None
     if temperature is None:
@@ -211,18 +214,44 @@ async def _call_llm_json_live(
     )
 
     is_sentinel = _is_sentinel_narration_model(response_model, output_protocol=output_protocol)
+    eff_max_continuations = (
+        max(0, int(max_continuations))
+        if max_continuations is not None
+        else (1 if (use_utility or is_sentinel) else 2)
+    )
     req_timeout = timeout if timeout is not None else LLM_REQUEST_TIMEOUT
+    utility_deadline: float | None = (
+        time.perf_counter() + float(req_timeout)
+        if (use_utility and timeout is not None)
+        else None
+    )
     last_err = None
 
     async with _semaphore:
         candidates = get_candidate_models(is_nsfw=is_nsfw, use_utility=use_utility)
         for cand_idx, (client, model_name) in enumerate(candidates):
             if cand_idx > 0:
+                if utility_deadline is not None:
+                    rem_overall = utility_deadline - time.perf_counter()
+                    if rem_overall < 3.0:
+                        log.warning(
+                            "Skipping fallback candidate '%s' for utility call; only %.1fs remaining in %.0fs budget.",
+                            model_name,
+                            max(0.0, rem_overall),
+                            float(req_timeout),
+                        )
+                        break
                 _telemetry_totals["fallback_activations"] = (
                     int(_telemetry_totals.get("fallback_activations", 0) or 0) + 1
                 )
             last_validation_feedback: tuple[str, str] | None = None
+            hit_overloaded = False
             for attempt in range(retries + 1):
+                attempt_budget = (
+                    min(float(req_timeout), max(2.0, utility_deadline - time.perf_counter()))
+                    if utility_deadline is not None
+                    else float(req_timeout)
+                )
                 t0 = time.perf_counter()
                 try:
                     base_url = str(getattr(client, "base_url", ""))
@@ -266,7 +295,7 @@ async def _call_llm_json_live(
                         "temperature": temperature,
                         "max_tokens": req_max_tokens,
                         "messages": list(attempt_messages),
-                        "timeout": req_timeout,
+                        "timeout": attempt_budget,
                     }
                     if not use_utility and cache_key not in _PENALTY_PARAM_UNSUPPORTED:
                         kwargs["presence_penalty"] = live_pres_penalty
@@ -279,7 +308,7 @@ async def _call_llm_json_live(
                     def _sync_attempt_timeout() -> None:
                         if timeout is None:
                             return
-                        rem_t = float(req_timeout) - (time.perf_counter() - t0)
+                        rem_t = attempt_budget - (time.perf_counter() - t0)
                         if rem_t <= 0.5:
                             raise TimeoutError("Request timed out.")
                         kwargs["timeout"] = max(2.0, rem_t)
@@ -442,7 +471,7 @@ async def _call_llm_json_live(
                     usage_obj = None
                     elapsed_ms = 0
 
-                    while continuation_count <= 2:
+                    while continuation_count <= eff_max_continuations:
                         if not response:
                             while True:
                                 try:
@@ -547,11 +576,22 @@ async def _call_llm_json_live(
                         if is_done_now:
                             break
 
-                        if continuation_count >= 2:
+                        if continuation_count >= eff_max_continuations:
                             log.warning(
                                 "Max auto-continuations reached, proceeding with potentially truncated output."
                             )
                             break
+
+                        if timeout is not None:
+                            rem_cont = attempt_budget - (time.perf_counter() - t0)
+                            if rem_cont < 6.0:
+                                log.warning(
+                                    "Skipping batch auto-continuation for '%s'; only %.1fs remaining in %.0fs budget.",
+                                    model_name,
+                                    max(0.0, rem_cont),
+                                    attempt_budget,
+                                )
+                                break
 
                         clean_raw_for_context = _normalize_truncated_prefix(
                             re.sub(r"(\n\s*){4,}", "\n", raw)
@@ -638,7 +678,10 @@ async def _call_llm_json_live(
                         retries + 1,
                         e,
                     )
-                    if _is_non_retriable_error(e) or _is_model_overloaded_error(e):
+                    is_overloaded = _is_model_overloaded_error(e)
+                    if is_overloaded:
+                        hit_overloaded = True
+                    if _is_non_retriable_error(e) or is_overloaded:
                         log.warning(
                             "Encountered non-retriable or overloaded error (%s). Cascading immediately to next candidate...",
                             type(e).__name__,
@@ -647,7 +690,7 @@ async def _call_llm_json_live(
                     if attempt < retries:
                         await _backoff_sleep(attempt, error=e)
 
-            if retries > 0:
+            if retries > 0 or hit_overloaded:
                 trip_model_circuit(model_name)
             if cand_idx + 1 < len(candidates):
                 log.warning(
@@ -730,6 +773,7 @@ async def _call_llm_text_live(
     async with _semaphore:
         candidates = get_candidate_models(is_nsfw=is_nsfw, use_utility=use_utility)
         for cand_idx, (client, model_name) in enumerate(candidates):
+            hit_overloaded = False
             for attempt in range(retries + 1):
                 t0 = time.perf_counter()
                 try:
@@ -779,7 +823,10 @@ async def _call_llm_text_live(
                         retries + 1,
                         e,
                     )
-                    if _is_non_retriable_error(e) or _is_model_overloaded_error(e):
+                    is_overloaded = _is_model_overloaded_error(e)
+                    if is_overloaded:
+                        hit_overloaded = True
+                    if _is_non_retriable_error(e) or is_overloaded:
                         log.warning(
                             "Encountered non-retriable or overloaded error (%s). Cascading immediately to next candidate...",
                             type(e).__name__,
@@ -788,7 +835,7 @@ async def _call_llm_text_live(
                     if attempt < retries:
                         await _backoff_sleep(attempt, error=e)
 
-            if retries > 0:
+            if retries > 0 or hit_overloaded:
                 trip_model_circuit(model_name)
             if cand_idx + 1 < len(candidates):
                 log.warning(

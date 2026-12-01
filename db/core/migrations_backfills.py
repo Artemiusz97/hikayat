@@ -1100,3 +1100,97 @@ def _migrate_contacts_intimacy_profiles(conn: sqlite3.Connection) -> int:
         migrated_count += 1
 
     return migrated_count
+
+
+def _migrate_world_edges_propagation_v65(
+    conn: sqlite3.Connection,
+    session_id: int | None = None,
+    *,
+    only_null_or_empty: bool = False,
+) -> int:
+    """Idempotently backfills `sound_transmission` and `has_sightline` on `world_edges` from `edge_type`."""
+    has_tbl = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='world_edges' LIMIT 1"
+    ).fetchone()
+    if not has_tbl:
+        return 0
+    cols = {
+        (r["name"] if isinstance(r, sqlite3.Row) else r[1])
+        for r in conn.execute("PRAGMA table_info(world_edges)").fetchall()
+    }
+    if "sound_transmission" not in cols or "has_sightline" not in cols:
+        return 0
+
+    norm_expr = "LOWER(REPLACE(REPLACE(TRIM(COALESCE(edge_type, '')), '-', '_'), ' ', '_'))"
+    unset_expr = (
+        "(sound_transmission IS NULL OR TRIM(sound_transmission) = '' OR has_sightline IS NULL)"
+        if only_null_or_empty
+        else (
+            "(sound_transmission IS NULL OR TRIM(sound_transmission) = '' "
+            "OR (LOWER(TRIM(sound_transmission)) = 'muffled' AND COALESCE(has_sightline, 0) = 0))"
+        )
+    )
+    sess_clause = " AND session_id = ?" if session_id is not None else ""
+    sess_params: tuple[int, ...] = (int(session_id),) if session_id is not None else ()
+
+    blocked_types = (
+        "'portal','planar_portal','dimensional_rift','ftl_jump','shuttle_route',"
+        "'leyline_spirit_passage','transit_hub','transit','cross_zone',"
+        "'soundproof','soundproof_door','airlock','blast_door'"
+    )
+    open_sight_types = "'archway','courtyard','pathway','glass_partition','glass','open_arch'"
+    open_blind_types = "'hallway','internal','stairs','stairwell','corridor'"
+
+    updated = 0
+    cur = conn.execute(
+        f"""UPDATE world_edges
+            SET sound_transmission = 'blocked', has_sightline = 0
+            WHERE {unset_expr}
+              AND ({norm_expr} IN ({blocked_types})
+                   OR {norm_expr} LIKE '%portal%'
+                   OR {norm_expr} LIKE '%rift%'
+                   OR {norm_expr} LIKE '%soundproof%'
+                   OR {norm_expr} LIKE '%leyline%'
+                   OR {norm_expr} LIKE '%transit_hub%')
+              {sess_clause}""",
+        sess_params,
+    )
+    updated += int(cur.rowcount or 0)
+
+    cur = conn.execute(
+        f"""UPDATE world_edges
+            SET sound_transmission = 'open', has_sightline = 1
+            WHERE {unset_expr}
+              AND {norm_expr} IN ({open_sight_types})
+              {sess_clause}""",
+        sess_params,
+    )
+    updated += int(cur.rowcount or 0)
+
+    cur = conn.execute(
+        f"""UPDATE world_edges
+            SET sound_transmission = 'open', has_sightline = 0
+            WHERE {unset_expr}
+              AND {norm_expr} IN ({open_blind_types})
+              {sess_clause}""",
+        sess_params,
+    )
+    updated += int(cur.rowcount or 0)
+
+    cur = conn.execute(
+        f"""UPDATE world_edges
+            SET sound_transmission = CASE
+                    WHEN LOWER(TRIM(COALESCE(sound_transmission, ''))) IN ('open', 'muffled', 'blocked')
+                        THEN LOWER(TRIM(sound_transmission))
+                    ELSE 'muffled'
+                END,
+                has_sightline = COALESCE(has_sightline, 0)
+            WHERE (sound_transmission IS NULL
+                   OR TRIM(sound_transmission) = ''
+                   OR LOWER(TRIM(sound_transmission)) NOT IN ('open', 'muffled', 'blocked')
+                   OR has_sightline IS NULL)
+              {sess_clause}""",
+        sess_params,
+    )
+    updated += int(cur.rowcount or 0)
+    return updated

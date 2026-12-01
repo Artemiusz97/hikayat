@@ -94,6 +94,9 @@ _PRESERVED_EXTRA_CHOICE_KEYS = (
     "_intimate_scene_choice",
     "pickup_item_name",
     "_stealth_injected",
+    "target_prop_slug",
+    "prop_action",
+    "_tactical_cover_choice",
 )
 
 
@@ -1105,6 +1108,152 @@ def _prune_absent_completed_and_unowned(
     return cleaned
 
 
+def _inject_context_gated_tactical_cover_choice(
+    cleaned: list[dict],
+    *,
+    sess_st_check: dict | None,
+    scenario: str,
+    location: str,
+    char: dict | None,
+    session_id: int | None,
+    intimate_ctx: dict,
+    is_stealth_warranted: bool,
+    in_dialogue: bool = False,
+) -> list[dict]:
+    """Injects at most 1 tactical cover choice when stealth/warning applies or a player is already in cover."""
+    if not isinstance(sess_st_check, dict):
+        return cleaned
+
+    from mechanics.world.locations import STEP_OUT_COVER_KEYWORDS, TAKE_COVER_KEYWORDS, get_player_anchor_record
+
+    uid = (char or {}).get("user_id") if isinstance(char, dict) else None
+    char_nm = str((char or {}).get("name") or "") if isinstance(char, dict) else ""
+    anchor_rec = get_player_anchor_record(sess_st_check, user_id=uid, char_name=char_nm)
+    in_cover = bool(anchor_rec.get("cover_active"))
+
+    stage_st = sess_st_check.get("scene_stage_state") if isinstance(sess_st_check.get("scene_stage_state"), dict) else {}
+    has_warning = bool(stage_st.get("sightline_warning_turn") or stage_st.get("acoustic_warning_turn"))
+    if (in_dialogue or intimate_ctx.get("is_active_intimate")) and not has_warning and not in_cover:
+        return cleaned
+    from mechanics.combat import is_in_combat
+    if is_in_combat(sess_st_check):
+        return cleaned
+
+    if not is_stealth_warranted and not has_warning and not in_cover:
+        return cleaned
+
+    for c in cleaned:
+        if not isinstance(c, dict):
+            continue
+        lbl_low = str(c.get("label") or "").lower()
+        if in_cover:
+            if (
+                c.get("_tactical_cover_choice")
+                or c.get("sub_intent") == "step_out_cover"
+                or any(k in lbl_low for k in STEP_OUT_COVER_KEYWORDS)
+            ):
+                return cleaned
+        else:
+            if (
+                c.get("_tactical_cover_choice")
+                or c.get("prop_action") == "hide"
+                or c.get("sub_intent") in ("hide", "step_out_cover")
+                or any(k in lbl_low for k in (*TAKE_COVER_KEYWORDS, *STEP_OUT_COVER_KEYWORDS))
+            ):
+                return cleaned
+
+    from localization import format_room_anchor_template
+    from mechanics.world.locations.seeds import classify_node_prop, get_detailed_node_props, get_room_contextual_props, slugify_location
+
+    lang = str(sess_st_check.get("narration_language") or sess_st_check.get("language") or "en").lower().strip()[:2]
+
+    tactical_choice: dict | None = None
+    if in_cover:
+        raw_fp = str(anchor_rec.get("focal_point") or "").strip()
+        raw_slug = str(anchor_rec.get("anchor_prop_slug") or "").strip()
+        curr_prop = raw_fp or (
+            raw_slug.replace("_", " ").replace("-", " ").strip().title() if raw_slug else "cover"
+        )
+        tactical_choice = {
+            "label": format_room_anchor_template("step_out_prop", curr_prop, language=lang),
+            "stat": "NONE",
+            "requirement": 0,
+            "mp_cost": 0,
+            "intent": "movement",
+            "sub_intent": "step_out_cover",
+            "target_prop_slug": str(anchor_rec.get("anchor_prop_slug") or ""),
+            "prop_action": "move",
+            "_tactical_cover_choice": True,
+            "_server_stamped": True,
+        }
+    else:
+        sid_val = int(session_id or sess_st_check.get("id") or 0)
+        curr_nid = str(sess_st_check.get("current_node_id") or "").strip()
+        if not curr_nid and sid_val and location:
+            try:
+                curr_nid = str(db.resolve_node_id_from_location(sid_val, location) or "").strip()
+            except Exception:
+                curr_nid = ""
+        detailed_props: list[dict] = []
+        if curr_nid:
+            try:
+                detailed_props = get_detailed_node_props(sid_val, curr_nid, scenario_key=scenario, char_name=char_nm)
+            except Exception:
+                detailed_props = []
+        if not detailed_props and location:
+            detailed_props = [
+                {**classify_node_prop(p_lbl), "slug": slugify_location(p_lbl)}
+                for p_lbl in get_room_contextual_props(location)
+            ]
+        cover_cands = [
+            (idx, p)
+            for idx, p in enumerate(detailed_props)
+            if isinstance(p, dict) and p.get("name") and (p.get("is_hiding_spot") or int(p.get("cover_bonus") or 0) >= 2)
+        ]
+        if cover_cands:
+            _, best_prop = min(
+                cover_cands,
+                key=lambda item: (
+                    -int(item[1].get("cover_bonus") or 0),
+                    0 if item[1].get("is_hiding_spot") else 1,
+                    item[0],
+                ),
+            )
+            tactical_choice = {
+                "label": format_room_anchor_template("take_cover_prop", best_prop["name"], language=lang),
+                "stat": "NONE",
+                "requirement": 0,
+                "mp_cost": 0,
+                "intent": "stealth_covert",
+                "sub_intent": "hide",
+                "action_category": "stealth",
+                "is_stealth": True,
+                "stance": "stealth",
+                "target_prop_slug": str(best_prop.get("slug") or ""),
+                "prop_action": "hide",
+                "_tactical_cover_choice": True,
+                "_server_stamped": True,
+            }
+
+    if not tactical_choice:
+        return cleaned
+
+    out = list(cleaned)
+    exit_idx = next(
+        (
+            i
+            for i, c in enumerate(out)
+            if isinstance(c, dict) and (c.get("_pinned_dialogue_exit") or c.get("intent") == "dialogue_exit" or c.get("ends_dialogue"))
+        ),
+        None,
+    )
+    if exit_idx is not None:
+        out.insert(exit_idx, tactical_choice)
+    else:
+        out.append(tactical_choice)
+    return out
+
+
 def _finalize_post_enrichment_filters(
     cleaned: list[dict],
     *,
@@ -1118,6 +1267,7 @@ def _finalize_post_enrichment_filters(
     departed_npcs: list | None,
     is_non_combat: bool,
     intimate_ctx: dict,
+    session: dict | None = None,
 ) -> list[dict]:
     """Sleep gating, quest waypoint tagging, universal intent stamping, replenishment, and stealth pruning."""
     from mechanics.narrative.choice_generator import (
@@ -1439,21 +1589,25 @@ def _finalize_post_enrichment_filters(
             pass
 
     # Prune unwarranted stealth choices and locked-out failed stealth choices
-    try:
-        sess_st_check = (
+    sess_st_check = (
+        dict(session)
+        if isinstance(session, dict)
+        else (
             db.get_session(session_id)
             if session_id
             else {"scenario": scenario, "current_location": location}
         )
-        if isinstance(sess_st_check, dict):
-            sess_st_check = dict(sess_st_check)
-            if location:
-                sess_st_check["current_location"] = location
-            if scenario:
-                sess_st_check["scenario"] = scenario
-        st_warranted = is_stealth_context_warranted(sess_st_check) or bool(
-            any_actor_hidden(sess_st_check)
-        )
+    )
+    if isinstance(sess_st_check, dict):
+        sess_st_check = dict(sess_st_check)
+        if location:
+            sess_st_check["current_location"] = location
+        if scenario:
+            sess_st_check["scenario"] = scenario
+    st_warranted_ctx = False
+    try:
+        st_warranted_ctx = bool(is_stealth_context_warranted(sess_st_check))
+        st_warranted = st_warranted_ctx or bool(any_actor_hidden(sess_st_check))
         filtered_st: list[dict] = []
         for c in cleaned:
             if not isinstance(c, dict):
@@ -1462,10 +1616,16 @@ def _finalize_post_enrichment_filters(
             c_lbl_low = c_lbl.lower()
             if is_stealth_choice_locked_out(sess_st_check, label=c_lbl):
                 continue
+            _stage_st_chk = sess_st_check.get("scene_stage_state") if isinstance(sess_st_check, dict) and isinstance(sess_st_check.get("scene_stage_state"), dict) else {}
+            _has_active_barrier = bool(
+                isinstance(_stage_st_chk.get("active_threshold_barrier"), dict)
+                and (_stage_st_chk["active_threshold_barrier"].get("barrier_node_id") or _stage_st_chk["active_threshold_barrier"].get("label"))
+            )
             is_barrier_c = bool(
                 c.get("_priority_slot")
                 or c.get("_stealth_injected")
                 or c.get("is_phase2_choice")
+                or _has_active_barrier
                 or "outside the locked entrance" in str(location or "").lower()
             )
             if not st_warranted and not is_barrier_c:
@@ -1536,6 +1696,21 @@ def _finalize_post_enrichment_filters(
     except Exception:
         pass
 
+    try:
+        cleaned = _inject_context_gated_tactical_cover_choice(
+            cleaned,
+            sess_st_check=sess_st_check,
+            scenario=scenario,
+            location=location,
+            char=char,
+            session_id=session_id,
+            intimate_ctx=intimate_ctx,
+            is_stealth_warranted=st_warranted_ctx,
+            in_dialogue=bool(partners_list),
+        )
+    except Exception:
+        pass
+
     return cleaned
 
 
@@ -1552,6 +1727,7 @@ def clean_choices_impl(
     current_npcs: list = None,
     session_id: int = None,
     departed_npcs: list = None,
+    session: dict = None,
 ) -> list:
     if choices is _UNSET:
         choices = cls if isinstance(cls, list) else []
@@ -1627,6 +1803,7 @@ def clean_choices_impl(
         departed_npcs=departed_npcs,
         is_non_combat=is_non_combat,
         intimate_ctx=intimate_ctx,
+        session=session,
     )
 
 
@@ -1639,6 +1816,7 @@ def sanitize_and_diversify_choices(
     current_npcs: list = None,
     session_id: int = None,
     departed_npcs: list = None,
+    session: dict = None,
 ) -> list:
     """Framework-agnostic entrypoint for cleaning and diversifying scene choices."""
     return clean_choices_impl(
@@ -1651,4 +1829,5 @@ def sanitize_and_diversify_choices(
         current_npcs=current_npcs,
         session_id=session_id,
         departed_npcs=departed_npcs,
+        session=session,
     )

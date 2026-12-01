@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Mapping
 import db
 import scenario_data
 from .seeds import *
-from .seeds import build_node_props_index
+from .seeds import build_node_props_index, slugify_location
 
 def _is_npc_aware_of_secret_residue(
     npc: Any,
@@ -178,8 +178,11 @@ def build_node_sensory_and_memory_block(
     lines = [
         f"- Physical Environment & Atmosphere: {'Enclosed Interior' if is_enc else 'Open-Air Exterior'} | {lighting} | {acoustics}."
     ]
+    detailed_props = get_detailed_node_props(session_id, curr_node.get("node_id", ""), scenario_key=scen_key)
     raw_room_atm = str(curr_node.get("atmosphere") or "").strip()
-    if raw_room_atm and str(curr_node.get("node_type") or "").upper() == "ROOM":
+    is_room_node = str(curr_node.get("node_type") or "").upper() == "ROOM"
+    room_sensory = ""
+    if raw_room_atm and is_room_node:
         room_sensory = raw_room_atm
         if raw_room_atm.startswith("{"):
             try:
@@ -187,8 +190,39 @@ def build_node_sensory_and_memory_block(
                 room_sensory = str(parsed_atm.get("sensory") or "").strip()
             except Exception:
                 room_sensory = ""
-        if room_sensory and room_sensory not in lines[0]:
-            lines.append(f"- Room Atmosphere & Sensory: {room_sensory}")
+    if is_room_node and not room_sensory and detailed_props:
+        sensory_props = [p["name"] for p in detailed_props if p.get("is_sensory")]
+        hiding_props = [p["name"] for p in detailed_props if p.get("is_hiding_spot")]
+        clue_props = [p["name"] for p in detailed_props if p.get("is_clue_container")]
+        feat_names = (sensory_props + clue_props + hiding_props + [p["name"] for p in detailed_props])
+        dedup_feats: list[str] = []
+        for fn in feat_names:
+            if fn and fn not in dedup_feats:
+                dedup_feats.append(fn)
+            if len(dedup_feats) >= 2:
+                break
+        if dedup_feats:
+            amb_space = "sheltered interior" if is_enc else "open-air grounds"
+            feat_phrase = " and ".join(dedup_feats)
+            room_sensory = f"Quiet {time_block} texture across this {amb_space}, anchored by {feat_phrase}."
+    if room_sensory and room_sensory not in lines[0]:
+        lines.append(f"- Room Atmosphere & Sensory: {room_sensory}")
+
+    if curr_nid:
+        try:
+            from .propagation import build_adjacent_acoustic_bleed_line
+            bleed_line = build_adjacent_acoustic_bleed_line(
+                int(session_id or 0),
+                curr_nid,
+                current_day=int(current_day or 1),
+                current_minute=int(480 if current_minute is None else current_minute),
+                scen_key=scen_key,
+                session=sess_row,
+            )
+            if bleed_line:
+                lines.append(f"- Adjacent Ambient Acoustics: {bleed_line}")
+        except Exception:
+            pass
 
     # Curfew & After-Hours Trespassing tension check
     c_start = curr_node.get("curfew_start_min")
@@ -362,13 +396,23 @@ def build_node_sensory_and_memory_block(
     except Exception:
         pass
 
-    detailed_props = get_detailed_node_props(session_id, curr_node.get("node_id", ""), scenario_key=scen_key)
-    room_props = [p["name"] for p in detailed_props] if detailed_props else get_node_props(session_id, curr_node.get("node_id", ""), scenario_key=scen_key)
+    room_props = (
+        [f"[{p['slug']}] {p['name']}" for p in detailed_props if p.get("name") and p.get("slug")]
+        if detailed_props
+        else [
+            f"[{slugify_location(pn)}] {pn}"
+            for pn in get_node_props(session_id, curr_node.get("node_id", ""), scenario_key=scen_key)
+            if pn
+        ]
+    )
     if room_props:
-        lines.append(f"- Room Props & Micro-Anchors (for `focal_point` positioning): {', '.join(room_props)}.")
+        lines.append(f"- Room Props & Micro-Anchors (`[slug]` for `target_prop_slug` / `anchor_prop`): {', '.join(room_props)}.")
         searched_props = [p["name"] for p in detailed_props if p.get("is_searched") or p.get("is_looted")]
         if searched_props:
             lines.append(f"- Previously Searched Props: {', '.join(searched_props)}.")
+        disturbed_props = [p["name"] for p in detailed_props if p.get("disturbed")]
+        if disturbed_props:
+            lines.append(f"- Disturbed Props: {', '.join(disturbed_props)}.")
 
     return "\n".join(lines)
 
@@ -655,7 +699,7 @@ def format_llm_location_context(
             f"- Directly Traversable Adjacent Pathways (Edges):\n{edges_text}\n\n"
             f"- SPATIAL MOVEMENT & DIALOGUE GATING RULE:\n"
             f"  1. If the player's choice is a TRAVEL / MOVEMENT action: select one of the adjacent nodes above and output its node ID in `destination_node_id` (e.g. '{sample_node_id}').\n"
-            f"  2. If the player is NOT traveling (dialogue, social chat, skill check, observation, romantic/intimate encounter, sitting down): leave `destination_node_id` as null/empty, keep `location` identical, and update `focal_point` for micro-positioning (e.g. 'Leaning against the glass panes', 'At the teacher\\'s desk'). The macro location will strictly NOT change.\n\n"
+            f"  2. If the player is NOT traveling (dialogue, social chat, skill check, observation, romantic/intimate encounter, sitting down): leave `destination_node_id` as null/empty, keep `location` identical, and update `focal_point` (and optional `@@META` `pose:` `anchor_prop=` / `proximity=` or `@@CHOICES` `target_prop_slug=` using a listed `[slug]` prop) for micro-positioning. The macro location will strictly NOT change.\n\n"
         )
 
     realm_block = ""
@@ -669,7 +713,7 @@ def format_llm_location_context(
                 if curr_r.get("is_mobile_vessel") and curr_r.get("docked_realm_name"):
                     flags.append(f"Docked at: {curr_r['docked_realm_name']}")
                 if curr_r.get("realm_kind") == "spirit_world":
-                    safe_m_fmt = int(curr_min or 480) % 1440
+                    safe_m_fmt = int(480 if curr_min is None else curr_min) % 1440
                     tide_lbl = (
                         "Silver Mist-Tide (06:00-17:59; soft perpetual twilight mist)"
                         if 360 <= safe_m_fmt < 1080

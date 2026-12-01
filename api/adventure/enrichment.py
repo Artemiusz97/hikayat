@@ -282,11 +282,21 @@ def _enrich_session_for_client_body(
 
     scen_key_check = scenario_data.resolve_scenario_key(session.get("scenario"))
     from scenario_data import is_nsfw_scenario, get_scenario_tags
-    from mechanics.system.phone import scenario_has_smartphone
+    from mechanics.system.phone import get_phone_branding, scenario_has_smartphone
     session["is_nsfw"] = is_nsfw_scenario(scen_key_check)
     session["scenario_tags"] = get_scenario_tags(scen_key_check)
     session["scenario_display_name"] = get_scenario_display_name(scen_key_check)
     session["smartphone_available"] = bool(scenario_has_smartphone(scen_key_check))
+    _ui_lang_check = str(
+        (user_settings or {}).get("ui_language")
+        or (user_settings or {}).get("language")
+        or session.get("ui_language")
+        or session.get("language")
+        or "en"
+    )
+    _ph_branding_hint = get_phone_branding(scen_key_check, session=session, language=_ui_lang_check)
+    session["phone_device_key"] = str(_ph_branding_hint.get("device_key") or "smartphone")
+    session["phone_device_name"] = str(_ph_branding_hint.get("device_name") or "📱 Smartphone")
     current_loc_check = str(session.get("current_location") or "")
     from mechanics.system.time_engine import get_location_sleep_context
     session["sleep_context"] = get_location_sleep_context(
@@ -325,7 +335,11 @@ def _enrich_session_for_client_body(
     session["staff_keeper"] = staff_keeper_name
 
     day = int(session.get("current_day", 1) or 1)
-    minute = int(session.get("current_minute", 480) or 480)
+    _raw_min = session.get("current_minute")
+    try:
+        minute = 480 if (_raw_min is None or (isinstance(_raw_min, str) and not _raw_min.strip())) else int(_raw_min)
+    except (TypeError, ValueError):
+        minute = 480
     try:
         from mechanics.system.time_engine import get_day_of_week, get_time_of_day_phase
         from mechanics.world.world_schedule import is_weekend
@@ -1003,19 +1017,40 @@ def _enrich_session_for_client_body(
             n_dict["track"] = (c_rec.get("track") if isinstance(c_rec, dict) else None) or n_dict.get("track", "platonic")
 
             # 3. Synchronize intimate excitement meter (when applicable)
-            exc_actors = (phys_st.get("excitement") or {}).get("actors") or {}
+            from mechanics.social.intimate_excitement import derive_excitement_status_key
+            exc_root = (phys_st.get("excitement") or {}) if isinstance(phys_st, dict) else {}
+            exc_actors = exc_root.get("actors") or {}
             matched_exc_key = match_actor_key(n_name, exc_actors) if exc_actors else ""
             exc_data = exc_actors.get(matched_exc_key) or {}
+
+            climax_st = (phys_st.get("climax_state") or {}) if isinstance(phys_st, dict) else {}
+            partner_climaxes_map = (
+                climax_st.get("partner_climaxes")
+                if isinstance(climax_st.get("partner_climaxes"), dict)
+                else {}
+            )
+            matched_clim_key = match_actor_key(n_name, partner_climaxes_map) if partner_climaxes_map else ""
+            in_partner_climaxes = bool(partner_climaxes_map.get(matched_clim_key)) if matched_clim_key else False
 
             partner_meter_data = None
             hist_entries = session.get("history") or []
             last_intimate = None
             for h_entry in reversed(hist_entries[-3:]):
-                if isinstance(h_entry, dict) and h_entry.get("intimate_update"):
-                    last_intimate = h_entry["intimate_update"]
-                    break
+                if isinstance(h_entry, dict):
+                    cand_iu = h_entry.get("intimate_update") or (
+                        (h_entry.get("outcome") or {}).get("intimate_update")
+                        if isinstance(h_entry.get("outcome"), dict)
+                        else None
+                    )
+                    if isinstance(cand_iu, dict):
+                        last_intimate = cand_iu
+                        break
 
-            if isinstance(last_intimate, dict) and last_intimate.get("active"):
+            if isinstance(last_intimate, dict) and (
+                last_intimate.get("active")
+                or last_intimate.get("turn_off_triggered")
+                or last_intimate.get("turn_off_terminated")
+            ):
                 p_meters = last_intimate.get("partner_meters") or []
                 for pm in p_meters:
                     if isinstance(pm, dict) and match_actor_key(n_name, {pm.get("name", ""): pm}):
@@ -1026,29 +1061,47 @@ def _enrich_session_for_client_body(
                     if match_actor_key(n_name, {p_name: True}):
                         partner_meter_data = {
                             "meter": last_intimate.get("partner_meter", 0),
-                            "status": last_intimate.get("act_type", ""),
-                            "climaxed": last_intimate.get("simultaneous_partner_climax", False),
+                            "delta": last_intimate.get("partner_delta", 0),
+                            "status": last_intimate.get("partner_status") or "",
+                            "status_key": last_intimate.get("partner_status_key") or "",
+                            "climaxed": bool(last_intimate.get("partner_climaxed", False)),
                         }
 
             exc_meter = None
+            exc_delta = 0
             exc_status = ""
+            exc_status_key = ""
             exc_climaxed = False
             exc_active = False
 
             if exc_data:
-                exc_meter = int(exc_data.get("meter", 0))
+                exc_meter = int(exc_data.get("meter", 0) or 0)
+                raw_delta = exc_data.get("delta")
+                if raw_delta is None and partner_meter_data:
+                    raw_delta = partner_meter_data.get("delta", 0)
+                exc_delta = int(raw_delta or 0)
                 exc_status = str(exc_data.get("status") or "")
-                exc_climaxed = bool(exc_data.get("climaxed", False))
-                exc_active = bool((phys_st.get("excitement") or {}).get("active", False) or exc_meter > 0)
+                exc_status_key = str(exc_data.get("status_key") or "") or derive_excitement_status_key(exc_status, exc_meter)
+                exc_climaxed = bool(
+                    in_partner_climaxes
+                    or int(exc_data.get("climaxes_count", 0) or 0) > 0
+                    or exc_data.get("climaxed", False)
+                    or (partner_meter_data is not None and bool(partner_meter_data.get("climaxed", False)))
+                )
+                exc_active = bool(exc_root.get("active", False) or exc_meter > 0)
             elif partner_meter_data:
-                exc_meter = int(partner_meter_data.get("meter", 0))
+                exc_meter = int(partner_meter_data.get("meter", 0) or 0)
+                exc_delta = int(partner_meter_data.get("delta", 0) or 0)
                 exc_status = str(partner_meter_data.get("status") or "")
-                exc_climaxed = bool(partner_meter_data.get("climaxed", False))
+                exc_status_key = str(partner_meter_data.get("status_key") or "") or derive_excitement_status_key(exc_status, exc_meter)
+                exc_climaxed = bool(in_partner_climaxes or partner_meter_data.get("climaxed", False))
                 exc_active = True
 
             if exc_active and exc_meter is not None:
                 n_dict["excitement_meter"] = exc_meter
+                n_dict["excitement_delta"] = exc_delta
                 n_dict["excitement_status"] = exc_status
+                n_dict["excitement_status_key"] = exc_status_key
                 n_dict["excitement_climaxed"] = exc_climaxed
                 n_dict["excitement_active"] = True
 
@@ -1312,6 +1365,115 @@ def _enrich_session_for_client_body(
             "flavor": str(cs_raw.get("flavor") or ""),
             "overflow_count": int(cs_raw.get("overflow_count") or 0),
         }
+
+    # Phase 1 Micro-Spatial HUD Payload (zero raw stat/cover integers)
+    from mechanics.world.locations import humanize_focal_point
+    _hud_scen = str(session.get("scenario") or "")
+    curr_nid_hud = str(session.get("current_node_id") or "").strip()
+    if not curr_nid_hud and sid_int and current_loc_check:
+        try:
+            curr_nid_hud = str(db.resolve_node_id_from_location(sid_int, current_loc_check) or "").strip()
+        except Exception:
+            curr_nid_hud = ""
+    _hud_char_name = str(session.get("character_name") or "").strip()
+    stage_st_raw = session.get("scene_stage_state") if isinstance(session.get("scene_stage_state"), dict) else {}
+    raw_p_anchors = stage_st_raw.get("player_anchors") if isinstance(stage_st_raw.get("player_anchors"), dict) else {}
+    clean_p_anchors: dict[str, dict[str, Any]] = {}
+    for pk, pv in raw_p_anchors.items():
+        if isinstance(pv, dict):
+            raw_pv_fp = str(pv.get("focal_point") or "")
+            pv_cname = str(pv.get("char_name") or (_hud_char_name if len(raw_p_anchors) <= 1 else "") or "").strip()
+            _pv_entry: dict[str, Any] = {
+                "focal_point": humanize_focal_point(
+                    raw_pv_fp,
+                    session_id=sid_int,
+                    node_id=curr_nid_hud,
+                    scenario_key=_hud_scen,
+                    char_name=pv_cname,
+                ),
+                "anchor_prop_slug": str(pv.get("anchor_prop_slug") or ""),
+                "cover_active": bool(pv.get("cover_active", False)),
+            }
+            if pv_cname:
+                _pv_entry["char_name"] = pv_cname
+            clean_p_anchors[str(pk)] = _pv_entry
+    raw_barrier = stage_st_raw.get("active_threshold_barrier")
+    clean_barrier = None
+    if isinstance(raw_barrier, dict) and (raw_barrier.get("barrier_node_id") or raw_barrier.get("label")):
+        clean_barrier = {
+            "barrier_node_id": str(raw_barrier.get("barrier_node_id") or ""),
+            "label": str(raw_barrier.get("label") or ""),
+            "reason_code": str(raw_barrier.get("reason_code") or ""),
+            "node_name": str(raw_barrier.get("node_name") or ""),
+        }
+    raw_sess_fp = str(session.get("focal_point") or "")
+    session["focal_point"] = humanize_focal_point(
+        raw_sess_fp,
+        session_id=sid_int,
+        node_id=curr_nid_hud,
+        scenario_key=_hud_scen,
+        char_name=_hud_char_name,
+    )
+    session["player_anchors"] = clean_p_anchors
+    session["active_threshold_barrier"] = clean_barrier
+
+    anchored_by_slug: dict[str, list[str]] = {}
+    for npc_hud in (session.get("current_npcs") or []):
+        if not isinstance(npc_hud, dict):
+            continue
+        npc_nm_hud = str(npc_hud.get("name") or "").strip()
+        if not npc_nm_hud:
+            continue
+        mb_hud = npc_hud.get("micro_blocking")
+        if not isinstance(mb_hud, dict) and isinstance(stage_st_raw.get(npc_nm_hud.lower()), dict):
+            mb_hud = stage_st_raw[npc_nm_hud.lower()].get("micro_blocking")
+        if isinstance(mb_hud, dict) and mb_hud.get("anchor_prop_slug"):
+            anchored_by_slug.setdefault(str(mb_hud["anchor_prop_slug"]).strip(), []).append(npc_nm_hud)
+
+    room_props_hud: list[dict[str, Any]] = []
+    if curr_nid_hud or current_loc_check:
+        try:
+            from mechanics.world.locations.seeds import (
+                classify_node_prop as _cnp_hud,
+                cover_tier_from_bonus as _ctb_hud,
+                get_detailed_node_props as _gdnp_hud,
+                get_room_contextual_props as _grcp_hud,
+                slugify_location as _slug_hud,
+            )
+            cur_day_hud = int(session.get("current_day") or 1)
+            raw_det_hud = (
+                _gdnp_hud(
+                    sid_int,
+                    curr_nid_hud,
+                    scenario_key=scen_key_check,
+                    char_name=str((char or {}).get("name") or ""),
+                    current_day=cur_day_hud,
+                )
+                if curr_nid_hud
+                else [
+                    {**_cnp_hud(p_lbl), "slug": _slug_hud(p_lbl), "is_searched": False, "is_looted": False, "cover_active": False, "disturbed": False}
+                    for p_lbl in _grcp_hud(current_loc_check)
+                ]
+            )
+            for rp in raw_det_hud:
+                if not isinstance(rp, dict) or not rp.get("name"):
+                    continue
+                rp_slug = str(rp.get("slug") or _slug_hud(rp["name"])).strip()
+                room_props_hud.append({
+                    "slug": rp_slug,
+                    "name": str(rp["name"]),
+                    "archetype": str(rp.get("archetype") or "interactive"),
+                    "is_hiding_spot": bool(rp.get("is_hiding_spot")),
+                    "cover_tier": str(rp.get("cover_tier") or _ctb_hud(int(rp.get("cover_bonus") or 0))),
+                    "is_searched": bool(rp.get("is_searched")),
+                    "is_looted": bool(rp.get("is_looted")),
+                    "cover_active": bool(rp.get("cover_active")),
+                    "disturbed": bool(rp.get("disturbed")),
+                    "anchored_npcs": list(anchored_by_slug.get(rp_slug, [])),
+                })
+        except Exception as e_rp:
+            logger.debug(f"Could not enrich room_props for session: {e_rp}")
+    session["room_props"] = room_props_hud
 
     return session
 

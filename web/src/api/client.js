@@ -49,7 +49,9 @@ export const apiCall = async (endpoint, options = {}) => {
       if (res.status === 401 && !String(endpoint).startsWith('/api/auth/')) {
         window.dispatchEvent(new CustomEvent('hikayat:auth-expired'));
       }
-      throw new Error(data.detail || 'API Error');
+      const apiError = new Error(data.detail || 'API Error');
+      apiError.status = res.status;
+      throw apiError;
     }
     return data;
   } catch (error) {

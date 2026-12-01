@@ -6,6 +6,7 @@ import db
 import scenario_data
 import mechanics.system.phone
 from game_engine.prompt_layout import build_side_channel_language_directive
+from typing import Any, Dict, List, Optional
 from .media_captions import (
     generate_player_casual_photo,
     generate_player_spicy_photo
@@ -14,7 +15,136 @@ from .media_captions import (
 log = logging.getLogger("hikayat.phone")
 
 
-async def generate_player_chat_message(session: dict, contact: dict, player_char: dict, intent: str = "chat") -> str:
+def _resolve_dm_protocol_for_targets(
+    session: Dict[str, Any],
+    player_char: Dict[str, Any],
+    contact: Dict[str, Any],
+    *,
+    group_participants: Optional[List[Dict[str, Any]]] = None,
+    factions: Optional[List[Dict[str, Any]]] = None,
+    is_player_sender: bool = True,
+) -> Any:
+    """Resolves DeferenceProtocol for 1-on-1 or multi-participant group DM threads."""
+    from mechanics.social.hierarchy import resolve_deference_protocol, resolve_social_standing
+
+    scen_key = str(session.get("scenario") or "fantasy")
+    lang = str(session.get("narration_language") or session.get("language") or "en")
+    candidates: List[Dict[str, Any]] = [contact]
+    for gp in (group_participants or []):
+        if isinstance(gp, dict) and gp.get("name"):
+            gp_low = str(gp["name"]).strip().lower()
+            if gp_low != str(contact.get("name") or "").strip().lower():
+                candidates.append(gp)
+
+    best_target = contact
+    best_key = (-1, -1)
+    _loc = str(session.get("current_location") or "")
+    _cur_min = session.get("current_minute")
+    for cand in candidates:
+        st = resolve_social_standing(
+            cand, factions=factions, scenario=scen_key, location=_loc, current_minute=_cur_min
+        )
+        # Visible (non-incognito) authorities outrank undercover ones so a disguised sovereign
+        # never masks the formal protocol owed to a visible Director/Noble in the same thread.
+        cand_key = (0 if st.is_incognito else 1, st.authority_tier)
+        if cand_key > best_key:
+            best_key = cand_key
+            best_target = cand
+
+    is_group = len(candidates) > 1
+    bystanders = [c for c in candidates if c is not best_target]
+    if is_player_sender:
+        proto = resolve_deference_protocol(
+            player_char,
+            best_target,
+            session=session,
+            factions=factions,
+            relationship=best_target,
+            bystanders=bystanders,
+            is_private=not is_group,
+            language=lang,
+            narrative_style=str(session.get("narrative_style") or ""),
+            is_speaker_player=True,
+            is_target_player=False,
+        )
+        if proto.mode == "peer_casual":
+            rev = resolve_deference_protocol(
+                best_target,
+                player_char,
+                session=session,
+                factions=factions,
+                relationship=best_target,
+                bystanders=bystanders,
+                is_private=not is_group,
+                language=lang,
+                narrative_style=str(session.get("narrative_style") or ""),
+                is_speaker_player=False,
+                is_target_player=True,
+            )
+            if rev.is_reverse:
+                return rev
+        return proto
+
+    rev_first = resolve_deference_protocol(
+        best_target,
+        player_char,
+        session=session,
+        factions=factions,
+        relationship=best_target,
+        bystanders=bystanders,
+        is_private=not is_group,
+        language=lang,
+        narrative_style=str(session.get("narrative_style") or ""),
+        is_speaker_player=False,
+        is_target_player=True,
+    )
+    if rev_first.is_reverse:
+        return rev_first
+    return resolve_deference_protocol(
+        player_char,
+        best_target,
+        session=session,
+        factions=factions,
+        relationship=best_target,
+        bystanders=bystanders,
+        is_private=not is_group,
+        language=lang,
+        narrative_style=str(session.get("narrative_style") or ""),
+        is_speaker_player=True,
+        is_target_player=False,
+    )
+
+
+def _dm_thread_has_incognito_member(
+    session: Dict[str, Any],
+    contact: Dict[str, Any],
+    *,
+    group_participants: Optional[List[Dict[str, Any]]] = None,
+    factions: Optional[List[Dict[str, Any]]] = None,
+) -> bool:
+    """True when any DM/group-DM participant is currently undercover (disguise or glamour wanderer)."""
+    from mechanics.social.hierarchy import resolve_social_standing
+
+    scen_key = str(session.get("scenario") or "fantasy")
+    loc = str(session.get("current_location") or "")
+    cur_min = session.get("current_minute")
+    for cand in [contact, *(group_participants or [])]:
+        if isinstance(cand, dict) and cand.get("name"):
+            st = resolve_social_standing(cand, factions=factions, scenario=scen_key, location=loc, current_minute=cur_min)
+            if st.is_incognito:
+                return True
+    return False
+
+
+async def generate_player_chat_message(
+    session: dict,
+    contact: dict,
+    player_char: dict,
+    intent: str = "chat",
+    *,
+    group_participants: Optional[List[dict]] = None,
+    factions: Optional[List[dict]] = None,
+) -> str:
     """Generates a dynamic, in-character text message from the player to the NPC contact based on history and context."""
     session_id = session["id"]
     contact_name = contact.get("name", "Contact")
@@ -50,6 +180,42 @@ async def generate_player_chat_message(session: dict, contact: dict, player_char
 
     is_ongoing = bool(history_rows)
 
+    _dm_factions = factions if factions is not None else session.get("_cached_factions")
+    if _dm_factions is None and session_id:
+        try:
+            _dm_factions = await db.adb(db.get_factions, session_id)
+        except Exception:
+            _dm_factions = []
+    _dm_lang = str(session.get("narration_language") or session.get("language") or "en")
+    _dm_proto = _resolve_dm_protocol_for_targets(
+        session,
+        player_char,
+        contact,
+        group_participants=group_participants,
+        factions=_dm_factions,
+        is_player_sender=True,
+    )
+    from mechanics.social.hierarchy import build_dm_hierarchy_directive, build_formal_player_dm_fallback
+    _dm_hier_dir = build_dm_hierarchy_directive(
+        _dm_proto,
+        sender_is_player=True,
+        is_group=bool(group_participants),
+        language=_dm_lang,
+        has_incognito_member=bool(group_participants)
+        and _dm_thread_has_incognito_member(session, contact, group_participants=group_participants, factions=_dm_factions),
+    )
+    _dm_hier_block = f"\n{_dm_hier_dir}\n" if _dm_hier_dir else ""
+    _emoji_rule_ongoing = (
+        "3. KEEP IT BRIEF & RESPECTFUL: 1-2 short sentences maximum. Honor `[HIERARCHY OVERRIDE]` strictly — NO casual slang or playful emojis.\n"
+        if _dm_hier_dir
+        else "3. KEEP IT BRIEF & REALISTIC: 1-2 short sentences maximum. Use natural texting tone with 1-2 casual emojis (e.g. 😊, 😉, ✨, 👍, 💬).\n"
+    )
+    _emoji_rule_open = (
+        "- Respectful, dignified phrasing suited to rank and `[HIERARCHY OVERRIDE]` (NO casual emojis or buddy slang).\n"
+        if _dm_hier_dir
+        else "- Casual texting style with fitting emojis (e.g. 💬, 😊, 👋, ✨).\n"
+    )
+
     if is_ongoing:
         last_m = history_rows[-1]
         last_sender = "Player" if last_m.get("sender") == "player" else contact_name
@@ -57,7 +223,7 @@ async def generate_player_chat_message(session: dict, contact: dict, player_char
 
         intent_directive = "Keep the casual conversation moving forward naturally. React to or answer what they just said."
         if intent == "flirt":
-            intent_directive = "Tease, flirt playfully, or banter warmly in response to their previous message."
+            intent_directive = "Maintain polite warmth while honoring `[HIERARCHY OVERRIDE]`." if _dm_hier_dir else "Tease, flirt playfully, or banter warmly in response to their previous message."
         elif intent == "meetup":
             if pending_appts:
                 intent_directive = (
@@ -75,7 +241,7 @@ async def generate_player_chat_message(session: dict, contact: dict, player_char
         elif intent in ("photo_ask", "ask_photo", "photo"):
             intent_directive = f"Ask {contact_name} to send you a quick photo of what they are up to right now."
         elif intent in ("spicy_ask", "ask_spicy", "nsfw_photo", "nsfw_video"):
-            intent_directive = f"Flirtatiously ask {contact_name} to send you a spicy photo."
+            intent_directive = f"Request a dignified portrait of {contact_name} while strictly honoring `[HIERARCHY OVERRIDE]`." if _dm_hier_dir else f"Flirtatiously ask {contact_name} to send you a spicy photo."
 
         special_meetup_rule = ""
         if intent == "meetup":
@@ -106,7 +272,8 @@ async def generate_player_chat_message(session: dict, contact: dict, player_char
             "   - If they asked a question (e.g. 'How about you?', 'What are you up to?'), you MUST answer the question directly from your perspective.\n"
             "   - If they confirmed or proposed meeting up, acknowledge it enthusiastically or say you're on your way.\n"
             "   - If they teased or bantered, tease or banter back in kind.\n"
-            "3. KEEP IT BRIEF & REALISTIC: 1-2 short sentences maximum. Use natural texting tone with 1-2 casual emojis (e.g. 😊, 😉, ✨, 👍, 💬).\n"
+            + _emoji_rule_ongoing
+            + _dm_hier_block +
             "4. NO DUPLICATION: Never repeat previous messages from the history.\n"
             "Respond with ONLY a single valid JSON object matching:\n"
             '{"message": "string"}'
@@ -124,7 +291,7 @@ async def generate_player_chat_message(session: dict, contact: dict, player_char
                 + "."
             )
         elif intent == "flirt":
-            intent_directive = f"Send a charming, playful opening text to flirt with {contact_name}."
+            intent_directive = f"Send a courteous, warmly respectful opening message to {contact_name} honoring `[HIERARCHY OVERRIDE]`." if _dm_hier_dir else f"Send a charming, playful opening text to flirt with {contact_name}."
         elif intent in ("rumor", "intel", "intel_rumor"):
             intent_directive = f"Ask {contact_name} if they have heard any interesting rumors, gossip, or intel today."
         else:
@@ -140,7 +307,8 @@ async def generate_player_chat_message(session: dict, contact: dict, player_char
             "Guidelines:\n"
             "- Write a single short, natural opening text message (1-2 sentences) from the player's perspective.\n"
             "- Friendly, in-character greeting suited to their role and relationship.\n"
-            "- Casual texting style with fitting emojis (e.g. 💬, 😊, 👋, ✨).\n"
+            + _emoji_rule_open
+            + _dm_hier_block +
             "Respond with ONLY a single valid JSON object matching:\n"
             '{"message": "string"}'
         )
@@ -188,6 +356,11 @@ async def generate_player_chat_message(session: dict, contact: dict, player_char
         log.warning(f"[phone] Failed to generate dynamic player chat message: {e}")
 
     # Contextual intelligent fallbacks
+    # 0. Formal hierarchy guard: never fall back to casual emoji texts toward/among superiors.
+    if _dm_hier_dir and intent not in ("photo_send", "send_photo", "spicy_send", "send_spicy", "nsfw_send"):
+        _formal_fb = build_formal_player_dm_fallback(_dm_proto, contact_name, intent=intent, language=_dm_lang)
+        if _formal_fb:
+            return _formal_fb
     # 1. Media Send / Ask
     if intent in ("photo_send", "send_photo"):
         photo_obj = generate_player_casual_photo(current_loc)

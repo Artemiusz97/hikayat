@@ -302,8 +302,41 @@ def save_session_location(
     is_dynamic: int = 0,
     preferred_realm_id: str = "",
 ):
-    """Upserts a discovered or seed location into the session map."""
+    """Upserts a discovered or seed location into the session map (world_nodes authoritative in Epoch 2)."""
     with UnitOfWork() as conn:
+        epoch = get_session_schema_epoch(session_id)
+        has_graph = bool(
+            epoch >= 2
+            and session_id
+            and conn.execute(
+                "SELECT 1 FROM world_nodes WHERE session_id = ? LIMIT 1",
+                (session_id,),
+            ).fetchone()
+        )
+        if has_graph:
+            try:
+                with savepoint(conn, "sp_sync_spatial"):
+                    _sync_location_to_spatial_graph(
+                        session_id,
+                        location_id,
+                        zone_name,
+                        primary_name,
+                        sub_name,
+                        atmosphere=atmosphere,
+                        is_dynamic=is_dynamic,
+                        preferred_realm_id=preferred_realm_id,
+                    )
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception as exc:
+                log.warning(
+                    "Spatial graph sync failed in save_session_location for session %s (%s): %s",
+                    session_id,
+                    location_id,
+                    exc,
+                )
+            return True
+
         conn.execute(
             """INSERT INTO session_locations
                (session_id, location_id, zone_name, primary_name, sub_name, atmosphere, is_dynamic, created_at)
@@ -323,6 +356,8 @@ def save_session_location(
                     atmosphere=atmosphere, is_dynamic=is_dynamic,
                     preferred_realm_id=preferred_realm_id,
                 )
+        except (NameError, UnboundLocalError, ImportError):
+            raise
         except Exception as exc:
             log.warning(
                 "Spatial graph sync failed in save_session_location for session %s (%s): %s",
@@ -332,70 +367,166 @@ def save_session_location(
             )
     return True
 
+
 def format_node_tiered_location(
     session_id: int,
     node_id: str,
     fallback_zone: str = "World Region",
     conn: Any = None,
+    *,
+    nodes_by_id: dict[str, dict[str, Any]] | None = None,
 ) -> str:
-    """Formats a world_nodes node_id into its canonical 'Zone ➔ Facility ➔ Room' string in <1ms (role-based for variable depth)."""
+    """Formats a world_nodes node_id into its canonical 'Zone ➔ Facility ➔ Room' string via the unified formatter."""
     if not session_id or not node_id:
         return ""
-    nodes = get_session_world_nodes(session_id, conn=conn)
+    if nodes_by_id is not None:
+        node_map = nodes_by_id
+    else:
+        nodes = get_session_world_nodes(session_id, conn=conn)
+        if not nodes:
+            return ""
+        node_map = {n["node_id"]: n for n in nodes if n.get("node_id")}
+    if node_id not in node_map:
+        return ""
+    from mechanics.world.locations.realms import format_tiered_location_in_memory
+
+    return format_tiered_location_in_memory(
+        node_id,
+        node_map,
+        fallback_zone=fallback_zone,
+        session_id=session_id,
+    )
+
+
+def _is_world_node_hidden_unrevealed(node: dict[str, Any] | None, state: dict[str, Any]) -> bool:
+    if not isinstance(node, dict):
+        return False
+    is_hid = bool(node.get("is_hidden") == 1 or state.get("is_hidden"))
+    if not is_hid:
+        return False
+    if state.get("discovered") is True and not state.get("is_hidden"):
+        return False
+    return True
+
+
+def _synthesize_session_locations_from_world_nodes(
+    session_id: int,
+    nodes: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Synthesizes canonical 3-tier location dicts directly from world_nodes for Epoch-2 & fallback callers."""
     if not nodes:
-        return ""
-    node_map = {n["node_id"]: n for n in nodes}
-    target = node_map.get(node_id)
-    if not target:
-        return ""
+        return []
     from mechanics.world.locations.hierarchy import resolve_default_sublocation
-    from mechanics.world.locations.realms import get_node_hierarchy_roles_in_memory
+    from mechanics.world.locations.realms import (
+        get_node_hierarchy_roles_in_memory,
+        parse_node_state_json,
+    )
 
-    roles = get_node_hierarchy_roles_in_memory(node_id, node_map)
-    realm_node = roles.get("realm")
-    zone_node = roles.get("zone")
-    fac_node = roles.get("facility")
-    n_type = str(target.get("node_type") or "ROOM").upper()
+    node_map = {str(n["node_id"]): n for n in nodes if isinstance(n, dict) and n.get("node_id")}
+    state_map = {nid: parse_node_state_json(n) for nid, n in node_map.items()}
 
-    if n_type == "REALM":
-        first_zone = next((n for n in nodes if n.get("node_type") == "ZONE" and n.get("parent_id") == node_id), None)
-        if first_zone:
-            return format_node_tiered_location(session_id, first_zone["node_id"], fallback_zone=fallback_zone, conn=conn)
-        first_fac = next((n for n in nodes if n.get("node_type") == "FACILITY" and n.get("parent_id") == node_id), None)
-        if first_fac:
-            return format_node_tiered_location(session_id, first_fac["node_id"], fallback_zone=fallback_zone, conn=conn)
-        first_room = next((n for n in nodes if n.get("node_type") == "ROOM" and n.get("parent_id") == node_id), None)
-        if first_room:
-            return format_node_tiered_location(session_id, first_room["node_id"], fallback_zone=fallback_zone, conn=conn)
-        r_name = target.get("name") or fallback_zone
-        return f"{r_name} ➔ {r_name} ➔ Central Area"
+    hidden_realms = {
+        nid
+        for nid, n in node_map.items()
+        if str(n.get("node_type") or "").upper() == "REALM"
+        and _is_world_node_hidden_unrevealed(n, state_map.get(nid, {}))
+    }
+    hidden_zones = {
+        nid
+        for nid, n in node_map.items()
+        if str(n.get("node_type") or "").upper() == "ZONE"
+        and _is_world_node_hidden_unrevealed(n, state_map.get(nid, {}))
+    }
 
-    if n_type == "ZONE":
-        z_name = target["name"]
-        fac = next((n for n in nodes if n.get("node_type") == "FACILITY" and n.get("parent_id") == node_id), None)
-        p_name = fac["name"] if fac else z_name
-        child_room = next((n for n in nodes if n.get("node_type") == "ROOM" and n.get("parent_id") == (fac["node_id"] if fac else node_id) and (n.get("name") or "").strip().lower() != "main area"), None)
-        s_name = child_room["name"] if child_room else resolve_default_sublocation(p_name, z_name, session_id=session_id)
-        return f"{z_name} ➔ {p_name} ➔ {s_name}"
+    synthesized: list[dict[str, Any]] = []
+    facilities_with_rooms: set[str] = set()
 
-    if n_type == "FACILITY":
-        z_name = zone_node["name"] if zone_node else (realm_node["name"] if realm_node else fallback_zone)
-        p_name = target["name"]
-        child_room = next((n for n in nodes if n.get("node_type") == "ROOM" and n.get("parent_id") == node_id and (n.get("name") or "").strip().lower() != "main area"), None)
-        s_name = child_room["name"] if child_room else resolve_default_sublocation(p_name, z_name, session_id=session_id)
-        return f"{z_name} ➔ {p_name} ➔ {s_name}"
+    for n in nodes:
+        if not isinstance(n, dict):
+            continue
+        nid = str(n.get("node_id") or "")
+        if not nid or str(n.get("node_type") or "").upper() != "ROOM":
+            continue
+        n_state = state_map.get(nid, {})
+        if _is_world_node_hidden_unrevealed(n, n_state):
+            continue
 
-    # ROOM node
-    z_name = zone_node["name"] if zone_node else (realm_node["name"] if realm_node else (fac_node["name"] if fac_node else fallback_zone))
-    p_name = fac_node["name"] if fac_node else (realm_node["name"] if realm_node else target["name"])
-    s_name = target["name"]
-    if not s_name or s_name.strip().lower() == "main area":
-        s_name = resolve_default_sublocation(p_name, z_name, session_id=session_id)
-    return f"{z_name} ➔ {p_name} ➔ {s_name}"
+        roles = get_node_hierarchy_roles_in_memory(nid, node_map)
+        realm = roles.get("realm")
+        zone = roles.get("zone")
+        fac = roles.get("facility")
+
+        realm_id = str((realm or {}).get("node_id") or "")
+        zone_id = str((zone or {}).get("node_id") or "")
+        fac_id = str((fac or {}).get("node_id") or "")
+        if realm_id in hidden_realms or zone_id in hidden_zones:
+            continue
+        if fac_id:
+            fac_state = state_map.get(fac_id, {})
+            if _is_world_node_hidden_unrevealed(fac, fac_state) and not fac_state.get("mundane_name"):
+                continue
+            facilities_with_rooms.add(fac_id)
+
+        z_name = str((zone or {}).get("name") or (realm or {}).get("name") or (fac or {}).get("name") or "World Region")
+        p_name = str((fac or {}).get("name") or (realm or {}).get("name") or n.get("name") or nid)
+        s_name = str(n.get("name") or "").strip()
+        if not s_name or s_name.lower() == "main area":
+            s_name = resolve_default_sublocation(p_name, z_name, session_id=session_id, nodes_by_id=node_map)
+        atm = str(
+            n.get("atmosphere")
+            or ((fac or {}).get("atmosphere") if fac else "")
+            or ((zone or {}).get("atmosphere") if zone else "")
+            or ""
+        )
+        synthesized.append({
+            "location_id": nid,
+            "zone_name": z_name,
+            "primary_name": p_name,
+            "sub_name": s_name,
+            "atmosphere": atm,
+            "is_dynamic": int(n.get("is_dynamic") or 0),
+        })
+
+    # Include visible roomless FACILITIES as fallback entries so standalone facilities remain addressable
+    for n in nodes:
+        if not isinstance(n, dict):
+            continue
+        fac_id = str(n.get("node_id") or "")
+        if not fac_id or fac_id in facilities_with_rooms or str(n.get("node_type") or "").upper() != "FACILITY":
+            continue
+        fac_state = state_map.get(fac_id, {})
+        if _is_world_node_hidden_unrevealed(n, fac_state) and not fac_state.get("mundane_name"):
+            continue
+        roles = get_node_hierarchy_roles_in_memory(fac_id, node_map)
+        realm = roles.get("realm")
+        zone = roles.get("zone")
+        if str((realm or {}).get("node_id") or "") in hidden_realms or str((zone or {}).get("node_id") or "") in hidden_zones:
+            continue
+        z_name = str((zone or {}).get("name") or (realm or {}).get("name") or "World Region")
+        p_name = str(n.get("name") or fac_id)
+        s_name = resolve_default_sublocation(p_name, z_name, session_id=session_id, nodes_by_id=node_map)
+        synthesized.append({
+            "location_id": fac_id,
+            "zone_name": z_name,
+            "primary_name": p_name,
+            "sub_name": s_name,
+            "atmosphere": str(n.get("atmosphere") or ((zone or {}).get("atmosphere") if zone else "") or ""),
+            "is_dynamic": int(n.get("is_dynamic") or 0),
+        })
+
+    return synthesized
 
 
 def get_session_locations(session_id: int) -> list[dict]:
-    """Retrieve all locations registered for a session (synthesizing from world_nodes when session_locations is empty)."""
+    """Retrieve all locations registered for a session (authoritative world_nodes in Epoch 2, session_locations fallback in Epoch 1)."""
+    epoch = get_session_schema_epoch(session_id)
+    if epoch >= 2:
+        nodes = get_session_world_nodes(session_id)
+        if nodes:
+            synthesized = _synthesize_session_locations_from_world_nodes(session_id, nodes)
+            if synthesized:
+                return synthesized
+
     with get_conn() as conn:
         rows = conn.execute(
             "SELECT location_id, zone_name, primary_name, sub_name, atmosphere, is_dynamic FROM session_locations WHERE session_id = ? ORDER BY id ASC",
@@ -406,28 +537,7 @@ def get_session_locations(session_id: int) -> list[dict]:
 
     # Fallback: synthesize 3-tier location records directly from world_nodes
     nodes = get_session_world_nodes(session_id)
-    if not nodes:
-        return []
-    from mechanics.world.locations.realms import get_node_hierarchy_roles_in_memory
-    node_map = {n["node_id"]: n for n in nodes}
-    synthesized: list[dict] = []
-    for n in nodes:
-        if n.get("node_type") == "ROOM":
-            roles = get_node_hierarchy_roles_in_memory(n["node_id"], node_map)
-            zone = roles.get("zone")
-            fac = roles.get("facility")
-            realm = roles.get("realm")
-            z_name = zone["name"] if zone else (realm["name"] if realm else "World Region")
-            p_name = fac["name"] if fac else (realm["name"] if realm else n["name"])
-            synthesized.append({
-                "location_id": n["node_id"],
-                "zone_name": z_name,
-                "primary_name": p_name,
-                "sub_name": n["name"],
-                "atmosphere": n.get("atmosphere") or (fac.get("atmosphere") if fac else "") or "",
-                "is_dynamic": int(n.get("is_dynamic") or 0),
-            })
-    return synthesized
+    return _synthesize_session_locations_from_world_nodes(session_id, nodes)
 
 
 # =========================================================================
@@ -649,6 +759,110 @@ def get_session_world_nodes(session_id: int, conn: Any = None) -> list[dict]:
         return [dict(r) for r in rows]
 
 
+_VALID_SOUND_TRANSMISSIONS: frozenset[str] = frozenset({"open", "muffled", "blocked"})
+_BLOCKED_PROPAGATION_EDGE_TYPES: frozenset[str] = frozenset({
+    "portal", "planar_portal", "dimensional_rift", "ftl_jump", "shuttle_route",
+    "leyline_spirit_passage", "transit_hub", "transit", "cross_zone",
+    "soundproof", "soundproof_door", "airlock", "blast_door",
+})
+_OPEN_SIGHTLINE_EDGE_TYPES: frozenset[str] = frozenset({
+    "archway", "courtyard", "pathway", "glass_partition", "glass", "open_arch",
+})
+_OPEN_BLIND_EDGE_TYPES: frozenset[str] = frozenset({
+    "hallway", "internal", "stairs", "stairwell", "corridor",
+})
+
+
+def infer_edge_propagation_defaults(edge_type: str | None) -> tuple[str, int]:
+    """Derives canonical `(sound_transmission, has_sightline)` defaults from `edge_type`."""
+    et = str(edge_type or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if (
+        et in _BLOCKED_PROPAGATION_EDGE_TYPES
+        or any(tok in et for tok in ("portal", "rift", "soundproof", "leyline", "transit_hub"))
+    ):
+        return ("blocked", 0)
+    if et in _OPEN_SIGHTLINE_EDGE_TYPES:
+        return ("open", 1)
+    if et in _OPEN_BLIND_EDGE_TYPES:
+        return ("open", 0)
+    return ("muffled", 0)
+
+
+_EDGE_CONFLICT_UPDATE_SQL = """ON CONFLICT(session_id, from_node_id, to_node_id) DO UPDATE SET
+               travel_minutes=excluded.travel_minutes,
+               edge_type=excluded.edge_type,
+               is_bidirectional=excluded.is_bidirectional,
+               is_locked=excluded.is_locked,
+               lock_key_item=excluded.lock_key_item,
+               skill_check_type=excluded.skill_check_type,
+               skill_check_dc=excluded.skill_check_dc,
+               sound_transmission = CASE
+                   WHEN ? THEN excluded.sound_transmission
+                   WHEN LOWER(REPLACE(REPLACE(TRIM(COALESCE(excluded.edge_type, '')), '-', '_'), ' ', '_')) != LOWER(REPLACE(REPLACE(TRIM(COALESCE(world_edges.edge_type, '')), '-', '_'), ' ', '_'))
+                       THEN excluded.sound_transmission
+                   WHEN world_edges.sound_transmission IS NULL OR TRIM(world_edges.sound_transmission) = ''
+                       THEN excluded.sound_transmission
+                   ELSE world_edges.sound_transmission
+               END,
+               has_sightline = CASE
+                   WHEN ? THEN excluded.has_sightline
+                   WHEN LOWER(REPLACE(REPLACE(TRIM(COALESCE(excluded.edge_type, '')), '-', '_'), ' ', '_')) != LOWER(REPLACE(REPLACE(TRIM(COALESCE(world_edges.edge_type, '')), '-', '_'), ' ', '_'))
+                       THEN excluded.has_sightline
+                   WHEN world_edges.has_sightline IS NULL
+                       THEN excluded.has_sightline
+                   ELSE world_edges.has_sightline
+               END"""
+
+
+def _parse_sightline_flag(has_sightline: int | bool | str | None) -> int | None:
+    """Parses explicit sightline bool/int/str token or returns `None` when omitted/invalid."""
+    if has_sightline is None or (isinstance(has_sightline, str) and not has_sightline.strip()):
+        return None
+    if isinstance(has_sightline, bool):
+        return 1 if has_sightline else 0
+    if isinstance(has_sightline, str):
+        tok = has_sightline.strip().lower()
+        if tok in ("none", "null", "n/a", "undefined"):
+            return None
+        if tok in ("0", "false", "no", "off", "n"):
+            return 0
+        if tok in ("1", "true", "yes", "on", "y"):
+            return 1
+        try:
+            return 1 if int(tok) != 0 else 0
+        except (TypeError, ValueError):
+            return None
+    try:
+        return 1 if int(has_sightline) != 0 else 0
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def normalize_edge_propagation(
+    edge_type: str | None,
+    sound_transmission: str | None = None,
+    has_sightline: int | bool | None = None,
+) -> tuple[str, int]:
+    """Normalizes `(sound_transmission, has_sightline)` with `edge_type` defaults when omitted."""
+    def_sound, def_sight = infer_edge_propagation_defaults(edge_type)
+    raw_sound = str(sound_transmission or "").strip().lower()
+    eff_sound = raw_sound if raw_sound in _VALID_SOUND_TRANSMISSIONS else def_sound
+    parsed_sight = _parse_sightline_flag(has_sightline)
+    eff_sight = def_sight if parsed_sight is None else parsed_sight
+    return (eff_sound, eff_sight)
+
+
+def _propagation_override_flags(
+    sound_transmission: str | None,
+    has_sightline: int | bool | None,
+) -> tuple[int, int]:
+    """Returns `(explicit_sound, explicit_sight)` flags for conflict-preserving edge upserts."""
+    raw_sound = str(sound_transmission or "").strip().lower()
+    exp_sound = 1 if raw_sound in _VALID_SOUND_TRANSMISSIONS else 0
+    exp_sight = 1 if _parse_sightline_flag(has_sightline) is not None else 0
+    return (exp_sound, exp_sight)
+
+
 def save_world_edge(
     session_id: int,
     from_node_id: str,
@@ -659,47 +873,38 @@ def save_world_edge(
     is_locked: int = 0,
     lock_key_item: str = "",
     skill_check_type: str = "",
-    skill_check_dc: int = 0
+    skill_check_dc: int = 0,
+    sound_transmission: str | None = None,
+    has_sightline: int | bool | None = None,
 ) -> bool:
     """Upserts a directional navigation edge between two nodes."""
+    eff_sound, eff_sight = normalize_edge_propagation(edge_type, sound_transmission, has_sightline)
+    exp_sound, exp_sight = _propagation_override_flags(sound_transmission, has_sightline)
+    upsert_sql = (
+        "INSERT INTO world_edges "
+        "(session_id, from_node_id, to_node_id, travel_minutes, edge_type, "
+        "is_bidirectional, is_locked, lock_key_item, skill_check_type, skill_check_dc, "
+        "created_at, sound_transmission, has_sightline) "
+        f"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) {_EDGE_CONFLICT_UPDATE_SQL}"
+    )
     with get_conn() as conn:
         now = time.time()
         conn.execute(
-            """INSERT INTO world_edges
-               (session_id, from_node_id, to_node_id, travel_minutes, edge_type,
-                is_bidirectional, is_locked, lock_key_item, skill_check_type, skill_check_dc, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-               ON CONFLICT(session_id, from_node_id, to_node_id) DO UPDATE SET
-               travel_minutes=excluded.travel_minutes,
-               edge_type=excluded.edge_type,
-               is_bidirectional=excluded.is_bidirectional,
-               is_locked=excluded.is_locked,
-               lock_key_item=excluded.lock_key_item,
-               skill_check_type=excluded.skill_check_type,
-               skill_check_dc=excluded.skill_check_dc""",
+            upsert_sql,
             (
                 session_id, from_node_id, to_node_id, travel_minutes, edge_type,
-                is_bidirectional, is_locked, lock_key_item, skill_check_type, skill_check_dc, now
-            )
+                is_bidirectional, is_locked, lock_key_item, skill_check_type, skill_check_dc,
+                now, eff_sound, eff_sight, exp_sound, exp_sight,
+            ),
         )
         if is_bidirectional and from_node_id != to_node_id:
             conn.execute(
-                """INSERT INTO world_edges
-                   (session_id, from_node_id, to_node_id, travel_minutes, edge_type,
-                    is_bidirectional, is_locked, lock_key_item, skill_check_type, skill_check_dc, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                   ON CONFLICT(session_id, from_node_id, to_node_id) DO UPDATE SET
-                   travel_minutes=excluded.travel_minutes,
-                   edge_type=excluded.edge_type,
-                   is_bidirectional=excluded.is_bidirectional,
-                   is_locked=excluded.is_locked,
-                   lock_key_item=excluded.lock_key_item,
-                   skill_check_type=excluded.skill_check_type,
-                   skill_check_dc=excluded.skill_check_dc""",
+                upsert_sql,
                 (
                     session_id, to_node_id, from_node_id, travel_minutes, edge_type,
-                    is_bidirectional, is_locked, lock_key_item, skill_check_type, skill_check_dc, now
-                )
+                    is_bidirectional, is_locked, lock_key_item, skill_check_type, skill_check_dc,
+                    now, eff_sound, eff_sight, exp_sound, exp_sight,
+                ),
             )
     return True
 
@@ -855,7 +1060,17 @@ def get_outgoing_edges(session_id: int, from_node_id: str, include_parent_pathwa
                    ORDER BY e.travel_minutes ASC""",
                 (session_id, from_node_id)
             ).fetchall()
-        edges = [dict(r) for r in rows]
+        edges = []
+        for r in rows:
+            ed = dict(r)
+            eff_s, eff_v = normalize_edge_propagation(
+                ed.get("edge_type"),
+                ed.get("sound_transmission"),
+                ed.get("has_sightline"),
+            )
+            ed["sound_transmission"] = eff_s
+            ed["has_sightline"] = eff_v
+            edges.append(ed)
 
     if include_parent_pathways:
         curr_node = get_world_node(session_id, from_node_id)
@@ -868,6 +1083,7 @@ def get_outgoing_edges(session_id: int, from_node_id: str, include_parent_pathwa
                     inherited = dict(pe)
                     inherited["from_node_id"] = from_node_id
                     inherited["travel_minutes"] = int(pe.get("travel_minutes", 2)) + 1
+                    inherited["_inherited_parent_edge"] = True
                     edges.append(inherited)
                     existing_targets.add(pe["to_node_id"])
             edges.sort(key=lambda x: x.get("travel_minutes", 0))
@@ -882,7 +1098,18 @@ def get_session_world_edges(session_id: int) -> list[dict]:
             "SELECT * FROM world_edges WHERE session_id = ? ORDER BY id ASC",
             (session_id,)
         ).fetchall()
-        return [dict(r) for r in rows]
+        out = []
+        for r in rows:
+            ed = dict(r)
+            eff_s, eff_v = normalize_edge_propagation(
+                ed.get("edge_type"),
+                ed.get("sound_transmission"),
+                ed.get("has_sightline"),
+            )
+            ed["sound_transmission"] = eff_s
+            ed["has_sightline"] = eff_v
+            out.append(ed)
+        return out
 
 
 def get_node_ancestors(session_id: int, node_id: str) -> list[dict]:
@@ -1365,27 +1592,27 @@ def upsert_world_edge_tx(
     skill_check_dc: int = 0,
     update_on_conflict: bool = False,
     conn: Any = None,
+    sound_transmission: str | None = None,
+    has_sightline: int | bool | None = None,
 ) -> None:
     """Transaction-aware world_edges insert/upsert reusing `conn` if provided."""
     if not session_id or not from_node_id or not to_node_id:
         return
+    eff_sound, eff_sight = normalize_edge_propagation(edge_type, sound_transmission, has_sightline)
+    exp_sound, exp_sight = _propagation_override_flags(sound_transmission, has_sightline)
     now = time.time()
-    sql = (
-        """INSERT INTO world_edges
-           (session_id, from_node_id, to_node_id, travel_minutes, edge_type, is_bidirectional, is_locked, lock_key_item, skill_check_type, skill_check_dc, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(session_id, from_node_id, to_node_id) DO UPDATE SET
-           travel_minutes=excluded.travel_minutes, edge_type=excluded.edge_type,
-           is_bidirectional=excluded.is_bidirectional, is_locked=excluded.is_locked,
-           lock_key_item=excluded.lock_key_item, skill_check_type=excluded.skill_check_type,
-           skill_check_dc=excluded.skill_check_dc"""
-        if update_on_conflict
-        else """INSERT INTO world_edges
-                (session_id, from_node_id, to_node_id, travel_minutes, edge_type, is_bidirectional, is_locked, lock_key_item, skill_check_type, skill_check_dc, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(session_id, from_node_id, to_node_id) DO NOTHING"""
+    base_insert = (
+        "INSERT INTO world_edges "
+        "(session_id, from_node_id, to_node_id, travel_minutes, edge_type, is_bidirectional, "
+        "is_locked, lock_key_item, skill_check_type, skill_check_dc, created_at, sound_transmission, has_sightline) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
     )
-    params = (
+    sql = (
+        base_insert + _EDGE_CONFLICT_UPDATE_SQL
+        if update_on_conflict
+        else base_insert + "ON CONFLICT(session_id, from_node_id, to_node_id) DO NOTHING"
+    )
+    base_params: tuple[Any, ...] = (
         session_id,
         from_node_id,
         to_node_id,
@@ -1397,7 +1624,10 @@ def upsert_world_edge_tx(
         skill_check_type,
         skill_check_dc,
         now,
+        eff_sound,
+        eff_sight,
     )
+    params = (*base_params, exp_sound, exp_sight) if update_on_conflict else base_params
     if conn is not None:
         conn.execute(sql, params)
         return

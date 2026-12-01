@@ -67,10 +67,11 @@ def _preload_choice_view_data(
 ) -> dict[str, Any]:
     sess = session if session is not None else ((db.get_session(session_id) if session_id else {}) or {})
     actor_uid = turn_user_id or ((actor_char.get("user_id") or actor_char.get("id")) if actor_char else None)
+    settings_uid = actor_uid or ((sess.get("host_user_id") if isinstance(sess, dict) else None) if is_sync else None)
     resolved_settings = (
         actor_settings
         if actor_settings is not None
-        else ((db.get_settings(actor_uid) or {}) if (actor_uid and not is_sync) else {})
+        else ((db.get_settings(int(settings_uid)) or {}) if settings_uid else {})
     )
     resolved_inv = actor_inv
     if resolved_inv is None and actor_uid and sess and not is_sync:
@@ -376,6 +377,42 @@ def _build_examine_embed(payload: dict) -> discord.Embed:
             obj_lines.append(f"• 🔍 **{c.get('title', 'Lead')}**{lead}")
         embed.add_field(name="📦 Notable Objects & Leads", value="\n".join(obj_lines)[:1024], inline=False)
 
+    room_props = payload.get("room_props") or []
+    if room_props:
+        from localization import get_room_anchor_label
+
+        ex_lang = str(payload.get("language") or "en").strip().lower()
+        rp_lines = []
+        for rp in room_props[:6]:
+            if not isinstance(rp, dict) or not rp.get("name"):
+                continue
+            badges = []
+            if rp.get("cover_active"):
+                badges.append(f"🛡️ {get_room_anchor_label('in_cover', ex_lang)}")
+            elif rp.get("cover_tier") == "heavy":
+                badges.append(f"🛡️ {get_room_anchor_label('cover_heavy', ex_lang)}")
+            elif rp.get("cover_tier") == "light":
+                badges.append(f"🛡️ {get_room_anchor_label('cover_light', ex_lang)}")
+            if rp.get("is_hiding_spot"):
+                badges.append(f"🕶️ {get_room_anchor_label('hiding_spot', ex_lang)}")
+            if rp.get("is_searched"):
+                badges.append(f"🔍 {get_room_anchor_label('searched', ex_lang)}")
+            if rp.get("is_looted"):
+                badges.append(f"📦 {get_room_anchor_label('looted', ex_lang)}")
+            if rp.get("disturbed"):
+                badges.append(f"⚠️ {get_room_anchor_label('disturbed', ex_lang)}")
+            anchored = [str(a) for a in (rp.get("anchored_npcs") or []) if a]
+            if anchored:
+                badges.append(f"👥 {', '.join(anchored[:3])}")
+            badge_str = f" — {' · '.join(badges)}" if badges else ""
+            rp_lines.append(f"• **{rp['name']}**{badge_str}")
+        if rp_lines:
+            embed.add_field(
+                name=f"🛋️ {get_room_anchor_label('room_anchors', ex_lang)}",
+                value="\n".join(rp_lines)[:1024],
+                inline=False,
+            )
+
     exits = env.get("exits") or []
     if exits:
         embed.add_field(name="🧭 Visible Exits", value=", ".join(exits[:6])[:1024], inline=False)
@@ -577,8 +614,16 @@ class ChoiceView(SessionRestrictedView):
 
         from mechanics.system.phone import scenario_has_smartphone, get_phone_branding
         if scenario_has_smartphone(scen_key) and not self.in_combat:
-            branding = get_phone_branding(scen_key, session)
-            phone_btn = discord.ui.Button(label=branding["device_name"].split(" ", 1)[-1], emoji=branding["emoji"], style=discord.ButtonStyle.secondary)
+            phone_lang = str(
+                (self._actor_settings.get("ui_language") if isinstance(self._actor_settings, dict) else "")
+                or (self._actor_settings.get("language") if isinstance(self._actor_settings, dict) else "")
+                or (session.get("ui_language") if isinstance(session, dict) else "")
+                or (session.get("language") if isinstance(session, dict) else "")
+                or "en"
+            )
+            branding = get_phone_branding(scen_key, session, language=phone_lang)
+            phone_lbl = branding.get("localized_device_label") or branding["device_name"].split(" ", 1)[-1]
+            phone_btn = discord.ui.Button(label=phone_lbl, emoji=branding["emoji"], style=discord.ButtonStyle.secondary)
             phone_btn.callback = self._phone_callback
             self.add_item(phone_btn)
 
@@ -1243,12 +1288,19 @@ class SyncChoiceView(SessionRestrictedView):
         merchant: dict = None,
         *,
         session: dict | None = None,
+        actor_settings: dict | None = None,
     ) -> "SyncChoiceView":
+        sync_turn_uid = (
+            (session.get("host_user_id") if isinstance(session, dict) else None)
+            or (member_ids[0] if member_ids else None)
+        )
         preloaded = await adb(
             _preload_choice_view_data,
             session_id,
+            turn_user_id=sync_turn_uid,
             is_sync=True,
             session=session,
+            actor_settings=actor_settings,
         )
         return cls(
             cog,
@@ -1258,6 +1310,7 @@ class SyncChoiceView(SessionRestrictedView):
             party,
             merchant=merchant,
             session=preloaded["session"],
+            actor_settings=preloaded["actor_settings"],
             preloaded_faction=preloaded["faction"],
             preloaded_contacts=preloaded["contacts"],
             preloaded_shop_availability=preloaded["shop_availability"],
@@ -1273,6 +1326,7 @@ class SyncChoiceView(SessionRestrictedView):
         merchant: dict = None,
         *,
         session: dict | None = None,
+        actor_settings: dict | None = None,
         preloaded_faction: Any = _UNSET,
         preloaded_contacts: list | None = None,
         preloaded_shop_availability: Any = _UNSET,
@@ -1288,6 +1342,7 @@ class SyncChoiceView(SessionRestrictedView):
         self.merchant = merchant or {}
         self.party = party
         self.choices = list(choices or [])
+        self._actor_settings = actor_settings
 
         session = session if session is not None else (db.get_session(session_id) or {})
         self.session = session
@@ -1381,8 +1436,16 @@ class SyncChoiceView(SessionRestrictedView):
 
         from mechanics.system.phone import scenario_has_smartphone, get_phone_branding
         if scenario_has_smartphone(scen_key) and not in_combat:
-            branding = get_phone_branding(scen_key, session)
-            phone_btn = discord.ui.Button(label=branding["device_name"].split(" ", 1)[-1], emoji=branding["emoji"], style=discord.ButtonStyle.secondary)
+            sync_phone_lang = str(
+                (self._actor_settings.get("ui_language") if isinstance(self._actor_settings, dict) else "")
+                or (self._actor_settings.get("language") if isinstance(self._actor_settings, dict) else "")
+                or (session.get("ui_language") if isinstance(session, dict) else "")
+                or (session.get("language") if isinstance(session, dict) else "")
+                or "en"
+            )
+            branding = get_phone_branding(scen_key, session, language=sync_phone_lang)
+            phone_lbl = branding.get("localized_device_label") or branding["device_name"].split(" ", 1)[-1]
+            phone_btn = discord.ui.Button(label=phone_lbl, emoji=branding["emoji"], style=discord.ButtonStyle.secondary)
             phone_btn.callback = self._phone_callback
             self.add_item(phone_btn)
 

@@ -13,9 +13,29 @@ import game_engine
 import llm_client
 import scenario_data
 from mechanics.combat.merchant import apply_merchant_encounter_result
+from mechanics.narrative.intent import is_movement_intent
 from services import crash_capture
 from typing import Any, Dict, List, Optional, Tuple
 from .models import TurnResponse, _BACKGROUND_TASKS, _callable_accepts_kwarg, _get_turn_service, _is_llm_unavailable_exception, log
+
+
+def _resolve_action_serialized_targets(act: dict) -> tuple[Any, Any, Any]:
+    """Return `(target_name, target_npc, combat_target)` while stripping location strings on movement actions."""
+    intent_low = str(act.get("intent") or "").strip().lower()
+    if intent_low == "accompanied_travel":
+        raw_npc = str(act.get("target_npc") or act.get("target_name") or "").strip()
+        t_loc_low = str(act.get("target_location") or "").strip().lower()
+        has_loc_sep = any(sep in raw_npc for sep in ("➔", "->", "·"))
+        if raw_npc and raw_npc.lower() != t_loc_low and not has_loc_sep:
+            return (raw_npc, raw_npc, None)
+        return ("", "", None)
+    if is_movement_intent(intent_low):
+        return ("", "", None)
+    return (
+        act.get("target_name") or act.get("target_npc") or act.get("combat_target"),
+        act.get("target_npc") or act.get("target_name") or act.get("combat_target"),
+        act.get("combat_target") or act.get("target_npc") or act.get("target_name"),
+    )
 
 
 def _flush_deferred_dossier_discoveries(session_id: int, actions: List[Any], target_turn: int) -> None:
@@ -416,6 +436,7 @@ async def _resolve_action_inner(
                 "tier_label": getattr(c, "tier_label", "Action"),
                 "succeeded": getattr(c, "succeeded", False)
             }
+        ser_t_name, ser_t_npc, ser_t_combat = _resolve_action_serialized_targets(a)
         return {
             "user_id": a.get("user_id", a.get("char", {}).get("user_id", 0)),
             "label": a.get("label", ""),
@@ -432,9 +453,9 @@ async def _resolve_action_inner(
             "ends_dialogue": a.get("ends_dialogue", False),
             "_quest_dialogue_handoff": bool(a.get("_quest_dialogue_handoff", False)),
             "dismisses_npc": a.get("dismisses_npc", ""),
-            "target_name": a.get("target_name") or a.get("target_npc") or a.get("combat_target"),
-            "target_npc": a.get("target_npc") or a.get("target_name") or a.get("combat_target"),
-            "combat_target": a.get("combat_target") or a.get("target_npc") or a.get("target_name"),
+            "target_name": ser_t_name,
+            "target_npc": ser_t_npc,
+            "combat_target": ser_t_combat,
             "target_node_id": a.get("target_node_id") or "",
             "target_location": a.get("target_location") or "",
             "target_realm_id": a.get("target_realm_id") or "",
@@ -542,6 +563,8 @@ async def _resolve_action_inner(
             "location": session.get("current_location", ""),
             "current_node_id": session.get("current_node_id", ""),
             "focal_point": session.get("focal_point", ""),
+            "scene_stage_state": copy.deepcopy(session.get("scene_stage_state") or {}),
+            "node_props_state": {},
             "waiting_outside_companions": copy.deepcopy(list(session.get("waiting_outside_companions") or [])),
             "narrative": session.get("narrative", ""),
             "scene_title": session.get("scene_title", ""),
@@ -563,6 +586,7 @@ async def _resolve_action_inner(
             "rumor_pity_counter": float(session.get("rumor_pity_counter") or 0.0),
             "minor_event_pity_counter": float(session.get("minor_event_pity_counter") or 0.0),
             "anomalous_faction_state": copy.deepcopy(session.get("anomalous_faction_state")),
+            "etiquette_strikes": copy.deepcopy(session.get("etiquette_strikes") or {}),
             "party_factions": {
                 int(c["user_id"]): {
                     "joined_faction_id": c.get("joined_faction_id"),
@@ -578,6 +602,18 @@ async def _resolve_action_inner(
     }
     def _pre_turn_setup_bundle() -> dict[str, Any]:
         with db.UnitOfWork():
+            pre_nids: set[str] = set()
+            if session.get("current_node_id"):
+                pre_nids.add(str(session["current_node_id"]).strip())
+            for _pa_snap in (actions or []):
+                if isinstance(_pa_snap, dict) and _pa_snap.get("target_node_id"):
+                    pre_nids.add(str(_pa_snap["target_node_id"]).strip())
+            if pre_nids:
+                snapshot["pre_turn"]["node_props_state"] = {
+                    _snid: db.get_world_node_props_state(session_id, _snid)
+                    for _snid in pre_nids
+                    if _snid
+                }
             db.set_turn_snapshot(session_id, snapshot)
             we_snap_res: dict[str, Any] = {}
             try:
@@ -597,6 +633,9 @@ async def _resolve_action_inner(
         session["_target_turn"] = target_turn
         session["_just_advanced_quest_ids"] = []
         session["_world_events_snapshot"] = dict(we_snap or {})
+        # Per-turn hierarchy caches are rebuilt by context.py; never let a previous turn's copy leak in.
+        session.pop("_cached_factions", None)
+        session.pop("_room_hierarchy_cache", None)
     turn_ctx = game_engine.TurnExecutionContext(session_id, session, party=party, actions=actions)
     turn_ctx.clock.target_turn = target_turn
     turn_ctx.world_stage.world_events_snapshot = dict(we_snap or {})
@@ -613,6 +652,13 @@ async def _resolve_action_inner(
             session["current_location"] = snapshot["pre_turn"].get("location", "")
             session["current_node_id"] = snapshot["pre_turn"].get("current_node_id", "")
             session["focal_point"] = snapshot["pre_turn"].get("focal_point", "")
+            session["scene_stage_state"] = copy.deepcopy(snapshot["pre_turn"].get("scene_stage_state") or {})
+            session["etiquette_strikes"] = copy.deepcopy(snapshot["pre_turn"].get("etiquette_strikes") or {})
+            # Transient etiquette / forced-exit state staged by pre_turn must not survive a failed turn.
+            session.pop("_etiquette_breach_turn", None)
+            session.pop("_pre_turn_social_res", None)
+            session["dialogue_partner"] = pre_turn_dialogue_partner
+            session["dialogue_partners"] = copy.deepcopy(pre_turn_anomaly_extra_snapshot.get("dialogue_partners"))
             session["waiting_outside_companions"] = copy.deepcopy(
                 list(snapshot["pre_turn"].get("waiting_outside_companions") or [])
             )
@@ -659,6 +705,12 @@ async def _resolve_action_inner(
         extra_restore["telemetry_calibrations_used"] = copy.deepcopy(snapshot["pre_turn"]["telemetry_calibrations_used"])
         extra_restore["waiting_outside_companions"] = copy.deepcopy(
             list(snapshot["pre_turn"].get("waiting_outside_companions") or [])
+        )
+        extra_restore["scene_stage_state"] = copy.deepcopy(
+            snapshot["pre_turn"].get("scene_stage_state") or {}
+        )
+        extra_restore["etiquette_strikes"] = copy.deepcopy(
+            snapshot["pre_turn"].get("etiquette_strikes") or {}
         )
         if pre_turn_daily_incursions_snapshot is not None:
             extra_restore["daily_incursions"] = pre_turn_daily_incursions_snapshot
@@ -1039,7 +1091,11 @@ async def _resolve_action_inner(
                                 party=party,
                                 current_npcs=eff_npcs,
                             )
-                            final_c = pin_dialogue_exit_last(final_c, eff_dp_list, max_total=8)
+                            final_c = pin_dialogue_exit_last(
+                                final_c,
+                                eff_dp_list,
+                                max_total=8,
+                            )
                         else:
                             from mechanics.narrative.intent import is_conversational_exit
                             filler_budget = 3

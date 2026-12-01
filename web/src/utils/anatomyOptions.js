@@ -172,8 +172,28 @@ const pickWeighted = (weightMap) => {
   return entries[0][0];
 };
 
+const HALF_BEAST_BUILD_TOKENS = ['half_beast', 'halfbeast', 'hybrid', 'demi_human', 'beastkin', 'half_breed'];
+const HALF_BEAST_BUILD_SPECIES_TOKENS = [
+  'cat', 'neko', 'fox', 'kitsune', 'fennec', 'ferret', 'weasel',
+  'rabbit', 'bunny', 'mouse', 'rat', 'hamster', 'squirrel', 'hedgehog',
+  'wolf', 'tiger', 'lion', 'bear', 'dragon', 'minotaur', 'rhino',
+  'elephant', 'boar', 'bovine', 'cheetah', 'bird', 'avian',
+  'reptile', 'snake',
+];
+
+const isHalfBeastBuildRace = (race = '') => {
+  const normR = String(race || '').trim().toLowerCase().replace(/-/g, '_');
+  if (!normR || normR === 'kitsune:humanoid') return false;
+  if (HALF_BEAST_BUILD_TOKENS.some((k) => normR.includes(k))) return true;
+  return /(?:^|[_\s])half(?:$|[_\s])/.test(normR) && (
+    HALF_BEAST_BUILD_SPECIES_TOKENS.some((k) => normR.includes(k))
+    || /\box(?:en)?\b/.test(normR)
+  );
+};
+
 export const rollClientBuild = (race = '', gender = '') => {
   const r = String(race || 'human').trim().toLowerCase();
+  const isHalfBeast = isHalfBeastBuildRace(r);
   const male = isMaleGender(gender);
   const fem = isFemaleGender(gender);
 
@@ -191,7 +211,7 @@ export const rollClientBuild = (race = '', gender = '') => {
   let statureWeights;
   if (['dwarf', 'gnome', 'halfling', 'goblin', 'kobold', 'pixie', 'fairy'].some((k) => r.includes(k))) {
     statureWeights = { miniature: 1.0 };
-  } else if (r.includes('half') || r.includes('hybrid') || r.includes('cheetah')) {
+  } else if (r.includes('half') || r.includes('hybrid') || r.includes('cheetah') || isHalfBeast) {
     statureWeights = pickBracket(
       { short: 0.05, below_average: 0.15, average: 0.5, tall: 0.25, towering: 0.05 },
       { short: 0.1, below_average: 0.34, average: 0.45, tall: 0.1, towering: 0.01 },
@@ -270,11 +290,11 @@ export const rollClientBuild = (race = '', gender = '') => {
     if ('Slim' in pWeights) pWeights.Slim *= 0.6;
   }
 
-  const isSmallBeast = [
+  const isSmallBeast = !isHalfBeast && [
     'cat', 'neko', 'fox', 'kitsune', 'fennec', 'rabbit', 'bunny',
     'mouse', 'rat', 'hamster', 'squirrel', 'hedgehog', 'ferret', 'weasel',
   ].some((k) => r.includes(k));
-  const isLargeBeast = !isSmallBeast && (
+  const isLargeBeast = !isHalfBeast && !isSmallBeast && (
     ['wolf', 'tiger', 'lion', 'bear', 'dragon', 'orc', 'minotaur', 'rhino', 'elephant', 'boar', 'bovine'].some((k) => r.includes(k))
     || /(?:\boni\b|\bgiant\b|\btroll\b|\bogre\b|\box(?:en)?\b)/.test(r)
   );

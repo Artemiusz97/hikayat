@@ -687,7 +687,7 @@ const WorldMapModal = ({
             <div
               className={`flex-1 min-h-0 grid overflow-hidden ${
                 useTwoColumnDrawer
-                  ? 'grid-cols-[minmax(11.5rem,38%)_minmax(0,1fr)]'
+                  ? 'grid-cols-[minmax(14rem,36%)_minmax(0,1fr)]'
                   : isDrawer
                     ? 'grid-cols-1'
                     : 'grid-cols-1 md:grid-cols-12'
@@ -712,7 +712,7 @@ const WorldMapModal = ({
                         role="tab"
                         aria-selected={leftTab === 'regions'}
                         onClick={() => setLeftTab('regions')}
-                        className={useTwoColumnDrawer ? 'min-h-[34px] text-xs px-1.5' : 'min-h-[44px] md:min-h-[36px] text-sm px-2'}
+                        className={useTwoColumnDrawer ? 'min-h-[34px] text-xs px-1 gap-1' : 'min-h-[44px] md:min-h-[36px] text-sm px-2'}
                       >
                         <Compass size={useTwoColumnDrawer ? 13 : 15} aria-hidden="true" />
                         <span className="truncate">{t('atlas.tab_regions', 'Regions')} ({zones.length})</span>
@@ -722,7 +722,7 @@ const WorldMapModal = ({
                         role="tab"
                         aria-selected={leftTab === 'quests'}
                         onClick={() => setLeftTab('quests')}
-                        className={useTwoColumnDrawer ? 'min-h-[34px] text-xs px-1.5' : 'min-h-[44px] md:min-h-[36px] text-sm px-2'}
+                        className={useTwoColumnDrawer ? 'min-h-[34px] text-xs px-1 gap-1' : 'min-h-[44px] md:min-h-[36px] text-sm px-2'}
                       >
                         <Crosshair size={useTwoColumnDrawer ? 13 : 15} aria-hidden="true" />
                         <span className="truncate">{t('atlas.tab_quests', 'Quests')} ({activeQuestDestinations.length})</span>

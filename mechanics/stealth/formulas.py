@@ -9,6 +9,7 @@ and sensory separation for optical invisibility.
 from typing import Dict, Any, List, Optional, Tuple
 import json
 import random
+import re
 
 from skill_check import CheckResult
 import character_data as cd
@@ -189,19 +190,44 @@ def calculate_lighting_modifier(current_minute: Optional[int] = None, environmen
     return 0
 
 
+_NOISE_50_RE = re.compile(
+    r"\b(?:gunshot|gunfire|firearm|explod(?:e|es|ed|ing)|explosion|detonat(?:e|es|ed|ing)|"
+    r"bomb|shout(?:s|ed|ing)?|roar(?:s|ed|ing)?|scream(?:s|ed|ing)?|shoot(?:s|ing)?|"
+    r"open\s+fire|fire\s+a\s+shot|fire\s+(?:the|a|my|your)\s+(?:pistol|rifle|shotgun|gun)|"
+    r"shotgun\s+blast)\b"
+)
+_NOISE_25_RE = re.compile(
+    r"\b(?:fireball|thunder|smash(?:es|ed|ing)?|breach(?:es|ed|ing)?|"
+    r"blast(?:s|ed|ing)?|shatter(?:s|ed|ing)?|kick\s+(?:down|in)|batter(?:s|ed|ing)?|force\s+open)\b"
+)
+_NOISE_25_MAGIC_RE = re.compile(
+    r"\b(?:cast(?:s|ing)?|unleash(?:es|ed|ing)?|channel(?:s|ed|ing)?|conjur(?:e|es|ed|ing))\b.*"
+    r"\b(?:magic(?:al)?|spells?|fireball|lightning|bolt|curse|hex|incantation|cantrip|arcane)\b|"
+    r"\bcast(?:s|ing)?\s+(?:a\s+|the\s+|my\s+|your\s+)?(?:spell|fireball|lightning|curse|hex|cantrip|incantation)\b|"
+    r"\bmagic(?:al)?\s+(?:bolt|blast|missile|beam|burst|explosion)\b"
+)
+_NOISE_10_RE = re.compile(
+    r"\b(?:sprint(?:s|ed|ing)?|run(?:s|ning)?|kick(?:s|ed|ing)?|takedown|melee|attack(?:s|ed|ing)?|strike(?:s|ing)?)\b"
+)
+_NOISE_0_DISTRACT_RE = re.compile(
+    r"\b(?:distract(?:s|ed|ing)?|throw\s+stone|stone|pebble)\b"
+)
+
+
 def calculate_action_noise(action_type: str = "creep", custom_text: str = "") -> int:
     """
     Returns acoustic sound footprint for the action being attempted.
     Higher noise alerts sentries more rapidly on failure.
     """
-    act = (str(action_type or "") + " " + str(custom_text or "")).lower()
-    if any(k in act for k in ("gunshot", "firearm", "explode", "bomb", "shout", "roar", "scream")):
+    act_type_low = str(action_type or "").strip().lower()
+    act = (act_type_low + " " + str(custom_text or "")).lower()
+    if _NOISE_50_RE.search(act):
         return 50
-    if any(k in act for k in ("magic", "cast", "fireball", "thunder", "smash", "breach")):
+    if act_type_low in ("magic", "spell") or _NOISE_25_RE.search(act) or _NOISE_25_MAGIC_RE.search(act):
         return 25
-    if any(k in act for k in ("sprint", "run", "kick", "takedown", "melee", "attack", "strike")):
+    if _NOISE_10_RE.search(act):
         return 10
-    if any(k in act for k in ("distract", "throw stone", "stone", "pebble")):
+    if _NOISE_0_DISTRACT_RE.search(act):
         return 0  # Sound thrown away from player
     return 0
 
@@ -233,6 +259,7 @@ def calculate_opposed_stealth_odds(
     dc_modifier: int = 0,
     crowd_density: str = "",
     action_is_overt: bool = False,
+    cover_bonus: int = 0,
 ) -> Dict[str, Any]:
     """
     Computes deterministic success chance for an opposed stealth contest.
@@ -273,11 +300,15 @@ def calculate_opposed_stealth_odds(
     elif norm_density == "packed":
         crowd_mod = -6 if action_is_overt else 6
 
+    safe_cover_bonus = max(0, int(cover_bonus or 0))
+    cover_rating = safe_cover_bonus * 4
+
     # Net ratings
     stealth_rating = (
         (agi * 10)
         + (luk * 2)
         + gear_stealth_bonus
+        + cover_rating
         - armor_noise
         + optical_concealment
         + crowd_mod
@@ -302,6 +333,8 @@ def calculate_opposed_stealth_odds(
         "perception_rating": perception_rating,
         "armor_noise": armor_noise,
         "gear_stealth_bonus": gear_stealth_bonus,
+        "cover_bonus": safe_cover_bonus,
+        "cover_rating": cover_rating,
         "companion_penalty": companion_penalty,
         "companion_noise_penalty": companion_penalty,
         "lighting_mod": lighting_mod,
@@ -330,6 +363,7 @@ def resolve_opposed_stealth_check(
     dc_modifier: int = 0,
     crowd_density: str = "",
     action_is_overt: bool = False,
+    cover_bonus: int = 0,
 ) -> Tuple[CheckResult, Dict[str, Any]]:
     """
     Executes an opposed stealth roll and returns the canonical (CheckResult, odds_meta).
@@ -347,6 +381,7 @@ def resolve_opposed_stealth_check(
         dc_modifier=dc_modifier,
         crowd_density=crowd_density,
         action_is_overt=action_is_overt,
+        cover_bonus=cover_bonus,
     )
 
     chance = odds["success_chance"]

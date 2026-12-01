@@ -995,7 +995,16 @@ def evaluate_pre_turn_witness_detection(
         action_str = str(fa.get("label") or fa.get("action") or "") if isinstance(fa, dict) else str(fa or "")
     act_low = action_str.lower()
 
-    is_illicit = any(kw in act_low for kw in ("steal", "pick lock", "pickpocket", "sabotage", "trespass", "break in", "pry open", "sneak into", "plant evidence"))
+    fa_intent = str(actions[0].get("intent") or "").strip().lower() if (actions and isinstance(actions[0], dict)) else ""
+    fa_sub = str(actions[0].get("sub_intent") or "").strip().lower() if (actions and isinstance(actions[0], dict)) else ""
+    is_illicit = (
+        any(kw in act_low for kw in ("steal", "pick lock", "pickpocket", "sabotage", "trespass", "break in", "pry open", "sneak into", "plant evidence"))
+        or fa_sub in ("lockpick", "pickpocket", "sabotage", "tamper", "steal")
+    )
+    is_overt_crime = is_illicit or (
+        fa_intent in ("combat_hostile", "combat_attack", "hostile_action", "sabotage")
+        or any(kw in act_low for kw in ("attack ", "shoot ", "firearm", "gunshot", "rob ", "assault ", "vandalize", "mug ", "smash ", "breach ", "open fire"))
+    )
     is_romantic_or_intimate = any(kw in act_low for kw in (
         "kiss", "caress", "undress", "touch", "embrace", "cuddle", "grope", "stroke",
         "intimate", "thrust", "penetrat", "oral", "handjob", "blowjob", "sex", "make out",
@@ -1049,13 +1058,37 @@ def evaluate_pre_turn_witness_detection(
                 is_public_exposure = True
                 exposure_type = exp_info.get("exposure_type", "exposed")
 
-    if not is_illicit and not is_romantic_or_intimate and not is_public_exposure:
+    curr_turn_val = max(len(session.get("history") or []), int(session.get("turn_count") or 0)) + 1 if isinstance(session, dict) else 1
+    stage_st_w = session.setdefault("scene_stage_state", {}) if isinstance(session, dict) else {}
+
+    if not is_overt_crime and not is_romantic_or_intimate and not is_public_exposure:
+        if isinstance(stage_st_w, dict):
+            stage_st_w.pop("sightline_warning_turn", None)
+            stage_st_w.pop("sightline_warning_meta", None)
         return {"witness_spotted": False}
 
-    # Cover / Concealment check (0% behind stall / curtain / hidden prop)
-    focal_point = str(session.get("focal_point") or "").lower()
-    if any(cover in focal_point for cover in ("behind", "under", "hidden", "private", "curtain", "bleacher", "stall", "secluded", "alcove", "closet")):
-        return {"witness_spotted": False, "covered": True}
+    # Structured Prop Occlusion & Anchor Co-Location check
+    from mechanics.world.locations.seeds import get_player_anchor_record, resolve_actor_anchor_prop
+
+    act_uid = actions[0].get("user_id") if (actions and isinstance(actions[0], dict)) else None
+    anchor_rec = get_player_anchor_record(session, user_id=act_uid, char_name=player_name)
+    fp_raw = str(anchor_rec.get("focal_point") or "").strip()
+    anchor_info = resolve_actor_anchor_prop(
+        fp_raw,
+        session_id=int(session_id or 0),
+        node_id=curr_node_id,
+        scenario_key=str(session.get("scenario") or "high_school_drama"),
+        char_name=player_name,
+    )
+    prop_info = anchor_info.get("prop_info") or {}
+    player_slug = str(anchor_info.get("anchor_prop_slug") or anchor_rec.get("anchor_prop_slug") or "").strip()
+    is_occluding = bool(
+        prop_info
+        and (
+            prop_info.get("is_hiding_spot")
+            or ((anchor_rec.get("cover_active") or prop_info.get("cover_active")) and int(prop_info.get("cover_bonus") or 0) >= 2)
+        )
+    )
 
     loc_low = loc_display.lower()
     if any(k in loc_low for k in ("bedroom", "private bath", "dorm room", "personal quarters", "safehouse")):
@@ -1071,6 +1104,141 @@ def evaluate_pre_turn_witness_detection(
         is_partner_in_act = (n_name.lower() == target_npc.lower()) and not is_public_exposure
         if n_name and not is_partner_in_act and n_name.lower() != player_name.lower():
             candidate_pool.append(n)
+
+    occluded_colocated_only = False
+    if is_occluding:
+        stage_state_map = session.get("scene_stage_state") if isinstance(session.get("scene_stage_state"), dict) else {}
+        colocated_witnesses = []
+        if player_slug:
+            for cand_n in candidate_pool:
+                cn_low = str(cand_n.get("name") or "").strip().lower()
+                mb = cand_n.get("micro_blocking")
+                if not isinstance(mb, dict) and cn_low and isinstance(stage_state_map.get(cn_low), dict):
+                    mb = stage_state_map[cn_low].get("micro_blocking")
+                if not isinstance(mb, dict):
+                    continue
+                npc_slug = str(mb.get("anchor_prop_slug") or "").strip()
+                is_absorbed_far = (
+                    str(mb.get("prop_focus") or "") == "absorbed"
+                    and str(mb.get("proximity") or "") == "across_room"
+                )
+                if npc_slug and npc_slug == player_slug and not is_absorbed_far:
+                    colocated_witnesses.append(cand_n)
+        if not colocated_witnesses:
+            if isinstance(stage_st_w, dict):
+                stage_st_w.pop("sightline_warning_turn", None)
+                stage_st_w.pop("sightline_warning_meta", None)
+            return {"witness_spotted": False, "covered": True}
+        candidate_pool = colocated_witnesses
+        occluded_colocated_only = True
+
+    # 1-Hop Sightline Propagation when no same-room witness is staged & actor is NOT occluded
+    via_sightline = False
+    sightline_origin_node_id = ""
+    pending_sightline_warning: dict | None = None
+    pending_sightline_meta: dict | None = None
+    if not candidate_pool and session_id and curr_node_id:
+        from mechanics.world.locations.propagation import collect_adjacent_room_npcs, get_one_hop_neighbors
+
+        sight_exclude = {"player"}
+        if player_name:
+            sight_exclude.add(player_name.strip().lower())
+        if target_npc and not is_public_exposure:
+            sight_exclude.add(target_npc.strip().lower())
+        for n_item in stage_npcs:
+            if isinstance(n_item, dict):
+                for nf in ("name", "person_key", "npc_id"):
+                    nv = str(n_item.get(nf) or "").strip().lower()
+                    if nv:
+                        sight_exclude.add(nv)
+
+        curr_day_w = int(session.get("current_day", 1) or 1) if isinstance(session, dict) else 1
+        curr_min_w = (
+            int(480 if session.get("current_minute") is None else session.get("current_minute"))
+            if isinstance(session, dict)
+            else 480
+        )
+        scen_w = str((session.get("scenario") if isinstance(session, dict) else "") or "high_school_drama")
+
+        sight_edges = [
+            nb for nb in get_one_hop_neighbors(int(session_id), curr_node_id)
+            if int(nb.get("has_sightline") or 0) == 1
+        ]
+        sightline_pool: list[dict] = []
+        sight_origin_map: dict[str, tuple[str, str]] = {}
+        for se in sight_edges:
+            nb_id = str(se.get("to_node_id") or "").strip()
+            if not nb_id:
+                continue
+            nb_name = str(se.get("to_node_name") or nb_id).strip()
+            adj_hits = collect_adjacent_room_npcs(
+                int(session_id),
+                nb_id,
+                session=session,
+                current_day=curr_day_w,
+                current_minute=curr_min_w,
+                scen_key=scen_w,
+                exclude_names=sight_exclude,
+            )
+            for hit in adj_hits:
+                hnm = str(hit.get("name") or "").strip().lower()
+                if hnm and hnm not in sight_origin_map:
+                    sight_origin_map[hnm] = (nb_id, nb_name)
+                    sightline_pool.append(hit)
+
+        if sightline_pool:
+            lead_w = sightline_pool[0]
+            lead_w_name = str(lead_w.get("name") or "Someone").strip()
+            orig_nid, orig_name = sight_origin_map.get(lead_w_name.lower(), ("", "adjacent area"))
+            if is_overt_crime:
+                if isinstance(stage_st_w, dict):
+                    stage_st_w.pop("sightline_warning_turn", None)
+                    stage_st_w.pop("sightline_warning_meta", None)
+                candidate_pool = sightline_pool
+                via_sightline = True
+                sightline_origin_node_id = orig_nid
+            else:
+                prev_warn_turn = stage_st_w.get("sightline_warning_turn") if isinstance(stage_st_w, dict) else None
+                prev_warn_meta = stage_st_w.get("sightline_warning_meta") if isinstance(stage_st_w, dict) else None
+                same_room_prev = not isinstance(prev_warn_meta, dict) or not prev_warn_meta.get("node_id") or prev_warn_meta.get("node_id") == curr_node_id
+                already_warned = (
+                    prev_warn_turn is not None
+                    and same_room_prev
+                    and int(prev_warn_turn) == int(curr_turn_val) - 1
+                )
+                if not already_warned:
+                    pending_sightline_meta = {
+                        "node_id": curr_node_id,
+                        "origin_node_id": orig_nid,
+                        "origin_name": orig_name,
+                        "witness_name": lead_w_name,
+                        "turn": int(curr_turn_val),
+                    }
+                    warn_dir = (
+                        f"[STAGE DIRECTION — 1-HOP SIGHTLINE CLOSE-CALL WARNING]: From {orig_name}, "
+                        f"footsteps shift near the open line of sight ({lead_w_name} could look in on the next moment). "
+                        "Give a tense close-call cue so the actor can duck behind cover or desist before being seen."
+                    )
+                    pending_sightline_warning = {
+                        "witness_spotted": False,
+                        "sightline_warning": True,
+                        "warning_turn": int(curr_turn_val),
+                        "witness_name": lead_w_name,
+                        "via_sightline": True,
+                        "sightline_origin_node_id": orig_nid,
+                        "directive": warn_dir,
+                    }
+                else:
+                    if isinstance(stage_st_w, dict):
+                        stage_st_w.pop("sightline_warning_turn", None)
+                        stage_st_w.pop("sightline_warning_meta", None)
+                    candidate_pool = sightline_pool
+                    via_sightline = True
+                    sightline_origin_node_id = orig_nid
+
+    if is_overt_crime and not candidate_pool:
+        if not (is_illicit or is_romantic_or_intimate or is_public_exposure):
+            return {"witness_spotted": False}
 
     if is_public_exposure:
         event_kind = "scandal" if exposure_type in ("fully_naked", "bottomless") else "indecency"
@@ -1109,21 +1277,21 @@ def evaluate_pre_turn_witness_detection(
         int(session_id or 0),
         curr_node_id,
         exclude_lowers,
-    ) if (session_id and not candidate_pool) else []
+    ) if (session_id and not candidate_pool and not occluded_colocated_only and (is_illicit or is_romantic_or_intimate or is_public_exposure)) else []
 
     if session_id and (candidate_pool or nearby_pool):
         from mechanics.social.epistemic_engine import detect_scene_witnesses
         from mechanics.social.epistemic_propagation import extract_player_concealment_garments
         act_ctx = {
-            "intent": "stealth_covert" if is_illicit else ("intimate_act" if is_romantic_or_intimate else "general_action"),
-            "category": "crime" if is_illicit else ("affair" if event_kind == "secret_affair" else "secret"),
+            "intent": "stealth_covert" if is_overt_crime else ("intimate_act" if is_romantic_or_intimate else "general_action"),
+            "category": "crime" if is_overt_crime else ("affair" if event_kind == "secret_affair" else "secret"),
             "location_node_id": curr_node_id or loc_display,
             "summary": action_str or f"Observed {event_kind} scene at {loc_display}",
-            "is_illicit": bool(event_kind == "secret_affair" or is_illicit),
-            "is_crime": is_illicit,
+            "is_illicit": bool(event_kind == "secret_affair" or is_overt_crime),
+            "is_crime": is_overt_crime,
             "is_secret_deed": True,
             "is_private_venue": bool(is_discreet_spot),
-            "force_spotted": bool(is_public_exposure or (bool(candidate_pool) and not is_discreet_spot)),
+            "force_spotted": bool(is_public_exposure or via_sightline or (bool(candidate_pool) and not is_discreet_spot)),
             "turn": len(session.get("history") or []) + 1,
             "dialogue_partners": [],
             "actor_garments": session.get("actor_garments") or extract_player_concealment_garments(
@@ -1167,7 +1335,16 @@ def evaluate_pre_turn_witness_detection(
         witness_name = str(fallback_obj.get("name") or "").strip()
 
     if not witness_name:
+        if pending_sightline_warning is not None:
+            if isinstance(stage_st_w, dict):
+                stage_st_w["sightline_warning_turn"] = int(curr_turn_val)
+                if pending_sightline_meta is not None:
+                    stage_st_w["sightline_warning_meta"] = pending_sightline_meta
+            return pending_sightline_warning
         return {"witness_spotted": False}
+    if pending_sightline_warning is not None and isinstance(stage_st_w, dict):
+        stage_st_w.pop("sightline_warning_turn", None)
+        stage_st_w.pop("sightline_warning_meta", None)
 
     # B3: Respect spotted_window — do NOT broadcast #SecretAffair feed gossip if still inside containment window or culprit masked
     post = None
@@ -1236,6 +1413,8 @@ def evaluate_pre_turn_witness_detection(
         "witness_spotted": True,
         "witness_name": witness_name,
         "event_kind": event_kind,
+        "via_sightline": via_sightline,
+        "sightline_origin_node_id": sightline_origin_node_id,
         "affair_confrontation_triggered": affair_confrontation_triggered,
         "post": post,
         "directive": directive,

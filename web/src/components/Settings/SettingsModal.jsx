@@ -68,6 +68,8 @@ const SettingsModal = ({
     setClockFormat,
     timeSkipControl,
     setTimeSkipControl,
+    excitementMeterMode,
+    setExcitementMeterMode,
     uiFont,
     setUiFont,
     narrationFont,
@@ -540,6 +542,55 @@ const SettingsModal = ({
                   disabled={saving}
                   className={`hk-toggle ${isShowPercentagesOn ? 'is-on' : ''}`}
                 />
+              </div>
+
+              {/* Excitement Meter Display (Numeric + Label vs Qualitative Only) */}
+              <div className="space-y-2 pt-3 border-t border-fantasy-border/25">
+                <div>
+                  <span className="text-xs font-semibold text-gray-200 block">
+                    {t('settings.excitement_display_label', 'Excitement Meter Display')}
+                  </span>
+                  <span className="text-[11px] text-gray-400">
+                    {t(
+                      'settings.excitement_display_desc',
+                      'Show exact percentages alongside status labels, or hide numbers for immersive qualitative bands.'
+                    )}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    {
+                      id: 'numeric',
+                      label: t('settings.excitement_display_numeric', 'Numeric + Label'),
+                      desc: t('settings.excitement_display_numeric_desc', 'e.g. On the Brink 82%'),
+                    },
+                    {
+                      id: 'qualitative',
+                      label: t('settings.excitement_display_qualitative', 'Qualitative Only'),
+                      desc: t('settings.excitement_display_qualitative_desc', 'Tension bar + evocative band only'),
+                    },
+                  ].map((opt) => {
+                    const isSelected = excitementMeterMode === opt.id;
+                    return (
+                      <MotionButton
+                        key={opt.id}
+                        onClick={() => setExcitementMeterMode(opt.id)}
+                        aria-pressed={isSelected}
+                        className={`flex flex-col p-2.5 rounded-xl border text-left transition-all ${
+                          isSelected
+                            ? 'bg-fantasy-accent/15 border-fantasy-accent text-fantasy-accent'
+                            : 'bg-gray-500/10 border-fantasy-border/40 text-gray-300 hover:border-fantasy-border hover:text-gray-100'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between text-xs font-bold mb-1 w-full gap-2">
+                          <span>{opt.label}</span>
+                          {isSelected && <Check size={12} className="shrink-0" />}
+                        </div>
+                        <span className="text-[10px] opacity-75 leading-tight">{opt.desc}</span>
+                      </MotionButton>
+                    );
+                  })}
+                </div>
               </div>
             </div>
 

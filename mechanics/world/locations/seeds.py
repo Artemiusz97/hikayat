@@ -1,14 +1,16 @@
 from __future__ import annotations
 from .constants import *
+import hashlib
 import json
 import re
 from pathlib import Path
-from typing import Dict, Any, List, Mapping, Tuple
+from typing import Dict, Any, List, Mapping, Optional, Tuple
 import db
 
 
 _SEED_PATH = Path(__file__).resolve().parent.parent.parent.parent / "data" / "locations_seed.json"
 _LOCATION_SEEDS_CACHE: Dict[str, Any] = {}
+_SEED_PROP_SLUG_CACHE: Dict[str, Dict[str, str]] = {}
 
 def _load_seeds() -> Dict[str, Any]:
     global _LOCATION_SEEDS_CACHE
@@ -25,6 +27,134 @@ def slugify_location(text: str) -> str:
     return re.sub(r"[-\s]+", "_", cleaned) or "loc"
 
 _slugify = slugify_location
+
+_MIXED_SLUG_RE = re.compile(r"^[^\W_']+(?:'[^\W_']+)?(?:[_-][^\W_']+(?:'[^\W_']+)?)+$", re.UNICODE)
+_KEBAB_SLUG_RE = re.compile(r"^[^\W_']+(?:'[^\W_']+)?(?:-[^\W_']+(?:'[^\W_']+)?)+$", re.UNICODE)
+
+
+def _looks_like_prop_slug(text: str) -> bool:
+    """Return True when `text` looks like a raw machine slug (e.g. 'central_reception_rotunda_directory')."""
+    s = str(text or "").strip()
+    if not s or " " in s:
+        return False
+    if "_" in s:
+        return bool(_MIXED_SLUG_RE.match(s))
+    if "-" in s and s == s.lower():
+        return bool(_KEBAB_SLUG_RE.match(s))
+    return False
+
+
+def _format_prop_slug_display(fp_clean: str) -> str:
+    all_upper = fp_clean.isupper()
+    words = [w for w in re.split(r"[\s_-]+", fp_clean.strip()) if w]
+    out: list[str] = []
+    for w in words:
+        stem, sep, tail = w.partition("'")
+        if (
+            not all_upper
+            and 2 <= len(stem) <= 5
+            and stem.isupper()
+            and any(ch.isalpha() for ch in stem)
+        ):
+            out.append(stem + (sep + tail.lower() if sep else ""))
+        else:
+            out.append(w[:1].upper() + w[1:].lower())
+    return " ".join(out)
+
+
+def _collect_props_from_seed_obj(obj: Any, out: Dict[str, str]) -> None:
+    if isinstance(obj, Mapping):
+        raw_props = obj.get("props")
+        if isinstance(raw_props, list):
+            for pr in raw_props:
+                if isinstance(pr, str) and pr.strip():
+                    out.setdefault(_slugify(pr), pr.strip())
+        for val in obj.values():
+            if isinstance(val, (dict, list)):
+                _collect_props_from_seed_obj(val, out)
+    elif isinstance(obj, list):
+        for item in obj:
+            if isinstance(item, (dict, list)):
+                _collect_props_from_seed_obj(item, out)
+
+
+def _get_seed_prop_slug_map(scenario_key: str = "") -> Dict[str, str]:
+    """Return cached {prop_slug: human_prop_label} map built from static seed data."""
+    cache_key = str(scenario_key or "__all__").strip().lower() or "__all__"
+    if cache_key in _SEED_PROP_SLUG_CACHE:
+        return _SEED_PROP_SLUG_CACHE[cache_key]
+    seeds = _load_seeds()
+    slug_map: Dict[str, str] = {}
+    if scenario_key:
+        scen_data = get_scenario_seed_data(scenario_key)
+        _collect_props_from_seed_obj(scen_data, slug_map)
+    if not slug_map:
+        _collect_props_from_seed_obj(seeds, slug_map)
+    _SEED_PROP_SLUG_CACHE[cache_key] = slug_map
+    return slug_map
+
+
+def humanize_focal_point(
+    raw_value: Any,
+    *,
+    detailed_props: Optional[List[dict]] = None,
+    session_id: int = 0,
+    node_id: str = "",
+    scenario_key: str = "",
+    char_name: str = "",
+) -> str:
+    """Resolve raw prop slugs to their canonical display labels while preserving prose focal points."""
+    raw_clean = re.sub(r"[\x00-\x1f\x7f]+", " ", str(raw_value or ""))
+    raw_clean = re.sub(r"\s+", " ", raw_clean).strip()[:100].strip()
+    if not raw_clean:
+        return ""
+
+    has_outer_brackets = raw_clean.startswith("[") and raw_clean.endswith("]")
+    fp_clean = raw_clean[1:-1].strip() if has_outer_brackets else raw_clean
+    if not fp_clean:
+        return ""
+
+    fp_low = fp_clean.lower()
+    fp_slug = _slugify(fp_clean)
+    fp_poss = fp_low.replace("_s_", "s_")
+    _is_slug_shape = _looks_like_prop_slug(fp_clean)
+    _single_token_lower = bool(" " not in fp_clean and (fp_clean == fp_low or _is_slug_shape))
+
+    props_list = [dict(p) for p in (detailed_props or []) if isinstance(p, dict) and p.get("name")]
+    if not props_list and session_id and node_id and (_is_slug_shape or _single_token_lower):
+        try:
+            props_list = get_detailed_node_props(
+                int(session_id or 0),
+                str(node_id),
+                scenario_key=scenario_key,
+                char_name=char_name,
+            ) or []
+        except Exception:
+            props_list = []
+
+    for p in props_list:
+        p_name = str(p.get("name") or "").strip()
+        p_slug = str(p.get("slug") or _slugify(p_name)).strip().lower()
+        if p_name and (fp_low == p_slug or fp_slug == p_slug or fp_poss == p_slug or fp_low == p_name.lower()):
+            if p_name == "Player's Desk" and char_name and is_school_scenario(scenario_key):
+                return get_session_player_desk_name(session_id, char_name=char_name)
+            return p_name
+
+    if _is_slug_shape or _single_token_lower:
+        seed_map = _get_seed_prop_slug_map(scenario_key)
+        matched_seed = seed_map.get(fp_low) or seed_map.get(fp_slug) or seed_map.get(fp_poss)
+        if not matched_seed and scenario_key:
+            fallback_map = _get_seed_prop_slug_map("")
+            matched_seed = fallback_map.get(fp_low) or fallback_map.get(fp_slug) or fallback_map.get(fp_poss)
+        if matched_seed:
+            if matched_seed == "Player's Desk" and char_name and is_school_scenario(scenario_key):
+                return get_session_player_desk_name(session_id, char_name=char_name)
+            return matched_seed
+
+    if _is_slug_shape:
+        return _format_prop_slug_display(fp_clean)
+
+    return raw_clean
 
 def _filter_seed_subs_for_nsfw(subs: list[dict], allow_nsfw: bool) -> list[dict]:
     if not subs:
@@ -827,6 +957,19 @@ def inject_anomalous_faction_hq_facilities(zones: list[dict], session_id: int = 
             "id": "loc_private_hq_1",
             "name": priv_1_hq,
             "is_anomalous": False,
+            "topology": "floorplan",
+            "corridor_hub": "sub_priv1_dispatch",
+            "room_edges": [
+                {"from": "sub_priv1_entrance", "to": "sub_priv1_dispatch", "edge_type": "glass_partition", "sound_transmission": "muffled", "has_sightline": 1, "travel_minutes": 1},
+                {"from": "sub_priv1_dispatch", "to": "sub_priv1_canteen", "edge_type": "archway", "travel_minutes": 1},
+                {"from": "sub_priv1_dispatch", "to": "sub_priv1_medbay", "edge_type": "door", "travel_minutes": 2},
+                {"from": "sub_priv1_dispatch", "to": "sub_priv1_quarters", "edge_type": "hallway", "travel_minutes": 2},
+                {"from": "sub_priv1_dispatch", "to": "sub_priv1_armory", "edge_type": "door", "travel_minutes": 2},
+                {"from": "sub_priv1_dispatch", "to": "sub_priv1_research", "edge_type": "door", "travel_minutes": 2},
+                {"from": "sub_priv1_armory", "to": "sub_priv1_outfitter", "edge_type": "door", "travel_minutes": 1},
+                {"from": "sub_priv1_armory", "to": "sub_priv1_training", "edge_type": "soundproof", "sound_transmission": "blocked", "has_sightline": 0, "travel_minutes": 2},
+                {"from": "sub_priv1_research", "to": "sub_priv1_vault", "edge_type": "soundproof", "sound_transmission": "blocked", "has_sightline": 0, "travel_minutes": 2},
+            ],
             "sub_locations": [
                 {
                     "id": "sub_priv1_entrance",
@@ -893,6 +1036,19 @@ def inject_anomalous_faction_hq_facilities(zones: list[dict], session_id: int = 
             "id": "loc_private_hq_2",
             "name": priv_2_hq,
             "is_anomalous": False,
+            "topology": "floorplan",
+            "corridor_hub": "sub_priv2_dispatch",
+            "room_edges": [
+                {"from": "sub_priv2_entrance", "to": "sub_priv2_dispatch", "edge_type": "archway", "travel_minutes": 1},
+                {"from": "sub_priv2_dispatch", "to": "sub_priv2_canteen", "edge_type": "archway", "travel_minutes": 1},
+                {"from": "sub_priv2_dispatch", "to": "sub_priv2_medbay", "edge_type": "door", "travel_minutes": 1},
+                {"from": "sub_priv2_dispatch", "to": "sub_priv2_quarters", "edge_type": "hallway", "travel_minutes": 2},
+                {"from": "sub_priv2_dispatch", "to": "sub_priv2_armory", "edge_type": "door", "travel_minutes": 2},
+                {"from": "sub_priv2_dispatch", "to": "sub_priv2_research", "edge_type": "door", "travel_minutes": 2},
+                {"from": "sub_priv2_armory", "to": "sub_priv2_outfitter", "edge_type": "door", "travel_minutes": 1},
+                {"from": "sub_priv2_armory", "to": "sub_priv2_training", "edge_type": "soundproof", "sound_transmission": "blocked", "has_sightline": 0, "travel_minutes": 2},
+                {"from": "sub_priv2_research", "to": "sub_priv2_vault", "edge_type": "soundproof", "sound_transmission": "blocked", "has_sightline": 0, "travel_minutes": 2},
+            ],
             "sub_locations": [
                 {
                     "id": "sub_priv2_entrance",
@@ -959,6 +1115,19 @@ def inject_anomalous_faction_hq_facilities(zones: list[dict], session_id: int = 
             "id": "loc_cult_sanctum_hq",
             "name": f"{cult_name} Hidden Sanctum",
             "is_anomalous": True,
+            "topology": "floorplan",
+            "corridor_hub": "sub_cult_cloister",
+            "room_edges": [
+                {"from": "sub_cult_entrance", "to": "sub_cult_cloister", "edge_type": "archway", "travel_minutes": 1},
+                {"from": "sub_cult_cloister", "to": "sub_cult_altar", "edge_type": "archway", "travel_minutes": 1},
+                {"from": "sub_cult_cloister", "to": "sub_cult_quarters", "edge_type": "hallway", "travel_minutes": 2},
+                {"from": "sub_cult_cloister", "to": "sub_cult_vestments", "edge_type": "door", "travel_minutes": 2},
+                {"from": "sub_cult_cloister", "to": "sub_cult_apotheca", "edge_type": "door", "travel_minutes": 2},
+                {"from": "sub_cult_cloister", "to": "sub_cult_armory", "edge_type": "door", "travel_minutes": 2},
+                {"from": "sub_cult_altar", "to": "sub_cult_cells", "edge_type": "door", "travel_minutes": 2},
+                {"from": "sub_cult_altar", "to": "sub_cult_reliquary", "edge_type": "door", "travel_minutes": 2},
+                {"from": "sub_cult_altar", "to": "sub_cult_sanctum", "edge_type": "soundproof", "sound_transmission": "blocked", "has_sightline": 0, "travel_minutes": 2},
+            ],
             "sub_locations": [
                 {
                     "id": "sub_cult_entrance",
@@ -1003,6 +1172,19 @@ def inject_anomalous_faction_hq_facilities(zones: list[dict], session_id: int = 
             "id": "loc_clandestine_syndicate_hq",
             "name": f"{synd_name} Shadow Exchange HQ",
             "is_anomalous": True,
+            "topology": "floorplan",
+            "corridor_hub": "sub_synd_guardroom",
+            "room_edges": [
+                {"from": "sub_synd_entrance", "to": "sub_synd_guardroom", "edge_type": "door", "travel_minutes": 1},
+                {"from": "sub_synd_guardroom", "to": "sub_synd_floor", "edge_type": "glass_partition", "sound_transmission": "muffled", "has_sightline": 1, "travel_minutes": 1},
+                {"from": "sub_synd_guardroom", "to": "sub_synd_armory", "edge_type": "door", "travel_minutes": 2},
+                {"from": "sub_synd_guardroom", "to": "sub_synd_quarters", "edge_type": "soundproof", "sound_transmission": "blocked", "has_sightline": 0, "travel_minutes": 2},
+                {"from": "sub_synd_floor", "to": "sub_synd_canteen", "edge_type": "archway", "travel_minutes": 1},
+                {"from": "sub_synd_floor", "to": "sub_synd_outfitter", "edge_type": "door", "travel_minutes": 2},
+                {"from": "sub_synd_floor", "to": "sub_synd_pens", "edge_type": "door", "travel_minutes": 2},
+                {"from": "sub_synd_pens", "to": "sub_synd_lab", "edge_type": "glass_partition", "sound_transmission": "muffled", "has_sightline": 1, "travel_minutes": 2},
+                {"from": "sub_synd_lab", "to": "sub_synd_vault", "edge_type": "soundproof", "sound_transmission": "blocked", "has_sightline": 0, "travel_minutes": 2},
+            ],
             "sub_locations": [
                 {
                     "id": "sub_synd_entrance",
@@ -1685,7 +1867,13 @@ def provision_faction_hq_tier2_location(session_id: int, faction_name: str, scen
                 or target_zone
             )
             room_id = f"loc_{_slugify(wing_loc_zone)}_{_slugify(primary_hq)}"
-            if not any((r.get("location_id") == room_id) or ((r.get("sub_name") or "").strip().lower() == hq_low) for r in existing_locs_check):
+            skip_legacy_save_loc = bool(
+                wing_node and wnodes_check and db.get_session_schema_epoch(session_id) >= 2
+            )
+            if (not skip_legacy_save_loc) and not any(
+                (r.get("location_id") == room_id) or ((r.get("sub_name") or "").strip().lower() == hq_low)
+                for r in existing_locs_check
+            ):
                 db.save_session_location(
                     session_id=session_id,
                     location_id=room_id,
@@ -2033,7 +2221,6 @@ def get_room_contextual_props(room_name: str, primary_name: str = "") -> list[st
     for a Tier 3 room or sub-location when explicit props are not authored in seed data.
     """
     low = f"{room_name or ''} {primary_name or ''}".lower().strip()
-    r_clean = str(room_name or primary_name or "Room").strip()
 
     if "homeroom" in low or "class" in low or "lecture" in low:
         return ["Front Chalkboard", "Student Desks", "Teacher's Podium", "Back Window"]
@@ -2097,7 +2284,7 @@ def get_room_contextual_props(room_name: str, primary_name: str = "") -> list[st
         return ["Checkout Counter", "Display Aisles", "Window Display", "Stockroom Partition"]
     if "tavern" in low or "inn" in low or "pub" in low or "bar" in low:
         return ["Bar Counter", "Hearthside Tables", "Secluded Corner Booth", "Bounty Notice Board"]
-    return [f"{r_clean} Main Area", f"{r_clean} Focal Point", "Secluded Corner Alcove", "Inspection Feature"]
+    return ["Center of the Room", "Near the Entryway", "Shadowed Corner", "Wall Fixtures"]
 
 
 def _parse_seed_node_state_json(node: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -2285,7 +2472,8 @@ _HIDING_KEYWORDS = (
     "locker", "wardrobe", "closet", "under bed", "bed frame", "curtain", "curtains",
     "crate", "crates", "trunk", "alcove", "vent", "ventilation", "shadow", "shadowed",
     "catwalk", "foliage", "bush", "bushes", "shrub", "shrubs", "tree", "dumpster",
-    "screen", "sofa", "booth", "cabinet", "canopy", "rubble", "tapestry", "partition"
+    "screen", "sofa", "booth", "cabinet", "canopy", "rubble", "tapestry", "partition",
+    "bleacher", "bleachers", "stairwell", "stall", "secluded", "water tank"
 )
 
 _CLUE_KEYWORDS = (
@@ -2304,13 +2492,24 @@ _SENSORY_KEYWORDS = (
 
 _HEAVY_COVER_KEYWORDS = (
     "locker", "wardrobe", "crate", "crates", "trunk", "sofa", "dumpster", "rubble",
-    "concrete", "boulder", "counter", "pillar", "barricade", "safe"
+    "concrete", "boulder", "counter", "pillar", "barricade", "safe",
+    "vending", "water tank"
 )
 
 _LIGHT_COVER_KEYWORDS = (
     "desk", "podium", "planter", "alcove", "partition", "booth", "screen", "bench",
-    "table", "cabinet", "bookshelf"
+    "table", "cabinet", "bookshelf", "bookshelves", "bleacher", "bleachers", "stairwell"
 )
+
+
+def cover_tier_from_bonus(cover_bonus: int) -> str:
+    """Maps integer cover bonus to a qualitative UI-safe cover tier."""
+    val = int(cover_bonus or 0)
+    if val >= 4:
+        return "heavy"
+    if val >= 2:
+        return "light"
+    return "none"
 
 
 def classify_node_prop(prop_name: str) -> dict:
@@ -2343,7 +2542,85 @@ def classify_node_prop(prop_name: str) -> dict:
         "is_clue_container": is_clue,
         "is_sensory": is_sensory,
         "cover_bonus": cover_bonus,
+        "cover_tier": cover_tier_from_bonus(cover_bonus),
     }
+
+
+def compute_node_active_quest_signature(
+    session_id: int,
+    node_id: str,
+    location_str: str = "",
+    *,
+    node_row: Mapping[str, Any] | None = None,
+) -> str:
+    """Computes a read-only deterministic signature of active quests targeting `node_id`."""
+    if not session_id or not node_id:
+        return ""
+    nid_str = str(node_id).strip()
+    nid_low = nid_str.lower()
+    node_name_low = ""
+    try:
+        n_row = node_row if isinstance(node_row, Mapping) else db.get_world_node(int(session_id), nid_str)
+        if isinstance(n_row, Mapping) and n_row.get("name"):
+            node_name_low = str(n_row["name"]).strip().lower()
+    except Exception:
+        node_name_low = ""
+    loc_low = str(location_str or "").strip().lower()
+
+    def _matches_target(raw_target: str) -> bool:
+        tgt_low = str(raw_target or "").strip().lower()
+        if not tgt_low:
+            return False
+        if tgt_low == nid_low or (nid_low and nid_low in tgt_low):
+            return True
+        if node_name_low and (node_name_low == tgt_low or node_name_low in tgt_low):
+            return True
+        if loc_low and (loc_low in tgt_low or tgt_low in loc_low):
+            return True
+        return False
+
+    sig_tokens: list[str] = []
+    try:
+        waypoints = db.get_all_session_active_waypoints(int(session_id), resolve_schedule=False) or []
+        for wp in waypoints:
+            if not isinstance(wp, dict):
+                continue
+            wp_nid = str(wp.get("target_node_id") or "").strip().lower()
+            wp_loc = str(wp.get("target_location") or "").strip().lower()
+            if (wp_nid and wp_nid == nid_low) or _matches_target(wp_loc):
+                sig_tokens.append(
+                    f"wp:{wp.get('quest_id', '')}:{wp.get('sub_obj_id', '')}:{wp.get('stage_index', '')}:{wp_nid or wp_loc}"
+                )
+    except Exception:
+        pass
+
+    try:
+        with db.get_conn() as conn:
+            q_rows = conn.execute(
+                "SELECT quest_id, sub_objectives_json FROM quests WHERE session_id = ? AND status = 'Active'",
+                (int(session_id),),
+            ).fetchall()
+        for qr in q_rows:
+            qid = str(qr["quest_id"] or "")
+            raw_subs = qr["sub_objectives_json"] or "[]"
+            try:
+                subs = json.loads(raw_subs) if isinstance(raw_subs, str) else list(raw_subs or [])
+            except Exception:
+                subs = []
+            for idx, so in enumerate(subs):
+                if not isinstance(so, dict) or so.get("completed"):
+                    continue
+                so_nid = str(so.get("target_node_id") or "").strip().lower()
+                so_loc = str(so.get("target_location") or "").strip().lower()
+                if (so_nid and so_nid == nid_low) or _matches_target(so_loc):
+                    sig_tokens.append(f"q:{qid}:{so.get('id', idx)}:{so_nid or so_loc}")
+    except Exception:
+        pass
+
+    if not sig_tokens:
+        return ""
+    canonical = "|".join(sorted(set(sig_tokens)))
+    return hashlib.sha1(canonical.encode("utf-8")).hexdigest()[:12]
 
 
 def get_detailed_node_props(
@@ -2351,30 +2628,376 @@ def get_detailed_node_props(
     node_id: str,
     scenario_key: str = "high_school_drama",
     char_name: str = "",
+    *,
+    current_day: Optional[int] = None,
+    active_quest_sig: Optional[str] = None,
+    props_ctx: Mapping[str, Any] | None = None,
 ) -> list[dict]:
-    """Merges static scenario seed props for node_id with runtime sparse delta from SQLite.
-    Normalizes prop keys via _slugify to prevent case/spacing mismatches.
+    """Merges static scenario seed props for node_id with runtime sparse delta from SQLite or `props_ctx`.
+    Applies smart-reset rules for `is_searched` across new days or changed quest targets.
     """
-    raw_props = get_node_props(session_id, node_id, scenario_key=scenario_key, char_name=char_name)
-    deltas = db.get_world_node_props_state(session_id, node_id) if session_id else {}
+    raw_props = get_node_props(
+        session_id,
+        node_id,
+        scenario_key=scenario_key,
+        char_name=char_name,
+        props_ctx=props_ctx,
+    )
+    deltas: dict[str, Any] = {}
+    if isinstance(props_ctx, Mapping) and isinstance(props_ctx.get("state_by_id"), Mapping):
+        cached_state = props_ctx["state_by_id"].get(str(node_id or "")) or {}
+        if isinstance(cached_state, Mapping) and isinstance(cached_state.get("props_state"), Mapping):
+            deltas = dict(cached_state["props_state"])
+    elif session_id:
+        deltas = db.get_world_node_props_state(session_id, node_id)
+
+    eff_day = current_day
+    if session_id and eff_day is None:
+        try:
+            eff_day = int(db.get_session_time(int(session_id))[0] or 1)
+        except Exception:
+            eff_day = None
+
+    eff_quest_sig = active_quest_sig
+    if session_id and eff_quest_sig is None:
+        cached_node_row = (
+            props_ctx["node_by_id"].get(str(node_id or ""))
+            if isinstance(props_ctx, Mapping) and isinstance(props_ctx.get("node_by_id"), Mapping)
+            else None
+        )
+        eff_quest_sig = compute_node_active_quest_signature(
+            int(session_id),
+            str(node_id or ""),
+            node_row=cached_node_row,
+        )
 
     detailed: list[dict] = []
     for p_name in raw_props:
         info = classify_node_prop(p_name)
         slug = _slugify(p_name)
         delta = deltas.get(slug) or deltas.get(p_name) or {}
+        if not isinstance(delta, dict):
+            delta = {}
         merged = dict(info)
         merged["slug"] = slug
-        merged["delta"] = delta
-        merged["is_searched"] = bool(delta.get("is_searched", False))
+        merged["delta"] = dict(delta)
+
+        is_searched = bool(delta.get("is_searched", False))
+        if is_searched:
+            searched_day = delta.get("searched_day")
+            if searched_day is not None and eff_day is not None:
+                try:
+                    if int(eff_day) > int(searched_day):
+                        is_searched = False
+                except (TypeError, ValueError):
+                    pass
+            searched_qsig = delta.get("searched_quest_sig")
+            if is_searched and searched_qsig is not None and eff_quest_sig is not None:
+                if str(eff_quest_sig) != str(searched_qsig):
+                    is_searched = False
+
+        merged["is_searched"] = is_searched
         merged["is_looted"] = bool(delta.get("is_looted", False))
         merged["clues_found"] = list(delta.get("clues_found", []))
         merged["cover_active"] = bool(delta.get("cover_active", False))
+        merged["disturbed"] = bool(delta.get("disturbed", False))
         for k, v in delta.items():
             if k not in merged:
                 merged[k] = v
         detailed.append(merged)
     return detailed
+
+
+_ANCHOR_PREP_RE = re.compile(
+    r"^(?:behind|under|underneath|beneath|beside|by|near|at|on|against|inside|in|from|into)\s+(?:the\s+|a\s+|an\s+)?",
+    re.IGNORECASE,
+)
+
+
+def resolve_actor_anchor_prop(
+    focal_point: str,
+    detailed_props: Optional[List[Dict[str, Any]]] = None,
+    *,
+    session_id: int = 0,
+    node_id: str = "",
+    scenario_key: str = "high_school_drama",
+    char_name: str = "",
+) -> Dict[str, Any]:
+    """Resolves a human-readable `focal_point` or slug against room props, or classifies an ephemeral spot."""
+    fp_clean = re.sub(r"[\x00-\x1f\x7f]+", " ", str(focal_point or ""))
+    fp_clean = re.sub(r"\s+", " ", fp_clean.replace("[", " ").replace("]", " ")).strip()[:80].strip()
+    if detailed_props is None and node_id:
+        detailed_props = get_detailed_node_props(
+            int(session_id or 0),
+            str(node_id),
+            scenario_key=scenario_key,
+            char_name=char_name,
+        )
+    props_list = [dict(p) for p in (detailed_props or []) if isinstance(p, dict) and p.get("name")]
+
+    if not fp_clean:
+        return {
+            "anchor_prop_slug": "",
+            "anchor_prop_name": "",
+            "matched_prop_name": "",
+            "is_ephemeral": False,
+            "prop_info": {},
+        }
+
+    fp_low = fp_clean.lower()
+    fp_slug = _slugify(fp_clean)
+    fp_stripped = _ANCHOR_PREP_RE.sub("", fp_low).strip()
+    fp_stripped_slug = _slugify(fp_stripped) if fp_stripped else ""
+
+    matched: Optional[Dict[str, Any]] = None
+    for p in props_list:
+        p_slug = str(p.get("slug") or _slugify(p["name"]))
+        p_low = str(p["name"]).strip().lower()
+        if fp_low == p_slug.lower() or fp_slug == p_slug or fp_low == p_low:
+            matched = p
+            break
+
+    if matched is None and fp_stripped:
+        for p in props_list:
+            p_slug = str(p.get("slug") or _slugify(p["name"]))
+            p_low = str(p["name"]).strip().lower()
+            if fp_stripped == p_low or (fp_stripped_slug and fp_stripped_slug == p_slug):
+                matched = p
+                break
+
+    if matched is None:
+        best_len = 0
+        for p in props_list:
+            p_low = str(p["name"]).strip().lower()
+            if len(p_low) >= 4 and (p_low in fp_low or (fp_stripped and fp_stripped in p_low)):
+                if len(p_low) > best_len:
+                    best_len = len(p_low)
+                    matched = p
+
+    if matched is not None:
+        return {
+            "anchor_prop_slug": str(matched.get("slug") or _slugify(matched["name"])),
+            "anchor_prop_name": fp_clean,
+            "matched_prop_name": str(matched["name"]),
+            "is_ephemeral": False,
+            "prop_info": dict(matched),
+        }
+
+    info = classify_node_prop(fp_clean)
+    human_ephemeral = humanize_focal_point(
+        fp_clean,
+        detailed_props=props_list,
+        session_id=session_id,
+        node_id=node_id,
+        scenario_key=scenario_key,
+        char_name=char_name,
+    )
+    return {
+        "anchor_prop_slug": "",
+        "anchor_prop_name": human_ephemeral,
+        "matched_prop_name": "",
+        "is_ephemeral": True,
+        "prop_info": info,
+    }
+
+
+RESERVED_STAGE_STATE_KEYS: frozenset[str] = frozenset({
+    "player_anchors",
+    "active_threshold_barrier",
+    "pending_acoustic_investigators",
+    "acoustic_warning_turn",
+    "acoustic_scattered_civilians",
+    "sightline_warning_turn",
+    "sightline_warning_meta",
+})
+
+
+STEP_OUT_COVER_KEYWORDS: tuple[str, ...] = (
+    "step out from",
+    "step out of cover",
+    "leave cover",
+    "emerge from cover",
+    "come out from",
+    "wyjdź zza",
+    "wyjdz zza",
+    "keluar dari",
+    "走出",
+    "hervortreten von",
+    "hervortreten aus",
+)
+
+TAKE_COVER_KEYWORDS: tuple[str, ...] = (
+    "take cover",
+    "ukryj się za",
+    "ukryj sie za",
+    "berlindung di sebalik",
+    "躲到",
+    "deckung suchen hinter",
+)
+
+
+def resolve_player_actor_key(
+    action: Optional[dict] = None,
+    *,
+    session: Optional[dict] = None,
+    party: Optional[list] = None,
+    user_id: Any = None,
+) -> str:
+    """Returns a stable canonical key for a player actor inside `scene_stage_state['player_anchors']`."""
+    uid = user_id
+    if uid is None and isinstance(action, dict):
+        uid = action.get("user_id")
+        if uid is None and isinstance(action.get("char"), dict):
+            uid = action["char"].get("user_id")
+    if uid is None and party:
+        first_p = party[0]
+        p_char = first_p[0] if isinstance(first_p, (tuple, list)) and first_p else first_p
+        if isinstance(p_char, dict):
+            uid = p_char.get("user_id")
+    if uid is None and isinstance(session, dict):
+        uid = session.get("user_id") or session.get("host_user_id")
+    if uid is not None:
+        try:
+            return f"user_{int(uid)}"
+        except (TypeError, ValueError):
+            pass
+    char_name = ""
+    if isinstance(action, dict) and isinstance(action.get("char"), dict):
+        char_name = str(action["char"].get("name") or "").strip().lower()
+    if not char_name and isinstance(session, dict):
+        char_name = str(session.get("character_name") or "").strip().lower()
+    if char_name:
+        return f"char_{re.sub(r'[^a-z0-9]+', '_', char_name).strip('_') or 'player'}"
+    return "player"
+
+
+def get_player_anchor_record(
+    session: Optional[dict],
+    *,
+    user_id: Any = None,
+    actor_key: Optional[str] = None,
+    char_name: str = "",
+) -> dict[str, Any]:
+    """Reads a player's normalized anchor record from `scene_stage_state['player_anchors']` with `focal_point` fallback."""
+    if not isinstance(session, dict):
+        return {"focal_point": "", "anchor_prop_slug": "", "cover_active": False}
+    st_map = session.get("scene_stage_state") if isinstance(session.get("scene_stage_state"), dict) else {}
+    p_anchors = st_map.get("player_anchors") if isinstance(st_map.get("player_anchors"), dict) else {}
+
+    cand_keys: list[str] = []
+    strong_keys: list[str] = []
+    if actor_key:
+        strong_keys.append(str(actor_key))
+    if user_id is not None:
+        try:
+            strong_keys.append(f"user_{int(user_id)}")
+            strong_keys.append(str(int(user_id)))
+        except (TypeError, ValueError):
+            strong_keys.append(str(user_id))
+    cand_keys.extend(strong_keys)
+    clean_char_name = str(char_name or "").strip()
+    if clean_char_name:
+        cand_keys.append(f"char_{re.sub(r'[^a-z0-9]+', '_', clean_char_name.lower()).strip('_')}")
+
+    turn_order = session.get("turn_order")
+    is_coop = (isinstance(turn_order, (list, tuple, set)) and len(turn_order) > 1) or len(p_anchors) > 1
+    char_isolated = bool(clean_char_name) and is_coop and not strong_keys
+
+    if not strong_keys and not char_isolated:
+        # Only fall back to the session's own/host actor when the caller did not name a specific player,
+        # so co-op players never inherit another player's anchor or cover state.
+        for sess_uid in (session.get("user_id"), session.get("host_user_id")):
+            if sess_uid is None:
+                continue
+            try:
+                cand_keys.append(f"user_{int(sess_uid)}")
+            except (TypeError, ValueError):
+                pass
+    if not (strong_keys or char_isolated) or not p_anchors:
+        cand_keys.append("player")
+
+    rec: Optional[dict] = None
+    for ck in cand_keys:
+        if ck in p_anchors and isinstance(p_anchors[ck], dict):
+            rec = p_anchors[ck]
+            break
+    if rec is None and clean_char_name:
+        char_low = clean_char_name.lower()
+        for a_val in p_anchors.values():
+            if isinstance(a_val, dict) and str(a_val.get("char_name") or "").strip().lower() == char_low:
+                rec = a_val
+                break
+        if rec is None and char_isolated and p_anchors:
+            if str(session.get("character_name") or "").strip().lower() == char_low:
+                for sess_uid in (session.get("user_id"), session.get("host_user_id")):
+                    if sess_uid is None:
+                        continue
+                    try:
+                        cand_rec = p_anchors.get(f"user_{int(sess_uid)}")
+                    except (TypeError, ValueError):
+                        cand_rec = None
+                    if isinstance(cand_rec, dict):
+                        rec = cand_rec
+                        break
+            if rec is None and hasattr(db, "get_character"):
+                sess_id_raw = session.get("id")
+                sess_id = int(sess_id_raw) if str(sess_id_raw or "").strip().isdigit() else None
+                for ak, a_val in p_anchors.items():
+                    if not isinstance(a_val, dict) or not str(ak).startswith("user_"):
+                        continue
+                    try:
+                        cand_uid = int(str(ak)[5:])
+                        c_row = (
+                            db.get_character(cand_uid, session_id=sess_id)
+                            if sess_id is not None
+                            else db.get_character(cand_uid)
+                        )
+                    except Exception:
+                        c_row = None
+                    if isinstance(c_row, dict) and str(c_row.get("name") or "").strip().lower() == char_low:
+                        rec = a_val
+                        break
+    if rec is None and len(p_anchors) == 1:
+        only_key, only_val = next(iter(p_anchors.items()))
+        only_k_str = str(only_key)
+        is_foreign_key = (bool(strong_keys) or char_isolated) and (
+            (only_k_str.startswith("user_") and only_k_str not in strong_keys)
+            or (only_k_str.startswith("char_") and only_k_str not in cand_keys)
+            or (only_k_str == "player" and is_coop)
+        )
+        if isinstance(only_val, dict) and not is_foreign_key:
+            rec = only_val
+
+    _scen_anchor = str(session.get("scenario") or "")
+    _nid_anchor = str(session.get("current_node_id") or "")
+    _sid_anchor = int(session["id"]) if str(session.get("id") or "").strip().isdigit() else 0
+
+    if isinstance(rec, dict):
+        raw_fp_rec = str(rec.get("focal_point") or "") if "focal_point" in rec else str(session.get("focal_point") or "")
+        return {
+            "focal_point": humanize_focal_point(
+                raw_fp_rec,
+                session_id=_sid_anchor,
+                node_id=_nid_anchor,
+                scenario_key=_scen_anchor,
+                char_name=clean_char_name or str(rec.get("char_name") or "").strip(),
+            ),
+            "anchor_prop_slug": str(rec.get("anchor_prop_slug") or ""),
+            "cover_active": bool(rec.get("cover_active", False)),
+        }
+    if (strong_keys or char_isolated) and p_anchors:
+        return {"focal_point": "", "anchor_prop_slug": "", "cover_active": False}
+    return {
+        "focal_point": humanize_focal_point(
+            str(session.get("focal_point") or ""),
+            session_id=_sid_anchor,
+            node_id=_nid_anchor,
+            scenario_key=_scen_anchor,
+            char_name=clean_char_name,
+        ),
+        "anchor_prop_slug": "",
+        "cover_active": False,
+    }
 
 
 

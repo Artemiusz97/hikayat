@@ -11,6 +11,7 @@ log = logging.getLogger("hikayat.phone")
 
 PHONE_BRANDING = {
     "high_school_drama": {
+        "device_key": "smartphone",
         "device_name": "📱 Smartphone",
         "os_name": "SmartOS v4.2",
         "feed_app_name": "PeerPulse",
@@ -32,6 +33,7 @@ PHONE_BRANDING = {
         "color": discord.Color.teal()
     },
     "anomalous_student": {
+        "device_key": "smartphone",
         "device_name": "📱 Smartphone",
         "os_name": "SmartOS v4.2",
         "feed_app_name": "PeerPulse",
@@ -53,7 +55,8 @@ PHONE_BRANDING = {
         "color": discord.Color.teal()
     },
     "anomalous_adult": {
-        "device_name": "📱 Tactical Comms",
+        "device_key": "smartphone",
+        "device_name": "📱 Smartphone",
         "os_name": "BureauOS v5.1",
         "feed_app_name": "MetroPulse",
         "feed_emoji": "📡",
@@ -74,6 +77,7 @@ PHONE_BRANDING = {
         "color": discord.Color.teal()
     },
     "cyberpunk": {
+        "device_key": "cyberdeck",
         "device_name": "📟 Cyberdeck",
         "os_name": "NeuroDeck OS v9",
         "feed_app_name": "NetWire",
@@ -95,6 +99,7 @@ PHONE_BRANDING = {
         "color": discord.Color.purple()
     },
     "sci_fi": {
+        "device_key": "comms_pad",
         "device_name": "📡 Comms Pad",
         "os_name": "StellarComm Link",
         "feed_app_name": "GalactiNet",
@@ -116,6 +121,7 @@ PHONE_BRANDING = {
         "color": discord.Color.blue()
     },
     "steampunk": {
+        "device_key": "telegraph_pad",
         "device_name": "⚙️ Telegraph Pad",
         "os_name": "Aetheric Dispatch",
         "feed_app_name": "The Aether Club",
@@ -137,6 +143,7 @@ PHONE_BRANDING = {
         "color": discord.Color.dark_gold()
     },
     "general_modern": {
+        "device_key": "smartphone",
         "device_name": "📱 Smartphone",
         "os_name": "Mobile OS",
         "feed_app_name": "EchoFeed",
@@ -158,6 +165,7 @@ PHONE_BRANDING = {
         "color": discord.Color.teal()
     },
     "fantasy": {
+        "device_key": "arcane_slate",
         "device_name": "🔮 Arcane Slate",
         "os_name": "Aether RuneOS",
         "feed_app_name": "Scrying Pool",
@@ -187,11 +195,30 @@ def scenario_has_smartphone(scen_key: str) -> bool:
     from scenario_data import is_mechanic_enabled
     return is_mechanic_enabled(scen_key, "smartphone_hub")
 
+
+def _localize_phone_branding(entry: dict, language: str | None = None) -> dict:
+    """Returns a copy of a branding entry with localized device_name and localized_device_label."""
+    result = dict(entry)
+    device_key = str(result.get("device_key") or "smartphone")
+    eff_lang = str(language or "").strip().lower()[:2]
+    if eff_lang:
+        from localization import get_phone_device_name
+        label = get_phone_device_name(device_key, eff_lang)
+        emoji = str(result.get("emoji") or "").strip()
+        result["localized_device_label"] = label
+        result["device_name"] = f"{emoji} {label}".strip() if emoji else label
+    else:
+        raw_name = str(result.get("device_name") or "Smartphone")
+        result["localized_device_label"] = raw_name.split(" ", 1)[-1] if " " in raw_name else raw_name
+    return result
+
+
 def get_phone_branding(
     scen_key: str,
     session: dict | None = None,
     *,
     is_student: bool | None = None,
+    language: str | None = None,
 ) -> dict:
     """Returns scenario- and origin-specific UI titles, app names, visibility flags, and emojis for the phone."""
     from scenario_data import (
@@ -211,25 +238,26 @@ def get_phone_branding(
         else:
             is_student = bool(is_school_scenario(scen_key))
 
-    if is_anomalous_high_school_scenario(scen_key):
-        return dict(PHONE_BRANDING["anomalous_student" if is_student else "anomalous_adult"])
-    if is_anomalous_incursions_scenario(scen_key):
-        return dict(PHONE_BRANDING["anomalous_adult"])
-    if is_school_scenario(scen_key):
-        return dict(PHONE_BRANDING["high_school_drama"])
-
     scen = str(scen_key or "").lower()
-    if scen in PHONE_BRANDING:
-        return dict(PHONE_BRANDING[scen])
-    if has_tag(scen_key, "cyberpunk") or "cyber" in scen:
-        return dict(PHONE_BRANDING["cyberpunk"])
-    if has_tag(scen_key, "space") or has_tag(scen_key, "sci_fi") or "space" in scen:
-        return dict(PHONE_BRANDING["sci_fi"])
-    if has_tag(scen_key, "steampunk") or "steam" in scen:
-        return dict(PHONE_BRANDING["steampunk"])
-    if has_tag(scen_key, "fantasy") or "fantasy" in scen:
-        return dict(PHONE_BRANDING["fantasy"])
-    return dict(PHONE_BRANDING["general_modern"])
+    if is_anomalous_high_school_scenario(scen_key):
+        chosen = PHONE_BRANDING["anomalous_student" if is_student else "anomalous_adult"]
+    elif is_anomalous_incursions_scenario(scen_key):
+        chosen = PHONE_BRANDING["anomalous_adult"]
+    elif is_school_scenario(scen_key):
+        chosen = PHONE_BRANDING["high_school_drama"]
+    elif scen in PHONE_BRANDING:
+        chosen = PHONE_BRANDING[scen]
+    elif has_tag(scen_key, "cyberpunk") or "cyber" in scen:
+        chosen = PHONE_BRANDING["cyberpunk"]
+    elif has_tag(scen_key, "space") or has_tag(scen_key, "sci_fi") or "space" in scen:
+        chosen = PHONE_BRANDING["sci_fi"]
+    elif has_tag(scen_key, "steampunk") or "steam" in scen:
+        chosen = PHONE_BRANDING["steampunk"]
+    elif has_tag(scen_key, "fantasy") or "fantasy" in scen:
+        chosen = PHONE_BRANDING["fantasy"]
+    else:
+        chosen = PHONE_BRANDING["general_modern"]
+    return _localize_phone_branding(chosen, language=language)
 
 def build_media_gallery_embed(session_id: int, user_id: int, filter_contact: str = None, filter_type: str = None, page: int = 0) -> discord.Embed:
     """Builds a paginated visual embed listing all saved digital media items in the player's phone."""
@@ -399,8 +427,23 @@ def _build_media_item_detail_embed(item: dict) -> discord.Embed:
 def build_phone_home_embed(session_id: int, user_id: int) -> discord.Embed:
     session = db.get_session(session_id)
     scen_key = session.get("scenario", "fantasy") if session else "fantasy"
-    branding = get_phone_branding(scen_key, session=session)
-    char = db.get_character(user_id)
+    u_settings = (db.get_settings(user_id) if user_id else None) or {}
+    ui_lang = str(
+        u_settings.get("ui_language")
+        or u_settings.get("language")
+        or (session or {}).get("ui_language")
+        or (session or {}).get("language")
+        or "en"
+    )
+    branding = get_phone_branding(scen_key, session=session, language=ui_lang)
+    char = None
+    if user_id:
+        try:
+            char = db.get_character(user_id, session_id=session_id)
+        except TypeError:
+            char = None
+        if not char:
+            char = db.get_character(user_id)
     contacts = db.get_contacts(session_id, character_id=char.get("id", 0)) if char else []
 
     embed = discord.Embed(

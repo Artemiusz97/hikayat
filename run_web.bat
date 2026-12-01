@@ -3,8 +3,8 @@ echo =======================================================
 echo          Hikayat Web RPG Server
 echo =======================================================
 echo.
-echo  - To play on THIS PC, open your browser to:
-echo    http://localhost:8000
+echo  - To play on THIS PC, your browser will open automatically at:
+echo    http://localhost:8000  (pass --no-browser to disable)
 echo.
 echo  - To play on your SMARTPHONE (Same Wi-Fi), open:
 echo    http://<YOUR-PC-LAN-IP>:8000

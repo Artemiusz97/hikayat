@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import time
+import uuid
 import db
 import game_engine
 from fastapi import (
@@ -8,6 +10,7 @@ from fastapi import (
     HTTPException,
     Request,
 )
+from fastapi.responses import JSONResponse
 from db import adb
 from scenario_data import get_scenario_display_name
 from services.examine_service import invalidate_examine_cache
@@ -24,12 +27,18 @@ from ..deps import (
     ResumeSessionRequest,
     SaveSlotRequest,
     StartAdventureRequest,
+    logger,
     manager,
 )
 from .in_flight import (
+    _IN_FLIGHT_START_TASKS,
     _LAST_TURN_ERRORS,
+    _START_JOBS,
     _cancel_session_in_flight_task,
     _cancel_unstarted_in_flight_entry_locked,
+    _get_active_in_flight_start,
+    _get_start_job,
+    _prune_completed_start_jobs,
     _spawn_background_task,
 )
 from .enrichment import (
@@ -186,37 +195,12 @@ async def get_active_session(user_id: int, request: Request = None):
     }
 
 
-@router.post("/api/adventure/start")
-async def start_adventure(req: StartAdventureRequest, request: Request = None):
-    """Starts a new adventure session (Solo or Multiplayer) and generates the opening scene."""
-    await verify_user_access(request, req.user_id)
-    canonical_id = await adb(db.resolve_canonical_user_id, req.user_id)
-    pre_char = None
-    if req.character_id is not None:
-        pre_char = await adb(db.get_character_by_id, int(req.character_id))
-        if not pre_char:
-            raise HTTPException(status_code=404, detail="Character not found. Create a character first!")
-        if int(pre_char.get("user_id") or 0) != int(canonical_id):
-            raise HTTPException(status_code=403, detail="Forbidden: character belongs to another user.")
-    if not pre_char:
-        pre_char = await adb(db.get_character, canonical_id)
-    pre_target_slot = req.slot if req.slot and 1 <= req.slot <= 6 else 1
-    pre_slot_sess = (
-        await adb(db.get_character_session_in_slot, pre_char["id"], pre_target_slot)
-        if pre_char
-        else None
-    )
-    lock_sids = [
-        int(s)
-        for s in (
-            (pre_char or {}).get("active_session_id"),
-            (pre_slot_sess or {}).get("id"),
-        )
-        if s
-    ]
-    if (pre_slot_sess or {}).get("id"):
-        await _cancel_session_in_flight_task(int(pre_slot_sess["id"]))
-        _LAST_TURN_ERRORS.pop(int(pre_slot_sess["id"]), None)
+async def _execute_start_adventure_locked(
+    req: StartAdventureRequest,
+    canonical_id: int,
+    lock_sids: list[int],
+) -> dict:
+    """Acquire adventure lock, run TurnService.start_adventure, enrich session, and broadcast."""
     async with distributed_adventure_lock(canonical_id, lock_sids):
         for _l_sid in lock_sids:
             _cancel_unstarted_in_flight_entry_locked(_l_sid)
@@ -296,6 +280,137 @@ async def start_adventure(req: StartAdventureRequest, request: Request = None):
             )
 
         return {"success": True, "session": updated_session}
+
+
+@router.post("/api/adventure/start")
+async def start_adventure(req: StartAdventureRequest, request: Request = None):
+    """Starts a new adventure session (Solo or Multiplayer) and generates the opening scene."""
+    await verify_user_access(request, req.user_id)
+    canonical_id = await adb(db.resolve_canonical_user_id, req.user_id)
+    pre_char = None
+    if req.character_id is not None:
+        pre_char = await adb(db.get_character_by_id, int(req.character_id))
+        if not pre_char:
+            raise HTTPException(status_code=404, detail="Character not found. Create a character first!")
+        if int(pre_char.get("user_id") or 0) != int(canonical_id):
+            raise HTTPException(status_code=403, detail="Forbidden: character belongs to another user.")
+    if not pre_char:
+        pre_char = await adb(db.get_character, canonical_id)
+    pre_target_slot = req.slot if req.slot and 1 <= req.slot <= 6 else 1
+    pre_slot_sess = (
+        await adb(db.get_character_session_in_slot, pre_char["id"], pre_target_slot)
+        if pre_char
+        else None
+    )
+    lock_sids = [
+        int(s)
+        for s in (
+            (pre_char or {}).get("active_session_id"),
+            (pre_slot_sess or {}).get("id"),
+        )
+        if s
+    ]
+    if (pre_slot_sess or {}).get("id"):
+        await _cancel_session_in_flight_task(int(pre_slot_sess["id"]))
+        _LAST_TURN_ERRORS.pop(int(pre_slot_sess["id"]), None)
+    if _get_active_in_flight_start(canonical_id) is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="Adventure start already in progress for this user. Please wait.",
+        )
+
+    if not req.async_start:
+        return await _execute_start_adventure_locked(req, canonical_id, lock_sids)
+
+    _prune_completed_start_jobs()
+    start_id = uuid.uuid4().hex
+    entry: dict = {
+        "start_id": start_id,
+        "user_id": int(canonical_id),
+        "status": "running",
+        "started_at": time.time(),
+        "finished_at": None,
+        "session": None,
+        "error": None,
+        "status_code": None,
+        "task": None,
+    }
+    _IN_FLIGHT_START_TASKS[int(canonical_id)] = entry
+    _START_JOBS[start_id] = entry
+
+    async def _run_start_bg() -> None:
+        try:
+            result = await _execute_start_adventure_locked(req, canonical_id, lock_sids)
+            entry["status"] = "completed"
+            entry["session"] = result.get("session")
+            entry["finished_at"] = time.time()
+        except asyncio.CancelledError:
+            entry["status"] = "failed"
+            entry["status_code"] = 500
+            entry["error"] = "Adventure embarkation cancelled."
+            entry["finished_at"] = time.time()
+            raise
+        except HTTPException as http_err:
+            entry["status"] = "failed"
+            entry["status_code"] = http_err.status_code
+            entry["error"] = str(http_err.detail or "Failed to embark on adventure.")
+            entry["finished_at"] = time.time()
+        except Exception as exc:
+            logger.error("Unhandled async embark error for user %s: %s", canonical_id, exc, exc_info=True)
+            entry["status"] = "failed"
+            entry["status_code"] = 500
+            entry["error"] = str(exc) or "Failed to embark on adventure."
+            entry["finished_at"] = time.time()
+        finally:
+            if _IN_FLIGHT_START_TASKS.get(int(canonical_id)) is entry:
+                _IN_FLIGHT_START_TASKS.pop(int(canonical_id), None)
+
+    release_reservation = True
+    try:
+        bg_task = _spawn_background_task(_run_start_bg())
+        entry["task"] = bg_task
+        release_reservation = False
+        return JSONResponse(
+            status_code=202,
+            content={
+                "status": "accepted",
+                "start_id": start_id,
+                "user_id": int(canonical_id),
+                "started_at": entry["started_at"],
+            },
+        )
+    finally:
+        if release_reservation and _IN_FLIGHT_START_TASKS.get(int(canonical_id)) is entry:
+            _IN_FLIGHT_START_TASKS.pop(int(canonical_id), None)
+
+
+@router.get("/api/adventure/start-status/{user_id}/{start_id}")
+async def get_start_adventure_status(user_id: int, start_id: str, request: Request = None):
+    """Returns status and result of an async embarkation job for the requesting user."""
+    await verify_user_access(request, user_id)
+    canonical_id = await adb(db.resolve_canonical_user_id, user_id)
+    job = _get_start_job(start_id)
+    if not job or int(job.get("user_id") or 0) != int(canonical_id):
+        raise HTTPException(status_code=404, detail="Embarkation job not found.")
+    if job["status"] == "running":
+        return {
+            "status": "running",
+            "start_id": start_id,
+            "elapsed_seconds": round(max(0.0, time.time() - float(job.get("started_at") or time.time())), 1),
+        }
+    if job["status"] == "completed":
+        return {
+            "status": "completed",
+            "start_id": start_id,
+            "success": True,
+            "session": job["session"],
+        }
+    return {
+        "status": "failed",
+        "start_id": start_id,
+        "error": job.get("error") or "Failed to embark on adventure.",
+        "status_code": int(job.get("status_code") or 500),
+    }
 
 
 @router.post("/api/adventure/join")

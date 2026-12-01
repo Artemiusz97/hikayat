@@ -1,8 +1,9 @@
-import { useState, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Send, Lock, Zap, RefreshCw, ChevronDown, Smartphone, PenLine, X, Loader2 } from 'lucide-react';
+import { Send, Lock, Zap, RefreshCw, ChevronDown, Smartphone, PenLine, X, Loader2, Crosshair, Shield } from 'lucide-react';
 import { apiCall } from '../../api/client';
 import { AcrylicPanel, CollapsibleSection, MotionButton } from '../Common/MotionPrimitives';
+import { resolvePlayerRoomAnchor } from '../../utils/roomAnchor';
 
 const STAT_EMOJI = {
   STR: '💪',
@@ -327,6 +328,7 @@ const getOddsBadgeClass = (pct) => {
 const ActionPanel = ({
   choices,
   session,
+  currentUserId = null,
   selectedCombatTarget,
   onSelectCombatTarget,
   onAction,
@@ -347,14 +349,41 @@ const ActionPanel = ({
   onReloadSession = null,
   onExitToDashboard = null,
   collapsed = undefined,
-  onToggleCollapse = null
+  onToggleCollapse = null,
+  prefillActionText = '',
+  prefillActionPulse = 0,
+  onConsumePrefillAction = null,
 }) => {
   const { t } = useTranslation();
   const [customAction, setCustomAction] = useState('');
+  const customInputRef = useRef(null);
+  const prefillFocusFrameRef = useRef(null);
   const [combatTab, setCombatTab] = useState('attacks'); // 'attacks' | 'spells' | 'tactics' | 'choices'
   const combatTabRefs = useRef({});
   const [isChoicesCollapsed, setIsChoicesCollapsed] = useState(false);
   const [isCustomCollapsed, setIsCustomCollapsed] = useState(false);
+
+  useEffect(() => () => {
+    if (prefillFocusFrameRef.current) {
+      cancelAnimationFrame(prefillFocusFrameRef.current);
+      prefillFocusFrameRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (prefillActionPulse > 0 && prefillActionText) {
+      setIsCustomCollapsed(false);
+      setCustomAction(prefillActionText);
+      if (onConsumePrefillAction) onConsumePrefillAction();
+      if (prefillFocusFrameRef.current) cancelAnimationFrame(prefillFocusFrameRef.current);
+      prefillFocusFrameRef.current = requestAnimationFrame(() => {
+        prefillFocusFrameRef.current = null;
+        if (customInputRef.current) {
+          customInputRef.current.focus();
+        }
+      });
+    }
+  }, [prefillActionPulse, prefillActionText, onConsumePrefillAction]);
   const [reloading, setReloading] = useState(false);
   const [reloadError, setReloadError] = useState(null);
   const isCollapsed = collapsed !== undefined ? collapsed : isChoicesCollapsed;
@@ -379,36 +408,16 @@ const ActionPanel = ({
     return false;
   };
 
-  const dialoguePartners = new Set(
-    (() => {
-      let list = [];
-      if (Array.isArray(session?.dialogue_partners) && session.dialogue_partners.length > 0) {
-        list = session.dialogue_partners;
-      } else if (session?.dialogue_partner) {
-        const dp = session.dialogue_partner;
-        if (Array.isArray(dp)) {
-          list = dp;
-        } else if (typeof dp === 'string') {
-          const trimmed = dp.trim();
-          if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
-            try {
-              const parsed = JSON.parse(trimmed);
-              list = Array.isArray(parsed) ? parsed : [dp];
-            } catch {
-              list = [dp];
-            }
-          } else {
-            list = [dp];
-          }
-        }
-      }
-      return list;
-    })().map(n => String(n || '').toLowerCase().trim()).filter(Boolean)
-  );
-
   const livingEnemies = (session?.nearby_enemies || session?.monsters || []).filter(
     (e) => e && e.name && (e.hp ?? 1) > 0
   );
+  const { focalPoint, coverActive } = resolvePlayerRoomAnchor(session, currentUserId);
+  const activeBarrier =
+    session?.active_threshold_barrier &&
+    typeof session.active_threshold_barrier === 'object' &&
+    (session.active_threshold_barrier.barrier_node_id || session.active_threshold_barrier.label)
+      ? session.active_threshold_barrier
+      : null;
   const inCombat = Boolean(session?.is_in_combat || livingEnemies.length > 0);
   const activeTargetObj =
     livingEnemies.find((e) => e.name === selectedCombatTarget || (e.id && String(e.id) === String(selectedCombatTarget))) || livingEnemies[0] || null;
@@ -476,65 +485,6 @@ const ActionPanel = ({
       </AcrylicPanel>
     );
   }
-
-  const renderActivePartnerMoodBar = () => {
-    if (inCombat) return null;
-    const partnerMoodItems = [];
-    const seenMoodNames = new Set();
-    const allSceneActors = [
-      ...(Array.isArray(session?.current_npcs) ? session.current_npcs : []),
-      ...(Array.isArray(session?.party_npcs) ? session.party_npcs : []),
-    ];
-    allSceneActors.forEach((actor) => {
-      if (!actor || typeof actor !== 'object') return;
-      const aName = String(actor.name || '').trim();
-      const aLow = aName.toLowerCase();
-      if (!aName || !dialoguePartners.has(aLow) || seenMoodNames.has(aLow)) return;
-      if (actor.dialogue_mood?.mood_key) {
-        seenMoodNames.add(aLow);
-        partnerMoodItems.push({
-          name: aName,
-          moodKey: actor.dialogue_mood.mood_key,
-          moodLabel: actor.dialogue_mood.mood_label || actor.dialogue_mood.mood_key,
-        });
-      }
-    });
-    if (partnerMoodItems.length === 0 && session?.active_dialogue_mood?.mood_key) {
-      const fbName = String(session.active_dialogue_mood.npc_name || session?.dialogue_partner || '').trim();
-      if (fbName) {
-        partnerMoodItems.push({
-          name: fbName,
-          moodKey: session.active_dialogue_mood.mood_key,
-          moodLabel: session.active_dialogue_mood.mood_label || session.active_dialogue_mood.mood_key,
-        });
-      }
-    }
-    if (partnerMoodItems.length === 0) return null;
-    return (
-      <div className="flex items-center flex-wrap gap-1.5 px-2.5 py-1 rounded-lg bg-gray-500/10 border border-fantasy-border/40 text-[11px]">
-        <span className="font-mono uppercase tracking-wider text-gray-400 font-semibold">
-          💬 {t('social.mood_prefix', 'Mood')}:
-        </span>
-        {partnerMoodItems.map((pm, pmIdx) => (
-          <span
-            key={`active-mood-${pmIdx}`}
-            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border font-mono font-semibold leading-tight ${
-              pm.moodKey === 'Engaged'
-                ? 'bg-emerald-950/85 text-emerald-300 border-emerald-700/60'
-                : pm.moodKey === 'Guarded'
-                ? 'bg-amber-950/85 text-amber-300 border-amber-700/60'
-                : pm.moodKey === 'Upset'
-                ? 'bg-rose-950/85 text-rose-300 border-rose-700/60'
-                : 'bg-slate-900/85 text-slate-300 border-slate-700/60'
-            }`}
-          >
-            <span className="text-gray-200">{pm.name}:</span>
-            <span>{t(`social.moods.${pm.moodKey}`, pm.moodLabel)}</span>
-          </span>
-        ))}
-      </div>
-    );
-  };
 
   const renderConversationPauseNotice = () => {
     if (inCombat || !Array.isArray(choices)) return null;
@@ -676,6 +626,43 @@ const ActionPanel = ({
         )}
 
         <CollapsibleSection isOpen={!isCollapsed}>
+            {(focalPoint || activeBarrier) && (
+              <div
+                className={`mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 px-2.5 py-1.5 rounded-lg border text-xs ${
+                  coverActive
+                    ? 'bg-emerald-950/35 border-emerald-500/40 text-emerald-100'
+                    : activeBarrier
+                      ? 'bg-amber-950/35 border-amber-500/40 text-amber-100'
+                      : 'bg-gray-500/10 border-fantasy-border/35 text-gray-200'
+                }`}
+                title={
+                  activeBarrier?.label ||
+                  (focalPoint ? `${t('scene.focal_point_label', 'Position')}: ${focalPoint}` : '')
+                }
+              >
+                <Crosshair size={13} className="text-fantasy-accent shrink-0" aria-hidden="true" />
+                {focalPoint && (
+                  <span className="min-w-0 font-medium leading-snug whitespace-normal break-words">
+                    {focalPoint}
+                  </span>
+                )}
+                {coverActive && (
+                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-semibold text-emerald-200 shrink-0">
+                    <Shield size={10} aria-hidden="true" />
+                    <span>{t('scene.anchor_in_cover', 'In Cover')}</span>
+                  </span>
+                )}
+                {activeBarrier && (
+                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-[10px] font-semibold text-amber-200 max-w-full min-w-0">
+                    <Lock size={10} className="shrink-0" aria-hidden="true" />
+                    <span className="whitespace-normal break-words">
+                      {activeBarrier.label || activeBarrier.node_name || t('scene.threshold_barrier_badge', 'Locked Threshold')}
+                    </span>
+                  </span>
+                )}
+              </div>
+            )}
+
             {/* Tactical Battle Deck when in combat */}
             {inCombat ? (
               <div className="space-y-1.5">
@@ -977,7 +964,6 @@ const ActionPanel = ({
                   </div>
                 )}
 
-                {renderActivePartnerMoodBar()}
                 {renderConversationPauseNotice()}
 
                 {session?.is_truncated_generation && !session?.is_fallback_generation && onRetry && (
@@ -1186,6 +1172,7 @@ const ActionPanel = ({
             <div className="relative flex-1 min-w-0 flex items-center gap-1">
               <form onSubmit={handleCustomSubmit} className="relative flex-1 min-w-0">
                 <input
+                  ref={customInputRef}
                   type="text"
                   value={customAction}
                   onChange={(e) => setCustomAction(e.target.value)}

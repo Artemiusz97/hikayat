@@ -24,6 +24,7 @@ def build_merchant_embed(
     extra_note: str | None = None,
     *,
     note: str | None = None,
+    user_id: int | None = None,
 ) -> discord.Embed:
     eff_note = extra_note if extra_note is not None else note
     session = db.get_session(session_id)
@@ -40,7 +41,16 @@ def build_merchant_embed(
 
     if is_phone:
         from mechanics.system.phone import get_phone_branding
-        branding = get_phone_branding(scen_key)
+        lang_uid = user_id or ((session or {}).get("host_user_id") if isinstance(session, dict) else None)
+        u_settings = (db.get_settings(int(lang_uid)) or {}) if lang_uid else {}
+        ui_lang = str(
+            u_settings.get("ui_language")
+            or u_settings.get("language")
+            or ((session or {}).get("ui_language") if isinstance(session, dict) else "")
+            or ((session or {}).get("language") if isinstance(session, dict) else "")
+            or "en"
+        )
+        branding = get_phone_branding(scen_key, session=session, language=ui_lang)
         embed = discord.Embed(
             title=f"📦 {branding['shop_app_name']}",
             description=merchant.get("intro_narrative", f"Welcome to {branding['shop_app_name']}! Browse items delivered straight to your inventory."),

@@ -154,7 +154,15 @@ def _ends_with_npc_question_or_challenge(last_narrative: str) -> bool:
     return last_sent.endswith("?")
 
 
-def _npc_allows_flirt(npc_name: str, npc_obj: dict[str, Any] | None, contact_obj: dict[str, Any] | None, scenario: str) -> bool:
+def _npc_allows_flirt(
+    npc_name: str,
+    npc_obj: dict[str, Any] | None,
+    contact_obj: dict[str, Any] | None,
+    scenario: str,
+    *,
+    session: dict[str, Any] | None = None,
+    session_id: int = 0,
+) -> bool:
     basic = (contact_obj or {}).get("basic_info") if isinstance((contact_obj or {}).get("basic_info"), dict) else {}
     role_parts = [
         str((npc_obj or {}).get("role") or ""),
@@ -168,7 +176,22 @@ def _npc_allows_flirt(npc_name: str, npc_obj: dict[str, Any] | None, contact_obj
     low_role = joined_role.lower()
     if any(tok in low_role for tok in ROLE_NO_FLIRT_TOKENS):
         return False
-    return bool(is_contact_eligible(name=npc_name, role=joined_role, scenario=scenario))
+    eff_sid = int(session_id or (session.get("id") if isinstance(session, dict) else 0) or 0)
+    target_ref: str | dict[str, Any] = npc_name
+    for cand in (contact_obj, npc_obj):
+        if isinstance(cand, dict) and cand.get("name"):
+            target_ref = dict(cand)
+            break
+    return bool(
+        is_contact_eligible(
+            target_ref,
+            role=joined_role,
+            scenario=scenario,
+            session_id=eff_sid,
+            preloaded_session=session,
+            skip_session_lookup=not bool(eff_sid),
+        )
+    )
 
 
 def _compute_npc_dc_modifiers(
@@ -237,51 +260,103 @@ def _build_clear_the_air_seeds(
     top_non_cha: str,
     has_gift_item: bool,
     desired_count: int,
+    protocol: Any = None,
 ) -> list[dict[str, Any]]:
-    reason_clean = str(reason or "prior tension").replace("_", " ")
-    stances = [
-        {
-            "topic_id": "clear_the_air:sincere_apology",
-            "category": "clear_the_air",
-            "stat": "CHA",
-            "dc": 7,
-            "target_npc": npc_name,
-            "is_direct_reply": True,
-            "prompt_cue": f"Own up sincerely and apologize to {npc_name} regarding the {reason_clean} without making excuses",
-        },
-        {
-            "topic_id": "clear_the_air:steady_accountability",
-            "category": "clear_the_air",
-            "stat": "END",
-            "dc": 7,
-            "target_npc": npc_name,
-            "is_direct_reply": True,
-            "prompt_cue": f"Take their frustration squarely on the chin and promise {npc_name} concrete follow-through",
-        },
-        {
-            "topic_id": "clear_the_air:plausible_explanation",
-            "category": "clear_the_air",
-            "stat": "INT",
-            "dc": 8,
-            "target_npc": npc_name,
-            "is_direct_reply": True,
-            "prompt_cue": f"Explain the circumstances behind the {reason_clean} calmly so {npc_name} sees the full picture",
-        },
-        {
-            "topic_id": "clear_the_air:peace_offering" if has_gift_item else "clear_the_air:stand_ground",
-            "category": "clear_the_air",
-            "stat": "LUK" if has_gift_item else (top_non_cha if top_non_cha not in ("CHA", "END", "INT") else "STR"),
-            "dc": 6 if has_gift_item else 9,
-            "target_npc": npc_name,
-            "is_direct_reply": True,
-            "item_offer": bool(has_gift_item),
-            "prompt_cue": (
-                f"Offer a thoughtful peace offering to {npc_name} to break the ice"
-                if has_gift_item
-                else f"Address the {reason_clean} directly without backing down, challenging {npc_name} to hear you out"
-            ),
-        },
-    ]
+    reason_raw = str(reason or "prior tension").strip().lower()
+    reason_clean = reason_raw.replace("_", " ")
+    hon = ""
+    if protocol is not None and getattr(protocol, "address_forms", None):
+        hon = str(protocol.address_forms[0] or "").strip()
+
+    if reason_raw == "etiquette_breach":
+        addr_hint = f" as '{hon}'" if hon else ""
+        stances = [
+            {
+                "topic_id": "clear_the_air:etiquette_formal_apology",
+                "category": "clear_the_air",
+                "stat": "CHA",
+                "dc": 7,
+                "target_npc": npc_name,
+                "is_direct_reply": True,
+                "prompt_cue": f"Address {npc_name}{addr_hint} with a solemn formal apology for your prior breach of protocol",
+            },
+            {
+                "topic_id": "clear_the_air:etiquette_humble_deference",
+                "category": "clear_the_air",
+                "stat": "END",
+                "dc": 7,
+                "target_npc": npc_name,
+                "is_direct_reply": True,
+                "prompt_cue": f"Offer a humble bow or salute to {npc_name}{addr_hint} and accept their reprimand with quiet dignity",
+            },
+            {
+                "topic_id": "clear_the_air:etiquette_diplomatic_amend",
+                "category": "clear_the_air",
+                "stat": "INT",
+                "dc": 8,
+                "target_npc": npc_name,
+                "is_direct_reply": True,
+                "prompt_cue": f"Clarify your intentions respectfully before {npc_name}{addr_hint} and pledge proper decorum going forward",
+            },
+            {
+                "topic_id": "clear_the_air:etiquette_tribute" if has_gift_item else "clear_the_air:etiquette_formal_oath",
+                "category": "clear_the_air",
+                "stat": "LUK" if has_gift_item else (top_non_cha if top_non_cha not in ("CHA", "END", "INT") else "STR"),
+                "dc": 6 if has_gift_item else 8,
+                "target_npc": npc_name,
+                "is_direct_reply": True,
+                "item_offer": bool(has_gift_item),
+                "prompt_cue": (
+                    f"Present a respectful token of amends to {npc_name}{addr_hint}"
+                    if has_gift_item
+                    else f"Stand respectfully at attention and pledge earnest restitution to {npc_name}{addr_hint}"
+                ),
+            },
+        ]
+    else:
+        stances = [
+            {
+                "topic_id": "clear_the_air:sincere_apology",
+                "category": "clear_the_air",
+                "stat": "CHA",
+                "dc": 7,
+                "target_npc": npc_name,
+                "is_direct_reply": True,
+                "prompt_cue": f"Own up sincerely and apologize to {npc_name} regarding the {reason_clean} without making excuses",
+            },
+            {
+                "topic_id": "clear_the_air:steady_accountability",
+                "category": "clear_the_air",
+                "stat": "END",
+                "dc": 7,
+                "target_npc": npc_name,
+                "is_direct_reply": True,
+                "prompt_cue": f"Take their frustration squarely on the chin and promise {npc_name} concrete follow-through",
+            },
+            {
+                "topic_id": "clear_the_air:plausible_explanation",
+                "category": "clear_the_air",
+                "stat": "INT",
+                "dc": 8,
+                "target_npc": npc_name,
+                "is_direct_reply": True,
+                "prompt_cue": f"Explain the circumstances behind the {reason_clean} calmly so {npc_name} sees the full picture",
+            },
+            {
+                "topic_id": "clear_the_air:peace_offering" if has_gift_item else "clear_the_air:stand_ground",
+                "category": "clear_the_air",
+                "stat": "LUK" if has_gift_item else (top_non_cha if top_non_cha not in ("CHA", "END", "INT") else "STR"),
+                "dc": 6 if has_gift_item else 9,
+                "target_npc": npc_name,
+                "is_direct_reply": True,
+                "item_offer": bool(has_gift_item),
+                "prompt_cue": (
+                    f"Offer a thoughtful peace offering to {npc_name} to break the ice"
+                    if has_gift_item
+                    else f"Address the {reason_clean} directly without backing down, challenging {npc_name} to hear you out"
+                ),
+            },
+        ]
     count = max(3, min(len(stances), int(desired_count or 4)))
     out = stances[:count]
     if not any(s["stat"] == top_non_cha for s in out):
@@ -296,6 +371,7 @@ def deal_social_deck_seeds(
     current_npcs: list[dict[str, Any]] | None = None,
     desired_count: int = 5,
     last_narrative: str = "",
+    protocol: Any = None,
 ) -> list[dict[str, Any]]:
     """Deterministically deals 4-6 contextual social topic seeds for Phase 3 prompt injection & Phase 5 reconciliation."""
     if not isinstance(session, dict) or not partners:
@@ -377,6 +453,10 @@ def deal_social_deck_seeds(
     primary_canon = db.canon_social_npc_id(primary_partner)
     primary_comp = composure_by_canon.get(primary_canon) or {}
 
+    if protocol is None:
+        from mechanics.social.hierarchy import select_protocol_for_partner
+        protocol = select_protocol_for_partner(session.get("_active_dialogue_protocols") or [], primary_partner)
+
     # 1. Cold Shoulder / Focus on Road composure lockouts yield no casual social deck
     if str(primary_comp.get("composure_state") or "") in ("cold_shoulder", "focus_on_road", "walked_away") and int(primary_comp.get("current_composure") if primary_comp.get("current_composure") is not None else 100) <= 0:
         if pacing.is_composure_locked_out(primary_comp, cur_day, cur_min):
@@ -390,6 +470,7 @@ def deal_social_deck_seeds(
             top_non_cha=top_non_cha,
             has_gift_item=has_gift,
             desired_count=desired_count,
+            protocol=protocol,
         )
 
     target_count = max(4, min(6, int(desired_count or 5)))
@@ -523,7 +604,7 @@ def deal_social_deck_seeds(
                             player_ties=ties_for_partner,
                             npc_row=npc_by_low.get(g_partner.lower()),
                         ))
-                        if not shielded and p_score >= 40 and _npc_allows_flirt(g_partner, npc_by_low.get(g_partner.lower()), p_contact, scen_key):
+                        if not shielded and p_score >= 40 and _npc_allows_flirt(g_partner, npc_by_low.get(g_partner.lower()), p_contact, scen_key, session=session, session_id=sid):
                             sub_intent = "win_over_partner"
                             sb_cat = "flirt_chemistry"
                             sb_cue = f"Test whether {g_partner}'s heart is drifting away from {other_disp}"
@@ -601,7 +682,7 @@ def deal_social_deck_seeds(
         p_comp = composure_by_canon.get(p_canon)
         p_score = int((p_contact or {}).get("relationship_score") or 0)
 
-        if cat_name == "flirt_chemistry" and not _npc_allows_flirt(partner_name, p_npc, p_contact, scen_key):
+        if cat_name == "flirt_chemistry" and not _npc_allows_flirt(partner_name, p_npc, p_contact, scen_key, session=session, session_id=sid):
             continue
 
         subs = list(cat_def["subtopics"])
