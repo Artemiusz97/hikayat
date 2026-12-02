@@ -42,7 +42,7 @@ log = logging.getLogger(__name__)
 
 
 def _factions_need_seed_or_sync(session_id: int) -> bool:
-    import scenario_data
+    from catalogs import scenario_data
 
     with db.ReadUnitOfWork():
         session = db.get_session(session_id) or {}
@@ -84,7 +84,7 @@ def _factions_need_seed_or_sync(session_id: int) -> bool:
 
 
 def _enrich_factions_list(session_id: int, user_id: int | None = None, *, allow_seed: bool = True) -> dict:
-    import scenario_data
+    from catalogs import scenario_data
 
     session = db.get_session(session_id) or {}
     if not session:
@@ -289,7 +289,7 @@ async def _execute_faction_hq_action(session_id: int, req: FactionHQActionReques
     joined_fid = (char.get("joined_faction_id") or "").strip().lower()
     target_fid = (faction.get("faction_id") or "").strip().lower()
 
-    import scenario_data
+    from catalogs import scenario_data
 
     is_anom = scenario_data.is_anomalous_incursions_scenario(scen_key)
     current_loc_str = str(session.get("current_location") or "")

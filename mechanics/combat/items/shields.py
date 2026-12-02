@@ -222,7 +222,7 @@ def generate_random_equipment(scenario: str = "fantasy", slot: str = "Shield", t
     scen_key = normalize_shield_scenario(scenario)
     
     try:
-        from scenario_data import is_non_combat_scenario
+        from catalogs.scenario_data import is_non_combat_scenario
         is_non_combat = is_non_combat_scenario(scenario) or scen_key == "high_school"
     except Exception:
         is_non_combat = scen_key == "high_school"

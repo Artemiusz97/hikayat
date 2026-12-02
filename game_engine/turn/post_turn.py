@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import db
 import game_engine
-import namegen
-import scenario_data
+from catalogs import namegen
+from catalogs import scenario_data
 from typing import Any, Optional
 from contextlib import nullcontext
 from db import adb
@@ -429,7 +429,7 @@ async def run_post_turn_phase(
 
 
 
-    import character_data
+    from catalogs import character_data
 
     from mechanics.social.relationships import safe_clamp_delta
 

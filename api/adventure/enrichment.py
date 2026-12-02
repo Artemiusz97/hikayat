@@ -4,11 +4,11 @@ import json
 import re
 import db
 import game_engine
-import scenario_data
-import character_data as cd
+from catalogs import scenario_data
+from catalogs import character_data as cd
 from typing import Any
 from db import adb
-from scenario_data import get_scenario_display_name
+from catalogs.scenario_data import get_scenario_display_name
 from mechanics.combat.loadouts import ensure_combatant_loadout
 from mechanics.narrative.campaign_spine import PLACEHOLDER_ACTOR_RE
 from mechanics.narrative.dossier_compiler import resolve_quest_npc_fallback_gender
@@ -281,7 +281,7 @@ def _enrich_session_for_client_body(
     )
 
     scen_key_check = scenario_data.resolve_scenario_key(session.get("scenario"))
-    from scenario_data import is_nsfw_scenario, get_scenario_tags
+    from catalogs.scenario_data import is_nsfw_scenario, get_scenario_tags
     from mechanics.system.phone import get_phone_branding, scenario_has_smartphone
     session["is_nsfw"] = is_nsfw_scenario(scen_key_check)
     session["scenario_tags"] = get_scenario_tags(scen_key_check)
@@ -1523,8 +1523,8 @@ async def _trigger_scene_image_broadcast(
 ) -> str | None:
     """Generates a scene illustration in the background and broadcasts SCENE_IMAGE via WebSocket."""
     try:
-        import image_client
-        from mechanics.narrative.image_prompt_composer import compose_turn_image_prompt
+        from media import image_client
+        from media.image_prompt_composer import compose_turn_image_prompt
 
         sess = await adb(db.get_session, session_id)
         if not sess:
@@ -1539,7 +1539,7 @@ async def _trigger_scene_image_broadcast(
         composed = compose_turn_image_prompt(sess, outcome=outcome, action=action)
         prompt = (image_prompt.strip() if image_prompt and "masterpiece" in image_prompt else composed.prompt)
         if image_prompt and "masterpiece" in image_prompt:
-            from mechanics.narrative.image_prompt_composer import _CHILD_NEGATIVE_EXTRA, _strip_child_nsfw_tags
+            from media.image_prompt_composer import _CHILD_NEGATIVE_EXTRA, _strip_child_nsfw_tags
 
             if _CHILD_NEGATIVE_EXTRA in (composed.negative_prompt or ""):
                 prompt = _strip_child_nsfw_tags(prompt)

@@ -517,8 +517,8 @@ def generate_starter_equipment_loadout(
     if archetype_profile is None:
         archetype_profile = _infer_class_archetype_profile(char_class, "", scenario)
 
-    from scenario_data import is_non_combat_scenario
-    from character_data import is_tailed_race
+    from catalogs.scenario_data import is_non_combat_scenario
+    from catalogs.character_data import is_tailed_race
     is_non_combat = is_non_combat_scenario(scenario)
     is_school = is_non_combat and any(x in str(scenario).lower() for x in ("school", "academy"))
     has_tail = is_tailed_race(race)

@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from catalogs.data_paths import FOLKLORE_VILLAGES_PATH
 import db
-import scenario_data
+from catalogs import scenario_data
 
 log = logging.getLogger("hikayat.world.folklore_veil")
 

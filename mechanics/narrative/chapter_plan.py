@@ -8,7 +8,7 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-import scenario_data
+from catalogs import scenario_data
 from models.llm_schemas import ChapterPlan, ChapterPlanClueSource
 from mechanics.narrative.quest_engines import (
     build_engine_lead_approaches,

@@ -7,7 +7,7 @@ import random
 from typing import Any, Dict, List, Optional, Tuple
 
 import db
-import scenario_data
+from catalogs import scenario_data
 from mechanics.world.anomaly_engine import (
     generate_anomaly_blueprint,
 )

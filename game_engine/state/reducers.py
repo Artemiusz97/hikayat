@@ -22,7 +22,7 @@ log = logging.getLogger(__name__)
 logger = log
 import game_engine
 import db
-import scenario_data
+from catalogs import scenario_data
 
 def _status_effect_text(entry: Any) -> str:
     """Extract comparable status text from string or StatusEffectInstance dict entries."""
@@ -88,7 +88,7 @@ def _evaluate_npc_milestones(
     new_mem = None
     delta_boost = 0
 
-    import namegen
+    from catalogs import namegen
     npc_low = npc_name.lower().strip() if npc_name else ""
     npc_fst = npc_low.split()[0] if npc_low else ""
     npc_gvn = namegen.extract_first_and_last_name(npc_name)[0].lower().strip() if npc_name else ""
@@ -1104,7 +1104,7 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
                   if not any(base_name in _status_effect_text(s).lower() for s in status_raw):
                       status_raw.append(cs)
 
-      from character_data import sanitize_status_effects
+      from catalogs.character_data import sanitize_status_effects
       cleaned_status = sanitize_status_effects(status_raw)
       if not is_combat:
           # Clear temporary combat turn buffs when transitioning outside combat
@@ -1174,7 +1174,7 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
 
 def _reduce_factions(session_id: int, session: dict, outcome: dict, party: list, first_char_id: int):
     """Extracted Phase 2B Reducer for Faction Discoveries and Promotions."""
-    from scenario_data import is_mechanic_enabled
+    from catalogs.scenario_data import is_mechanic_enabled
     _faction_scen_key = session.get("scenario", "fantasy") if session else "fantasy"
     from mechanics.social.factions import infer_default_hq_location
   
@@ -4219,7 +4219,7 @@ def _reduce_entities_and_gifts(session_id: int, session: dict, outcome: dict, pa
                     ent_type = "anomaly"
             except Exception:
                 pass
-        import namegen
+        from catalogs import namegen
         if not namegen.is_valid_entity_name(ent_name) or namegen.is_collective_entity_name(ent_name):
             continue
         import mechanics.social.roster_tags as _rt_ent

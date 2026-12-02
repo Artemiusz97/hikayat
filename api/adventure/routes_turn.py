@@ -4,7 +4,7 @@ import asyncio
 import time
 import db
 import game_engine
-import scenario_data
+from catalogs import scenario_data
 from typing import Any
 from contextlib import nullcontext
 from fastapi import (

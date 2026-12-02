@@ -5,8 +5,8 @@ import time
 from typing import Any, Dict, List, Optional
 
 import db
-import scenario_data
-import skill_check
+from catalogs import scenario_data
+from mechanics.system import skill_check
 from game_engine.quest_lifecycle import (
     complete_remediation_bounty_if_linked,
     evaluate_skipped_threatened_optionals,
@@ -2097,7 +2097,7 @@ def resolve_quest_combat_outcome(
         part_gold = int(round(int(q.get("reward_gold") or 50) * 0.5))
         part_xp = int(round(int(q.get("reward_xp") or 100) * 0.75))
         try:
-            from scenario_data import is_anomalous_incursions_scenario
+            from catalogs.scenario_data import is_anomalous_incursions_scenario
             from services.anomalous_containment_service import persist_anomalous_quest_containment
             if is_anomalous_incursions_scenario(str(sess.get("scenario") or "")) and uids:
                 res_tax = persist_anomalous_quest_containment(session_id, q, int(uids[0]), party_user_ids=uids)
@@ -2131,7 +2131,7 @@ def resolve_quest_combat_outcome(
     adv_paid = int(econ.get("upfront_advance_gold") or 0) if econ.get("advance_taken") else 0
     final_gold = max(0, int(round(int(q.get("reward_gold") or 50) * mult)) - adv_paid)
     try:
-        from scenario_data import is_anomalous_incursions_scenario
+        from catalogs.scenario_data import is_anomalous_incursions_scenario
         from services.anomalous_containment_service import persist_anomalous_quest_containment
         if is_anomalous_incursions_scenario(str(sess.get("scenario") or "")) and uids:
             res_tax = persist_anomalous_quest_containment(session_id, q, int(uids[0]), party_user_ids=uids)

@@ -9,7 +9,7 @@ import logging
 from typing import Any, Dict, List, Optional, Set
 
 import db
-import scenario_data
+from catalogs import scenario_data
 
 from .loadouts import (
     build_combatant_stat_sheet,

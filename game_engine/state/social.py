@@ -8,7 +8,7 @@ import re
 import sqlite3
 import logging
 import game_engine
-import scenario_data
+from catalogs import scenario_data
 
 log = logging.getLogger(__name__)
 
@@ -480,7 +480,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
             log.warning("Failed committing social sandbox action: %s", _sb_err)
 
     # Process Party Companion / Social Escort Recruitment & Dismissal
-    from scenario_data import is_mechanic_enabled
+    from catalogs.scenario_data import is_mechanic_enabled
     from mechanics.narrative.intent import (
         resolve_action_intent,
         IntentCategory,
@@ -875,7 +875,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
             if not n_name or n_name.lower() == "none" or n_name.lower() in enemy_names or n_name.lower() in party_names:
                 continue
 
-            from namegen import is_generic_role_name, is_collective_entity_name
+            from catalogs.namegen import is_generic_role_name, is_collective_entity_name
             if is_collective_entity_name(n_name):
                 continue
             disp = str(npc.get("disposition", "")).lower() if isinstance(npc, dict) else ""
@@ -1131,7 +1131,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
   
             for t_npc in target_npcs:
                 t_low = t_npc.lower().strip()
-                from namegen import is_collective_entity_name
+                from catalogs.namegen import is_collective_entity_name
                 if is_collective_entity_name(t_npc):
                     continue
                 if not any(game_engine.is_dialogue_partner(t_npc, [ru_name]) for ru_name in existing_ru_names):
@@ -1162,7 +1162,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
   
     # Strip any relationship updates for non-eligible NPCs (e.g. teachers/clerks/parents) or invalid names, and filter by witness presence
     import mechanics.social.relationships as relationships
-    from namegen import is_valid_entity_name
+    from catalogs.namegen import is_valid_entity_name
     
     # Perspective Filtering: Only NPCs present in this turn can receive relationship updates or memories.
     # Enforce only when we have reliable NPC-presence information from the outcome or session.
@@ -1210,7 +1210,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
         rel = clean_rel
 
         r_name = str(rel.get("npc_name") or rel.get("name") or "").strip()
-        import namegen
+        from catalogs import namegen
         if not is_valid_entity_name(r_name) or namegen.is_collective_entity_name(r_name):
             continue
             
@@ -1244,7 +1244,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
         if r_name and not is_r_promoted_parent and not relationships.is_contact_eligible(name=r_name, role=r_role, description=r_desc, scenario=scen_key, session_id=session_id, social_role_type=r_srt, grade=r_grade, age_group=r_age_group):
             continue
 
-        import namegen
+        from catalogs import namegen
         r_key = r_name.lower()
         r_first = (r_key.split() or [""])[0]
         r_given = namegen.extract_first_and_last_name(r_name)[0].lower().strip()
@@ -1423,7 +1423,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
         outcome["relationship_updates"][idx] = rel
         npc_name = rel.get("npc_name") or rel.get("name")
         if npc_name and is_valid_entity_name(npc_name):
-            import namegen
+            from catalogs import namegen
             n_low = npc_name.lower().strip()
             n_first = (n_low.split() or [""])[0]
             n_given = namegen.extract_first_and_last_name(npc_name)[0].lower().strip()
@@ -1758,7 +1758,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
                     app_dict["act_preferences_revealed"] = True
   
             # Check player actions for successful intimate / personal inquiry targeting this NPC (no prose scraping)
-            import namegen
+            from catalogs import namegen
             npc_toks = namegen.get_unique_person_tokens(npc_name, min_len=2) if npc_name else set()
             for a in actions:
                 a_check = a.get("check")
@@ -1950,7 +1950,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
             processed_npcs.add(npc_name.lower().strip())
             if contact and contact.get("name"):
                 processed_npcs.add(contact["name"].lower().strip())
-            import namegen
+            from catalogs import namegen
             npc_given_tok = namegen.get_given_name(npc_name).lower().strip() if npc_name else ""
             if npc_given_tok and len(npc_given_tok) >= 2 and npc_given_tok not in namegen.NAME_PARTICLES_AND_HONORIFICS:
                 # Only add bare given name if no other contact shares it
@@ -2298,7 +2298,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
 
             if not sibling_name and contact:
                 try:
-                    import namegen
+                    from catalogs import namegen
                     c_rels = contact.get("relations") or {}
                     for fam in c_rels.get("family", []):
                         rel_lbl_low = str(fam.get("relation", "")).lower()
@@ -2342,7 +2342,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
   
     # Automated Deterministic Milestone Scanner for active session contacts (strictly scoped to target NPC)
     if overall_check_success and (is_player_romantic_action or is_player_intimate_action or is_player_intercourse_action or is_player_oral_action):
-        import namegen
+        from catalogs import namegen
         session_contacts = db.get_contacts(session_id, first_char_id)
         contact_peer_names = [sc.get("name", "") for sc in session_contacts if sc.get("name")]
         given_counts: dict[str, int] = {}
@@ -2673,7 +2673,7 @@ def resolve_pre_turn_social_and_disclosures(
 
     # Check whether any co-op action explicitly addresses or targets specific NPC(s) (D15)
     from game_engine.matching import matches_keyword_boundary
-    import namegen
+    from catalogs import namegen
     explicit_action_targets = set()
     for a_item in norm_actions:
         a_tgt = str(a_item.get("target_npc") or a_item.get("combat_target") or "").lower().strip()

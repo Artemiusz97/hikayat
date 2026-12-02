@@ -3,8 +3,8 @@ import discord
 import db
 from db import adb
 import game_engine
-import scenario_data
-from skill_check import resolve_check
+from catalogs import scenario_data
+from mechanics.system.skill_check import resolve_check
 from mechanics.world import evaluate_shop_staff_availability
 from mechanics.combat.merchant import (  # pylint: disable=no-name-in-module  # resolved lazily via mechanics.combat.merchant.__getattr__ (PEP 562)
     build_merchant_embed as _merchant_embed,

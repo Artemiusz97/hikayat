@@ -6,10 +6,10 @@ import logging
 import re
 import time
 import db
-import scenario_data
+from catalogs import scenario_data
 log = logging.getLogger("hikayat.phone")
 from game_engine.prompt_layout import build_side_channel_language_directive
-from skill_check import resolve_check, CheckResult
+from mechanics.system.skill_check import resolve_check, CheckResult
 from mechanics.social.relationships import clamp_score, is_contact_eligible
 from mechanics.social.roster_tags import is_child_record
 from mechanics.system.input_sanitizer import fence_player_message, sanitize_prompt_lore
@@ -479,7 +479,7 @@ async def generate_contact_dm_reply(
     dm_pref_prompt_hints: list[str] = []
     dm_triggered_discoveries: list[dict[str, str]] = []
     if (not is_child_contact) and scenario_has_smartphone(scen_key) and (app_data.get("fetishes") or app_data.get("desires_and_kinks") or app_data.get("turn_offs")):
-        from scenario_data import is_nsfw_scenario as _is_nsfw_dm
+        from catalogs.scenario_data import is_nsfw_scenario as _is_nsfw_dm
         if _is_nsfw_dm(scen_key):
             from mechanics.social.persona import is_turn_off_triggered, match_desires_and_kinks
             dm_desires_raw = app_data.get("desires_and_kinks") or app_data.get("turn_ons") or ""
@@ -1658,7 +1658,7 @@ async def generate_contact_dm_reply(
         media_type_created = media_persist_res.get("media_type_created")
 
     # Progressive NSFW DM Dossier Discoveries (spicy media undergarments + inquiry/kink unlocks)
-    from scenario_data import is_nsfw_scenario as _is_nsfw_dm_rec
+    from catalogs.scenario_data import is_nsfw_scenario as _is_nsfw_dm_rec
     if (not is_child_contact) and _is_nsfw_dm_rec(scen_key) and is_contact_eligible(name=contact_name, role=role, scenario=scen_key):
         _dm_recs_to_save: list[dict[str, str]] = []
         if check_result.succeeded and intent in ("nsfw_photo", "nsfw_video", "spicy_ask", "ask_spicy"):

@@ -20,7 +20,7 @@ from typing import Dict, Any, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
-import namegen
+from catalogs import namegen
 from mechanics.social.persona.core import is_female_gender, is_male_gender
 from mechanics.social.races import (
     normalize_race,
@@ -364,7 +364,7 @@ def generate_deterministic_full_name(scenario: str, gender: str, hash_val: int) 
 
 def get_parent_role(scenario: str, gender: str, hash_val: int) -> str:
     """Generates adult/parent occupations matching scenario flavor."""
-    from scenario_data import has_tag
+    from catalogs.scenario_data import has_tag
     if has_tag(scenario, "high_school"):
         roles = [
             "Athletic Director / Coach", "University Professor", "Architect",
@@ -521,7 +521,7 @@ def reverse_generate_parents(
     mother_role = get_parent_role(scenario, "female", hash_val * 2 + 3)
 
     # Status: In High School / Academy / Modern scenarios, parents are Alive unless explicitly orphaned in backstory
-    from scenario_data import has_tag
+    from catalogs.scenario_data import has_tag
     if has_tag(scenario, "high_school") or has_tag(scenario, "high_school_drama") or has_tag(scenario, "modern") or has_tag(scenario, "academy"):
         father_alive = True
         mother_alive = True
@@ -704,7 +704,7 @@ def generate_siblings(
     child_hair = child_appearance.get("hair") or "Golden-Blonde"
     child_fur = child_appearance.get("fur") or child_appearance.get("coat") or "Golden-Blonde Fur"
 
-    from scenario_data import has_tag
+    from catalogs.scenario_data import has_tag
     is_school = (
         has_tag(scenario, "high_school") or
         has_tag(scenario, "high_school_drama") or
@@ -1092,7 +1092,7 @@ def _resolve_child_race(contact: dict, session_id: int, scenario: str) -> str:
 
 
 def _determine_shared_residence_location(surname: str, scenario: str) -> str:
-    from scenario_data import has_tag
+    from catalogs.scenario_data import has_tag
     is_school = (
         has_tag(scenario, "high_school") or
         has_tag(scenario, "high_school_drama") or
@@ -1188,7 +1188,7 @@ def _generate_narrative_siblings(
         has_own_last = bool(namegen.extract_first_and_last_name(sib_linked)[1])
         if not s_last:
             s_last = clean_surname
-        from namegen import is_known_female_name, is_known_male_name
+        from catalogs.namegen import is_known_female_name, is_known_male_name
         s_gen = "female" if is_known_female_name(s_first) else ("male" if is_known_male_name(s_first) else "female")
         sib_full = sib_linked.strip() if has_own_last else namegen.format_cultural_full_name(
             s_first, s_last, gender=s_gen, deterministic_seed=f"narr_sib_{s_first}_{s_last}"
@@ -1739,7 +1739,7 @@ def build_family_tree_for_member(
         for c in children:
             g_val = str(c.get("gender", "")).strip().lower()
             f_name_c = str(c.get("first_name", "")).strip()
-            from namegen import is_known_male_name, is_known_female_name
+            from catalogs.namegen import is_known_male_name, is_known_female_name
             is_female = is_female_gender(g_val)
             if not is_female and g_val:
                 is_male = is_male_gender(g_val)
@@ -1791,7 +1791,7 @@ def build_family_tree_for_member(
         g_val = str(c.get("gender", "")).strip().lower()
         f_name_c = str(c.get("first_name", "")).strip()
 
-        from namegen import is_known_male_name, is_known_female_name
+        from catalogs.namegen import is_known_male_name, is_known_female_name
         is_female = is_female_gender(g_val)
         if not is_female and g_val:
             is_male = is_male_gender(g_val)
@@ -2205,7 +2205,7 @@ def ensure_contact_relations(
         existing["household_id"] = household["id"]
 
     # Register contactable student siblings in school_roster for high school scenarios
-    from scenario_data import has_tag
+    from catalogs.scenario_data import has_tag
     is_school = (
         has_tag(scenario, "high_school") or
         has_tag(scenario, "high_school_drama") or
@@ -2349,7 +2349,7 @@ def ensure_contact_relations(
             existing["rivals"] = r_list
 
     # 4. Register contactable student siblings in school_roster for high school scenarios
-    from scenario_data import has_tag
+    from catalogs.scenario_data import has_tag
     is_school = (
         has_tag(scenario, "high_school") or
         has_tag(scenario, "high_school_drama") or

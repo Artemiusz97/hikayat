@@ -5,14 +5,14 @@ from .constants import *
 import db
 import re
 import json
-import scenario_data
+from catalogs import scenario_data
 from mechanics.world.locations import *
 from mechanics.social.persona import *
 from mechanics.narrative.intent import *
 from game_engine.core import VALID_STATS, is_nsfw_scenario
 from game_engine.schemas import CLASSIFY_SCHEMA
 from config import LLM_OPENING_TIMEOUT, LLM_PASS1_TIMEOUT, LLM_REQUEST_TIMEOUT
-import namegen
+from catalogs import namegen
 import logging
 log = logging.getLogger(__name__)
 import game_engine
@@ -1786,7 +1786,7 @@ async def generate_custom_starter_gear(char_class: str, class_description: str, 
 
 
 
-    from scenario_data import uses_nsfw_model
+    from catalogs.scenario_data import uses_nsfw_model
 
 
 
@@ -2062,7 +2062,7 @@ async def generate_custom_starter_gear(char_class: str, class_description: str, 
 
     loadout["Weapon"] = weapon
 
-    from scenario_data import is_non_combat_scenario
+    from catalogs.scenario_data import is_non_combat_scenario
     from mechanics.combat.items.tags import make_narrative_metadata
     if is_non_combat_scenario(scenario):
         for slot, itm in list(loadout.items()):

@@ -1,5 +1,5 @@
 """
-image_prompt_composer.py
+media/image_prompt_composer.py
 Deterministic tag-based prompt composer for SDXL / Illustrious models.
 Converts structured game state (scenario, entities, appearances, poses, clothing, check results,
 location hierarchy, active room props, 24-hour clock lighting, weather, and atmospheric mood)

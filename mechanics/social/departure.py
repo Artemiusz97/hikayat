@@ -149,7 +149,7 @@ def run_departure_turn_evaluation(
         get_time_block_key,
         is_schedule_transition_imminent,
     )
-    from skill_check import is_check_success
+    from mechanics.system.skill_check import is_check_success
 
     sess_id = session.get("id")
     scen_key = str(session.get("scenario") or "fantasy")

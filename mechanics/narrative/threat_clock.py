@@ -4,7 +4,7 @@ import copy
 import logging
 from typing import Any, Dict, List, Optional
 
-import scenario_data
+from catalogs import scenario_data
 from mechanics.narrative.quest_engines import (
     load_quest_engines_catalog,
     normalize_quest_locale,

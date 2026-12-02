@@ -9,11 +9,11 @@ from .locations import PrimarySelectView
 import db
 from db import adb
 import game_engine
-from character_data import (
+from catalogs.character_data import (
     STAT_EMOJI,
 )
 from db import STAT_COLUMN
-from skill_check import success_chance
+from mechanics.system.skill_check import success_chance
 from mechanics.world import evaluate_shop_staff_availability, resolve_scene_merchant_ui_state
 from mechanics.combat.merchant import (  # pylint: disable=no-name-in-module  # resolved lazily via mechanics.combat.merchant.__getattr__ (PEP 562)
     handle_talk_to_merchant as _handle_talk_to_merchant,
@@ -102,7 +102,7 @@ def _preload_choice_view_data(
 
     contacts: list | None = None
     if not in_combat:
-        from scenario_data import is_mechanic_enabled
+        from catalogs.scenario_data import is_mechanic_enabled
         if is_mechanic_enabled(scen_key, "contact_list") or is_mechanic_enabled(scen_key, "relationship_meter"):
             from mechanics.world.mobility import get_session_dialogue_partners
             dialogue_partners = get_session_dialogue_partners(sess)
@@ -632,7 +632,7 @@ class ChoiceView(SessionRestrictedView):
             move_button.callback = self._move_location_callback
             self.add_item(move_button)
 
-        from scenario_data import is_mechanic_enabled
+        from catalogs.scenario_data import is_mechanic_enabled
         party_npcs = (session.get("party_npcs") if session else None) or []
         if party_npcs and not self.in_combat:
             btn_lbl = "Party" if is_mechanic_enabled(scen_key, "tactical_combat") else "Companions"
@@ -670,7 +670,7 @@ class ChoiceView(SessionRestrictedView):
             self.add_item(hq_button)
 
         # Dynamic Conversant Profile Shortcut Button
-        from scenario_data import is_mechanic_enabled
+        from catalogs.scenario_data import is_mechanic_enabled
         if not self.in_combat and (is_mechanic_enabled(scen_key, "contact_list") or is_mechanic_enabled(scen_key, "relationship_meter")):
             from mechanics.world.mobility import get_session_dialogue_partners
             dialogue_partners = get_session_dialogue_partners(session)
@@ -683,7 +683,7 @@ class ChoiceView(SessionRestrictedView):
                         if is_matching_contact_dialogue_partner(c, dp):
                             if not any(mc.get("name") == c.get("name") for mc in matching_contacts):
                                 matching_contacts.append(c)
-                import namegen
+                from catalogs import namegen
                 for contact in matching_contacts:
                     if len(self.children) >= 25:
                         break
@@ -716,7 +716,7 @@ class ChoiceView(SessionRestrictedView):
         atk_btn.callback = self._switch_menu("attacks")
         root_items.append(atk_btn)
 
-        from scenario_data import is_anomalous_incursions_scenario
+        from catalogs.scenario_data import is_anomalous_incursions_scenario
         is_anom_view = is_anomalous_incursions_scenario((self.session or {}).get("scenario", ""))
         if is_anom_view:
             from mechanics.combat.awakened_resonance import get_actor_resonance_pips
@@ -850,7 +850,7 @@ class ChoiceView(SessionRestrictedView):
             self.add_item(atk_select)
 
         if magic:
-            from scenario_data import is_anomalous_incursions_scenario as _is_anom_dd
+            from catalogs.scenario_data import is_anomalous_incursions_scenario as _is_anom_dd
             is_anom_dd = _is_anom_dd((self.session or {}).get("scenario", ""))
             if is_anom_dd:
                 from mechanics.combat.awakened_resonance import get_actor_resonance_pips as _get_pips_dd
@@ -1454,7 +1454,7 @@ class SyncChoiceView(SessionRestrictedView):
             move_button.callback = self._move_location_callback
             self.add_item(move_button)
 
-        from scenario_data import is_mechanic_enabled
+        from catalogs.scenario_data import is_mechanic_enabled
         party_npcs = session.get("party_npcs") or []
         if party_npcs and not in_combat:
             btn_lbl = "Party" if is_mechanic_enabled(scen_key, "tactical_combat") else "Companions"
@@ -1494,7 +1494,7 @@ class SyncChoiceView(SessionRestrictedView):
             self.add_item(hq_button)
 
         # Dynamic Conversant Profile Shortcut Button
-        from scenario_data import is_mechanic_enabled
+        from catalogs.scenario_data import is_mechanic_enabled
         if not in_combat and (is_mechanic_enabled(scen_key, "contact_list") or is_mechanic_enabled(scen_key, "relationship_meter")):
             from mechanics.world.mobility import get_session_dialogue_partners
             dialogue_partners = get_session_dialogue_partners(session)
@@ -1506,7 +1506,7 @@ class SyncChoiceView(SessionRestrictedView):
                         if is_matching_contact_dialogue_partner(c, dp):
                             if not any(mc.get("name") == c.get("name") for mc in matching_contacts):
                                 matching_contacts.append(c)
-                import namegen
+                from catalogs import namegen
                 for contact in matching_contacts:
                     if len(self.children) >= 25:
                         break

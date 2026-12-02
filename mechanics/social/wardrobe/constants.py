@@ -61,7 +61,7 @@ RENDEZVOUS_PREP_BUFFER_MIN = 30       # >= 30m pre-date gap lets NPC change into
 def is_school_context_scenario(scen_key: str = "") -> bool:
     """True when scenario includes school/academy mechanics."""
     try:
-        import scenario_data
+        from catalogs import scenario_data
         return bool(scenario_data.has_school_campus_mechanics(scen_key))
     except Exception:
         low = str(scen_key or "").strip().lower()
@@ -72,7 +72,7 @@ def resolve_wardrobe_genre_family(scen_key: str = "") -> str:
     """Maps any Hikayat scenario key to its canonical wardrobe genre pool."""
     raw = str(scen_key or "fantasy").strip().lower()
     try:
-        import scenario_data
+        from catalogs import scenario_data
         if scenario_data.is_anomalous_high_school_scenario(raw):
             return "anomalous_high"
         if scenario_data.is_anomalous_incursions_scenario(raw):

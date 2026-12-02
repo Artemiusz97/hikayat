@@ -15,17 +15,17 @@ logger = logging.getLogger("hikayat.adventure")
 import db
 from db import adb
 import game_engine
-import image_client
-from character_data import (
+from media import image_client
+from catalogs.character_data import (
     XP_REWARDS,
     MAX_LEVEL,
 )
-from scenario_data import resolve_scenario_key
+from catalogs.scenario_data import resolve_scenario_key
 from services.turn_service import TurnService
 from cogs.scenario_picker import (
     ScenarioVariantSelectView, channel_allows_nsfw, hidden_nsfw_note, needs_variant_step,
 )
-from skill_check import CheckResult
+from mechanics.system.skill_check import CheckResult
 
 from .embeds import (
     MODE_LABELS,
@@ -361,7 +361,7 @@ class AdventureCog(commands.Cog, GameLoopMixin, MerchantMixin, FactionMixin, Wor
             settings["image_gen_enabled"])
         effective_result_display = settings.get("result_display", "detailed")
 
-        from scenario_data import resolve_scenario_or_custom_key, get_scenario
+        from catalogs.scenario_data import resolve_scenario_or_custom_key, get_scenario
         scen_val = scenario.value if scenario else "fantasy"
         if scen_val == "custom":
             if not tags:
@@ -414,7 +414,7 @@ class AdventureCog(commands.Cog, GameLoopMixin, MerchantMixin, FactionMixin, Wor
     async def _continue_start(self, interaction: discord.Interaction, char: dict, session_config: dict,
                               *, from_picker: bool) -> None:
         """Open the solo loadout picker or a multiplayer lobby once the scenario variant is final."""
-        from scenario_data import get_scenario
+        from catalogs.scenario_data import get_scenario
         effective_scenario = session_config["scenario"]
         scenario_label = get_scenario(effective_scenario).get("name", effective_scenario)
         mode_value = session_config["mode"]
@@ -462,7 +462,7 @@ class AdventureCog(commands.Cog, GameLoopMixin, MerchantMixin, FactionMixin, Wor
 
     @start.autocomplete("tags")
     async def start_tags_autocomplete(self, interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
-        from scenario_data import load_genres
+        from catalogs.scenario_data import load_genres
         try:
             genres_dict = load_genres()
         except Exception:
@@ -662,7 +662,7 @@ class AdventureCog(commands.Cog, GameLoopMixin, MerchantMixin, FactionMixin, Wor
     ) -> str | None:
         if not session.get("image_gen_enabled"):
             return None
-        from mechanics.narrative.image_prompt_composer import compose_turn_image_prompt
+        from media.image_prompt_composer import compose_turn_image_prompt
 
         composed = compose_turn_image_prompt(session, outcome=outcome, action=action)
         prompt = (image_prompt.strip() if image_prompt and "masterpiece" in image_prompt else composed.prompt)

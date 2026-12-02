@@ -1230,7 +1230,7 @@ def _match_actor_key(name: str, actors: dict) -> str:
             return k
 
     # 3. Cultural person-token match (disambiguated across actor keys; never matches bare 'ms.', 'dr.', 'chef', or shared surnames)
-    import namegen
+    from catalogs import namegen
     actor_keys_list = [str(k).strip().strip("*_`\"' ") for k in actors]
     n_toks = namegen.get_unique_person_tokens(n_norm, peer_names=actor_keys_list, min_len=2)
     if n_toks:
@@ -2366,7 +2366,7 @@ def _is_name_allowed(name: str, allowed_names: set) -> bool:
     n_clean = name.strip().lower()
     if n_clean in allowed_names:
         return True
-    import namegen
+    from catalogs import namegen
     allowed_list = [str(a).strip().lower() for a in allowed_names if a]
     n_toks = namegen.get_unique_person_tokens(n_clean, min_len=2)
     for a in allowed_list:

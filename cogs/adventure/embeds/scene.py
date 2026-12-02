@@ -147,7 +147,7 @@ def build_outcome_embeds(
             _safe_add_field(breakdown_embed, name=header_title, value="\n".join(full_block), inline=False)
 
         # ── NPC Relationships, Factions & World Events ─────────────────────
-        from namegen import is_valid_entity_name
+        from catalogs.namegen import is_valid_entity_name
         social_lines = []
         for rel in (outcome.get("relationship_updates") or []):
             if not isinstance(rel, dict):
@@ -595,7 +595,7 @@ def scene_embed(session: dict, actor_char: dict, scene_title: str, narrative: st
         and game_engine._get_npc_name(n).lower() not in party_char_names
     ]
     scen_key = session.get("scenario", "fantasy")
-    from scenario_data import is_mechanic_enabled
+    from catalogs.scenario_data import is_mechanic_enabled
     combat_enabled = is_mechanic_enabled(scen_key, "tactical_combat")
 
     if npcs:
@@ -682,7 +682,7 @@ def sync_scene_embed(session: dict, party: list, scene_title: str, narrative: st
         and game_engine._get_npc_name(n).lower() not in party_char_names
     ]
     scen_key = session.get("scenario", "fantasy")
-    from scenario_data import is_mechanic_enabled
+    from catalogs.scenario_data import is_mechanic_enabled
     combat_enabled = is_mechanic_enabled(scen_key, "tactical_combat")
 
     if npcs:

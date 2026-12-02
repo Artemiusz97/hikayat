@@ -1284,7 +1284,7 @@ def _extract_target_npc(action_text: str, context: IntentContext) -> str:
         if np and np not in candidates:
             candidates.append(np)
 
-    from namegen import (
+    from catalogs.namegen import (
         is_collective_entity_name,
         is_generic_role_name,
         is_valid_entity_name,
@@ -1337,7 +1337,7 @@ def _extract_target_npc(action_text: str, context: IntentContext) -> str:
         for pfx in ("enter ", "visit ", "walk to ", "head to ", "go to "):
             if cand.lower().startswith(pfx):
                 cand = cand[len(pfx):].strip()
-        from namegen import is_collective_entity_name, is_generic_role_name, is_valid_entity_name
+        from catalogs.namegen import is_collective_entity_name, is_generic_role_name, is_valid_entity_name
         if cand and cand.lower() not in _NON_CHARACTER_NOUNS and not is_collective_entity_name(cand) and not is_generic_role_name(cand) and is_valid_entity_name(cand):
             return cand
 
@@ -1348,7 +1348,7 @@ def _extract_target_npc(action_text: str, context: IntentContext) -> str:
     )
     if diag_match:
         cand = diag_match.group(1).strip()
-        from namegen import is_collective_entity_name, is_generic_role_name, is_valid_entity_name
+        from catalogs.namegen import is_collective_entity_name, is_generic_role_name, is_valid_entity_name
         first_tok = cand.split()[0] if cand else ""
         if (
             cand
@@ -1368,7 +1368,7 @@ def _extract_target_npc(action_text: str, context: IntentContext) -> str:
     )
     if approach_match:
         cand = approach_match.group(1).strip()
-        from namegen import is_collective_entity_name, is_generic_role_name, is_valid_entity_name
+        from catalogs.namegen import is_collective_entity_name, is_generic_role_name, is_valid_entity_name
         if cand and cand.lower() not in _NON_CHARACTER_NOUNS and not is_collective_entity_name(cand) and not is_generic_role_name(cand) and is_valid_entity_name(cand):
             return cand
 
@@ -1380,7 +1380,7 @@ def _extract_target_npc(action_text: str, context: IntentContext) -> str:
     )
     if diag_match_lower:
         cand = diag_match_lower.group(1).strip()
-        from namegen import is_collective_entity_name, is_generic_role_name, is_valid_entity_name
+        from catalogs.namegen import is_collective_entity_name, is_generic_role_name, is_valid_entity_name
         first_tok = cand.split()[0] if cand else ""
         if (
             cand

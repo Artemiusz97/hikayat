@@ -133,7 +133,7 @@ def resolve_pre_turn_vitals_and_resources(
       4. Supports multiplayer co-op per-actor resolution (D15) and atomic post-narration DB staging (D3)
          when persist_db=False.
     """
-    import scenario_data
+    from catalogs import scenario_data
     from mechanics.combat import is_in_combat
 
     if not actions:
@@ -1379,7 +1379,7 @@ def apply_outcome(
         # ── Entity Contracts Post-Turn Toll, Lethal Overdraw, Breaches & Exorcisms ──
         try:
             with db.savepoint(uow_conn, "sp_apply_pact_costs"):
-                import scenario_data as _pact_sd
+                from catalogs import scenario_data as _pact_sd
                 if session_id and _pact_sd.is_anomalous_incursions_scenario(scen_key):
                     from mechanics.pacts import evaluate_post_turn_pact_costs_and_breaches
                     _eff_pact_turn = resolve_target_turn(ctx, session, outcome)
@@ -1397,7 +1397,7 @@ def apply_outcome(
         # ── 0-HP Recovery: Anomalous Extraction OR D8 Non-Combat Hazard Knockout ──
         try:
             with db.savepoint(uow_conn, "sp_apply_zero_hp_recovery"):
-                import scenario_data
+                from catalogs import scenario_data
                 _recovery_chars_by_uid: dict[int, dict] = {}
                 def _load_recovery_char(uid_val: Any) -> Optional[dict]:
                     u_int = int(uid_val)

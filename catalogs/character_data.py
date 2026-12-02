@@ -126,7 +126,7 @@ def localize_class_template(class_name: str, class_info: dict, lang: str | None 
     and `starter_gear_localized` while preserving canonical `starter_gear` for deterministic loadout equips."""
     if not isinstance(class_info, dict):
         return {}
-    from scenario_data import normalize_locale_code
+    from catalogs.scenario_data import normalize_locale_code
     code = normalize_locale_code(lang)
     out = dict(class_info)
     out["canonical_name"] = class_name
@@ -174,7 +174,7 @@ def localize_class_template(class_name: str, class_info: dict, lang: str | None 
 
 def get_localized_starting_weapons_map(weapons: list[str] | None = None, lang: str | None = None) -> dict[str, str]:
     """Returns `{canonical_weapon_name: localized_display_label}` for UI dropdowns."""
-    from scenario_data import normalize_locale_code
+    from catalogs.scenario_data import normalize_locale_code
     code = normalize_locale_code(lang)
     w_list = weapons if weapons is not None else get_all_starting_weapons()
     if code == "en":
@@ -227,7 +227,7 @@ def _resolve_template_scenario_key(scenario: str | None, target_dict: dict) -> s
     if mapped and mapped in target_dict:
         return mapped
     try:
-        from scenario_data import get_scenario
+        from catalogs.scenario_data import get_scenario
         scen_info = get_scenario(scenario)
         base = scen_info.get("base_scenario")
         if base and base in target_dict:
@@ -265,7 +265,7 @@ def get_class_templates(scenario: str | None = None, starting_faction: str | Non
     if not scenario or str(scenario).strip().lower() in ("", "none", "null", "undefined", "all"):
         return get_all_class_templates()
     try:
-        from scenario_data import is_anomalous_incursions_scenario, is_anomalous_high_school_scenario
+        from catalogs.scenario_data import is_anomalous_incursions_scenario, is_anomalous_high_school_scenario
         if is_anomalous_incursions_scenario(scenario):
             from mechanics.combat.items.anomalous_gear import get_anomalous_faction_classes
             default_fac = "student_freelancer" if is_anomalous_high_school_scenario(scenario) else "public_agency"
@@ -319,7 +319,7 @@ def get_starting_weapons(scenario: str | None = None, starting_faction: str | No
     if not scenario or scenario == "all":
         return get_all_starting_weapons()
     try:
-        from scenario_data import is_non_combat_scenario, is_anomalous_incursions_scenario, is_anomalous_high_school_scenario
+        from catalogs.scenario_data import is_non_combat_scenario, is_anomalous_incursions_scenario, is_anomalous_high_school_scenario
         if is_non_combat_scenario(scenario):
             return []
         if is_anomalous_incursions_scenario(scenario):
@@ -334,7 +334,7 @@ def get_starting_weapons(scenario: str | None = None, starting_faction: str | No
     if mapped and mapped in weapons:
         return weapons[mapped]
     try:
-        from scenario_data import get_scenario
+        from catalogs.scenario_data import get_scenario
         scen_info = get_scenario(scenario)
         base = scen_info.get("base_scenario")
         if base and base in weapons:
@@ -434,7 +434,7 @@ def get_starter_gear_by_class(scenario: str = "fantasy", char_class: str = "", g
             gear_map[slot] = None
 
     try:
-        from scenario_data import is_non_combat_scenario, is_school_scenario
+        from catalogs.scenario_data import is_non_combat_scenario, is_school_scenario
         if is_non_combat_scenario(scenario):
             from mechanics.combat.items.clothing import can_equip_item_in_scenario
             gear_map["Weapon"] = None
@@ -500,7 +500,7 @@ def get_starting_items(scenario: str = "fantasy", char_class: str = "", starting
         class_info = scen_classes.get(char_class, {})
 
     try:
-        from scenario_data import is_anomalous_incursions_scenario
+        from catalogs.scenario_data import is_anomalous_incursions_scenario
         if is_anomalous_incursions_scenario(scenario):
             from mechanics.combat.items.anomalous_gear import (
                 get_anomalous_faction_starting_items,

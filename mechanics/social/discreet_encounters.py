@@ -14,8 +14,8 @@ import logging
 from typing import Any, Dict, List, Optional, Tuple
 
 import db
-import namegen
-import scenario_data
+from catalogs import namegen
+from catalogs import scenario_data
 from mechanics.social import relationship_graph as rg
 from mechanics.social.physical_state import (
     apply_player_shower_refresh,

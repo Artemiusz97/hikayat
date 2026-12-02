@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 import db
-import scenario_data
+from catalogs import scenario_data
 from mechanics.social.population_seeder import (
     ensure_world_population_seeded,
     is_population_seeding_supported,

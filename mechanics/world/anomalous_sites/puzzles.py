@@ -495,7 +495,7 @@ def resolve_anomalous_site_puzzle_step(
         succeeded = (nat_roll > 1) and (nat_roll == 20 or total >= dc)
         tier_str = "crit_success" if (nat_roll == 20 or (succeeded and total >= dc + 5)) else ("success" if succeeded else "fail")
     elif pre_rolled_check is not None:
-        from skill_check import is_check_success as _chk_ok, success_chance as _sc_pct
+        from mechanics.system.skill_check import is_check_success as _chk_ok, success_chance as _sc_pct
         succeeded = bool(_chk_ok(pre_rolled_check, default_if_none=False))
         tier_str = str(getattr(pre_rolled_check, "tier", "") or (pre_rolled_check.get("tier") if isinstance(pre_rolled_check, Mapping) else "") or ("success" if succeeded else "fail"))
         eff_dc = max(3, dc - comp_bonus - ward_bonus)
@@ -515,7 +515,7 @@ def resolve_anomalous_site_puzzle_step(
                 succeeded = True
                 tier_str = "success"
     else:
-        from skill_check import resolve_check as _res_chk
+        from mechanics.system.skill_check import resolve_check as _res_chk
         eff_dc = max(3, dc - comp_bonus - ward_bonus)
         luk_val = int((char or {}).get("luk", 3) or 3)
         _chk = _res_chk(stat_val, eff_dc, luk_val)

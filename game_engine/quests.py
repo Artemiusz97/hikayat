@@ -6,7 +6,7 @@ import time
 
 import db
 import game_engine
-import scenario_data
+from catalogs import scenario_data
 from mechanics.world.locations import is_school_scenario, process_llm_location_update
 from .core import *
 
@@ -2362,7 +2362,7 @@ def _resolve_pre_turn_quests_impl(
         get_story_quest_climax_location,
     )
     from mechanics.narrative.blueprints import classify_choice_approach
-    from skill_check import is_check_success
+    from mechanics.system.skill_check import is_check_success
 
     session_id = session.get("id") or 0
     cur_loc = session.get("current_location") or ""

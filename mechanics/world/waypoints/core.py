@@ -192,7 +192,7 @@ def build_waypoint_prompt_block(session_id: int, current_location: str, destinat
                     else:
                         lines.append(f"       You MUST include at least one dedicated natural-sentence choice in `next_choices` (NO `[Main]`/`[Side]`/`[Story Quest]`/`[Bounty]` bracket prefixes and NO `Question X regarding ...`) allowing the player to directly progress this stage ('{label}').")
                     try:
-                        import scenario_data
+                        from catalogs import scenario_data
                         sess_chk = db.get_session(session_id) if session_id else None
                         scen_chk = str((sess_chk or {}).get("scenario") or "fantasy")
                         if scenario_data.is_anomalous_incursions_scenario(scen_chk):

@@ -879,7 +879,7 @@ def infer_humanoid_skin_color(race: str, name: str = "", seed: str = "") -> str:
     cult_group = None
     if name:
         try:
-            import namegen
+            from catalogs import namegen
             raw_cult = namegen.infer_name_culture(name)
             cult_group = CULTURE_TO_GROUP.get(raw_cult)
         except Exception:
@@ -1158,7 +1158,7 @@ def infer_natural_hair_color(
     cult_group = None
     if name:
         try:
-            import namegen
+            from catalogs import namegen
             raw_cult = namegen.infer_name_culture(name)
             cult_group = CULTURE_TO_GROUP.get(raw_cult)
         except Exception:
@@ -1581,7 +1581,7 @@ MANNERISM_TEMPLATES = [
 ]
 
 def is_nsfw_scenario(scen_key: str = "fantasy") -> bool:
-    from scenario_data import has_tag
+    from catalogs.scenario_data import has_tag
     return has_tag(scen_key, "nsfw")
 
 def get_default_stature_for_race(race_str: str) -> str:
@@ -1612,7 +1612,7 @@ def infer_contact_gender(contact: Dict[str, Any]) -> str:
     known_female = False
     has_female_surname_inflection = False
     try:
-        from namegen import extract_first_and_last_name, is_known_male_name, is_known_female_name
+        from catalogs.namegen import extract_first_and_last_name, is_known_male_name, is_known_female_name
         ex_first, ex_last = extract_first_and_last_name(raw_name_str)
         given_name = (ex_first or "").strip().lower()
         extracted_surname = (ex_last or "").strip().lower()
@@ -1625,7 +1625,7 @@ def infer_contact_gender(contact: Dict[str, Any]) -> str:
     except Exception:
         first_fallback = name_str.split()[0] if name_str else ""
         try:
-            from namegen import is_known_male_name, is_known_female_name
+            from catalogs.namegen import is_known_male_name, is_known_female_name
             known_male = bool(is_known_male_name(first_fallback))
             known_female = bool(is_known_female_name(first_fallback))
         except Exception:

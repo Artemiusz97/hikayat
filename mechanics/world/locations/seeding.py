@@ -4,7 +4,7 @@ import json
 import re
 from typing import Any, List, Tuple
 import db
-import scenario_data
+from catalogs import scenario_data
 from .seeds import *
 import sqlite3
 from .seeds import _slugify, _is_school_campus_hq, _SCHOOL_CAMPUS_HQ_KEYWORDS

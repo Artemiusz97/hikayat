@@ -20,7 +20,7 @@ from mechanics.world.anomaly_engine import (
     generate_anomaly_blueprint,
     instantiate_enemy_from_blueprint,
 )
-from skill_check import is_check_success
+from mechanics.system.skill_check import is_check_success
 
 ELIGIBLE_RELIC_SPELL_SLOTS: tuple[str, ...] = ("Weapon", "Accessory 1")
 STANDARD_SITE_GEAR_SLOTS: tuple[str, ...] = ("Weapon", "Armor", "Shield", "Accessory 1")

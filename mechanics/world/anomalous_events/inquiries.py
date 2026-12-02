@@ -8,7 +8,7 @@ import re
 from typing import Any, Dict, List, Optional
 
 import db
-import scenario_data
+from catalogs import scenario_data
 from mechanics.world.anomaly_engine import (
     NON_HOSTILE_TEMPERAMENT_TYPES,
     format_anomaly_dossier_summary,

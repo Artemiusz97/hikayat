@@ -4,7 +4,7 @@ import json
 from typing import Any
 
 from catalogs.data_paths import WORLD_EVENTS_PATH as CATALOG_PATH
-import scenario_data
+from catalogs import scenario_data
 
 _TAG_TO_FAMILIES: dict[str, tuple[str, ...]] = {
     "fantasy": ("fantasy",),

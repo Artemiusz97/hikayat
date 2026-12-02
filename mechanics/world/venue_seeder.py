@@ -13,8 +13,8 @@ import sqlite3
 from typing import Any, Mapping
 
 import db
-import namegen
-import scenario_data
+from catalogs import namegen
+from catalogs import scenario_data
 from db.roster_adapters import slugify_npc_id
 from mechanics.world.anchor_schedule import is_npc_on_active_shift
 from mechanics.social.relationships import safe_get_contacts

@@ -9,7 +9,7 @@ roster generation, promotion trial directives, and NPC affiliation probability b
 import random
 import re
 from typing import Dict, Any, List, Optional, Mapping
-import scenario_data
+from catalogs import scenario_data
 from mechanics.world.locations.seeds import is_school_scenario
 
 MIN_REPUTATION = -100
@@ -222,7 +222,7 @@ def get_eligible_rank(template: str, reputation_score: int) -> int:
 def guess_hierarchy_template(faction_name: str, scen_key: str = "") -> str:
     """Heuristically infer the best hierarchy template from faction name and scenario."""
     name_lower = (faction_name or "").lower()
-    from scenario_data import has_tag
+    from catalogs.scenario_data import has_tag
 
     # 1. School scenarios prioritize school club / student council structures
     if is_school_scenario(scen_key):
@@ -319,7 +319,7 @@ def guess_hierarchy_template(faction_name: str, scen_key: str = "") -> str:
 
 def infer_default_hq_location(faction_name: str, scen_key: str = "") -> str:
     """Infers an evocative default Headquarters location for a newly discovered faction."""
-    from scenario_data import has_tag
+    from catalogs.scenario_data import has_tag
     name_l = (faction_name or "").lower()
 
     # 1. First, inspect scenario seed data for matching primary locations (e.g. Alchemists' Guild -> Alchemists' Guild Hall)
@@ -424,7 +424,7 @@ def infer_default_hq_location(faction_name: str, scen_key: str = "") -> str:
 # ---------------------------------------------------------------- Procedural Leadership Roster Generator
 def _random_npc_name(used: set, scen_key: str = "") -> str:
     """Generate a unique scenario-accurate NPC name not already in `used`."""
-    import namegen
+    from catalogs import namegen
     for _ in range(50):
         name = namegen.generate_person_name(scen_key or "fantasy")
         if name not in used:
@@ -552,7 +552,7 @@ def get_promotion_trial_directive(current_rank: int, target_rank: int,
                                   incumbent_name: str, faction_name: str,
                                   template: str, scen_key: str) -> str:
     """Build the LLM system directive string for a promotion trial scene."""
-    from scenario_data import has_tag
+    from catalogs.scenario_data import has_tag
     target_title = get_rank_title(template, target_rank)
     is_top = any(t.get("is_leader") and t["rank"] == target_rank for t in get_hierarchy(template))
     inc = incumbent_name or "the current holder"
@@ -1113,7 +1113,7 @@ def validate_faction_hq_action_access(
     if not isinstance(faction, Mapping):
         return False, "Faction not found.", 404
     import db as _db
-    import scenario_data as _sd
+    from catalogs import scenario_data as _sd
 
     eff_sess = dict(session) if isinstance(session, Mapping) else (_db.get_session(session_id) or {})
     scen_key = str(eff_sess.get("scenario") or "fantasy")
@@ -1803,7 +1803,7 @@ class FactionHQView(discord.ui.View):
 
         try:
             import db
-            import scenario_data as _sd_fhq
+            from catalogs import scenario_data as _sd_fhq
             sess_fhq = self._initial_session or (db.get_session(self.session_id) if self.session_id else None)
             if not is_spirit_court and sess_fhq and _sd_fhq.is_anomalous_incursions_scenario(sess_fhq.get("scenario", "")):
                 cal_btn = discord.ui.Button(label="Telemetry Calibration", style=discord.ButtonStyle.primary, emoji="🧬")
@@ -2199,7 +2199,7 @@ def sync_faction_rosters_with_contacts(session_id: int) -> list[dict]:
 
     sess = db.get_session(session_id)
     scen_key = sess.get("scenario", "fantasy") if sess else "fantasy"
-    import scenario_data as _sd_sync
+    from catalogs import scenario_data as _sd_sync
     is_school = is_school_scenario(scen_key) or _sd_sync.is_anomalous_high_school_scenario(scen_key)
 
     contacts = db.get_contacts(session_id) or []
@@ -2609,7 +2609,7 @@ def _reconcile_school_starter_factions_and_rivals(session_id: int, scen_key: str
 
 def _reconcile_school_starter_factions_and_rivals_tx(session_id: int, scen_key: str, existing: list[dict]) -> None:
     import db
-    import namegen
+    from catalogs import namegen
 
     is_anom_hs = scenario_data.is_anomalous_high_school_scenario(scen_key)
     athletics_node = "loc_school_athletics" if is_anom_hs else "bld_school_athletics"
@@ -2801,7 +2801,7 @@ def ensure_starter_factions(session_id: int, scenario_key: str = "fantasy") -> l
     canonical full names before the player meets them in-game.
     """
     import db
-    import namegen
+    from catalogs import namegen
 
     scen_key = scenario_key or "fantasy"
     existing = db.get_factions(session_id)
@@ -3491,7 +3491,7 @@ def get_agent_dossier_summary(
     in both the Factions/Codex Modal and the Smartphone Bounty/Dispatch App.
     """
     import db
-    import namegen
+    from catalogs import namegen
     can_write = bool(persist_db) and not db.is_in_readonly_uow()
     session = db.get_session(session_id) or {}
     scen_key = str(session.get("scenario") or "fantasy")

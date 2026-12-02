@@ -26,7 +26,7 @@ def _normalize_locale_code(lang: str | None) -> str:
     return raw if raw in SUPPORTED_LOCALES else "en"
 from mechanics.combat.spells.registry import SPELL_REGISTRY
 from mechanics.world.anomaly_engine import normalize_anomaly_element
-from scenario_data import (
+from catalogs.scenario_data import (
     has_tag,
     is_anomalous_high_school_scenario,
     is_anomalous_incursions_scenario,

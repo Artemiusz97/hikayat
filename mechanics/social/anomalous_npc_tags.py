@@ -14,7 +14,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 import db
-import scenario_data
+from catalogs import scenario_data
 
 TAG_SPECIAL_AGENT = "special_agent"
 TAG_CIVILIAN = "civilian"

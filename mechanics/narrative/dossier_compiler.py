@@ -4,8 +4,8 @@ import hashlib
 import re
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-import namegen
-import scenario_data
+from catalogs import namegen
+from catalogs import scenario_data
 from db.roster_adapters import slugify_npc_id
 from mechanics.combat import enemies as combat_enemies
 from mechanics.narrative.campaign_spine import (

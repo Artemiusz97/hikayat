@@ -30,7 +30,7 @@ def generate_random_equipment(
     For non-combat scenarios (e.g. High School / Slice of Life), generates
     purely cosmetic items with 0 combat stats.
     """
-    from scenario_data import is_non_combat_scenario
+    from catalogs.scenario_data import is_non_combat_scenario
     from mechanics.combat.items.anomalous_gear import (
         is_anomalous_scenario,
         choose_anomalous_weapon_archetype,
@@ -593,7 +593,7 @@ def format_equipment_card(metadata: Dict[str, Any]) -> str:
 
 def generate_spellbook_item(spell_id: Optional[str] = None, scenario: str = "fantasy", tier: int = 3) -> dict:
     """Generates a consumable spellbook / grimoire item that teaches a specific or procedurally generated spell."""
-    import scenario_data
+    from catalogs import scenario_data
     if scenario_data.is_anomalous_incursions_scenario(scenario):
         from mechanics.combat.items.consumables.generators import generate_procedural_potion
         return generate_procedural_potion(tier=tier, genre="anomalous_incursions")

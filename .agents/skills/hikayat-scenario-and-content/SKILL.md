@@ -14,7 +14,7 @@ All content in Hikayat feeds directly into deterministic Python mechanics. Alway
 When adding or overhauling a playable scenario (see `tests/test_anomalous_incursions.py` as the reference pattern), wire **all 8 touchpoints** (see `references/content_templates.md` for JSON shapes):
 
 1. **`data/catalogs/campaigns/scenarios.json`**: Register scenario key (`name`, `display_name`, `emoji`, `dropdown_label`, `tags`, `description`, `tone_guidelines`).
-2. **`scenario_data.py`**: Add scenario key aliases in `resolve_scenario_key()` and tag aliases in `resolve_tag_keys()`.
+2. **`catalogs/scenario_data.py`**: Add scenario key aliases in `resolve_scenario_key()` and tag aliases in `resolve_tag_keys()`.
 3. **`data/catalogs/campaigns/genres.json`**: Define genre/modifier metadata:
    - `category`: `"genre"` or `"modifier"`.
    - `allowed_mechanics`: Subset of `"merchant_encounters"`, `"relationship_meter"`, `"contact_list"`, `"faction_reputation"`, `"tactical_combat"`, `"smartphone_hub"`, etc.
@@ -22,7 +22,7 @@ When adding or overhauling a playable scenario (see `tests/test_anomalous_incurs
 4. **`data/catalogs/characters/class_templates.json`**: Add scenario classes with `description`, `starting_items` (`[name, item_type, effect_desc, qty]`), and `starter_gear` slot map (`Head`, `Weapon`, `Armor`, `Top`, `Bottom`, `Gloves`, `Shoes`, `Shield` -> `[name, desc, tier]`).
 5. **`data/catalogs/characters/starting_weapons.json`**: Map scenario key to its list of canonical starter weapon names (`[]` if unarmed slice-of-life/high-school).
 6. **`data/catalogs/locations/locations_seed.json` & `mechanics/world/locations/`**: Seed the 3-tier world graph and register any dynamic `{session_*}` location tokens in `hierarchy.py` (`resolve_session_location_tokens`).
-7. **`namegen.py` & `data/catalogs/characters/namegen_data.json`**: Add culturally/thematically appropriate name pools, settlement/agency generators, and faction names.
+7. **`catalogs/namegen.py` & `data/catalogs/characters/namegen_data.json`**: Add culturally/thematically appropriate name pools, settlement/agency generators, and faction names.
 8. **Scenario Rosters & Gear Tables** (if specialized): Hook into `mechanics/social/` (`school_roster.py`, `agent_roster.py`) and `mechanics/combat/items/`.
 
 ---
@@ -65,7 +65,7 @@ World geography uses a 3-tier hierarchy joined by `" ➔ "` (`Zone ➔ Primary F
 
 ## 3. Equipment, Weapons, Consumables & Spells
 
-- **Stats (`character_data.py`)**: 7 stats (`STR`, `PER`, `END`, `CHA`, `INT`, `AGI`, `LUK`), base `1`, point-buy pool `5`, hard cap `10`.
+- **Stats (`catalogs/character_data.py`)**: 7 stats (`STR`, `PER`, `END`, `CHA`, `INT`, `AGI`, `LUK`), base `1`, point-buy pool `5`, hard cap `10`.
   - HP: `200 + (END * 100)` | Mana: `50 + (END * 25)` | Inventory slots: `30 + (STR * 3)`.
 - **Rarity Tiers (`mechanics/combat/equipment/tables.py`)**: `3` = Standard (70%), `2` = Enchanted/Superior (25%), `1` = Legendary/Relic (5%).
 - **Weapon & Armor Archetypes (`mechanics/combat/items/`)**:
@@ -98,5 +98,5 @@ python scripts/run_tests.py agent tests/test_locations.py tests/test_class_templ
 - **Missing `is_entrance: 1`**: Adding a `primary_location` in `data/catalogs/locations/locations_seed.json` without an entrance `sub_location` breaks `graph_seeder.py` traversal wiring.
 - **Portal/passageway words inside Tier-3 props**: Using structural movement nouns (`door`, `gate`, `stairs`, `corridor`, `exit`, `stairwell`) in static room `props` fails `tests/test_tier3_locations_vs_props_separation.py`.
 - **Locale key or `{placeholder}` drift**: Editing `web/src/locales/en.json` or `localization/en.py` without updating `pl`, `ms`, `zh`, and `de` (or dropping `{dest}` / `{npc}` tokens) fails parity checks.
-- **Hardcoded class totals**: Adding or counting classes without accounting for anomalous faction classes breaks `character_data.py` template tests (`tests/test_class_templates.py`).
+- **Hardcoded class totals**: Adding or counting classes without accounting for anomalous faction classes breaks `catalogs/character_data.py` template tests (`tests/test_class_templates.py`).
 - **Exposing raw metadata prefixes**: Allowing `[ITEM_JSON]`, `[GEAR_JSON]`, or `[SPELLBOOK_JSON]` strings to bypass UI/prose strippers leaks internal payloads to players.

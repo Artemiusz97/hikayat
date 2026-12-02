@@ -490,7 +490,7 @@ def _spawn_canonical_role_npc_pre_turn(
     `world_roster` (`origin='role_slot_fill'`, `tier_status='acquaintance'`) and
     Lorebook (`lorebook_entities`), never prematurely in `contacts`.
     """
-    import namegen
+    from catalogs import namegen
     from mechanics.social.persona import (
         infer_contact_gender,
         split_traits_and_preferences,
@@ -752,7 +752,7 @@ def _spawn_canonical_role_npc_pre_turn(
             role_gender_hint = "male"
         else:
             player_gen = db.get_session_player_gender(sess_id) if sess_id else ""
-            from scenario_data import resolve_scenario_npc_gender
+            from catalogs.scenario_data import resolve_scenario_npc_gender
             role_gender_hint = resolve_scenario_npc_gender(scen_key, player_gen, rng=random)
         npc_name = namegen.generate_person_name(scenario=scen_key, gender=role_gender_hint)
         gender = role_gender_hint or infer_contact_gender({"name": npc_name, "basic_info": {"role": clean_role}}) or "female"
@@ -3011,7 +3011,7 @@ def compute_pre_turn_stage(
             pass
 
     # Folklore Villages: Non-Spoiler Roster Seeding, Sanctuary Non-Aggression Pact, Leyline Check & Stage Hydration
-    import scenario_data as _fk_scen_data
+    from catalogs import scenario_data as _fk_scen_data
     if sess_id and (
         _fk_scen_data.is_anomalous_incursions_scenario(scen_key)
         or _fk_scen_data.is_anomalous_high_school_scenario(scen_key)
@@ -3408,7 +3408,7 @@ def compute_pre_turn_stage(
         if isinstance(c, dict) and c.get("name")
     }
 
-    import namegen
+    from catalogs import namegen
     contact_peer_names = list(contacts_by_low.keys())
     contact_tokens_map = {
         k: namegen.get_unique_person_tokens(k, peer_names=contact_peer_names)
@@ -4235,7 +4235,7 @@ def update_stage_blocking_and_composure_post_turn(
         if isinstance(a, dict)
     )
 
-    import namegen
+    from catalogs import namegen
     for npc_name_k, state in scene_stage_state.items():
         if npc_name_k in RESERVED_STAGE_STATE_KEYS or not isinstance(state, dict):
             continue
@@ -4384,7 +4384,7 @@ def resolve_post_turn_stage_delta(
     actions = actions or []
     scenario_key = scenario_key or (session.get("scenario", "fantasy") if session else "fantasy")
 
-    import namegen
+    from catalogs import namegen
 
     # Baseline selection
     # 1. Baseline determination

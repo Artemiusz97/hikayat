@@ -424,7 +424,7 @@ def _remap_campus_node(node_id: str, scen_key: str) -> str:
     if not nid:
         return ""
     if nid in ("loc_male_shower_room", "loc_female_shower_room"):
-        import scenario_data as _as_sd
+        from catalogs import scenario_data as _as_sd
         if _as_sd.is_anomalous_high_school_scenario(scen_key):
             return "loc_school_athletics"
         return nid

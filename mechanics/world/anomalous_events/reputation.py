@@ -6,8 +6,8 @@ starting HQ/Home location resolution, and Day-1 Anomalous Incursions session boo
 from typing import Any, Dict, List, Optional
 
 import db
-import namegen
-import scenario_data
+from catalogs import namegen
+from catalogs import scenario_data
 
 from .generation import roll_daily_anomalous_incursions
 from .inquiries import prune_expired_incursion_anomalies_from_scene

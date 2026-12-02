@@ -6,7 +6,7 @@ import time
 from typing import Any, Dict, List, Optional
 
 import db
-import skill_check
+from mechanics.system import skill_check
 from game_engine.quest_lifecycle import (
     complete_remediation_bounty_if_linked,
     evaluate_skipped_threatened_optionals,
@@ -658,7 +658,7 @@ def resolve_quest_turn_in_or_betrayal(
 
         net_gold = max(0, base_gold - adv_paid)
         try:
-            from scenario_data import is_anomalous_incursions_scenario
+            from catalogs.scenario_data import is_anomalous_incursions_scenario
             from services.anomalous_containment_service import persist_anomalous_quest_containment
             if is_anomalous_incursions_scenario(str(sess.get("scenario") or "")):
                 res_tax = persist_anomalous_quest_containment(session_id, q, int(user_id), party_user_ids=uids)
@@ -713,7 +713,7 @@ def resolve_quest_turn_in_or_betrayal(
         twist["sided_with_twist"] = True
         payout = max(0, int(round(base_gold * 1.25)) - adv_paid)
         try:
-            from scenario_data import is_anomalous_incursions_scenario
+            from catalogs.scenario_data import is_anomalous_incursions_scenario
             from services.anomalous_containment_service import persist_anomalous_quest_containment
             if is_anomalous_incursions_scenario(str(sess.get("scenario") or "")):
                 res_tax = persist_anomalous_quest_containment(session_id, q, int(user_id), party_user_ids=uids)

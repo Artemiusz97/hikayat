@@ -61,7 +61,7 @@ async def _execute_manage_party_companion(req: CompanionPartyRequest):
 
     # Non-combat scenario guard (pure school scenarios are non-combat, but anomalous_high_school enables tactical_combat)
     scen_key = str(session.get("scenario") or "fantasy").lower()
-    import scenario_data
+    from catalogs import scenario_data
 
     is_pure_hs = scenario_data.has_tag(scen_key, "high_school") and not scenario_data.is_anomalous_incursions_scenario(
         scen_key

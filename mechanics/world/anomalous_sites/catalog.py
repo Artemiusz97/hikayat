@@ -6,7 +6,7 @@ from typing import Any, Iterable, Mapping, Sequence
 
 from catalogs.data_paths import ANOMALOUS_SITES_PATH as _CATALOG_PATH
 import db
-import scenario_data
+from catalogs import scenario_data
 
 THEME_PARK_SITE_ID = "loc_theme_park"
 THEME_PARK_EPICENTER_IDS: frozenset[str] = frozenset({

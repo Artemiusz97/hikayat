@@ -184,7 +184,7 @@ def _hook_restore_contact_row(row_dict: dict[str, Any], load_ctx: dict[str, Any]
         except (TypeError, ValueError):
             mapped_hid = None
         if mapped_hid is None:
-            import namegen
+            from catalogs import namegen
             c_name = str(row_dict.get("name") or "").strip()
             _, ex_last = namegen.extract_first_and_last_name(c_name)
             c_last = namegen.normalize_base_surname(ex_last).lower() if ex_last else (c_name.split()[-1].lower() if c_name else "")
@@ -861,12 +861,12 @@ def save_adventure_slot(user_id: int, slot_name: str, overwrite: bool = False) -
 
         # Eagerly capture world_ending_anomaly in extra_json if scenario is anomalous incursions
         try:
-            from scenario_data import is_anomalous_incursions_scenario
+            from catalogs.scenario_data import is_anomalous_incursions_scenario
             if is_anomalous_incursions_scenario(sess_dict.get("scenario", "")):
                 extra_raw = sess_dict.get("extra_json") or "{}"
                 extra_dict = json.loads(extra_raw) if isinstance(extra_raw, str) else dict(extra_raw or {})
                 if "world_ending_anomaly" not in extra_dict:
-                    import namegen
+                    from catalogs import namegen
                     extra_dict["world_ending_anomaly"] = namegen.generate_world_ending_anomaly_profile(hash_val=int(session_id or 1))
                     sess_dict["extra_json"] = json.dumps(extra_dict)
                     conn.execute("UPDATE sessions SET extra_json = ? WHERE id = ?", (sess_dict["extra_json"], session_id))
@@ -1180,7 +1180,7 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
 
         # Backfill Migration 49 zone split & hidden folklore villages when loading a pre-v49 save slot
         try:
-            import scenario_data as _save_sd
+            from catalogs import scenario_data as _save_sd
             _load_scen_row = conn.execute("SELECT scenario FROM sessions WHERE id = ?", (new_session_id,)).fetchone()
             _load_scen = str((_load_scen_row["scenario"] if _load_scen_row else "") or "")
             if (
@@ -1362,7 +1362,7 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
 
         try:
             with savepoint(conn, "sp_load_heal_1"):
-                from scenario_data import is_anomalous_incursions_scenario
+                from catalogs.scenario_data import is_anomalous_incursions_scenario
                 if is_anomalous_incursions_scenario(sess_data.get("scenario", "")):
                     from mechanics.combat.items.anomalous_gear import sync_equipped_anomalous_spells
                     sync_equipped_anomalous_spells(user_id)

@@ -21,7 +21,7 @@ import time
 from typing import Any, Mapping
 
 import db
-import scenario_data
+from catalogs import scenario_data
 
 SPIRIT_COURT_HQ_BY_VILLAGE: dict[str, str] = {
     "kitsune": "loc_hidden_kitsune_village",

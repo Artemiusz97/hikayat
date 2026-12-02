@@ -11,8 +11,8 @@ import json
 import random
 import re
 
-from skill_check import CheckResult
-import character_data as cd
+from mechanics.system.skill_check import CheckResult
+from catalogs import character_data as cd
 from mechanics.stealth.alert_tracker import ALERT_UNAWARE, ALERT_SUSPICIOUS, ALERT_SEARCHING, ALERT_DETECTED
 
 

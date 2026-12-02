@@ -11,8 +11,8 @@ import random
 from typing import Optional, Dict, Any, List, Tuple
 
 import db
-import namegen
-import scenario_data
+from catalogs import namegen
+from catalogs import scenario_data
 from llm_client import call_llm_json
 
 log = logging.getLogger(__name__)

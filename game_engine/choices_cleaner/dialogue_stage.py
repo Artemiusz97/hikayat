@@ -5,8 +5,8 @@ from typing import Any, Dict, List, Optional
 
 import db
 import game_engine
-import namegen
-import scenario_data
+from catalogs import namegen
+from catalogs import scenario_data
 from game_engine.matching import matches_keyword_boundary
 from mechanics.world.mobility import is_dialogue_partner as _is_dialogue_partner
 from .inventory_rules import infer_choice_stat_and_dc, is_exempt_free_action

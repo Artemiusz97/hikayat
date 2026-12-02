@@ -6,7 +6,7 @@ from typing import Any
 
 import db
 import llm_client
-import scenario_data
+from catalogs import scenario_data
 from db.core import UnitOfWork
 
 from .catalog import get_eligible_templates, is_minor_event_scenario_eligible, render_localized_template

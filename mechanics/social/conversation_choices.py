@@ -17,8 +17,8 @@ import re
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 import db
-import namegen
-import scenario_data
+from catalogs import namegen
+from catalogs import scenario_data
 from mechanics.social import deck, pacing
 from mechanics.social.band_fallbacks import (
     _is_similar_to_recent,

@@ -4,8 +4,8 @@ import random
 import re
 import db
 import game_engine
-import namegen
-import scenario_data
+from catalogs import namegen
+from catalogs import scenario_data
 from typing import Any, Optional
 from contextlib import nullcontext
 from db import adb
@@ -828,7 +828,7 @@ async def run_pre_turn_phase(
     precomputed = None
     if mode == "combat":
         def _load_combat_precomputed_bundle() -> tuple[dict[int, dict], dict | None]:
-            import character_data as _cd_eq
+            from catalogs import character_data as _cd_eq
             eq_by_uid: dict[int, dict] = {}
             with db.UnitOfWork():
                 for _p_entry in (party or []):

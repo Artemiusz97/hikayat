@@ -146,14 +146,14 @@ def get_day_type(current_day: int) -> str:
 def is_high_school_setting(scen_key: str) -> bool:
     """Checks if the scenario key or its genre tags belong to the High School genre."""
     try:
-        import scenario_data
+        from catalogs import scenario_data
         return scenario_data.has_school_campus_mechanics(scen_key)
     except Exception:
         s = str(scen_key or "").lower().strip()
         if any(k in s for k in ("high_school", "school", "academy")):
             return True
         try:
-            from scenario_data import has_tag
+            from catalogs.scenario_data import has_tag
             return bool(has_tag(s, "high_school") or has_tag(s, "high_school_drama"))
         except Exception:
             return False
@@ -447,7 +447,7 @@ def get_world_schedule_state(
     is_ahs = False
     is_adult_ahs = False
     try:
-        import scenario_data as _ws_sd
+        from catalogs import scenario_data as _ws_sd
         is_ahs = bool(_ws_sd.is_anomalous_high_school_scenario(scen_key))
     except Exception:
         is_ahs = ("anomalous_high_school" in str(scen_key or "").lower())

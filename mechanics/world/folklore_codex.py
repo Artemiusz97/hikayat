@@ -22,7 +22,7 @@ from catalogs.data_paths import (
     FOLKLORE_CODEX_PATH as _FOLKLORE_CODEX_PATH,
 )
 import db
-import scenario_data
+from catalogs import scenario_data
 
 _log = logging.getLogger(__name__)
 

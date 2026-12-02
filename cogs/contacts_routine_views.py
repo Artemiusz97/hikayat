@@ -28,7 +28,7 @@ from mechanics.world.routine_disclosure import (
     apply_known_routine_to_contact,
     build_known_routine_payload,
 )
-from scenario_data import is_anomalous_incursions_scenario
+from catalogs.scenario_data import is_anomalous_incursions_scenario
 
 _BLOCK_LABELS: Dict[str, str] = {
     "morning": "Morning",

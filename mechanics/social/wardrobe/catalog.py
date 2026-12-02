@@ -295,7 +295,7 @@ def _default_undergarments(
     if preset_key == PRESET_SLEEPWEAR:
         is_nsfw = False
         try:
-            import scenario_data
+            from catalogs import scenario_data
             is_nsfw = bool(scenario_data.is_nsfw_scenario(scen_key))
         except Exception:
             is_nsfw = False

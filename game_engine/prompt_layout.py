@@ -477,7 +477,7 @@ def build_side_channel_language_directive(
 
 def build_anomalous_resonance_directive(session: dict) -> str:
     """Static Z1 genre rule for Awakened Resonance (independent of player stats/pips for KV-cache stability)."""
-    import scenario_data
+    from catalogs import scenario_data
     if not scenario_data.is_anomalous_incursions_scenario(session.get("scenario")):
         return ""
     return (
@@ -491,7 +491,7 @@ def build_anomalous_resonance_directive(session: dict) -> str:
 
 def build_scenario_genre_zone_rules(session: dict, kind: Kind = "turn") -> str:
     """Z1: scope genre archetypes, peer boundaries, and combat recruitment to the active scenario."""
-    import scenario_data
+    from catalogs import scenario_data
     scen = session.get("scenario")
     tags = {str(t).lower() for t in (scenario_data.get_scenario_tags(scen) or [])}
     choices_ref = "`choices`" if kind == "opening" else "`@@CHOICES`"

@@ -257,7 +257,7 @@ def _extract_check_roll_and_success(
         return nat_roll, total_check, (total_check >= dc and nat_roll > 1)
 
     if pre_rolled_check is not None:
-        from skill_check import is_check_success
+        from mechanics.system.skill_check import is_check_success
         succeeded = bool(is_check_success(pre_rolled_check, default_if_none=False))
         nat_roll = getattr(pre_rolled_check, "roll", None)
         if nat_roll is None and isinstance(pre_rolled_check, dict):

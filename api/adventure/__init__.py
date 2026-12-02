@@ -10,12 +10,12 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-import character_data as cd
+from catalogs import character_data as cd
 import db
 from db import adb
 import game_engine
-import scenario_data
-from scenario_data import get_scenario_display_name
+from catalogs import scenario_data
+from catalogs.scenario_data import get_scenario_display_name
 from mechanics.combat.loadouts import ensure_combatant_loadout
 from mechanics.narrative.campaign_spine import PLACEHOLDER_ACTOR_RE
 from mechanics.narrative.dossier_compiler import resolve_quest_npc_fallback_gender

@@ -14,7 +14,7 @@ import json
 from typing import Any, Mapping
 
 import db
-import scenario_data
+from catalogs import scenario_data
 
 from .roster_tags import (
     AGE_GROUP_LABELS,

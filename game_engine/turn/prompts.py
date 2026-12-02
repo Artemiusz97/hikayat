@@ -1,7 +1,7 @@
 from __future__ import annotations
 from .constants import *
 import db
-import scenario_data
+from catalogs import scenario_data
 from mechanics.world.locations import *
 from mechanics.social.persona import *
 import game_engine
@@ -306,7 +306,7 @@ def _build_player_actions_text(actions: list, session: dict | None = None) -> st
                     f"Express failure through sharp conversational awkwardness, NPC suspicion or walking away, clue complications, or social friction in `@@OUTCOME` (affinity/reputation changes are resolved server-side; never output JSON fields)."
                 )
             else:
-                from skill_check import calculate_hazard_damage
+                from mechanics.system.skill_check import calculate_hazard_damage
 
                 req = getattr(a["check"], "requirement", 10)
 
@@ -330,7 +330,7 @@ def _build_player_actions_text(actions: list, session: dict | None = None) -> st
                     f"Express failure through conversational awkwardness, defensive NPC reactions, clue ambiguity, or social friction in `@@OUTCOME` (affinity deltas are resolved server-side; never output JSON fields)."
                 )
             else:
-                from skill_check import calculate_hazard_damage
+                from mechanics.system.skill_check import calculate_hazard_damage
 
                 req = getattr(a["check"], "requirement", 10)
 

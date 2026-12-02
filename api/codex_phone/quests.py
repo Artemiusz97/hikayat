@@ -47,7 +47,7 @@ def _build_quests_payload(session_id: int, user_id: Optional[int] = None) -> dic
     reveal_all = bool(int(settings.get("debug_reveal_all_info") or 0))
 
     quests = [dict(q) for q in db.get_session_quests(session_id) if q]
-    import scenario_data as _sd_qp
+    from catalogs import scenario_data as _sd_qp
 
     char_row_qp = db.get_character(eff_uid, session_id=session_id) if eff_uid else None
     player_profile_qp = resolve_player_age_profile(session, char_row_qp)
@@ -613,7 +613,7 @@ async def bounty_contract_action(session_id: int, req: BountyActionRequest, requ
         raise HTTPException(status_code=404, detail="Bounty contract not found")
     action = (req.action or "accept").strip().lower()
 
-    import scenario_data
+    from catalogs import scenario_data
 
     if scenario_data.is_anomalous_incursions_scenario(scen_key):
         notes = str(quest.get("quest_notes") or "")

@@ -24,8 +24,8 @@ import logging
 from typing import Any, Dict, List, Optional, Tuple
 
 import db
-import namegen
-import scenario_data
+from catalogs import namegen
+from catalogs import scenario_data
 
 log = logging.getLogger(__name__)
 
@@ -1138,7 +1138,7 @@ def generate_anomalous_special_agents_roster(
     )
     from mechanics.social.races import normalize_race
     from mechanics.social.persona import normalize_appearance
-    from scenario_data import should_skew_female_npcs
+    from catalogs.scenario_data import should_skew_female_npcs
 
     if not player_gender and session_id:
         try:
@@ -1424,7 +1424,7 @@ def generate_student_special_agents_roster(
     from mechanics.combat.spells.awakened_kits import build_awakened_kit_ids
     from mechanics.social.races import normalize_race
     from mechanics.social.persona import normalize_appearance
-    from scenario_data import should_skew_female_npcs
+    from catalogs.scenario_data import should_skew_female_npcs
 
     if not player_gender and session_id:
         try:

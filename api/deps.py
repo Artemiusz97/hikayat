@@ -9,8 +9,8 @@ from pydantic import BaseModel, Field, field_validator
 
 import db
 from db import adb
-import skill_check
-import character_data as cd
+from mechanics.system import skill_check
+from catalogs import character_data as cd
 from services.crash_capture import to_json_safe as _crash_to_json_safe
 
 logger = logging.getLogger("hikayat-server")

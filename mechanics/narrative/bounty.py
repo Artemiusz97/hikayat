@@ -9,7 +9,7 @@ import logging
 import re
 import uuid
 import db
-import scenario_data
+from catalogs import scenario_data
 from llm_client import call_llm_json
 from mechanics.narrative.dossier_compiler import is_safe_sanctuary_location
 
@@ -509,7 +509,7 @@ def get_quest_type_icon(quest_type: str) -> str:
 
 def get_archetypes_for_scenario(scenario: str = None) -> list[str]:
     """Returns ONLY the relevant archetypes for the active session scenario, prioritized."""
-    from scenario_data import has_tag, is_anomalous_incursions_scenario
+    from catalogs.scenario_data import has_tag, is_anomalous_incursions_scenario
     from mechanics.world.locations.seeds import is_school_scenario
     archetypes = []
 
@@ -685,7 +685,7 @@ def resolve_or_seed_bounty_client(
             pass
 
     try:
-        import namegen
+        from catalogs import namegen
         gen_name = namegen.generate_person_name(scen_key)
         if gen_name:
             return gen_name, default_loc
@@ -3101,7 +3101,7 @@ def dispatch_anomalous_mandatory_daily_bounty(
     if not candidate_locations:
         candidate_locations = ["Metropolitan Grid ➔ Central Transit Station", "Downtown Commercial District ➔ Neon Arcade Plaza"]
 
-    import namegen
+    from catalogs import namegen
     from mechanics.narrative.blueprints import get_blueprint_for_archetype
     from mechanics.social.factions import get_anomalous_faction_state, save_anomalous_faction_state
 

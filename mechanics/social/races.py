@@ -227,7 +227,7 @@ def normalize_race(raw_race: str, scen_key: str = "fantasy", seed: str = "") -> 
     """Normalizes raw race inputs against genre templates, enforcing human baseline defaults
     and restricting invalid races per genre.
     """
-    from scenario_data import has_tag
+    from catalogs.scenario_data import has_tag
     clean = (raw_race or "").strip().lower().replace("-", "_")
     if clean in ("orang_bunian", "orang bunian", "bunian"):
         return "orang_bunian"
@@ -375,7 +375,7 @@ def normalize_race(raw_race: str, scen_key: str = "fantasy", seed: str = "") -> 
 
 def roll_scenario_npc_race(scen_key: str = "fantasy", seed: str = "") -> str:
     """Rolls a canonical scenario-appropriate default NPC race (deterministic when seed is provided)."""
-    from scenario_data import has_tag
+    from catalogs.scenario_data import has_tag
 
     if has_tag(scen_key, "furry"):
         return normalize_race("", scen_key, seed=seed)
@@ -545,7 +545,7 @@ def format_race_display(race_str: str) -> str:
 
 def get_scenario_race_hint(scen_key: str = "fantasy") -> str:
     """Provides schema race hint string for LLM system prompt context."""
-    from scenario_data import has_tag
+    from catalogs.scenario_data import has_tag
     if has_tag(scen_key, "high_school") or has_tag(scen_key, "high_school_drama"):
         if has_tag(scen_key, "furry"):
             return (

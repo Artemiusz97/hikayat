@@ -548,7 +548,7 @@ def sanitize_absent_npc_hallucinations(
     session_id = session["id"]
     allowed_names: set[str] = set()
 
-    import namegen
+    from catalogs import namegen
     allowed_full_list: list[str] = []
 
     def _add_allowed_person(raw_nm: Any) -> None:
@@ -1258,7 +1258,7 @@ def sanitize_npc_pronoun_consistency(
     # First sanitize phantom biology traits on the player character
     text = sanitize_player_physical_biology(text, session=session, party=party, actions=actions)
 
-    import namegen
+    from catalogs import namegen
     char_genders: dict[str, str] = {}
     ambiguous_gender_tokens: set[str] = set()
     exact_full_gender_keys: set[str] = set()

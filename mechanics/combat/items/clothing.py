@@ -610,7 +610,7 @@ def is_clothing_slot(slot: str) -> bool:
     return slot in ("Top", "Bottom")
 
 def can_equip_armor_in_scenario(scenario: str) -> bool:
-    from scenario_data import is_non_combat_scenario
+    from catalogs.scenario_data import is_non_combat_scenario
     return not is_non_combat_scenario(scenario)
 
 def can_equip_item_in_scenario(item: Any, slot: str, scenario: str) -> tuple[bool, str]:
@@ -621,7 +621,7 @@ def can_equip_item_in_scenario(item: Any, slot: str, scenario: str) -> tuple[boo
     - Combat headwear, heavy gauntlets, and combat boots/greaves are strictly prohibited.
     Returns (is_allowed: bool, rejection_message: str).
     """
-    from scenario_data import is_non_combat_scenario
+    from catalogs.scenario_data import is_non_combat_scenario
     if not is_non_combat_scenario(scenario):
         return True, ""
 

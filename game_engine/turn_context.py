@@ -620,7 +620,7 @@ class TurnExecutionContext:
             return self
 
         import game_engine
-        import scenario_data
+        from catalogs import scenario_data
 
         scen_key_pre = str((self.session or {}).get("scenario") or "")
         if not scen_key_pre:

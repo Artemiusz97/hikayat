@@ -6,8 +6,8 @@ _PHONE_MERCHANT_TYPES = frozenset({"online_general", "online_delivery", "school_
 
 import db
 from db import adb
-import character_data as cd
-import scenario_data
+from catalogs import character_data as cd
+from catalogs import scenario_data
 from mechanics.combat import is_in_combat
 from mechanics.combat.merchant import (
     generate_merchant_shop,
@@ -53,7 +53,7 @@ from mechanics.world.locations import (
     get_available_merchant_types_for_location,
     is_school_scenario,
 )
-from skill_check import resolve_check
+from mechanics.system.skill_check import resolve_check
 import game_engine
 from services.examine_service import invalidate_examine_cache
 from .deps import (
@@ -733,7 +733,7 @@ async def get_merchant_shop(
         if is_phone_shop
         else (explicit_merchant_type or prev_m_type)
     )
-    from scenario_data import is_anomalous_incursions_scenario as _is_anom_merch
+    from catalogs.scenario_data import is_anomalous_incursions_scenario as _is_anom_merch
     is_anom_scen = bool(_is_anom_merch(scen_key))
     if is_anom_scen and m_type in ("spellbook_merchant", "magic_merchant"):
         m_type = "general_merchant"
@@ -1026,7 +1026,7 @@ async def get_merchant_shop(
             )
         )
         # Ensure specialist tabs are browsable in standard fantasy/sci-fi hubs (suppressed at Veiled Night Market / Spirit Realm stalls)
-        from scenario_data import is_anomalous_incursions_scenario
+        from catalogs.scenario_data import is_anomalous_incursions_scenario
         default_tabs = (
             []
             if is_spirit_market_loc

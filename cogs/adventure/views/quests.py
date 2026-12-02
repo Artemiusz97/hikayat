@@ -1015,7 +1015,7 @@ class BountySelect(discord.ui.Select):
             await interaction.response.send_message("That bounty is no longer available.", ephemeral=True)
             return
 
-        import scenario_data
+        from catalogs import scenario_data
         if scenario_data.is_anomalous_incursions_scenario(session.get("scenario", "")):
             from mechanics.narrative.bounty import evaluate_anomalous_bounty_eligibility
             elig = await adb(evaluate_anomalous_bounty_eligibility, self.session_id, interaction.user.id, quest)

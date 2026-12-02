@@ -53,7 +53,7 @@ class FactionMixin:
         await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
 
     async def faction_apply(self, interaction: discord.Interaction, session_id: int, user_id: int, faction: dict):
-        import scenario_data
+        from catalogs import scenario_data
 
         async with distributed_adventure_lock(user_id, session_id):
             session = (await adb(db.get_session, session_id)) or {}
@@ -160,7 +160,7 @@ class FactionMixin:
             await interaction.response.send_message("You rest at the faction safehouse, recovering all HP and MP safely.", ephemeral=True)
 
     async def faction_quartermaster(self, interaction: discord.Interaction, session_id: int, user_id: int, faction: dict):
-        import scenario_data
+        from catalogs import scenario_data
         if not interaction.response.is_done():
             await interaction.response.defer(ephemeral=True)
 
@@ -337,7 +337,7 @@ class FactionMixin:
             await interaction.edit_original_response(content=f"❌ Calibration denied: {exc.detail}", view=None)
 
     async def faction_promotion(self, interaction: discord.Interaction, session_id: int, user_id: int, faction: dict):
-        import scenario_data
+        from catalogs import scenario_data
 
         async with distributed_adventure_lock(user_id, session_id):
             session = (await adb(db.get_session, session_id)) or {}

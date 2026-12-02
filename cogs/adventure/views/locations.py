@@ -5,7 +5,7 @@ import asyncio
 import discord
 import db
 from db import adb
-from character_data import (
+from catalogs.character_data import (
     get_item_icon,
 )
 from mechanics.combat.items import parse_item_effect

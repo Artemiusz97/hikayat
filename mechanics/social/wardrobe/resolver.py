@@ -143,7 +143,7 @@ def is_nsfw_context(session: Mapping[str, Any] | None = None, scen_key: str = ""
     key = str(scen_key or (session or {}).get("scenario_key") or "").strip()
     if key:
         try:
-            import scenario_data
+            from catalogs import scenario_data
             if scenario_data.is_nsfw_scenario(key):
                 return True
         except Exception:

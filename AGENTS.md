@@ -4,7 +4,7 @@ These architectural contracts apply to **every** code change in Hikayat. They ar
 
 ## 1. Domain-Driven Modularity & Package Contracts
 - **4-Layer Separation & Import Direction**:
-  1. **Static Data & Catalogs** (`data/catalogs/**/*.json`, `constants.py`, `catalog.py`, `prompts.py`, `keywords.py`)
+  1. **Static Data & Catalogs** (`data/catalogs/**/*.json`, `catalogs/`, `constants.py`, `catalog.py`, `prompts.py`, `keywords.py`)
   2. **Deterministic Mechanics & State Machines** (`mechanics/<domain>/`)
   3. **Persistence & Turn Orchestration** (`db/<domain>.py`, `game_engine/`, `services/turn_service.py`)
   4. **Delivery Adapters** (`api/`, `cogs/`, `web/src/`)
@@ -15,7 +15,7 @@ These architectural contracts apply to **every** code change in Hikayat. They ar
 ## 2. Type Safety, Serialization & Schema Contracts
 - **Explicit Typing & Annotations**: Include `from __future__ import annotations` and explicit `typing` imports in Python modules so static checks and pytest collection never fail with `NameError`.
 - **No Shadowing Local Imports or Branch-Only Bindings**: Never re-import a module-level name inside a function (`import db` / `import json` deep in a function makes that name local to the *whole* function → `UnboundLocalError` on earlier lines). Initialize any variable read after an `if`/`try` block *before* that block. `scripts/static_check.py` enforces both.
-- **`CheckResult` JSON Safety**: `skill_check.CheckResult` is a dataclass and fails raw `json.dumps()`. Always pass action dicts through `api/deps.py` (`serializable_action()`; `server._serializable_action` is kept as a compatibility alias) before JSON or WebSocket serialization.
+- **`CheckResult` JSON Safety**: `mechanics.system.skill_check.CheckResult` is a dataclass and fails raw `json.dumps()`. Always pass action dicts through `api/deps.py` (`serializable_action()`; `server._serializable_action` is kept as a compatibility alias) before JSON or WebSocket serialization.
 - **Pydantic Dual-Access & Defensive Coercion**: LLM schemas in `models/llm_schemas.py` (`TurnOutcome`, `OpeningScene`, `ActionClassification`, `Choice`) must support **both** attribute (`obj.field`) and dict (`obj["field"]`, `obj.get()`) access, and gracefully coerce empty strings `""`, `None`, or malformed outputs returned by local/open-weights models.
 
 ## 3. Database, Concurrency & Test Isolation
@@ -44,9 +44,9 @@ These architectural contracts apply to **every** code change in Hikayat. They ar
 | :--- | :--- |
 | `db/` schemas, migrations, saves, rollbacks | `hikayat-db-lifecycle-checklist` |
 | `services/turn_service.py`, `game_engine/turn/`, 5 normalized models | `hikayat-turn-and-social-engine` |
-| `llm_client/`, `game_engine/prompts.py`, `game_engine/choices_cleaner/`, `image_client.py` | `hikayat-llm-prose-and-prompts` |
+| `llm_client/`, `game_engine/prompts.py`, `game_engine/choices_cleaner/`, `media/image_client.py`, `media/image_prompt_composer.py` | `hikayat-llm-prose-and-prompts` |
 | `api/`, `cogs/`, `web/src/` (REST/WS protocol, SPA UI, Discord parity) | `hikayat-omnichannel-ui` |
-| `data/catalogs/**/*.json`, scenarios, items, spells, `localization/`, `web/src/locales/` | `hikayat-scenario-and-content` |
+| `data/catalogs/**/*.json`, `catalogs/`, scenarios, items, spells, `localization/`, `web/src/locales/` | `hikayat-scenario-and-content` |
 | Pytest presets, 6 fuzz simulators, seed replay, release packaging | `hikayat-sim-and-test` |
 | Splitting >800L Python/React modules, package barrels, layer inversions | `hikayat-refactoring-playbook` |
 

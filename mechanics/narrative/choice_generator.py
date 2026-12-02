@@ -495,7 +495,7 @@ def generate_categorized_combat_actions(party: list, monster: dict, location: st
             "label_detail": "Strike from unseen angle: +50% surprise damage, 50% armor pierce, and high critical rate"
         })
 
-    from scenario_data import is_anomalous_incursions_scenario
+    from catalogs.scenario_data import is_anomalous_incursions_scenario
     is_anom_combat = is_anomalous_incursions_scenario(scenario or "")
     if is_anom_combat:
         from mechanics.combat.spells.awakened_kits import (

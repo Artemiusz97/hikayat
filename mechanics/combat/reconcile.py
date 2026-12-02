@@ -7,7 +7,7 @@ import random
 from typing import Any, Dict, List, Optional
 
 import db
-import scenario_data
+from catalogs import scenario_data
 from .formulas import (
     calculate_opposed_dc,
 )

@@ -11,7 +11,7 @@ from config import (
     NSFW_LLM_MODEL, NSFW_LLM_BASE_URL,
 )
 from llm_client import call_llm_text, get_candidate_models
-import scenario_data
+from catalogs import scenario_data
 
 
 class SettingsCog(commands.Cog):

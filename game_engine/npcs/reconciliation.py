@@ -5,7 +5,7 @@ import re
 import db
 
 log = logging.getLogger(__name__)
-import namegen
+from catalogs import namegen
 import game_engine
 from game_engine.core import *
 from mechanics.social.relationships import safe_get_contacts
@@ -1575,7 +1575,7 @@ def _sanitize_outcome_person_names(outcome: dict, session_id: int, scen_key: str
 
     authentic canonical name (linking to matching faction leader if applicable)."""
 
-    from namegen import is_generic_role_name, generate_person_name, is_valid_entity_name
+    from catalogs.namegen import is_generic_role_name, generate_person_name, is_valid_entity_name
 
     if not isinstance(outcome, dict):
 

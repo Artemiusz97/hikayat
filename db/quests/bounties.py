@@ -7,7 +7,7 @@ import sqlite3
 import time
 
 import db
-import scenario_data
+from catalogs import scenario_data
 from ..core import UnitOfWork, get_conn
 from ..dossiers import (
     append_dossier_state_event,

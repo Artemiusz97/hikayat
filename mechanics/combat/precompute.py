@@ -14,7 +14,7 @@ import re
 from typing import Any, Dict, List
 
 import db
-import scenario_data
+from catalogs import scenario_data
 from mechanics.combat.awakened_resonance import (
     ensure_autonomous_construct,
     init_enemy_stability_profile,
@@ -23,7 +23,7 @@ from mechanics.combat.awakened_resonance import (
 from mechanics.combat.damage import apply_damage_to_combatant
 from mechanics.combat.enemies import build_companion_stat_sheet, build_enemy_stat_sheet
 from mechanics.stealth import clear_all_combat_vanished
-from scenario_data import is_mechanic_enabled
+from catalogs.scenario_data import is_mechanic_enabled
 
 from .ally_turn import resolve_ally_combat_phase
 from .enemy_turn import resolve_enemy_combat_phase

@@ -1405,7 +1405,7 @@ def resolve_unmatched_movement_destination(
         if resolved_existing:
             return {"spawned_node_id": resolved_existing, "blocked": False, "directive": ""}
 
-    import scenario_data
+    from catalogs import scenario_data
     from mechanics.world.mobility import is_campus_scenario
     is_closed_campus = bool(is_campus_scenario(scen_key) or scenario_data.is_non_combat_scenario(scen_key))
 

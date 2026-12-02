@@ -1,7 +1,7 @@
 from __future__ import annotations
 from typing import Dict, Any, Tuple, Optional
 import db
-from skill_check import resolve_check
+from mechanics.system.skill_check import resolve_check
 
 from .metadata import (
     parse_consumable_metadata,
@@ -387,7 +387,7 @@ def apply_item_to_target(
             except Exception:
                 pass
         try:
-            from scenario_data import is_anomalous_incursions_scenario
+            from catalogs.scenario_data import is_anomalous_incursions_scenario
             if is_anomalous_incursions_scenario(scen_check):
                 return (
                     False,

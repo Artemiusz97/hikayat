@@ -1,6 +1,6 @@
 # Hikayat Content & Schema Templates (`data/`, `mechanics/`)
 
-Minimal valid shapes matching Hikayat's schema loaders (`scenario_data.py`, `character_data.py`, `mechanics/world/locations/`, `mechanics/combat/items/envelope.py`, `mechanics/combat/equipment/metadata.py`).
+Minimal valid shapes matching Hikayat's schema loaders (`catalogs/scenario_data.py`, `catalogs/character_data.py`, `mechanics/world/locations/`, `mechanics/combat/items/envelope.py`, `mechanics/combat/equipment/metadata.py`).
 
 ---
 

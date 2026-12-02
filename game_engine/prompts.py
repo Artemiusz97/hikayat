@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from character_data import STAT_EFFECTS, STAT_NAMES
+from catalogs.character_data import STAT_EFFECTS, STAT_NAMES
 
 VALID_STATS = {"STR", "PER", "END", "CHA", "INT", "AGI", "LUK"}
 STAT_ORDER = ("STR", "PER", "END", "CHA", "INT", "AGI", "LUK")  # matches character sheet order

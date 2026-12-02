@@ -1709,7 +1709,7 @@ def format_intimate_profile_sections(
         for k in (app_dict.get("body_dislikes") or [])
         if str(k).strip().lower() in _bp_label_map
     ]
-    from scenario_data import is_nsfw_scenario as _is_nsfw_fmt
+    from catalogs.scenario_data import is_nsfw_scenario as _is_nsfw_fmt
     if not _is_nsfw_fmt(scen_key):
         _raw_bp_likes = [k for k in _raw_bp_likes if k in HEIGHT_PREFERENCE_KEYS]
         _raw_bp_dislikes = [k for k in _raw_bp_dislikes if k in HEIGHT_PREFERENCE_KEYS]

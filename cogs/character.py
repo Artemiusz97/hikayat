@@ -8,7 +8,7 @@ from discord.ext import commands
 
 import db
 from db import adb
-from character_data import (
+from catalogs.character_data import (
     POINT_BUY_POOL,
                              BASE_STAT_VALUE,
                              MAX_STAT_VALUE,
@@ -22,7 +22,7 @@ from character_data import (
                              GENDER_OPTIONS,
                              get_item_icon,
 )
-from scenario_data import load_scenarios
+from catalogs.scenario_data import load_scenarios
 
 
 def _is_male_gender(gender: str) -> bool:
@@ -169,7 +169,7 @@ def build_character_sheet_embed(
     embed.add_field(name="Level / XP", value=xp_line, inline=False)
     app = char.get("appearance") or {}
     scen_key = char.get("scenario", "fantasy")
-    from scenario_data import get_scenario_display_name
+    from catalogs.scenario_data import get_scenario_display_name
     scen_name = get_scenario_display_name(scen_key)
     age_profile = _resolve_character_age_profile(char, session=session)
     age_display = age_profile.get("badge_label") or age_profile.get("age_tag") or "Young Adult"
@@ -202,7 +202,7 @@ def build_character_sheet_embed(
     a_tex = char.get("asset_texture") or app.get("asset_texture")
     r_size = char.get("rear_size") or app.get("rear_size")
     r_tex = char.get("rear_texture") or app.get("rear_texture")
-    from scenario_data import is_nsfw_scenario
+    from catalogs.scenario_data import is_nsfw_scenario
     from mechanics.social.persona.intimacy.appearance import (
         is_feral_rear_excluded,
         normalize_asset_texture,
@@ -247,7 +247,7 @@ def build_character_sheet_embed(
                      value=f"{hp_str}  |  💙 {char['mp']}/{char['max_mp']}  |  🪙 {char['gold']} Gold",
                      inline=False)
 
-    from scenario_data import is_non_combat_scenario
+    from catalogs.scenario_data import is_non_combat_scenario
     char_scen = char.get("scenario", "fantasy")
     active_sid = (
         (session.get("id") or char.get("active_session_id"))
@@ -1070,7 +1070,7 @@ class CharacterSheetView(discord.ui.View):
                 ephemeral=True,
             )
             return
-        from scenario_data import is_nsfw_scenario
+        from catalogs.scenario_data import is_nsfw_scenario
         from cogs.scenario_picker import channel_allows_nsfw
 
         active_session = None
@@ -1249,7 +1249,7 @@ class ScenarioSelectView(discord.ui.View):
         super().__init__(timeout=180)
         self.name = name
 
-        import scenario_variants
+        from catalogs import scenario_variants
         scenarios = load_scenarios()
         # Only family roots here; variants are offered in a follow-up picker.
         options = []
@@ -1479,7 +1479,7 @@ class CharacterCog(commands.Cog):
             await interaction.response.send_message(
                 "You don't have a character yet. Use `/character create` first.", ephemeral=True)
             return
-        from scenario_data import is_nsfw_scenario
+        from catalogs.scenario_data import is_nsfw_scenario
         from cogs.scenario_picker import channel_allows_nsfw
 
         active_session = None

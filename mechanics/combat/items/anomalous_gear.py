@@ -212,7 +212,7 @@ ANOMALOUS_ELEMENT_AFFIXES: Dict[str, Dict[str, List[str]]] = {
 
 def is_anomalous_scenario(scenario: str) -> bool:
     try:
-        from scenario_data import is_anomalous_incursions_scenario
+        from catalogs.scenario_data import is_anomalous_incursions_scenario
         if is_anomalous_incursions_scenario(scenario):
             return True
     except Exception:
@@ -926,7 +926,7 @@ def sync_equipped_anomalous_spells(
     prev_granted_only: List[str] = list(progress.get("equipped_granted_spells") or [])
     innate_spells: List[str] = list(progress.get("innate_spells") or [])
 
-    from scenario_data import is_anomalous_incursions_scenario
+    from catalogs.scenario_data import is_anomalous_incursions_scenario
     scen_val = str(char.get("scenario") or "")
     has_anom_relic = any(
         isinstance(eq_v, dict) and (
@@ -1089,7 +1089,7 @@ def apply_anomalous_faction_starter_theme(
     if not loadout or not isinstance(loadout, dict) or not is_anomalous_scenario(scenario):
         return loadout
 
-    from character_data import is_tailed_race
+    from catalogs.character_data import is_tailed_race
 
     norm_fac = normalize_anomalous_starting_faction(
         starting_faction or infer_anomalous_faction_from_class(char_class) or "public_agency"

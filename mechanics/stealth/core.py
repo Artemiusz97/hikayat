@@ -684,7 +684,7 @@ def is_stealth_context_warranted(
 
     # In High School, Slice of Life, and Anomalous Incursions, open civilian/campus/agency rooms never warrant stealth
     try:
-        from scenario_data import is_anomalous_incursions_scenario
+        from catalogs.scenario_data import is_anomalous_incursions_scenario
         from mechanics.world.world_schedule import is_high_school_setting
         if is_high_school_setting(scen) or "slice_of_life" in scen or is_anomalous_incursions_scenario(scen):
             return False
@@ -714,7 +714,7 @@ def is_strict_trespass_or_restricted_stealth_zone(
         return False
     scen = str(session.get("scenario") or "fantasy").strip().lower()
     try:
-        from scenario_data import is_anomalous_incursions_scenario, is_non_combat_scenario
+        from catalogs.scenario_data import is_anomalous_incursions_scenario, is_non_combat_scenario
         from mechanics.world.world_schedule import is_high_school_setting
         if is_high_school_setting(scen) or is_non_combat_scenario(scen) or is_anomalous_incursions_scenario(scen) or "slice_of_life" in scen:
             return True
@@ -821,7 +821,7 @@ def resolve_distraction_action(
     - First distraction per room/alert cycle reliably sheds -30% roll-free.
     - Repeat distractions in the same cycle require a contested trick check (-25% on success, +15%/+25% backfire on failure).
     """
-    from skill_check import CheckResult
+    from mechanics.system.skill_check import CheckResult
     st = get_session_stealth_state(session)
     eff_uid = user_id if user_id is not None else actor_char.get("user_id")
 
@@ -992,7 +992,7 @@ def classify_detection_escalation(session: Optional[Dict[str, Any]]) -> Tuple[bo
     if not isinstance(session, dict):
         return True, False
 
-    from scenario_data import is_non_combat_scenario
+    from catalogs.scenario_data import is_non_combat_scenario
     scen = str(session.get("scenario") or "fantasy").strip().lower()
     if is_non_combat_scenario(scen) or scen in ("high_school_drama", "highschool", "slice_of_life"):
         return False, True

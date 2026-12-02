@@ -25,7 +25,7 @@ from mechanics.combat.spells.awakened_kits import (
 )
 from mechanics.social.attributes import calculate_combat_attributes
 from mechanics.stealth import is_actor_combat_vanished, is_actor_hidden, set_actor_combat_vanished
-from skill_check import resolve_check
+from mechanics.system.skill_check import resolve_check
 
 from .ally_turn import resolve_extra_player_actions
 from .formulas import calculate_tactical_damage, try_inflict_status

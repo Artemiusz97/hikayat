@@ -20,7 +20,7 @@ unified DR → DT → Floor pipeline in mechanics/combat.py.
 """
 from typing import Dict, Any, List, Optional
 import re
-import character_data as cd
+from catalogs import character_data as cd
 
 
 def calculate_combat_attributes(
@@ -36,7 +36,7 @@ def calculate_combat_attributes(
     If the character's scenario is non-combat, returns 0 values with is_non_combat=True
     unless allow_non_combat=True (active combat/brawl resolution).
     """
-    from scenario_data import is_non_combat_scenario
+    from catalogs.scenario_data import is_non_combat_scenario
     scen = scenario or character.get("scenario")
     if not allow_non_combat and scen and is_non_combat_scenario(scen):
         return {

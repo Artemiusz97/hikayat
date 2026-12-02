@@ -11,7 +11,7 @@ import re
 from typing import Any, Mapping
 
 import db
-import scenario_data
+from catalogs import scenario_data
 
 from .realty_catalog import (
     ALL_STATIC_RESIDENTIAL_FACILITY_IDS,
@@ -994,7 +994,7 @@ def build_realty_payload(
     Returns owned residences, starter quarters, 9-deed market catalog, inventory slot
     bonuses, and contacts eligible for Spare Keys (affinity >= 70 or romantic partners).
     """
-    import character_data as cd
+    from catalogs import character_data as cd
 
     sess = _as_session(int(session_id)) if session_id else {}
     scen_key = str(sess.get("scenario") or "fantasy")

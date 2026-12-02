@@ -1,8 +1,8 @@
 import re
 import random
 import db
-import namegen
-import scenario_data
+from catalogs import namegen
+from catalogs import scenario_data
 import game_engine
 from game_engine.core import *
 from mechanics.world.locations import get_primary_location_name, get_zone_location_name
@@ -48,7 +48,7 @@ def sync_hostile_entities(result: dict, session: dict) -> dict:
 
     existing_base_names = {get_base_name(m.get("name", "")).lower() for m in nearby if isinstance(m, dict)}
 
-    import scenario_data as _sd_pres
+    from catalogs import scenario_data as _sd_pres
     is_anom_pres = _sd_pres.is_anomalous_incursions_scenario(session.get("scenario", ""))
     sess_id_pres = int(session.get("id") or 0) if isinstance(session, dict) else 0
 

@@ -677,12 +677,12 @@ def apply_fog_of_war_to_enriched_contact(
     elif "is_nsfw" in c and c.get("is_nsfw") is not None:
         _is_nsfw_fow = bool(c.get("is_nsfw"))
     elif c.get("scenario"):
-        from scenario_data import is_nsfw_scenario as _is_nsfw_scen_fow
+        from catalogs.scenario_data import is_nsfw_scenario as _is_nsfw_scen_fow
         _is_nsfw_fow = bool(_is_nsfw_scen_fow(str(c.get("scenario"))))
     elif sid:
         _sess_fow = db.get_session(sid)
         if isinstance(_sess_fow, dict) and _sess_fow:
-            from scenario_data import is_nsfw_scenario as _is_nsfw_scen_fow
+            from catalogs.scenario_data import is_nsfw_scenario as _is_nsfw_scen_fow
             _is_nsfw_fow = bool(
                 _is_nsfw_scen_fow(str(_sess_fow.get("scenario") or ""))
                 or ("nsfw" in str(_sess_fow.get("tags") or "").lower())

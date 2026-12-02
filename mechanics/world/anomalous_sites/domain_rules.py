@@ -4,7 +4,7 @@ import random
 from typing import Any, Callable, Iterable, Mapping
 
 import db
-import scenario_data
+from catalogs import scenario_data
 from mechanics.combat.enemy_profiles import is_anomalous_danger_zone
 from mechanics.combat.items.anomalous_gear import aggregate_equipped_anomalous_passives
 from mechanics.world.anomalous_sites.catalog import (

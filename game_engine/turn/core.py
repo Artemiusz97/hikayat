@@ -14,9 +14,9 @@ from .dialogue import _build_dialogue_prompt_block
 from .prompts import _build_quest_and_bounty_directives, _build_player_actions_text, _build_history_context
 from game_engine.turn_context import SpatialGraphView, TurnExecutionContext
 from config import LLM_PASS2_TIMEOUT, LLM_STREAM_TOTAL_DEADLINE
-import scenario_data
+from catalogs import scenario_data
 from game_engine.core import is_nsfw_scenario, uses_nsfw_model
-import namegen
+from catalogs import namegen
 import game_engine
 from models.llm_schemas import TurnOutcome, DeterministicTurnNarration, DeterministicCombatNarration
 
@@ -116,7 +116,7 @@ async def evaluate_action(
     history_text: str = "",
 ) -> dict:
     """Evaluate a synthetic or system-initiated action against a session via resolve_turn."""
-    from skill_check import CheckResult
+    from mechanics.system.skill_check import CheckResult
     session = (await adb(db.get_session, session_id)) or {
         "id": session_id,
         "current_location": current_location,

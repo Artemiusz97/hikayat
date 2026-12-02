@@ -18,7 +18,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 import db
-import scenario_data
+from catalogs import scenario_data
 from mechanics.world.locations.folklore_veil import (
     get_village_veil_status,
     load_folklore_villages_catalog,

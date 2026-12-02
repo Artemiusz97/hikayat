@@ -5,13 +5,13 @@ import logging
 from typing import Any, Callable, Mapping, Optional
 
 import db
-import image_client
+from media import image_client
 from mechanics.combat.items import (
     is_digital_item,
     parse_digital_item_metadata,
     update_digital_media_image,
 )
-from mechanics.narrative.image_prompt_composer import compose_phone_media_prompt
+from media.image_prompt_composer import compose_phone_media_prompt
 from mechanics.social.roster_tags import is_child_age_group, resolve_record_age_group
 
 log = logging.getLogger("hikayat.phone.media_gen")
@@ -191,7 +191,7 @@ async def generate_phone_media_image(
                         found_c = db.get_contact(clean_session_id, meta["contact_name"], character_id=c_id)
                     prof = None
                     if not found_c:
-                        from mechanics.narrative.image_prompt_composer import _get_npc_profile
+                        from media.image_prompt_composer import _get_npc_profile
                         prof_name = str(meta.get("contact_name") or contact_lookup).strip()
                         prof = _get_npc_profile(clean_session_id, prof_name, session)
                     return found_c, prof

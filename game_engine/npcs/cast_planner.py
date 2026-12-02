@@ -17,8 +17,8 @@ from typing import Dict, Any, List, Optional, Tuple
 
 import db
 import game_engine
-import namegen
-import scenario_data
+from catalogs import namegen
+from catalogs import scenario_data
 from mechanics.narrative.intent import (
     is_dialogue_exit_action,
     is_movement_intent,

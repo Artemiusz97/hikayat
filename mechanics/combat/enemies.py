@@ -403,7 +403,7 @@ def generate_scenario_enemy(scenario: str, location: str, chapter: int, custom_n
         name, arch_name = template["name"], template["archetype"]
         if scenario_lower == "anomalous_incursions":
             try:
-                import namegen
+                from catalogs import namegen
                 anom_tags = [c for c in (template.get("category") or []) if c in ("cognitohazard", "spatial_warp", "bio_aberration", "cursed_relic", "spectral_echo")]
                 cat_tag = anom_tags[0] if anom_tags else "spatial_warp"
                 name = namegen.generate_anomalous_entity_name(category_tag=cat_tag)
@@ -646,7 +646,7 @@ def generate_balanced_encounter(party_members: list, scenario: str, location: st
         )
         if scenario_lower == "anomalous_incursions" and not e_obj.get("anomaly_blueprint") and not e_obj.get("is_human_operative"):
             try:
-                import namegen
+                from catalogs import namegen
                 anom_tags = [c for c in (category or []) if c in ("cognitohazard", "spatial_warp", "bio_aberration", "cursed_relic", "spectral_echo")]
                 cat_tag = anom_tags[0] if anom_tags else "spatial_warp"
                 e_obj["name"] = namegen.generate_anomalous_entity_name(category_tag=cat_tag)

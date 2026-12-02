@@ -94,7 +94,7 @@ async def get_phone_state(session_id: int, user_id: int = Query(...), request: R
     gossip = await adb(db.get_gossip_feed, session_id, limit=15)
     if not is_student and gossip:
         gossip = [g for g in gossip if not is_stale_campus_gossip_post(g)]
-    import scenario_data as _sd_phone
+    from catalogs import scenario_data as _sd_phone
 
     if _sd_phone.is_anomalous_incursions_scenario(scen_key):
         from mechanics.social.agent_roster import prune_unmet_preseeded_special_agents
@@ -189,7 +189,7 @@ async def get_phone_state(session_id: int, user_id: int = Query(...), request: R
                     )
                 if isinstance(phone_fow_ctx, dict):
                     from mechanics.social.consequences import apply_fog_of_war_to_enriched_contact as _apply_ph_fow
-                    from scenario_data import is_nsfw_scenario as _is_nsfw_ph
+                    from catalogs.scenario_data import is_nsfw_scenario as _is_nsfw_ph
 
                     cn_ph = db.canon_social_npc_id(uc_copy.get("npc_id") or uc_copy.get("name") or "")
                     uc_copy = _apply_ph_fow(
@@ -395,7 +395,7 @@ async def discover_peerpulse_profile(session_id: int, req: PeerPulseDiscoverRequ
     if not profile:
         raise HTTPException(status_code=404, detail=f"No PeerPulse profile found matching '{query}'.")
 
-    import scenario_data as _sd_disc
+    from catalogs import scenario_data as _sd_disc
 
     scen_disc = session.get("scenario", "")
     if isinstance(profile, dict) and _sd_disc.is_anomalous_incursions_scenario(scen_disc):
@@ -499,7 +499,7 @@ async def send_peerpulse_friend_request(session_id: int, req: PeerPulseFriendReq
                     )
                 if isinstance(phone_fow_ctx, dict):
                     from mechanics.social.consequences import apply_fog_of_war_to_enriched_contact as _apply_ph_fow
-                    from scenario_data import is_nsfw_scenario as _is_nsfw_ph
+                    from catalogs.scenario_data import is_nsfw_scenario as _is_nsfw_ph
 
                     cn_ph = db.canon_social_npc_id(uc_copy.get("npc_id") or uc_copy.get("name") or "")
                     uc_copy = _apply_ph_fow(
@@ -532,7 +532,7 @@ async def get_peerpulse_suggestions(session_id: int, user_id: int = Query(...), 
     canonical_id = await adb(db.resolve_canonical_user_id, eff_uid)
     await ensure_realm_comms_available(session_id, session=session)
     suggestions = await adb(get_suggested_peers, session_id, canonical_id)
-    import scenario_data as _sd_sugg
+    from catalogs import scenario_data as _sd_sugg
 
     scen_sugg = session.get("scenario", "")
     if _sd_sugg.is_anomalous_incursions_scenario(scen_sugg):

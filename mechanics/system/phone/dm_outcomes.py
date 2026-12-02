@@ -6,7 +6,7 @@ from typing import Any, Optional, Tuple
 
 import db
 import mechanics.system.phone
-import scenario_data
+from catalogs import scenario_data
 from game_engine.prompt_layout import build_side_channel_language_directive
 from mechanics.social.relationships import clamp_score, is_contact_eligible
 from mechanics.social.roster_tags import is_child_record

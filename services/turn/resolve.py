@@ -6,12 +6,12 @@ import json
 import os
 import random
 import tempfile
-from character_data import XP_REWARDS
+from catalogs.character_data import XP_REWARDS
 import db
 from db import adb
 import game_engine
 import llm_client
-import scenario_data
+from catalogs import scenario_data
 from mechanics.combat.merchant import apply_merchant_encounter_result
 from mechanics.narrative.intent import is_movement_intent
 from services import crash_capture
@@ -356,7 +356,7 @@ async def _resolve_action_inner(
         raise ValueError(f"Session {session_id} not found")
 
     import dataclasses
-    from skill_check import CheckResult as _SkillCheckResult
+    from mechanics.system.skill_check import CheckResult as _SkillCheckResult
 
     def _json_pick_default(obj: Any) -> Any:
         if dataclasses.is_dataclass(obj) and not isinstance(obj, type):

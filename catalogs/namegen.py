@@ -640,7 +640,7 @@ def _get_scenario_data(scenario: str, category: str):
         return _DATA[direct_key][category]
 
     try:
-        from scenario_data import get_scenario
+        from catalogs.scenario_data import get_scenario
         scen_info = get_scenario(scen)
         base = scen_info.get("base_scenario")
         if base:
@@ -943,7 +943,7 @@ def generate_person_name(
                     target_ratio = female_ratio
                     if target_ratio is None and player_gender:
                         try:
-                            import scenario_data
+                            from catalogs import scenario_data
                             target_ratio = scenario_data.get_npc_female_target_ratio(scenario, player_gender)
                         except Exception:
                             target_ratio = 0.5
@@ -1012,7 +1012,7 @@ def generate_person_name(
             target_ratio = female_ratio
             if target_ratio is None and player_gender:
                 try:
-                    import scenario_data
+                    from catalogs import scenario_data
                     target_ratio = scenario_data.get_npc_female_target_ratio(scenario, player_gender)
                 except Exception:
                     target_ratio = 0.5
@@ -1122,7 +1122,7 @@ def generate_person_name_with_surname(
             target_ratio = female_ratio
             if target_ratio is None and player_gender:
                 try:
-                    import scenario_data
+                    from catalogs import scenario_data
                     target_ratio = scenario_data.get_npc_female_target_ratio(scenario, player_gender)
                 except Exception:
                     target_ratio = 0.5
@@ -2831,7 +2831,7 @@ def resolve_tokens_deep(value, scenario: str = "fantasy", player_gender: str = "
 # ---------------------------------------------------------------- Procedural Faction Generation
 def generate_faction_name(scenario: str, category: str = "") -> str:
     """Roll a thematic procedural faction name from namegen_data.json based on scenario and category."""
-    import scenario_data
+    from catalogs import scenario_data
     scen_key = scenario or "fantasy"
 
     # Map scenario tags
@@ -2878,7 +2878,7 @@ def get_scenario_starter_factions(scenario: str, is_nsfw: bool = False, hash_val
     fixed anchors for institutional factions and dynamic procedural names for gangs,
     secret societies, megacorps, and orders.
     """
-    import scenario_data
+    from catalogs import scenario_data
     scen_key = scenario or "fantasy"
     factions: list[dict] = []
     used_names = set()
@@ -3398,7 +3398,7 @@ def generate_npc_profile(
     if rng is None:
         rng = random
     if not gender:
-        import scenario_data
+        from catalogs import scenario_data
         resolved_gender = scenario_data.resolve_scenario_npc_gender(
             scenario, player_gender_or_char=player_gender, rng=rng
         )

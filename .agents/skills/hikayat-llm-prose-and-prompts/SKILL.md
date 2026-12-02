@@ -5,7 +5,7 @@ description: "Use this skill whenever modifying LLM prompts, KV-cache prompt ord
 
 # Hikayat LLM Orchestration, Prose Guardrails & Image Prompt Runbook
 
-Use this guide whenever working on `llm_client/`, `game_engine/prompts.py`, `game_engine/prompt_layout.py`, `game_engine/turn/narration.py`, `game_engine/pronoun_resolver.py`, `game_engine/choices_cleaner/`, `models/llm_schemas.py`, or `mechanics/narrative/image_prompt_composer.py`.
+Use this guide whenever working on `llm_client/`, `game_engine/prompts.py`, `game_engine/prompt_layout.py`, `game_engine/turn/narration.py`, `game_engine/pronoun_resolver.py`, `game_engine/choices_cleaner/`, `models/llm_schemas.py`, `media/image_client.py`, or `media/image_prompt_composer.py`.
 
 ---
 
@@ -27,7 +27,7 @@ Hikayat orders prompt blocks strictly from **least volatile to most volatile** s
 
 - **Client Isolation (`llm_client/`)**:
   - Standard scenarios route through `_client` (`LLM_MODEL` + `LLM_FALLBACK_MODELS`).
-  - Mature scenarios (`scenario_data.uses_nsfw_model(scen_key)`) route through `_nsfw_client` (`NSFW_LLM_*`) when configured, falling back cleanly when unset.
+  - Mature scenarios (`catalogs.scenario_data.uses_nsfw_model(scen_key)`) route through `_nsfw_client` (`NSFW_LLM_*`) when configured, falling back cleanly when unset.
   - Per-model health uses `trip_model_circuit(model_name, cooldown_sec)` and `is_model_healthy(model_name)` so rate-limited or down models fail over without stalling every turn.
   - Live gameplay turns and retries stream unescaped prose through `call_llm_narrator_stream()` / `DualModeStreamingExtractor` (`@@TITLE:`, `@@OUTCOME`, `@@NEXT`, pipe `@@CHOICES`, `@@META`), with split TTFT/chunk-idle timers (`LLM_TTFT_TIMEOUT`, `LLM_CHUNK_IDLE_TIMEOUT`), CoT suppression (`LLM_SUPPRESS_NARRATION_COT`), and transparent JSON fallback.
   - Raw responses strip `<think>...</think>` blocks (`_THINK_TAG_RE`), unwrap markdown fences, and repair malformed JSON via `json_repair` (with assistant `'{'` prefill and corrective error-feedback retries when `json_mode` is unsupported) before Pydantic validation.
@@ -60,7 +60,7 @@ When a turn produces empty/emergency fallback prose (`_is_fallback_narrative`), 
 
 ---
 
-## 5. Deterministic Image Prompt Composer (`mechanics/narrative/image_prompt_composer.py`)
+## 5. Deterministic Image Prompt Composer (`media/image_prompt_composer.py`)
 
 - Converts structured state (scenario style tokens, `format_species_tags`, canonical appearance, garment/undergarment layers including commando/bra-less fidelity, posture/holding props, 24h clock lighting, and room features) into Danbooru/SDXL/Illustrious tag strings (`DIMENSION_PORTRAIT = "832x1216"`, `DIMENSION_WIDE = "1216x832"`).
 - Never leak unrevealed hidden intimate traits into visual tags or third-person narration prior to in-scene disclosure/undressing.

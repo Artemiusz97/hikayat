@@ -862,7 +862,7 @@ def generate_intimate_synergy_tip(name: str, discovered: Dict[str, Any], info_le
 def generate_past_partner_role(scenario: str = "fantasy", hash_val: int = 0) -> str:
     """Dynamically rolls a setting-appropriate role for past partners from namegen_data.json."""
     try:
-        from namegen import generate_role
+        from catalogs.namegen import generate_role
         return generate_role(scenario=scenario, hash_val=hash_val)
     except Exception:
         return "Former Classmate"
@@ -870,7 +870,7 @@ def generate_past_partner_role(scenario: str = "fantasy", hash_val: int = 0) -> 
 def generate_past_partner_name(scenario: str = "fantasy", partner_gender: str = "male", hash_val: int = 0) -> str:
     """Dynamically generates a past partner name from namegen according to scenario, gender, and cultural rules."""
     try:
-        import namegen
+        from catalogs import namegen
         return namegen.generate_person_name(scenario=scenario, gender=partner_gender, seed=hash_val if hash_val else None)
     except Exception:
         is_female = ("female" in partner_gender.lower() or "woman" in partner_gender.lower() or "girl" in partner_gender.lower())

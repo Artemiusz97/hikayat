@@ -640,7 +640,7 @@ def _build_session_zone_index(session_id: int = 0, scenario_key: str = "fantasy"
                 for alias in ("residential", "the residential area", "residential area", "residential neighborhood", "residential quarter", "neighborhood"):
                     if alias not in zones:
                         zones[alias] = (z_name, gateway_p, gateway_s)
-                from namegen import generate_residential_neighborhood_name
+                from catalogs.namegen import generate_residential_neighborhood_name
                 for h in range(15):
                     gen_res = generate_residential_neighborhood_name(scenario_key, hash_val=h).strip().lower()
                     if gen_res not in zones:
