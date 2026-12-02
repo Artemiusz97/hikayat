@@ -268,7 +268,7 @@ def _build_locations_payload(session_id: int, scen_key: str, current_loc: str, c
     player_restrained = False
     if session_id:
         try:
-            from mechanics.social.physical_state import find_player_actor_key, is_actor_restrained
+            from mechanics.characters.physical_state import find_player_actor_key, is_actor_restrained
             phys_map = db.get_session_physical_state(session_id)
             if phys_map and isinstance(phys_map.get("actors"), dict):
                 pk_m = find_player_actor_key(phys_map["actors"], session_id=session_id)

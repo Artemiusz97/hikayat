@@ -85,7 +85,7 @@ class MerchantMixin:
             is_school_mart_requested,
             normalize_phone_store_mode,
         )
-        from mechanics.social.origin_mode import resolve_player_age_profile
+        from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
 
         current_day, current_minute, _ = await adb(db.get_session_time, session_id)
         initiator_char = await _get_session_character(initiator_id, session_id)
@@ -357,7 +357,7 @@ class MerchantMixin:
             SCHOOL_MART_STUDENT_DISCOUNT_PCT,
             STORE_MODE_SCHOOL_MART,
         )
-        from mechanics.social.origin_mode import resolve_player_age_profile
+        from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
         from mechanics.system.concurrency import LockAcquisitionError, distributed_adventure_lock
 
         try:
@@ -525,7 +525,7 @@ class MerchantMixin:
                     return
 
                 if shop_ctx.get("is_monastic_free_shop"):
-                    from mechanics.social.factions import get_anomalous_faction_state, save_anomalous_faction_state
+                    from mechanics.social.factions.factions_engine import get_anomalous_faction_state, save_anomalous_faction_state
                     a_state = await adb(get_anomalous_faction_state, session_id, user_id)
                     new_claims = int(a_state.get("shrine_free_claims_today", a_state.get("shrine_free_claimed_today", 0)) or 0) + 1
                     a_state["shrine_free_claims_today"] = new_claims

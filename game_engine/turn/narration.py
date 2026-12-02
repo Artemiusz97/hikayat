@@ -171,8 +171,8 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
         action_lines.append(f"[{tier_label}] {a.get('label')}")
     actions_text = "\n".join(action_lines)
 
-    from mechanics.social.genealogy import build_topic_aware_npc_context
-    from mechanics.social.physical_state import build_physical_prompt_block
+    from mechanics.characters.genealogy import build_topic_aware_npc_context
+    from mechanics.characters.physical_state import build_physical_prompt_block
 
     style_str = game_engine._style_block(session, kind="turn")
     scenario_str = game_engine._scenario_block(session)

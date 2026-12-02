@@ -834,7 +834,7 @@ def _resolve_validated_player_age_group(
     allow_default: bool = True,
 ) -> Optional[str]:
     """Validates and normalizes a player age_group against PLAYER_ADULT_AGE_GROUPS."""
-    from mechanics.social.roster_tags import (
+    from mechanics.characters.rosters.roster_tags import (
         AGE_GROUP_YOUNG_ADULT,
         PLAYER_ADULT_AGE_GROUPS,
         normalize_age_group,
@@ -867,7 +867,7 @@ def _format_character_dict(char: dict | None) -> dict | None:
     if d.get("scenario"):
         d["scenario_display_name"] = scenario_data.get_scenario_display_name(d["scenario"])
 
-    from mechanics.social.roster_tags import (
+    from mechanics.characters.rosters.roster_tags import (
         AGE_GROUP_YOUNG_ADULT,
         PLAYER_ADULT_AGE_GROUPS,
         normalize_age_group,
@@ -887,15 +887,15 @@ def _format_character_dict(char: dict | None) -> dict | None:
     d["age_group"] = eff_age_group
 
     if isinstance(d.get("appearance"), dict):
-        from mechanics.social.persona import (
+        from mechanics.intimacy import (
             classify_asset_size_tier,
             fuse_asset_size_and_texture,
             heal_asset_texture_for_context,
             heal_character_rear_appearance,
-            heal_physique_for_context,
             normalize_asset_texture,
             normalize_stature_tier,
         )
+        from mechanics.characters.persona import heal_physique_for_context
         app_copy = dict(d["appearance"])
         app_copy["age_group"] = eff_age_group
         if app_copy.get("stature"):
@@ -986,7 +986,7 @@ async def get_character(user_id: int, request: Request = None):
         if active_sid:
             phys_st = await adb(db.get_session_physical_state, active_sid)
             if isinstance(phys_st, dict):
-                from mechanics.social.physical_state import compute_clothing_summary_badge, match_actor_key, find_player_actor_key
+                from mechanics.characters.physical_state import compute_clothing_summary_badge, match_actor_key, find_player_actor_key
                 phys_actors = phys_st.get("actors", {}) or {}
                 matched_key = find_player_actor_key(phys_actors, party=[(char_dict, [])], session_id=active_sid) or match_actor_key(char_dict.get("name", ""), phys_actors)
                 p_data = phys_actors.get(matched_key) or {}
@@ -1266,7 +1266,7 @@ async def regenerate_character_gear(req: RegenerateGearRequest, request: Request
         active_sid = char_dict.get("active_session_id")
         if active_sid:
             try:
-                from mechanics.social.factions import get_anomalous_faction_state
+                from mechanics.social.factions.factions_engine import get_anomalous_faction_state
                 f_state = await adb(get_anomalous_faction_state, int(active_sid), canonical_id)
                 cand_fac = str(f_state.get("faction_archetype_key") or "").strip()
                 if cand_fac in ("public_agency", "private_agency_1", "private_agency_2", "monastic_order", "cult_faction", "clandestine_faction", "freelancer"):

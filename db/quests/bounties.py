@@ -57,7 +57,7 @@ def claim_quest_reward(session_id: int, quest_id: str, party_user_ids: list[int]
             scen_key = str(sess_row.get("scenario") or "fantasy")
             if scenario_data.is_anomalous_incursions_scenario(scen_key):
                 from mechanics.narrative.bounty import parse_anomalous_quest_board_source
-                from mechanics.social.factions import (
+                from mechanics.social.factions.factions_engine import (
                     faction_bonus_active,
                     get_anomalous_faction_state,
                     update_agent_promotion_reputation,

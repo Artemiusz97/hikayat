@@ -207,7 +207,7 @@ def _contact_openness_comfort(npc_row: Mapping[str, Any], aff_score: int) -> tup
     raw_op = app.get("erotic_openness") or app.get("openness")
     if raw_op in (None, ""):
         return "moderate", "guarded"
-    from mechanics.social.persona import compute_with_you_comfort, normalize_openness_tier
+    from mechanics.intimacy import compute_with_you_comfort, normalize_openness_tier
 
     op_tier = normalize_openness_tier(raw_op)
     track = str(npc_row.get("relationship_track") or npc_row.get("track") or "platonic")

@@ -26,22 +26,22 @@ from catalogs.scenario_data import load_scenarios
 
 
 def _is_male_gender(gender: str) -> bool:
-    from mechanics.social.persona.core import is_male_gender
+    from mechanics.characters.persona.core import is_male_gender
     return is_male_gender(gender)
 
 
 def _is_female_gender(gender: str) -> bool:
-    from mechanics.social.persona.core import is_female_gender
+    from mechanics.characters.persona.core import is_female_gender
     return is_female_gender(gender)
 
 
 def _allowed_physiques_for(gender: str, stature: str = "", race: str = "") -> list[str]:
-    from mechanics.social.persona.core import (
+    from mechanics.characters.persona.core import (
         PHYSIQUE_TIERS,
         STATURE_INCOMPATIBLE_PHYSIQUES,
         GENDER_INCOMPATIBLE_PHYSIQUES,
     )
-    from mechanics.social.persona.intimacy.appearance import normalize_stature_tier
+    from mechanics.intimacy.appearance import normalize_stature_tier
 
     excluded: set[str] = set()
     norm_s = normalize_stature_tier(stature) if stature else ""
@@ -69,7 +69,7 @@ _STATURE_RANGE_HINTS: dict[str, str] = {
 def _format_stature_display(stature: str) -> str:
     if not stature:
         return ""
-    from mechanics.social.persona.intimacy.appearance import normalize_stature_tier
+    from mechanics.intimacy.appearance import normalize_stature_tier
 
     norm = normalize_stature_tier(stature)
     return (norm or str(stature)).replace("_", " ").title()
@@ -106,7 +106,7 @@ _PLAYER_AGE_GROUP_OPTIONS: tuple[tuple[str, str, str], ...] = (
 
 
 def _normalize_player_age_group(val: str | None) -> str:
-    from mechanics.social.roster_tags import (
+    from mechanics.characters.rosters.roster_tags import (
         AGE_GROUP_YOUNG_ADULT,
         PLAYER_ADULT_AGE_GROUPS,
         normalize_age_group,
@@ -117,7 +117,7 @@ def _normalize_player_age_group(val: str | None) -> str:
 
 
 def _resolve_character_age_profile(char: dict, *, session: dict | None = None) -> dict:
-    from mechanics.social.origin_mode import resolve_player_age_profile
+    from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
 
     sess_ctx = session
     if not isinstance(sess_ctx, dict):
@@ -149,8 +149,8 @@ def build_character_sheet_embed(
     is_nsfw: bool | None = None,
     session: dict | None = None,
 ) -> discord.Embed:
-    from mechanics.social.races import format_race_display
-    from mechanics.social.persona.core import heal_physique_for_context
+    from mechanics.characters.races import format_race_display
+    from mechanics.characters.persona.core import heal_physique_for_context
     title = f"{title_prefix}{char['name']}"
     if char.get('char_class') and char['char_class'] != 'Adventurer':
         title += f" the {char['char_class']}"
@@ -203,7 +203,7 @@ def build_character_sheet_embed(
     r_size = char.get("rear_size") or app.get("rear_size")
     r_tex = char.get("rear_texture") or app.get("rear_texture")
     from catalogs.scenario_data import is_nsfw_scenario
-    from mechanics.social.persona.intimacy.appearance import (
+    from mechanics.intimacy.appearance import (
         is_feral_rear_excluded,
         normalize_asset_texture,
         normalize_rear_size_label,
@@ -349,7 +349,7 @@ class StatAllocationView(discord.ui.View):
     def _rebuild(self):
         self.clear_items()
 
-        from mechanics.social.persona.core import STATURE_TIERS
+        from mechanics.characters.persona.core import STATURE_TIERS
 
         options = []
         for s in STATS:
@@ -433,8 +433,8 @@ class StatAllocationView(discord.ui.View):
         self.add_item(physique_select)
 
     def build_embed(self) -> discord.Embed:
-        from mechanics.social.races import format_race_display
-        from mechanics.social.roster_tags import AGE_GROUP_LABELS, is_school_scenario
+        from mechanics.characters.races import format_race_display
+        from mechanics.characters.rosters.roster_tags import AGE_GROUP_LABELS, is_school_scenario
         embed = discord.Embed(
             title=f"Allocate Stats — {self.name}",
             description="Invest your bonus points across your base attributes. Any points left unspent are saved -- use `/allocate` any time to spend them later.",
@@ -487,7 +487,7 @@ class StatAllocationView(discord.ui.View):
         val = interaction.data["values"][0]
         self.selected_stature = "" if val == "__auto__" else val
         if self.selected_physique:
-            from mechanics.social.persona.core import heal_physique_for_context
+            from mechanics.characters.persona.core import heal_physique_for_context
 
             self.selected_physique = heal_physique_for_context(
                 self.selected_physique,
@@ -588,8 +588,8 @@ class CharacterAppearanceEditView(discord.ui.View):
         self._rebuild()
 
     def _current_state(self) -> tuple[str, str, bool]:
-        from mechanics.social.persona.core import heal_physique_for_context
-        from mechanics.social.persona.intimacy.appearance import normalize_stature_tier
+        from mechanics.characters.persona.core import heal_physique_for_context
+        from mechanics.intimacy.appearance import normalize_stature_tier
 
         app = self.char.get("appearance") or {}
         stature_raw = app.get("stature") or app.get("height") or self.char.get("stature") or "average"
@@ -606,8 +606,8 @@ class CharacterAppearanceEditView(discord.ui.View):
 
     def _rebuild(self):
         self.clear_items()
-        from mechanics.social.persona.core import STATURE_TIERS
-        from mechanics.social.persona.intimacy.appearance import is_feral_rear_excluded
+        from mechanics.characters.persona.core import STATURE_TIERS
+        from mechanics.intimacy.appearance import is_feral_rear_excluded
 
         cur_stature, cur_physique, is_male = self._current_state()
         feral_rear_excluded = is_feral_rear_excluded(str(self.char.get("race", "")))
@@ -652,7 +652,7 @@ class CharacterAppearanceEditView(discord.ui.View):
         roll_build_btn.callback = self._on_roll_build
         self.add_item(roll_build_btn)
 
-        from mechanics.social.roster_tags import AGE_GROUP_LABELS, AGE_GROUP_YOUNG_ADULT
+        from mechanics.characters.rosters.roster_tags import AGE_GROUP_LABELS, AGE_GROUP_YOUNG_ADULT
 
         if self.age_profile.get("age_locked_by_scenario"):
             age_btn = discord.ui.Button(
@@ -697,8 +697,8 @@ class CharacterAppearanceEditView(discord.ui.View):
 
             app = self.char.get("appearance") or {}
             if self._edit_tab == "rear" and not feral_rear_excluded:
-                from mechanics.social.persona.intimacy.constants import REAR_TIER_INCOMPATIBLE_TEXTURES
-                from mechanics.social.persona.intimacy.appearance import (
+                from mechanics.intimacy.constants import REAR_TIER_INCOMPATIBLE_TEXTURES
+                from mechanics.intimacy.appearance import (
                     classify_rear_size_tier,
                     normalize_rear_texture,
                 )
@@ -748,11 +748,11 @@ class CharacterAppearanceEditView(discord.ui.View):
                 r_tex_select.callback = self._on_rear_texture_select
                 self.add_item(r_tex_select)
             else:
-                from mechanics.social.persona.intimacy.constants import (
+                from mechanics.intimacy.constants import (
                     FEMALE_TIER_INCOMPATIBLE_TEXTURES,
                     MALE_TIER_INCOMPATIBLE_TEXTURES,
                 )
-                from mechanics.social.persona.intimacy.appearance import (
+                from mechanics.intimacy.appearance import (
                     classify_asset_size_tier,
                     normalize_asset_texture,
                 )
@@ -814,8 +814,8 @@ class CharacterAppearanceEditView(discord.ui.View):
                 self.add_item(tex_select)
 
     def build_embed(self) -> discord.Embed:
-        from mechanics.social.races import format_race_display
-        from mechanics.social.persona.intimacy.appearance import (
+        from mechanics.characters.races import format_race_display
+        from mechanics.intimacy.appearance import (
             classify_rear_size_tier,
             get_species_surface_profile,
             is_feral_rear_excluded,
@@ -915,7 +915,7 @@ class CharacterAppearanceEditView(discord.ui.View):
                 ephemeral=True,
             )
             return
-        from mechanics.social.roster_tags import PLAYER_ADULT_AGE_GROUPS
+        from mechanics.characters.rosters.roster_tags import PLAYER_ADULT_AGE_GROUPS
 
         cur_age = str(self.age_profile.get("age_group") or PLAYER_ADULT_AGE_GROUPS[0])
         try:
@@ -928,7 +928,7 @@ class CharacterAppearanceEditView(discord.ui.View):
     async def _on_stature_select(self, interaction: discord.Interaction):
         if not await self._guard(interaction):
             return
-        from mechanics.social.persona.core import heal_physique_for_context
+        from mechanics.characters.persona.core import heal_physique_for_context
 
         new_stature = interaction.data["values"][0]
         _, cur_physique, _ = self._current_state()
@@ -949,7 +949,7 @@ class CharacterAppearanceEditView(discord.ui.View):
     async def _on_roll_build(self, interaction: discord.Interaction):
         if not await self._guard(interaction):
             return
-        from mechanics.social.persona.intimacy.appearance import roll_dynamic_stature, roll_dynamic_physique
+        from mechanics.intimacy.appearance import roll_dynamic_stature, roll_dynamic_physique
 
         race = self.char.get("race", "human")
         gender = self.char.get("gender", "female")
@@ -967,7 +967,7 @@ class CharacterAppearanceEditView(discord.ui.View):
     async def _on_roll_feature(self, interaction: discord.Interaction):
         if not await self._guard(interaction):
             return
-        from mechanics.social.persona.intimacy.appearance import (
+        from mechanics.intimacy.appearance import (
             classify_asset_size_tier,
             classify_rear_size_tier,
             roll_dynamic_asset_texture,
@@ -1003,7 +1003,7 @@ class CharacterAppearanceEditView(discord.ui.View):
     async def _on_size_select(self, interaction: discord.Interaction):
         if not await self._guard(interaction):
             return
-        from mechanics.social.persona.intimacy.appearance import heal_asset_texture_for_context
+        from mechanics.intimacy.appearance import heal_asset_texture_for_context
 
         _, _, is_male = self._current_state()
         app = self.char.get("appearance") or {}
@@ -1027,7 +1027,7 @@ class CharacterAppearanceEditView(discord.ui.View):
     async def _on_rear_size_select(self, interaction: discord.Interaction):
         if not await self._guard(interaction):
             return
-        from mechanics.social.persona.intimacy.appearance import heal_rear_texture_for_context
+        from mechanics.intimacy.appearance import heal_rear_texture_for_context
 
         app = self.char.get("appearance") or {}
         val = interaction.data["values"][0]
@@ -1123,7 +1123,7 @@ class CustomRaceModal(discord.ui.Modal, title="Describe Your Custom Race"):
 class RaceSelectView(discord.ui.View):
     def __init__(self, name: str, gender: str, scenario: str = "fantasy", age_group: str = "young_adult"):
         super().__init__(timeout=180)
-        from mechanics.social.roster_tags import is_school_scenario
+        from mechanics.characters.rosters.roster_tags import is_school_scenario
 
         self.name = name
         self.gender = gender
@@ -1199,7 +1199,7 @@ class CustomGenderModal(discord.ui.Modal, title="Describe Your Gender"):
         self.scenario = scenario
 
     async def on_submit(self, interaction: discord.Interaction):
-        from mechanics.social.roster_tags import is_school_scenario
+        from mechanics.characters.rosters.roster_tags import is_school_scenario
 
         gender = str(self.gender_text)
         view = RaceSelectView(self.name, gender, scenario=self.scenario)
@@ -1230,7 +1230,7 @@ class GenderSelectView(discord.ui.View):
         if value == "__custom__":
             await interaction.response.send_modal(CustomGenderModal(self.name, scenario=self.scenario))
         else:
-            from mechanics.social.roster_tags import is_school_scenario
+            from mechanics.characters.rosters.roster_tags import is_school_scenario
 
             view = RaceSelectView(self.name, value, scenario=self.scenario)
             school_note = (
@@ -1376,7 +1376,7 @@ class CharacterCog(commands.Cog):
                 if session and session.get("status") == "active":
                     session_note = f"\n📖 Active Adventure: Scenario *{session.get('scenario', 'fantasy').title()}* (ID #{session['id']})"
 
-            from mechanics.social.races import format_race_display
+            from mechanics.characters.races import format_race_display
             race_display = format_race_display(char.get("race", "human"))
             gender_display = char.get("gender", "Unknown")
 
@@ -1418,7 +1418,7 @@ class CharacterCog(commands.Cog):
             if session and session.get("status") == "active":
                 session_note = f"In active adventure: *{session.get('scene_title', 'In progress')}*! Use `/resume` to continue."
 
-        from mechanics.social.races import format_race_display
+        from mechanics.characters.races import format_race_display
         race_display = format_race_display(switched.get("race", "human"))
         gender_display = switched.get("gender", "Unknown")
 
@@ -1442,7 +1442,7 @@ class CharacterCog(commands.Cog):
             if current_lower and current_lower not in c["name"].lower():
                 continue
             active_str = " (ACTIVE)" if c.get("is_active") else ""
-            from mechanics.social.races import format_race_display
+            from mechanics.characters.races import format_race_display
             race_display = format_race_display(c.get("race", "human"))
             gender_str = f" {c.get('gender')}" if c.get("gender") else ""
             label = f"{c['name']} - {race_display}{gender_str} Lvl {c['level']} {c['char_class']}{active_str}"

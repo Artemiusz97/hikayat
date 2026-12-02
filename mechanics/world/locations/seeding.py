@@ -243,7 +243,7 @@ def get_archetype_starting_location(
 
                 elif p_name == "Player's House" or p_id == "loc_player_house":
                     from .realty_catalog import is_anomalous_realty_scenario
-                    from mechanics.social.origin_mode import is_student_operative
+                    from mechanics.characters.rosters.origin_mode import is_student_operative
                     p_name = (
                         "Tree-Lined Suburban House"
                         if (is_anomalous_realty_scenario(scenario_key) and not is_student_operative(session_id))
@@ -1559,7 +1559,7 @@ def ensure_session_locations_seeded(session_id: int, scenario_key: str = "high_s
 
             p_id = primary.get("id", "")
             if p_id == "fac_suburbs_townhouse":
-                from mechanics.social.origin_mode import is_student_operative
+                from mechanics.characters.rosters.origin_mode import is_student_operative
                 if not is_student_operative(session_id):
                     continue
 
@@ -1588,7 +1588,7 @@ def ensure_session_locations_seeded(session_id: int, scenario_key: str = "high_s
 
             elif primary_name == "Player's House" or p_id == "loc_player_house":
                 from .realty_catalog import is_anomalous_realty_scenario
-                from mechanics.social.origin_mode import is_student_operative
+                from mechanics.characters.rosters.origin_mode import is_student_operative
                 primary_name = "Tree-Lined Suburban House" if (is_anomalous_realty_scenario(scenario_key) and not is_student_operative(session_id)) else player_house
 
             elif park_name and (primary_name == "Neighborhood Park" or p_id == "loc_local_park"):

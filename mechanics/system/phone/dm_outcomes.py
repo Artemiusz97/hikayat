@@ -8,8 +8,8 @@ import db
 import mechanics.system.phone
 from catalogs import scenario_data
 from game_engine.prompt_layout import build_side_channel_language_directive
-from mechanics.social.relationships import clamp_score, is_contact_eligible
-from mechanics.social.roster_tags import is_child_record
+from mechanics.social.relationships.relationships_engine import clamp_score, is_contact_eligible
+from mechanics.characters.rosters.roster_tags import is_child_record
 
 log = logging.getLogger("hikayat.phone")
 
@@ -303,7 +303,7 @@ def persist_dm_media_items_and_milestone(
         )
         if not is_child_contact:
             try:
-                from mechanics.social.persona.intimacy.ledger import record_intimate_turn_encounter
+                from mechanics.intimacy.ledger import record_intimate_turn_encounter
 
                 dm_ev_tag = f"dm_{media_type}"
                 record_intimate_turn_encounter(

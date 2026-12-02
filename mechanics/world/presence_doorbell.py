@@ -60,7 +60,7 @@ def _resolve_sleep_doorbell_threshold(
     if raw_op in (None, ""):
         return _MIN_SLEEP_DOORBELL_AFFINITY
 
-    from mechanics.social.persona import compute_with_you_comfort, normalize_openness_tier
+    from mechanics.intimacy import compute_with_you_comfort, normalize_openness_tier
 
     op_tier = normalize_openness_tier(raw_op)
     if op_tier in ("bold", "shameless"):

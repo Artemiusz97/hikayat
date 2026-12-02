@@ -57,8 +57,8 @@ def sync_hostile_entities(result: dict, session: dict) -> dict:
             return None
         try:
             import db as _db_p
-            from mechanics.social.agent_roster import find_special_agent_by_name
-            from mechanics.social.anomalous_npc_tags import build_anomalous_human_combatant_enemy
+            from mechanics.characters.rosters.agent_roster import find_special_agent_by_name
+            from mechanics.characters.rosters.anomalous_npc_tags import build_anomalous_human_combatant_enemy
 
             sp = find_special_agent_by_name(sess_id_pres, cand_name, scen_key=str(session.get("scenario") or "")) if sess_id_pres else None
             c_rec = _db_p.get_contact(sess_id_pres, cand_name) if sess_id_pres else None

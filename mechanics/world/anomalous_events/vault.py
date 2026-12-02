@@ -39,7 +39,7 @@ def handle_secured_object_anomaly_conversion(
       and unlocks it for **50%-off Requisition** at the HQ Tactical Armory (`loc_hq_tactical_armory`)!
     """
     from mechanics.items.anomalous_gear import convert_object_anomaly_to_gear
-    from mechanics.social.factions import get_anomalous_faction_state, update_agent_promotion_reputation
+    from mechanics.social.factions.factions_engine import get_anomalous_faction_state, update_agent_promotion_reputation
 
     bp = dict(blueprint) if isinstance(blueprint, dict) else {}
     anom_type = str(bp.get("type") or bp.get("anomaly_type") or "").strip().lower()
@@ -175,7 +175,7 @@ def record_contained_anomaly_to_vault_log(
     for display in the Containment Vaults, Reliquary Pagoda, Private Vault, and Agent Dossier UI.
     Also ratchets the account-wide `user_folklore_codex` + session `anomaly_field_log` & cooldowns!
     """
-    from mechanics.social.factions import get_anomalous_faction_state
+    from mechanics.social.factions.factions_engine import get_anomalous_faction_state
 
     sess = db.get_session(session_id) or {}
     bp_resolved = dict(blueprint) if isinstance(blueprint, dict) else None

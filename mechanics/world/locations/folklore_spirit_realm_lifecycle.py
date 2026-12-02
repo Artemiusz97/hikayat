@@ -880,7 +880,7 @@ def backfill_folklore_spirit_realm_v64(
             isinstance(e, dict) and e.get("folklore_village") == "ghoul" for e in cur_roster
         )
         if not has_ghoul_roster:
-            from mechanics.social.folklore_roster import ensure_folklore_villager_roster
+            from mechanics.characters.rosters.folklore_roster import ensure_folklore_villager_roster
             ensure_folklore_villager_roster(sid, scen_key=scen, persist_db=True, conn=conn)
             sid_changed = True
 

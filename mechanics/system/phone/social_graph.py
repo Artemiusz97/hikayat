@@ -35,7 +35,7 @@ def _parse_contact_binfo(contact: dict | None) -> dict:
 def _is_blocked_or_deceased_contact(contact: dict | None) -> bool:
     if not isinstance(contact, dict):
         return False
-    from mechanics.social.relationships import is_contact_blocked
+    from mechanics.social.relationships.relationships_engine import is_contact_blocked
     b_info = _parse_contact_binfo(contact)
     return bool(is_contact_blocked(contact) or contact.get("deceased") or b_info.get("deceased"))
 
@@ -53,7 +53,7 @@ def _is_peerpulse_or_dm_connected(
     """
     if not isinstance(contact, dict) or _is_blocked_or_deceased_contact(contact):
         return False
-    from mechanics.social.relationships import can_player_dm_contact
+    from mechanics.social.relationships.relationships_engine import can_player_dm_contact
     b_info = _parse_contact_binfo(contact)
     eff_scen = str(scenario or contact.get("scenario") or b_info.get("scenario") or "")
     if can_player_dm_contact(contact, party_names, scenario=eff_scen):
@@ -95,7 +95,7 @@ def get_mutual_friends_and_ties(session_id: int, user_id: int, target_dict: dict
 
     # Query normalized social graph for true mutual friends
     try:
-        import mechanics.social.relationship_graph as rg
+        import mechanics.social.relationships.relationship_graph as rg
         if char:
             p_key = rg.player_person_key(char.get("id", 0))
             t_key = rg.canonical_person_key(target_dict.get("name", ""))
@@ -120,7 +120,7 @@ def _is_adult_world_row(row: dict, scen_key: str) -> bool:
     """Return True if a roster row represents an adult (not a teen/student or campus_seed student)."""
     if not isinstance(row, dict):
         return False
-    from mechanics.social.roster_tags import (
+    from mechanics.characters.rosters.roster_tags import (
         derive_age_group,
         is_adult_age_group,
         is_youth_age_group,
@@ -174,7 +174,7 @@ def lookup_social_profile(session_id: int, user_id: int, query_name: str) -> dic
     char = db.get_character(user_id)
     q = str(query_name).strip().lower().replace("@", "")
 
-    from mechanics.social.origin_mode import resolve_player_age_profile
+    from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
     is_student = bool(resolve_player_age_profile(session, char).get("is_student"))
 
     target_rec = None
@@ -305,7 +305,7 @@ def lookup_social_profile(session_id: int, user_id: int, query_name: str) -> dic
 
     # 5. Sibling Web & Family Tree lookup from existing contacts
     if not target_rec:
-        from mechanics.social.school_roster import generate_sibling_student_peer
+        from mechanics.characters.rosters.school_roster import generate_sibling_student_peer
         all_contacts = db.get_contacts(session_id)
         for c in all_contacts:
             c_name = c.get("name", "")
@@ -346,7 +346,7 @@ def lookup_social_profile(session_id: int, user_id: int, query_name: str) -> dic
 
     # Check eligibility (faculty/staff/adult citizens cannot be contacts in high school scenarios)
     from catalogs import scenario_data
-    from mechanics import relationships
+    from mechanics.social.relationships import relationships_engine as relationships
     grade_val = target_rec.get("grade", "")
     grade_low = str(grade_val).strip().lower()
     if scenario_data.is_anomalous_high_school_scenario(scen_key):
@@ -577,7 +577,7 @@ def resolve_social_friend_request(session: dict, user_id: int, profile: dict) ->
             or db.get_world_roster_npc(session_id, name, include_legacy_rosters=True)
         )
         if "school" in scen_key or "high_school" in scen_key:
-            from mechanics.social.school_roster import hydrate_school_character
+            from mechanics.characters.rosters.school_roster import hydrate_school_character
             hydrate_school_character(session_id, profile.get("raw_record") or profile)
             if wr_row:
                 db.promote_world_roster_to_contact(
@@ -699,7 +699,7 @@ def discover_suggested_peer(session_id: int, user_id: int) -> dict | None:
     contacts = _safe_get_contacts(session_id, character_id=char.get("id", 0), resolve_relations=False) if char else []
     session = db.get_session(session_id)
     scen_key = session.get("scenario", "high_school_drama") if session else "high_school_drama"
-    from mechanics.social.origin_mode import resolve_player_age_profile
+    from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
 
     is_student = bool(resolve_player_age_profile(session, char).get("is_student"))
     party_npcs = db.get_session_party_npcs(session_id)
@@ -767,7 +767,7 @@ def discover_suggested_peer(session_id: int, user_id: int) -> dict | None:
 
     roster = db.get_school_roster(session_id)
     from catalogs import scenario_data
-    from mechanics import relationships
+    from mechanics.social.relationships import relationships_engine as relationships
     if scenario_data.is_anomalous_high_school_scenario(scen_key):
         eligible_uncontacted = [
             r for r in roster
@@ -791,7 +791,7 @@ def discover_suggested_peer(session_id: int, user_id: int) -> dict | None:
         else:
             chosen = random.choice(eligible_uncontacted)
     else:
-        from mechanics.social.school_roster import generate_dynamic_student_peer
+        from mechanics.characters.rosters.school_roster import generate_dynamic_student_peer
         session = db.get_session(session_id)
         scen_key = session.get("scenario", "high_school_drama") if session else "high_school_drama"
         chosen = generate_dynamic_student_peer(session_id, scen_key=scen_key)
@@ -809,7 +809,7 @@ def get_suggested_peers(session_id: int, user_id: int, limit: int = 12) -> list[
     scen_key = str(session.get("scenario") or "")
     char = db.get_character(user_id)
     char_name = str(char.get("name", "")).strip().lower() if char else ""
-    from mechanics.social.origin_mode import resolve_player_age_profile
+    from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
 
     is_student = bool(resolve_player_age_profile(session, char).get("is_student"))
     party_npcs = db.get_session_party_npcs(session_id)
@@ -1039,7 +1039,7 @@ def evaluate_pre_turn_witness_detection(
             pass
 
     # Check for Public Indecency / Exposure (Invariant 4)
-    from mechanics.social.physical_state import (
+    from mechanics.characters.physical_state import (
         check_venue_indecency_exposure,
         find_player_actor_key,
         is_private_intimate_venue,
@@ -1260,7 +1260,7 @@ def evaluate_pre_turn_witness_detection(
         event_kind = "intimate"
         if session_id and target_npc:
             try:
-                import mechanics.social.relationship_graph as rg
+                import mechanics.social.relationships.relationship_graph as rg
                 prim_partner = rg.get_current_partner(session_id, "player")
                 tgt_canon = rg.canonical_person_key(target_npc)
                 if prim_partner and prim_partner.get("person_key") and prim_partner.get("person_key") != tgt_canon:
@@ -1294,8 +1294,8 @@ def evaluate_pre_turn_witness_detection(
     ) if (session_id and not candidate_pool and not occluded_colocated_only and (is_illicit or is_romantic_or_intimate or is_public_exposure)) else []
 
     if session_id and (candidate_pool or nearby_pool):
-        from mechanics.social.epistemic_engine import detect_scene_witnesses
-        from mechanics.social.epistemic_propagation import extract_player_concealment_garments
+        from mechanics.social.epistemic.epistemic_engine import detect_scene_witnesses
+        from mechanics.social.epistemic.epistemic_propagation import extract_player_concealment_garments
         act_ctx = {
             "intent": "stealth_covert" if is_overt_crime else ("intimate_act" if is_romantic_or_intimate else "general_action"),
             "category": "crime" if is_overt_crime else ("affair" if event_kind == "secret_affair" else "secret"),
@@ -1376,7 +1376,7 @@ def evaluate_pre_turn_witness_detection(
     affair_confrontation_triggered = False
     if event_kind == "secret_affair" and session_id and uncontained_exists and not culprit_unknown:
         try:
-            import mechanics.social.relationship_graph as rg
+            import mechanics.social.relationships.relationship_graph as rg
             prim_partner = rg.get_current_partner(session_id, "player")
             if prim_partner and prim_partner.get("person_key"):
                 prim_key = str(prim_partner["person_key"])

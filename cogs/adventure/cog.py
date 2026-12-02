@@ -569,7 +569,7 @@ class AdventureCog(commands.Cog, GameLoopMixin, MerchantMixin, FactionMixin, Wor
               for uid in session["turn_order"]]
         ))
         scen_key = session.get("scenario", "fantasy")
-        from mechanics.social.factions import ensure_session_factions_seeded
+        from mechanics.social.factions.factions_engine import ensure_session_factions_seeded
         await adb(ensure_session_factions_seeded, session["id"], scen_key)
         from mechanics.world.world_forge.seeder import forge_world_state
         await forge_world_state(session, party)

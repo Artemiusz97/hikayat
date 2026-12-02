@@ -23,7 +23,7 @@ def build_waypoint_prompt_block(session_id: int, current_location: str, destinat
     ctx = session.get("_ctx") if isinstance(session, dict) else None
     if session_id:
         try:
-            from mechanics.social.physical_state import is_erotic_intimate_contact
+            from mechanics.characters.physical_state import is_erotic_intimate_contact
             phys_st = (session.get("physical_state") if isinstance(session, dict) else None) or db.get_session_physical_state(session_id)
             if isinstance(phys_st, dict):
                 ic_str = str(phys_st.get("intimate_contact", "") or "")

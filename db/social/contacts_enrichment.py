@@ -35,7 +35,7 @@ def _merge_basic_info_safely(existing_info: dict | None, incoming_info: dict | N
         or ("age_group" in merged)
     )
     if has_age_key:
-        from mechanics.social.roster_tags import resolve_immutable_age_group
+        from mechanics.characters.rosters.roster_tags import resolve_immutable_age_group
         resolved_age = resolve_immutable_age_group(
             existing_info if isinstance(existing_info, dict) else None,
             incoming_info if isinstance(incoming_info, dict) else None,
@@ -277,7 +277,7 @@ def _enrich_contact_basic_info(
 
     npc_slug = name_clean.lower().replace(" ", "_")
     name_low = name_clean.lower()
-    from mechanics.social.roster_tags import AGE_GROUP_TEEN, is_adult_age_group, is_child_age_group, normalize_age_group
+    from mechanics.characters.rosters.roster_tags import AGE_GROUP_TEEN, is_adult_age_group, is_child_age_group, normalize_age_group
 
     # 1. Cross-reference school_directory
     try:
@@ -491,7 +491,7 @@ def _enrich_contact_basic_info(
 
     # 4b. Extract race from character text and narrative if still missing
     if _is_empty_info_val(info.get("race")):
-        from mechanics.social.races import extract_race_from_text
+        from mechanics.characters.races import extract_race_from_text
         inferred_race = extract_race_from_text(
             text=f"{char_blob} | {scene_narr}",
             scen_key=scenario,

@@ -133,10 +133,10 @@ def upsert_lorebook_entity(session_id: int, entity_type: str, name: str,
             else:
                 final_race = race or existing_race or ""
 
-            import mechanics.social.persona as persona
+            import mechanics.intimacy as intimacy
             existing_app = json.loads(existing["appearance_json"] or "{}")
             incoming_app = appearance if isinstance(appearance, dict) else (json.loads(app_json) if app_json and app_json != "{}" else {})
-            merged_app = persona.merge_appearance_safely(existing_app, incoming_app)
+            merged_app = intimacy.merge_appearance_safely(existing_app, incoming_app)
             final_app_json = json.dumps(merged_app)
 
             # If existing status is something terminal like 'deceased', usually it shouldn't be blindly overwritten
@@ -255,7 +255,7 @@ def get_known_world_data(session_id: int) -> dict:
             lore[etype].append(d)
 
     contacts = []
-    import mechanics.social.persona as persona
+    import mechanics.characters.persona as persona
     for r in contact_rows:
         d = dict(r)
         try:

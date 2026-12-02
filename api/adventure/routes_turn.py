@@ -101,7 +101,7 @@ async def _execute_action_locked(
         else:
             choices = [dict(c) for c in raw_db_choices if isinstance(c, dict)]
 
-        from mechanics.social.conversation_choices import (
+        from mechanics.social.conversation.conversation_choices import (
             ensure_active_dialogue_exit_choice,
             has_dialogue_exit_choice,
         )

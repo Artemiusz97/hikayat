@@ -15,8 +15,8 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Set, Tuple
 import discord
 
 import db
-from mechanics.social import relationship_graph as rg
-from mechanics.social.relationships import (
+from mechanics.social.relationships import relationship_graph as rg
+from mechanics.social.relationships.relationships_engine import (
     can_player_dm_contact,
     enrich_contact_dossier,
     get_relationship_tier,
@@ -130,7 +130,7 @@ def format_discord_known_wardrobe_value(
     if not isinstance(known_wardrobe, Mapping):
         return ""
     try:
-        from mechanics.social.locales import get_wardrobe_labels
+        from mechanics.social.conversation.locales import get_wardrobe_labels
 
         lbl = get_wardrobe_labels(lang)
     except Exception:
@@ -287,7 +287,7 @@ def preload_discord_social_context(
             reveal_debug = False
             ui_lang = "en"
         try:
-            from mechanics.social.relationships import resolve_session_player_character
+            from mechanics.social.relationships.relationships_engine import resolve_session_player_character
 
             char_row = resolve_session_player_character(
                 session_id=sid,
@@ -795,7 +795,7 @@ def build_acquaintance_detail_embed(
     reveal_debug: bool = False,
 ) -> discord.Embed:
     """Build the Discord detail embed for a single read-only Acquaintance."""
-    from mechanics.social.roster_tags import AGE_GROUP_LABELS, resolve_character_badges
+    from mechanics.characters.rosters.roster_tags import AGE_GROUP_LABELS, resolve_character_badges
 
     name = str(acquaintance.get("name") or "Unknown")
     workplace = str(acquaintance.get("workplace_label") or acquaintance.get("role") or "Acquaintance")

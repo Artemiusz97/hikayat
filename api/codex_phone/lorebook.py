@@ -80,8 +80,8 @@ def _format_world_lore_entity_for_ui(ent: dict[str, Any]) -> dict[str, Any]:
 @router.get("/api/lorebook/{session_id}")
 async def get_lorebook(session_id: int, user_id: int | None = Query(None), request: Request = None):
     """Fetches lorebook entities grouped by category, restricting person entities to discovered characters."""
-    from mechanics.social.persona import infer_contact_gender
-    from mechanics.social.persona.intimacy.appearance import normalize_appearance
+    from mechanics.characters.persona import infer_contact_gender
+    from mechanics.intimacy.appearance import normalize_appearance
 
     user_id = user_id if isinstance(user_id, (int, str)) and not isinstance(user_id, bool) else None
     raw_sess = await adb(db.get_session, session_id)
@@ -107,7 +107,7 @@ async def get_lorebook(session_id: int, user_id: int | None = Query(None), reque
     from catalogs import scenario_data as _sd_lore
 
     if _sd_lore.is_anomalous_incursions_scenario(scen_key):
-        from mechanics.social.agent_roster import prune_unmet_preseeded_special_agents
+        from mechanics.characters.rosters.agent_roster import prune_unmet_preseeded_special_agents
 
         await adb(prune_unmet_preseeded_special_agents, session_id)
 
@@ -130,7 +130,7 @@ async def get_lorebook(session_id: int, user_id: int | None = Query(None), reque
         if isinstance(p, dict) and p.get("name")
     } | {str(p).strip().lower() for p in (party_npcs or []) if isinstance(p, str) and p.strip()}
 
-    from mechanics.social.relationships import (
+    from mechanics.social.relationships.relationships_engine import (
         collect_met_npc_names,
         is_npc_discovered_by_player,
         is_unlocked_contact,

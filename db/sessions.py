@@ -112,7 +112,7 @@ def _hydrate_session_row(row: Any, conn: sqlite3.Connection, *, include_heavy_st
     raw_phys_str = d.pop("physical_state_json", None) or "{}"
     if include_heavy_state:
         try:
-            from mechanics.social.physical_state import materialize_session_physical_state
+            from mechanics.characters.physical_state import materialize_session_physical_state
             mat_phys = materialize_session_physical_state(sid, conn=conn)
             d["physical_state"] = mat_phys if mat_phys else json.loads(raw_phys_str)
         except Exception:
@@ -379,7 +379,7 @@ def save_session_scene(session_id: int, scene_title: str, narrative: str, choice
         cols = ", ".join(f"{k}=?" for k in fields)
         if phys_dict_to_sync is not None:
             try:
-                import mechanics.social.physical_state as ps
+                import mechanics.characters.physical_state as ps
                 ps.sync_state_dict_to_db(session_id, phys_dict_to_sync, conn=conn)
             except Exception:
                 pass
@@ -490,7 +490,7 @@ def update_session(session_id: int, **kwargs):
         cols = ", ".join(f"{k}=?" for k in fields)
         if phys_update_to_sync is not None:
             try:
-                import mechanics.social.physical_state as ps
+                import mechanics.characters.physical_state as ps
                 ps.sync_state_dict_to_db(session_id, phys_update_to_sync, conn=conn)
             except Exception:
                 pass
@@ -724,7 +724,7 @@ def get_session_physical_state(session_id: int) -> dict:
     """Materializes session physical state from normalized actor_physical_states + actor_garments and room metadata."""
     if not session_id:
         return {}
-    import mechanics.social.physical_state as ps
+    import mechanics.characters.physical_state as ps
     with get_conn() as conn:
         return ps.materialize_session_physical_state(session_id, conn=conn)
 
@@ -733,7 +733,7 @@ def update_session_physical_state(session_id: int, physical_state: dict, sync_ta
     """Persists actor physical state & garments exclusively to normalized tables, storing only scene-level room metadata on sessions."""
     if not session_id:
         return
-    import mechanics.social.physical_state as ps
+    import mechanics.characters.physical_state as ps
     with get_conn() as conn:
         if isinstance(physical_state, dict):
             if sync_tables:
@@ -751,17 +751,17 @@ def update_session_physical_state(session_id: int, physical_state: dict, sync_ta
 
 def get_actor_physical_state(session_id: int, canonical_key: str) -> Optional[dict]:
     """Returns normalized physical state dict for an actor including garments."""
-    import mechanics.social.physical_state as ps
+    import mechanics.characters.physical_state as ps
     return ps.get_actor_physical_state(session_id, canonical_key)
 
 def get_all_actor_physical_states(session_id: int) -> list[dict]:
     """Returns all normalized actor physical states for a session."""
-    import mechanics.social.physical_state as ps
+    import mechanics.characters.physical_state as ps
     return ps.get_all_actor_physical_states(session_id)
 
 def get_actor_garments(session_id: int, actor_key: str) -> list[dict]:
     """Returns garments for a specific actor in a session."""
-    import mechanics.social.physical_state as ps
+    import mechanics.characters.physical_state as ps
     return ps.get_actor_garments(session_id, actor_key)
 
 def get_session_time(session_id: int) -> tuple[int, int, int]:
@@ -1338,8 +1338,8 @@ def rollback_session_normalized_state_after_turn(
             "realms_unpacified": 0,
             "vessels_reverted": 0,
         }
-    import mechanics.social.relationship_graph as rg
-    from mechanics.social.persona.intimacy.ledger import delete_intimate_events_after_turn
+    import mechanics.social.relationships.relationship_graph as rg
+    from mechanics.intimacy.ledger import delete_intimate_events_after_turn
     from .world_events import rollback_world_events_after_turn
     from .dossiers import rollback_quest_dossiers_after_turn, rollback_session_anomaly_logs_after_turn
     from .memory import MAX_ROLLING_DIGEST_BULLETS, rebuild_session_digests_fts

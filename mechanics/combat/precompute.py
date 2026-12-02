@@ -229,7 +229,7 @@ def _hydrate_friendly_allies(
         if not p_name_c:
             continue
         if is_anom_combat:
-            from mechanics.social.anomalous_npc_tags import hydrate_anomalous_npc_profile
+            from mechanics.characters.rosters.anomalous_npc_tags import hydrate_anomalous_npc_profile
             prof = hydrate_anomalous_npc_profile(
                 p_comp, session_id=sess_id_cbt, scen_key=scen_cbt, player_level=lead_lvl_cbt, is_party_companion=True
             )
@@ -284,7 +284,7 @@ def _hydrate_friendly_allies(
             seen_ally_names.add(n_nm.lower())
             continue
         if is_anom_combat:
-            from mechanics.social.anomalous_npc_tags import (
+            from mechanics.characters.rosters.anomalous_npc_tags import (
                 TAG_CIVILIAN,
                 TAG_FOLKLORE_VILLAGER,
                 TAG_SPECIAL_AGENT,

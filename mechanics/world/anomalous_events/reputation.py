@@ -29,7 +29,7 @@ def resolve_anomalous_emergency_extraction(
     - Restores Player HP & MP to 50% of Max, clears `nearby_enemies`, advances time by +120 minutes,
       and preserves active quests/bounties so the player can retry.
     """
-    from mechanics.social.factions import get_anomalous_faction_state
+    from mechanics.social.factions.factions_engine import get_anomalous_faction_state
     from mechanics.world.locations.seeds import get_session_urban_zone_name, get_session_urban_facility_name
 
     sess = db.get_session(session_id) or {}
@@ -51,7 +51,7 @@ def resolve_anomalous_emergency_extraction(
     arch = str(fac_state.get("faction_archetype_key") or "public_agency")
 
     current_gold = max(0, int(char.get("gold", 0) or 0))
-    from mechanics.social.origin_mode import is_student_operative
+    from mechanics.characters.rosters.origin_mode import is_student_operative
     from mechanics.world.world_schedule import is_campus_node_or_location
     if scenario_data.is_anomalous_high_school_scenario(scen_key) and is_student_operative(sess):
         cur_loc = str(sess.get("current_location") or "")
@@ -178,7 +178,7 @@ def process_anomalous_daily_rollover(
     4. Auto-dispatches today's Mandatory Daily Bounty via Morning SMS into Active Quests.
     5. Rolls 2-3 new optional Daily Anomalous Incursions (expiring yesterday's with 0 penalty).
     """
-    from mechanics.social.factions import (
+    from mechanics.social.factions.factions_engine import (
         get_anomalous_faction_state,
         save_anomalous_faction_state,
         update_agent_promotion_reputation,
@@ -232,7 +232,7 @@ def process_anomalous_daily_rollover(
                     db.apply_hp_mp_delta(uid, gold_delta=salary_paid)
             notices.append(f"💳 Direct Deposit: +{salary_paid}G Public Agency Daily Salary ({t_info['title']}).")
 
-    from mechanics.social.origin_mode import is_student_operative, STUDENT_DAILY_ALLOWANCE_GOLD
+    from mechanics.characters.rosters.origin_mode import is_student_operative, STUDENT_DAILY_ALLOWANCE_GOLD
     if scenario_data.is_anomalous_high_school_scenario(scen_key) and is_student_operative(sess):
         allowance = STUDENT_DAILY_ALLOWANCE_GOLD * days_elapsed
         target_uids = party_uids if party_uids else ([host_uid] if host_uid else [])
@@ -385,7 +385,7 @@ def resolve_anomalous_starting_location(
         f_name = "Modest Rented Walk-Up Apartment"
         fallback_loc = f"{z_name} ➔ {f_name} ➔ Rented Studio Unit"
     elif fac_clean == "student_freelancer":
-        from mechanics.social.origin_mode import get_session_student_grade
+        from mechanics.characters.rosters.origin_mode import get_session_student_grade
         from mechanics.world.locations.seeds import get_session_school_name
         grade = get_session_student_grade(db.get_session(session_id) or {})
         grade_node_map = {
@@ -444,13 +444,13 @@ def bootstrap_anomalous_session(
     seeds World-Ending Anomaly blueprint, sets starting HQ/Home location,
     and dispatches Day 1 Mandatory Bounty + Daily Incursions + Morning SMS alerts.
     """
-    from mechanics.social.factions import (
+    from mechanics.social.factions.factions_engine import (
         ensure_starter_factions,
         join_or_transfer_anomalous_faction,
         get_anomalous_faction_state,
         save_anomalous_faction_state,
     )
-    from mechanics.social.origin_mode import set_session_origin
+    from mechanics.characters.rosters.origin_mode import set_session_origin
 
 
     if scenario_data.is_anomalous_high_school_scenario(scenario_key):
@@ -459,7 +459,7 @@ def bootstrap_anomalous_session(
 
         if eff_origin == "student":
             starting_faction = "student_freelancer"
-    from mechanics.social.agent_roster import ensure_anomalous_agent_roster
+    from mechanics.characters.rosters.agent_roster import ensure_anomalous_agent_roster
     from mechanics.narrative.blueprints import ensure_world_ending_anomaly_blueprint
     from mechanics.narrative.bounty import dispatch_anomalous_mandatory_daily_bounty
 

@@ -669,7 +669,7 @@ def _migrate_clean_cutover_v30(conn: sqlite3.Connection) -> None:
     # 8. Migrate any remaining actor state from sessions.physical_state_json into actor_physical_states/actor_garments
     # and strip legacy "actors" key from sessions.physical_state_json (keeping only room-level scene metadata)
     try:
-        import mechanics.social.physical_state as ps
+        import mechanics.characters.physical_state as ps
         sess_rows = conn.execute(
             "SELECT id, physical_state_json FROM sessions WHERE physical_state_json IS NOT NULL AND physical_state_json != '' AND physical_state_json != '{}'"
         ).fetchall()
@@ -895,15 +895,15 @@ def _migrate_contacts_intimacy_profiles(conn: sqlite3.Connection) -> int:
     5. Cleans up appearance_json so it only contains physical traits.
     """
     import hashlib
-    from mechanics.social.persona.intimacy.ledger import (
+    from mechanics.intimacy.ledger import (
         record_intimate_event,
         compute_intimate_tracks_from_ledger,
     )
-    from mechanics.social.persona.intimacy.generation import (
+    from mechanics.intimacy.generation import (
         generate_past_intimate_history,
         persist_generated_past_history
     )
-    from mechanics.social.persona.intimacy.formatting import is_romantic_milestone_str
+    from mechanics.intimacy.formatting import is_romantic_milestone_str
 
     rows = conn.execute("SELECT * FROM contacts").fetchall()
     migrated_count = 0
@@ -995,7 +995,7 @@ def _migrate_contacts_intimacy_profiles(conn: sqlite3.Connection) -> int:
         if not has_events:
             events_created = 0
             if past_memories:
-                from mechanics.social.persona.intimacy.ledger import parse_past_history_entry_to_events
+                from mechanics.intimacy.ledger import parse_past_history_entry_to_events
                 for pm in past_memories:
                     parsed_evs = parse_past_history_entry_to_events(pm, char_gender=c_gender)
                     for pev in parsed_evs:

@@ -563,8 +563,8 @@ def _post_rematerialize_contacts_relations(load_ctx: dict[str, Any]) -> None:
     new_sid = load_ctx["new_session_id"]
     sess_dict = load_ctx["sess_dict"]
     try:
-        import mechanics.social.relationship_graph as rg
-        import mechanics.social.genealogy as gen
+        import mechanics.social.relationships.relationship_graph as rg
+        import mechanics.characters.genealogy as gen
         from .social import _parse_household_row
         scen_key = str(sess_dict.get("scenario") or "fantasy")
         hh_by_id: dict[int, dict[str, Any]] = {}
@@ -1175,7 +1175,7 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
 
         # Backfill normalized actor_physical_states when loading a pre-v30 save slot
         if legacy_phys_patch and not child_data.get("actor_physical_states"):
-            from mechanics.social import physical_state as ps
+            from mechanics.characters import physical_state as ps
             ps.sync_state_dict_to_db(new_session_id, legacy_phys_patch, conn=conn)
 
         # Backfill Migration 49 zone split & hidden folklore villages when loading a pre-v49 save slot

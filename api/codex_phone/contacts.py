@@ -9,7 +9,7 @@ from fastapi import APIRouter, Query, Request
 
 import db
 from db import adb
-import mechanics.social.relationships
+import mechanics.social.relationships.relationships_engine
 from ..security import verify_session_participant
 from .common import (
     _get_contacts_ro,
@@ -76,7 +76,7 @@ def _preload_fog_of_war_context(
     request_user_id: int = 0,
 ) -> dict:
     """Batch-loads dossier, roster, node, property, tie, and exemption context in O(1) queries."""
-    import mechanics.social.relationship_graph as rg
+    import mechanics.social.relationships.relationship_graph as rg
 
     cid = int(character_id or 0)
     sid = int(session_id or 0)
@@ -159,7 +159,7 @@ def _preload_fog_of_war_context(
         if preloaded_contacts is None:
             try:
                 eff_contacts = (
-                    mechanics.social.relationships.safe_get_contacts(
+                    mechanics.social.relationships.relationships_engine.safe_get_contacts(
                         sid, cid or None, resolve_relations=False, ensure_scene=False
                     )
                     or []
@@ -229,7 +229,7 @@ def _preload_fog_of_war_context(
     eff_player_char: dict[str, Any] | None = dict(preloaded_player_char) if isinstance(preloaded_player_char, dict) else None
     if eff_player_char is None and (cid > 0 or sid > 0 or request_user_id or (isinstance(eff_session, dict) and eff_session.get("host_user_id"))):
         try:
-            _pc_row = mechanics.social.relationships.resolve_session_player_character(
+            _pc_row = mechanics.social.relationships.relationships_engine.resolve_session_player_character(
                 session_id=sid,
                 character_id=cid,
                 user_id=int(request_user_id or 0),
@@ -322,8 +322,8 @@ def _enrich_contact_record(
     party_names: set[str] | None = None,
     fow_context: dict | None = None,
 ) -> dict:
-    from mechanics.social.relationships import enrich_contact_dossier
-    from mechanics.social.roster_tags import resolve_character_badges
+    from mechanics.social.relationships.relationships_engine import enrich_contact_dossier
+    from mechanics.characters.rosters.roster_tags import resolve_character_badges
     from mechanics.world.routine_disclosure import (
         apply_known_routine_to_contact,
         build_known_routine_payload,
@@ -606,7 +606,7 @@ def _build_contacts_and_acquaintances_payload(
     preloaded_session: dict[str, Any] | None = None,
     preloaded_player_char: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    from mechanics.social.relationships import can_player_dm_contact, get_relationship_tier
+    from mechanics.social.relationships.relationships_engine import can_player_dm_contact, get_relationship_tier
 
     fow = _preload_fog_of_war_context(
         session_id,
@@ -732,7 +732,7 @@ async def get_contacts(session_id: int, user_id: int | None = Query(None), reque
     contacts = await _get_contacts_ro(session_id, char_id)
     if not contacts and lookup_uid and char_id != lookup_uid:
         contacts = await _get_contacts_ro(session_id, lookup_uid)
-    from mechanics.social.relationships import collect_met_npc_names, is_unlocked_contact
+    from mechanics.social.relationships.relationships_engine import collect_met_npc_names, is_unlocked_contact
 
     party_npcs = await adb(db.get_session_party_npcs, session_id)
     party_names = {str(p.get("name", "")).strip().lower() for p in (party_npcs or [])}

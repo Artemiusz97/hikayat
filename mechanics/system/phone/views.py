@@ -16,7 +16,7 @@ def _get_session_char_sync(user_id: int, session_id: int | None) -> dict | None:
 
 
 def _contact_has_spirit_relay(contact: dict | None) -> bool:
-    from mechanics.social.folklore_roster import has_spirit_relay_contact
+    from mechanics.characters.rosters.folklore_roster import has_spirit_relay_contact
     return has_spirit_relay_contact(contact)
 
 
@@ -47,9 +47,9 @@ async def _check_discord_comms_gate(
         await interaction.response.send_message(msg, ephemeral=True)
     return False
 from mechanics.items import update_digital_media_image
-from mechanics.social.roster_tags import is_child_record
+from mechanics.characters.rosters.roster_tags import is_child_record
 from .dm_grounding import is_child_dm_intent_blocked, is_child_dm_text_blocked
-from mechanics.social.relationships import (
+from mechanics.social.relationships.relationships_engine import (
     can_player_dm_contact,
     is_contact_blocked,
     is_contact_eligible,
@@ -365,7 +365,7 @@ class PhoneMainView(PhoneOwnerRestrictedView):
         await interaction.response.edit_message(embed=embed, view=view)
 
     async def _open_feed(self, interaction: discord.Interaction):
-        from mechanics.social.origin_mode import resolve_player_age_profile
+        from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
         from .gossip_feed import cleanup_stale_campus_gossip_for_adult, is_stale_campus_gossip_post
 
         await interaction.response.defer()
@@ -414,7 +414,7 @@ class PhoneMainView(PhoneOwnerRestrictedView):
     async def _open_school_bounties(self, interaction: discord.Interaction):
         from game_engine import generate_bounty_board
         from cogs.adventure import _build_bounty_board_embed, BountyBoardView
-        from mechanics.social.origin_mode import resolve_player_age_profile
+        from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
         await interaction.response.defer()
         session, char = await db.adb(
             lambda: (db.get_session(self.session_id), _get_session_char_sync(self.user_id, self.session_id))

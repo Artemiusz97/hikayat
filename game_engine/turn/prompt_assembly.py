@@ -134,7 +134,7 @@ async def assemble_and_call_turn_llm(
     departing_for_schedule = []
     if (new_partners or has_exited_convo) and not _in_intimate_for_core and not is_in_combat(session):
         try:
-            from mechanics.social.conversation_choices import (
+            from mechanics.social.conversation.conversation_choices import (
                 build_conversation_prompt_directive,
                 evaluate_conversation_departure_turn,
             )
@@ -168,7 +168,7 @@ async def assemble_and_call_turn_llm(
                     ]
                     if not _kept_seeds:
                         try:
-                            from mechanics.social import deck as _core_deck
+                            from mechanics.social.conversation import deck as _core_deck
                             _kept_seeds = _core_deck.deal_social_deck_seeds(
                                 session=session,
                                 partners=new_partners,

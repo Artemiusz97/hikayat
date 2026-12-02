@@ -7,9 +7,9 @@ from db import adb
 from db.core.module_proxy import install_submodule_proxy as _install_submodule_proxy
 import game_engine
 import mechanics.narrative.bounty
-import mechanics.social.genealogy
-import mechanics.social.persona
-import mechanics.social.relationships
+import mechanics.characters.genealogy
+import mechanics.characters.persona
+import mechanics.social.relationships.relationships_engine
 from mechanics.system.concurrency import (
     distributed_adventure_lock,
     distributed_session_lock,

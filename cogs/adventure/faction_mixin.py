@@ -3,7 +3,7 @@ import logging
 import discord
 import db
 from db import adb
-from mechanics.social.factions import (
+from mechanics.social.factions.factions_engine import (
     infer_anomalous_faction_archetype,
     is_nsfw_salon_faction,
     is_spirit_court_faction,
@@ -34,14 +34,14 @@ class FactionMixin:
             await interaction.response.send_message("No Faction HQ here.", ephemeral=True)
             return
         
-        from mechanics.social.factions import FactionHQView
+        from mechanics.social.factions.factions_engine import FactionHQView
         view = FactionHQView(self, session_id, session["turn_order"], faction, session=session)
         embed = discord.Embed(title=f"🏛️ {faction.get('name', 'HQ')} Headquarters",
                               description=faction.get("notes", "A bustling center of faction activity."),
                               color=discord.Color.blurple())
         
         rep = faction.get("reputation_score", 0)
-        from mechanics.social.factions import get_faction_tier
+        from mechanics.social.factions.factions_engine import get_faction_tier
         tier = get_faction_tier(rep)
         
         embed.add_field(name="Your Standing", value=f"**{tier['name']}** ({rep:+d})", inline=True)
@@ -75,7 +75,7 @@ class FactionMixin:
                 await interaction.response.send_message(subroom_err, ephemeral=True)
                 return
             if scenario_data.is_anomalous_incursions_scenario(session.get("scenario", "")):
-                from mechanics.social.factions import join_or_transfer_anomalous_faction
+                from mechanics.social.factions.factions_engine import join_or_transfer_anomalous_faction
 
                 target_fac = (
                     infer_anomalous_faction_archetype(faction)
@@ -359,7 +359,7 @@ class FactionMixin:
                 await interaction.response.send_message(subroom_err, ephemeral=True)
                 return
             if scenario_data.is_anomalous_incursions_scenario(session.get("scenario", "")):
-                from mechanics.social.factions import get_anomalous_faction_state
+                from mechanics.social.factions.factions_engine import get_anomalous_faction_state
 
                 a_state = await adb(get_anomalous_faction_state, session_id, user_id)
                 tier = int(a_state.get("promotion_tier", 0) or 0)
@@ -380,7 +380,7 @@ class FactionMixin:
 
             char = await adb(db.get_character, user_id, session_id=session_id)
             rep = faction.get("reputation_score", 0)
-            from mechanics.social.factions import get_eligible_rank, get_rank_title, get_incumbent_at_rank, get_promotion_trial_directive
+            from mechanics.social.factions.factions_engine import get_eligible_rank, get_rank_title, get_incumbent_at_rank, get_promotion_trial_directive
 
             template = faction.get("hierarchy_template", "default")
             eligible = get_eligible_rank(template, rep)
@@ -397,7 +397,7 @@ class FactionMixin:
             if not incumbent_name:
                 # Slot is vacant or already held by a player (edge case), auto-promote
                 new_title = get_rank_title(template, target_rank)
-                from mechanics.social.factions import promote_player_in_roster
+                from mechanics.social.factions.factions_engine import promote_player_in_roster
                 new_roster = promote_player_in_roster(roster, char["name"], target_rank, template)
                 await adb(db.update_faction_leadership_roster, session_id, faction["faction_id"], new_roster)
                 await adb(db.set_character_faction_membership, char["id"], faction["faction_id"], target_rank, new_title)

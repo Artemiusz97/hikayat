@@ -104,7 +104,7 @@ async def _finalize_and_save_scene(
         )
         cleaned_choices = list(cleaned_choices or [])
 
-    from mechanics.social.conversation_choices import (
+    from mechanics.social.conversation.conversation_choices import (
         ensure_active_dialogue_exit_choice,
         has_dialogue_exit_choice,
     )
@@ -896,7 +896,7 @@ async def _resolve_action_inner(
                             if _trk in ("romantic", "romance", "lover", "spouse") or _new_sc >= 70:
                                 handle_mid_rumor_npc_promotion(session_id, npc_name=str(_ru["name"]))
                             if _is_fk_scen and (_trk in ("romantic", "romance", "lover", "spouse", "friend") or _new_sc >= 30):
-                                from mechanics.social.folklore_roster import (
+                                from mechanics.characters.rosters.folklore_roster import (
                                     befriend_folklore_villager,
                                     get_folklore_villager_spec,
                                     shift_kitsune_form,
@@ -1007,7 +1007,7 @@ async def _resolve_action_inner(
                 turn_ctx.notices.sync_from_outcome(outcome)
 
             # Re-tag quest choices now that arrival/skill_check waypoint progression has unlocked next stages
-            from mechanics.social.physical_state import is_erotic_intimate_contact as _ts_is_erotic
+            from mechanics.characters.physical_state import is_erotic_intimate_contact as _ts_is_erotic
             _ts_phys = (
                 (outcome.get("_physical_state") if isinstance(outcome, dict) else None)
                 or turn_ctx.world_stage.physical_state
@@ -1076,7 +1076,7 @@ async def _resolve_action_inner(
                     enriched_c = prune_completed_stage_choices(enriched_c, outcome.get("_waypoint_notices") or [])
                     if enriched_c:
                         if eff_dp_list:
-                            from mechanics.social.conversation_choices import (
+                            from mechanics.social.conversation.conversation_choices import (
                                 enforce_conversation_choice_bands,
                                 pin_dialogue_exit_last,
                             )

@@ -295,7 +295,7 @@ def _apply_immutable_roster_age_group(
         or "age_group" in in_meta
         or "age_group" in merged_basic
     ):
-        from mechanics.social.roster_tags import resolve_immutable_age_group
+        from mechanics.characters.rosters.roster_tags import resolve_immutable_age_group
         resolved_age = resolve_immutable_age_group(
             ex_meta,
             in_meta,
@@ -863,7 +863,7 @@ def heal_world_roster_npc_employment(
         def _apply_heal_age(target_info: dict[str, Any], orig_info: Mapping[str, Any]) -> None:
             inc_map = basic_info_updates if isinstance(basic_info_updates, Mapping) else {}
             if allow_demographic_heal:
-                from mechanics.social.roster_tags import normalize_age_group
+                from mechanics.characters.rosters.roster_tags import normalize_age_group
 
                 inc_ag = normalize_age_group(inc_map.get("age_group")) if "age_group" in inc_map else ""
                 orig_ag = normalize_age_group(orig_info.get("age_group"))
@@ -1260,7 +1260,7 @@ def batch_commit_opening_npcs(
     from .sessions import get_session_party_npcs
     from .social import get_contact
     from .world import upsert_lorebook_entity
-    from mechanics.social.relationships import (
+    from mechanics.social.relationships.relationships_engine import (
         is_contact_eligible,
         should_promote_roster_npc_to_contact,
     )

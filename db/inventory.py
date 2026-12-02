@@ -708,7 +708,7 @@ def equip_item(
                     if active_sid_check is None and not cand_sid:
                         active_sid_check = db.get_active_session_id_for_user(user_id)
                     if active_sid_check:
-                        import mechanics.social.physical_state as ps
+                        import mechanics.characters.physical_state as ps
                         p_state = ps.get_actor_physical_state(active_sid_check, char.get("name", "Hero"), conn=conn) or ps.get_actor_physical_state(active_sid_check, "player", conn=conn)
                         if p_state:
                             has_other_hand = bool(conn.execute(
@@ -837,7 +837,7 @@ def _sync_equipment_to_physical_state(
         if not active_sid:
             return
         equipment = get_equipment(user_id, char=char)
-        import mechanics.social.physical_state as ps
+        import mechanics.characters.physical_state as ps
 
         player_name = char.get("name", "Hero")
         existing_actor = None

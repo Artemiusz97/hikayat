@@ -114,10 +114,10 @@ def _parse_and_normalize_raw_choices(
 ) -> tuple[list[dict], List[str]]:
     """Stage 1: Parse dialogue partners, normalize raw choice entries, and apply appointment embargo."""
     from mechanics.narrative.intent import IntentContext, resolve_action_intent
-    from mechanics.social.anomalous_npc_tags import TAG_CIVILIAN, classify_anomalous_npc_tag
-    from mechanics.social.intimate_excitement import is_intimate_action_label
-    from mechanics.social.physical_state import is_erotic_intimate_contact
-    from mechanics.social.relationships import normalize_recruitment_choice_label
+    from mechanics.characters.rosters.anomalous_npc_tags import TAG_CIVILIAN, classify_anomalous_npc_tag
+    from mechanics.intimacy.intimate_excitement import is_intimate_action_label
+    from mechanics.characters.physical_state import is_erotic_intimate_contact
+    from mechanics.social.relationships.relationships_engine import normalize_recruitment_choice_label
     from mechanics.world.locations.core import get_primary_location_name
     from mechanics.world.mobility import get_session_dialogue_partners
     from mechanics.world.waypoints import check_location_matches_waypoint
@@ -1275,12 +1275,12 @@ def _finalize_post_enrichment_filters(
         get_scenario_dialogue_fallbacks,
     )
     from mechanics.narrative.intent import IntentContext, resolve_action_intent
-    from mechanics.social.anomalous_npc_tags import (
+    from mechanics.characters.rosters.anomalous_npc_tags import (
         TAG_FOLKLORE_VILLAGER,
         TAG_SPECIAL_AGENT,
         classify_anomalous_npc_tag,
     )
-    from mechanics.social.conversation_choices import (
+    from mechanics.social.conversation.conversation_choices import (
         get_npc_departure_states,
         is_choice_allowed_for_partner_profile,
         resolve_partner_conversation_profile,

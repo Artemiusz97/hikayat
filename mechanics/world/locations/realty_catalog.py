@@ -402,7 +402,7 @@ def _session_is_student(session_or_id: Mapping[str, Any] | int | None) -> bool:
     if session_or_id is None:
         return False
     try:
-        from mechanics.social.origin_mode import is_student_operative
+        from mechanics.characters.rosters.origin_mode import is_student_operative
         return bool(is_student_operative(session_or_id))
     except Exception:
         return False

@@ -492,12 +492,12 @@ async def run_pre_turn_phase(
     if cast_plan.has_exited_convo:
         has_exited_convo = True
 
-    from mechanics.social.physical_state import (
+    from mechanics.characters.physical_state import (
         build_physical_prompt_block,
         is_erotic_intimate_contact as _core_is_erotic,
         detect_intimate_disengagement as _core_is_disengage,
     )
-    from mechanics.social.intimate_excitement import classify_intimate_act as _core_classify_act
+    from mechanics.intimacy.intimate_excitement import classify_intimate_act as _core_classify_act
 
     _pre_phys = ((await adb(db.get_session_physical_state, session.get("id"))) if session.get("id") else None) or session.get("physical_state") or {}
     _pre_ic_str = str(_pre_phys.get("intimate_contact", "") if isinstance(_pre_phys, dict) else "")
@@ -814,7 +814,7 @@ async def run_pre_turn_phase(
     mode = "combat" if (is_in_combat(session) and not _skip_precompute_for_incursion) else "narrative"
     _breach_round_dirs: list[str] = []
     try:
-        from mechanics.social.anomalous_npc_tags import apply_breach_civilian_round_rules
+        from mechanics.characters.rosters.anomalous_npc_tags import apply_breach_civilian_round_rules
         _, _breach_round_dirs = apply_breach_civilian_round_rules(
             session,
             str(session.get("scenario") or ""),
@@ -928,7 +928,7 @@ async def run_pre_turn_phase(
         try:
             from mechanics.world.locations.seeds import is_school_scenario as _is_hs_scen
             if _is_hs_scen(session.get("scenario", "")):
-                from mechanics.social.discreet_encounters import evaluate_high_school_turn_events
+                from mechanics.intimacy.discreet_encounters import evaluate_high_school_turn_events
                 _hs_events = evaluate_high_school_turn_events(
                     session,
                     party,
@@ -1012,7 +1012,7 @@ async def run_pre_turn_phase(
                         is_retry=is_retry,
                     )
                     if _res_dom.get("composure_shift") or _res_dom.get("wet_flag"):
-                        from mechanics.social.physical_state import find_player_actor_key, upsert_actor_physical_state
+                        from mechanics.characters.physical_state import find_player_actor_key, upsert_actor_physical_state
                         _phys_dom = db.get_session_physical_state(_dom_sid)
                         if isinstance(_phys_dom, dict) and isinstance(_phys_dom.get("actors"), dict):
                             _pk_dom = find_player_actor_key(_phys_dom["actors"], party=party, session_id=_dom_sid)
@@ -1064,7 +1064,7 @@ async def run_pre_turn_phase(
 
     pre_intimate_res = None
     if _is_nsfw_pre and _should_run_pre_intimacy:
-        from mechanics.social.intimate_excitement import resolve_pre_turn_intimacy_and_clothing
+        from mechanics.intimacy.intimate_excitement import resolve_pre_turn_intimacy_and_clothing
         pre_intimate_res = resolve_pre_turn_intimacy_and_clothing(
             session, party, actions, new_partners=new_partners
         )

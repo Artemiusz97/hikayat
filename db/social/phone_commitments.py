@@ -10,7 +10,7 @@ def _resolve_phone_contact_keys(conn: sqlite3.Connection, session_id: int, conta
     raw = str(contact_npc_id or "").strip()
     raw_slug = raw.lower().replace(" ", "_")
     try:
-        from mechanics.social.relationship_graph import canonical_person_key
+        from mechanics.social.relationships.relationship_graph import canonical_person_key
         canon_slug = canonical_person_key(raw)
     except Exception:
         canon_slug = raw_slug
@@ -231,7 +231,7 @@ def save_phone_appointment(
         end_day_val = day_val
 
     try:
-        from mechanics.social.relationship_graph import canonical_person_key
+        from mechanics.social.relationships.relationship_graph import canonical_person_key
         canon_npc_id = canonical_person_key(npc_id)
     except Exception:
         canon_npc_id = clean_npc_id

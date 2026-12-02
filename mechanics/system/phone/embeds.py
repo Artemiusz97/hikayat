@@ -230,7 +230,7 @@ def get_phone_branding(
 
     if is_student is None:
         if isinstance(session, dict):
-            from mechanics.social.origin_mode import resolve_player_age_profile
+            from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
             eff_sess = dict(session)
             if scen_key and not eff_sess.get("scenario"):
                 eff_sess["scenario"] = scen_key

@@ -428,7 +428,7 @@ def _remap_campus_node(node_id: str, scen_key: str) -> str:
         if _as_sd.is_anomalous_high_school_scenario(scen_key):
             return "loc_school_athletics"
         return nid
-    from mechanics.social.population_seeder import _remap_node_for_scenario
+    from mechanics.characters.rosters.population_seeder import _remap_node_for_scenario
     return _remap_node_for_scenario(nid, scen_key)
 
 
@@ -444,7 +444,7 @@ def _resolve_campus_seed_student_schedule(
     work_node: str,
     hangout_node: str,
 ) -> Dict[str, str]:
-    from mechanics.social.town_roster import is_student_on_part_time_shift, remap_town_node_for_scenario
+    from mechanics.characters.rosters.town_roster import is_student_on_part_time_shift, remap_town_node_for_scenario
 
     basic = eff.get("basic_info") if isinstance(eff.get("basic_info"), Mapping) else {}
     grade_low = str(eff.get("grade") or basic.get("grade") or "").strip().lower()
@@ -798,7 +798,7 @@ def resolve_anchor_schedule_nodes(
         roles[phase_key] = role_now
         roles[canon_key] = role_now
         if basic.get("part_time_shift"):
-            from mechanics.social.town_roster import is_student_on_part_time_shift, remap_town_node_for_scenario
+            from mechanics.characters.rosters.town_roster import is_student_on_part_time_shift, remap_town_node_for_scenario
             pt_spec = is_student_on_part_time_shift(eff, current_day, safe_min, session_id=int(session_id or 0))
             if pt_spec and pt_spec.get("venue_node_id"):
                 pt_venue = remap_town_node_for_scenario(str(pt_spec["venue_node_id"]), scen_key)
@@ -843,7 +843,7 @@ def is_npc_on_active_shift(
     basic = eff.get("basic_info") if isinstance(eff.get("basic_info"), Mapping) else {}
     safe_min = int(current_minute) % 1440
     if basic.get("part_time_shift"):
-        from mechanics.social.town_roster import is_student_on_part_time_shift, remap_town_node_for_scenario
+        from mechanics.characters.rosters.town_roster import is_student_on_part_time_shift, remap_town_node_for_scenario
         pt_spec = is_student_on_part_time_shift(eff, current_day, safe_min, session_id=int(session_id or 0))
         if pt_spec and pt_spec.get("venue_node_id"):
             return True, remap_town_node_for_scenario(str(pt_spec["venue_node_id"]), scen_key)

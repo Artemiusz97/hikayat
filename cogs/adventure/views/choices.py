@@ -541,7 +541,7 @@ class ChoiceView(SessionRestrictedView):
                 self._build_battle_deck_combat(current_menu)
             return
 
-        from mechanics.social.conversation_choices import (
+        from mechanics.social.conversation.conversation_choices import (
             ensure_active_dialogue_exit_choice,
             has_dialogue_exit_choice,
         )
@@ -1219,7 +1219,7 @@ class ChoiceView(SessionRestrictedView):
             await interaction.response.send_message("Session not found.", ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True)
-        from mechanics.social.factions import resolve_board_club_faction_for_location
+        from mechanics.social.factions.factions_engine import resolve_board_club_faction_for_location
         board_club = await adb(
             resolve_board_club_faction_for_location,
             self.session_id,
@@ -1380,7 +1380,7 @@ class SyncChoiceView(SessionRestrictedView):
                 choices = combat_choices[:24]
                 self.choices = list(choices)
         else:
-            from mechanics.social.conversation_choices import (
+            from mechanics.social.conversation.conversation_choices import (
                 ensure_active_dialogue_exit_choice,
                 has_dialogue_exit_choice,
             )
@@ -1737,7 +1737,7 @@ class SyncChoiceView(SessionRestrictedView):
             await interaction.response.send_message("Session not found.", ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True)
-        from mechanics.social.factions import resolve_board_club_faction_for_location
+        from mechanics.social.factions.factions_engine import resolve_board_club_faction_for_location
         board_club = await adb(
             resolve_board_club_faction_for_location,
             self.session_id,

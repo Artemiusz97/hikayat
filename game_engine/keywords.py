@@ -1396,7 +1396,7 @@ def sanitize_npc_pronoun_consistency(
                 raw_g = contacts_map[n_given_low]
         if not raw_g and isinstance(n, dict):
             try:
-                from mechanics.social.persona.core import infer_contact_gender
+                from mechanics.characters.persona.core import infer_contact_gender
                 raw_g = infer_contact_gender(n)
             except Exception:
                 pass
@@ -1913,7 +1913,7 @@ def sanitize_narrator_prose(
             _hier_protocols.extend(_p2n_map.values())
     if not _hier_protocols and isinstance(sess.get("current_npcs"), list) and not _hier_is_breach:
         try:
-            from mechanics.social.hierarchy import resolve_deference_protocol as _kw_resolve_proto
+            from mechanics.social.factions.hierarchy import resolve_deference_protocol as _kw_resolve_proto
             _kw_factions = sess.get("_cached_factions")
             _kw_loc = str(sess.get("current_location") or "")
             _kw_lead_low = str(lead_char_name or "").strip().lower()
@@ -1986,7 +1986,7 @@ def sanitize_narrator_prose(
             text, session=sess, result=result, actions=actions, party=party
         )
         if _hier_protocols and not _hier_is_breach:
-            from mechanics.social.hierarchy import audit_and_guard_hierarchy_quotes
+            from mechanics.social.factions.hierarchy import audit_and_guard_hierarchy_quotes
             text, _f_viols = audit_and_guard_hierarchy_quotes(
                 text,
                 _hier_protocols,

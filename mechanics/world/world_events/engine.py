@@ -106,7 +106,7 @@ def _gather_world_slots(session_id: int, rng: random.Random, template: dict[str,
     tmpl_fams = set((template or {}).get("genre_families") or [])
     is_school_tmpl = bool(tmpl_fams & {"modern_school", "slice_of_life", "minor_high_school"})
     if fac_rows and scenario_data.is_anomalous_high_school_scenario(str(sess.get("scenario") or "")):
-        from mechanics.social.factions import is_school_club_faction
+        from mechanics.social.factions.factions_engine import is_school_club_faction
         domain_facs = [f for f in fac_rows if is_school_club_faction(dict(f)) == is_school_tmpl]
         if domain_facs:
             fac_rows = domain_facs

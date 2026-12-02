@@ -162,7 +162,7 @@ def evaluate_reclamation_milestones(
         if user_id:
             db.apply_hp_mp_delta(int(user_id), gold_delta=250, session_id=int(session_id))
             try:
-                from mechanics.social.factions import update_agent_promotion_reputation
+                from mechanics.social.factions.factions_engine import update_agent_promotion_reputation
                 update_agent_promotion_reputation(
                     session_id=int(session_id), delta_rep=15, reason="Outer Cordon Reclamation (10 Sites)", user_id=int(user_id)
                 )
@@ -189,7 +189,7 @@ def evaluate_reclamation_milestones(
         )
         if user_id:
             try:
-                from mechanics.social.factions import update_agent_promotion_reputation
+                from mechanics.social.factions.factions_engine import update_agent_promotion_reputation
                 update_agent_promotion_reputation(
                     session_id=int(session_id), delta_rep=30, reason="Metropolitan Warden Commendation (36/36 Sites)", user_id=int(user_id)
                 )
@@ -268,7 +268,7 @@ def complete_site_pacification(
         db.apply_hp_mp_delta(uid, gold_delta=gold_gain, session_id=int(session_id))
         db.add_xp(uid, xp_gain, session_id=int(session_id))
         try:
-            from mechanics.social.factions import update_agent_promotion_reputation
+            from mechanics.social.factions.factions_engine import update_agent_promotion_reputation
             update_agent_promotion_reputation(
                 session_id=int(session_id),
                 delta_rep=rep_gain,
@@ -482,7 +482,7 @@ def resolve_site_harvest_action(
         world_nodes=nodes,
     )
 
-    from mechanics.social.factions import faction_bonus_active, get_anomalous_faction_state
+    from mechanics.social.factions.factions_engine import faction_bonus_active, get_anomalous_faction_state
 
     f_state = get_anomalous_faction_state(int(session_id)) if session_id else {}
     p_arch = str((f_state or {}).get("faction_archetype_key") or "").strip().lower()

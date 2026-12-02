@@ -21,12 +21,12 @@ def _hydrate_intimate_scene_state(
     raw_choices_empty: bool,
 ) -> dict[str, Any]:
     """Hydrate physical, excitement, refractory, and blueprint state for active dialogue/intimate partners."""
-    from mechanics.social.intimate_excitement import (
+    from mechanics.intimacy.intimate_excitement import (
         build_intimate_choice_blueprints,
         infer_last_act_from_state,
         is_in_refractory_cooldown,
     )
-    from mechanics.social.physical_state import _match_actor_key, is_erotic_intimate_contact
+    from mechanics.characters.physical_state import _match_actor_key, is_erotic_intimate_contact
     from mechanics.world.mobility import get_session_dialogue_partners
 
     is_active_intimate = False
@@ -357,16 +357,16 @@ def _filter_and_enrich_dialogue_choices(
         classify_action_intent,
         is_conversational_exit,
     )
-    from mechanics.social.agent_roster import evaluate_anomalous_companion_recruitment
-    from mechanics.social.anomalous_npc_tags import TAG_CIVILIAN, classify_anomalous_npc_tag
-    from mechanics.social.intimate_excitement import (
+    from mechanics.characters.rosters.agent_roster import evaluate_anomalous_companion_recruitment
+    from mechanics.characters.rosters.anomalous_npc_tags import TAG_CIVILIAN, classify_anomalous_npc_tag
+    from mechanics.intimacy.intimate_excitement import (
         INTIMATE_CHOICE_KEYWORDS,
         INTIMATE_EXIT_KEYWORDS,
         has_state_contradiction_in_choice,
         matches_boundary,
         sanitize_scunthorpe_text,
     )
-    from mechanics.social.relationships import (
+    from mechanics.social.relationships.relationships_engine import (
         can_trigger_romantic_confession,
         get_scenario_recruitment_phrasing,
         is_romantic_confession_intent,

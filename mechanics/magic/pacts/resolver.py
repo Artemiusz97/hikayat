@@ -350,7 +350,7 @@ def has_companion_vault_sponsorship(
         c_fac = str(b_info.get("faction_id") or c.get("faction_id") or "").strip().lower()
         if not c_fac:
             try:
-                from mechanics.social.agent_roster import find_special_agent_by_name
+                from mechanics.characters.rosters.agent_roster import find_special_agent_by_name
                 ag = find_special_agent_by_name(sid, c_name, scen_key=str(session.get("scenario") or ""))
                 if ag:
                     c_fac = str(ag.get("faction_id") or "").strip().lower()
@@ -408,7 +408,7 @@ def can_perform_peaceful_medical_or_shrine_scrub(
             player_arch = str(fac_st.get("faction_archetype_key") or "").strip().lower()
         if not player_arch and session.get("id"):
             try:
-                from mechanics.social.factions import get_anomalous_faction_state
+                from mechanics.social.factions.factions_engine import get_anomalous_faction_state
                 player_arch = str(
                     (get_anomalous_faction_state(int(session["id"])) or {}).get("faction_archetype_key") or ""
                 ).strip().lower()
@@ -555,14 +555,14 @@ def get_available_patrons_for_context(
     player_fac_rank = 1
     if sid:
         try:
-            from mechanics.social.factions import get_anomalous_faction_state
+            from mechanics.social.factions.factions_engine import get_anomalous_faction_state
             f_st = get_anomalous_faction_state(sid, user_id=user_id, persist_db=persist_db)
             player_fac_key = str(f_st.get("faction_archetype_key") or "").strip().lower()
             player_fac_rank = int(f_st.get("rank_tier") or f_st.get("rank") or 1)
         except Exception:
             player_fac_key = str(char.get("joined_faction_id") or "").strip().lower()
 
-    from mechanics.social.factions import ANOMALOUS_OUTLAW_ARCHETYPES
+    from mechanics.social.factions.factions_engine import ANOMALOUS_OUTLAW_ARCHETYPES
     is_cult_node = (
         "sub_cult_res_" not in loc_text
         and (
@@ -1080,7 +1080,7 @@ def execute_pact_ritual_action(
         tithe = cur_row.get("tithe_schedule") or {}
         keywords = [str(k).lower() for k in (tithe.get("item_keywords") or ["incense", "charm", "ration", "tonic"])]
         credit_cost = int(tithe.get("credit_fallback") or (50 + int(cur_row.get("unpaid_blood_debt") or 0) * 2))
-        from mechanics.social.factions import faction_bonus_active, get_anomalous_faction_state
+        from mechanics.social.factions.factions_engine import faction_bonus_active, get_anomalous_faction_state
         f_state_feed = get_anomalous_faction_state(sid, uid)
         if faction_bonus_active("cult_faction", f_state_feed):
             credit_cost = max(1, int(round(credit_cost * 0.50)))
@@ -1377,7 +1377,7 @@ def evaluate_post_turn_pact_costs_and_breaches(
             loc_low = _extract_location_corpus(session)
             on_campus = any(w in loc_low for w in ("school", "academy", "campus", "classroom", "hallway", "courtyard", "cafeteria", "gym"))
             if on_campus and not is_sparring_bout:
-                from mechanics.social.anomalous_npc_tags import TAG_CIVILIAN, classify_anomalous_npc_tag
+                from mechanics.characters.rosters.anomalous_npc_tags import TAG_CIVILIAN, classify_anomalous_npc_tag
                 civ_witnesses = [
                     n for n in (session.get("current_npcs") or [])
                     if isinstance(n, dict) and classify_anomalous_npc_tag(n, session_id=int(session_id), scen_key=scen_key) == TAG_CIVILIAN

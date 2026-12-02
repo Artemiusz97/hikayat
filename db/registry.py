@@ -212,7 +212,7 @@ SESSION_TABLE_REGISTRY: tuple[SessionTableSpec, ...] = (
     SessionTableSpec(
         name="intimate_events",
         rollback_mode="handler",
-        rollback_handler="mechanics.social.persona.intimacy.ledger.delete_intimate_events_after_turn",
+        rollback_handler="mechanics.intimacy.ledger.delete_intimate_events_after_turn",
     ),
     SessionTableSpec(
         name="social_persons",
@@ -221,7 +221,7 @@ SESSION_TABLE_REGISTRY: tuple[SessionTableSpec, ...] = (
     SessionTableSpec(
         name="social_ties",
         rollback_mode="handler",
-        rollback_handler="mechanics.social.relationship_graph.rollback_ties_after_turn",
+        rollback_handler="mechanics.social.relationships.relationship_graph.rollback_ties_after_turn",
     ),
     SessionTableSpec(
         name="actor_physical_states",

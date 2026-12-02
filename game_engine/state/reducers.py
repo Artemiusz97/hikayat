@@ -9,7 +9,7 @@ from game_engine.turn_context import (
 )
 from mechanics.narrative.events import bus, LocationChangedEvent, NPCStatusChangedEvent, ItemGiftedEvent, QuestCompletedEvent
 import json
-from mechanics.social.factions import (
+from mechanics.social.factions.factions_engine import (
     guess_hierarchy_template,
     generate_procedural_leadership_roster,
     promote_player_in_roster,
@@ -70,7 +70,7 @@ def _evaluate_npc_milestones(
     """Evaluates intimate and romantic milestones for an NPC from structured action intents.
     Returns: (new_mem, current_intercourse, current_oral, current_manual, track, is_intimate_act, delta_boost)
     """
-    from mechanics.social.persona import (
+    from mechanics.intimacy import (
         transition_oral_experience,
         transition_manual_experience,
         transition_anal_experience,
@@ -255,7 +255,7 @@ def _evaluate_npc_milestones(
 
     # Male Refractory Soft-Gate: prevent penetrative milestone while male protagonist is in refractory
     if session and isinstance(session, dict) and sub_intent in ("intercourse", "anal_give") and is_player_perspective:
-        from mechanics.social.intimate_excitement import is_in_refractory_cooldown
+        from mechanics.intimacy.intimate_excitement import is_in_refractory_cooldown
         _phys_st = session.get("_physical_state") or session.get("physical_state") or {}
         if isinstance(_phys_st, dict):
             _in_refr, _ = is_in_refractory_cooldown(session, _phys_st)
@@ -582,7 +582,7 @@ def _reduce_quests_and_waypoints(
 def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, outcome: dict, mp_already_spent: dict, scen_key: str, is_combat: bool, items_gained_by_user: dict, actions: list | None = None):
     """Deterministic Reducer for Character HP/MP, Gold Closed-Loop, Consumables, Status Effects, and Loot."""
     from mechanics.system.phone import scenario_has_smartphone
-    from mechanics.social.intimate_excitement import is_intimate_action_label
+    from mechanics.intimacy.intimate_excitement import is_intimate_action_label
 
     if isinstance(mp_already_spent, bool) or mp_already_spent is None:
         mp_already_spent = {}
@@ -1116,7 +1116,7 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
 
       # Refractory & Climax Cleanse: If in refractory recovery or spent, purge lingering Aroused and Breathless
       try:
-          from mechanics.social.intimate_excitement import is_in_refractory_cooldown, format_partner_recovery_status_tag
+          from mechanics.intimacy.intimate_excitement import is_in_refractory_cooldown, format_partner_recovery_status_tag
           sess_row = session if isinstance(session, dict) and session else (db.get_session(session_id) if session_id else {})
           p_state = (db.get_session_physical_state(session_id) if session_id else None) or (sess_row.get("physical_state") if isinstance(sess_row, dict) else {})
           in_refr_check, refr_mins_check = is_in_refractory_cooldown(sess_row or {}, p_state or {})
@@ -1135,7 +1135,7 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
                   **(p_exc.get("refractory_partners") or {})
               }
               c_name = char.get("name", "") if isinstance(char, dict) else ""
-              from mechanics.social.physical_state import match_actor_key
+              from mechanics.characters.physical_state import match_actor_key
               m_k = match_actor_key(c_name, part_climax_map) if part_climax_map else ""
               char_climaxed_flag = bool(part_climax_map.get(m_k or c_name, False) or p_climax_st.get("partner_climaxed", False))
 
@@ -1176,7 +1176,7 @@ def _reduce_factions(session_id: int, session: dict, outcome: dict, party: list,
     """Extracted Phase 2B Reducer for Faction Discoveries and Promotions."""
     from catalogs.scenario_data import is_mechanic_enabled
     _faction_scen_key = session.get("scenario", "fantasy") if session else "fantasy"
-    from mechanics.social.factions import infer_default_hq_location
+    from mechanics.social.factions.factions_engine import infer_default_hq_location
   
     faction_updates_list = [
         dict(f) for f in (outcome.get("faction_updates", []) or [])
@@ -1353,7 +1353,7 @@ def _reduce_factions(session_id: int, session: dict, outcome: dict, party: list,
   
     if session_id and is_mechanic_enabled(_faction_scen_key, "faction_reputation"):
         try:
-            from mechanics.social.factions import sync_faction_rosters_with_contacts
+            from mechanics.social.factions.factions_engine import sync_faction_rosters_with_contacts
             sync_faction_rosters_with_contacts(session_id)
         except Exception:
             pass
@@ -1680,7 +1680,7 @@ def _reduce_physical_state_and_memories(
     ctx: Optional[TurnExecutionContext] = None,
 ):
     """Extracted Phase 2B Reducer for Physical State, Commitments, and NPC Memories."""
-    from mechanics.social.physical_state import (
+    from mechanics.characters.physical_state import (
         merge_physical_state_updates,
         handle_location_transition,
         _infer_initial_undergarments_state
@@ -1952,8 +1952,8 @@ def _reduce_physical_state_and_memories(
     # 4. Ensure any new NPCs present have baseline physical grounding & resolved schedule wardrobe
     present_npcs = outcome.get("npcs_present") or []
     if isinstance(present_npcs, list) and isinstance(updated_phys.get("actors"), dict):
-        from mechanics.social.physical_state import match_actor_key
-        from mechanics.social.wardrobe.resolver import resolve_actor_wardrobe_state
+        from mechanics.characters.physical_state import match_actor_key
+        from mechanics.characters.wardrobe.resolver import resolve_actor_wardrobe_state
 
         for npc in present_npcs:
             if isinstance(npc, dict) and (
@@ -2033,7 +2033,7 @@ def _reduce_physical_state_and_memories(
     partner = ""
     player_name = "Hero"
     if not is_combat:
-        from mechanics.social.physical_state import (
+        from mechanics.characters.physical_state import (
             is_erotic_intimate_contact,
             detect_intimate_disengagement,
             match_actor_key,
@@ -2142,7 +2142,7 @@ def _reduce_physical_state_and_memories(
                     or any((prev_climax_on_disengage.get("partner_climaxes") or {}).values())
                 )
                 if had_any_climax_dis and not updated_phys["excitement"].get("refractory_until_minute"):
-                    from mechanics.social.intimate_excitement import calculate_refractory_duration
+                    from mechanics.intimacy.intimate_excitement import calculate_refractory_duration
                     sess_dis = session or (db.get_session(session_id) if session_id else {}) or {}
                     p_end_dis = int((p_char.get("end_") or p_char.get("endurance") or 10) if isinstance(p_char, dict) else 10)
                     cd_dur_dis = calculate_refractory_duration(p_end_dis)
@@ -2203,7 +2203,7 @@ def _reduce_physical_state_and_memories(
                                 or any((prev_climax_on_disengage.get("partner_climaxes") or {}).values())
                             )
                             if had_any_climax_sw and not updated_phys["excitement"].get("refractory_until_minute"):
-                                from mechanics.social.intimate_excitement import calculate_refractory_duration
+                                from mechanics.intimacy.intimate_excitement import calculate_refractory_duration
                                 sess_sw = session or (db.get_session(session_id) if session_id else {}) or {}
                                 p_end_sw = int((p_char.get("end_") or p_char.get("endurance") or 10) if isinstance(p_char, dict) else 10)
                                 cd_dur_sw = calculate_refractory_duration(p_end_sw)
@@ -2247,7 +2247,7 @@ def _reduce_physical_state_and_memories(
                 phys_up_dict = {}
 
             # Excitement Meter Step calculation
-            from mechanics.social.intimate_excitement import (
+            from mechanics.intimacy.intimate_excitement import (
                 compute_excitement_step,
                 check_and_resolve_refractory_clock,
                 classify_intimate_act,
@@ -2585,7 +2585,7 @@ def _reduce_physical_state_and_memories(
                 # Invariant 9 (A4): Auto-displace blocking garments when physical genital/chest intimacy succeeds
                 if action_succeeded and isinstance(updated_phys.get("actors"), dict):
                     try:
-                        from mechanics.social.physical_state import enforce_anatomical_barriers_on_act, find_player_actor_key
+                        from mechanics.characters.physical_state import enforce_anatomical_barriers_on_act, find_player_actor_key
                         barrier_cue = f"{act_label} {act_text}".strip()
                         if is_genital_act or any(k in act_text for k in ("suck breast", "fondle breast", "grope breast", "kiss breast", "lick nipple", "suck nipple", "tease nipple")):
                             p_bar_k = find_player_actor_key(updated_phys["actors"], party=party, session_id=session_id) or match_actor_key(player_name, updated_phys["actors"])
@@ -2731,7 +2731,10 @@ def _reduce_physical_state_and_memories(
                                 })
                             # Detect exposed/displaced undergarments & organic Openness unlock on partners
                             _actors_u = updated_phys.get("actors") or {}
-                            from mechanics.social.persona import get_erotic_openness_label, normalize_openness_tier
+                            from mechanics.intimacy import (
+                                get_erotic_openness_label,
+                                normalize_openness_tier,
+                            )
 
                             for _pc_u in (partner_contacts or ([partner_contact] if partner_contact else [])):
                                 if not isinstance(_pc_u, dict) or not _pc_u.get("name"):
@@ -2792,7 +2795,7 @@ def _reduce_physical_state_and_memories(
                                     log.warning("Intimate dossier discovery write failed: %s", _disc_err)
                             if _newly_unlocked_all:
                                 try:
-                                    from mechanics.social.consequences import build_intimate_discovery_pills
+                                    from mechanics.social.relationships.consequences import build_intimate_discovery_pills
                                     _sess_lang = str((sess_dict or session or {}).get("language") or "en")
                                     _int_pills = build_intimate_discovery_pills(_newly_unlocked_all, lang=_sess_lang)
                                     if _int_pills:
@@ -2811,7 +2814,7 @@ def _reduce_physical_state_and_memories(
                         # Invariant 9 (A4): Auto-displace blocking garments if excitement_res upgraded act_type
                         if action_succeeded and isinstance(updated_phys.get("actors"), dict):
                             try:
-                                from mechanics.social.physical_state import enforce_anatomical_barriers_on_act, find_player_actor_key
+                                from mechanics.characters.physical_state import enforce_anatomical_barriers_on_act, find_player_actor_key
                                 barrier_cue = f"{act_label} {act_text}".strip()
                                 p_bar_k = find_player_actor_key(updated_phys["actors"], party=party, session_id=session_id) or match_actor_key(player_name, updated_phys["actors"])
                                 if p_bar_k and p_bar_k in updated_phys["actors"] and isinstance(updated_phys["actors"][p_bar_k], dict):
@@ -3301,7 +3304,7 @@ def _reduce_physical_state_and_memories(
                             p_gen = (pc_item.get("appearance") or {}).get("gender") or pc_item.get("gender") or "Female"
                             if str(p_gen).strip().lower() in ("male", "m"):
                                 try:
-                                    from mechanics.social.intimate_excitement import is_in_refractory_cooldown, format_partner_recovery_status_tag
+                                    from mechanics.intimacy.intimate_excitement import is_in_refractory_cooldown, format_partner_recovery_status_tag
                                     sess_for_clock = session or (db.get_session(session_id) if session_id else {}) or {}
                                     in_refr_p, refr_mins_p = is_in_refractory_cooldown(sess_for_clock, updated_phys)
                                     if not in_refr_p:
@@ -3372,7 +3375,7 @@ def _reduce_physical_state_and_memories(
                         break
         else:
             # Check in-game clock refractory recovery even on disengagement turns
-            from mechanics.social.intimate_excitement import (
+            from mechanics.intimacy.intimate_excitement import (
                 check_and_resolve_refractory_clock,
                 is_in_refractory_cooldown,
                 format_refractory_status_tag,
@@ -3499,7 +3502,7 @@ def _reduce_physical_state_and_memories(
 
 
     # 7. Downed / 0 HP character posture synchronization
-    from mechanics.social.physical_state import match_actor_key
+    from mechanics.characters.physical_state import match_actor_key
     if party and isinstance(party, list):
         for entry in party:
             char = entry[0] if isinstance(entry, (tuple, list)) else entry
@@ -3588,7 +3591,7 @@ def _reduce_physical_state_and_memories(
                 is_redressing = True
                 break
     if is_redressing:
-        from mechanics.social.physical_state import restore_equipped_outfit
+        from mechanics.characters.physical_state import restore_equipped_outfit
         updated_phys = restore_equipped_outfit(updated_phys, party, scen_key=scen_key, session_id=session_id)
         updated_phys["intimate_contact"] = "none"
         if isinstance(updated_phys.get("excitement"), dict):
@@ -3597,7 +3600,7 @@ def _reduce_physical_state_and_memories(
     # 11. Handle putting down carried burden or breaking free from physical restraint
     lead_char = party[0][0] if party and isinstance(party[0], (tuple, list)) else (party[0] if party and isinstance(party[0], dict) else None)
     if lead_char and lead_char.get("name") and updated_phys.get("actors"):
-        from mechanics.social.physical_state import match_actor_key, find_player_actor_key
+        from mechanics.characters.physical_state import match_actor_key, find_player_actor_key
         lead_key = find_player_actor_key(updated_phys["actors"], party=party, session_id=session_id) or match_actor_key(lead_char["name"], updated_phys["actors"])
         if lead_key in updated_phys["actors"]:
             for a in actions:
@@ -3627,14 +3630,14 @@ def _reduce_physical_state_and_memories(
 
     # 11.5 Dynamic Wardrobe State Transitions, Pending Request Commits, Player Cosmetic Sync & Dossier Discovery
     try:
-        from mechanics.social.wardrobe import (
+        from mechanics.characters.wardrobe import (
             ACTIVITY_KITS,
             CORE_WARDROBE_PRESETS,
             evaluate_turn_wardrobe_transitions,
             prepare_witnessed_wardrobe_entries,
             sync_player_cosmetic_slice_of_life_attire,
         )
-        from mechanics.social.physical_state import match_actor_key, is_erotic_intimate_contact
+        from mechanics.characters.physical_state import match_actor_key, is_erotic_intimate_contact
 
         _w_turn = int(
             (ctx.clock.target_turn if ctx is not None and ctx.clock.target_turn else None)
@@ -3780,8 +3783,8 @@ def _reduce_physical_state_and_memories(
 
     # 12. Post-turn choice reconciliation against updated_phys
     try:
-        from mechanics.social.physical_state import is_erotic_intimate_contact as _post_is_erotic
-        from mechanics.social.intimate_excitement import (
+        from mechanics.characters.physical_state import is_erotic_intimate_contact as _post_is_erotic
+        from mechanics.intimacy.intimate_excitement import (
             build_intimate_choice_blueprints,
             has_state_contradiction_in_choice,
         )
@@ -4147,8 +4150,8 @@ def _reduce_physical_state_and_memories(
 
 def _reduce_entities_and_gifts(session_id: int, session: dict, outcome: dict, party: list, actions: list, is_combat: bool, scen_key: str):
     """Extracted Phase 2B Reducer for New Entities, Gifts, and Passive Regen."""
-    from mechanics.social.persona import normalize_appearance
-    from mechanics.social.races import normalize_race
+    from mechanics.intimacy import normalize_appearance
+    from mechanics.characters.races import normalize_race
     # 1. Process pre-turn resolved gifts first (single-source-of-truth)
     pre_gifted = (outcome.get("_pre_turn_gifted") if isinstance(outcome, dict) else None) or []
     if pre_gifted:
@@ -4222,7 +4225,7 @@ def _reduce_entities_and_gifts(session_id: int, session: dict, outcome: dict, pa
         from catalogs import namegen
         if not namegen.is_valid_entity_name(ent_name) or namegen.is_collective_entity_name(ent_name):
             continue
-        import mechanics.social.roster_tags as _rt_ent
+        import mechanics.characters.rosters.roster_tags as _rt_ent
 
         raw_race = entity.get("race") or "" if ent_type.lower() == "person" else ""
         norm_race = normalize_race(raw_race, scen_key=scen_key) if raw_race else raw_race
@@ -4252,7 +4255,7 @@ def _reduce_entities_and_gifts(session_id: int, session: dict, outcome: dict, pa
             age_group=eff_age_group,
         )
   
-        import mechanics.social.persona as persona
+        import mechanics.characters.persona as persona
         clean_desc = persona.sanitize_npc_description(entity.get("description", ""), norm_app)
         raw_turn_narrative = get_combined_narrative(outcome)
   

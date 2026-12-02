@@ -98,7 +98,7 @@ def _extract_outer_clothing_summary(
     if fallback_badge:
         return str(fallback_badge)
     try:
-        from mechanics.social.physical_state import compute_clothing_summary_badge
+        from mechanics.characters.physical_state import compute_clothing_summary_badge
         if clothing:
             return compute_clothing_summary_badge(clothing, gender=gender)
     except Exception:
@@ -192,7 +192,7 @@ def build_examine_snapshot(
     ic_str = str(phys.get("intimate_contact") or "")
     is_intimate = False
     try:
-        from mechanics.social.physical_state import is_erotic_intimate_contact
+        from mechanics.characters.physical_state import is_erotic_intimate_contact
         is_intimate = bool(is_erotic_intimate_contact(ic_str) or "aftercare" in ic_str.lower())
     except Exception:
         is_intimate = False
@@ -314,7 +314,7 @@ def build_examine_snapshot(
             track = str(raw_n.get("track") or matched_contact.get("track") or "platonic")
             rel_tier = "Stranger"
             try:
-                from mechanics.social.relationships import get_relationship_tier
+                from mechanics.social.relationships.relationships_engine import get_relationship_tier
                 tier_obj = get_relationship_tier(aff_score, track=track, scenario=scen_key)
                 if isinstance(tier_obj, dict) and tier_obj.get("name"):
                     rel_tier = str(tier_obj["name"])

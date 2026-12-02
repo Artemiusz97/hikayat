@@ -453,7 +453,7 @@ def get_world_schedule_state(
         is_ahs = ("anomalous_high_school" in str(scen_key or "").lower())
     if is_ahs and (session is not None or session_id):
         try:
-            from mechanics.social.origin_mode import is_adult_ahs_operative_fail_closed
+            from mechanics.characters.rosters.origin_mode import is_adult_ahs_operative_fail_closed
             is_adult_ahs = bool(is_adult_ahs_operative_fail_closed(session, session_id=session_id, scen_key=scen_key))
         except Exception:
             is_adult_ahs = False
@@ -943,7 +943,7 @@ def evaluate_world_schedule_node_access(
             }
 
         # 4.0b Adult Special Agents in Anomalous High School are exempt from student curfews & weekend closures
-        from mechanics.social.origin_mode import is_adult_ahs_operative_fail_closed
+        from mechanics.characters.rosters.origin_mode import is_adult_ahs_operative_fail_closed
         if is_adult_ahs_operative_fail_closed(session, session_id=session_id, scen_key=scen_key):
             return {
                 "schedule_locked": False,

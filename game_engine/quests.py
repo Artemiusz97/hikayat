@@ -581,7 +581,7 @@ async def generate_story_quest(session_id: int, session: dict, chapter_num: int,
 
     school_context = ""
     if is_school_scenario(scen_key):
-        from mechanics.social.school_roster import ensure_school_directory_exists
+        from mechanics.characters.rosters.school_roster import ensure_school_directory_exists
         roster = ensure_school_directory_exists(session)
         if roster:
             seniors = [c for c in roster if c.get("grade") == "Senior"]
@@ -606,7 +606,7 @@ async def generate_story_quest(session_id: int, session: dict, chapter_num: int,
             )
 
     try:
-        from mechanics.social.population_seeder import is_population_seeding_supported
+        from mechanics.characters.rosters.population_seeder import is_population_seeding_supported
         if session_id and is_population_seeding_supported(scen_key):
             roster_rows = await db.adb(db.get_world_roster, session_id, include_legacy_rosters=False) or []
             wr_rows = [
@@ -1075,7 +1075,7 @@ def apply_quest_update(session_id: int, quest_update: dict, party_user_ids: list
                     # Phase 2: All sub-objectives were already complete when the turn started.
                     # If the player overcame the climax (successful climax check) or authoritative caller requested completion, mark Completed!
                     llm_requested_complete = allow_authoritative and (raw_req_status == "completed")
-                    from mechanics.social.intimate_excitement import is_intimate_action_label as _q_is_intimate_lbl
+                    from mechanics.intimacy.intimate_excitement import is_intimate_action_label as _q_is_intimate_lbl
                     action_is_climax = any(
                         not _q_is_intimate_lbl(str(a.get("label", ""))) and (
                             bool(a.get("is_climax_action")) or
@@ -2001,7 +2001,7 @@ def apply_quest_failure_consequences(
         if scenario_data.is_anomalous_incursions_scenario(scen) and (
             "mandatory_daily:1" in q_notes or str(qid).upper().startswith("MAND-")
         ):
-            from mechanics.social.factions import (
+            from mechanics.social.factions.factions_engine import (
                 get_anomalous_faction_state,
                 save_anomalous_faction_state,
                 update_agent_promotion_reputation,

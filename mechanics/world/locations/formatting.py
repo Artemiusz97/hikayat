@@ -53,7 +53,7 @@ def build_node_sensory_and_memory_block(
     session: dict | None = None,
 ) -> str:
     """Synthesizes indoor/outdoor time-of-day lighting, acoustics, curfew tension, and persistent room memory."""
-    from mechanics.social.origin_mode import is_adult_ahs_operative_fail_closed
+    from mechanics.characters.rosters.origin_mode import is_adult_ahs_operative_fail_closed
     from mechanics.world.schedules import get_time_block_key
     from mechanics.world.locations.access_gate import is_curfew_active, get_node_effective_access_info
     from mechanics.world.world_schedule import (

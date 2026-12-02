@@ -671,7 +671,7 @@ def finalize_post_combat_state(
             c_lvl = max(c.get("level", 1), p_lvl)
             c["level"] = c_lvl
             if is_anom_lvl and c.get("anomalous_npc_tag") == "special_agent":
-                from mechanics.social.anomalous_npc_tags import compute_special_agent_combat_stats
+                from mechanics.characters.rosters.anomalous_npc_tags import compute_special_agent_combat_stats
                 scaled_st = compute_special_agent_combat_stats(
                     agent_tier=int(c.get("agent_tier", 1) or 1),
                     player_level=c_lvl,

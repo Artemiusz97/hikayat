@@ -856,7 +856,7 @@ def reconcile_combat_results(
     )
     if dead_enemies and isinstance(session, dict) and session.get("id"):
         try:
-            from mechanics.social.epistemic_engine import neutralize_witnesses_from_combat_or_skill
+            from mechanics.social.epistemic.epistemic_engine import neutralize_witnesses_from_combat_or_skill
             _is_nl = bool(session.get("non_lethal_combat") or session.get("non_lethal_mode"))
             _dead_items = list(dead_enemy_dicts_rec or dead_enemies or [])
             _ko_npcs = [d for d in _dead_items if isinstance(d, dict) and (d.get("knocked_out") or d.get("non_lethal") or _is_nl)] if not _is_nl else _dead_items

@@ -38,7 +38,7 @@ async def _is_target_npc_child(
     low_nm = clean_nm.lower()
     slug_nm = low_nm.replace(" ", "_")
 
-    from mechanics.social.roster_tags import (
+    from mechanics.characters.rosters.roster_tags import (
         age_group_from_numeric_age,
         derive_age_group,
         is_child_age_group,
@@ -618,7 +618,7 @@ async def _reconcile_client_direct_choice(
             or bool(raw_dc.get("_pinned_dialogue_exit"))
         )
     ):
-        from mechanics.social.conversation_choices import build_pinned_leave_choice
+        from mechanics.social.conversation.conversation_choices import build_pinned_leave_choice
         from mechanics.world.mobility import get_session_dialogue_partners
         active_dps = get_session_dialogue_partners(session)
         if active_dps:
@@ -678,7 +678,7 @@ async def _reconcile_client_direct_choice(
                 matched_act_seed = _jseed
                 break
         if matched_act_seed is not None and matched_npc is not None:
-            from mechanics.social.activity_tags import get_activity_situational_dc_mod
+            from mechanics.social.conversation.activity_tags import get_activity_situational_dc_mod
             _a_stat = str(matched_act_seed.get("stat") or "CHA").strip().upper()
             _a_dc = max(5, min(8, int(matched_act_seed.get("dc") or 6)))
             _a_dc = max(5, min(8, _a_dc + get_activity_situational_dc_mod(matched_npc, "join_activity", raw_lbl)))
@@ -737,8 +737,8 @@ async def _reconcile_client_direct_choice(
                 ):
                     subj_k = str(f_row.get("subject_actor_key") or "").strip().lower().replace(" ", "_")
                     if subj_k:
-                        from mechanics.social import relationship_graph as _rg_ep
-                        from mechanics.social.epistemic_engine import _is_kin_roommate_or_best_friend
+                        from mechanics.social.relationships import relationship_graph as _rg_ep
+                        from mechanics.social.epistemic.epistemic_engine import _is_kin_roommate_or_best_friend
                         _ties = _rg_ep.get_ties(session_id, cand_tgt_k) if session_id else []
                         _contacts = db.get_contacts(session_id) if session_id else []
                         if _is_kin_roommate_or_best_friend(
@@ -932,7 +932,7 @@ async def _reconcile_client_direct_choice(
             None,
         )
         if _matched_act_npc is not None:
-            from mechanics.social.activity_tags import get_activity_situational_dc_mod
+            from mechanics.social.conversation.activity_tags import get_activity_situational_dc_mod
             enforced_req = max(
                 4,
                 min(20, enforced_req + get_activity_situational_dc_mod(_matched_act_npc, str(cleaned.get("intent") or raw_intent or ""), raw_lbl)),
@@ -998,7 +998,7 @@ async def prepare_and_roll_action(
     from mechanics.narrative.intent import classify_action_intent
     from mechanics.world.mobility import get_session_dialogue_partners
     from mechanics.magic.traits import get_combined_dc_modifiers
-    from mechanics.social.persona import calculate_intimate_action_dc_modifier
+    from mechanics.intimacy import calculate_intimate_action_dc_modifier
 
     # Idempotency guard: if raw_pick is already a resolved action with a CheckResult, return it directly
     if (
@@ -1127,7 +1127,7 @@ async def prepare_and_roll_action(
     if choices is None and isinstance(session, dict):
         choices = session.get("choices") or []
     if isinstance(choices, list) and choices and isinstance(session, dict):
-        from mechanics.social.conversation_choices import (
+        from mechanics.social.conversation.conversation_choices import (
             ensure_active_dialogue_exit_choice,
             has_dialogue_exit_choice,
         )
@@ -1629,7 +1629,7 @@ async def prepare_and_roll_action(
     if session_id:
         try:
             from mechanics.world.locations.movement import is_movement_action
-            from mechanics.social.physical_state import find_player_actor_key, can_actor_travel_or_dual_wield
+            from mechanics.characters.physical_state import find_player_actor_key, can_actor_travel_or_dual_wield
             act_intent_low = str(chosen.get("intent") or req_intent or "").lower()
             is_break_attempt = act_intent_low in ("break_free", "companion_free") or any(
                 w in label_text.lower() for w in ("break free", "struggle", "slip out", "untie", "cut bonds", "cut my bonds")
@@ -1936,7 +1936,7 @@ async def prepare_and_roll_action(
                             _room_npcs = session.get("npcs_present") or session.get("current_npcs") or []
                             _t_lows = {str(t or "").strip().lower() for t in target_candidates if t}
                             _pl_low_nm = str(char.get("name") or "").strip().lower()
-                            from mechanics.social.physical_state import is_erotic_intimate_contact
+                            from mechanics.characters.physical_state import is_erotic_intimate_contact
                             _is_active_int = bool(_exc_s.get("active")) or is_erotic_intimate_contact(str(_phys_s.get("intimate_contact") or ""))
                             _co_partner_lows = set(_t_lows)
                             if _is_active_int:
@@ -1974,7 +1974,7 @@ async def prepare_and_roll_action(
                             )
                         from catalogs.scenario_data import is_nsfw_scenario as _is_nsfw_prep
                         if _is_nsfw_prep(str(session.get("scenario") or "fantasy")) and (is_romantic_attempt or _is_active_int if stat not in ("NONE", "FREE", "ITEM") else is_romantic_attempt):
-                            from mechanics.social.persona import (
+                            from mechanics.intimacy import (
                                 get_erotic_openness_label,
                                 match_act_preferences,
                                 match_desires_and_kinks,
@@ -2010,7 +2010,7 @@ async def prepare_and_roll_action(
                                     "discovery_source": "intimacy",
                                 })
                         if is_romantic_attempt:
-                            from mechanics.social.persona import evaluate_height_preference
+                            from mechanics.intimacy import evaluate_height_preference
                             _h_eval = evaluate_height_preference(
                                 _pl_app_dict,
                                 app_rec,
@@ -2035,7 +2035,7 @@ async def prepare_and_roll_action(
                                 })
                 if is_romantic_attempt and stat not in ("NONE", "FREE", "ITEM"):
                     try:
-                        from mechanics.social import relationship_graph as rg
+                        from mechanics.social.relationships import relationship_graph as rg
                         curr_p = await adb(rg.get_current_partner, session["id"], rg.canonical_person_key(dp_name))
                         if curr_p and not rg.is_player_person_key(curr_p.get("person_key")):
                             req_val += 3
@@ -2050,8 +2050,8 @@ async def prepare_and_roll_action(
             or is_custom
         ):
             try:
-                from mechanics.social import pacing as _ts_pacing
-                from mechanics.social.conversation_choices import _infer_social_category_from_choice
+                from mechanics.social.conversation import pacing as _ts_pacing
+                from mechanics.social.conversation.conversation_choices import _infer_social_category_from_choice
                 _cur_day_ts = int(session.get("current_day") or 1)
                 _cur_min_ts = _safe_minute(session.get("current_minute"), 480)
                 _comp_ts = await adb(
@@ -2220,7 +2220,7 @@ async def prepare_and_roll_action(
                     break
         if _etq_target:
             try:
-                from mechanics.social.hierarchy import (
+                from mechanics.social.factions.hierarchy import (
                     classify_player_etiquette_intent as _ts_classify_etq,
                     resolve_deference_protocol as _ts_resolve_proto,
                 )
@@ -2241,7 +2241,7 @@ async def prepare_and_roll_action(
                                 _sid_e, _etq_target.lower().replace(" ", "_"), _cid_e
                             )
                             try:
-                                from mechanics.social import relationship_graph as _rg_e
+                                from mechanics.social.relationships import relationship_graph as _rg_e
                                 _ties_e = _rg_e.get_ties(_sid_e, _etq_target.lower().replace(" ", "_")) or []
                             except Exception:
                                 _ties_e = []
@@ -2305,7 +2305,7 @@ async def prepare_and_roll_action(
     # ── Urgent Schedule Departure Hurry & Stage 2 Custom Auto-Fail ───────
     stage2_custom_auto_fail = False
     if target_candidates and isinstance(session, dict):
-        from mechanics.social.conversation_choices import get_npc_departure_states, is_convince_stay_action
+        from mechanics.social.conversation.conversation_choices import get_npc_departure_states, is_convince_stay_action
         from mechanics.narrative.intent import is_conversational_exit
         dep_states = get_npc_departure_states(session)
         if dep_states:

@@ -493,7 +493,7 @@ def _seed_facility_and_rooms_tx(
     """Seeds one FACILITY node, its child ROOM nodes, and internal doors/hallways."""
     p_id = primary.get("id") or f"fac_{_slugify(primary.get('name', 'facility'))}"
     if p_id == "fac_suburbs_townhouse":
-        from mechanics.social.origin_mode import is_student_operative
+        from mechanics.characters.rosters.origin_mode import is_student_operative
         if not is_student_operative(session_id):
             return
     raw_primary_name = str(primary.get("name") or "Main Area")
@@ -529,7 +529,7 @@ def _seed_facility_and_rooms_tx(
         primary_name = agency_res_name
     elif primary_name == "Player's House" or p_id == "loc_player_house":
         from .realty_catalog import is_anomalous_realty_scenario
-        from mechanics.social.origin_mode import is_student_operative
+        from mechanics.characters.rosters.origin_mode import is_student_operative
         primary_name = "Tree-Lined Suburban House" if (is_anomalous_realty_scenario(scenario_key) and not is_student_operative(session_id)) else player_house
     elif park_name and (primary_name == "Neighborhood Park" or p_id == "loc_local_park"):
         primary_name = park_name

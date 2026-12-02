@@ -890,7 +890,7 @@ def get_anomalous_shop_faction_context(
     if location and (location.startswith("loc_") or location.startswith("sub_")):
         loc_id = location.lower().strip()
 
-    from mechanics.social.factions import get_anomalous_faction_state
+    from mechanics.social.factions.factions_engine import get_anomalous_faction_state
     a_state = get_anomalous_faction_state(session_id, user_id=user_id) if session_id else {}
     player_arch = str(
         a_state.get("faction_archetype_key")
@@ -1032,7 +1032,7 @@ def get_anomalous_shop_faction_context(
     ctx["shop_faction_archetype"] = shop_arch
 
     if shop_arch == "public_agency":
-        from mechanics.social.factions import ANOMALOUS_OUTLAW_ARCHETYPES
+        from mechanics.social.factions.factions_engine import ANOMALOUS_OUTLAW_ARCHETYPES
         if player_arch == "public_agency":
             ctx["price_multiplier"] = 0.50
             ctx["is_public_discounted_shop"] = True
@@ -1124,8 +1124,8 @@ def get_anomalous_shop_faction_context(
             ctx["price_multiplier"] = 1.0
             ctx["pricing_badge"] = "⛩️ Shrine Talisman & Curio Stand (Standard Visitor Pricing)"
     elif shop_arch == "student_boiler_locker":
-        from mechanics.social.origin_mode import is_student_operative
-        from mechanics.social.factions import is_school_club_faction
+        from mechanics.characters.rosters.origin_mode import is_student_operative
+        from mechanics.social.factions.factions_engine import is_school_club_faction
         if is_student_operative(session):
             ctx["allowed"] = True
             ctx["private_agency_bonus"] = True
@@ -1266,7 +1266,7 @@ def compute_item_resale_payout(
     sell_price = sell_bonus_price(base_val, discount_pct // 2)
     paid_int, is_grant = _extract_purchase_price_and_grant(item)
     if not is_grant and paid_int is None and sess.get("id"):
-        from mechanics.social.factions import faction_bonus_active, get_anomalous_faction_state
+        from mechanics.social.factions.factions_engine import faction_bonus_active, get_anomalous_faction_state
         f_state = get_anomalous_faction_state(int(sess["id"]))
         if faction_bonus_active("clandestine_faction", f_state):
             sell_price = max(1, int(round(sell_price * 1.40)))
@@ -1601,7 +1601,7 @@ async def generate_merchant_shop(
             build_phone_store_catalog,
             normalize_phone_store_mode,
         )
-        from mechanics.social.origin_mode import resolve_player_age_profile
+        from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
 
         lead_char = {}
         if party and isinstance(party[0], (tuple, list)) and len(party[0]) > 0 and isinstance(party[0][0], dict):
@@ -1637,7 +1637,7 @@ async def generate_merchant_shop(
         from mechanics.world.locations import is_school_scenario
         if (is_school_scenario(scen_key) or scenario_data.has_school_campus_mechanics(scen_key)) and isinstance(session, dict) and session.get("id"):
             try:
-                from mechanics.social.town_roster import get_active_shop_clerk_for_location
+                from mechanics.characters.rosters.town_roster import get_active_shop_clerk_for_location
                 lead_uid = None
                 if party and isinstance(party[0], (tuple, list)) and len(party[0]) > 1:
                     lead_uid = party[0][1]
@@ -2363,7 +2363,7 @@ async def evaluate_items_for_sale(items: list, session: Optional[Dict[str, Any]]
     fence_active = False
     sess = session if isinstance(session, dict) else {}
     if sess.get("id"):
-        from mechanics.social.factions import faction_bonus_active, get_anomalous_faction_state
+        from mechanics.social.factions.factions_engine import faction_bonus_active, get_anomalous_faction_state
         f_state = get_anomalous_faction_state(int(sess["id"]))
         fence_active = faction_bonus_active("clandestine_faction", f_state)
 
@@ -2646,7 +2646,7 @@ async def generate_faction_quartermaster_shop(faction: dict, session: dict) -> d
     faction_name = faction.get("name", "Faction")
     category = faction.get("category", "guild")
     rep_score = faction.get("reputation_score", 0)
-    from mechanics.social.factions import get_faction_discount, infer_anomalous_faction_archetype
+    from mechanics.social.factions.factions_engine import get_faction_discount, infer_anomalous_faction_archetype
     auto_discount = get_faction_discount(rep_score)
     fac_arch = infer_anomalous_faction_archetype(faction) if scenario_data.is_anomalous_incursions_scenario(scen_key) else ""
     sess_qm = dict(session or {})
@@ -2680,7 +2680,7 @@ async def generate_faction_quartermaster_shop(faction: dict, session: dict) -> d
         f"Respond with JSON matching exactly this schema:\n{FACTION_QUARTERMASTER_SCHEMA}"
     )
     _is_llm_mocked = hasattr(call_llm_json, "_mock_name")
-    from mechanics.social.factions import is_school_club_faction as _is_hs_club_qm
+    from mechanics.social.factions.factions_engine import is_school_club_faction as _is_hs_club_qm
     priv_bonus_qm = fac_arch in ("private_agency_1", "private_agency_2", "clandestine_faction") or (
         scenario_data.is_anomalous_high_school_scenario(scen_key) and _is_hs_club_qm(faction)
     )

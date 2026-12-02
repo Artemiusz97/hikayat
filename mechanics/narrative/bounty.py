@@ -651,7 +651,7 @@ def resolve_or_seed_bounty_client(
     from mechanics.world.locations.seeds import is_school_scenario
     if (is_school_scenario(scen_key) or scenario_data.has_school_campus_mechanics(scen_key)) and session:
         try:
-            from mechanics.social.school_roster import ensure_school_directory_exists
+            from mechanics.characters.rosters.school_roster import ensure_school_directory_exists
             from mechanics.world.schedules import is_campus_node_or_location
             roster = ensure_school_directory_exists(session)
             if roster:
@@ -762,7 +762,7 @@ def _should_wiretap_reveal_dossier(session_id: int | None, board_src: str) -> bo
     b_low = str(board_src or "").strip().lower()
     if b_low not in ("clandestine_faction", "freelance_app"):
         return False
-    from mechanics.social.factions import get_anomalous_faction_state
+    from mechanics.social.factions.factions_engine import get_anomalous_faction_state
     f_state = get_anomalous_faction_state(int(session_id))
     return str((f_state or {}).get("faction_archetype_key") or "").strip().lower() == "clandestine_faction"
 
@@ -1200,7 +1200,7 @@ def classify_bounty_scope(quest: dict | None, faction_map: dict[str, dict] | Non
     if faction_id:
         fac = (faction_map or {}).get(faction_id)
         if fac:
-            from mechanics.social.factions import is_school_club_faction
+            from mechanics.social.factions.factions_engine import is_school_club_faction
             if is_school_club_faction(fac):
                 return "school"
         elif faction_id.lower() in _SCHOOL_BOARD_SOURCES or "club" in faction_id.lower() or "council" in faction_id.lower():
@@ -1230,7 +1230,7 @@ def cleanup_stale_adult_school_bounties(session_id: int, session: dict | None = 
     if not session_id:
         return 0
     sess = session if isinstance(session, dict) else (db.get_session(int(session_id)) or {})
-    from mechanics.social.origin_mode import resolve_player_age_profile
+    from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
 
     if resolve_player_age_profile(sess).get("is_student"):
         return 0
@@ -1273,7 +1273,7 @@ async def generate_bounty_board(
 ) -> list[dict]:
     """Generates 3 dynamic bounty board postings for a session using LLM JSON completion."""
     from game_engine import _scenario_block
-    from mechanics.social.origin_mode import resolve_player_age_profile
+    from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
 
     if isinstance(session, (int, str)):
         session_id = int(session)
@@ -1344,7 +1344,7 @@ async def generate_bounty_board(
 
     school_hints = ""
     if effective_scope == "school" and is_student:
-        from mechanics.social.school_roster import ensure_school_directory_exists
+        from mechanics.characters.rosters.school_roster import ensure_school_directory_exists
         roster = ensure_school_directory_exists(session)
         if roster:
             seniors = [c for c in roster if c.get("grade") == "Senior"]
@@ -2097,7 +2097,7 @@ async def generate_faction_bounty_board(session: dict, faction: dict,
     loc = faction.get("hq_location_id") or session.get("current_location", "the faction HQ")
     scen_key = session.get("scenario")
 
-    from mechanics.social.factions import is_school_club_faction
+    from mechanics.social.factions.factions_engine import is_school_club_faction
     is_club_fac = is_school_club_faction(faction)
     is_occult_club = bool(
         is_club_fac
@@ -2129,7 +2129,7 @@ async def generate_faction_bounty_board(session: dict, faction: dict,
                     "- Do NOT generate supernatural anomaly containment or military/agency protocols for this club.\n\n"
                 )
     elif is_anom:
-        from mechanics.social.factions import infer_anomalous_faction_archetype
+        from mechanics.social.factions.factions_engine import infer_anomalous_faction_archetype
         f_arch = infer_anomalous_faction_archetype(faction)
         candidate_locations = _collect_anomalous_bounty_candidate_locations(
             session_id,
@@ -3030,7 +3030,7 @@ def parse_anomalous_quest_board_source(quest: dict, session_id: int | None = Non
 
     if faction_id and session_id:
         try:
-            from mechanics.social.factions import infer_anomalous_faction_archetype
+            from mechanics.social.factions.factions_engine import infer_anomalous_faction_archetype
             fac = db.get_faction(session_id, faction_id)
             if fac:
                 return infer_anomalous_faction_archetype(fac)
@@ -3041,7 +3041,7 @@ def parse_anomalous_quest_board_source(quest: dict, session_id: int | None = Non
     if q_id.startswith("MAND-"):
         if session_id:
             try:
-                from mechanics.social.factions import get_anomalous_faction_state
+                from mechanics.social.factions.factions_engine import get_anomalous_faction_state
                 st = get_anomalous_faction_state(session_id)
                 return str(st.get("faction_archetype_key") or "public_agency")
             except Exception:
@@ -3103,7 +3103,7 @@ def dispatch_anomalous_mandatory_daily_bounty(
 
     from catalogs import namegen
     from mechanics.narrative.blueprints import get_blueprint_for_archetype
-    from mechanics.social.factions import get_anomalous_faction_state, save_anomalous_faction_state
+    from mechanics.social.factions.factions_engine import get_anomalous_faction_state, save_anomalous_faction_state
 
     preferred = ANOMALOUS_FACTION_BOARD_ARCHETYPE_WEIGHTS.get(arch, ANOMALOUS_FACTION_BOARD_ARCHETYPE_WEIGHTS["public_agency"])
     arch_by_label = {a["label"]: a for a in ANOMALOUS_BOUNTY_ARCHETYPES}
@@ -3274,7 +3274,7 @@ def evaluate_anomalous_bounty_eligibility(
     - `clandestine_faction`: Own Clandestine Syndicate + Freelance App + Story Quests ONLY. Barred from all 4 licensed boards & Cult.
     - `freelancer`: Public Agency (Contract Work) + Freelance App. Blocked from internal Private Agency, Monastic Order, & Outlaw boards.
     """
-    from mechanics.social.factions import get_anomalous_faction_state
+    from mechanics.social.factions.factions_engine import get_anomalous_faction_state
 
     if fac_state is None:
         fac_state = get_anomalous_faction_state(session_id, user_id=user_id)
@@ -3293,7 +3293,7 @@ def evaluate_anomalous_bounty_eligibility(
         }
 
     if board_src in ("campus_general", "school_club", "club", "council", "delinquents", "sports", "nsfw_club", "discipline"):
-        from mechanics.social.origin_mode import is_student_operative
+        from mechanics.characters.rosters.origin_mode import is_student_operative
         sess_b = session if session is not None else (db.get_session(session_id) if session_id else {})
         if is_student_operative(sess_b):
             return {
@@ -3386,7 +3386,7 @@ def should_confiscate_anomalous_combat_loot(
     if not scenario_data.is_anomalous_incursions_scenario(scen_key):
         return False
 
-    from mechanics.social.factions import get_anomalous_faction_state
+    from mechanics.social.factions.factions_engine import get_anomalous_faction_state
     fac_state = get_anomalous_faction_state(session_id, user_id=user_id)
     if str(fac_state.get("faction_archetype_key") or "") != "public_agency":
         return False

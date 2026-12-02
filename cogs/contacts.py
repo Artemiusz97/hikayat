@@ -10,13 +10,13 @@ from discord.ext import commands
 import db
 from db import adb
 from catalogs import scenario_data
-from mechanics.social.relationships import (
+from mechanics.social.relationships.relationships_engine import (
     get_relationship_tier,
     get_relationship_modifier,
     format_progress_bar,
     get_unlocked_info_level, can_player_dm_contact
 )
-from mechanics.social.races import format_race_display
+from mechanics.characters.races import format_race_display
 
 def get_scenario_contact_title(scen_key: str) -> tuple[str, str]:
     from catalogs.scenario_data import has_tag
@@ -41,7 +41,7 @@ def filter_unlocked_contacts(
     """Filters contacts down strictly to Friends (score >= 100), active party members, or explicitly added contacts.
     In High School scenarios, also requires peer/student eligibility.
     """
-    from mechanics.social.relationships import is_contact_eligible, is_unlocked_contact
+    from mechanics.social.relationships.relationships_engine import is_contact_eligible, is_unlocked_contact
     from catalogs.scenario_data import has_tag
     is_hs = has_tag(scenario_key, "high_school")
     is_anom = scenario_data.is_anomalous_incursions_scenario(scenario_key)
@@ -629,7 +629,7 @@ class ContactView(discord.ui.View):
                 fow_context=self.fow_context, char_name=self.char_name,
             ))
             from catalogs.scenario_data import is_nsfw_scenario
-            from mechanics.social.roster_tags import is_child_record
+            from mechanics.characters.rosters.roster_tags import is_child_record
             if is_nsfw_scenario(scenario_key) and not is_child_record(active_contact, scen_key=scenario_key):
                 self.add_item(IntimateProfileButton(
                     active_contact, scenario_key, user_id, contacts,
@@ -894,7 +894,7 @@ def build_relations_embed(contact: dict, scenario_key: str = "fantasy", user_id:
         user_settings = db.get_settings(user_id)
         reveal_debug = bool(user_settings.get("debug_reveal_all_info"))
 
-    import mechanics.social.genealogy as genealogy
+    import mechanics.characters.genealogy as genealogy
     relations = genealogy.ensure_contact_relations(contact, session_id=contact.get("session_id", 0), scenario=scenario_key)
 
     disclosed = genealogy.format_relations_for_disclosure(relations, info_level=info_level, debug_reveal=reveal_debug)
@@ -1049,7 +1049,7 @@ def _resolve_discord_masked_dossier(
     fow_context: dict | None = None,
 ) -> tuple[dict, bool, str]:
     """Runs shared enrich_contact_dossier + Fog-of-War masking + known_routine for Discord."""
-    from mechanics.social.relationships import enrich_contact_dossier
+    from mechanics.social.relationships.relationships_engine import enrich_contact_dossier
 
     c_in = dict(contact or {})
     reveal_debug = bool((fow_context or {}).get("reveal_debug"))
@@ -1061,7 +1061,7 @@ def _resolve_discord_masked_dossier(
             user_settings = db.get_settings(user_id) or {}
             reveal_debug = bool(user_settings.get("debug_reveal_all_info"))
             ui_lang = str(user_settings.get("ui_language") or "en")
-        from mechanics.social.relationships import resolve_session_player_character
+        from mechanics.social.relationships.relationships_engine import resolve_session_player_character
 
         char_row = resolve_session_player_character(
             session_id=sess_id,
@@ -1185,7 +1185,7 @@ def build_intimate_profile_embed(contact: dict, scenario_key: str = "fantasy", u
                 inline=False,
             )
 
-    from mechanics.social import locales
+    from mechanics.social.conversation import locales
     slot_mask = locales.get_masked_placeholder("slot", lang="en")
 
     # 1. Anatomy & Experience (inline=True)
@@ -1326,7 +1326,7 @@ def build_intimate_profile_embed(contact: dict, scenario_key: str = "fantasy", u
 
 def build_world_codex_embed(session_id: int, scenario_key: str, char_name: str, page: int = 0, page_size: int = 10) -> tuple[discord.Embed, int, list[dict]]:
     """Builds an embed listing all known/discovered people in the world from lorebook and contacts."""
-    from mechanics.social.relationships import get_discovered_world_codex_persons
+    from mechanics.social.relationships.relationships_engine import get_discovered_world_codex_persons
     unique_persons, contact_scores = get_discovered_world_codex_persons(session_id, scenario_key, char_name)
 
     total_pages = max(1, (len(unique_persons) + page_size - 1) // page_size)
@@ -1348,7 +1348,7 @@ def build_world_codex_embed(session_id: int, scenario_key: str, char_name: str, 
         )
         return embed, total_pages, unique_persons
 
-    from mechanics.social.roster_tags import AGE_GROUP_LABELS, resolve_character_badges
+    from mechanics.characters.rosters.roster_tags import AGE_GROUP_LABELS, resolve_character_badges
 
     for p in page_items:
         name = p.get("name", "Unknown")
@@ -1402,7 +1402,7 @@ def build_contact_list_embed(
         )
         return embed
 
-    from mechanics.social.roster_tags import AGE_GROUP_LABELS, resolve_character_badges
+    from mechanics.characters.rosters.roster_tags import AGE_GROUP_LABELS, resolve_character_badges
 
     for c in contacts[:15]:
         score = c.get("relationship_score", 0)
@@ -1422,7 +1422,7 @@ def build_contact_list_embed(
 
         status_line = f"Standing: **{tier['name']}** [{bar}] | Age: `{c_age_label}` | Check Mod: `{mod_str}` | Info Lvl: `{info_level}/3`"
         if "schedule_revealed" not in c and not c.get("debug_revealed"):
-            from mechanics.social.consequences import apply_fog_of_war_to_enriched_contact
+            from mechanics.social.relationships.consequences import apply_fog_of_war_to_enriched_contact
             c = apply_fog_of_war_to_enriched_contact(
                 c,
                 session_id=int(c.get("session_id") or 0),
@@ -1437,7 +1437,7 @@ def build_contact_list_embed(
         from catalogs import scenario_data as _sd_cl
         if _sd_cl.is_anomalous_incursions_scenario(scenario_key):
             try:
-                from mechanics.social.anomalous_npc_tags import classify_anomalous_npc_tag
+                from mechanics.characters.rosters.anomalous_npc_tags import classify_anomalous_npc_tag
                 c_tag = classify_anomalous_npc_tag(
                     c,
                     session_id=int(c.get("session_id") or (fow_context or {}).get("session_id") or 0),
@@ -1530,12 +1530,12 @@ def build_contact_detail_embed(
     embed.add_field(name="Skill Check Modifier", value=f"`{mod_str}`", inline=True)
 
     # Basic Info
-    from mechanics.social.persona import (
-        format_persona_embed_fields,
+    from mechanics.intimacy import format_persona_embed_fields
+    from mechanics.characters.persona import (
         infer_contact_gender,
         sanitize_npc_description,
     )
-    from mechanics.social.roster_tags import AGE_GROUP_LABELS, resolve_character_badges
+    from mechanics.characters.rosters.roster_tags import AGE_GROUP_LABELS, resolve_character_badges
     info_lines = []
     race_val = contact.get("race") or basic.get("race") or ""
     display_race = race_val if race_val else "Unknown"
@@ -1606,7 +1606,7 @@ def build_contact_detail_embed(
     from catalogs import scenario_data as _sd_cd
     if _sd_cd.is_anomalous_incursions_scenario(scenario_key):
         try:
-            from mechanics.social.anomalous_npc_tags import hydrate_anomalous_npc_profile, TAG_SPECIAL_AGENT
+            from mechanics.characters.rosters.anomalous_npc_tags import hydrate_anomalous_npc_profile, TAG_SPECIAL_AGENT
             sess_id_cd = int(contact.get("session_id") or (fow_context or {}).get("session_id") or 0)
             anom_source = enriched_c if enriched_c.get("anomalous_npc_tag") else contact
             anom_prof = hydrate_anomalous_npc_profile(
@@ -1622,7 +1622,7 @@ def build_contact_detail_embed(
                 if enriched_c.get("anomalous_npc_tag") == TAG_SPECIAL_AGENT or fow_context is not None:
                     dos = enriched_c
                 else:
-                    from mechanics.social.relationships import enrich_contact_dossier
+                    from mechanics.social.relationships.relationships_engine import enrich_contact_dossier
                     sess_obj_cd = db.get_session(sess_id_cd) if sess_id_cd else {}
                     dos = enrich_contact_dossier(
                         contact,

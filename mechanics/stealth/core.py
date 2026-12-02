@@ -647,7 +647,7 @@ def is_stealth_context_warranted(
 
     # High School Night Curfew (20:00–07:00) on campus
     try:
-        from mechanics.social.origin_mode import is_adult_ahs_operative_fail_closed
+        from mechanics.characters.rosters.origin_mode import is_adult_ahs_operative_fail_closed
         from mechanics.world.world_schedule import (
             is_abandoned_school_node,
             is_campus_node_or_location,

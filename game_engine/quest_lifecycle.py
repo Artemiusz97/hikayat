@@ -710,7 +710,7 @@ def accept_bounty_contract(
     q_notes = str(quest.get("quest_notes") or "")
     if "dossier_revealed:0" in q_notes:
         from mechanics.narrative.bounty import parse_anomalous_quest_board_source
-        from mechanics.social.factions import get_anomalous_faction_state
+        from mechanics.social.factions.factions_engine import get_anomalous_faction_state
         from mechanics.world.anomalous_events import reveal_anomaly_dossier
 
         board_src = str(parse_anomalous_quest_board_source(quest, session_id=session_id) or "").strip().lower()

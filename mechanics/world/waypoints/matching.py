@@ -300,7 +300,7 @@ def _resolve_waypoint_scheduled_location_in_memory(
     active_commitments: Optional[list[dict]] = None,
     skip_uncached_db: bool = False,
 ) -> tuple[str, str]:
-    from mechanics.social.roster_tags import npc_is_folklore_villager
+    from mechanics.characters.rosters.roster_tags import npc_is_folklore_villager
     from mechanics.world.locations.realty_catalog import is_anomalous_realty_scenario
     from mechanics.world.locations.residence_fog import SHARED_ABSTRACT_RESIDENCE_NODE
     from mechanics.world.locations.residences import resolve_spare_key_evening_visit_node
@@ -328,7 +328,7 @@ def _resolve_waypoint_scheduled_location_in_memory(
         except Exception:
             pass
 
-    from mechanics.social.races import is_folklore_beast_race
+    from mechanics.characters.races import is_folklore_beast_race
 
     scen_low = str(scen_key or "").lower()
     node_sched = dict(
@@ -567,7 +567,7 @@ def get_waypoint_npc_schedule_info(
             and scenario_data.is_anomalous_incursions_scenario(scen_key)
         ):
             try:
-                from mechanics.social.agent_roster import find_special_agent_by_name
+                from mechanics.characters.rosters.agent_roster import find_special_agent_by_name
                 contact = find_special_agent_by_name(session_id, target_npc, scen_key=scen_key)
             except Exception:
                 contact = None

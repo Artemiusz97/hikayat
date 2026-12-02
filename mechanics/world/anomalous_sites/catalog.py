@@ -512,7 +512,7 @@ def get_hq_membership_mode(
 
     if session_id and int(session_id) > 0:
         try:
-            from mechanics.social.factions import get_anomalous_faction_state
+            from mechanics.social.factions.factions_engine import get_anomalous_faction_state
             f_state = get_anomalous_faction_state(int(session_id))
             if str((f_state or {}).get("faction_archetype_key") or "").strip().lower() == owner_arch:
                 return "allied_hub"

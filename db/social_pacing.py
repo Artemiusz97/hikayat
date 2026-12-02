@@ -118,7 +118,7 @@ def canon_social_npc_id(npc_id: str) -> str:
     if not raw:
         return ""
     try:
-        from mechanics.social.relationship_graph import canonical_person_key
+        from mechanics.social.relationships.relationship_graph import canonical_person_key
 
         return canonical_person_key(raw)
     except Exception:
@@ -789,7 +789,7 @@ def backfill_exempt_and_legacy_contact_discoveries(
                 dislikes = [str(x).strip() for x in (prefs.get("dislikes") or []) if str(x).strip()]
             elif isinstance(prefs, list) and prefs:
                 try:
-                    import mechanics.social.persona as _persona
+                    import mechanics.characters.persona as _persona
                     dislike_kws = getattr(_persona, "DISLIKE_KEYWORDS", ("dislike", "dislikes", "hate", "hates", "avoid", "avoids"))
                     for raw_p in prefs:
                         sp = str(raw_p or "").strip().lstrip("-*•· ").rstrip(".")
@@ -994,7 +994,7 @@ def get_player_fow_exemption_sets(
         }
     sid = int(session_id)
     if resolve_npc_id_fn is None or romantic_types is None:
-        import mechanics.social.relationship_graph as rg
+        import mechanics.social.relationships.relationship_graph as rg
         eff_resolve_fn = resolve_npc_id_fn if resolve_npc_id_fn is not None else rg.resolve_npc_id_for_person
         eff_romantic_types = set(romantic_types) if romantic_types is not None else rg.ROMANTIC_TYPES
     else:

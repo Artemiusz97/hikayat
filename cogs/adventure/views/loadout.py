@@ -15,7 +15,7 @@ from catalogs.character_data import (
 )
 from cogs.character import build_character_sheet_embed
 from db import STAT_COLUMN
-from mechanics.social.persona import (
+from mechanics.intimacy import (
     FEMALE_ASSET_TEXTURES,
     FEMALE_TIER_INCOMPATIBLE_TEXTURES,
     MALE_ASSET_TEXTURES,
@@ -27,12 +27,12 @@ from mechanics.social.persona import (
     get_species_surface_profile,
     heal_rear_texture_for_context,
     is_feral_rear_excluded,
-    is_male_gender,
     normalize_asset_texture,
     normalize_rear_texture,
     roll_dynamic_asset_texture,
     roll_dynamic_rear_texture,
 )
+from mechanics.characters.persona import is_male_gender
 
 class StatPointView(discord.ui.View):
     """Shown when a character has unspent stat points from leveling up.

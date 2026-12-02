@@ -75,7 +75,7 @@ def handle_item_gifted(event: ItemGiftedEvent):
         delta_score=2,  # Gifting gives +2 disposition
     )
     try:
-        from mechanics.social.physical_state import apply_wearable_gift_to_npc
+        from mechanics.characters.physical_state import apply_wearable_gift_to_npc
         apply_wearable_gift_to_npc(
             session_id=event.session_id,
             character_id=char_id,

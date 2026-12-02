@@ -7,7 +7,9 @@ import re
 import json
 from catalogs import scenario_data
 from mechanics.world.locations import *
-from mechanics.social.persona import *
+from mechanics.characters.persona import *
+from mechanics.characters.persona.actor_card import *
+from mechanics.intimacy import *
 from mechanics.narrative.intent import *
 from game_engine.core import VALID_STATS, is_nsfw_scenario
 from game_engine.schemas import CLASSIFY_SCHEMA
@@ -167,7 +169,7 @@ async def generate_opening_scene(session: dict, party: list) -> OpeningScene:
     anom_starting_loc = session.get("anomalous_starting_location") or session.get("current_location")
     if not anom_starting_fac and scenario_data.is_anomalous_incursions_scenario(scen_key):
         try:
-            from mechanics.social.factions import get_anomalous_faction_state
+            from mechanics.social.factions.factions_engine import get_anomalous_faction_state
             fac_st = get_anomalous_faction_state(session.get("id"), user_id=session.get("host_user_id"))
             if fac_st.get("origin_mode") == "student" or fac_st.get("faction_archetype_key") == "student_freelancer":
                 anom_starting_fac = "student_freelancer"
@@ -246,7 +248,7 @@ async def generate_opening_scene(session: dict, party: list) -> OpeningScene:
 
 
 
-    from mechanics.social.physical_state import build_physical_prompt_block, init_default_physical_state
+    from mechanics.characters.physical_state import build_physical_prompt_block, init_default_physical_state
 
     from mechanics.system.time_engine import format_llm_time_context
     from mechanics.world.schedules import get_time_block_key
@@ -303,7 +305,7 @@ async def generate_opening_scene(session: dict, party: list) -> OpeningScene:
             # Zero-LLM Stage 0 world population seed for Anomalous / High School scenarios
             if session.get("id"):
                 try:
-                    from mechanics.social.population_seeder import ensure_world_population_seeded, is_population_seeding_supported
+                    from mechanics.characters.rosters.population_seeder import ensure_world_population_seeded, is_population_seeding_supported
                     if is_population_seeding_supported(scen_key):
                         ensure_world_population_seeded(int(session["id"]), scen_key, session=session, turn_number=0)
                 except Exception as e:
@@ -322,7 +324,7 @@ async def generate_opening_scene(session: dict, party: list) -> OpeningScene:
             if sched_roles:
                 try:
                     from game_engine.npcs.stage_manager import _spawn_canonical_role_npc_pre_turn
-                    from mechanics.social.persona.actor_card import derive_initial_micro_blocking
+                    from mechanics.characters.persona.actor_card import derive_initial_micro_blocking
                     curr_npcs = list(session.get("current_npcs") or [])
                     curr_npc_names = {game_engine._get_npc_name(n).lower() for n in curr_npcs if n}
                     for role_title in sched_roles:
@@ -349,7 +351,7 @@ async def generate_opening_scene(session: dict, party: list) -> OpeningScene:
             # Pre-stage living district/campus bystanders + crowd_state on Turn 0 for public non-crisis hooks
             if session.get("id") and arch_key != "in_media_res":
                 try:
-                    from mechanics.social.population_seeder import is_population_seeding_supported
+                    from mechanics.characters.rosters.population_seeder import is_population_seeding_supported
                     from mechanics.world.presence_resolver import resolve_node_presence
                     open_nid = str(session.get("current_node_id") or locked_nid or "").strip()
                     if open_nid and is_population_seeding_supported(scen_key):
@@ -382,7 +384,7 @@ async def generate_opening_scene(session: dict, party: list) -> OpeningScene:
             init_p = hook_context.get("initial_physical_state") or {}
             if init_p and session.get("id"):
                 try:
-                    from mechanics.social.physical_state import upsert_actor_physical_state
+                    from mechanics.characters.physical_state import upsert_actor_physical_state
                     for p_entry in party:
                         p_char = p_entry[0] if isinstance(p_entry, (tuple, list)) else p_entry
                         if isinstance(p_char, dict) and p_char.get("name"):

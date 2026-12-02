@@ -515,8 +515,8 @@ def run_boundary_autonomy_and_epistemic_tick(
     if n_day == o_day and old_block == new_block:
         return {"boundary_crossed": False}
 
-    from mechanics.social import relationship_graph as rg
-    from mechanics.social.epistemic_engine import tick_epistemic_boundary_propagation
+    from mechanics.social.relationships import relationship_graph as rg
+    from mechanics.social.epistemic.epistemic_engine import tick_epistemic_boundary_propagation
     from mechanics.world.npc_autonomy import compute_boundary_autonomy_deltas
 
     sid = int(session_id or 0)
@@ -1017,7 +1017,7 @@ def apply_sleep_rest(
                 exc["refractory_until_minute"] = None
                 exc["player_in_refractory"] = False
                 exc["refractory_partners"] = {}
-            from mechanics.social.physical_state import restore_equipped_outfit
+            from mechanics.characters.physical_state import restore_equipped_outfit
             party_for_outfit = [
                 (c_obj, db.get_inventory(u_id, char=c_obj, session_id=session_id))
                 for u_id in party_uids

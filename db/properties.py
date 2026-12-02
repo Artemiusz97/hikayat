@@ -178,7 +178,7 @@ def grant_or_relocate_starter_quarters(
         spec = resolve_starter_quarters_spec(faction_key, session_or_id=sess or session_id)
         is_student = False
         try:
-            from mechanics.social.origin_mode import is_student_operative
+            from mechanics.characters.rosters.origin_mode import is_student_operative
             is_student = bool(is_student_operative(sess)) if sess else (str(faction_key or "").strip().lower() == "student_freelancer")
         except Exception:
             is_student = str(faction_key or "").strip().lower() == "student_freelancer"

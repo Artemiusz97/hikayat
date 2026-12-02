@@ -1417,7 +1417,7 @@ def resolve_npc_residence(session_id: int, npc_name: str, scenario_key: str = "h
         try:
             from .realty_catalog import is_anomalous_realty_scenario
             if is_anomalous_realty_scenario(scenario_key):
-                from mechanics.social.agent_roster import find_special_agent_by_name
+                from mechanics.characters.rosters.agent_roster import find_special_agent_by_name
                 from .residences import ensure_npc_residence_materialized
                 ag = find_special_agent_by_name(int(session_id), clean_name, scen_key=scenario_key)
                 if ag:
@@ -1779,7 +1779,7 @@ def provision_faction_hq_tier2_location(session_id: int, faction_name: str, scen
     Returns the clean Tier 2 Primary Location name.
     """
     from catalogs.scenario_data import has_tag
-    from mechanics.social.factions import infer_default_hq_location
+    from mechanics.social.factions.factions_engine import infer_default_hq_location
     
     primary_hq = (hq_name or "").strip() or infer_default_hq_location(faction_name, scen_key)
     hq_low = primary_hq.lower()

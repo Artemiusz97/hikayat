@@ -8,7 +8,7 @@ log = logging.getLogger(__name__)
 from catalogs import namegen
 import game_engine
 from game_engine.core import *
-from mechanics.social.relationships import safe_get_contacts
+from mechanics.social.relationships.relationships_engine import safe_get_contacts
 from mechanics.world.locations import get_primary_location_name, get_zone_location_name
 
 from .dialogue_tracking import (
@@ -1427,7 +1427,7 @@ def process_scene_npcs(result: dict, session: dict, new_loc: str, old_loc: str, 
         sync_contact_locations(final_npcs, new_loc, session["id"])
 
         try:
-            from mechanics.social.genealogy import maybe_promote_scene_parent
+            from mechanics.characters.genealogy import maybe_promote_scene_parent
 
             dir_roster = db.get_school_roster(session["id"])
             dir_map = {str(d.get("name", "")).strip().lower(): d for d in dir_roster} if dir_roster else {}

@@ -26,7 +26,7 @@ def _resolve_contact_age_group(
     incoming_basic_info: dict[str, Any] | None = None,
 ) -> str:
     """Resolve canonical 6-tier age_group while respecting existing immutability."""
-    import mechanics.social.roster_tags as _rt
+    import mechanics.characters.rosters.roster_tags as _rt
 
     data = info if isinstance(info, dict) else {}
     inc_map = incoming_basic_info if isinstance(incoming_basic_info, dict) else {}
@@ -70,7 +70,7 @@ def _resolve_contact_age_group(
 
 
 def _is_child_contact_age(age_group: Any) -> bool:
-    import mechanics.social.roster_tags as _rt
+    import mechanics.characters.rosters.roster_tags as _rt
 
     return _rt.is_child_age_group(age_group)
 
@@ -111,7 +111,7 @@ def _apply_child_contact_read_guard(d: dict[str, Any], scen_key: str) -> None:
     d.pop("anal_experience", None)
     app = d.get("appearance")
     if isinstance(app, dict):
-        from mechanics.social.persona.intimacy.appearance import _CHILD_STRIPPED_INTIMATE_KEYS
+        from mechanics.intimacy.appearance import _CHILD_STRIPPED_INTIMATE_KEYS
 
         for k in _CHILD_STRIPPED_INTIMATE_KEYS:
             app.pop(k, None)
@@ -125,15 +125,16 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                    new_memory: str = None, new_general_memory: str = None, narrative_text: str = "",
                    open_thread: str = "", emotional_tone: str = "", intimate_profile: dict = None,
                    household_role: str | None = None, scenario: str | None = None) -> dict:
-    import mechanics.social.persona as persona
+    import mechanics.characters.persona as persona
+    import mechanics.intimacy as intimacy
     from catalogs import namegen
-    from mechanics.social.persona.intimacy.logic import (
+    from mechanics.intimacy.logic import (
         merge_intercourse_states,
         merge_oral_states,
         merge_manual_states,
         merge_anal_states,
     )
-    from mechanics.social.persona.intimacy.ledger import (
+    from mechanics.intimacy.ledger import (
         normalize_gender,
         get_intimate_events,
         compute_intimate_tracks_from_ledger,
@@ -197,7 +198,7 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
     else:
         sess = db.get_session(session_id)
         scen = sess.get("scenario", "fantasy") if sess else "fantasy"
-    import mechanics.social.relationships as relationships
+    import mechanics.social.relationships.relationships_engine as relationships
     from catalogs import scenario_data
     n_role = (basic_info.get("role") if isinstance(basic_info, dict) else "") or ""
     n_desc = (basic_info.get("description") if isinstance(basic_info, dict) else "") or ""
@@ -291,7 +292,7 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
 
             existing_dict = dict(existing)
             existing_race = canonical_race or existing_dict.get("race")
-            from mechanics.social.races import extract_race_from_text, normalize_race
+            from mechanics.characters.races import extract_race_from_text, normalize_race
             inferred_race = canonical_race or race or cur_info.get("race") or extract_race_from_text(narrative_text, scen_key=scen, name=final_name)
             
             # 1. Prefer canonical roster race or explicitly known non-empty, non-human existing race
@@ -366,7 +367,7 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                             cur_recent_memories.append(rm_str)
 
             # Ensure any non-romantic memories are also present in cur_recent_memories
-            from mechanics.social.persona import is_romantic_milestone_str
+            from mechanics.intimacy import is_romantic_milestone_str
             for m in cur_memories:
                 m_str = str(m).strip() if m else ""
                 if not m_str or m_str.startswith("Past History:") or is_romantic_milestone_str(m_str):
@@ -441,15 +442,15 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                                 cur_app[exp_key] = tracks[trk_name]
                 except Exception:
                     pass
-            from mechanics.social.persona.intimacy.appearance import extract_appearance_from_text
+            from mechanics.intimacy.appearance import extract_appearance_from_text
             extracted_app = extract_appearance_from_text(f"{cur_info.get('description', '')} {narrative_text}", name=final_name)
             if extracted_app:
-                cur_app = persona.merge_appearance_safely(cur_app, extracted_app)
+                cur_app = intimacy.merge_appearance_safely(cur_app, extracted_app)
 
             if is_child_contact:
                 if appearance and isinstance(appearance, dict):
-                    cur_app = persona.merge_appearance_safely(cur_app, appearance)
-                cur_app = persona.normalize_appearance(
+                    cur_app = intimacy.merge_appearance_safely(cur_app, appearance)
+                cur_app = intimacy.normalize_appearance(
                     cur_app,
                     gender=cur_gender,
                     race=cur_race or "human",
@@ -465,11 +466,11 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                 cur_app["recent_memories"] = list(cur_recent_memories)
                 cur_app["rel_history"] = list(cur_recent_memories)
                 if appearance and isinstance(appearance, dict):
-                    cur_app = persona.merge_appearance_safely(cur_app, appearance)
+                    cur_app = intimacy.merge_appearance_safely(cur_app, appearance)
                 cur_app["intimate_memories"] = list(cur_memories)
                 cur_app["recent_memories"] = list(cur_recent_memories)
                 cur_app["rel_history"] = list(cur_recent_memories)
-                cur_app = persona.enforce_intimacy_safeguard_invariants(cur_app)
+                cur_app = intimacy.enforce_intimacy_safeguard_invariants(cur_app)
 
             if not cur_gender:
                 try:
@@ -479,7 +480,7 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
 
             if pending_past_history_str and not is_child_contact:
                 try:
-                    from mechanics.social.persona.intimacy.ledger import parse_past_history_entry_to_events, record_intimate_event
+                    from mechanics.intimacy.ledger import parse_past_history_entry_to_events, record_intimate_event
                     for pev in parse_past_history_entry_to_events(pending_past_history_str, char_gender=cur_gender):
                         record_intimate_event(
                             session_id=session_id,
@@ -578,7 +579,7 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                     for act in ("intercourse", "oral", "manual", "anal")
                 )
                 if has_non_baseline and not existing_evs and not cur_prof.get("had_first_time_with_player"):
-                    from mechanics.social.persona.intimacy.generation import generate_past_intimate_history, persist_generated_past_history
+                    from mechanics.intimacy.generation import generate_past_intimate_history, persist_generated_past_history
                     h_seed = int(hashlib.md5(f"{final_name}_{cur_race or 'human'}_{session_id}".encode("utf-8")).hexdigest(), 16)
                     past_hist = generate_past_intimate_history(
                         hash_val=h_seed,
@@ -698,7 +699,7 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
             )
             canonical_gender = info.pop("_canonical_gender", "")
             canonical_race = info.pop("_canonical_race", "")
-            from mechanics.social.races import extract_race_from_text, normalize_race
+            from mechanics.characters.races import extract_race_from_text, normalize_race
             inferred_race = canonical_race or race or info.get("race") or extract_race_from_text(narrative_text, scen_key=scen, name=name)
             
             if inferred_race and str(inferred_race).strip().lower() not in ("", "unknown"):
@@ -745,7 +746,7 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                     if rm_str and rm_str not in cur_recent_memories:
                         cur_recent_memories.append(rm_str)
 
-            from mechanics.social.persona import is_romantic_milestone_str
+            from mechanics.intimacy import is_romantic_milestone_str
             for m in cur_memories:
                 m_str = str(m).strip() if m else ""
                 if not m_str or m_str.startswith("Past History:") or is_romantic_milestone_str(m_str):
@@ -780,12 +781,12 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                 cur_memories = []
                 pending_past_history_str = None
 
-            from mechanics.social.persona.intimacy.appearance import extract_appearance_from_text
+            from mechanics.intimacy.appearance import extract_appearance_from_text
             extracted_app = extract_appearance_from_text(f"{info.get('description', '')} {narrative_text}", name=name)
             if extracted_app:
-                app_dict = persona.merge_appearance_safely(app_dict, extracted_app)
+                app_dict = intimacy.merge_appearance_safely(app_dict, extracted_app)
             if is_child_contact:
-                app_dict = persona.normalize_appearance(
+                app_dict = intimacy.normalize_appearance(
                     app_dict,
                     gender=cur_gender,
                     race=cur_race or "human",
@@ -800,7 +801,7 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                 app_dict["intimate_memories"] = list(cur_memories)
                 app_dict["recent_memories"] = list(cur_recent_memories)
                 app_dict["rel_history"] = list(cur_recent_memories)
-                app_dict = persona.enforce_intimacy_safeguard_invariants(app_dict)
+                app_dict = intimacy.enforce_intimacy_safeguard_invariants(app_dict)
             if not cur_gender:
                 try:
                     cur_gender = persona.infer_contact_gender({"name": name, "basic_info": info, "appearance": app_dict}) or ""
@@ -884,7 +885,7 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
             else:
                 if pending_past_history_str:
                     try:
-                        from mechanics.social.persona.intimacy.ledger import parse_past_history_entry_to_events, record_intimate_event
+                        from mechanics.intimacy.ledger import parse_past_history_entry_to_events, record_intimate_event
                         for pev in parse_past_history_entry_to_events(pending_past_history_str, char_gender=cur_gender):
                             record_intimate_event(
                                 session_id=session_id,
@@ -914,7 +915,7 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                     for act in ("intercourse", "oral", "manual", "anal")
                 )
                 if has_non_baseline and not existing_evs and not prof_dict.get("had_first_time_with_player"):
-                    from mechanics.social.persona.intimacy.generation import generate_past_intimate_history, persist_generated_past_history
+                    from mechanics.intimacy.generation import generate_past_intimate_history, persist_generated_past_history
                     h_seed = int(hashlib.md5(f"{name}_{cur_race or 'human'}_{session_id}".encode("utf-8")).hexdigest(), 16)
                     past_hist = generate_past_intimate_history(
                         hash_val=h_seed,
@@ -1089,7 +1090,7 @@ def ensure_scene_npcs_in_contacts(session_id: int, character_id: int = 0):
 
             # A1: If an NPC parent from an existing household appears in-scene, promote them to a Contact
             try:
-                import mechanics.social.genealogy as genealogy
+                import mechanics.characters.genealogy as genealogy
                 genealogy.maybe_promote_scene_parent(session_id, n_name)
             except Exception:
                 pass
@@ -1122,7 +1123,8 @@ def _apply_contact_household_residence(session_id: int, d: dict, hh: dict, scen_
         d["relations"] = rel
 
 def get_contacts(session_id: int, character_id: int = 0, resolve_relations: bool = True, ensure_scene: bool = True) -> list[dict]:
-    import mechanics.social.persona as persona
+    import mechanics.characters.persona as persona
+    import mechanics.intimacy as intimacy
     from catalogs import namegen
 
     # Guard against recursive relation / scene-contact resolution
@@ -1351,7 +1353,7 @@ def get_contacts(session_id: int, character_id: int = 0, resolve_relations: bool
                 m_clean = str(m).strip() if m else ""
                 if not m_clean:
                     continue
-                if m_clean.startswith("Past History:") or persona.is_romantic_milestone_str(m_clean):
+                if m_clean.startswith("Past History:") or intimacy.is_romantic_milestone_str(m_clean):
                     clean_intimate.append(m_clean)
                 else:
                     if m_clean not in rel_hist:
@@ -1450,8 +1452,8 @@ def get_contacts(session_id: int, character_id: int = 0, resolve_relations: bool
 
             t = dict((d.get("intimate_profile") or {}).get("tracks") or {})
             if evs:
-                from mechanics.social.persona.intimacy.ledger import compute_intimate_tracks_from_ledger
-                from mechanics.social.persona.intimacy.logic import (
+                from mechanics.intimacy.ledger import compute_intimate_tracks_from_ledger
+                from mechanics.intimacy.logic import (
                     merge_intercourse_states,
                     merge_oral_states,
                     merge_manual_states,
@@ -1500,7 +1502,7 @@ def get_contacts(session_id: int, character_id: int = 0, resolve_relations: bool
     if resolve_relations:
         for d in contacts:
             if d.get("household_id"):
-                import mechanics.social.genealogy as genealogy
+                import mechanics.characters.genealogy as genealogy
                 hh_id_int = int(d["household_id"])
                 hh = households_by_id.get(hh_id_int) or get_household_by_id(hh_id_int)
                 if hh:
@@ -1519,7 +1521,7 @@ def get_contacts(session_id: int, character_id: int = 0, resolve_relations: bool
                 resolving_set = _get_resolving_contacts_set()
                 resolving_set.add(session_id)
                 try:
-                    import mechanics.social.genealogy as genealogy
+                    import mechanics.characters.genealogy as genealogy
                     d["relations"] = genealogy.ensure_contact_relations(d, session_id=session_id, scenario=scen_key)
                     if session_id and d.get("id") and not is_in_readonly_uow():
                         try:
@@ -1535,7 +1537,7 @@ def get_contacts(session_id: int, character_id: int = 0, resolve_relations: bool
 def update_contact_score(session_id: int, npc_id: str, new_score: int, character_id: int = 0):
     if isinstance(npc_id, int) and isinstance(character_id, str):
         npc_id, character_id = character_id, npc_id
-    from mechanics.social.relationships import clamp_score
+    from mechanics.social.relationships.relationships_engine import clamp_score
     clamped_score = clamp_score(new_score)
     now = time.time()
     npc_clean_id = str(npc_id or "").strip().lower().replace(" ", "_")
@@ -1581,7 +1583,7 @@ def _sync_contact_track_to_social_graph(
     if not session_id:
         return
     try:
-        import mechanics.social.relationship_graph as rg
+        import mechanics.social.relationships.relationship_graph as rg
         c_key = rg.canonical_person_key(contact_name or contact_npc_id)
         if not c_key:
             return
@@ -1733,7 +1735,7 @@ def update_contact_relations(session_id: int, npc_id: str, relations: dict, char
 
     if updated and session_id and isinstance(relations, dict) and "romance" in relations:
         try:
-            import mechanics.social.relationship_graph as rg
+            import mechanics.social.relationships.relationship_graph as rg
             c_key = rg.canonical_person_key(clean_name or clean_id)
             rom = relations.get("romance") or {}
             cp = rom.get("current_partner")
@@ -1801,7 +1803,8 @@ def get_contact(session_id: int, npc_id: str, character_id: int = 0) -> dict | N
     # If caller passed (session_id, character_id: int, npc_id: str) in reverse order
     if isinstance(npc_id, int) and isinstance(character_id, str):
         npc_id, character_id = character_id, npc_id
-    import mechanics.social.persona as persona
+    import mechanics.characters.persona as persona
+    import mechanics.intimacy as intimacy
     clean_id = str(npc_id or "").strip().lower().replace(" ", "_")
     clean_name = str(npc_id or "").strip().lower()
     character_id = int(character_id or 0)
@@ -1901,7 +1904,7 @@ def get_contact(session_id: int, npc_id: str, character_id: int = 0) -> dict | N
         m_clean = str(m).strip() if m else ""
         if not m_clean:
             continue
-        if m_clean.startswith("Past History:") or persona.is_romantic_milestone_str(m_clean):
+        if m_clean.startswith("Past History:") or intimacy.is_romantic_milestone_str(m_clean):
             clean_intimate.append(m_clean)
         else:
             if m_clean not in rel_hist:
@@ -1932,7 +1935,7 @@ def get_contact(session_id: int, npc_id: str, character_id: int = 0) -> dict | N
         if "tracks" in d["intimate_profile"] and "intercourse" in d["intimate_profile"]["tracks"]:
             d["appearance"].setdefault("predetermined_intercourse", d["intimate_profile"]["tracks"]["intercourse"])
 
-    from mechanics.social.persona.intimacy.ledger import get_intimate_events
+    from mechanics.intimacy.ledger import get_intimate_events
     char_ref = str(d.get("npc_id") or d["id"])
     evs = get_intimate_events(session_id, char_ref)
     if d.get("id") and str(d["id"]) != char_ref:
@@ -2000,8 +2003,8 @@ def get_contact(session_id: int, npc_id: str, character_id: int = 0) -> dict | N
 
     t = dict((d.get("intimate_profile") or {}).get("tracks") or {})
     if evs:
-        from mechanics.social.persona.intimacy.ledger import compute_intimate_tracks_from_ledger
-        from mechanics.social.persona.intimacy.logic import (
+        from mechanics.intimacy.ledger import compute_intimate_tracks_from_ledger
+        from mechanics.intimacy.logic import (
             merge_intercourse_states,
             merge_oral_states,
             merge_manual_states,
@@ -2046,7 +2049,7 @@ def get_contact(session_id: int, npc_id: str, character_id: int = 0) -> dict | N
         d["relations"] = {}
 
     if d.get("household_id"):
-        import mechanics.social.genealogy as genealogy
+        import mechanics.characters.genealogy as genealogy
         hh = get_household_by_id(d["household_id"])
         if hh:
             hydrated_hh = genealogy._hydrate_household_entity(hh, d, scen_key)
@@ -2059,7 +2062,7 @@ def get_contact(session_id: int, npc_id: str, character_id: int = 0) -> dict | N
             _apply_contact_household_residence(session_id, d, hh, scen_key)
             d["household_id"] = hh["id"]
     elif (not d.get("relations") or not d["relations"].get("family")) and not is_in_readonly_uow():
-        import mechanics.social.genealogy as genealogy
+        import mechanics.characters.genealogy as genealogy
         d["relations"] = genealogy.ensure_contact_relations(d, session_id=session_id, scenario=scen_key)
         if session_id and d.get("id") and not is_in_readonly_uow():
             try:

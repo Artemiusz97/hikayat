@@ -5,13 +5,13 @@ import db
 from catalogs import scenario_data
 import game_engine
 from catalogs.character_data import inventory_capacity
-from mechanics.social.factions import (
+from mechanics.social.factions.factions_engine import (
     format_llm_faction_context,
     format_llm_player_faction_block,
     get_npc_affiliation_chance,
 )
-from mechanics.social.relationships import format_llm_relationship_context
-from mechanics.social.persona import (
+from mechanics.social.relationships.relationships_engine import format_llm_relationship_context
+from mechanics.intimacy import (
     FEMALE_TEXTURE_NARRATIVE_FLAIR,
     MALE_TEXTURE_NARRATIVE_FLAIR,
     PROTAGONIST_STATURE_SPATIAL_FLAIR,
@@ -19,23 +19,25 @@ from mechanics.social.persona import (
     classify_asset_size_tier,
     classify_rear_size_tier,
     extract_rear_texture,
-    format_persona_summary,
     fuse_asset_size_and_texture,
     fuse_rear_size_and_texture,
     get_physique_narrative_flair,
     get_species_surface_profile,
     heal_asset_texture_for_context,
-    heal_physique_for_context,
     heal_rear_texture_for_context,
-    is_female_gender,
     is_feral_rear_excluded,
-    is_male_gender,
     normalize_asset_texture,
     normalize_stature_tier,
     strip_asset_texture_from_size,
     strip_rear_texture_from_size,
 )
-from mechanics.social.races import format_race_display
+from mechanics.characters.persona import (
+    format_persona_summary,
+    heal_physique_for_context,
+    is_female_gender,
+    is_male_gender,
+)
+from mechanics.characters.races import format_race_display
 from mechanics.world.locations import format_llm_location_context, is_location_engine_enabled
 from .core import *
 
@@ -250,7 +252,7 @@ def _character_sheet_text(char: dict, inventory: list | None = None, *, session:
 
     age_stage_line = ""
     try:
-        from mechanics.social.origin_mode import resolve_player_age_profile
+        from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
 
         eff_session = session if isinstance(session, dict) else {"scenario": char.get("scenario") or ""}
         age_prof = resolve_player_age_profile(eff_session, char)
@@ -323,7 +325,7 @@ def _resolve_scene_npc_age_group(
     live_rec: dict | None,
     scen_key: str,
 ) -> str:
-    import mechanics.social.roster_tags as _rt_ctx
+    import mechanics.characters.rosters.roster_tags as _rt_ctx
 
     race_h = ""
     grade_h = ""
@@ -801,7 +803,7 @@ def _load_known_world(session_id: int, *, seed_factions: bool = True) -> dict:
     scen_key = session.get("scenario", "fantasy") if session else "fantasy"
     factions = world_data.get("factions") or []
     if seed_factions and not factions and scenario_data.is_mechanic_enabled(scen_key, "faction_reputation"):
-        from mechanics.social.factions import ensure_session_factions_seeded
+        from mechanics.social.factions.factions_engine import ensure_session_factions_seeded
         factions = ensure_session_factions_seeded(session_id, scen_key) or []
     return {
         "lore": world_data["lore"],
@@ -1074,7 +1076,7 @@ def _scene_context_text(session_id: int, current_location: str,
             s_key = str(src_ent.get("name") or "").strip().lower()
             if s_key and s_key in _ctx_standing_cache:
                 return _ctx_standing_cache[s_key]
-            from mechanics.social.hierarchy import resolve_social_standing
+            from mechanics.social.factions.hierarchy import resolve_social_standing
             st = resolve_social_standing(src_ent, factions=factions, scenario=scen_key, location=current_location)
             if s_key:
                 _ctx_standing_cache[s_key] = st
@@ -1193,7 +1195,7 @@ def _scene_context_text(session_id: int, current_location: str,
                 else:
                     act_desc = ""
             else:
-                from mechanics.social.persona.actor_card import derive_scene_activity
+                from mechanics.characters.persona.actor_card import derive_scene_activity
                 curr_m = session.get("current_minute", 480) if isinstance(session, dict) else 480
                 act_desc = derive_scene_activity(p, location=current_location, current_minute=curr_m, scen_key=scen_key)
 
@@ -1302,7 +1304,7 @@ def _scene_context_text(session_id: int, current_location: str,
             nearby_enemies = session.get("nearby_enemies", []) if session else []
             is_combat_active = (not is_non_combat) and bool(game_engine.get_active_enemies({"nearby_enemies": nearby_enemies}))
             if is_combat_active and not is_hostile:
-                from mechanics.social.relationships import is_martial_npc
+                from mechanics.social.relationships.relationships_engine import is_martial_npc
                 c_data = contacts_by_name.get(p.get("name", "").lower().strip(), {})
                 affinity = c_data.get("relationship_score", 0) if c_data else 0
                 is_martial = is_martial_npc(p, scen_key)
@@ -1341,7 +1343,7 @@ def _scene_context_text(session_id: int, current_location: str,
 
         # 2. Known contacts elsewhere in the world:
         # Only inject if explicitly referenced or inquired about in recent turn / action history (or at adventure start when history is empty)
-        from mechanics.social.population_seeder import is_population_seeding_supported
+        from mechanics.characters.rosters.population_seeder import is_population_seeding_supported
         absent_entries = []
         for p in absent_persons[:max(6, max_items)]:
             p_name = p.get("name", "")
@@ -1390,7 +1392,7 @@ def _scene_context_text(session_id: int, current_location: str,
         lines.append("Active Party Companions traveling with party: " + "; ".join(comp_strs))
         _vouch_nid = str((session.get("current_node_id") if isinstance(session, dict) else "") or world.get("current_node_id") or "")
         if session_id and _vouch_nid:
-            from mechanics.social.folklore_ghoul import build_rival_companion_enclave_banter
+            from mechanics.characters.folklore_ghoul import build_rival_companion_enclave_banter
             _vouch_cue = build_rival_companion_enclave_banter(int(session_id), _vouch_nid, party_npcs)
             if _vouch_cue:
                 lines.append(_vouch_cue)
@@ -1446,7 +1448,7 @@ def _scene_context_text(session_id: int, current_location: str,
     from mechanics.world.mobility import is_campus_scenario
     if is_campus_scenario(scen_key):
         try:
-            from mechanics.social.school_roster import ensure_school_directory_exists, get_facility_ambient_characters
+            from mechanics.characters.rosters.school_roster import ensure_school_directory_exists, get_facility_ambient_characters
             ensure_school_directory_exists(session)
             active_npc_names = set()
             if current_npcs:
@@ -1486,7 +1488,7 @@ def _scene_context_text(session_id: int, current_location: str,
             pass
     elif scenario_data.is_anomalous_incursions_scenario(scen_key):
         try:
-            from mechanics.social.agent_roster import get_anomalous_facility_ambient_agents
+            from mechanics.characters.rosters.agent_roster import get_anomalous_facility_ambient_agents
             active_npc_names = set()
             if current_npcs:
                 for npc in current_npcs:
@@ -1541,7 +1543,7 @@ def _scene_context_text(session_id: int, current_location: str,
                     player_title = char.get("faction_title", "") or ""
         except Exception:
             pass
-        from mechanics.social.factions import format_llm_faction_standings
+        from mechanics.social.factions.factions_engine import format_llm_faction_standings
         standings = format_llm_faction_standings(
             _by_name(factions), max_items=10,
             player_faction_id=player_faction_id,
@@ -1594,7 +1596,7 @@ def _scene_context_text(session_id: int, current_location: str,
                                 )
 
     try:
-        from mechanics.social.hierarchy import build_room_hierarchy_block, resolve_room_hierarchy
+        from mechanics.social.factions.hierarchy import build_room_hierarchy_block, resolve_room_hierarchy
         _h_party = (
             (session.get("party") if isinstance(session, dict) else None)
             or (world.get("party") if isinstance(world, dict) else None)

@@ -19,7 +19,7 @@ from catalogs.scenario_data import get_scenario_display_name
 from mechanics.combat.loadouts import ensure_combatant_loadout
 from mechanics.narrative.campaign_spine import PLACEHOLDER_ACTOR_RE
 from mechanics.narrative.dossier_compiler import resolve_quest_npc_fallback_gender
-from mechanics.social.races import roll_scenario_npc_race
+from mechanics.characters.races import roll_scenario_npc_race
 from mechanics.system.concurrency import distributed_adventure_lock, distributed_session_lock
 from mechanics.world import resolve_scene_merchant_ui_state
 from services.examine_service import invalidate_examine_cache

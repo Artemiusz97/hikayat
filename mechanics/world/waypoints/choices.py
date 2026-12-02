@@ -1039,7 +1039,7 @@ def _upgrade_or_insert_remote_travel_candidate(
     from localization import format_quest_travel_label
     from mechanics.narrative.intent import classify_action_intent, IntentCategory, is_conversational_exit
     from mechanics.narrative.quest_engines import normalize_quest_locale
-    from mechanics.social.intimate_excitement import is_intimate_action_label
+    from mechanics.intimacy.intimate_excitement import is_intimate_action_label
     from mechanics.world.locations.hierarchy import format_clean_location_badge
     from mechanics.world.locations.movement import extract_movement_destination, is_movement_action
 
@@ -1321,7 +1321,7 @@ def tag_and_enrich_quest_choices(
     if not choices:
         choices = []
 
-    from mechanics.social.intimate_excitement import is_intimate_action_label
+    from mechanics.intimacy.intimate_excitement import is_intimate_action_label
     intimate_excl_words = (
         "climax", "orgasm", "rhythm", "thrust", "tongue", "fingers",
         "aftercare", "aftershocks", "tremors", "arousal", "pleasure", "lick",
@@ -1333,7 +1333,7 @@ def tag_and_enrich_quest_choices(
     is_restrained = False
     if session_id:
         try:
-            from mechanics.social.physical_state import (
+            from mechanics.characters.physical_state import (
                 is_erotic_intimate_contact,
                 check_venue_indecency_exposure,
                 find_player_actor_key,

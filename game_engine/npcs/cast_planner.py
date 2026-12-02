@@ -27,7 +27,7 @@ from mechanics.narrative.intent import (
 from mechanics.world.mobility import (
     get_session_dialogue_partners,
 )
-from mechanics.social.relationships import safe_get_contacts
+from mechanics.social.relationships.relationships_engine import safe_get_contacts
 from game_engine.npcs.dialogue_tracking import is_npc_invited_in_action
 
 logger = logging.getLogger("hikayat.game_engine.npcs.cast_planner")
@@ -981,7 +981,7 @@ def apply_cast_events(
             pass
     if not is_private_room and curr_loc:
         try:
-            from mechanics.social.physical_state import is_private_intimate_venue
+            from mechanics.characters.physical_state import is_private_intimate_venue
             if is_private_intimate_venue(curr_loc, node_id=str(curr_node or ""), session_id=int(sess_id or 0)):
                 is_private_room = True
         except Exception:

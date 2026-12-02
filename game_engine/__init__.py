@@ -84,7 +84,7 @@ from .choice_icons import (
 from .prompt_layout import build_language_directive, build_side_channel_language_directive, build_closing_reminder
 from .pronoun_resolver import tag_narrative_pronouns, strip_pronoun_tags, annotate_turn_pronouns
 from llm_client import call_llm_json, call_llm_json_stream, call_llm_narrator, call_llm_narrator_stream
-from mechanics.social.roster_tags import (
+from mechanics.characters.rosters.roster_tags import (
     AgeGroup,
     DemographicTier,
     AGE_GROUP_CHILD,
@@ -131,7 +131,7 @@ from mechanics.economy.merchant import (
     evaluate_items_for_sale,
 )
 from mechanics.world.locations import reconcile_movement_location
-from mechanics.social.hierarchy import (
+from mechanics.social.factions.hierarchy import (
     DeferenceProtocol,
     SocialStanding,
     audit_and_guard_hierarchy_quotes,

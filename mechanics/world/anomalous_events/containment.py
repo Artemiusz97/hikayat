@@ -61,7 +61,7 @@ def _apply_faction_live_containment_bonus(
     if not session_id or bp_type == "object":
         return 0, 0, 0, ""
 
-    from mechanics.social.factions import (
+    from mechanics.social.factions.factions_engine import (
         faction_bonus_active,
         get_anomalous_faction_state,
         update_agent_promotion_reputation,
@@ -744,7 +744,7 @@ def resolve_anomalous_combat_containment(
             xp_gain = int(round(xp_gain * 1.20))
             rep_bonus = 5
             try:
-                from mechanics.social.factions import update_agent_promotion_reputation
+                from mechanics.social.factions.factions_engine import update_agent_promotion_reputation
                 update_agent_promotion_reputation(
                     session_id=session_id,
                     delta_rep=5,
@@ -844,7 +844,7 @@ def resolve_anomalous_combat_containment(
         if lead_uid:
             db.add_xp(lead_uid, bonus_xp_awarded, session_id=session_id)
         try:
-            from mechanics.social.factions import update_agent_promotion_reputation
+            from mechanics.social.factions.factions_engine import update_agent_promotion_reputation
             update_agent_promotion_reputation(
                 session_id=session_id,
                 delta_rep=5,

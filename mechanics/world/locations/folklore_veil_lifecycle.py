@@ -452,7 +452,7 @@ def rollback_folklore_veil_state_after_turn(
                 )
                 reverted_ley = 1
 
-        from mechanics.social.folklore_roster_lifecycle import rollback_folklore_roster_state_after_turn
+        from mechanics.characters.rosters.folklore_roster_lifecycle import rollback_folklore_roster_state_after_turn
         from .folklore_spirit_realm import rollback_spirit_realm_state_after_turn
         spirit_rev = rollback_spirit_realm_state_after_turn(int(session_id), t_num, conn=c)
         roster_rev = rollback_folklore_roster_state_after_turn(int(session_id), t_num, conn=c)

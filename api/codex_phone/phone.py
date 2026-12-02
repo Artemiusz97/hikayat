@@ -14,9 +14,9 @@ from mechanics.items import (
     update_digital_media_image,
 )
 from mechanics.system.concurrency import distributed_adventure_lock, distributed_session_lock
-from mechanics.social.folklore_roster import has_spirit_relay_contact
-from mechanics.social.origin_mode import resolve_player_age_profile
-from mechanics.social.roster_tags import is_child_age_group, is_child_record, resolve_record_age_group
+from mechanics.characters.rosters.folklore_roster import has_spirit_relay_contact
+from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
+from mechanics.characters.rosters.roster_tags import is_child_age_group, is_child_record, resolve_record_age_group
 from mechanics.system.phone.dm_grounding import is_child_dm_intent_blocked, is_child_dm_text_blocked
 from mechanics.world.world_events.spirit_realm_events import (
     get_spirit_relay_static_note,
@@ -97,7 +97,7 @@ async def get_phone_state(session_id: int, user_id: int = Query(...), request: R
     from catalogs import scenario_data as _sd_phone
 
     if _sd_phone.is_anomalous_incursions_scenario(scen_key):
-        from mechanics.social.agent_roster import prune_unmet_preseeded_special_agents
+        from mechanics.characters.rosters.agent_roster import prune_unmet_preseeded_special_agents
 
         await adb(prune_unmet_preseeded_special_agents, session_id)
     char_id = char_row.get("id", 0) if char_row else 0
@@ -131,7 +131,7 @@ async def get_phone_state(session_id: int, user_id: int = Query(...), request: R
 
     party_npcs = await adb(db.get_session_party_npcs, session_id)
     party_names = {str(p.get("name", "")).strip().lower() for p in (party_npcs or [])}
-    from mechanics.social.relationships import (
+    from mechanics.social.relationships.relationships_engine import (
         can_player_dm_contact,
         collect_met_npc_names,
         is_contact_blocked,
@@ -188,7 +188,7 @@ async def get_phone_state(session_id: int, user_id: int = Query(...), request: R
                         )
                     )
                 if isinstance(phone_fow_ctx, dict):
-                    from mechanics.social.consequences import apply_fog_of_war_to_enriched_contact as _apply_ph_fow
+                    from mechanics.social.relationships.consequences import apply_fog_of_war_to_enriched_contact as _apply_ph_fow
                     from catalogs.scenario_data import is_nsfw_scenario as _is_nsfw_ph
 
                     cn_ph = db.canon_social_npc_id(uc_copy.get("npc_id") or uc_copy.get("name") or "")
@@ -211,7 +211,7 @@ async def get_phone_state(session_id: int, user_id: int = Query(...), request: R
     synthetic_channels = []
     if _sd_phone.is_anomalous_incursions_scenario(scen_key):
         try:
-            from mechanics.social.factions import get_anomalous_faction_state
+            from mechanics.social.factions.factions_engine import get_anomalous_faction_state
 
             a_st = await adb(get_anomalous_faction_state, session_id, canonical_id)
             dispatch_defs = [
@@ -234,7 +234,7 @@ async def get_phone_state(session_id: int, user_id: int = Query(...), request: R
                             "read_only": True,
                         }
                     )
-            from mechanics.social.anomalous_npc_tags import classify_anomalous_npc_tag
+            from mechanics.characters.rosters.anomalous_npc_tags import classify_anomalous_npc_tag
 
             for uc in unlocked_contacts:
                 if isinstance(uc, dict) and not uc.get("is_dispatch_channel"):
@@ -248,7 +248,7 @@ async def get_phone_state(session_id: int, user_id: int = Query(...), request: R
     suggested_peers = await adb(get_suggested_peers, session_id, canonical_id)
     if _sd_phone.is_anomalous_incursions_scenario(scen_key) and isinstance(suggested_peers, list):
         try:
-            from mechanics.social.anomalous_npc_tags import classify_anomalous_npc_tag
+            from mechanics.characters.rosters.anomalous_npc_tags import classify_anomalous_npc_tag
 
             for sp_p in suggested_peers:
                 if isinstance(sp_p, dict):
@@ -400,7 +400,7 @@ async def discover_peerpulse_profile(session_id: int, req: PeerPulseDiscoverRequ
     scen_disc = session.get("scenario", "")
     if isinstance(profile, dict) and _sd_disc.is_anomalous_incursions_scenario(scen_disc):
         try:
-            from mechanics.social.anomalous_npc_tags import classify_anomalous_npc_tag
+            from mechanics.characters.rosters.anomalous_npc_tags import classify_anomalous_npc_tag
 
             t_p = classify_anomalous_npc_tag(profile, session_id=session_id, scen_key=scen_disc)
             profile = dict(profile)
@@ -439,7 +439,7 @@ async def send_peerpulse_friend_request(session_id: int, req: PeerPulseFriendReq
         contacts = await _get_contacts_ro(session_id, char_id)
         party_npcs = await adb(db.get_session_party_npcs, session_id)
     party_names = {str(p.get("name", "")).strip().lower() for p in (party_npcs or [])}
-    from mechanics.social.relationships import (
+    from mechanics.social.relationships.relationships_engine import (
         can_player_dm_contact,
         collect_met_npc_names,
         is_contact_blocked,
@@ -498,7 +498,7 @@ async def send_peerpulse_friend_request(session_id: int, req: PeerPulseFriendReq
                         )
                     )
                 if isinstance(phone_fow_ctx, dict):
-                    from mechanics.social.consequences import apply_fog_of_war_to_enriched_contact as _apply_ph_fow
+                    from mechanics.social.relationships.consequences import apply_fog_of_war_to_enriched_contact as _apply_ph_fow
                     from catalogs.scenario_data import is_nsfw_scenario as _is_nsfw_ph
 
                     cn_ph = db.canon_social_npc_id(uc_copy.get("npc_id") or uc_copy.get("name") or "")
@@ -537,7 +537,7 @@ async def get_peerpulse_suggestions(session_id: int, user_id: int = Query(...), 
     scen_sugg = session.get("scenario", "")
     if _sd_sugg.is_anomalous_incursions_scenario(scen_sugg):
         try:
-            from mechanics.social.anomalous_npc_tags import classify_anomalous_npc_tag
+            from mechanics.characters.rosters.anomalous_npc_tags import classify_anomalous_npc_tag
 
             for sp_p in (suggestions or []):
                 if isinstance(sp_p, dict):
@@ -625,7 +625,7 @@ async def send_npc_message(session_id: int, npc_id: str, req: PhoneMessageReques
                 "session_id": session_id,
             }
 
-        from mechanics.social.relationships import (
+        from mechanics.social.relationships.relationships_engine import (
             can_player_dm_contact,
             is_contact_blocked,
             is_contact_eligible,

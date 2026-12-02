@@ -9,7 +9,7 @@ from discord.ext import commands
 import db
 from db import adb
 from catalogs import scenario_data
-from mechanics.social.factions import (
+from mechanics.social.factions.factions_engine import (
     get_faction_tier,
     get_active_perks,
     ensure_session_factions_seeded,

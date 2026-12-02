@@ -119,7 +119,7 @@ def _collect_priority_engine_buttons(
 ) -> tuple[list[dict], list[dict], bool]:
     """Assemble priority buttons (Access Gate, Schedule, Privacy Nudge, Caseboard Deduce, Smartphone Contact)."""
     from mechanics.narrative.clues import evaluate_clue_deduction
-    from mechanics.social.relationships import (
+    from mechanics.social.relationships.relationships_engine import (
         calculate_contact_exchange_dc,
         can_player_dm_contact,
         is_contact_eligible,
@@ -433,11 +433,11 @@ def build_hybrid_turn_choices(
     schedule_stay_choice: Any = None,
 ) -> list[dict]:
     """Single-pass deterministic Hybrid Choice Slot Builder (Phase 5)."""
-    from mechanics.social.conversation_choices import (
+    from mechanics.social.conversation.conversation_choices import (
         enforce_conversation_choice_bands,
         pin_dialogue_exit_last,
     )
-    from mechanics.social.physical_state import (
+    from mechanics.characters.physical_state import (
         _match_actor_key,
         detect_intimate_disengagement,
         is_erotic_intimate_contact,

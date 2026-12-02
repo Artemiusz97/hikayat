@@ -627,7 +627,7 @@ class TurnExecutionContext:
             s_pre = db.get_session(self.session_id)
             scen_key_pre = str((s_pre or {}).get("scenario") or "fantasy")
         if scenario_data.is_mechanic_enabled(scen_key_pre, "faction_reputation") and not db.get_factions(self.session_id):
-            from mechanics.social.factions import ensure_session_factions_seeded
+            from mechanics.social.factions.factions_engine import ensure_session_factions_seeded
             ensure_session_factions_seeded(self.session_id, scen_key_pre)
 
         lead_char_name = ""

@@ -7,8 +7,10 @@ from catalogs import scenario_data
 from catalogs.scenario_data import is_nsfw_scenario
 from .constants import *
 from mechanics.world.locations import *
-from mechanics.social.persona import *
-from mechanics.social.relationships import safe_get_contacts
+from mechanics.characters.persona import *
+from mechanics.characters.persona.actor_card import *
+from mechanics.intimacy import *
+from mechanics.social.relationships.relationships_engine import safe_get_contacts
 import game_engine
 
 def _compute_dialogue_intent(session: dict, actions: list) -> tuple[list[str], bool]:
@@ -424,7 +426,7 @@ def _compute_dialogue_intent(session: dict, actions: list) -> tuple[list[str], b
                 "aside", "step aside", "pull aside", "pull her aside", "pull him aside", "separate",
                 "alone", "just the two of us", "between us", "whisper", "confidentially", "secretly"
             ))
-            from mechanics.social.intimate_excitement import is_intimate_action_label
+            from mechanics.intimacy.intimate_excitement import is_intimate_action_label
             is_intim = is_intimate_action_label(label) or any(k in label_low for k in (
                 "lean into", "leans into", "kiss", "caress", "touch", "hold hands", "embrace", "cuddle"
             ))
@@ -592,11 +594,11 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
         is_nsfw = is_nsfw_scenario(_outer_scen_k)
         _outer_phys = (db.get_session_physical_state(session.get("id", 0)) if session and session.get("id") else None) or (session.get("physical_state", {}) if session else {})
         _outer_ic = str(_outer_phys.get("intimate_contact", "")).lower() if isinstance(_outer_phys, dict) else ""
-        from mechanics.social.physical_state import (
+        from mechanics.characters.physical_state import (
             is_erotic_intimate_contact as _is_erotic_ic_outer,
             detect_intimate_disengagement as _detect_disengage_outer,
         )
-        from mechanics.social.intimate_excitement import classify_intimate_act as _classify_dlg_act
+        from mechanics.intimacy.intimate_excitement import classify_intimate_act as _classify_dlg_act
         _is_disengaging_dlg = _detect_disengage_outer(actions) if actions else False
         _dlg_act_text = " ".join(
             str(a.get("label", "") if isinstance(a, dict) else a)
@@ -638,7 +640,7 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
         if not _is_combat_scen:
             recruitment_prompt = "  * PARTY RECRUITMENT DISABLED: This is a non-combat / civilian scenario. NEVER generate party recruitment, mercenary hire, or companion joining choices.\n"
         elif not _in_active_erotic_dlg and (human_count + len(party_npcs) < 4):
-            from mechanics.social.relationships import get_scenario_recruitment_phrasing
+            from mechanics.social.relationships.relationships_engine import get_scenario_recruitment_phrasing
             enemy_list = game_engine.get_active_enemies(session) or []
             enemy_names = {game_engine._get_npc_name(e).lower() for e in enemy_list if e}
             lore_people = db.get_lorebook(session["id"]).get("person", []) if session.get("id") else []
@@ -652,7 +654,7 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
                     continue
                 if is_anom_dlg and session.get("id"):
                     try:
-                        from mechanics.social.anomalous_npc_tags import classify_anomalous_npc_tag, TAG_SPECIAL_AGENT
+                        from mechanics.characters.rosters.anomalous_npc_tags import classify_anomalous_npc_tag, TAG_SPECIAL_AGENT
                         if classify_anomalous_npc_tag(lore_ent or partner, session_id=session["id"], scen_key=_scen_name) != TAG_SPECIAL_AGENT:
                             continue
                     except Exception:
@@ -671,8 +673,8 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
         contact_exchange_prompt = ""
         from mechanics.system.phone import scenario_has_smartphone
         if scenario_has_smartphone(_scen_name) and not _in_active_erotic_dlg:
-            from mechanics.social.relationships import can_player_dm_contact, is_contact_eligible, calculate_contact_exchange_dc
-            from mechanics.social.roster_tags import resolve_record_age_group as _dlg_resolve_rec_ag
+            from mechanics.social.relationships.relationships_engine import can_player_dm_contact, is_contact_eligible, calculate_contact_exchange_dc
+            from mechanics.characters.rosters.roster_tags import resolve_record_age_group as _dlg_resolve_rec_ag
             party_names_lower = {str(p.get("name", "")).strip().lower() for p in party_npcs}
             lore_people = db.get_lorebook(session["id"]).get("person", []) if session.get("id") else []
             stage_npcs_dlg = session.get("pre_turn_stage_npcs") or session.get("current_npcs") or []
@@ -844,8 +846,8 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
                             matched_c = s_cands[0]
 
                 if matched_c:
-                    from mechanics.social.persona.actor_card import build_actor_direction_card
-                    from mechanics.social.genealogy import build_topic_aware_npc_context
+                    from mechanics.characters.persona.actor_card import build_actor_direction_card
+                    from mechanics.characters.genealogy import build_topic_aware_npc_context
 
                     # Merge contact with lorebook entity if available
                     merged_npc = dict(matched_c)
@@ -1004,8 +1006,8 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
             contacts = ctx.contacts
 
             curr_phys = (db.get_session_physical_state(session.get("id", 0)) if session.get("id") else None) or session.get("physical_state", {})
-            from mechanics.social.physical_state import is_erotic_intimate_contact, match_actor_key
-            from mechanics.social.intimate_excitement import is_in_refractory_cooldown, infer_last_act_from_state
+            from mechanics.characters.physical_state import is_erotic_intimate_contact, match_actor_key
+            from mechanics.intimacy.intimate_excitement import is_in_refractory_cooldown, infer_last_act_from_state
 
             contact_peer_pool_2 = [c.get("name", "") for c in contacts if isinstance(c, dict) and c.get("name")]
             curr_npcs_list = session.get("current_npcs") or []
@@ -1217,11 +1219,11 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
         _dynamic_ledger_section = ""
         if not _in_active_erotic_dlg and new_partners and new_partners[0]:
             try:
-                from mechanics.social.conversation_choices import (
+                from mechanics.social.conversation.conversation_choices import (
                     resolve_partner_conversation_profile,
                     get_partner_conversation_budget_state,
                 )
-                from mechanics.social.band_fallbacks import _recent_action_labels_lower
+                from mechanics.social.conversation.band_fallbacks import _recent_action_labels_lower
                 _lead_prof = resolve_partner_conversation_profile(session, new_partners[0], party=party)
                 _b_state = get_partner_conversation_budget_state(session, _lead_prof)
                 _asked = _recent_action_labels_lower(session, limit=12, actions=actions, partner_name=new_partners[0])
@@ -1247,11 +1249,11 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
 
         _dlg_phys_early = (db.get_session_physical_state(session.get("id", 0)) if session.get("id") else None) or session.get("physical_state", {})
         _dlg_ic_early = str(_dlg_phys_early.get("intimate_contact", "")).lower() if _dlg_phys_early else ""
-        from mechanics.social.physical_state import is_erotic_intimate_contact as _is_erotic_ic_early
+        from mechanics.characters.physical_state import is_erotic_intimate_contact as _is_erotic_ic_early
         _in_active_erotic_dlg = bool(_in_active_erotic_dlg or (is_nsfw and not _is_disengaging_dlg and _is_erotic_ic_early(_dlg_ic_early)))
 
         try:
-            from mechanics.social.hierarchy import resolve_deference_protocol as _dlg_resolve_proto
+            from mechanics.social.factions.hierarchy import resolve_deference_protocol as _dlg_resolve_proto
             _h_factions = session.get("_cached_factions")
             if _h_factions is None and isinstance(getattr(ctx, "world_bundle", None), dict):
                 _h_factions = ctx.world_bundle.get("factions")
@@ -1343,7 +1345,7 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
             session.pop("_dealt_social_seeds", None)
         else:
             try:
-                from mechanics.social import deck as _social_deck, pacing as _social_pacing
+                from mechanics.social.conversation import deck as _social_deck, pacing as _social_pacing
                 _hist_list = session.get("history") or []
                 _last_narr_txt = ""
                 if _hist_list and isinstance(_hist_list[-1], dict):
@@ -1540,7 +1542,7 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
             # SOCIAL & CASUAL HANGOUT DIALOGUE MODE (Default for friends, phone meetups, companions, neutral peers)
             _dlg_phys = (db.get_session_physical_state(session.get("id", 0)) if session.get("id") else None) or session.get("physical_state", {})
             _dlg_ic = str(_dlg_phys.get("intimate_contact", "")).lower() if _dlg_phys else ""
-            from mechanics.social.physical_state import is_erotic_intimate_contact as _is_erotic_ic
+            from mechanics.characters.physical_state import is_erotic_intimate_contact as _is_erotic_ic
             _in_active_erotic_dlg = bool(_in_active_erotic_dlg or (is_nsfw and not _is_disengaging_dlg and _is_erotic_ic(_dlg_ic)))
             _is_formal_audience = bool(lead_protocol is not None and lead_protocol.suppress_casual_banter and not _in_active_erotic_dlg)
             if _in_active_erotic_dlg:
@@ -1737,7 +1739,7 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
 
 
     if new_partners and partner_protocols:
-        from mechanics.social.hierarchy import build_dialogue_hierarchy_directive
+        from mechanics.social.factions.hierarchy import build_dialogue_hierarchy_directive
         _hier_dir = build_dialogue_hierarchy_directive(
             partner_protocols,
             language=session_lang,
@@ -1747,8 +1749,8 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
             dialogue_prompt_block += f"\n{_hier_dir}\n"
 
     if new_partners:
-        from mechanics.social.origin_mode import resolve_player_age_profile as _dlg_resolve_pl_age
-        from mechanics.social.roster_tags import (
+        from mechanics.characters.rosters.origin_mode import resolve_player_age_profile as _dlg_resolve_pl_age
+        from mechanics.characters.rosters.roster_tags import (
             _extract_agent_tier_int as _dlg_extract_tier,
             _is_anomalous_high_scenario as _dlg_is_ahs,
             derive_age_group as _dlg_derive_age,

@@ -892,7 +892,7 @@ def evaluate_folklore_veil_gate(
 
     # 3a. Al-Ghul Pale Ossuary Distrusted Sentinel Check (35g toll or CHA/INT/STR nerve check at Plaza; private chambers stay gated until Neutral 0+)
     if village_key == "ghoul":
-        from mechanics.social.folklore_ghoul import (
+        from mechanics.characters.folklore_ghoul import (
             GHOUL_SENTINEL_TOLL_GOLD,
             evaluate_ghoul_sentinel_gate,
             resolve_ghoul_sentinel_clearance,

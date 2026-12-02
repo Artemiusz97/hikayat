@@ -697,7 +697,7 @@ def rollback_session_anomaly_logs_after_turn(
                         first_h = rep_hist[0]
                         afs["promotion_rep"] = int(first_h.get("old_rep", 0) or 0)
                     afs["rep_history"] = surviving
-                    from mechanics.social.factions import get_anomalous_promotion_tier_info
+                    from mechanics.social.factions.factions_engine import get_anomalous_promotion_tier_info
                     t_info = get_anomalous_promotion_tier_info(
                         afs["promotion_rep"],
                         faction_archetype_key=str(afs.get("faction_archetype_key") or ""),

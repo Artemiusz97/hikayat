@@ -426,7 +426,7 @@ def resolve_ally_combat_phase(ctx: Dict[str, Any]) -> None:
             comp.get("anomalous_npc_tag") in ("special_agent", "civilian", "folklore_villager")
             or comp.get("is_folklore_villager")
         ):
-            from mechanics.social.anomalous_npc_tags import resolve_anomalous_ally_combat_action
+            from mechanics.characters.rosters.anomalous_npc_tags import resolve_anomalous_ally_combat_action
             resolve_anomalous_ally_combat_action(
                 comp=comp,
                 living_enemies=living_enemies,

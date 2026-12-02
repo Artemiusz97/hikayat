@@ -10,8 +10,8 @@ from catalogs import scenario_data
 log = logging.getLogger("hikayat.phone")
 from game_engine.prompt_layout import build_side_channel_language_directive
 from mechanics.system.skill_check import resolve_check, CheckResult
-from mechanics.social.relationships import clamp_score, is_contact_eligible
-from mechanics.social.roster_tags import is_child_record
+from mechanics.social.relationships.relationships_engine import clamp_score, is_contact_eligible
+from mechanics.characters.rosters.roster_tags import is_child_record
 from mechanics.system.input_sanitizer import fence_player_message, sanitize_prompt_lore
 
 from .embeds import *
@@ -114,7 +114,7 @@ def build_dm_epistemic_context(
     sibling_romance_known = False
     if sib_k:
         try:
-            from mechanics.social import relationship_graph as rg
+            from mechanics.social.relationships import relationship_graph as rg
             sib_ties = rg.get_ties(sid, sib_k) or []
             for t in sib_ties:
                 if str(t.get("status") or "active").lower() != "active":
@@ -425,7 +425,7 @@ async def generate_contact_dm_reply(
     if intent in ("photo_send", "send_photo"):
         is_player_sending = True
 
-    from mechanics.social.persona import (
+    from mechanics.intimacy import (
         compute_with_you_comfort,
         format_openness_prompt_directive,
         get_erotic_openness_label,
@@ -481,7 +481,7 @@ async def generate_contact_dm_reply(
     if (not is_child_contact) and scenario_has_smartphone(scen_key) and (app_data.get("fetishes") or app_data.get("desires_and_kinks") or app_data.get("turn_offs")):
         from catalogs.scenario_data import is_nsfw_scenario as _is_nsfw_dm
         if _is_nsfw_dm(scen_key):
-            from mechanics.social.persona import is_turn_off_triggered, match_desires_and_kinks
+            from mechanics.intimacy import is_turn_off_triggered, match_desires_and_kinks
             dm_desires_raw = app_data.get("desires_and_kinks") or app_data.get("turn_ons") or ""
             dm_fetish_raw = str(app_data.get("fetishes") or "")
             dm_to_raw = str(app_data.get("turn_offs") or "")
@@ -593,7 +593,7 @@ async def generate_contact_dm_reply(
     npc_sched_nid = ""
     npc_sched_loc = ""
     try:
-        from mechanics.social.wardrobe.constants import is_sleepwear_window
+        from mechanics.characters.wardrobe.constants import is_sleepwear_window
         from mechanics.world.anchor_schedule import is_npc_on_active_shift
         from mechanics.world.locations.residence_fog import SHARED_ABSTRACT_RESIDENCE_NODE
         from mechanics.world.npc_schedule import get_npc_scheduled_location, get_npc_scheduled_node_id
@@ -646,7 +646,7 @@ async def generate_contact_dm_reply(
     except Exception:
         pass
     try:
-        from mechanics.social.wardrobe import (
+        from mechanics.characters.wardrobe import (
             format_wardrobe_summary,
             detect_outfit_request_intent,
             evaluate_outfit_request_compliance,
@@ -889,7 +889,7 @@ async def generate_contact_dm_reply(
         npc_b_size = app_data.get("breast_size") if is_npc_female else app_data.get("penis_size")
         asset_photo_cue = ""
         if npc_b_size:
-            from mechanics.social.persona import classify_asset_size_tier
+            from mechanics.intimacy import classify_asset_size_tier
             tier_npc = classify_asset_size_tier(npc_b_size, gender="male" if is_npc_male else "female")
             if tier_npc in ("flat", "small"):
                 if is_prude:
@@ -904,13 +904,13 @@ async def generate_contact_dm_reply(
 
         npc_rear_size = str(app_data.get("rear_size") or "").strip()
         npc_rear_tex = str(app_data.get("rear_texture") or "").strip()
-        from mechanics.social.persona.intimacy.appearance import (
+        from mechanics.intimacy.appearance import (
             classify_rear_size_tier,
             extract_rear_texture,
             heal_rear_texture_for_context,
             is_feral_rear_excluded,
         )
-        from mechanics.social.persona.intimacy.constants import REAR_TEXTURE_NARRATIVE_FLAIR
+        from mechanics.intimacy.constants import REAR_TEXTURE_NARRATIVE_FLAIR
         if npc_rear_size and not is_feral_rear_excluded(str(contact.get("race") or app_data.get("race") or "")):
             r_tier_npc = classify_rear_size_tier(npc_rear_size)
             eff_r_tex = heal_rear_texture_for_context(
@@ -1107,7 +1107,7 @@ async def generate_contact_dm_reply(
     )
     _dm_msg_lang = str(session.get("narration_language") or session.get("language") or "en")
     from mechanics.system.phone.player_dm import _dm_thread_has_incognito_member, _resolve_dm_protocol_for_targets
-    from mechanics.social.hierarchy import build_dm_hierarchy_directive, build_formal_dm_fallback_reply
+    from mechanics.social.factions.hierarchy import build_dm_hierarchy_directive, build_formal_dm_fallback_reply
     _dm_reply_proto = _resolve_dm_protocol_for_targets(
         session,
         player_char,
@@ -1370,7 +1370,7 @@ async def generate_contact_dm_reply(
     is_bitter_rival = score <= -25
     if not is_bitter_rival:
         try:
-            from mechanics.social import relationship_graph as _rg_dm
+            from mechanics.social.relationships import relationship_graph as _rg_dm
             _rival_ties = await db.adb(_rg_dm.get_ties, session_id, clean_npc_id or contact_name) or []
             for _rt in _rival_ties:
                 if str(_rt.get("status") or "active").lower() != "active":
@@ -1481,7 +1481,7 @@ async def generate_contact_dm_reply(
                 _dm_fact_key = ""
         if _dm_fact_key:
             try:
-                from mechanics.social.epistemic_engine import resolve_containment_or_epistemic_action as _resolve_dm_ep
+                from mechanics.social.epistemic.epistemic_engine import resolve_containment_or_epistemic_action as _resolve_dm_ep
                 _dm_ep_res = await db.adb(
                     _resolve_dm_ep,
                     session_id,
@@ -1567,7 +1567,7 @@ async def generate_contact_dm_reply(
             new_memory=flirt_mem
         )
         try:
-            from mechanics.social.persona.intimacy.ledger import record_intimate_turn_encounter
+            from mechanics.intimacy.ledger import record_intimate_turn_encounter
             turn_dm = max(1, len((session or {}).get("history") or []))
             record_intimate_turn_encounter(
                 session_id=session_id,
@@ -1590,8 +1590,8 @@ async def generate_contact_dm_reply(
     dm_digestion_capped = False
     dm_discovered_facts = []
     if is_contact_eligible(name=contact_name, role=role, scenario=scen_key):
-        from mechanics.social import consequences as _soc_conseq
-        from mechanics.social import pacing as _soc_pacing
+        from mechanics.social.relationships import consequences as _soc_conseq
+        from mechanics.social.conversation import pacing as _soc_pacing
 
         turn_dm_idx = max(1, len((session or {}).get("history") or []))
         char_id_val = int(player_char.get("id", 0) or 0)
@@ -1708,7 +1708,7 @@ async def generate_contact_dm_reply(
                 _prev_dm_keys = {str(r.get("fact_key") or "").lower() for r in _prev_dm_rows}
                 _fresh_dm = [r for r in _dedup_dm[:3] if r["fact_key"] not in _prev_dm_keys]
                 if _fresh_dm:
-                    from mechanics.social.consequences import build_intimate_discovery_pills
+                    from mechanics.social.relationships.consequences import build_intimate_discovery_pills
 
                     await db.adb(
                         db.record_contact_dossier_discoveries,

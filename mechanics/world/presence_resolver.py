@@ -19,10 +19,10 @@ from typing import Any, Mapping
 import db
 from catalogs import scenario_data
 from mechanics.narrative.campaign_spine import _PLACEHOLDER_ACTOR_RE
-from mechanics.social.activity_tags import resolve_actor_activity_bundle
-from mechanics.social.persona.intimacy.ledger import normalize_gender
-from mechanics.social.population_seeder import hydrate_roster_npc_on_scene
-from mechanics.social.races import roll_scenario_npc_race
+from mechanics.social.conversation.activity_tags import resolve_actor_activity_bundle
+from mechanics.intimacy.ledger import normalize_gender
+from mechanics.characters.rosters.population_seeder import hydrate_roster_npc_on_scene
+from mechanics.characters.races import roll_scenario_npc_race
 from mechanics.world.anchor_schedule import resolve_anchor_schedule_nodes
 from mechanics.world.locations import location_has_merchant_shop
 from mechanics.world.locations.residence_fog import (
@@ -399,12 +399,12 @@ def _hydrate_and_backfill_quest_waypoint_npc(
         or default_role
     ).strip()
 
-    from mechanics.social.employment_policy import (
+    from mechanics.characters.rosters.employment_policy import (
         is_prohibited_teen_civilian_role,
         is_prohibited_teen_civilian_workplace,
         is_teen_student_civilian,
     )
-    from mechanics.social.roster_tags import (
+    from mechanics.characters.rosters.roster_tags import (
         AGE_GROUP_YOUNG_ADULT,
         derive_age_group,
         is_adult_age_group,

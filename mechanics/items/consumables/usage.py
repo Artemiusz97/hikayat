@@ -147,7 +147,7 @@ def evaluate_gift_reaction(
         c_app_gift = (contact or {}).get("appearance") if isinstance((contact or {}).get("appearance"), dict) else {}
         raw_op_gift = c_app_gift.get("erotic_openness") or c_app_gift.get("openness")
         if raw_op_gift not in (None, ""):
-            from mechanics.social.persona import compute_with_you_comfort, normalize_openness_tier
+            from mechanics.intimacy import compute_with_you_comfort, normalize_openness_tier
 
             op_t_gift = normalize_openness_tier(raw_op_gift)
             if op_t_gift == "prude":
@@ -281,7 +281,7 @@ def evaluate_gift_reaction(
             delta_score=score_delta,
         )
         try:
-            from mechanics.social.physical_state import apply_wearable_gift_to_npc
+            from mechanics.characters.physical_state import apply_wearable_gift_to_npc
             slot_equipped = apply_wearable_gift_to_npc(
                 session_id=session_id,
                 character_id=int(char.get("id", 0) or 0),

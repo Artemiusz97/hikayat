@@ -23,7 +23,7 @@ When adding or overhauling a playable scenario (see `tests/test_anomalous_incurs
 5. **`data/catalogs/characters/starting_weapons.json`**: Map scenario key to its list of canonical starter weapon names (`[]` if unarmed slice-of-life/high-school).
 6. **`data/catalogs/locations/locations_seed.json` & `mechanics/world/locations/`**: Seed the 3-tier world graph and register any dynamic `{session_*}` location tokens in `hierarchy.py` (`resolve_session_location_tokens`).
 7. **`catalogs/namegen.py` & `data/catalogs/characters/namegen_data.json`**: Add culturally/thematically appropriate name pools, settlement/agency generators, and faction names.
-8. **Scenario Rosters & Gear Tables** (if specialized): Hook into `mechanics/social/` (`school_roster.py`, `agent_roster.py`) and `mechanics/items/`.
+8. **Scenario Rosters & Gear Tables** (if specialized): Hook into `mechanics/characters/rosters/` (`school_roster.py`, `agent_roster.py`) and `mechanics/items/`.
 
 ---
 

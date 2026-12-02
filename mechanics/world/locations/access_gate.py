@@ -445,7 +445,7 @@ def build_access_eval_context(
     try:
         from catalogs.scenario_data import is_anomalous_incursions_scenario
         if session_id and is_anomalous_incursions_scenario(resolved_scen):
-            from mechanics.social.factions import get_anomalous_faction_state
+            from mechanics.social.factions.factions_engine import get_anomalous_faction_state
             faction_state = get_anomalous_faction_state(session_id) or {}
             session_quests = db.get_session_quests(session_id) or []
     except Exception:
@@ -1019,7 +1019,7 @@ def evaluate_anomalous_hq_access(
         return {}
 
     if faction_state is None:
-        from mechanics.social.factions import get_anomalous_faction_state
+        from mechanics.social.factions.factions_engine import get_anomalous_faction_state
         f_state = get_anomalous_faction_state(session_id)
     else:
         f_state = faction_state
@@ -1267,7 +1267,7 @@ def evaluate_node_access_gate(
 
         # Preserve direct NPC private residence intercom tests while enforcing truancy on all other off-campus destinations
         is_npc_private_home = _is_npc_private_residence_node(node, fac_node, low_id, display_name)
-        from mechanics.social.origin_mode import is_adult_ahs_operative_fail_closed
+        from mechanics.characters.rosters.origin_mode import is_adult_ahs_operative_fail_closed
         _is_adult_in_ahs = is_adult_ahs_operative_fail_closed(session, session_id=session_id, scen_key=scen_key)
 
         if player_on_campus and not target_on_campus and not is_npc_private_home:
@@ -1902,7 +1902,7 @@ def evaluate_node_access_gate(
             patrol_npc = None
             chosen = None
             if patrol_confrontation:
-                from mechanics.social.epistemic_propagation import _is_watch_role
+                from mechanics.social.epistemic.epistemic_propagation import _is_watch_role
                 from mechanics.world.presence_graph import is_deceased_or_arrested
 
                 world_roster = db.get_world_roster(session_id, include_legacy_rosters=False) or []
@@ -1952,7 +1952,7 @@ def evaluate_node_access_gate(
                         "status_effects": ["Alerted"],
                     }
                     if persist_db:
-                        from mechanics.social.epistemic_engine import detect_scene_witnesses
+                        from mechanics.social.epistemic.epistemic_engine import detect_scene_witnesses
 
                         witness_rec = dict(chosen)
                         witness_rec["stage_role"] = "patrol_authority"
@@ -2436,7 +2436,7 @@ def record_turn_scene_residue(
     priority = 1
 
     # 1. Romantic / Intimate Climax (Priority 3)
-    from mechanics.social.physical_state import is_erotic_intimate_contact
+    from mechanics.characters.physical_state import is_erotic_intimate_contact
     _pre_ic = str(((session.get("physical_state") or {}).get("intimate_contact") or "")).lower()
     _upd_ic = str(((result.get("physical_updates") or {}).get("intimate_contact") or "")).lower()
     lead_partner = result.get("dialogue_partner") or (result.get("dialogue_partners") or [None])[0] or "a partner"
@@ -2628,7 +2628,7 @@ def get_privacy_nudge_choice(
         if isinstance(c_app_pn, dict):
             raw_op_pn = c_app_pn.get("erotic_openness") or c_app_pn.get("openness")
             if raw_op_pn not in (None, ""):
-                from mechanics.social.persona import compute_with_you_comfort, normalize_openness_tier
+                from mechanics.intimacy import compute_with_you_comfort, normalize_openness_tier
 
                 op_t_pn = normalize_openness_tier(raw_op_pn)
                 sh_pn = len(contact.get("gameplay_intimate_events") or [])

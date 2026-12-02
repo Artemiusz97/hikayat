@@ -3,7 +3,7 @@ from typing import Dict, Any, List, Optional, Set
 from .constants import *
 from .helpers import get_combined_narrative, is_check_success
 from .reducers import _evaluate_npc_milestones, _resolve_current_turn_1based
-from mechanics.social.hierarchy import prune_stale_etiquette_strikes
+from mechanics.social.factions.hierarchy import prune_stale_etiquette_strikes
 import re
 import sqlite3
 import logging
@@ -22,7 +22,7 @@ def _resolve_social_npc_age_group(
     scen_key: str = "",
 ) -> str:
     """Resolves canonical 6-tier age_group across contact/roster/entity/rel payloads."""
-    import mechanics.social.roster_tags as _rt
+    import mechanics.characters.rosters.roster_tags as _rt
 
     race_hint = ""
     grade_hint = ""
@@ -65,7 +65,7 @@ def _is_child_npc_for_social(
     scen_key: str = "",
 ) -> bool:
     """True strictly when an NPC resolves to age_group='child' (never checks household_role)."""
-    import mechanics.social.roster_tags as _rt
+    import mechanics.characters.rosters.roster_tags as _rt
 
     return _rt.is_child_age_group(
         _resolve_social_npc_age_group(
@@ -342,8 +342,8 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
                 _raw_c_ops.append(_a_c)
     if session_id and _raw_c_ops:
         try:
-            from mechanics.social.epistemic_engine import resolve_containment_or_epistemic_action
-            from mechanics.social import relationship_graph as _rg_soc
+            from mechanics.social.epistemic.epistemic_engine import resolve_containment_or_epistemic_action
+            from mechanics.social.relationships import relationship_graph as _rg_soc
             _c_contacts = db.get_contacts(session_id) or []
             _c_turn = int(
                 (outcome.get("_target_turn") if isinstance(outcome, dict) else 0)
@@ -402,7 +402,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
     _sandbox_sub_set = {"wingman_matchmake", "mediate_feud", "stir_rivalry", "win_over_partner"}
     if session_id and actions:
         try:
-            from mechanics.social import relationship_graph as _rg_sb
+            from mechanics.social.relationships import relationship_graph as _rg_sb
             from mechanics.world.npc_autonomy import is_npc_romance_shielded as _sb_is_shielded
             _sb_turn = int(
                 (outcome.get("_target_turn") if isinstance(outcome, dict) else 0)
@@ -649,7 +649,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
                 enemy_list = game_engine.get_active_enemies(session) or []
                 if any(game_engine._get_npc_name(e).lower() == target_npc_name.lower() for e in enemy_list if e):
                     continue
-                from mechanics.social.relationships import get_recruitment_cost
+                from mechanics.social.relationships.relationships_engine import get_recruitment_cost
                 contact_c = db.get_contact(session_id, target_npc_name, first_char_id)
                 current_affinity = contact_c.get("relationship_score", 0) if contact_c else 0
                 party_level = max(1, party[0][0].get("level", 1)) if (party and party[0]) else 1
@@ -666,7 +666,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
 
                 anom_extra_comp: dict = {}
                 if scenario_data.is_anomalous_incursions_scenario(scen_key):
-                    from mechanics.social.agent_roster import evaluate_anomalous_companion_recruitment
+                    from mechanics.characters.rosters.agent_roster import evaluate_anomalous_companion_recruitment
                     scene_ent = next(
                         (n for n in curr_npcs if isinstance(n, dict) and game_engine._get_npc_name(n).lower() == target_npc_name.lower()),
                         {},
@@ -903,7 +903,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
             promoted_parent = None
             if session_id:
                 try:
-                    import mechanics.social.genealogy as genealogy
+                    import mechanics.characters.genealogy as genealogy
                     promoted_parent = genealogy.maybe_promote_scene_parent(session_id, n_name)
                 except Exception:
                     promoted_parent = None
@@ -913,7 +913,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
                 promoted_parent
                 or (existing_c and (existing_c.get("household_role") in ("father", "mother") or (existing_c.get("basic_info") or {}).get("is_adult_family")))
             )
-            import mechanics.social.relationships as relationships
+            import mechanics.social.relationships.relationships_engine as relationships
             is_eligible_sc = is_promoted_parent or relationships.is_contact_eligible(
                 name=npc if isinstance(npc, dict) else n_name,
                 role=n_role,
@@ -948,7 +948,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
 
             basic_info = {"met_in_person": True}
             if isinstance(npc, dict):
-                import mechanics.social.roster_tags as _rt_sc
+                import mechanics.characters.rosters.roster_tags as _rt_sc
 
                 _sc_ag = _rt_sc.normalize_age_group(npc.get("age_group"))
                 if not _sc_ag and npc.get("age") not in (None, "", "None", "Unknown"):
@@ -961,7 +961,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
                         basic_info[k] = val
             if scenario_data.is_anomalous_incursions_scenario(scen_key):
                 try:
-                    from mechanics.social.anomalous_npc_tags import classify_anomalous_npc_tag
+                    from mechanics.characters.rosters.anomalous_npc_tags import classify_anomalous_npc_tag
                     t_tag = classify_anomalous_npc_tag(npc if isinstance(npc, dict) else {"name": n_name, "role": n_role, "description": n_desc}, session_id=session_id, scen_key=scen_key)
                     basic_info["anomalous_npc_tag"] = t_tag
                     basic_info["is_special_agent"] = (t_tag == "special_agent")
@@ -1106,7 +1106,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
                 continue
   
             target_npcs = []
-            import mechanics.social.relationships as relationships
+            import mechanics.social.relationships.relationships_engine as relationships
             for npc in all_scene_npcs:
                 n_name = game_engine._get_npc_name(npc)
                 if not n_name or n_name.lower() == "none" or n_name.lower() in party_names or n_name.lower() in enemy_names:
@@ -1137,7 +1137,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
                 if not any(game_engine.is_dialogue_partner(t_npc, [ru_name]) for ru_name in existing_ru_names):
                     t_contact = db.get_contact(session_id, t_npc, first_char_id) if (session_id and first_char_id) else None
                     t_scene_npc = next((n for n in (all_scene_npcs or []) if isinstance(n, dict) and str(n.get("name", "")).strip().lower() == t_low), None)
-                    from mechanics.social.affinity_engine import calculate_social_affinity_delta
+                    from mechanics.social.relationships.affinity_engine import calculate_social_affinity_delta
                     _imp_b, _imp_r = _resolve_player_social_impression_bonus(session, party)
                     fb_delta, fb_reasons, _ = calculate_social_affinity_delta(
                         action=a,
@@ -1161,7 +1161,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
                     existing_ru_names.add(t_low)
   
     # Strip any relationship updates for non-eligible NPCs (e.g. teachers/clerks/parents) or invalid names, and filter by witness presence
-    import mechanics.social.relationships as relationships
+    import mechanics.social.relationships.relationships_engine as relationships
     from catalogs.namegen import is_valid_entity_name
     
     # Perspective Filtering: Only NPCs present in this turn can receive relationship updates or memories.
@@ -1317,7 +1317,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
     gift_target_npc = None
     gift_item_name = None
     confession_target_npc = None
-    from mechanics.social.relationships import is_romantic_confession_intent
+    from mechanics.social.relationships.relationships_engine import is_romantic_confession_intent
     from mechanics.narrative.intent import IntentCategory, IntentContext
     for a in actions:
         a_lbl = str(a.get("label", ""))
@@ -1524,8 +1524,8 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
                 aff_reasons = ["Pre-turn deterministic social resolution"] if rel.get("_pre_turn_resolved") else ["Direct outcome update"]
                 aff_breakdown = {"base_delta": delta}
             else:
-                from mechanics.social.affinity_engine import calculate_social_affinity_delta
-                from mechanics.social.conversation_choices import (
+                from mechanics.social.relationships.affinity_engine import calculate_social_affinity_delta
+                from mechanics.social.conversation.conversation_choices import (
                     resolve_partner_conversation_profile,
                     get_partner_conversation_budget_state,
                     is_non_quest_social_turn_action,
@@ -1576,7 +1576,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
             log.info("Deterministic Social Affinity for %s: delta=%d, breakdown=%s, reasons=%s", npc_name, delta, aff_breakdown, aff_reasons)
             if session_id and is_target_npc:
                 try:
-                    from mechanics.social import consequences as _v50_conseq
+                    from mechanics.social.relationships import consequences as _v50_conseq
                     _v50_res = _v50_conseq.apply_v50_social_turn_for_npc(
                         session_id=session_id,
                         character_id=first_char_id,
@@ -1718,7 +1718,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
   
             if not is_child_target:
                 # Custom intimate attribute strings if provided (strict validation; never overwrite established canon)
-                from mechanics.social.persona import is_valid_persona_attribute_string
+                from mechanics.characters.persona import is_valid_persona_attribute_string
                 if is_valid_persona_attribute_string(rel.get("new_sensitive_spots")):
                     if not is_valid_persona_attribute_string(app_dict.get("sensitive_spots")):
                         app_dict["sensitive_spots"] = str(rel.get("new_sensitive_spots")).strip()
@@ -1776,7 +1776,10 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
                     if npc_mentioned:
                         if not is_child_target:
                             _disc_recs: list[dict[str, str]] = []
-                            from mechanics.social.persona import compute_with_you_comfort, normalize_openness_tier
+                            from mechanics.intimacy import (
+                                compute_with_you_comfort,
+                                normalize_openness_tier,
+                            )
 
                             _inq_app = app_dict or (
                                 eval_contact.get("appearance")
@@ -1864,7 +1867,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
                 if contact
                 else ((existing_wr or {}).get("affinity_score") or 0)
             )
-            from mechanics.social.persona import is_romantic_milestone_str
+            from mechanics.intimacy import is_romantic_milestone_str
             if is_child_target:
                 new_mem = (
                     custom_summary.strip()
@@ -1879,7 +1882,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
                 is_intimate_act = False
                 confession_too_early = False
                 resolved_milestone_ev = ""
-                from mechanics.social.persona.intimacy.appearance import _CHILD_STRIPPED_INTIMATE_KEYS
+                from mechanics.intimacy.appearance import _CHILD_STRIPPED_INTIMATE_KEYS
                 for _ck_child in _CHILD_STRIPPED_INTIMATE_KEYS:
                     app_dict.pop(_ck_child, None)
                 app_dict.pop("openness", None)
@@ -1977,7 +1980,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
                 elif not is_child_target and not rom_mem and not confession_too_early:
                     rom_mem = custom_summary.strip()
 
-            from mechanics.social.relationships import is_contact_eligible, should_promote_roster_npc_to_contact
+            from mechanics.social.relationships.relationships_engine import is_contact_eligible, should_promote_roster_npc_to_contact
             is_c_promoted_parent = bool(
                 contact
                 and (
@@ -2219,7 +2222,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
 
             if not is_child_target and session_id and resolved_milestone_ev and upserted:
                 try:
-                    from mechanics.social.persona.intimacy.ledger import record_intimate_turn_encounter
+                    from mechanics.intimacy.ledger import record_intimate_turn_encounter
                     u_dict = upserted if isinstance(upserted, dict) else {}
                     record_intimate_turn_encounter(
                         session_id=session_id,
@@ -2239,7 +2242,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
 
             if not is_child_target and session_id and track == "romantic" and existing_track != "romantic":
                 try:
-                    import mechanics.social.relationship_graph as rg
+                    import mechanics.social.relationships.relationship_graph as rg
                     u_dict = upserted if isinstance(upserted, dict) else {}
                     c_npc_id = str(u_dict.get("npc_id") or (contact or {}).get("npc_id") or npc_name)
                     c_key = rg.canonical_person_key(c_npc_id)
@@ -2266,7 +2269,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
             if updated_contact and str(updated_contact.get("track", "")).lower() == "romantic" and updated_contact.get("relationship_score", 0) < 0:
                 db.update_contact_track(session_id, npc_name, "platonic", character_id=first_char_id)
                 try:
-                    import mechanics.social.relationship_graph as rg
+                    import mechanics.social.relationships.relationship_graph as rg
                     npc_key = rg.canonical_person_key(updated_contact.get("npc_id") or npc_name)
                     rg.end_all_romantic_ties(session_id, "player", npc_key, turn=turn_num, reason="affinity_collapse")
                     c_npc_id = updated_contact.get("npc_id") or npc_name
@@ -2453,7 +2456,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
                 changed = bool(new_mem) or (track != orig_track) or (app_dict != orig_app) or bool(resolved_scan_ev) or scan_delta != 0
   
                 if changed:
-                    from mechanics.social.persona import is_romantic_milestone_str
+                    from mechanics.intimacy import is_romantic_milestone_str
                     rom_mem = new_mem if (new_mem and is_romantic_milestone_str(new_mem)) else None
                     gen_mem = new_mem if (new_mem and not is_romantic_milestone_str(new_mem)) else None
                     upserted_scan = db.upsert_contact(
@@ -2470,7 +2473,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
                     turn_num_scan = _resolve_current_turn_1based(session, outcome)
                     if session_id and resolved_scan_ev:
                         try:
-                            from mechanics.social.persona.intimacy.ledger import record_intimate_turn_encounter
+                            from mechanics.intimacy.ledger import record_intimate_turn_encounter
                             u_sc = upserted_scan if isinstance(upserted_scan, dict) else {}
                             record_intimate_turn_encounter(
                                 session_id=session_id,
@@ -2489,7 +2492,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
                             log.warning("Failed to record scanned intimate encounter for %s: %s", c_name, _led_err2)
                     if session_id and track == "romantic" and orig_track != "romantic":
                         try:
-                            import mechanics.social.relationship_graph as rg
+                            import mechanics.social.relationships.relationship_graph as rg
                             c_npc_id = str((upserted_scan or {}).get("npc_id") or c.get("npc_id") or c_name)
                             rg.form_tie(
                                 session_id,
@@ -2508,7 +2511,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
     # Phase 2.4 (A2): Immediate Secret Affair Discovery when Primary Partner is Co-Located
     if session_id and present_npc_names:
         try:
-            import mechanics.social.relationship_graph as rg
+            import mechanics.social.relationships.relationship_graph as rg
             primary_partner = rg.get_current_partner(session_id, "player")
             if primary_partner:
                 prim_key = str(primary_partner.get("person_key") or "")
@@ -2572,7 +2575,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
 
     if session_id:
         try:
-            from mechanics.social import consequences as _v50_fin_conseq
+            from mechanics.social.relationships import consequences as _v50_fin_conseq
             _v50_fin_conseq.finalize_v50_social_turn(
                 session_id=session_id,
                 character_id=first_char_id,
@@ -2609,8 +2612,8 @@ def resolve_pre_turn_social_and_disclosures(
     4. Evaluates witness detection and queues 0ms procedural gossip feed posts.
     """
     import db
-    from mechanics.social.affinity_engine import calculate_social_affinity_delta
-    from mechanics.social.relationships import is_romantic_confession_intent
+    from mechanics.social.relationships.affinity_engine import calculate_social_affinity_delta
+    from mechanics.social.relationships.relationships_engine import is_romantic_confession_intent
     from mechanics.system.phone.social_graph import evaluate_pre_turn_witness_detection
     from mechanics.world.mobility import get_session_dialogue_partners
 
@@ -2690,7 +2693,7 @@ def resolve_pre_turn_social_and_disclosures(
         scen_str_soc = str(session.get("scenario") or "fantasy")
         try:
             from mechanics.narrative.intent import classify_action_intent, IntentCategory
-            from mechanics.social.relationships import get_scenario_recruitment_phrasing
+            from mechanics.social.relationships.relationships_engine import get_scenario_recruitment_phrasing
             for a_chk in norm_actions:
                 lbl_chk = str(a_chk.get("label") or a_chk.get("action") or "")
                 cls_chk = classify_action_intent(lbl_chk)
@@ -2711,7 +2714,7 @@ def resolve_pre_turn_social_and_disclosures(
                 if is_rec_attempt:
                     rec_phr = get_scenario_recruitment_phrasing(scen_str_soc, npc_name=npc_name, player_name=player_name)
                     if scenario_data.is_anomalous_incursions_scenario(scen_str_soc):
-                        from mechanics.social.anomalous_npc_tags import classify_anomalous_npc_tag, TAG_CIVILIAN
+                        from mechanics.characters.rosters.anomalous_npc_tags import classify_anomalous_npc_tag, TAG_CIVILIAN
                         c_ent = next(
                             (n for n in (session.get("current_npcs") or []) if isinstance(n, dict) and str(n.get("name") or "").strip().lower() == npc_name.lower()),
                             {"name": npc_name},
@@ -2772,7 +2775,7 @@ def resolve_pre_turn_social_and_disclosures(
         npc_act_success = is_check_success(npc_action.get("check"), default_if_none=True)
 
         # Deterministic affinity delta calculation
-        from mechanics.social.conversation_choices import (
+        from mechanics.social.conversation.conversation_choices import (
             resolve_partner_conversation_profile as _pre_res_prof,
             get_partner_conversation_budget_state as _pre_get_bstate,
             is_non_quest_social_turn_action as _pre_is_nq_social,
@@ -2794,7 +2797,7 @@ def resolve_pre_turn_social_and_disclosures(
         _pre_intent_low = str(npc_action.get("intent") or "").lower().strip()
         if is_target and session_id and first_char_id and delta > 0 and _pre_intent_low not in ("romantic_confession", "gift_offer", "intimate_act"):
             try:
-                from mechanics.social import pacing as _pre_pacing
+                from mechanics.social.conversation import pacing as _pre_pacing
                 _cur_d_pre = int(session.get("current_day", 1) or 1)
                 _d_row = db.get_character_social_daily(session_id, first_char_id, npc_name, current_day=_cur_d_pre)
                 _cap_lim = _pre_pacing.DAILY_DIGESTION_CAP_DATE if _pre_prof.get("is_private_meetup") else _pre_pacing.DAILY_DIGESTION_CAP_STANDARD
@@ -2896,7 +2899,7 @@ def resolve_pre_turn_social_and_disclosures(
                         app_dict["intimate_revealed"] = True
                     if not is_child_pre and any(not app_dict.get(rk) for rk in revealed_for_npc):
                         try:
-                            from mechanics.social.persona import normalize_appearance
+                            from mechanics.intimacy import normalize_appearance
                             app_dict = normalize_appearance(
                                 app_dict,
                                 gender=str(contact.get("gender") or ""),
@@ -3164,7 +3167,7 @@ def resolve_pre_turn_social_and_disclosures(
                     p_fid = str(pending_promo.get("faction_id") or "").strip()
                     p_rank = int(pending_promo.get("target_rank") or 1)
                     p_tmpl = str(pending_promo.get("template") or "guild")
-                    from mechanics.social.factions import get_rank_title
+                    from mechanics.social.factions.factions_engine import get_rank_title
                     p_title = get_rank_title(p_tmpl, p_rank)
                     if is_success:
                         faction_promotion_result = "success"
@@ -3261,11 +3264,11 @@ def resolve_pre_turn_social_and_disclosures(
     # prepare.py already attaches `_etiquette_eval` for each submitted action; DB reads here are lazy and
     # batched so neutral / pre-evaluated turns cost zero queries. Combat turns never evaluate etiquette.
     try:
-        from mechanics.social.hierarchy import (
+        from mechanics.social.factions.hierarchy import (
             classify_player_etiquette_intent as _st_classify_etq,
             resolve_deference_protocol as _st_resolve_proto,
         )
-        from mechanics.social.relationships import is_contact_eligible as _st_is_eligible
+        from mechanics.social.relationships.relationships_engine import is_contact_eligible as _st_is_eligible
 
         _etq_candidates: List[tuple] = []
         if not session.get("nearby_enemies"):
@@ -3336,7 +3339,7 @@ def resolve_pre_turn_social_and_disclosures(
                     if isinstance(n, dict) and n.get("name") and str(n.get("name")).strip().lower() != _tgt_low_e
                 ]
                 try:
-                    from mechanics.social import relationship_graph as _rg_etq
+                    from mechanics.social.relationships import relationship_graph as _rg_etq
                     _ties_etq = (_rg_etq.get_ties(session_id, _tgt_low_e.replace(" ", "_")) or []) if session_id else []
                 except (NameError, UnboundLocalError, ImportError):
                     raise
@@ -3481,7 +3484,7 @@ def resolve_pre_turn_social_and_disclosures(
 
     pending_outfit_requests: List[Dict[str, Any]] = []
     try:
-        from mechanics.social.wardrobe.requests import detect_outfit_request_intent, evaluate_outfit_request_compliance
+        from mechanics.characters.wardrobe.requests import detect_outfit_request_intent, evaluate_outfit_request_compliance
 
         _req_scen = str(session.get("scenario") or "fantasy")
         _req_day = int(session.get("current_day", 1) or 1)

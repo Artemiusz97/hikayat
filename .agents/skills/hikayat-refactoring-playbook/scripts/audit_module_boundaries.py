@@ -36,7 +36,7 @@ DB_FORBIDDEN_ROOTS: Set[str] = {"services", "api", "cogs"}
 MECH_FORBIDDEN_ROOTS: Set[str] = {"discord", "fastapi", "cogs", "api"}
 MECH_LEGACY_ALLOWLIST: Set[str] = {
     "mechanics/economy/merchant.py",
-    "mechanics/social/factions.py",
+    "mechanics/social/factions/factions_engine.py",
     "mechanics/system/concurrency.py",
     "mechanics/system/phone/embeds.py",
     "mechanics/system/phone/views.py",

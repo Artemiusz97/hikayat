@@ -12,7 +12,7 @@ from mechanics.items import (
     update_digital_media_image,
 )
 from media.image_prompt_composer import compose_phone_media_prompt
-from mechanics.social.roster_tags import is_child_age_group, resolve_record_age_group
+from mechanics.characters.rosters.roster_tags import is_child_age_group, resolve_record_age_group
 
 log = logging.getLogger("hikayat.phone.media_gen")
 

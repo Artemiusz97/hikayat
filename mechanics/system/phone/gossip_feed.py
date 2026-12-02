@@ -35,7 +35,7 @@ GOSSIP_FEED_SCHEMA = """{
 async def generate_gossip_feed_posts(session: dict, force_refresh: bool = False) -> list[dict]:
     """Retrieves cached social feed posts or generates 4 fresh posts via fast LLM call."""
     session_id = session["id"]
-    from mechanics.social.origin_mode import resolve_player_age_profile
+    from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
 
     player_profile = resolve_player_age_profile(session)
     is_student = bool(player_profile.get("is_student"))
@@ -57,7 +57,7 @@ async def generate_gossip_feed_posts(session: dict, force_refresh: bool = False)
 
     school_hints = ""
     if is_student:
-        from mechanics.social.school_roster import ensure_school_directory_exists
+        from mechanics.characters.rosters.school_roster import ensure_school_directory_exists
         roster = await db.adb(ensure_school_directory_exists, session)
         if roster:
             seniors = [c for c in roster if c.get("grade") == "Senior"]
@@ -125,7 +125,7 @@ async def generate_gossip_feed_posts(session: dict, force_refresh: bool = False)
     except Exception:
         pass
     try:
-        from mechanics.social.population_seeder import is_population_seeding_supported
+        from mechanics.characters.rosters.population_seeder import is_population_seeding_supported
         if is_population_seeding_supported(scen_key):
             wr_locals = [
                 r for r in (await db.adb(db.get_world_roster, session_id, include_legacy_rosters=False) or [])
@@ -144,7 +144,7 @@ async def generate_gossip_feed_posts(session: dict, force_refresh: bool = False)
         pass
     from game_engine.prompt_layout import build_side_channel_language_directive
     try:
-        from mechanics.social.hierarchy import build_gossip_hierarchy_directive
+        from mechanics.social.factions.hierarchy import build_gossip_hierarchy_directive
         _gf_cached_factions = session.get("_cached_factions")
 
         def _gf_read_bundle() -> tuple:
@@ -280,7 +280,7 @@ def cleanup_stale_campus_gossip_for_adult(session_id: int, session: dict | None 
     if not session_id:
         return 0
     sess = session if isinstance(session, dict) else (db.get_session(int(session_id)) or {})
-    from mechanics.social.origin_mode import resolve_player_age_profile
+    from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
 
     if resolve_player_age_profile(sess).get("is_student"):
         return 0
@@ -417,7 +417,7 @@ async def scour_feed_for_rumor(session: dict, user_id: int) -> dict:
         "succeeded": check_res.succeeded
     }
 
-    from mechanics.social.origin_mode import resolve_player_age_profile
+    from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
     is_student = bool(resolve_player_age_profile(session, char).get("is_student"))
     scen_key = session.get("scenario", "fantasy")
     sq = await db.adb(db.get_active_story_quest, session_id)

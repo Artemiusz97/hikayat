@@ -8,12 +8,12 @@ import db
 from db import adb
 import game_engine
 from mechanics.narrative.bounty import classify_bounty_scope
-from mechanics.social.factions import (
+from mechanics.social.factions.factions_engine import (
     is_school_club_faction,
     resolve_board_club_faction_for_location,
     validate_faction_hq_action_access,
 )
-from mechanics.social.origin_mode import resolve_player_age_profile
+from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
 from mechanics.system.concurrency import distributed_session_lock
 from mechanics.world.locations import get_notice_board_label, location_has_bounty_board
 from ..deps import (
@@ -70,7 +70,7 @@ def _build_quests_payload(session_id: int, user_id: Optional[int] = None) -> dic
             evaluate_anomalous_bounty_eligibility,
             parse_anomalous_quest_board_source,
         )
-        from mechanics.social.factions import get_anomalous_faction_state
+        from mechanics.social.factions.factions_engine import get_anomalous_faction_state
 
         fac_st_qp = get_anomalous_faction_state(session_id, user_id=target_uid_qp)
         is_synd_wiretap_qp = (

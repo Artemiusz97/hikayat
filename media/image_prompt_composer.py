@@ -13,17 +13,19 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 import db
-from mechanics.social.persona import (
+from mechanics.intimacy import (
     classify_asset_size_tier,
     classify_rear_size_tier,
-    heal_physique_for_context,
-    is_female_gender,
     is_feral_rear_excluded,
-    is_male_gender,
-    normalize_physique,
     normalize_stature_tier,
 )
-from mechanics.social.roster_tags import (
+from mechanics.characters.persona import (
+    heal_physique_for_context,
+    is_female_gender,
+    is_male_gender,
+    normalize_physique,
+)
+from mechanics.characters.rosters.roster_tags import (
     AGE_GROUP_ADULT,
     AGE_GROUP_CHILD,
     AGE_GROUP_ELDER,
@@ -126,7 +128,7 @@ def format_species_tags(race: str = "", species: str = "", bio: str = "") -> str
         return "human, kemonomimi, fox ears, multiple tails, fox tail"
     if r_low in ("ghoul:canid", "al_ghul:canid"):
         sp_tok = (s_low or "jackal").strip().replace(" ", "_")
-        from mechanics.social.folklore_ghoul import CANID_SPECIES_SDXL_TAGS, normalize_canid_species
+        from mechanics.characters.folklore_ghoul import CANID_SPECIES_SDXL_TAGS, normalize_canid_species
         norm_sp = normalize_canid_species(sp_tok, seed=f"{s_low}:{b_low}")
         return CANID_SPECIES_SDXL_TAGS.get(norm_sp, "feral, quadruped, dark canid hound, glowing pale eyes")
     if r_low in ("ghoul:humanoid", "al_ghul:humanoid", "al_ghul"):

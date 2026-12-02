@@ -269,7 +269,7 @@ def evaluate_and_tick_scene_tension_timer(
     if not isinstance(session, dict):
         return {"timer": 0, "expired": False, "spawned_patrol_npc": None, "spawned_hostile_enemy": None, "stage_direction": ""}
 
-    from mechanics.social.physical_state import is_erotic_intimate_contact
+    from mechanics.characters.physical_state import is_erotic_intimate_contact
 
     scen_key = session.get("scenario") or "fantasy"
     is_non_combat = scenario_data.is_non_combat_scenario(scen_key)
@@ -425,7 +425,7 @@ def build_scene_escalation_and_consequence_directives(
 
 
     # 1. Ticking Clock & Scene Escalation Tracker (Combat / Hazard scenarios outside active intimacy)
-    from mechanics.social.physical_state import is_erotic_intimate_contact
+    from mechanics.characters.physical_state import is_erotic_intimate_contact
     scen_key = (session.get("scenario") if isinstance(session, dict) else None) or "fantasy"
     phys_st = (session.get("physical_state") if isinstance(session, dict) else None) or {}
     if not phys_st and isinstance(session, dict) and session.get("id"):

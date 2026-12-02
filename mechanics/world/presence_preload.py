@@ -12,11 +12,11 @@ from typing import Any, Mapping
 
 import db
 from catalogs import scenario_data
-from mechanics.social.population_seeder import (
+from mechanics.characters.rosters.population_seeder import (
     ensure_world_population_seeded,
     is_population_seeding_supported,
 )
-from mechanics.social.relationships import safe_get_contacts
+from mechanics.social.relationships.relationships_engine import safe_get_contacts
 from mechanics.system.commitments_engine import get_active_commitments
 from mechanics.world.anchor_schedule import (
     is_npc_on_active_shift,
@@ -427,7 +427,7 @@ def preload_presence_context(
         if sid > 0 and heal_stale_civic_hq_staff(sid, scen_key=eff_scen, roster=roster_rows, nodes_by_id=nodes_by_id, contacts=contacts):
             roster_rows = db.get_world_roster(sid, include_legacy_rosters=False) or []
         if sid > 0:
-            from mechanics.social.employment_policy import heal_invalid_teen_civilian_employment
+            from mechanics.characters.rosters.employment_policy import heal_invalid_teen_civilian_employment
 
             if heal_invalid_teen_civilian_employment(sid, scen_key=eff_scen, roster=roster_rows, nodes_by_id=nodes_by_id):
                 roster_rows = db.get_world_roster(sid, include_legacy_rosters=False) or []

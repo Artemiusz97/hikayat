@@ -6,7 +6,7 @@ import re
 from typing import Any, Iterable, Mapping
 
 import db
-from mechanics.social.anomalous_npc_tags import classify_anomalous_npc_tag
+from mechanics.characters.rosters.anomalous_npc_tags import classify_anomalous_npc_tag
 from mechanics.world.anomalous_sites.catalog import (
     get_anomalous_site_spec,
     get_site_state_dict,

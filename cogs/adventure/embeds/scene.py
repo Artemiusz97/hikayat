@@ -211,7 +211,7 @@ def build_outcome_embeds(
             if isinstance(pill_txt, dict):
                 p_clean = str(pill_txt.get("label") or "").strip()
                 if not p_clean and pill_txt.get("key"):
-                    from mechanics.social import locales as _pill_loc
+                    from mechanics.social.conversation import locales as _pill_loc
                     p_clean = _pill_loc.format_feedback_pill(str(pill_txt["key"]), detail=str(pill_txt.get("detail") or ""))
             else:
                 p_clean = str(pill_txt or "").strip()
@@ -258,7 +258,7 @@ def build_outcome_embeds(
         or intimate_up.get("turn_off_terminated")
     ):
         from localization import get_excitement_ui_label
-        from mechanics.social.intimate_excitement import format_compact_discord_meter
+        from mechanics.intimacy.intimate_excitement import format_compact_discord_meter
         eff_lang = str(outcome.get("language") or outcome.get("narration_language") or language or "en").strip().lower()
         lead_name = "Player"
         if outcome.get("character_outcomes"):
@@ -514,13 +514,13 @@ def _append_dialogue_mood_field(
     c_min: int | str,
 ) -> None:
     """Appends qualitative Dialogue Mood when conversing outside combat and erotic scenes."""
-    from mechanics.social.physical_state import is_session_in_erotic_dialogue
+    from mechanics.characters.physical_state import is_session_in_erotic_dialogue
 
     mood_info = session.get("active_dialogue_mood")
     if not mood_info and dialogue_partners and session.get("id") and not enemies and not is_session_in_erotic_dialogue(session):
         try:
-            from mechanics.social import locales as _emb_loc
-            from mechanics.social import pacing as _emb_pac
+            from mechanics.social.conversation import locales as _emb_loc
+            from mechanics.social.conversation import pacing as _emb_pac
             _dp0 = str(dialogue_partners[0]).strip()
             if _dp0:
                 _comp_e = _emb_pac.sync_and_get_composure(int(session["id"]), _dp0, current_day=int(c_day), current_minute=int(c_min))

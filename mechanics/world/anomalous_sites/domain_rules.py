@@ -671,7 +671,7 @@ def get_resonator_charges_status(
             stabilized += 1
 
     max_charges = 5 if stabilized >= 36 else (4 if stabilized >= 22 else 3)
-    from mechanics.social.factions import faction_bonus_active, get_anomalous_faction_state
+    from mechanics.social.factions.factions_engine import faction_bonus_active, get_anomalous_faction_state
     ex = _read_session_extra_map(session_id, session=session)
     fac_st = ex.get("anomalous_faction_state") if isinstance(ex.get("anomalous_faction_state"), Mapping) else {}
     if not str(fac_st.get("faction_archetype_key") or "").strip() and session_id:

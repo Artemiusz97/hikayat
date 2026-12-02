@@ -52,7 +52,7 @@ def build_save_slot_embed(save_meta: dict, char: dict = None) -> discord.Embed:
     embed.add_field(name="🎬 Scene", value=f"*{scene_title}*", inline=True)
 
     if char:
-        from mechanics.social.races import format_race_display
+        from mechanics.characters.races import format_race_display
         race_display = format_race_display(char.get("race", "human"))
         gender_display = char.get("gender", "Unknown")
         embed.add_field(
@@ -74,7 +74,7 @@ def build_save_slot_embed(save_meta: dict, char: dict = None) -> discord.Embed:
 
 def build_saves_list_embed(saves: list[dict], char: dict) -> discord.Embed:
     """Builds an overview embed listing all saved checkpoints for the active character."""
-    from mechanics.social.races import format_race_display
+    from mechanics.characters.races import format_race_display
     race_display = format_race_display(char.get("race", "human"))
     gender_display = char.get("gender", "Unknown")
     embed = discord.Embed(

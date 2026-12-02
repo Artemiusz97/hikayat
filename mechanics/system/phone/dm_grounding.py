@@ -191,7 +191,7 @@ def get_dm_requirement(
         else:
             req = 2 if is_romantic else 4
 
-        from mechanics.social.persona import compute_with_you_comfort, normalize_openness_tier
+        from mechanics.intimacy import compute_with_you_comfort, normalize_openness_tier
 
         op_tier_dm = normalize_openness_tier(openness or "moderate")
         comf_dm = compute_with_you_comfort(
@@ -219,7 +219,7 @@ def get_dm_requirement(
         else:
             req = 3 if is_romantic else 5
 
-        from mechanics.social.persona import compute_with_you_comfort, normalize_openness_tier
+        from mechanics.intimacy import compute_with_you_comfort, normalize_openness_tier
 
         op_tier_dm = normalize_openness_tier(openness or "moderate")
         comf_dm = compute_with_you_comfort(
@@ -414,7 +414,7 @@ def is_bold_meetup_contact(contact: dict | None, openness: str = "", traits: lis
     basic = c.get("basic_info") if isinstance(c.get("basic_info"), dict) else {}
     raw_op = str(openness or app.get("erotic_openness") or app.get("openness") or c.get("openness") or "").strip()
     if raw_op:
-        from mechanics.social.persona import normalize_openness_tier
+        from mechanics.intimacy import normalize_openness_tier
 
         return normalize_openness_tier(raw_op) in ("bold", "shameless")
     op = raw_op.lower()
@@ -644,7 +644,7 @@ def _is_civilian_quarantined_meetup_loc(
     if not (_dm_sd.is_anomalous_incursions_scenario(eff_scen) or _dm_sd.is_anomalous_high_school_scenario(eff_scen)):
         return False
 
-    from mechanics.social.anomalous_npc_tags import classify_anomalous_npc_tag
+    from mechanics.characters.rosters.anomalous_npc_tags import classify_anomalous_npc_tag
     from mechanics.world.anomalous_sites.catalog import (
         THEME_PARK_SITE_ID,
         is_site_dormant_by_schedule,
@@ -701,7 +701,7 @@ def build_meetup_candidates_and_hint(
         is_weekend,
     )
 
-    from mechanics.social.origin_mode import is_adult_ahs_operative_fail_closed
+    from mechanics.characters.rosters.origin_mode import is_adult_ahs_operative_fail_closed
     from mechanics.world.locations.hierarchy import resolve_default_sublocation
     from mechanics.world.locations.pathfinding import is_node_hidden
     from mechanics.world.venue_templates import parse_node_state
@@ -973,7 +973,7 @@ def evaluate_dm_in_person_gate(
     1. Romantic confessions while track != 'romantic' never promote track over text (caps delta <= 2, prompts face-to-face meeting).
     2. Active Story Quest / Caseboard clue interrogations never unlock clues over text (prompts meeting in person).
     """
-    from mechanics.social.relationships import is_romantic_confession_intent
+    from mechanics.social.relationships.relationships_engine import is_romantic_confession_intent
 
     msg_clean = str(user_message or "").strip()
     msg_low = msg_clean.lower()

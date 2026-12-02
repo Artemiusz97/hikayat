@@ -12,7 +12,7 @@ from catalogs.scenario_data import get_scenario_display_name
 from mechanics.combat.loadouts import ensure_combatant_loadout
 from mechanics.narrative.campaign_spine import PLACEHOLDER_ACTOR_RE
 from mechanics.narrative.dossier_compiler import resolve_quest_npc_fallback_gender
-from mechanics.social.races import roll_scenario_npc_race
+from mechanics.characters.races import roll_scenario_npc_race
 from mechanics.world import resolve_scene_merchant_ui_state
 from ..deps import (
     enrich_choices_with_odds,
@@ -86,15 +86,15 @@ def heal_session_before_projection(
         raw_r = session.get("anomalous_agent_roster")
         if not isinstance(raw_r, list) or not raw_r:
             try:
-                from mechanics.social.agent_roster import ensure_anomalous_agent_roster
+                from mechanics.characters.rosters.agent_roster import ensure_anomalous_agent_roster
                 pre_agent_roster = ensure_anomalous_agent_roster(sid_val, str(session.get("scenario") or ""))
                 if isinstance(pre_agent_roster, list):
                     session["anomalous_agent_roster"] = pre_agent_roster
             except Exception:
                 pre_agent_roster = []
     try:
-        from mechanics.social.employment_policy import heal_invalid_teen_civilian_employment
-        from mechanics.social.roster_tags import is_school_scenario
+        from mechanics.characters.rosters.employment_policy import heal_invalid_teen_civilian_employment
+        from mechanics.characters.rosters.roster_tags import is_school_scenario
 
         scen_str = str(session.get("scenario") or "")
         if is_school_scenario(scen_str):
@@ -102,7 +102,7 @@ def heal_session_before_projection(
     except Exception:
         pass
     try:
-        from mechanics.social.origin_mode import resolve_player_age_profile
+        from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
         from mechanics.narrative.bounty import cleanup_stale_adult_school_bounties
         from mechanics.system.phone.gossip_feed import cleanup_stale_campus_gossip_for_adult
 
@@ -224,7 +224,7 @@ def _enrich_session_for_client_body(
     if preloaded_settings is None and char and char.get("user_id") and int(char["user_id"]) != int(uid):
         user_settings = db.get_settings(char["user_id"])
     try:
-        from mechanics.social.origin_mode import resolve_player_age_profile
+        from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
 
         session["player_profile"] = resolve_player_age_profile(session, char)
     except Exception:
@@ -247,7 +247,7 @@ def _enrich_session_for_client_body(
     else:
         raw_choices = [dict(c) for c in raw_choices if isinstance(c, dict)]
 
-    from mechanics.social.conversation_choices import (
+    from mechanics.social.conversation.conversation_choices import (
         ensure_active_dialogue_exit_choice,
         has_dialogue_exit_choice,
     )
@@ -692,7 +692,7 @@ def _enrich_session_for_client_body(
 
     # Dynamic Clothing Status & Present NPC Enrichment
     try:
-        from mechanics.social.physical_state import compute_clothing_summary_badge, match_actor_key, find_player_actor_key
+        from mechanics.characters.physical_state import compute_clothing_summary_badge, match_actor_key, find_player_actor_key
         phys_st = (
             preloaded_physical_state
             if preloaded_physical_state is not None
@@ -767,7 +767,7 @@ def _enrich_session_for_client_body(
                     raw_roster = pre_agent_roster
                 elif not read_only and sess_id:
                     try:
-                        from mechanics.social.agent_roster import ensure_anomalous_agent_roster
+                        from mechanics.characters.rosters.agent_roster import ensure_anomalous_agent_roster
                         raw_roster = ensure_anomalous_agent_roster(sess_id, str(session.get("scenario") or ""))
                     except Exception:
                         raw_roster = []
@@ -784,7 +784,7 @@ def _enrich_session_for_client_body(
                 if isinstance(r, dict) and r.get("name")
             }
 
-        from mechanics.social.roster_tags import (
+        from mechanics.characters.rosters.roster_tags import (
             AGE_GROUP_TEEN,
             AGE_GROUP_YOUNG_ADULT,
             _is_hs_student_heal_target,
@@ -1003,7 +1003,7 @@ def _enrich_session_for_client_body(
             n_dict["track"] = (c_rec.get("track") if isinstance(c_rec, dict) else None) or n_dict.get("track", "platonic")
 
             # 3. Synchronize intimate excitement meter (when applicable)
-            from mechanics.social.intimate_excitement import derive_excitement_status_key
+            from mechanics.intimacy.intimate_excitement import derive_excitement_status_key
             exc_root = (phys_st.get("excitement") or {}) if isinstance(phys_st, dict) else {}
             exc_actors = exc_root.get("actors") or {}
             matched_exc_key = match_actor_key(n_name, exc_actors) if exc_actors else ""
@@ -1093,7 +1093,7 @@ def _enrich_session_for_client_body(
 
             if is_anom_sess:
                 try:
-                    from mechanics.social.anomalous_npc_tags import classify_anomalous_npc_tag
+                    from mechanics.characters.rosters.anomalous_npc_tags import classify_anomalous_npc_tag
                     anom_source = dict(c_rec) if isinstance(c_rec, dict) else {}
                     anom_source.update(n_dict)
                     t_tag = classify_anomalous_npc_tag(
@@ -1286,11 +1286,11 @@ def _enrich_session_for_client_body(
     # Active Dialogue Mood Enrichment (qualitative only; paused during combat or erotic scenes)
     session["active_dialogue_mood"] = None
     try:
-        from mechanics.social.physical_state import is_session_in_erotic_dialogue as _adv_is_erotic
+        from mechanics.characters.physical_state import is_session_in_erotic_dialogue as _adv_is_erotic
         _adv_erotic = _adv_is_erotic(session)
         if not in_combat and not _adv_erotic and session.get("id"):
-            from mechanics.social import locales as _soc_locales
-            from mechanics.social import pacing as _soc_pacing
+            from mechanics.social.conversation import locales as _soc_locales
+            from mechanics.social.conversation import pacing as _soc_pacing
             _ui_lg = str(ui_lang or (user_settings or {}).get("ui_language") or session.get("language") or "en")
             _raw_dps = session.get("dialogue_partners")
             if isinstance(_raw_dps, list) and _raw_dps:

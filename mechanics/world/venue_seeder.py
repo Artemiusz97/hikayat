@@ -17,7 +17,7 @@ from catalogs import namegen
 from catalogs import scenario_data
 from db.roster_adapters import slugify_npc_id
 from mechanics.world.anchor_schedule import is_npc_on_active_shift
-from mechanics.social.relationships import safe_get_contacts
+from mechanics.social.relationships.relationships_engine import safe_get_contacts
 from mechanics.world.locations import (
     get_available_merchant_types_for_location,
     is_school_scenario,
@@ -189,7 +189,7 @@ def _build_roster_payload(
     scen_key: str = "",
     age_group: str = "",
 ) -> dict[str, Any]:
-    from mechanics.social.roster_tags import (
+    from mechanics.characters.rosters.roster_tags import (
         AGE_GROUP_ADULT,
         AGE_GROUP_YOUNG_ADULT,
         derive_age_group,
@@ -906,7 +906,7 @@ def _evaluate_facility_staff(
                 reason_message="The newly hired shopkeeper has closed for the night; the shutters are locked outside operating hours.",
             ), True
 
-    from mechanics.social.town_roster import is_student_on_part_time_shift, remap_town_node_for_scenario
+    from mechanics.characters.rosters.town_roster import is_student_on_part_time_shift, remap_town_node_for_scenario
 
     all_roster_pt = db.get_world_roster(sid, include_legacy_rosters=False) or []
     for pt_cand in all_roster_pt:
@@ -1013,7 +1013,7 @@ def _evaluate_school_club_shop(
             club_fac = db.get_faction_by_hq(sid, str(active_node["parent_id"]))
 
     if sid > 0 and club_fac:
-        from mechanics.social.factions import check_rival_or_hostile_turf_block
+        from mechanics.social.factions.factions_engine import check_rival_or_hostile_turf_block
         block_msg = check_rival_or_hostile_turf_block(
             sid,
             club_fac,

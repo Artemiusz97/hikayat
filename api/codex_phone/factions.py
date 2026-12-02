@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Request
 import db
 from db import adb
 import game_engine
-from mechanics.social.factions import (
+from mechanics.social.factions.factions_engine import (
     ANOMALOUS_OUTLAW_ARCHETYPES,
     ensure_starter_factions,
     generate_procedural_leadership_roster as generate_leadership_roster,
@@ -102,7 +102,7 @@ def _enrich_factions_list(session_id: int, user_id: int | None = None, *, allow_
             try:
                 ensure_starter_factions(session_id, scen_key)
                 if is_anom:
-                    from mechanics.social.agent_roster import ensure_anomalous_agent_roster
+                    from mechanics.characters.rosters.agent_roster import ensure_anomalous_agent_roster
 
                     ensure_anomalous_agent_roster(session_id, scen_key)
                 sync_faction_rosters_with_contacts(session_id)
@@ -174,7 +174,7 @@ def _enrich_factions_list(session_id: int, user_id: int | None = None, *, allow_
             f_dict["active_perks"] = perks or []
             f_dict["rival_faction_ids"] = f_dict.get("rival_faction_ids") or []
             f_dict["allied_faction_ids"] = f_dict.get("allied_faction_ids") or []
-            from mechanics.social.factions import get_faction_category_tag, is_school_club_faction
+            from mechanics.social.factions.factions_engine import get_faction_category_tag, is_school_club_faction
 
             f_dict["is_school_club"] = is_school_club_faction(f_dict)
             f_dict["category_tag"] = get_faction_category_tag(f_dict, scen_key)
@@ -341,7 +341,7 @@ async def _execute_faction_hq_action(session_id: int, req: FactionHQActionReques
         }
 
     if action == "leave":
-        from mechanics.social.factions import is_school_club_faction
+        from mechanics.social.factions.factions_engine import is_school_club_faction
 
         if is_anom:
             fallback_target = (
@@ -484,7 +484,7 @@ async def _execute_faction_hq_action(session_id: int, req: FactionHQActionReques
         )
 
     if action in ("promote", "challenge_leader"):
-        from mechanics.social.factions import is_school_club_faction
+        from mechanics.social.factions.factions_engine import is_school_club_faction
 
         is_club = is_school_club_faction(faction)
         if is_anom and not is_club:
@@ -570,7 +570,7 @@ async def _execute_faction_hq_action(session_id: int, req: FactionHQActionReques
             COMBAT_ARCHETYPES,
             normalize_anomalous_attribute,
         )
-        from mechanics.social.factions import get_anomalous_faction_state
+        from mechanics.social.factions.factions_engine import get_anomalous_faction_state
 
         fac_arch = infer_anomalous_faction_archetype(faction)
         a_st = await adb(get_anomalous_faction_state, session_id, req.user_id)

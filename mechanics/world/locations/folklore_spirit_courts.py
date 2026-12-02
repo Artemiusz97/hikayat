@@ -246,7 +246,7 @@ def compute_spirit_court_starting_rep(session_id: int, village_key: str = "kitsu
     if not session_id:
         return -25 if vk == "ghoul" else 0
     try:
-        from mechanics.social.factions import get_anomalous_faction_state
+        from mechanics.social.factions.factions_engine import get_anomalous_faction_state
         st = get_anomalous_faction_state(int(session_id)) or {}
         arch = str(st.get("faction_archetype_key") or "").strip().lower()
     except Exception:
@@ -316,7 +316,7 @@ def build_spirit_court_leadership_roster(
         nonlocal roster_cache
         if roster_cache is None:
             try:
-                from mechanics.social.folklore_roster import ensure_folklore_villager_roster
+                from mechanics.characters.rosters.folklore_roster import ensure_folklore_villager_roster
                 sess_obj: Dict[str, Any] | None = None
                 with _uow_ctx(conn) as c_sess:
                     s_row = c_sess.execute(
@@ -362,7 +362,7 @@ def build_spirit_court_leadership_roster(
                 break
         if not matched_name:
             try:
-                from mechanics.social.folklore_roster import _match_villager_entry
+                from mechanics.characters.rosters.folklore_roster import _match_villager_entry
                 r_entries = _get_roster_entries()
                 for cid in cand_ids:
                     r_spec = _match_villager_entry(r_entries, cid)

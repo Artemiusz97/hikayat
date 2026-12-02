@@ -3,13 +3,14 @@ from .constants import *
 import db
 from catalogs import scenario_data
 from mechanics.world.locations import *
-from mechanics.social.persona import *
+from mechanics.characters.persona import *
+from mechanics.intimacy import *
 import game_engine
 
 def _build_quest_and_bounty_directives(session: dict, ctx, include_fow: bool = True) -> tuple[str, str]:
     """Extracted Phase 2A Builder for Story Quests and Bounties."""
     try:
-        from mechanics.social.physical_state import is_erotic_intimate_contact
+        from mechanics.characters.physical_state import is_erotic_intimate_contact
         _ps_q = (session.get("physical_state") if isinstance(session, dict) else None) or {}
         _ic_q = str(_ps_q.get("intimate_contact", "") if isinstance(_ps_q, dict) else "")
         if is_erotic_intimate_contact(_ic_q):
@@ -254,8 +255,8 @@ def _is_social_or_non_combat_action(a: dict, session: dict | None = None) -> boo
     if cat in ("dialogue", "disclosure_inquiry", "affection", "social_invite", "romantic_confession", "party_recruit", "social", "conversation", "chat", "flirt"):
         return True
 
-    from mechanics.social.intimate_excitement import is_intimate_action_label, matches_boundary
-    from mechanics.social.physical_state import is_erotic_intimate_contact
+    from mechanics.intimacy.intimate_excitement import is_intimate_action_label, matches_boundary
+    from mechanics.characters.physical_state import is_erotic_intimate_contact
     lbl = str(a.get("label") or "").lower()
     if is_intimate_action_label(lbl):
         return True
@@ -400,7 +401,7 @@ def _build_player_actions_text(actions: list, session: dict | None = None) -> st
         )
         if is_recruit_act:
             try:
-                from mechanics.social.relationships import (
+                from mechanics.social.relationships.relationships_engine import (
                     get_scenario_recruitment_phrasing,
                     normalize_recruitment_choice_label,
                 )

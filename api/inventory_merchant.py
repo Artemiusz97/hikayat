@@ -35,7 +35,7 @@ from mechanics.economy.online_store import (
     is_school_mart_requested,
     normalize_phone_store_mode,
 )
-from mechanics.social.origin_mode import resolve_player_age_profile
+from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
 from mechanics.items import (
     apply_item_to_target,
     is_key_item,
@@ -1568,7 +1568,7 @@ async def merchant_buy(req: MerchantBuyRequest, request: Request = None):
                     character_id=target_char_id,
                 )
                 if shop_ctx.get("is_monastic_free_shop"):
-                    from mechanics.social.factions import get_anomalous_faction_state, save_anomalous_faction_state
+                    from mechanics.social.factions.factions_engine import get_anomalous_faction_state, save_anomalous_faction_state
                     a_state = get_anomalous_faction_state(req.session_id, req.user_id)
                     new_claims = int(a_state.get("shrine_free_claims_today", a_state.get("shrine_free_claimed_today", 0)) or 0) + 1
                     a_state["shrine_free_claims_today"] = new_claims

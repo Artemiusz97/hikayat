@@ -24,8 +24,8 @@ import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import db
-from mechanics.social import locales
-from mechanics.social.consequences import is_contact_exempt_from_fog_of_war
+from mechanics.social.conversation import locales
+from mechanics.social.relationships.consequences import is_contact_exempt_from_fog_of_war
 from mechanics.world.npc_autonomy import resolve_autonomy_node_override
 from mechanics.world.schedule_blocks import get_time_block_key
 from mechanics.world.anchor_schedule import (
@@ -421,7 +421,7 @@ def _resolve_full_day_blocks(
     probe_basic = probe.get("basic_info") if isinstance(probe.get("basic_info"), Mapping) else {}
     pt_spec = probe.get("part_time_shift") or probe_basic.get("part_time_shift")
     if isinstance(pt_spec, Mapping) and pt_spec.get("venue_node_id"):
-        from mechanics.social.town_roster import remap_town_node_for_scenario
+        from mechanics.characters.rosters.town_roster import remap_town_node_for_scenario
 
         pt_nid = remap_town_node_for_scenario(str(pt_spec["venue_node_id"]), scen_key)
         pt_label = _resolve_node_label(

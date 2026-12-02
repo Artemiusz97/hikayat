@@ -26,8 +26,8 @@ from mechanics.world.locations import (
 from mechanics.world.mobility import (
     get_session_dialogue_partners,
 )
-from mechanics.social.persona.actor_card import derive_initial_micro_blocking
-from mechanics.social.relationships import safe_get_contacts
+from mechanics.characters.persona.actor_card import derive_initial_micro_blocking
+from mechanics.social.relationships.relationships_engine import safe_get_contacts
 from mechanics.world.schedules import get_time_block_key
 
 log = logging.getLogger(__name__)
@@ -491,12 +491,12 @@ def _spawn_canonical_role_npc_pre_turn(
     Lorebook (`lorebook_entities`), never prematurely in `contacts`.
     """
     from catalogs import namegen
-    from mechanics.social.persona import (
+    from mechanics.characters.persona import (
         infer_contact_gender,
         split_traits_and_preferences,
-        normalize_appearance,
     )
-    from mechanics.social.roster_tags import (
+    from mechanics.intimacy import normalize_appearance
+    from mechanics.characters.rosters.roster_tags import (
         AGE_GROUP_YOUNG_ADULT,
         derive_age_group,
         is_adult_age_group,
@@ -681,7 +681,7 @@ def _spawn_canonical_role_npc_pre_turn(
                     if any(re.search(rf"\b{re.escape(t)}\b", c_role) or re.search(rf"\b{re.escape(t)}\b", c_club) for t in role_toks if t not in ("rep", "club", "student", "member", "representative")):
                         is_match = True
                 if is_match:
-                    from mechanics.social.employment_policy import is_prohibited_teen_civilian_assignment
+                    from mechanics.characters.rosters.employment_policy import is_prohibited_teen_civilian_assignment
                     from mechanics.world.locations.access_gate import can_npc_stage_at_facility
 
                     if is_prohibited_teen_civilian_assignment(
@@ -756,7 +756,7 @@ def _spawn_canonical_role_npc_pre_turn(
             role_gender_hint = resolve_scenario_npc_gender(scen_key, player_gen, rng=random)
         npc_name = namegen.generate_person_name(scenario=scen_key, gender=role_gender_hint)
         gender = role_gender_hint or infer_contact_gender({"name": npc_name, "basic_info": {"role": clean_role}}) or "female"
-        from mechanics.social.races import normalize_race
+        from mechanics.characters.races import normalize_race
         race_val = normalize_race("", scen_key, seed=f"{sess_id or 0}:{npc_name.lower()}") or "human"
 
     traits, prefs = split_traits_and_preferences(
@@ -767,7 +767,7 @@ def _spawn_canonical_role_npc_pre_turn(
         seed_str=f"{npc_name}_{clean_role}_{effective_location}",
     )
     char_grade = str((matched_seed_char or {}).get("grade") or ((matched_seed_char or {}).get("basic_info") or {}).get("grade") or "").strip()
-    from mechanics.social.employment_policy import (
+    from mechanics.characters.rosters.employment_policy import (
         is_prohibited_teen_civilian_role,
         is_prohibited_teen_civilian_workplace,
     )
@@ -1934,7 +1934,7 @@ def compute_pre_turn_stage(
                             session["current_node_id"] = effective_node_id
                             route_res["travel_minutes"] = int(route_res.get("travel_minutes") or 0) + int(_sl_res.get("extra_minutes") or 15)
                             if persist_db and _sl_res.get("composure_shift"):
-                                from mechanics.social.physical_state import find_player_actor_key, upsert_actor_physical_state
+                                from mechanics.characters.physical_state import find_player_actor_key, upsert_actor_physical_state
                                 _phys_sl = db.get_session_physical_state(sess_id)
                                 if isinstance(_phys_sl, dict) and isinstance(_phys_sl.get("actors"), dict):
                                     _pk_sl = find_player_actor_key(_phys_sl["actors"], party=party, session_id=sess_id)
@@ -3018,7 +3018,7 @@ def compute_pre_turn_stage(
         or "urban_anomalies" in str(scen_key).lower()
     ):
         try:
-            from mechanics.social.folklore_roster import (
+            from mechanics.characters.rosters.folklore_roster import (
                 ensure_folklore_villager_roster,
                 ensure_spirit_crossroads_roster,
                 get_scheduled_crossroads_npcs_for_node,
@@ -3703,7 +3703,7 @@ def compute_pre_turn_stage(
 
     # 5. Pre-Turn Canonical Role Spawning & Crowd Overflow Promotion (max 1 per turn)
     from game_engine.turn.generation import _SPAWN_ROLE_RE
-    from mechanics.social.population_seeder import hydrate_roster_npc_on_scene
+    from mechanics.characters.rosters.population_seeder import hydrate_roster_npc_on_scene
     _CROWD_APPROACH_RE = re.compile(
         r"\b(passerby|bystander|pedestrian|shopper|commuter|stranger|someone\s+in\s+the\s+crowd|random\s+citizen|local)\b",
         re.IGNORECASE,
@@ -4715,7 +4715,7 @@ def resolve_post_turn_stage_delta(
             )
         if "_resolved_wardrobe" not in n:
             try:
-                from mechanics.social.wardrobe.resolver import resolve_actor_wardrobe_state
+                from mechanics.characters.wardrobe.resolver import resolve_actor_wardrobe_state
 
                 n["_resolved_wardrobe"] = resolve_actor_wardrobe_state(
                     merged_n,

@@ -861,7 +861,7 @@ def check_or_roll_school_hours_anomalous_incident(
     scen_key = str(sess.get("scenario") or "")
     if not scenario_data.is_anomalous_high_school_scenario(scen_key):
         return None
-    from mechanics.social.origin_mode import is_student_operative, is_school_hours
+    from mechanics.characters.rosters.origin_mode import is_student_operative, is_school_hours
     from mechanics.world.world_schedule import is_campus_node_or_location
     if not is_student_operative(sess):
         return None

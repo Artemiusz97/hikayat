@@ -206,7 +206,7 @@ def resolve_pre_turn_vitals_and_resources(
     staged_physical_state_dirty = False
     stage_directives: list[str] = []
 
-    from mechanics.social.intimate_excitement import is_intimate_action_label
+    from mechanics.intimacy.intimate_excitement import is_intimate_action_label
     from mechanics.narrative.intent import classify_action_intent, IntentCategory, IntentContext
     from mechanics.system.phone import scenario_has_smartphone
 
@@ -1154,7 +1154,7 @@ def apply_outcome(
         if isinstance(outcome, dict) and isinstance(outcome.get("_staged_folklore_ops"), dict) and session_id:
             try:
                 with db.savepoint(uow_conn, "sp_apply_folklore_ops"):
-                    from mechanics.social.folklore_roster import commit_staged_folklore_ops
+                    from mechanics.characters.rosters.folklore_roster import commit_staged_folklore_ops
                     _fk_ops = outcome["_staged_folklore_ops"]
                     _fk_adv = (not bool(outcome.get("_staged_time_op"))) and (not bool(_fk_ops.get("is_retry")))
                     _fk_committed = commit_staged_folklore_ops(
@@ -1250,7 +1250,7 @@ def apply_outcome(
                     _r_ops = outcome["_staged_roster_ops"]
                     from mechanics.world import ensure_roaming_merchants_seeded, ensure_venue_staff_seeded, slot_fill_custom_action_role
                     from mechanics.world.venue_templates import is_node_staffable
-                    from mechanics.social.population_seeder import ensure_world_population_seeded
+                    from mechanics.characters.rosters.population_seeder import ensure_world_population_seeded
 
                     for _ps in (_r_ops.get("population_seed") or []):
                         if isinstance(_ps, dict):
@@ -1353,7 +1353,7 @@ def apply_outcome(
         if isinstance(outcome, dict) and outcome.get("slain_civilians") and session_id:
             try:
                 with db.savepoint(uow_conn, "sp_apply_civ_permadeath"):
-                    from mechanics.social.anomalous_npc_tags import apply_civilian_permadeath
+                    from mechanics.characters.rosters.anomalous_npc_tags import apply_civilian_permadeath
                     for sc in outcome["slain_civilians"]:
                         if isinstance(sc, dict) and sc.get("name"):
                             apply_civilian_permadeath(session_id, session, sc["name"], sc.get("killer", "Anomalous Entity"), defer_db=False)
@@ -1521,7 +1521,7 @@ def apply_outcome(
             _b17_killed = list(outcome.get("deceased_characters") or []) + list(outcome.get("dead_enemies") or [])
             _b17_ko = list(outcome.get("ko_characters") or [])
             if _b17_killed or _b17_ko:
-                from mechanics.social.epistemic_engine import neutralize_witnesses_from_combat_or_skill
+                from mechanics.social.epistemic.epistemic_engine import neutralize_witnesses_from_combat_or_skill
                 neutralize_witnesses_from_combat_or_skill(
                     session_id,
                     defeated_npcs=_b17_ko,
@@ -1578,7 +1578,7 @@ def apply_outcome(
                                 if _sk:
                                     _wipe_targets.append(_sk)
                 if _wipe_targets:
-                    from mechanics.social.epistemic_engine import neutralize_witnesses_from_combat_or_skill
+                    from mechanics.social.epistemic.epistemic_engine import neutralize_witnesses_from_combat_or_skill
                     neutralize_witnesses_from_combat_or_skill(
                         session_id,
                         defeated_npcs=[],
@@ -1590,7 +1590,7 @@ def apply_outcome(
                     )
                     outcome["_b17_neutralized"] = True
         if outcome.get("epistemic_signal"):
-            from mechanics.social.epistemic_engine import resolve_fenced_epistemic_signal
+            from mechanics.social.epistemic.epistemic_engine import resolve_fenced_epistemic_signal
             _lead_party_uid = (
                 party[0][0].get("user_id")
                 if party and isinstance(party[0], (tuple, list)) and party[0] and isinstance(party[0][0], dict)

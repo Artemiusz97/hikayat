@@ -23,8 +23,8 @@ def create_character(user_id: int, name: str, char_class: str = "Adventurer", cl
     if len(existing) >= 6:
         raise ValueError("Character creation limit reached (maximum 6 characters allowed per user).")
     from mechanics.system.input_sanitizer import sanitize_character_name, sanitize_prompt_lore
-    from mechanics.social.races import normalize_race
-    from mechanics.social.persona import normalize_appearance
+    from mechanics.characters.races import normalize_race
+    from mechanics.intimacy import normalize_appearance
     from catalogs.scenario_data import is_anomalous_incursions_scenario
     name = sanitize_character_name(name, max_len=60, fallback="Adventurer")
     char_class = sanitize_character_name(char_class or "Adventurer", max_len=60, fallback="Adventurer")
@@ -386,20 +386,20 @@ def _apply_debug_stat_override(
         app_dict = dict(raw_app)
 
     if not app_dict:
-        from mechanics.social.persona import normalize_appearance
+        from mechanics.intimacy import normalize_appearance
         is_m = any(kw in str(char.get("gender", "")).lower() for kw in ("male", "man", "boy")) and "female" not in str(char.get("gender", "")).lower()
         default_app = {"penis_size": "Average"} if is_m else {"breast_size": "Modest B-Cup"}
         app_dict = normalize_appearance(default_app, gender=char.get("gender", ""), race=char.get("race", "human"), scen_key=char.get("scenario", "fantasy"))
     else:
-        from mechanics.social.persona import (
+        from mechanics.intimacy import (
             classify_asset_size_tier,
             fuse_asset_size_and_texture,
             heal_asset_texture_for_context,
             heal_character_rear_appearance,
-            heal_physique_for_context,
             normalize_asset_texture,
             normalize_stature_tier,
         )
+        from mechanics.characters.persona import heal_physique_for_context
         if app_dict.get("stature"):
             app_dict["stature"] = normalize_stature_tier(str(app_dict["stature"]))
         if app_dict.get("physique"):
@@ -482,7 +482,7 @@ def update_character_appearance(character_id: int, appearance_dict: dict) -> dic
     char = get_character_by_id(character_id)
     if not char:
         return None
-    from mechanics.social.persona import (
+    from mechanics.intimacy import (
         normalize_appearance,
         strip_asset_texture_from_size,
         strip_rear_texture_from_size,

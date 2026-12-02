@@ -52,7 +52,7 @@ def _canon_key(val: str) -> str:
     if not raw:
         return ""
     try:
-        from mechanics.social.relationship_graph import canonical_person_key, is_player_person_key
+        from mechanics.social.relationships.relationship_graph import canonical_person_key, is_player_person_key
         if is_player_person_key(raw):
             return "player"
         return canonical_person_key(raw)
@@ -271,7 +271,7 @@ def create_rendezvous(
     # Invariant 1: Incest Guard - strictly prevent romantic rendezvous between household family members
     if (is_rom or is_confidential) and target_entity and target_entity != "group":
         try:
-            import mechanics.social.relationship_graph as rg
+            import mechanics.social.relationships.relationship_graph as rg
             org_k = rg.canonical_person_key(org_canon)
             tgt_k = rg.canonical_person_key(target_entity)
             if rg.is_incestuous(session_id, org_k, tgt_k, conn=conn):
@@ -288,7 +288,7 @@ def create_rendezvous(
     # Invariant 5: Emergent Secret Affair detection via Social Graph
     if is_rom and target_entity and target_entity != "group":
         try:
-            import mechanics.social.relationship_graph as rg
+            import mechanics.social.relationships.relationship_graph as rg
             org_k = rg.canonical_person_key(org_canon)
             tgt_k = rg.canonical_person_key(target_entity)
             partner_org = rg.get_current_partner(session_id, org_k, conn=conn)
@@ -461,7 +461,7 @@ def advance_rendezvous_to_arrived(
                     "time_ago": "Just now"
                 }])
                 # Phase 2.4 (A2): Increment primary partner suspicion counter on witness leaks; 2+ leaks trigger angry DM confrontation
-                import mechanics.social.relationship_graph as rg
+                import mechanics.social.relationships.relationship_graph as rg
                 prim = rg.get_current_partner(session_id, "player")
                 tgt_k = rg.canonical_person_key(c.get("target_entity", ""))
                 if prim and prim.get("person_key") != tgt_k:
@@ -551,7 +551,7 @@ def fulfill_commitment(
         tgt = c.get("target_entity", "")
         if tgt and tgt != "group":
             try:
-                import mechanics.social.relationship_graph as rg
+                import mechanics.social.relationships.relationship_graph as rg
                 p_k = rg.canonical_person_key(fulfilled_by)
                 tgt_k = rg.canonical_person_key(tgt)
                 rg.adjust_closeness(session_id, p_k, tgt_k, delta=5, conn=conn)
@@ -619,7 +619,7 @@ def flake_commitment(
             log.warning("Affinity penalty deduction failed: %s", e)
 
         try:
-            import mechanics.social.relationship_graph as rg
+            import mechanics.social.relationships.relationship_graph as rg
             p_k = rg.canonical_person_key(flaked_entity)
             tgt_k = rg.canonical_person_key(npc_id)
             rg.adjust_closeness(session_id, p_k, tgt_k, delta=penalty)
@@ -718,7 +718,7 @@ def abandon_rendezvous(
         except Exception:
             pass
         try:
-            import mechanics.social.relationship_graph as rg
+            import mechanics.social.relationships.relationship_graph as rg
             p_k = rg.canonical_person_key("player")
             tgt_k = rg.canonical_person_key(npc_id)
             rg.adjust_closeness(session_id, p_k, tgt_k, delta=penalty)
@@ -853,7 +853,7 @@ def apply_apology_recovery(
         pass
 
     try:
-        import mechanics.social.relationship_graph as rg
+        import mechanics.social.relationships.relationship_graph as rg
         p_k = rg.canonical_person_key("player")
         tgt_k = rg.canonical_person_key(npc_id)
         rg.adjust_closeness(session_id, p_k, tgt_k, delta=recover_amount)

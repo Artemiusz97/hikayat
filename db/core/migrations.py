@@ -1077,7 +1077,7 @@ def run_schema_migrations(conn: sqlite3.Connection) -> list[int]:
 
     if 26 in newly_applied:
         try:
-            from mechanics.social.relationship_graph import migrate_legacy_relations
+            from mechanics.social.relationships.relationship_graph import migrate_legacy_relations
             migrate_legacy_relations(conn)
         except Exception as e:
             log.warning("[migration 26] Warning: social graph migration encountered: %s", e)

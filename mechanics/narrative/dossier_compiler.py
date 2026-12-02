@@ -26,12 +26,12 @@ from mechanics.narrative.quest_engines import (
     resolve_quest_engine,
     roll_dossier_twist_spec,
 )
-from mechanics.social import relationship_graph as rg
-from mechanics.social.persona.intimacy.ledger import (
+from mechanics.social.relationships import relationship_graph as rg
+from mechanics.intimacy.ledger import (
     enforce_biological_invariants,
     normalize_gender,
 )
-from mechanics.social.races import roll_scenario_npc_race
+from mechanics.characters.races import roll_scenario_npc_race
 
 FAMILY_SCENE_PRIORITY: Dict[str, int] = {
     "story": 1,
@@ -475,12 +475,12 @@ def _resolve_and_register_quest_cast_npc(
         or _DEFAULT_QUEST_CAST_ROLES.get(slot_role, "Quest Contact")
     ).strip()
 
-    from mechanics.social.employment_policy import (
+    from mechanics.characters.rosters.employment_policy import (
         is_prohibited_teen_civilian_role,
         is_prohibited_teen_civilian_workplace,
         is_teen_student_civilian,
     )
-    from mechanics.social.roster_tags import (
+    from mechanics.characters.rosters.roster_tags import (
         AGE_GROUP_YOUNG_ADULT,
         derive_age_group,
         is_adult_age_group,

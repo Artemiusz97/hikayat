@@ -397,7 +397,7 @@ def build_actor_registry(
                     n_role = str(c_info.get("role") or (c_info.get("basic_info") or {}).get("role") or "")
 
         if not n_gender:
-            from mechanics.social.persona import infer_contact_gender
+            from mechanics.characters.persona import infer_contact_gender
             n_gender = infer_contact_gender({"name": n_nm, "basic_info": {"role": n_role}}) or "female"
 
         actors.append({

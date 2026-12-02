@@ -7,7 +7,7 @@ from catalogs import scenario_data
 import mechanics.system.phone
 from game_engine.prompt_layout import build_side_channel_language_directive
 from typing import Any, Dict, List, Optional
-from mechanics.social.roster_tags import is_child_record
+from mechanics.characters.rosters.roster_tags import is_child_record
 from .dm_grounding import is_child_dm_intent_blocked
 from .media_captions import (
     generate_player_casual_photo,
@@ -27,7 +27,7 @@ def _resolve_dm_protocol_for_targets(
     is_player_sender: bool = True,
 ) -> Any:
     """Resolves DeferenceProtocol for 1-on-1 or multi-participant group DM threads."""
-    from mechanics.social.hierarchy import resolve_deference_protocol, resolve_social_standing
+    from mechanics.social.factions.hierarchy import resolve_deference_protocol, resolve_social_standing
 
     scen_key = str(session.get("scenario") or "fantasy")
     lang = str(session.get("narration_language") or session.get("language") or "en")
@@ -125,7 +125,7 @@ def _dm_thread_has_incognito_member(
     factions: Optional[List[Dict[str, Any]]] = None,
 ) -> bool:
     """True when any DM/group-DM participant is currently undercover (disguise or glamour wanderer)."""
-    from mechanics.social.hierarchy import resolve_social_standing
+    from mechanics.social.factions.hierarchy import resolve_social_standing
 
     scen_key = str(session.get("scenario") or "fantasy")
     loc = str(session.get("current_location") or "")
@@ -203,7 +203,7 @@ async def generate_player_chat_message(
         factions=_dm_factions,
         is_player_sender=True,
     )
-    from mechanics.social.hierarchy import build_dm_hierarchy_directive, build_formal_player_dm_fallback
+    from mechanics.social.factions.hierarchy import build_dm_hierarchy_directive, build_formal_player_dm_fallback
     _dm_hier_dir = build_dm_hierarchy_directive(
         _dm_proto,
         sender_is_player=True,

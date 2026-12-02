@@ -230,7 +230,7 @@ def upsert_faction(session_id: int, name: str, delta_score: int = 0, notes: str 
             return db._parse_faction_row(row)
         else:
             initial_score = max(-100, min(100, delta_score))
-            from mechanics.social.factions import guess_hierarchy_template
+            from mechanics.social.factions.factions_engine import guess_hierarchy_template
             cat = category or hierarchy_template or (guess_hierarchy_template(name) if name else "default")
             tmpl = hierarchy_template or category or cat
             eff_hq_loc = hq_location_id or ""

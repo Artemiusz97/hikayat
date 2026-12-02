@@ -565,7 +565,7 @@ def _is_town_citizen_or_youth_peer(npc: Dict[str, Any]) -> bool:
     srt = str(npc.get("social_role_type") or basic.get("social_role_type") or "").strip().lower()
     if srt == "adult_service" and grade != "faculty":
         return True
-    from mechanics.social.roster_tags import derive_age_group, is_adult_age_group, normalize_standing
+    from mechanics.characters.rosters.roster_tags import derive_age_group, is_adult_age_group, normalize_standing
     role = str(npc.get("role") or basic.get("role") or basic.get("occupation") or "").strip()
     if role and is_adult_age_group(derive_age_group(grade=grade, role=role, social_role_type=srt)):
         if normalize_standing(role=role, grade=grade) not in ("Faculty", "Staff"):
@@ -724,7 +724,7 @@ def is_npc_nocturnal_or_night_shift(
         if npc.get("is_nocturnal_shift") or basic.get("is_nocturnal_shift"):
             return True
         if _is_town_citizen_or_youth_peer(npc):
-            from mechanics.social.town_roster import infer_town_schedule_archetype
+            from mechanics.characters.rosters.town_roster import infer_town_schedule_archetype
             return infer_town_schedule_archetype(npc) in (
                 "konbini_night", "police_night_patrol", "campus_night_guard",
                 "lighthouse_caretaker", "commuter_salaryman",
@@ -941,7 +941,7 @@ def get_npc_schedule_node_ids(
         or str(npc.get("anomalous_npc_tag") or basic.get("anomalous_npc_tag") or "").lower() == "special_agent"
     )
     is_stu_agent = bool(npc.get("is_student_agent") or basic.get("is_student_agent"))
-    from mechanics.social.roster_tags import _is_agent_tier_grade, is_youth_age_group
+    from mechanics.characters.rosters.roster_tags import _is_agent_tier_grade, is_youth_age_group
 
     grade_raw_low = str(npc.get("grade") or basic.get("grade") or "").strip().lower()
     age_grp_low = str(npc.get("age_group") or basic.get("age_group") or "").strip().lower()
@@ -969,10 +969,10 @@ def get_npc_schedule_node_ids(
     if anchor_nodes is not None:
         return _apply_spare_key_schedule_overrides(anchor_nodes, session_id, hydrated_for_anchor, current_day, scen_key_low)
 
-    from mechanics.social.roster_tags import npc_is_folklore_villager
+    from mechanics.characters.rosters.roster_tags import npc_is_folklore_villager
     if npc_is_folklore_villager(hydrated_for_anchor):
-        from mechanics.social.folklore_roster import get_folklore_villager_spec
-        from mechanics.social.races import is_folklore_beast_race
+        from mechanics.characters.rosters.folklore_roster import get_folklore_villager_spec
+        from mechanics.characters.races import is_folklore_beast_race
         spec = get_folklore_villager_spec(int(session_id or 0), npc.get("npc_id") or name) if session_id else None
         raw_sched = dict((spec or {}).get("schedule") or basic.get("schedule") or {})
         _r_low_ns = str(npc.get("race") or "").lower()
@@ -1007,7 +1007,7 @@ def get_npc_schedule_node_ids(
         primary_fac = str(hydrated_npc.get("primary_facility") or "").strip()
 
         if _is_town_citizen_or_youth_peer(hydrated_npc):
-            from mechanics.social.town_roster import get_town_citizen_schedule_nodes
+            from mechanics.characters.rosters.town_roster import get_town_citizen_schedule_nodes
             tc_nodes = get_town_citizen_schedule_nodes(
                 hydrated_npc, current_day=current_day, seed_val=seed_val, current_minute=current_minute, scen_key=scen_key_low
             )
@@ -1067,7 +1067,7 @@ def get_npc_schedule_node_ids(
             try:
                 from catalogs import scenario_data
                 if scenario_data.is_nsfw_scenario(scen_key_low):
-                    from mechanics.social.school_roster import get_nsfw_faction_invited_guest_names
+                    from mechanics.characters.rosters.school_roster import get_nsfw_faction_invited_guest_names
                     is_nsfw_guest = name.lower() in get_nsfw_faction_invited_guest_names(
                         int(session_id), current_day, scen_key=scen_key_low
                     )
@@ -1208,7 +1208,7 @@ def get_npc_schedule_node_ids(
 
         # 6. Student Part-Time Shifts (Mon/Wed/Fri or Tue/Thu 17:00–21:30 + 1 Weekend Day 12:00–17:00)
         if not is_faculty:
-            from mechanics.social.town_roster import get_student_part_time_spec, is_student_on_part_time_shift, remap_town_node_for_scenario
+            from mechanics.characters.rosters.town_roster import get_student_part_time_spec, is_student_on_part_time_shift, remap_town_node_for_scenario
             if current_minute is not None:
                 active_pt = is_student_on_part_time_shift(npc, current_day, current_minute, session_id=session_id or 0)
                 if active_pt:
@@ -1565,7 +1565,7 @@ def get_npc_schedule(
         or str(hydrated_npc.get("anomalous_npc_tag") or basic.get("anomalous_npc_tag") or "").lower() == "special_agent"
     )
     is_stu_s = bool(hydrated_npc.get("is_student_agent") or basic.get("is_student_agent"))
-    from mechanics.social.roster_tags import _is_agent_tier_grade, is_youth_age_group
+    from mechanics.characters.rosters.roster_tags import _is_agent_tier_grade, is_youth_age_group
 
     grade_s_low = str(hydrated_npc.get("grade") or basic.get("grade") or "").strip().lower()
     age_s_low = str(hydrated_npc.get("age_group") or basic.get("age_group") or "").strip().lower()

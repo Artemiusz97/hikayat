@@ -9,7 +9,7 @@ from contextlib import nullcontext
 from db import adb
 from mechanics.combat import is_in_combat
 from mechanics.narrative.intent import is_movement_intent
-from mechanics.social.relationships import safe_get_contacts
+from mechanics.social.relationships.relationships_engine import safe_get_contacts
 from mechanics.system.time_engine import calculate_action_time_cost, is_sleep_action
 from mechanics.world.locations import humanize_focal_point, resolve_player_actor_key
 from models.llm_schemas import TurnOutcome
@@ -360,7 +360,7 @@ async def run_post_turn_phase(
                             pass
 
                         if dot_dead_dicts:
-                            from mechanics.social.epistemic_engine import neutralize_witnesses_from_combat_or_skill
+                            from mechanics.social.epistemic.epistemic_engine import neutralize_witnesses_from_combat_or_skill
                             _b17_dot_ko = [
                                 d for d in dot_dead_dicts
                                 if isinstance(d, dict) and d.get("requires_non_lethal_subdue")
@@ -431,7 +431,7 @@ async def run_post_turn_phase(
 
     from catalogs import character_data
 
-    from mechanics.social.relationships import safe_clamp_delta
+    from mechanics.social.relationships.relationships_engine import safe_clamp_delta
 
     outcome_narrative = ""
     next_narrative = ""
@@ -445,8 +445,8 @@ async def run_post_turn_phase(
         active_enemies = (game_engine.get_active_enemies(result) or game_engine.get_active_enemies(session)) if result else []
         is_combat_turn = bool(active_enemies or (result and (result.get("_combat_log") or result.get("_enemy_attack_notice"))))
 
-        from mechanics.social.intimate_excitement import is_intimate_action_label, matches_boundary
-        from mechanics.social.physical_state import is_erotic_intimate_contact
+        from mechanics.intimacy.intimate_excitement import is_intimate_action_label, matches_boundary
+        from mechanics.characters.physical_state import is_erotic_intimate_contact
         _sess_phys = (session.get("physical_state") if isinstance(session, dict) else None) or {}
         _res_phys_upd = (result.get("physical_updates") if isinstance(result, dict) else None) or {}
         _is_intimate_turn = (
@@ -1203,7 +1203,7 @@ async def run_post_turn_phase(
 
         if departing_for_schedule:
             try:
-                from mechanics.social.conversation_choices import relocate_departed_schedule_npcs
+                from mechanics.social.conversation.conversation_choices import relocate_departed_schedule_npcs
                 relocate_departed_schedule_npcs(session, result, departing_for_schedule, stage_info=stage_info)
                 new_partners = list(result.get("dialogue_partners") or [])
                 has_exited_convo = bool(has_exited_convo or (not new_partners))
@@ -1423,7 +1423,7 @@ async def run_post_turn_phase(
 
         if not is_retry and new_partners and not _in_intimate_for_core and not game_engine.get_active_enemies(res):
             try:
-                from mechanics.social.conversation_choices import record_partner_conversation_turn
+                from mechanics.social.conversation.conversation_choices import record_partner_conversation_turn
                 lead_p_rec = str(new_partners[0]).strip()
                 was_partner_before = lead_p_rec.lower() in _pre_turn_dialogue_partners
                 await adb(
@@ -1843,7 +1843,7 @@ async def run_post_turn_phase(
 
         if new_partners and not _in_intimate_for_core and not game_engine.get_active_enemies(res):
             try:
-                from mechanics.social.conversation_choices import pin_dialogue_exit_last
+                from mechanics.social.conversation.conversation_choices import pin_dialogue_exit_last
                 hybrid_choices = pin_dialogue_exit_last(
                     hybrid_choices,
                     new_partners,

@@ -110,7 +110,7 @@ async def _execute_manage_party_companion(req: CompanionPartyRequest):
                 None,
             )
         if not matched_contact and scenario_data.is_anomalous_incursions_scenario(scen_key):
-            from mechanics.social.agent_roster import find_special_agent_by_name
+            from mechanics.characters.rosters.agent_roster import find_special_agent_by_name
 
             sp_agent = await adb(find_special_agent_by_name, req.session_id, npc_name, scen_key)
             if sp_agent:
@@ -131,7 +131,7 @@ async def _execute_manage_party_companion(req: CompanionPartyRequest):
         raise HTTPException(status_code=400, detail=f"{npc_name} is currently an active enemy and cannot be recruited.")
 
     score = int((matched_contact or {}).get("relationship_score", 0) or 0)
-    from mechanics.social.relationships import get_recruitment_cost
+    from mechanics.social.relationships.relationships_engine import get_recruitment_cost
 
     char_level = max(1, int(char_row.get("level", 1) or 1)) if char_row else 1
     rec_cost = get_recruitment_cost(score, level=char_level)
@@ -147,7 +147,7 @@ async def _execute_manage_party_companion(req: CompanionPartyRequest):
     }
 
     if scenario_data.is_anomalous_incursions_scenario(scen_key):
-        from mechanics.social.agent_roster import evaluate_anomalous_companion_recruitment
+        from mechanics.characters.rosters.agent_roster import evaluate_anomalous_companion_recruitment
 
         eval_res = await adb(evaluate_anomalous_companion_recruitment, session, req.user_id, matched_contact, score, char_level)
         if not eval_res.get("allowed"):

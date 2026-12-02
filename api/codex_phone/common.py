@@ -7,7 +7,7 @@ from fastapi import HTTPException, Request
 from pydantic import BaseModel
 
 from db import adb
-import mechanics.social.relationships
+import mechanics.social.relationships.relationships_engine
 from ..security import (
     extract_actor_token,
     extract_verified_token_uid,
@@ -36,7 +36,7 @@ async def _verify_missing_session_codex_auth(request: Request | None, user_id: i
 async def _get_contacts_ro(session_id: int, character_id: int | None = None) -> list[dict[str, Any]]:
     """Read-only safe_get_contacts wrapper compatible with 1/2-arg test monkeypatches."""
     return await adb(
-        mechanics.social.relationships.safe_get_contacts,
+        mechanics.social.relationships.relationships_engine.safe_get_contacts,
         session_id,
         character_id,
         resolve_relations=False,
@@ -48,7 +48,7 @@ def _infer_school_grade_badge(role: str, current_grade: str, scen_key: str) -> s
     """Infers academic standing or faculty/staff badge for school characters."""
     if current_grade and str(current_grade).strip():
         return str(current_grade).strip()
-    from mechanics.social.roster_tags import is_school_scenario, normalize_standing
+    from mechanics.characters.rosters.roster_tags import is_school_scenario, normalize_standing
 
     if not is_school_scenario(scen_key):
         return ""
