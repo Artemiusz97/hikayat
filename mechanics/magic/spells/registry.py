@@ -860,7 +860,7 @@ def get_spell(spell_id: str) -> Optional[Dict[str, Any]]:
             pass
     if spell_id not in SPELL_REGISTRY and str(spell_id).startswith("pact_"):
         try:
-            from mechanics.pacts.catalog import ensure_pact_spells_registered
+            from mechanics.magic.pacts.catalog import ensure_pact_spells_registered
             ensure_pact_spells_registered()
         except Exception:
             pass
@@ -886,7 +886,7 @@ def get_spell(spell_id: str) -> Optional[Dict[str, Any]]:
         # Lazy fallback 2: hydrate from equipped/carried [GEAR_JSON] granted_spell metadata
         try:
             from db.core import get_conn
-            from mechanics.combat.equipment import parse_equipment_metadata
+            from mechanics.items.equipment import parse_equipment_metadata
 
             with get_conn() as conn:
                 inv_rows = conn.execute(

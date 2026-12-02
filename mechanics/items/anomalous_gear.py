@@ -23,7 +23,7 @@ from functools import lru_cache
 from typing import Any, Dict, List, Optional, Tuple
 
 from catalogs.data_paths import ANOMALOUS_STARTER_CLASSES_PATH as _STARTER_CATALOG_PATH
-from mechanics.combat.items.envelope import serialize_item
+from mechanics.items.envelope import serialize_item
 
 ANOMALOUS_MELEE_ARCHETYPES: List[str] = [
     "katana", "baton", "dagger", "shortsword", "sword",
@@ -524,8 +524,8 @@ def _inject_anomalous_properties(
             else (random.random() < tier_chance)
         )
         if should_grant:
-            from mechanics.combat.spells.procedural import generate_procedural_spell
-            from mechanics.combat.spells.registry import register_spell
+            from mechanics.magic.spells.procedural import generate_procedural_spell
+            from mechanics.magic.spells.registry import register_spell
 
             slot_role = "weapon" if is_weapon_slot else "accessory"
             proc_spell = generate_procedural_spell(
@@ -673,7 +673,7 @@ def aggregate_equipped_anomalous_passives(equipment_or_uid: Any) -> Dict[str, An
     - Cursed Drawbacks (`cursed_hp_drain_per_turn`, `cursed_res_penalties`): Always stack additively.
     """
     import db
-    from mechanics.combat.equipment import parse_equipment_metadata
+    from mechanics.items.equipment import parse_equipment_metadata
 
     if isinstance(equipment_or_uid, int):
         eq_map = db.get_equipment(equipment_or_uid) or {}
@@ -789,7 +789,7 @@ def convert_object_anomaly_to_gear(
     Canonical Folklore Codex objects (`codex_id` / `relic_gear_profile`) always convert into
     100% deterministic relics (identical slot, stats, element, and granted spell at equal tier).
     """
-    from mechanics.combat.items import generate_random_equipment
+    from mechanics.items import generate_random_equipment
 
     bp_dict = blueprint if isinstance(blueprint, dict) else {}
     relic_profile = bp_dict.get("relic_gear_profile") if isinstance(bp_dict.get("relic_gear_profile"), dict) else {}
@@ -904,8 +904,8 @@ def sync_equipped_anomalous_spells(
     - Preserves duplicate +20% empowerment across all eligible slots without mutating shared SPELL_REGISTRY.
     """
     import db
-    from mechanics.combat.equipment import parse_equipment_metadata
-    from mechanics.combat.spells.registry import (
+    from mechanics.items.equipment import parse_equipment_metadata
+    from mechanics.magic.spells.registry import (
         SPELL_REGISTRY,
         get_spell,
         register_spell,
@@ -1118,7 +1118,7 @@ def apply_anomalous_faction_starter_theme(
                 target_weapon_name = random.choice(fac_weapons)
                     
         if target_weapon_name and (target_weapon_name not in w_name or "is_anomalous" not in w_meta):
-            from mechanics.combat.items.weapons import generate_random_equipment as _gen_w
+            from mechanics.items.weapons import generate_random_equipment as _gen_w
             w_tier = int(w_meta.get("tier") or 3)
             orig_desc = str(w_item.get("description") or w_item.get("desc") or "")
             new_w = _gen_w(scenario=scenario, slot="Weapon", tier=w_tier, name=target_weapon_name)
@@ -1240,7 +1240,7 @@ def get_anomalous_faction_starting_items(
     Generates usable serialized Anomalous Incursions starting consumables
     (Trauma Medkit, Cognitive Stabilizer Ampoule, plus a faction-specific tactical ration).
     """
-    from mechanics.combat.items.consumables.generators import generate_procedural_potion
+    from mechanics.items.consumables.generators import generate_procedural_potion
 
     norm_fac = normalize_anomalous_starting_faction(starting_faction)
     medkit = generate_procedural_potion(tier=3, effect_tags=["healing"], genre="anomalous_incursions")

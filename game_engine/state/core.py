@@ -127,7 +127,7 @@ def resolve_pre_turn_vitals_and_resources(
     Deterministic Pre-Turn Vitals, Gold Spending, and Procedural Loot Engine.
     Executes before calling the Narrator LLM so all resource mutations are locked in Python:
       1. Deducts ActionCommand.gold_spent on successful check (or forfeited gamble wager on fail, D7).
-      2. Rolls procedural loot from mechanics/combat/items/ when ActionCommand.triggers_loot_roll succeeds.
+      2. Rolls procedural loot from mechanics/items/ when ActionCommand.triggers_loot_roll succeeds.
       3. Applies bounded non-combat hazard HP loss (5% on fail, 10% on crit_fail) on failed physical checks
          in combat-capable scenarios.
       4. Supports multiplayer co-op per-actor resolution (D15) and atomic post-narration DB staging (D3)
@@ -313,7 +313,7 @@ def resolve_pre_turn_vitals_and_resources(
                 )
             else:
                 try:
-                    from mechanics.combat.items.consumables.generators import generate_random_consumable
+                    from mechanics.items.consumables.generators import generate_random_consumable
                     rolled_item = generate_random_consumable(scenario=scen_key, party_level=char_level)
                     item_str = rolled_item.get("formatted_string") or rolled_item.get("name")
                     item_display = rolled_item.get("name") or "Supply Cache"
@@ -380,7 +380,7 @@ def resolve_pre_turn_vitals_and_resources(
                 )
             elif any(kw in lbl_low for kw in ("forage ", "harvest ")) and not a_st["items_gained"]:
                 try:
-                    from mechanics.combat.items.consumables.generators import generate_random_consumable
+                    from mechanics.items.consumables.generators import generate_random_consumable
                     rolled_item = generate_random_consumable(scenario=scen_key, party_level=char_level)
                     item_display = rolled_item.get("name") or "Foraged Supplies"
                     if item_display:
@@ -462,7 +462,7 @@ def resolve_pre_turn_vitals_and_resources(
                             persisted_gift = False
                             gift_reaction_note = ""
                             if persist_db:
-                                from mechanics.combat.items.consumables import evaluate_gift_reaction
+                                from mechanics.items.consumables import evaluate_gift_reaction
                                 ok_g, g_msg, _ = evaluate_gift_reaction(actor_uid, matched_gift_it, str(target_recipient), session=session)
                                 persisted_gift = bool(ok_g)
                                 gift_reaction_note = str(g_msg or "")
@@ -562,7 +562,7 @@ def resolve_pre_turn_vitals_and_resources(
                         break
 
             if matched_item:
-                from mechanics.combat.items.consumables import (
+                from mechanics.items.consumables import (
                     apply_item_to_target,
                     classify_consumable_usage_mode,
                     is_hostile_or_covert_consumable,
@@ -1381,7 +1381,7 @@ def apply_outcome(
             with db.savepoint(uow_conn, "sp_apply_pact_costs"):
                 from catalogs import scenario_data as _pact_sd
                 if session_id and _pact_sd.is_anomalous_incursions_scenario(scen_key):
-                    from mechanics.pacts import evaluate_post_turn_pact_costs_and_breaches
+                    from mechanics.magic.pacts import evaluate_post_turn_pact_costs_and_breaches
                     _eff_pact_turn = resolve_target_turn(ctx, session, outcome)
                     evaluate_post_turn_pact_costs_and_breaches(
                         int(session_id),
@@ -1549,7 +1549,7 @@ def apply_outcome(
                     _patron_suppresses = False
                     if _is_pact and _pact_meta.get("patron_id"):
                         try:
-                            from mechanics.pacts import get_patron_by_id
+                            from mechanics.magic.pacts import get_patron_by_id
                             _pat_obj = get_patron_by_id(str(_pact_meta["patron_id"]), scenario_or_key=scen_key)
                             _patron_suppresses = bool(((_pat_obj or {}).get("field_utility") or {}).get("suppresses_witness_heat"))
                         except Exception:

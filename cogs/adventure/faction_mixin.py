@@ -198,7 +198,7 @@ class FactionMixin:
                 else f"faction_{faction_id}"
             )
 
-            from mechanics.combat.merchant import (  # pylint: disable=no-name-in-module  # resolved lazily via mechanics.combat.merchant.__getattr__ (PEP 562)
+            from mechanics.economy.merchant import (  # pylint: disable=no-name-in-module  # resolved lazily via mechanics.economy.merchant.__getattr__ (PEP 562)
                 generate_faction_quartermaster_shop,
                 BuySelectView,
                 get_or_create_merchant_catalogue,
@@ -533,7 +533,7 @@ class FactionMixin:
                 await interaction.response.send_message(msg, ephemeral=True)
             return
 
-        from mechanics.pacts import is_entity_contracts_scenario, build_contracts_overview_payload
+        from mechanics.magic.pacts import is_entity_contracts_scenario, build_contracts_overview_payload
         from .views.contracts import EntityContractsView, build_entity_contracts_embed
         if not is_entity_contracts_scenario(session.get("scenario", "")):
             msg = "Entity Contracts & Devil Pacts are available in Anomalous Incursions & Anomalous High School scenarios."

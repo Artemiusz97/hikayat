@@ -1,131 +1,63 @@
-from mechanics.combat.items.weapons import (
+from __future__ import annotations
+
+from mechanics.items.weapons import (
     WEAPON_ARCHETYPES,
     NON_COMBAT_WEAPON_ARCHETYPES,
-    normalize_weapon_scenario,
     generate_random_equipment as _gen_weapon,
-    generate_starting_weapons,
-    deduce_weapon_archetype,
     format_equipment_card as _fmt_weapon,
-    THEME_AFFIXES,
-    SCENARIO_AFFIXES,
-    roll_tier
 )
-
-from mechanics.combat.items.armors import (
+from mechanics.items.armors import (
     ARMOR_ARCHETYPES,
     generate_random_equipment as _gen_armor,
     format_equipment_card as _fmt_armor,
-    SCENARIO_ARMOR_AFFIXES,
-    normalize_armor_scenario
 )
-from mechanics.combat.items.clothing import (
+from mechanics.items.clothing import (
     CLOTHING_TOPS,
     CLOTHING_BOTTOMS,
     can_equip_armor_in_scenario,
-    can_equip_item_in_scenario,
     generate_random_clothing as _gen_clothing,
-    generate_random_clothing,
-    get_equipped_clothing_affinity_bonus,
     format_clothing_card as _fmt_clothing,
-    format_clothing_card,
     is_clothing_slot,
-    SCENARIO_CLOTHING_AFFIXES,
-    normalize_clothing_scenario
 )
-from mechanics.combat.items.shields import (
+from mechanics.items.shields import (
     SHIELD_ARCHETYPES,
     NON_COMBAT_SHIELD_ARCHETYPES,
     generate_random_equipment as _gen_shield,
     format_equipment_card as _fmt_shield,
-    SCENARIO_SHIELD_AFFIXES,
-    normalize_shield_scenario
 )
-from mechanics.combat.items.gloves import (
+from mechanics.items.gloves import (
     GLOVE_ARCHETYPES,
-    NON_COMBAT_GLOVE_ARCHETYPES,
     generate_random_equipment as _gen_gloves,
     format_equipment_card as _fmt_gloves,
-    SCENARIO_GLOVES_AFFIXES,
-    normalize_gloves_scenario
 )
-from mechanics.combat.items.shoes import (
+from mechanics.items.shoes import (
     SHOE_ARCHETYPES,
-    NON_COMBAT_SHOE_ARCHETYPES,
     generate_random_equipment as _gen_shoes,
     format_equipment_card as _fmt_shoes,
-    SCENARIO_SHOES_AFFIXES,
-    normalize_shoes_scenario
 )
-from mechanics.combat.items.headwear import (
+from mechanics.items.headwear import (
     HEADWEAR_ARCHETYPES,
     NON_COMBAT_HEADWEAR_ARCHETYPES,
     generate_random_equipment as _gen_headwear,
     format_equipment_card as _fmt_headwear,
-    SCENARIO_HEADWEAR_AFFIXES,
-    normalize_headwear_scenario
 )
-from mechanics.combat.items.accessories import (
+from mechanics.items.accessories import (
     ACCESSORY_ARCHETYPES,
     NON_COMBAT_ACCESSORY_ARCHETYPES,
     generate_random_equipment as _gen_acc,
     format_equipment_card as _fmt_acc,
-    SCENARIO_ACCESSORY_AFFIXES,
-    normalize_accessory_scenario
 )
-from mechanics.combat.items.consumables import (
-    generate_procedural_potion, generate_procedural_food, generate_procedural_drink,
-    parse_consumable_metadata, serialize_consumable_metadata,
-    apply_item_to_target, parse_item_effect, parse_item_tier,
-    classify_and_enrich_ad_hoc_item, create_digital_media_item, update_digital_media_image,
-    is_digital_item, parse_digital_item_metadata, is_giftable_item,
-    is_key_item,
-    classify_consumable_usage_mode,
-    is_hostile_or_covert_consumable,
-    evaluate_gift_reaction, POTION_SCALING, FOOD_SCALING, DRINK_SCALING,
-    POTION_PURPOSE_TAGS, POTION_EFFECT_TAGS, FOOD_TASTE_TAGS, FOOD_EFFECT_TAGS,
-    DRINK_TASTE_TAGS, DRINK_EFFECT_TAGS,
-    serialize_digital_item_metadata, generate_potion_name, generate_food_name, generate_drink_name,
-    normalize_consumable_scenario
+from mechanics.items.tags import (
+    get_flat_tag_list,
+    is_narrative_item,
+    make_narrative_metadata,
 )
-from mechanics.combat.items.tags import (
-    item_has_tag, get_flat_tag_list, derive_weapon_tags,
-    derive_armor_tags, derive_clothing_tags, derive_consumable_tags,
-    derive_spell_tags, is_narrative_item, make_narrative_metadata,
-    HANDEDNESS, MASS, ATTACK_TYPES, DAMAGE_TYPES,
-    ARMOR_CLASSES, CLOTHING_STYLES
-)
-from mechanics.combat.items.envelope import (
-    serialize_item, parse_item, ITEM_PREFIX, is_item_json
-)
-from mechanics.combat.items.anomalous_gear import (
-    ANOMALOUS_MELEE_ARCHETYPES,
-    ANOMALOUS_RANGED_ARCHETYPES,
-    ANOMALOUS_ELEMENTS,
-    PRIORITY_SPELL_GRANT_SLOTS,
-    MAX_EQUIPPED_RELIC_SPELLS,
-    ELIGIBLE_SPELL_GRANT_SLOTS,
-    WEARABLE_PASSIVE_SLOTS,
-    ELEMENT_STATUS_AILMENTS,
-    ELEMENT_OPPOSITE_PENALTY,
-    ANOMALOUS_FACTION_CLASSES,
-    ANOMALOUS_FACTION_WEAPONS,
-    ANOMALOUS_FACTION_STARTER_OUTFITS,
-    load_anomalous_starter_classes,
-    load_anomalous_starter_classes_catalog,
+from mechanics.items.envelope import serialize_item
+from mechanics.items.anomalous_gear import (
     is_anomalous_scenario,
-    choose_anomalous_weapon_archetype,
-    roll_is_anomalous_gear,
     apply_anomalous_incursions_gear_rules,
-    aggregate_equipped_anomalous_passives,
-    convert_object_anomaly_to_gear,
-    sync_equipped_anomalous_spells,
-    normalize_anomalous_starting_faction,
     apply_anomalous_faction_starter_theme,
     infer_anomalous_faction_from_class,
-    get_anomalous_faction_starting_items,
-    get_anomalous_faction_classes,
-    get_all_anomalous_faction_classes,
-    get_anomalous_faction_weapons,
 )
 
 def generate_random_equipment(
@@ -739,7 +671,7 @@ def format_equipment_card(metadata: dict) -> str:
         return _fmt_weapon(metadata)
 
 def enrich_equipment_item(item: dict, scenario: str = "fantasy") -> dict:
-    from mechanics.combat.equipment import enrich_equipment_item as _enrich
+    from mechanics.items.equipment import enrich_equipment_item as _enrich
     return _enrich(item, scenario)
 
 

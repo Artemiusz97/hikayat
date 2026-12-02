@@ -9,7 +9,7 @@ from db import adb
 from catalogs import character_data as cd
 from catalogs import scenario_data
 from mechanics.combat import is_in_combat
-from mechanics.combat.merchant import (
+from mechanics.economy.merchant import (
     generate_merchant_shop,
     generate_grounded_merchant_rumors,
     reveal_hidden_node_from_rumor,
@@ -24,7 +24,7 @@ from mechanics.combat.merchant import (
     stamp_discounted_purchase_metadata,
     validate_or_clear_faction_quartermaster,
 )
-from mechanics.combat.online_store import (
+from mechanics.economy.online_store import (
     SCHOOL_MART_STUDENT_DISCOUNT_PCT,
     STORE_MODE_ONLINE_GENERAL,
     STORE_MODE_SCHOOL_MART,
@@ -36,7 +36,7 @@ from mechanics.combat.online_store import (
     normalize_phone_store_mode,
 )
 from mechanics.social.origin_mode import resolve_player_age_profile
-from mechanics.combat.items import (
+from mechanics.items import (
     apply_item_to_target,
     is_key_item,
     is_digital_item,
@@ -45,7 +45,7 @@ from mechanics.combat.items import (
     classify_consumable_usage_mode,
     is_hostile_or_covert_consumable,
 )
-from mechanics.combat.merchant import MERCHANT_ARCHETYPES
+from mechanics.economy.merchant import MERCHANT_ARCHETYPES
 from mechanics.system.concurrency import distributed_adventure_lock, distributed_session_lock
 from .security import verify_session_participant, verify_user_access
 from mechanics.world import evaluate_shop_staff_availability
@@ -161,7 +161,7 @@ def _resolve_valid_slots(item: dict, eq_meta: dict) -> list[str]:
     if it_type_low == "accessory" or raw_slot.startswith("Accessory"):
         return ["Accessory 1", "Accessory 2", "Accessory 3", "Accessory 4"]
     if it_type_low == "weapon" or raw_slot == "Weapon":
-        from mechanics.combat.equipment import is_two_handed
+        from mechanics.items.equipment import is_two_handed
         if is_two_handed(item) or str(eq_meta.get("handedness") or "").upper() == "2H":
             return ["Weapon"]
         return ["Weapon", "Shield"]
@@ -185,9 +185,9 @@ def _resolve_valid_slots(item: dict, eq_meta: dict) -> list[str]:
 
 
 def _enrich_inventory_item(item: dict, char: dict, equipment: dict) -> dict:
-    from mechanics.combat.equipment import parse_equipment_metadata
-    from mechanics.combat.items import parse_digital_item_metadata, parse_item_effect
-    from mechanics.combat.spells import get_spell, get_all_spells
+    from mechanics.items.equipment import parse_equipment_metadata
+    from mechanics.items import parse_digital_item_metadata, parse_item_effect
+    from mechanics.magic.spells import get_spell, get_all_spells
 
     it = dict(item)
     key_flag = bool(is_key_item(it))
@@ -217,7 +217,7 @@ def _enrich_inventory_item(item: dict, char: dict, equipment: dict) -> dict:
     category_label = str(it.get("item_type") or "Item").title()
     stats_badges: list[str] = []
     arcane_compatible = True
-    from mechanics.combat.items.tags import is_narrative_item
+    from mechanics.items.tags import is_narrative_item
     item_is_narrative = is_narrative_item(it) or is_narrative_item(eq_meta)
 
     if key_flag:
@@ -896,7 +896,7 @@ async def get_merchant_shop(
             shop_data = await generate_merchant_shop(**gen_kwargs)
         except Exception:
             if is_phone_shop:
-                from mechanics.combat.online_store import build_phone_store_catalog
+                from mechanics.economy.online_store import build_phone_store_catalog
 
                 cur_meta_fb = scenario_data.get_scenario_currency(scen_key)
                 shop_data = build_phone_store_catalog(

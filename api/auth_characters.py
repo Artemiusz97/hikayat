@@ -47,7 +47,7 @@ async def _default_generate_class_starter_equipment(
     """Generates starter equipment loadout with optional LLM dynamic generation and graceful fallback."""
     raw_fac = str(kwargs.get("starting_faction") or "").strip()
     if not raw_fac and scenario_data.is_anomalous_incursions_scenario(scenario):
-        from mechanics.combat.items.anomalous_gear import infer_anomalous_faction_from_class
+        from mechanics.items.anomalous_gear import infer_anomalous_faction_from_class
         raw_fac = infer_anomalous_faction_from_class(char_class) or "public_agency"
     starting_faction = raw_fac or "public_agency"
     if force_dynamic or (class_description and len(class_description.strip()) > 3):
@@ -63,7 +63,7 @@ async def _default_generate_class_starter_equipment(
                 )
                 if isinstance(res, dict) and res:
                     if scenario_data.is_anomalous_incursions_scenario(scenario):
-                        from mechanics.combat.items.anomalous_gear import apply_anomalous_faction_starter_theme
+                        from mechanics.items.anomalous_gear import apply_anomalous_faction_starter_theme
                         res = apply_anomalous_faction_starter_theme(
                             res,
                             scenario=scenario,
@@ -231,16 +231,16 @@ def rebuild_verified_client_starter_loadout(
         return {}
 
     from mechanics.system.input_sanitizer import sanitize_character_name, sanitize_prompt_lore
-    from mechanics.combat.items.envelope import serialize_item
-    from mechanics.combat.equipment import parse_equipment_metadata
-    from mechanics.combat.items.weapons import generate_random_equipment as gen_weapon
-    from mechanics.combat.items.armors import generate_random_equipment as gen_armor
-    from mechanics.combat.items.clothing import generate_random_clothing
-    from mechanics.combat.items.headwear import generate_random_equipment as gen_headwear
-    from mechanics.combat.items.gloves import generate_random_equipment as gen_gloves
-    from mechanics.combat.items.shoes import generate_random_equipment as gen_shoes
-    from mechanics.combat.items.shields import generate_random_equipment as gen_shield
-    from mechanics.combat.items.accessories import generate_random_equipment as gen_acc
+    from mechanics.items.envelope import serialize_item
+    from mechanics.items.equipment import parse_equipment_metadata
+    from mechanics.items.weapons import generate_random_equipment as gen_weapon
+    from mechanics.items.armors import generate_random_equipment as gen_armor
+    from mechanics.items.clothing import generate_random_clothing
+    from mechanics.items.headwear import generate_random_equipment as gen_headwear
+    from mechanics.items.gloves import generate_random_equipment as gen_gloves
+    from mechanics.items.shoes import generate_random_equipment as gen_shoes
+    from mechanics.items.shields import generate_random_equipment as gen_shield
+    from mechanics.items.accessories import generate_random_equipment as gen_acc
 
     baseline = {}
     try:
@@ -396,15 +396,15 @@ async def _equip_starter_loadout_dict(user_id: int, loadout: dict, skip_weapon: 
 
 def _build_starting_weapon_effect(weapon_name: str, weapon_desc: str, scen_key: str) -> str:
     try:
-        import mechanics.combat.equipment as eq_mod
+        import mechanics.items.equipment as eq_mod
         if hasattr(eq_mod, "classify_weapon_profile") and hasattr(eq_mod, "format_gear_effect_string"):
             prof = eq_mod.classify_weapon_profile(weapon_name, weapon_desc or "", scenario=scen_key)
             return eq_mod.format_gear_effect_string(prof, description=weapon_desc or "Starting weapon")
     except Exception:
         pass
     try:
-        from mechanics.combat.items.weapons import generate_random_equipment as gen_weapon
-        from mechanics.combat.items.envelope import serialize_item
+        from mechanics.items.weapons import generate_random_equipment as gen_weapon
+        from mechanics.items.envelope import serialize_item
         w_item = gen_weapon(scenario=scen_key, slot="Weapon", tier=3, name=weapon_name)
         if isinstance(w_item, dict) and w_item.get("metadata"):
             meta = dict(w_item["metadata"])
@@ -566,7 +566,7 @@ async def get_class_templates(
                 if isinstance(c_info, dict):
                     all_classes[c_name] = {**c_info, "source_scenario": s_key}
     try:
-        from mechanics.combat.items.anomalous_gear import get_all_anomalous_faction_classes
+        from mechanics.items.anomalous_gear import get_all_anomalous_faction_classes
         all_classes.update(get_all_anomalous_faction_classes())
     except Exception:
         pass
@@ -578,7 +578,7 @@ async def get_class_templates(
     faction_starting_weapons = {}
 
     if is_anom:
-        from mechanics.combat.items.anomalous_gear import (
+        from mechanics.items.anomalous_gear import (
             ANOMALOUS_FACTION_CLASSES,
             ANOMALOUS_FACTION_WEAPONS,
             get_anomalous_faction_classes,
@@ -670,7 +670,7 @@ async def get_class_templates(
     anom_meds: list[str] = []
     med_synergy: dict[str, list[str]] = {}
     if is_anom_tpl:
-        from mechanics.combat.spells.awakened_kits import (
+        from mechanics.magic.spells.awakened_kits import (
             ANOMALOUS_ATTRIBUTES,
             COMBAT_ARCHETYPES,
             ABILITY_MEDIUMS,
@@ -773,7 +773,7 @@ async def preview_character_gear(req: PreviewGearRequest):
                 raw_loadout = cd.get_starter_gear_by_class(scen_key, chosen_class, gender=gender, race=race)
 
     if weapon_name and not is_non_combat and isinstance(raw_loadout, dict) and not raw_loadout.get("Weapon"):
-        from mechanics.combat.items.weapons import generate_random_equipment as _gen_w
+        from mechanics.items.weapons import generate_random_equipment as _gen_w
         raw_loadout["Weapon"] = _gen_w(scenario=scen_key, slot="Weapon", tier=3, name=weapon_name)
 
     if is_non_combat and isinstance(raw_loadout, dict):
@@ -782,7 +782,7 @@ async def preview_character_gear(req: PreviewGearRequest):
         raw_loadout.pop("Armor", None)
     normalized = _normalize_loadout_dict(raw_loadout)
     if is_non_combat and isinstance(normalized, dict):
-        from mechanics.combat.items.clothing import can_equip_item_in_scenario
+        from mechanics.items.clothing import can_equip_item_in_scenario
         normalized.pop("Weapon", None)
         normalized.pop("Shield", None)
         normalized.pop("Armor", None)
@@ -1005,11 +1005,11 @@ async def get_character(user_id: int, request: Request = None):
     is_non_combat = is_non_combat_scenario(char_scen)
     combat_attrs = cd.calculate_combat_attributes(char_dict, equipped_list, session_id=active_sid)
 
-    from mechanics.combat.spells.awakened_kits import get_actor_spell
+    from mechanics.magic.spells.awakened_kits import get_actor_spell
     known_sids = list(await adb(db.get_learned_spells, canonical_id))
     if active_sid:
         try:
-            from mechanics.combat.spells.spirit_court_perks import (
+            from mechanics.magic.spells.spirit_court_perks import (
                 get_active_spirit_court_summon_spell_ids,
                 get_spirit_court_stat_bonuses,
             )
@@ -1157,14 +1157,14 @@ async def create_character(req: CharacterCreateRequest, request: Request = None)
                 clean_start_w = sanitize_character_name(req.starting_weapon or "", max_len=80, fallback="")
                 clean_start_w_desc = sanitize_prompt_lore(req.starting_weapon_description or "", max_len=300)
                 if is_anomalous_create:
-                    from mechanics.combat.items.anomalous_gear import get_anomalous_faction_weapons
+                    from mechanics.items.anomalous_gear import get_anomalous_faction_weapons
                     fac_w = get_anomalous_faction_weapons(req_starting_fac)
                     default_anom_w = fac_w[0] if fac_w else "Bureau Issue Service Pistol"
                     starting_weapon = clean_start_w or default_anom_w
                 else:
                     starting_weapon = clean_start_w or "Rusty Sword"
                 if is_anomalous_create:
-                    from mechanics.combat.items.weapons import generate_random_equipment as _gen_anom_w
+                    from mechanics.items.weapons import generate_random_equipment as _gen_anom_w
                     w_obj = await adb(_gen_anom_w, scenario=scen_key, slot="Weapon", tier=3, name=starting_weapon)
                     w_name_final = w_obj.get("name", starting_weapon) if isinstance(w_obj, dict) else starting_weapon
                     weapon_effect = (w_obj.get("effect") if isinstance(w_obj, dict) else None) or _build_starting_weapon_effect(
@@ -1198,9 +1198,9 @@ async def create_character(req: CharacterCreateRequest, request: Request = None)
                 except Exception:
                     pass
                 try:
-                    from mechanics.combat.spells.kits import get_anomalous_starting_innate_abilities
-                    from mechanics.combat.spells.awakened_kits import build_awakened_kit_ids
-                    from mechanics.combat.items.anomalous_gear import sync_equipped_anomalous_spells
+                    from mechanics.magic.spells.kits import get_anomalous_starting_innate_abilities
+                    from mechanics.magic.spells.awakened_kits import build_awakened_kit_ids
+                    from mechanics.items.anomalous_gear import sync_equipped_anomalous_spells
                     ch_cur = await adb(db.get_character, user_id)
                     prog = db.get_skill_progress(ch_cur) if ch_cur else {}
                     if not prog.get("innate_spells"):
@@ -1274,7 +1274,7 @@ async def regenerate_character_gear(req: RegenerateGearRequest, request: Request
             except Exception:
                 pass
         if not resolved_faction:
-            from mechanics.combat.items.anomalous_gear import infer_anomalous_faction_from_class
+            from mechanics.items.anomalous_gear import infer_anomalous_faction_from_class
             resolved_faction = infer_anomalous_faction_from_class(chosen_class) or "public_agency"
 
     loadout = await _invoke_starter_equipment_generator(

@@ -216,7 +216,7 @@ def _roll_optional_incursion_gear_drop(
     if not user_id or random.random() >= 0.35:
         return ""
     try:
-        from mechanics.combat.items.weapons import generate_random_equipment
+        from mechanics.items.weapons import generate_random_equipment
         eq = generate_random_equipment(
             scenario=scen_key,
             slot=random.choice(["Weapon", "Armor", "Accessory 1"]),
@@ -436,7 +436,7 @@ def resolve_anomalous_combat_containment(
     if resolution_method or target_enemy.get("contained_via_parley"):
         method_str = str(resolution_method or "Live Capture (Mid-Combat Parley)")
     elif act == "invoke_patron_authority":
-        from mechanics.pacts import evaluate_kin_authority
+        from mechanics.magic.pacts import evaluate_kin_authority
         active_pacts_kin = db.get_player_active_pacts(session_id, lead_uid) if lead_uid else []
         kin_res = evaluate_kin_authority(active_pacts_kin, target_enemy, scenario_or_key=scen_key)
         if not kin_res or not kin_res.get("matched"):
@@ -474,7 +474,7 @@ def resolve_anomalous_combat_containment(
                 "combat_continues": True,
                 "message": f"⚠️ **{ent_name}** has not yet yielded! Weaken it to <= 15% HP before demanding an Entity Covenant!",
             }
-        from mechanics.pacts import (
+        from mechanics.magic.pacts import (
             execute_pact_ritual_action,
             synthesize_folklore_patron,
             synthesize_procedural_sapient_patron,

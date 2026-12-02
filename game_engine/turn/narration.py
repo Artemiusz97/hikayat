@@ -323,7 +323,7 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
         build_language_directive,
         build_scenario_genre_zone_rules,
     )
-    from mechanics.combat.merchant import merchant_prompt_note
+    from mechanics.economy.merchant import merchant_prompt_note
     genre_rules = build_scenario_genre_zone_rules(session, kind="turn")
     anom_dir = build_anomalous_resonance_directive(session)
     merch_note = merchant_prompt_note(scen_key=session.get("scenario"))

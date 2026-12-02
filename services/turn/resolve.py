@@ -12,7 +12,7 @@ from db import adb
 import game_engine
 import llm_client
 from catalogs import scenario_data
-from mechanics.combat.merchant import apply_merchant_encounter_result
+from mechanics.economy.merchant import apply_merchant_encounter_result
 from mechanics.narrative.intent import is_movement_intent
 from services import crash_capture
 from typing import Any, Dict, List, Optional, Tuple

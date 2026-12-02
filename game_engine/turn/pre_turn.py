@@ -885,7 +885,7 @@ async def run_pre_turn_phase(
         directive_note += f"\n{_pre_turn_incursion_directive}\n"
     try:
         if scenario_data.is_anomalous_incursions_scenario(session.get("scenario", "")):
-            from mechanics.pacts import build_pact_turn_stage_direction
+            from mechanics.magic.pacts import build_pact_turn_stage_direction
             _pact_z3_events = []
             for _pa_z3 in (actions or []):
                 if isinstance(_pa_z3, dict) and (_pa_z3.get("is_pact_skill") or str(_pa_z3.get("spell_id") or "").startswith("pact_")):

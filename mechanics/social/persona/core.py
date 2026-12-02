@@ -1895,7 +1895,7 @@ def split_traits_and_preferences(
     1. Personality Traits (Normalized from hardcoded trait registry, Max 3)
     2. Preferences & Dislikes (Grounded in-game items & behavioral stances, Max 3 each)
     """
-    from mechanics.combat.traits import normalize_traits, assign_npc_traits
+    from mechanics.magic.traits import normalize_traits, assign_npc_traits
 
     traits_in = raw_traits if isinstance(raw_traits, list) else []
     prefs_in = raw_prefs if isinstance(raw_prefs, list) else []
@@ -1942,7 +1942,7 @@ def format_mannerisms_list(
     Parses and formats 1-3 distinct behavioral mannerisms and habits for a character.
     Anchored directly to the character's active Traits and biological Race.
     """
-    from mechanics.combat.traits import generate_trait_anchored_mannerisms
+    from mechanics.magic.traits import generate_trait_anchored_mannerisms
 
     cleaned = []
     if isinstance(mannerisms_raw, list):
@@ -2016,7 +2016,7 @@ def categorize_likes_and_dislikes(
     1. Likes (2-3 items: Grounded Foods/Drinks, In-game Gifts, and Behavioral Stances)
     2. Dislikes (2-3 items: Disliked Foods/Items and Behavioral Dislikes)
     """
-    from mechanics.combat.traits import assign_npc_preferences
+    from mechanics.magic.traits import assign_npc_preferences
 
     raw_list = []
     if isinstance(preferences_raw, list):
@@ -2061,7 +2061,7 @@ def categorize_likes_and_dislikes(
                 dislikes.append(gd)
 
     # Ensure at least 1 grounded physical gift like exists so the NPC can receive favorite gifts
-    from mechanics.combat.traits import is_gift_item
+    from mechanics.magic.traits import is_gift_item
     if not any(is_gift_item(l) for l in likes):
         g_likes, _ = assign_npc_preferences(seed_str, traits=traits, role=role, race=race)
         for gl in g_likes:

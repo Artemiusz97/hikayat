@@ -13,9 +13,9 @@ import re
 from typing import Any, Mapping
 
 from catalogs import scenario_data
-from mechanics.combat.items.consumables.metadata import serialize_consumable_metadata
-from mechanics.combat.items.envelope import serialize_item
-from mechanics.combat.items.tags import derive_clothing_tags
+from mechanics.items.consumables.metadata import serialize_consumable_metadata
+from mechanics.items.envelope import serialize_item
+from mechanics.items.tags import derive_clothing_tags
 
 STORE_MODE_ONLINE_GENERAL = "online_general"
 STORE_MODE_SCHOOL_MART = "school_mart"
@@ -603,7 +603,7 @@ def _build_general_theme_pools(
         pools["armor"] = _rotate_pick(armor_pool, day=day, count=4)
 
     if has_arcane:
-        from mechanics.combat.spells.registry import get_all_spells
+        from mechanics.magic.spells.registry import get_all_spells
         all_spells = get_all_spells()
         eligible_spells = [
             sp for sp in all_spells.values()

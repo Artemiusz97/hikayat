@@ -575,7 +575,7 @@ def format_npc_appearance_tags(npc_data: Dict[str, Any], intimate_context: bool 
 
     if npc_data.get("pact_id"):
         try:
-            from mechanics.pacts import collect_pact_sdxl_tags
+            from mechanics.magic.pacts import collect_pact_sdxl_tags
             pact_sdxl = collect_pact_sdxl_tags(
                 [{"patron_id": npc_data["pact_id"], "tier": npc_data.get("pact_tier", 1), "status": "active"}],
                 scenario_or_key=str(npc_data.get("_scenario") or "anomalous_incursions"),
@@ -1269,7 +1269,7 @@ def compose_turn_image_prompt(
         pact_cast_tags_str = ""
         if isinstance(action, dict) and (action.get("is_pact_skill") or str(action.get("spell_id") or "").startswith("pact_")):
             try:
-                from mechanics.pacts import collect_pact_sdxl_tags
+                from mechanics.magic.pacts import collect_pact_sdxl_tags
                 _meta_img = action.get("_pact_cast_meta") if isinstance(action.get("_pact_cast_meta"), dict) else {}
                 _pid_img = str(_meta_img.get("patron_id") or action.get("patron_id") or "")
                 if _pid_img:

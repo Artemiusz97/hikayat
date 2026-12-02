@@ -430,7 +430,7 @@ def calculate_action_time_cost(
         if base_mins <= 0 or not session_id:
             return base_mins
         try:
-            from mechanics.pacts import compute_pact_travel_time_multiplier, is_entity_contracts_scenario
+            from mechanics.magic.pacts import compute_pact_travel_time_multiplier, is_entity_contracts_scenario
             if not is_entity_contracts_scenario(scen_key):
                 return base_mins
             act_uid = int(action.get("user_id") or (action.get("char") or {}).get("user_id") or 0) if isinstance(action, dict) else 0

@@ -2052,7 +2052,7 @@ async def generate_faction_bounty_board(session: dict, faction: dict,
         in ("faction_spirit_kitsune", "faction_spirit_bunian", "faction_spirit_ghoul")
     )
     if is_spirit_court:
-        from mechanics.combat.spells.spirit_court_perks import resolve_village_key_for_spirit_faction
+        from mechanics.magic.spells.spirit_court_perks import resolve_village_key_for_spirit_faction
         from mechanics.narrative.spirit_court_bounties import generate_spirit_court_commission_board
 
         sc_vk = resolve_village_key_for_spirit_faction(faction)

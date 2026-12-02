@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
-from .spells import get_spell
+from mechanics.magic.spells import get_spell
 from .types import CombatAction
 
 ALL_STATS: List[str] = ["STR", "PER", "END", "CHA", "INT", "AGI", "LUK"]

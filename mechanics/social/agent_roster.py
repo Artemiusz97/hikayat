@@ -990,7 +990,7 @@ def _resolve_agent_3axis_for_faction(
     role: str,
     seed_str: str,
 ) -> Tuple[str, str, str]:
-    from mechanics.combat.spells.awakened_kits import (
+    from mechanics.magic.spells.awakened_kits import (
         ABILITY_MEDIUMS,
         ANOMALOUS_ATTRIBUTES,
         COMBAT_ARCHETYPES,
@@ -1016,7 +1016,7 @@ def _upgrade_legacy_agent_roster_3axis(
     roster: List[Dict[str, Any]],
     session_id: int = 0,
 ) -> Tuple[List[Dict[str, Any]], bool]:
-    from mechanics.combat.spells.awakened_kits import (
+    from mechanics.magic.spells.awakened_kits import (
         ABILITY_MEDIUMS,
         ANOMALOUS_ATTRIBUTES,
         COMBAT_ARCHETYPES,
@@ -1270,7 +1270,7 @@ def generate_anomalous_special_agents_roster(
             drive, friction, quirk = _pick_agent_persona(faction_id, global_idx, seed_base)
 
             agent_class = bp["agent_class"]
-            from mechanics.combat.spells.awakened_kits import build_awakened_kit_ids
+            from mechanics.magic.spells.awakened_kits import build_awakened_kit_ids
             ag_attr, ag_arch, ag_med = _resolve_agent_3axis_for_faction(
                 faction_id,
                 local_idx,
@@ -1421,7 +1421,7 @@ def generate_student_special_agents_roster(
         get_anomalous_promotion_tiers_for_archetype,
         infer_anomalous_faction_archetype,
     )
-    from mechanics.combat.spells.awakened_kits import build_awakened_kit_ids
+    from mechanics.magic.spells.awakened_kits import build_awakened_kit_ids
     from mechanics.social.races import normalize_race
     from mechanics.social.persona import normalize_appearance
     from catalogs.scenario_data import should_skew_female_npcs
@@ -1705,7 +1705,7 @@ def ensure_anomalous_agent_roster(session_id: int | dict | str | None, scen_key:
         existing_roster, was_upgraded = _upgrade_legacy_agent_roster_3axis(existing_roster, session_id=session_id)
         if not any("has_entity_contract" in ag for ag in existing_roster if isinstance(ag, dict)):
             try:
-                from mechanics.pacts.resolver import assign_special_agent_contracts
+                from mechanics.magic.pacts.resolver import assign_special_agent_contracts
                 existing_roster = assign_special_agent_contracts(session_id, existing_roster, scen_key=scen_key)
                 was_upgraded = True
             except Exception as _pact_seed_err:
@@ -1754,7 +1754,7 @@ def ensure_anomalous_agent_roster(session_id: int | dict | str | None, scen_key:
         roster.extend(student_agents)
 
     try:
-        from mechanics.pacts.resolver import assign_special_agent_contracts
+        from mechanics.magic.pacts.resolver import assign_special_agent_contracts
         roster = assign_special_agent_contracts(session_id, roster, scen_key=scen_key)
     except Exception as _pact_err:
         log.debug("Special agent contract seeding skipped: %s", _pact_err)
@@ -1796,7 +1796,7 @@ def ensure_anomalous_agent_roster(session_id: int | dict | str | None, scen_key:
         # Sort highest tier first
         fac_agents_sorted = sorted(fac_agents, key=lambda x: int(x.get("agent_tier", 1)), reverse=True)
         leadership_roster = []
-        from mechanics.combat.spells.registry import get_spell
+        from mechanics.magic.spells.registry import get_spell
         for ag in fac_agents_sorted:
             ability_names = []
             for s in (ag.get("innate_abilities") or []):

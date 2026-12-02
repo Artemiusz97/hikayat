@@ -306,7 +306,7 @@ def _get_folklore_spirit_merchant_stores(location_str: str) -> list[dict]:
     Resolves Spirit Night Market 4-wing multi-culture stalls and Spirit Enclave / Ranger shops
     across `anomalous_incursions`, `anomalous_high_school`, and `urban_anomalies`.
     """
-    from mechanics.combat.merchant import MERCHANT_ARCHETYPES
+    from mechanics.economy.merchant import MERCHANT_ARCHETYPES
 
     loc_lower = str(location_str or "").lower()
     raw_parts = [p.strip() for p in re.split(r"➔|->", str(location_str or "")) if p.strip()]
@@ -353,7 +353,7 @@ def _get_folklore_spirit_merchant_stores(location_str: str) -> list[dict]:
 
 def get_available_merchant_types_for_location(location_str: str, scen_key: str = None) -> list[dict]:
     """Returns a list of available specialist merchant stores for the current location."""
-    from mechanics.combat.merchant import MERCHANT_ARCHETYPES
+    from mechanics.economy.merchant import MERCHANT_ARCHETYPES
     from catalogs.scenario_data import has_school_campus_mechanics, is_anomalous_incursions_scenario, is_nsfw_scenario
 
     if not location_str:

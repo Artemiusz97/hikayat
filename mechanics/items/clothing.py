@@ -2,8 +2,8 @@ from __future__ import annotations
 import random
 from typing import Dict, Any, Optional
 
-from mechanics.combat.items.tags import derive_clothing_tags
-from mechanics.combat.items.envelope import parse_item, serialize_item
+from mechanics.items.tags import derive_clothing_tags
+from mechanics.items.envelope import parse_item, serialize_item
 
 # -----------------------------------------------------------------------------
 # CIVILIAN CLOTHING ARCHETYPES
@@ -643,7 +643,7 @@ def can_equip_item_in_scenario(item: Any, slot: str, scenario: str) -> tuple[boo
         item_dict = {"name": str(item or ""), "effect": "", "item_type": slot}
 
     # For Head, Gloves, Shoes: validate item archetype / metadata
-    from mechanics.combat.equipment import parse_equipment_metadata
+    from mechanics.items.equipment import parse_equipment_metadata
     meta = parse_equipment_metadata(item_dict) if item_dict else {}
     arch = str(meta.get("archetype") or "").strip().lower()
     base_dt = meta.get("base_dt", 0) or 0
@@ -651,7 +651,7 @@ def can_equip_item_in_scenario(item: Any, slot: str, scenario: str) -> tuple[boo
     item_name = str(item_dict.get("name") or meta.get("name") or "").strip().lower()
 
     if slot == "Head":
-        from mechanics.combat.items.headwear import NON_COMBAT_HEADWEAR_ARCHETYPES
+        from mechanics.items.headwear import NON_COMBAT_HEADWEAR_ARCHETYPES
         if arch and arch not in ("", "unknown"):
             is_combat = (arch not in NON_COMBAT_HEADWEAR_ARCHETYPES) or base_dt > 0 or armor_type in ("medium", "heavy")
         else:
@@ -666,7 +666,7 @@ def can_equip_item_in_scenario(item: Any, slot: str, scenario: str) -> tuple[boo
                 "Only civilian headwear (caps, hoods, formal hats, beanies, berets) can be worn here."
             )
     elif slot == "Gloves":
-        from mechanics.combat.items.gloves import NON_COMBAT_GLOVE_ARCHETYPES
+        from mechanics.items.gloves import NON_COMBAT_GLOVE_ARCHETYPES
         if arch and arch not in ("", "unknown"):
             is_combat = (arch not in NON_COMBAT_GLOVE_ARCHETYPES) or armor_type == "heavy" or base_dt > 0
         else:
@@ -681,7 +681,7 @@ def can_equip_item_in_scenario(item: Any, slot: str, scenario: str) -> tuple[boo
                 "Only civilian or light gloves can be worn here."
             )
     elif slot == "Shoes":
-        from mechanics.combat.items.shoes import NON_COMBAT_SHOE_ARCHETYPES
+        from mechanics.items.shoes import NON_COMBAT_SHOE_ARCHETYPES
         if arch and arch not in ("", "unknown"):
             is_combat = (arch not in NON_COMBAT_SHOE_ARCHETYPES) or armor_type == "heavy" or base_dt > 0
         else:
@@ -750,14 +750,14 @@ def generate_random_clothing(
     is_faculty: bool = False,
     is_nsfw: bool = False,
 ) -> Dict[str, Any]:
-    from mechanics.combat.equipment.tables import (
+    from mechanics.items.equipment.tables import (
         LEGACY_TIER_TO_DUAL_AXIS,
         derive_legacy_tier,
         QUALITY_AFFINITY_BONUS,
         QUALITY_NAMES,
         ENCHANTMENT_NAMES,
     )
-    from mechanics.combat.equipment.metadata import (
+    from mechanics.items.equipment.metadata import (
         roll_quality_tier,
         roll_enchantment_tier,
     )

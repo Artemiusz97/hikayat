@@ -38,7 +38,7 @@ def handle_secured_object_anomaly_conversion(
       Logs the relic to the Bureau Containment Vault (`session['anomalous_vault_requisitions']`), awards `+5` Promotion Rep,
       and unlocks it for **50%-off Requisition** at the HQ Tactical Armory (`loc_hq_tactical_armory`)!
     """
-    from mechanics.combat.items.anomalous_gear import convert_object_anomaly_to_gear
+    from mechanics.items.anomalous_gear import convert_object_anomaly_to_gear
     from mechanics.social.factions import get_anomalous_faction_state, update_agent_promotion_reputation
 
     bp = dict(blueprint) if isinstance(blueprint, dict) else {}

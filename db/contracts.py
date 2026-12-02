@@ -498,8 +498,8 @@ def _bind_or_update_symbiotic_gear_in_conn(
     contract_key: str,
 ) -> Tuple[Optional[int], str]:
     """Equips or scales `[Pact-Bound]` symbiotic gear inside an active transaction, enforcing 2H/Shield locks."""
-    from mechanics.combat.equipment import is_two_handed
-    from mechanics.pacts.appraisal import build_pact_bound_gear_spec
+    from mechanics.items.equipment import is_two_handed
+    from mechanics.magic.pacts.appraisal import build_pact_bound_gear_spec
 
     spec = build_pact_bound_gear_spec(char, patron, tier, contract_key)
     if not spec:
@@ -601,20 +601,20 @@ def sign_entity_contract(
     extra_metadata: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Atomically validates slots, base-stat minimums, Tier III exclusivity, and signs a player Entity Contract."""
-    from mechanics.pacts.appraisal import (
+    from mechanics.magic.pacts.appraisal import (
         can_afford_stat_locks,
         compute_tier_locks_for_patron,
         evaluate_patron_appraisal,
         get_pact_slot_capacity,
     )
-    from mechanics.pacts.catalog import ensure_pact_spells_registered
+    from mechanics.magic.pacts.catalog import ensure_pact_spells_registered
 
     ensure_pact_spells_registered()
     sid = int(session_id)
     uid = int(user_id)
     hid = str(uid)
     if isinstance(patron, str):
-        from mechanics.pacts.catalog import get_patron_by_id
+        from mechanics.magic.pacts.catalog import get_patron_by_id
         patron_dict = get_patron_by_id(patron)
         if not patron_dict:
             raise ValueError(f"Unknown patron id: {patron}")
@@ -862,7 +862,7 @@ def upgrade_entity_contract_tier(
 ) -> Dict[str, Any]:
     """Upgrades an active Pact to Tier II or Tier III (checking Resonance XP, Appraisal cap, stat locks & exclusivity)."""
     if xp_thresholds is None or compute_locks_fn is None or can_afford_locks_fn is None:
-        from mechanics.pacts.appraisal import (
+        from mechanics.magic.pacts.appraisal import (
             RESONANCE_XP_THRESHOLDS,
             can_afford_stat_locks,
             compute_tier_locks_for_patron,
@@ -1425,7 +1425,7 @@ def rollback_entity_contracts_after_turn(
         # Re-create & re-link [Pact-Bound] gear if an active contract lost its item (e.g., violent severance rolled back!)
         lookup_patron = patron_lookup_fn
         if lookup_patron is None:
-            from mechanics.pacts.catalog import get_patron_by_id
+            from mechanics.magic.pacts.catalog import get_patron_by_id
             lookup_patron = get_patron_by_id
         active_player_rows = c.execute(
             "SELECT * FROM session_entity_contracts WHERE session_id = ? AND holder_type = 'player' AND status = 'active'",

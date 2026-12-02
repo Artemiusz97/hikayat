@@ -83,7 +83,7 @@ def _character_sheet_text(char: dict, inventory: list | None = None, *, session:
     }
     if not equipment and not inventory_list and char.get("user_id"):
         equipment = db.get_equipment(char.get("user_id", 0), char=char)
-    from mechanics.combat.items.tags import is_narrative_item
+    from mechanics.items.tags import is_narrative_item
     equip_items = []
     for slot, item in equipment.items():
         if item:
@@ -279,7 +279,7 @@ def _character_sheet_text(char: dict, inventory: list | None = None, *, session:
         lines.append(f"[Awakened Resonance: {attr_lbl} | {arch_lbl} | {med_lbl}]")
     if char.get("active_pacts"):
         try:
-            from mechanics.pacts import build_actor_pact_tell_phrase
+            from mechanics.magic.pacts import build_actor_pact_tell_phrase
             pact_tell_line = build_actor_pact_tell_phrase(
                 char["active_pacts"],
                 scenario_or_key=str(char.get("scenario") or "anomalous_incursions"),

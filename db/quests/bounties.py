@@ -177,7 +177,7 @@ def claim_quest_reward(session_id: int, quest_id: str, party_user_ids: list[int]
             if ritem:
                 if scenario_data.is_anomalous_incursions_scenario(scen_key):
                     try:
-                        from mechanics.combat.items.consumables.generators import (
+                        from mechanics.items.consumables.generators import (
                             generate_procedural_potion,
                         )
 

@@ -35,7 +35,7 @@ SKIP_DIRS: Set[str] = {
 DB_FORBIDDEN_ROOTS: Set[str] = {"services", "api", "cogs"}
 MECH_FORBIDDEN_ROOTS: Set[str] = {"discord", "fastapi", "cogs", "api"}
 MECH_LEGACY_ALLOWLIST: Set[str] = {
-    "mechanics/combat/merchant.py",
+    "mechanics/economy/merchant.py",
     "mechanics/social/factions.py",
     "mechanics/system/concurrency.py",
     "mechanics/system/phone/embeds.py",

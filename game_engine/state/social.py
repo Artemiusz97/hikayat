@@ -138,7 +138,7 @@ def _resolve_player_social_impression_bonus(session: dict | None, party: list | 
     2. Active Love Hotel suite ambiance (`Mirrored Velvet Suite` +1, `Rooftop Jacuzzi Suite` +3).
     """
     import db
-    from mechanics.combat.items.clothing import get_equipped_clothing_affinity_bonus
+    from mechanics.items.clothing import get_equipped_clothing_affinity_bonus
 
     total_bonus = 0
     reasons_parts: list[str] = []

@@ -708,7 +708,7 @@ def generate_procedural_potion(tier: int = 3, effect_tags: List[str] = None, gen
         "effect_desc": effect_desc
     }
 
-    from mechanics.combat.merchant import calculate_balanced_price
+    from mechanics.economy.merchant import calculate_balanced_price
     price = calculate_balanced_price("Potion", name, tier, genre)
 
     scen_key = normalize_consumable_scenario(genre)
@@ -826,7 +826,7 @@ def generate_procedural_food(tier: int = 3, taste_tags: List[str] = None, effect
         "effect_desc": effect_desc
     }
 
-    from mechanics.combat.merchant import calculate_balanced_price
+    from mechanics.economy.merchant import calculate_balanced_price
     price = calculate_balanced_price("Food", name, tier, genre)
 
     return {
@@ -944,7 +944,7 @@ def generate_procedural_drink(tier: int = 3, taste_tags: List[str] = None, effec
         "effect_desc": effect_desc
     }
 
-    from mechanics.combat.merchant import calculate_balanced_price
+    from mechanics.economy.merchant import calculate_balanced_price
     price = calculate_balanced_price("Drink", name, tier, genre)
 
     return {
@@ -1168,7 +1168,7 @@ def classify_and_enrich_ad_hoc_item(item_name: str, scenario_key: str = "fantasy
         }
 
     # Check Equipment (Weapons, Armors, Shields, Accessories)
-    from mechanics.combat.equipment import parse_equipment_metadata, build_equipment_effect_str
+    from mechanics.items.equipment import parse_equipment_metadata, build_equipment_effect_str
     weapon_kws = ("sword", "blade", "dagger", "knife", "axe", "mace", "bow", "crossbow", "staff", "wand", "spear", "halberd", "rapier", "hammer", "pistol", "revolver", "rifle", "shotgun", "katana", "shinai", "bokken", "baton", "club", "lance", "scythe", "greatsword", "bat", "baseball bat", "fountain pen", "pepper spray", "taser", "racket", "paddle")
     shield_kws = ("shield", "buckler", "aegis", "targe", "pavise")
     accessory_kws = ("ring", "amulet", "necklace", "charm", "earring", "bracelet", "pendant", "badge", "ribbon", "watch", "glasses", "pin", "scarf", "hairpin", "locket", "band", "brooch", "talisman")
@@ -1217,7 +1217,7 @@ def classify_and_enrich_ad_hoc_item(item_name: str, scenario_key: str = "fantasy
                 meta["stat_modifiers"][s_key] = int(meta["stat_modifiers"][s_key] * 2.2) + 8
 
         from catalogs.scenario_data import is_non_combat_scenario
-        from mechanics.combat.items.tags import make_narrative_metadata
+        from mechanics.items.tags import make_narrative_metadata
         if is_non_combat_scenario(scenario_key):
             meta = make_narrative_metadata(meta)
 
@@ -1233,7 +1233,7 @@ def classify_and_enrich_ad_hoc_item(item_name: str, scenario_key: str = "fantasy
             "is_narrative": meta.get("is_narrative", False),
         }
         try:
-            from mechanics.combat.items.anomalous_gear import is_anomalous_scenario, apply_anomalous_incursions_gear_rules
+            from mechanics.items.anomalous_gear import is_anomalous_scenario, apply_anomalous_incursions_gear_rules
             if is_anomalous_scenario(scenario_key):
                 enriched_item = apply_anomalous_incursions_gear_rules(
                     enriched_item,

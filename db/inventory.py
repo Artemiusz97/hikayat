@@ -297,7 +297,7 @@ def _sync_post_equipment_mutation(
         session_id=session_id,
         raise_on_error=raise_on_error,
     )
-    from mechanics.combat.items.anomalous_gear import sync_equipped_anomalous_spells
+    from mechanics.items.anomalous_gear import sync_equipped_anomalous_spells
     try:
         try:
             sync_equipped_anomalous_spells(
@@ -505,7 +505,7 @@ def sell_inventory_item(
     character_id: int | None = None,
 ) -> bool:
     """Atomically removes an eligible unequipped inventory item and credits `price` gold inside a single UnitOfWork."""
-    from mechanics.combat.items import is_digital_item, is_key_item
+    from mechanics.items import is_digital_item, is_key_item
 
     payout = max(0, int(price or 0))
     with UnitOfWork():
@@ -606,7 +606,7 @@ def equip_item(
 ) -> dict | None:
     if slot not in cd.EQUIPMENT_SLOTS:
         raise ValueError(f"'{slot}' is not a valid equipment slot.")
-    from mechanics.combat.equipment import is_two_handed
+    from mechanics.items.equipment import is_two_handed
 
     with UnitOfWork():
         char = _resolve_target_char(user_id, char=char, character_id=character_id, session_id=session_id)
@@ -622,7 +622,7 @@ def equip_item(
             item_dict = dict(owned)
 
             # 0.0 Scenario Equip Compatibility Validation (Single Source of Truth)
-            from mechanics.combat.items.clothing import can_equip_item_in_scenario
+            from mechanics.items.clothing import can_equip_item_in_scenario
             active_sid = session_id or char.get("active_session_id")
             current_scen = None
             if active_sid:
@@ -636,16 +636,16 @@ def equip_item(
                 raise ValueError(scen_rejection)
 
             # 0. Slot-Type Compatibility Validation
-            from mechanics.combat.equipment import parse_equipment_metadata
+            from mechanics.items.equipment import parse_equipment_metadata
             item_meta = parse_equipment_metadata(item_dict) or {}
             item_type = str(item_dict.get("item_type") or item_meta.get("item_type") or "").strip().title()
             archetype = str(item_meta.get("archetype") or "").strip().lower()
 
-            from mechanics.combat.items.clothing import CLOTHING_TOPS, CLOTHING_BOTTOMS
-            from mechanics.combat.items.headwear import HEADWEAR_ARCHETYPES
-            from mechanics.combat.items.gloves import GLOVE_ARCHETYPES
-            from mechanics.combat.items.shoes import SHOE_ARCHETYPES
-            from mechanics.combat.items.accessories import ACCESSORY_ARCHETYPES
+            from mechanics.items.clothing import CLOTHING_TOPS, CLOTHING_BOTTOMS
+            from mechanics.items.headwear import HEADWEAR_ARCHETYPES
+            from mechanics.items.gloves import GLOVE_ARCHETYPES
+            from mechanics.items.shoes import SHOE_ARCHETYPES
+            from mechanics.items.accessories import ACCESSORY_ARCHETYPES
 
             # Check combat body armor vs civilian clothing vs headwear vs weapon vs shield
             is_civilian_clothing = (item_type == "Clothing") or (archetype in CLOTHING_TOPS or archetype in CLOTHING_BOTTOMS)

@@ -2,8 +2,8 @@ from __future__ import annotations
 import random
 from typing import Dict, Any, List, Optional
 
-from mechanics.combat.items.tags import derive_weapon_tags, is_narrative_item, make_narrative_metadata
-from mechanics.combat.items.envelope import serialize_item
+from mechanics.items.tags import derive_weapon_tags, is_narrative_item, make_narrative_metadata
+from mechanics.items.envelope import serialize_item
 
 WEAPON_ARCHETYPES: Dict[str, Dict[str, Any]] = {
     "dagger": {
@@ -2270,7 +2270,7 @@ def generate_random_equipment(
 ) -> Dict[str, Any]:
     item_tier = tier if tier in (1, 2, 3) else roll_tier()
     scen_key = normalize_weapon_scenario(scenario)
-    from mechanics.combat.items.anomalous_gear import (
+    from mechanics.items.anomalous_gear import (
         is_anomalous_scenario,
         choose_anomalous_weapon_archetype,
         apply_anomalous_incursions_gear_rules,
@@ -2459,7 +2459,7 @@ def generate_random_equipment(
         )
         clean_exp = explicit_name.replace("[Anomalous]", "").strip()
         if res_item.get("metadata", {}).get("is_anomalous"):
-            from mechanics.combat.items.anomalous_gear import ANOMALOUS_ELEMENT_AFFIXES
+            from mechanics.items.anomalous_gear import ANOMALOUS_ELEMENT_AFFIXES
             elem = str(res_item["metadata"].get("element") or "dark")
             affix_info = ANOMALOUS_ELEMENT_AFFIXES.get(elem, ANOMALOUS_ELEMENT_AFFIXES["dark"])
             prefix = random.choice(affix_info["prefixes"])
@@ -2494,7 +2494,7 @@ def format_equipment_card(metadata: Dict[str, Any]) -> str:
         ]
         if hand == "2H":
             lines.append("⚠️ *Two-Handed: Held with both hands.*")
-        from mechanics.combat.items.tags import get_flat_tag_list
+        from mechanics.items.tags import get_flat_tag_list
         tags = get_flat_tag_list(metadata)
         if tags:
             tag_badges = " ".join(f"`#{t}`" for t in tags[:6])

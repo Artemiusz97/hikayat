@@ -7,7 +7,7 @@ import db
 from db import adb
 import game_engine
 from catalogs import scenario_data
-from mechanics.combat.merchant import apply_merchant_encounter_result
+from mechanics.economy.merchant import apply_merchant_encounter_result
 from typing import Any, Callable, Dict, List, Optional
 from .models import _get_turn_service, log, logger
 

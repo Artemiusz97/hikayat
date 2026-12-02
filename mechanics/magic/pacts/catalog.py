@@ -24,7 +24,7 @@ from localization import SUPPORTED_LOCALES
 def _normalize_locale_code(lang: str | None) -> str:
     raw = str(lang or "en").strip().lower().split("-")[0].split("_")[0]
     return raw if raw in SUPPORTED_LOCALES else "en"
-from mechanics.combat.spells.registry import SPELL_REGISTRY
+from mechanics.magic.spells.registry import SPELL_REGISTRY
 from mechanics.world.anomaly_engine import normalize_anomaly_element
 from catalogs.scenario_data import (
     has_tag,

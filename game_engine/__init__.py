@@ -125,7 +125,7 @@ from mechanics.narrative.bounty import (
     generate_faction_bounty_board,
     BOUNTY_BOARD_SCHEMA,
 )
-from mechanics.combat.merchant import (
+from mechanics.economy.merchant import (
     generate_merchant_shop,
     merchant_prompt_note,
     evaluate_items_for_sale,

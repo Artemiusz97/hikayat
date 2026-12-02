@@ -61,8 +61,8 @@ def award_post_combat_auto_loot(
         return []
 
     scen_key = str((session or {}).get("scenario") or "fantasy").strip() or "fantasy"
-    from mechanics.combat.items.consumables.generators import generate_random_consumable
-    from mechanics.combat.items import generate_random_equipment
+    from mechanics.items.consumables.generators import generate_random_consumable
+    from mechanics.items import generate_random_equipment
 
     c_outcomes = llm_outcome.setdefault("character_outcomes", [])
     auth_loot = llm_outcome.setdefault("_authorized_loot", [])
@@ -548,7 +548,7 @@ def reconcile_combat_results(
                         llm_outcome["_combat_resolved_notice"] += f"\n{_pac_sb['message']}"
                 _wp_bonus_rec = max((float(d.get("anomalous_loot_bonus") or 0.0) for d in dead_dicts if isinstance(d, dict)), default=0.0)
                 if _wp_bonus_rec > 0 and not confiscate_anomalous_loot and _lead_uid_sb and random.random() < _wp_bonus_rec:
-                    from mechanics.combat.items import generate_random_equipment
+                    from mechanics.items import generate_random_equipment
                     _wp_tier = 1 if random.random() < 0.35 else 2
                     _wp_slot = random.choice(("Weapon", "Armor", "Shield", "Accessory 1"))
                     _wp_eq = generate_random_equipment(scenario=_scen_sb, slot=_wp_slot, tier=_wp_tier, force_anomalous=True)

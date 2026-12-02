@@ -395,7 +395,7 @@ async def _reconcile_client_direct_choice(
                 sp_def = None
             else:
                 try:
-                    from mechanics.pacts import build_pact_spell_def, build_pact_spell_id, get_patron_by_id
+                    from mechanics.magic.pacts import build_pact_spell_def, build_pact_spell_id, get_patron_by_id
                     active_pacts_rec = await adb(db.get_player_active_pacts, int(session_id), int(user_id))
                     scen_rec = str((session or {}).get("scenario") or "anomalous_incursions")
                     cont_rec = list((session or {}).get("contained_anomalies_log") or []) if isinstance(session, dict) else []
@@ -413,8 +413,8 @@ async def _reconcile_client_direct_choice(
         else:
             sp_def = None
             try:
-                from mechanics.combat.spells.registry import get_spell
-                from mechanics.combat.spells.awakened_kits import get_actor_spell
+                from mechanics.magic.spells.registry import get_spell
+                from mechanics.magic.spells.awakened_kits import get_actor_spell
                 skill_prog = await adb(db.get_skill_progress, char)
                 sp_def = get_actor_spell(spell_id, skill_prog) or get_spell(spell_id)
             except Exception:
@@ -997,7 +997,7 @@ async def prepare_and_roll_action(
     from mechanics.system import skill_check
     from mechanics.narrative.intent import classify_action_intent
     from mechanics.world.mobility import get_session_dialogue_partners
-    from mechanics.combat.traits import get_combined_dc_modifiers
+    from mechanics.magic.traits import get_combined_dc_modifiers
     from mechanics.social.persona import calculate_intimate_action_dc_modifier
 
     # Idempotency guard: if raw_pick is already a resolved action with a CheckResult, return it directly
@@ -1136,7 +1136,7 @@ async def prepare_and_roll_action(
 
     if (req_intent in ("use_item", "gift_offer") or req_item_id is not None) and not direct_choice and choice_index is None:
         from mechanics.combat import is_in_combat as _early_is_combat
-        from mechanics.combat.items.consumables import (
+        from mechanics.items.consumables import (
             classify_consumable_usage_mode,
             is_hostile_or_covert_consumable,
         )
@@ -1350,7 +1350,7 @@ async def prepare_and_roll_action(
                     chosen.pop(_sk_k, None)
             if chosen.get("spell_id"):
                 try:
-                    from mechanics.combat.spells.registry import get_spell
+                    from mechanics.magic.spells.registry import get_spell
                     sp_def = get_spell(str(chosen["spell_id"]))
                     if isinstance(sp_def, dict) and sp_def.get("mp_cost") is not None:
                         chosen["mp_cost"] = int(sp_def["mp_cost"])
@@ -1665,7 +1665,7 @@ async def prepare_and_roll_action(
     # ── Awakened Resonance 3-Pip Ultimate Gate, 0-MP Basic Strike & Entity Contracts ─
     chosen_spell_id = str(chosen.get("spell_id") or "").strip()
     if chosen_spell_id.startswith("spirit_summon_") and isinstance(session, dict) and session.get("id"):
-        from mechanics.combat.spells.spirit_court_perks import is_spirit_court_summon_spell_active
+        from mechanics.magic.spells.spirit_court_perks import is_spirit_court_summon_spell_active
         _sc_active = await adb(is_spirit_court_summon_spell_active, int(session["id"]), chosen_spell_id)
         if not _sc_active and not is_custom and enforce_explicit_mp:
             raise PermissionError("This Spirit Court summon requires Sworn Ally standing (90+).")
@@ -1677,7 +1677,7 @@ async def prepare_and_roll_action(
         mp_spent = 0
         sid_pact = int(session.get("id") or 0)
         if sid_pact and user_id:
-            from mechanics.pacts import build_pact_spell_id, compute_pact_cast_costs, get_patron_by_id
+            from mechanics.magic.pacts import build_pact_spell_id, compute_pact_cast_costs, get_patron_by_id
             active_pacts_pr = list(char.get("active_pacts") or [])
             if not active_pacts_pr:
                 active_pacts_pr = await adb(db.get_player_active_pacts, sid_pact, int(user_id))
@@ -1709,7 +1709,7 @@ async def prepare_and_roll_action(
     elif chosen_spell_id and isinstance(session, dict):
         from catalogs import scenario_data as _ts_sd
         if _ts_sd.is_anomalous_incursions_scenario(session.get("scenario", "")):
-            from mechanics.combat.spells.registry import get_spell as _ts_get_spell
+            from mechanics.magic.spells.registry import get_spell as _ts_get_spell
             from mechanics.combat.awakened_resonance import get_starting_encounter_pips
             _ts_sp = _ts_get_spell(chosen_spell_id)
             if isinstance(_ts_sp, dict) and _ts_sp.get("is_ultimate") and int(_ts_sp.get("pip_cost", 0) or 0) > 0:
@@ -2156,7 +2156,7 @@ async def prepare_and_roll_action(
                 and _ts_pact_sd.is_anomalous_incursions_scenario(session.get("scenario", ""))
                 and user_id
             ):
-                from mechanics.pacts import compute_pact_field_dc_modifier
+                from mechanics.magic.pacts import compute_pact_field_dc_modifier
                 _pacts_dc = list(char.get("active_pacts") or [])
                 if not _pacts_dc:
                     _pacts_dc = await adb(db.get_player_active_pacts, int(session["id"]), int(user_id))
@@ -2385,7 +2385,7 @@ async def prepare_and_roll_action(
         _sc_stat_bonus = 0
         if isinstance(session, dict) and session.get("id"):
             try:
-                from mechanics.combat.spells.spirit_court_perks import get_spirit_court_stat_bonuses
+                from mechanics.magic.spells.spirit_court_perks import get_spirit_court_stat_bonuses
                 _sc_bonuses_chk = await adb(get_spirit_court_stat_bonuses, int(session["id"]))
                 _sc_stat_bonus = int(_sc_bonuses_chk.get(stat, 0) or 0)
             except Exception:

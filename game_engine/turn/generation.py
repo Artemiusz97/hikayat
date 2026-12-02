@@ -1766,23 +1766,23 @@ async def generate_custom_starter_gear(char_class: str, class_description: str, 
 
     """
 
-    from mechanics.combat.items import generate_starter_equipment_loadout
+    from mechanics.items import generate_starter_equipment_loadout
 
-    from mechanics.combat.items.weapons import generate_random_equipment as gen_weapon
+    from mechanics.items.weapons import generate_random_equipment as gen_weapon
 
-    from mechanics.combat.items.armors import generate_random_equipment as gen_armor
+    from mechanics.items.armors import generate_random_equipment as gen_armor
 
-    from mechanics.combat.items.clothing import generate_random_clothing
+    from mechanics.items.clothing import generate_random_clothing
 
-    from mechanics.combat.items.headwear import generate_random_equipment as gen_headwear
+    from mechanics.items.headwear import generate_random_equipment as gen_headwear
 
-    from mechanics.combat.items.gloves import generate_random_equipment as gen_gloves
+    from mechanics.items.gloves import generate_random_equipment as gen_gloves
 
-    from mechanics.combat.items.shoes import generate_random_equipment as gen_shoes
+    from mechanics.items.shoes import generate_random_equipment as gen_shoes
 
-    from mechanics.combat.items.shields import generate_random_equipment as gen_shield
+    from mechanics.items.shields import generate_random_equipment as gen_shield
 
-    from mechanics.combat.items.accessories import generate_random_equipment as gen_acc
+    from mechanics.items.accessories import generate_random_equipment as gen_acc
 
 
 
@@ -1891,9 +1891,9 @@ async def generate_custom_starter_gear(char_class: str, class_description: str, 
 
 
 
-    from mechanics.combat.equipment import parse_equipment_metadata as _parse_meta
+    from mechanics.items.equipment import parse_equipment_metadata as _parse_meta
 
-    from mechanics.combat.items.envelope import serialize_item as _ser
+    from mechanics.items.envelope import serialize_item as _ser
 
 
 
@@ -2063,7 +2063,7 @@ async def generate_custom_starter_gear(char_class: str, class_description: str, 
     loadout["Weapon"] = weapon
 
     from catalogs.scenario_data import is_non_combat_scenario
-    from mechanics.combat.items.tags import make_narrative_metadata
+    from mechanics.items.tags import make_narrative_metadata
     if is_non_combat_scenario(scenario):
         for slot, itm in list(loadout.items()):
             if isinstance(itm, dict):

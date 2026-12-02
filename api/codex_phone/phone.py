@@ -8,7 +8,7 @@ from fastapi import APIRouter, Body, HTTPException, Query, Request
 
 import db
 from db import adb
-from mechanics.combat.items import (
+from mechanics.items import (
     is_digital_item,
     parse_digital_item_metadata,
     update_digital_media_image,

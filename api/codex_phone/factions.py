@@ -69,7 +69,7 @@ def _factions_need_seed_or_sync(session_id: int) -> bool:
         for f in raw_factions:
             roster = f.get("leadership_roster") or []
             if is_spirit_court_faction(f):
-                from mechanics.combat.spells.spirit_court_perks import resolve_village_key_for_spirit_faction
+                from mechanics.magic.spells.spirit_court_perks import resolve_village_key_for_spirit_faction
 
                 sc_vk = resolve_village_key_for_spirit_faction(f)
                 if sc_vk and (
@@ -141,7 +141,7 @@ def _enrich_factions_list(session_id: int, user_id: int | None = None, *, allow_
             is_spirit_court = is_spirit_court_faction(f_dict)
             roster = f_dict.get("leadership_roster") or []
             if is_spirit_court:
-                from mechanics.combat.spells.spirit_court_perks import resolve_village_key_for_spirit_faction
+                from mechanics.magic.spells.spirit_court_perks import resolve_village_key_for_spirit_faction
                 from mechanics.world.locations.folklore_spirit_courts import sync_spirit_court_leadership_and_diplomacy
 
                 sc_vk = resolve_village_key_for_spirit_faction(f_dict)
@@ -179,7 +179,7 @@ def _enrich_factions_list(session_id: int, user_id: int | None = None, *, allow_
             f_dict["is_school_club"] = is_school_club_faction(f_dict)
             f_dict["category_tag"] = get_faction_category_tag(f_dict, scen_key)
             if is_spirit_court:
-                from mechanics.combat.spells.spirit_court_perks import (
+                from mechanics.magic.spells.spirit_court_perks import (
                     SPIRIT_COURT_SUMMON_SPELLS,
                     SPIRIT_COURT_SWORN_ALLY_SPECS,
                     SPIRIT_COURT_SWORN_ALLY_THRESHOLD,
@@ -427,7 +427,7 @@ async def _execute_faction_hq_action(session_id: int, req: FactionHQActionReques
             if (is_anom and fac_arch == "monastic_order")
             else f"faction_{faction['faction_id']}"
         )
-        from mechanics.combat.merchant import (
+        from mechanics.economy.merchant import (
             generate_faction_quartermaster_shop,
             get_or_create_merchant_catalogue,
             update_merchant_catalogue,
@@ -563,8 +563,8 @@ async def _execute_faction_hq_action(session_id: int, req: FactionHQActionReques
                 status_code=400,
                 detail="HQ Telemetry Calibration is exclusive to Anomalous Incursions scenarios.",
             )
-        from mechanics.combat.items.anomalous_gear import sync_equipped_anomalous_spells
-        from mechanics.combat.spells.awakened_kits import (
+        from mechanics.items.anomalous_gear import sync_equipped_anomalous_spells
+        from mechanics.magic.spells.awakened_kits import (
             ABILITY_MEDIUMS,
             ANOMALOUS_ATTRIBUTES,
             COMBAT_ARCHETYPES,

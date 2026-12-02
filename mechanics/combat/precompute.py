@@ -588,7 +588,7 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
         isinstance(n, dict) and n.get("is_summon") and n.get("spirit_court")
         for n in (current_npcs or [])
     ):
-        from mechanics.combat.spells.spirit_court_perks import get_active_sworn_ally_courts
+        from mechanics.magic.spells.spirit_court_perks import get_active_sworn_ally_courts
         active_sworn_courts = set(get_active_sworn_ally_courts(int(sess_id_cbt)))
 
     surviving_npcs: List[Dict[str, Any]] = []

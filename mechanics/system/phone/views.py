@@ -46,7 +46,7 @@ async def _check_discord_comms_gate(
     else:
         await interaction.response.send_message(msg, ephemeral=True)
     return False
-from mechanics.combat.items import update_digital_media_image
+from mechanics.items import update_digital_media_image
 from mechanics.social.roster_tags import is_child_record
 from .dm_grounding import is_child_dm_intent_blocked, is_child_dm_text_blocked
 from mechanics.social.relationships import (
@@ -1182,7 +1182,7 @@ class PhoneMediaGalleryView(PhoneOwnerRestrictedView):
         self.page = page
 
         resolved_inv = inv_items if isinstance(inv_items, list) else (db.get_inventory(user_id) if user_id else [])
-        from mechanics.combat.items import is_digital_item, parse_digital_item_metadata
+        from mechanics.items import is_digital_item, parse_digital_item_metadata
         all_digital = [it for it in resolved_inv if is_digital_item(it)]
 
         # Unique contacts list
@@ -1396,7 +1396,7 @@ class PhoneMediaDetailView(PhoneOwnerRestrictedView):
         self.page = page
         self.can_generate = bool(can_generate)
 
-        from mechanics.combat.items import parse_digital_item_metadata
+        from mechanics.items import parse_digital_item_metadata
 
         d_meta = parse_digital_item_metadata(item) or {}
         has_image = bool(str(d_meta.get("image_url") or item.get("image_url") or "").strip())
@@ -1429,7 +1429,7 @@ class PhoneMediaDetailView(PhoneOwnerRestrictedView):
             await interaction.response.send_message("Media item ID missing.", ephemeral=True)
             return
         await interaction.response.defer()
-        from mechanics.combat.items import parse_digital_item_metadata
+        from mechanics.items import parse_digital_item_metadata
 
         d_meta = parse_digital_item_metadata(self.item) or {}
         has_image = bool(str(d_meta.get("image_url") or self.item.get("image_url") or "").strip())

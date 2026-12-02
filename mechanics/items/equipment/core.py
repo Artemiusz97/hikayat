@@ -8,11 +8,11 @@ from typing import Dict, Any, Optional
 
 from .tables import *
 from .metadata import *
-from mechanics.combat.items.weapons import WEAPON_ARCHETYPES
-from mechanics.combat.items.armors import ARMOR_ARCHETYPES
-from mechanics.combat.items.shields import SHIELD_ARCHETYPES
-from mechanics.combat.items.accessories import ACCESSORY_ARCHETYPES
-from mechanics.combat.items.envelope import serialize_item
+from mechanics.items.weapons import WEAPON_ARCHETYPES
+from mechanics.items.armors import ARMOR_ARCHETYPES
+from mechanics.items.shields import SHIELD_ARCHETYPES
+from mechanics.items.accessories import ACCESSORY_ARCHETYPES
+from mechanics.items.envelope import serialize_item
 
 def generate_random_equipment(
     scenario: str = "fantasy",
@@ -31,19 +31,19 @@ def generate_random_equipment(
     purely cosmetic items with 0 combat stats.
     """
     from catalogs.scenario_data import is_non_combat_scenario
-    from mechanics.combat.items.anomalous_gear import (
+    from mechanics.items.anomalous_gear import (
         is_anomalous_scenario,
         choose_anomalous_weapon_archetype,
         apply_anomalous_incursions_gear_rules,
     )
-    from mechanics.combat.equipment.tables import (
+    from mechanics.items.equipment.tables import (
         LEGACY_TIER_TO_DUAL_AXIS,
         derive_legacy_tier,
         QUALITY_STAT_MULTIPLIERS,
         QUALITY_NAMES,
         ENCHANTMENT_NAMES,
     )
-    from mechanics.combat.equipment.metadata import (
+    from mechanics.items.equipment.metadata import (
         roll_quality_tier,
         roll_enchantment_tier,
     )
@@ -595,11 +595,11 @@ def generate_spellbook_item(spell_id: Optional[str] = None, scenario: str = "fan
     """Generates a consumable spellbook / grimoire item that teaches a specific or procedurally generated spell."""
     from catalogs import scenario_data
     if scenario_data.is_anomalous_incursions_scenario(scenario):
-        from mechanics.combat.items.consumables.generators import generate_procedural_potion
+        from mechanics.items.consumables.generators import generate_procedural_potion
         return generate_procedural_potion(tier=tier, genre="anomalous_incursions")
-    from mechanics.combat.spells import get_spell, register_spell
+    from mechanics.magic.spells import get_spell, register_spell
     if not spell_id:
-        from mechanics.combat.spells import generate_procedural_spellbook_item
+        from mechanics.magic.spells import generate_procedural_spellbook_item
         item = generate_procedural_spellbook_item(scenario=scenario, tier=tier)
         # Register spell in active registry
         if "spell_data" in item.get("metadata", {}):
@@ -657,7 +657,7 @@ def enrich_equipment_item(item: dict, scenario: str = "fantasy") -> dict:
             item["metadata"] = parse_equipment_metadata(item)
         return item
 
-    from mechanics.combat.items import parse_item_tier
+    from mechanics.items import parse_item_tier
 
     # 1. Determine tier
     tier = item.get("tier")

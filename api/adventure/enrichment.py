@@ -436,7 +436,7 @@ def _enrich_session_for_client_body(
         session["max_ult_pips"] = 3
         if uid and session.get("id"):
             try:
-                from mechanics.pacts import get_pact_slot_capacity, get_available_patrons_for_context
+                from mechanics.magic.pacts import get_pact_slot_capacity, get_available_patrons_for_context
                 _act_pacts = (
                     preloaded_pacts
                     if preloaded_pacts is not None
@@ -559,15 +559,15 @@ def _enrich_session_for_client_body(
 
     if in_combat and uid:
         from mechanics.narrative.choice_generator import generate_categorized_combat_actions
-        from mechanics.combat.spells import get_spell
-        from mechanics.combat.spells.awakened_kits import get_actor_spell
+        from mechanics.magic.spells import get_spell
+        from mechanics.magic.spells.awakened_kits import get_actor_spell
 
         inv = char_inv if char else []
         party = [(dict(char), inv)] if char else []
         learned_sids = list(db.get_learned_spells(uid, char=char) if char else [])
         if session.get("id"):
             try:
-                from mechanics.combat.spells.spirit_court_perks import get_active_spirit_court_summon_spell_ids
+                from mechanics.magic.spells.spirit_court_perks import get_active_spirit_court_summon_spell_ids
                 for _sc_sid in get_active_spirit_court_summon_spell_ids(int(session["id"])):
                     if _sc_sid not in learned_sids:
                         learned_sids.append(_sc_sid)

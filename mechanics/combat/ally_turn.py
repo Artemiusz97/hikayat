@@ -16,9 +16,9 @@ from mechanics.combat.awakened_resonance import (
     update_encounter_pips,
 )
 from mechanics.combat.enemies import get_enemy_armor_profile, get_enemy_weapon_profile
-from mechanics.combat.spells import calculate_spell_damage, get_spell
-from mechanics.combat.spells.awakened_kits import normalize_anomalous_attribute
-from mechanics.social.attributes import calculate_combat_attributes
+from mechanics.magic.spells import calculate_spell_damage, get_spell
+from mechanics.magic.spells.awakened_kits import normalize_anomalous_attribute
+from mechanics.combat.attributes import calculate_combat_attributes
 
 from .formulas import calculate_tactical_damage, get_elemental_multiplier
 from .loadouts import compute_companion_vitals, ensure_combatant_loadout, tick_combatant_cooldowns

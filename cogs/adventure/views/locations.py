@@ -8,7 +8,7 @@ from db import adb
 from catalogs.character_data import (
     get_item_icon,
 )
-from mechanics.combat.items import parse_item_effect
+from mechanics.items import parse_item_effect
 from ..embeds import *
 
 class ZoneSelectDropdown(discord.ui.Select):
@@ -530,7 +530,7 @@ class SceneItemSelectDropdown(discord.ui.Select):
         self.sync = sync
         self.items = items
 
-        from mechanics.combat.items import format_clean_item_summary
+        from mechanics.items import format_clean_item_summary
         options = []
         seen = set()
         for item in items[:25]:
@@ -642,7 +642,7 @@ class SceneUniversalTargetSelectDropdown(discord.ui.Select):
         target = self.targets[idx]
         target_name = target["name"]
         item_name = self.item["name"]
-        from mechanics.combat.items import is_giftable_item
+        from mechanics.items import is_giftable_item
         parsed_category = parse_item_effect(self.item).get("category", "utility")
         if parsed_category == "throwable" and target["type"] in ("enemy", "monster", "npc", "environment"):
             action_text = f"Throw {item_name} at {target_name}."

@@ -1,6 +1,6 @@
 # Hikayat Content & Schema Templates (`data/`, `mechanics/`)
 
-Minimal valid shapes matching Hikayat's schema loaders (`catalogs/scenario_data.py`, `catalogs/character_data.py`, `mechanics/world/locations/`, `mechanics/combat/items/envelope.py`, `mechanics/combat/equipment/metadata.py`).
+Minimal valid shapes matching Hikayat's schema loaders (`catalogs/scenario_data.py`, `catalogs/character_data.py`, `mechanics/world/locations/`, `mechanics/items/envelope.py`, `mechanics/items/equipment/metadata.py`).
 
 ---
 
@@ -84,9 +84,9 @@ Every genre/modifier defines `category`, `prompt_instructions`, `allowed_mechani
 
 ## 3. Structured SQLite Item Effect Envelopes
 
-- **Consumable / General Item (`mechanics/combat/items/envelope.py`):**
+- **Consumable / General Item (`mechanics/items/envelope.py`):**
   ```python
-  from mechanics.combat.items.envelope import serialize_item
+  from mechanics.items.envelope import serialize_item
 
   effect_str = serialize_item({
       "category": "consumable",
@@ -96,9 +96,9 @@ Every genre/modifier defines `category`, `prompt_instructions`, `allowed_mechani
   })  # Produces: [ITEM_JSON]{"category":"consumable",...}
   ```
 
-- **Equipment / Gear (`mechanics/combat/equipment/metadata.py`):**
+- **Equipment / Gear (`mechanics/items/equipment/metadata.py`):**
   ```python
-  from mechanics.combat.equipment.metadata import build_equipment_effect_str, normalize_dual_tier_metadata
+  from mechanics.items.equipment.metadata import build_equipment_effect_str, normalize_dual_tier_metadata
 
   meta = normalize_dual_tier_metadata({
       "name": "Balanced Steel Longsword",

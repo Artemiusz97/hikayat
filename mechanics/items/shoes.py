@@ -3,8 +3,8 @@ import copy
 import random
 from typing import Dict, Any, Optional
 
-from mechanics.combat.items.tags import derive_armor_tags
-from mechanics.combat.items.envelope import serialize_item
+from mechanics.items.tags import derive_armor_tags
+from mechanics.items.envelope import serialize_item
 
 SHOE_ARCHETYPES: Dict[str, Dict[str, Any]] = {
     # ── Civilian & Light Footwear (0 DT, Evasion / Minor DR / Utility) ────────

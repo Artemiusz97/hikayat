@@ -3,7 +3,7 @@ import copy
 import random
 from typing import Dict, Any, Optional
 
-from mechanics.combat.items.envelope import serialize_item
+from mechanics.items.envelope import serialize_item
 
 ACCESSORY_ARCHETYPES: Dict[str, Dict[str, Any]] = {
     # ── Arcane & Combat Jewelry (0 DT, Focus / Evasion / DR) ─────────────────
@@ -366,7 +366,7 @@ def generate_random_equipment(
     except Exception:
         is_non_combat = scen_key == "high_school"
 
-    from mechanics.combat.equipment.tables import (
+    from mechanics.items.equipment.tables import (
         LEGACY_TIER_TO_DUAL_AXIS,
         derive_legacy_tier,
         QUALITY_PRICE_MULTIPLIERS,
@@ -375,7 +375,7 @@ def generate_random_equipment(
         ENCHANTMENT_NAMES,
         QUALITY_STAT_MULTIPLIERS,
     )
-    from mechanics.combat.equipment.metadata import (
+    from mechanics.items.equipment.metadata import (
         roll_quality_tier,
         roll_enchantment_tier,
     )

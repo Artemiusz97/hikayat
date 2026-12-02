@@ -637,7 +637,7 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
         g_target = str(g_it.get("target_name") or "").strip()
         if not g_it.get("_persisted_in_db") and g_uid and g_item and g_target:
             try:
-                from mechanics.combat.items.consumables import evaluate_gift_reaction
+                from mechanics.items.consumables import evaluate_gift_reaction
                 evaluate_gift_reaction(g_uid, g_item, g_target, session=session)
             except Exception as _gf_err:
                 log.warning("Failed staged_npc_gifts commit: %s", _gf_err)
@@ -654,7 +654,7 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
         u_target = str(u_it.get("target_name") or "").strip()
         if not u_it.get("_persisted_in_db") and u_uid and u_item and u_target:
             try:
-                from mechanics.combat.items.consumables import apply_item_to_target
+                from mechanics.items.consumables import apply_item_to_target
                 apply_item_to_target(u_uid, u_item, u_ttype, u_target, session=session, mode="use")
             except Exception as _nu_err:
                 log.warning("Failed staged_npc_item_uses commit: %s", _nu_err)
@@ -974,7 +974,7 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
           overflow_meta = None
           is_media = any(k in item_name.lower() for k in ("photo", "selfie", "video", "snapshot", "recording", "clip"))
           if is_media and scenario_has_smartphone(scen_key):
-              from mechanics.combat.items import create_digital_media_item
+              from mechanics.items import create_digital_media_item
               m_type = "video" if "video" in item_name.lower() or "clip" in item_name.lower() else "photo"
               caption = outcome.get("outcome_narrative", "").split("\n")[0][:250] or item_name
               added_id = create_digital_media_item(
@@ -1012,7 +1012,7 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
                       except Exception:
                           pass
               else:
-                  from mechanics.combat.items import classify_and_enrich_ad_hoc_item
+                  from mechanics.items import classify_and_enrich_ad_hoc_item
                   enriched = classify_and_enrich_ad_hoc_item(item_name, scen_key)
                   gain_lbl = enriched["name"]
                   overflow_meta = {
@@ -4307,7 +4307,7 @@ def _reduce_media_capture(session_id: int, session: dict, party: list, outcome: 
     """Extracted Phase 2B Reducer for Smartphone Media Capture."""
     from mechanics.system.phone import scenario_has_smartphone
     from mechanics.narrative.intent import classify_action_intent, IntentCategory, IntentContext
-    from mechanics.combat.items import create_digital_media_item
+    from mechanics.items import create_digital_media_item
     if not scenario_has_smartphone(scen_key):
         return
 

@@ -61,7 +61,7 @@ def create_character(user_id: int, name: str, char_class: str = "Adventurer", cl
     resolved_innate_spells: list[str] | None = list(innate_spells) if innate_spells is not None else None
     if resolved_innate_spells is None and is_anom and attr_val and arch_val and med_val:
         try:
-            from mechanics.combat.spells.awakened_kits import build_awakened_kit_ids
+            from mechanics.magic.spells.awakened_kits import build_awakened_kit_ids
             resolved_innate_spells = list(build_awakened_kit_ids(attr_val, arch_val, med_val))
         except Exception as e:
             log.warning("Failed resolving innate 3-axis spells in create_character for user %s: %s", user_id, e)
@@ -141,7 +141,7 @@ def apply_adventure_loadout(
     eff_arch = (str(combat_archetype).strip().lower() if combat_archetype else char.get("combat_archetype")) if is_anomalous else None
     eff_med = (str(ability_medium).strip().lower() if ability_medium else char.get("ability_medium")) if is_anomalous else None
 
-    from mechanics.combat.items.weapons import generate_random_equipment as gen_weapon
+    from mechanics.items.weapons import generate_random_equipment as gen_weapon
 
     with UnitOfWork() as conn:
         # Clear existing inventory/equipment for this character
@@ -164,12 +164,12 @@ def apply_adventure_loadout(
             try:
                 if eff_attr and eff_arch and eff_med:
                     try:
-                        from mechanics.combat.spells.awakened_kits import build_awakened_kit_ids
+                        from mechanics.magic.spells.awakened_kits import build_awakened_kit_ids
                         innate_spells = list(build_awakened_kit_ids(eff_attr, eff_arch, eff_med))
                     except ImportError:
                         innate_spells = []
                 if not innate_spells:
-                    from mechanics.combat.spells.kits import get_anomalous_starting_innate_abilities
+                    from mechanics.magic.spells.kits import get_anomalous_starting_innate_abilities
                     innate_spells = list(get_anomalous_starting_innate_abilities(char_class, scenario, class_description))
             except Exception as e:
                 log.warning(f"Failed resolving innate anomalous spells for user {user_id}: {e}")
@@ -217,7 +217,7 @@ def apply_adventure_loadout(
         # 2. Starting armor / clothing / accessories from gear_map
         equipped_weapon = False
         if gear_map:
-            from mechanics.combat.items.clothing import can_equip_item_in_scenario
+            from mechanics.items.clothing import can_equip_item_in_scenario
             for slot, entry in gear_map.items():
                 if not entry:
                     continue
@@ -337,7 +337,7 @@ def apply_adventure_loadout(
 
         if is_anomalous:
             try:
-                from mechanics.combat.items.anomalous_gear import sync_equipped_anomalous_spells
+                from mechanics.items.anomalous_gear import sync_equipped_anomalous_spells
                 sync_equipped_anomalous_spells(user_id, character_id=char_id, session_id=session_id)
             except sqlite3.Error:
                 raise
@@ -467,7 +467,7 @@ def _apply_debug_stat_override(
                 if pacts or grudges:
                     mod_fn = pact_modifier_fn
                     if mod_fn is None:
-                        from mechanics.pacts.appraisal import apply_active_pact_modifiers
+                        from mechanics.magic.pacts.appraisal import apply_active_pact_modifiers
                         mod_fn = apply_active_pact_modifiers
                     char = mod_fn(char, pacts, active_grudges=grudges)
             except Exception:
@@ -1431,8 +1431,8 @@ def set_character_3axis(
         )
     if attr_val and arch_val and med_val:
         try:
-            from mechanics.combat.spells.awakened_kits import build_awakened_kit_ids
-            from mechanics.combat.items.anomalous_gear import sync_equipped_anomalous_spells
+            from mechanics.magic.spells.awakened_kits import build_awakened_kit_ids
+            from mechanics.items.anomalous_gear import sync_equipped_anomalous_spells
             refreshed = get_character_by_id(char["id"]) or get_character(user_id, session_id=session_id)
             prog = db.get_skill_progress(refreshed)
             innate = list(build_awakened_kit_ids(attr_val, arch_val, med_val))

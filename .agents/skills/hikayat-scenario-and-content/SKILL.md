@@ -23,7 +23,7 @@ When adding or overhauling a playable scenario (see `tests/test_anomalous_incurs
 5. **`data/catalogs/characters/starting_weapons.json`**: Map scenario key to its list of canonical starter weapon names (`[]` if unarmed slice-of-life/high-school).
 6. **`data/catalogs/locations/locations_seed.json` & `mechanics/world/locations/`**: Seed the 3-tier world graph and register any dynamic `{session_*}` location tokens in `hierarchy.py` (`resolve_session_location_tokens`).
 7. **`catalogs/namegen.py` & `data/catalogs/characters/namegen_data.json`**: Add culturally/thematically appropriate name pools, settlement/agency generators, and faction names.
-8. **Scenario Rosters & Gear Tables** (if specialized): Hook into `mechanics/social/` (`school_roster.py`, `agent_roster.py`) and `mechanics/combat/items/`.
+8. **Scenario Rosters & Gear Tables** (if specialized): Hook into `mechanics/social/` (`school_roster.py`, `agent_roster.py`) and `mechanics/items/`.
 
 ---
 
@@ -67,14 +67,14 @@ World geography uses a 3-tier hierarchy joined by `" ➔ "` (`Zone ➔ Primary F
 
 - **Stats (`catalogs/character_data.py`)**: 7 stats (`STR`, `PER`, `END`, `CHA`, `INT`, `AGI`, `LUK`), base `1`, point-buy pool `5`, hard cap `10`.
   - HP: `200 + (END * 100)` | Mana: `50 + (END * 25)` | Inventory slots: `30 + (STR * 3)`.
-- **Rarity Tiers (`mechanics/combat/equipment/tables.py`)**: `3` = Standard (70%), `2` = Enchanted/Superior (25%), `1` = Legendary/Relic (5%).
-- **Weapon & Armor Archetypes (`mechanics/combat/items/`)**:
+- **Rarity Tiers (`mechanics/items/equipment/tables.py`)**: `3` = Standard (70%), `2` = Enchanted/Superior (25%), `1` = Legendary/Relic (5%).
+- **Weapon & Armor Archetypes (`mechanics/items/`)**:
   - Weapons (`weapons.py` -> `WEAPON_ARCHETYPES`): `mass` (`light`/`medium`/`heavy`), `handedness` (`1H`/`Versatile`/`2H`), `attack_types`, `default_damage` (`physical`/`magical`/`ballistic`...), `multiplier`, `crit_bonus`, `base_acc`, `base_eva`, optional `projectile_type`.
   - Armor & Slots (`armors.py`, `shields.py`, `headwear.py`, `gloves.py`, `shoes.py`, `accessories.py`, `clothing.py`): Damage Threshold (`base_dt`, `type_dt`) + affixes from `RANDOM_AFFIX_POOL`.
 - **SQLite Item Effect Envelopes (`envelope.py`, `equipment/metadata.py`)**:
   - Structured items serialize metadata into the `effect` column with prefix `[ITEM_JSON]{...}`, `[GEAR_JSON]{...}`, or `[SPELLBOOK_JSON]{...}` via `serialize_item()` / `build_equipment_effect_str()`.
   - Key items (`item_type == "Key Item"`) are protected from dropping.
-- **Spells (`mechanics/combat/spells/`)**: Register canonical spells in `registry.py`, class starter kits in `kits.py`, and procedural scaling in `procedural.py`.
+- **Spells (`mechanics/magic/spells/`)**: Register canonical spells in `registry.py`, class starter kits in `kits.py`, and procedural scaling in `procedural.py`.
 
 ---
 

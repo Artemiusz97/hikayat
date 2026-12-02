@@ -5,8 +5,8 @@ import random
 from typing import Any, Iterable, Mapping
 
 import db
-from mechanics.combat.items import generate_random_equipment
-from mechanics.combat.items.anomalous_gear import apply_anomalous_incursions_gear_rules
+from mechanics.items import generate_random_equipment
+from mechanics.items.anomalous_gear import apply_anomalous_incursions_gear_rules
 from mechanics.world.anomalous_sites.catalog import (
     PACIFIABLE_WILD_SITE_IDS,
     get_anomalous_site_spec,

@@ -8,7 +8,7 @@ from services.turn_service import TurnService
 from .embeds import *
 from .views.choices import ChoiceView, SyncChoiceView, GameOverView
 from .embeds import _format_items_gained, _format_items_gained_multi, _get_choice_skill_emoji
-from mechanics.combat.merchant import apply_merchant_encounter_result as _apply_merchant_encounter_result
+from mechanics.economy.merchant import apply_merchant_encounter_result as _apply_merchant_encounter_result
 from mechanics.system.concurrency import distributed_session_lock, LockAcquisitionError
 import logging
 logger = logging.getLogger(__name__)

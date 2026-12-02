@@ -15,7 +15,7 @@ import game_engine
 import llm_client
 from catalogs import scenario_data
 from catalogs.character_data import XP_REWARDS
-from mechanics.combat.merchant import apply_merchant_encounter_result
+from mechanics.economy.merchant import apply_merchant_encounter_result
 from services import crash_capture
 from .turn import embark as _embark_mod
 from .turn import models as _models_mod

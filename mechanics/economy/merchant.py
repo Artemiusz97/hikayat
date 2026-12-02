@@ -416,8 +416,8 @@ def _build_folklore_catalog_shop_stock(
         is_folklore_permission_token_name,
         load_folklore_villages_catalog,
     )
-    from mechanics.combat.items.envelope import serialize_item as _serialize_item
-    from mechanics.combat.spells.spirit_court_perks import get_spirit_court_standing_tier_boost
+    from mechanics.items.envelope import serialize_item as _serialize_item
+    from mechanics.magic.spells.spirit_court_perks import get_spirit_court_standing_tier_boost
 
     cat = load_folklore_villages_catalog()
     m_cat = (cat.get("merchant_catalogs") or {}).get(merchant_type) or {}
@@ -1159,8 +1159,8 @@ def _extract_purchase_price_and_grant(item_dict: dict) -> Tuple[Optional[int], b
     if not item_dict or not isinstance(item_dict, dict):
         return None, False
 
-    from mechanics.combat.equipment import parse_equipment_metadata
-    from mechanics.combat.items import parse_consumable_metadata
+    from mechanics.items.equipment import parse_equipment_metadata
+    from mechanics.items import parse_consumable_metadata
 
     eq_meta = parse_equipment_metadata(item_dict) or {}
     cons_meta = parse_consumable_metadata(item_dict) or {}
@@ -1236,7 +1236,7 @@ def compute_item_resale_payout(
     if item.get("is_pact_locked"):
         return 0, "Pact-bound items cannot be sold"
 
-    from mechanics.combat.items import is_key_item, is_digital_item, parse_item_tier
+    from mechanics.items import is_key_item, is_digital_item, parse_item_tier
 
     if is_key_item(item):
         return 0, "Key narrative items cannot be sold"
@@ -1304,12 +1304,12 @@ def calculate_balanced_price(
     Price = round(base_price * Quality_Multiplier) + Enchantment_Flat_Premium.
     Maintains 100% backward compatibility when only legacy `tier: int` is provided.
     """
-    from mechanics.combat.equipment.tables import (
+    from mechanics.items.equipment.tables import (
         QUALITY_PRICE_MULTIPLIERS,
         ENCHANTMENT_PREMIUMS,
         LEGACY_TIER_TO_DUAL_AXIS,
     )
-    from mechanics.combat.items import parse_item_tier
+    from mechanics.items import parse_item_tier
 
     t = tier or parse_item_tier({"name": item_name, "item_type": item_type})
     q_tier = quality_tier
@@ -1361,9 +1361,9 @@ def _generate_biased_equipment(
     shop_ctx: Optional[Dict[str, Any]] = None,
 ) -> Optional[Dict[str, Any]]:
     """Generates equipment with optional faction element (+25% bias) and Faraday/stealth wearable bias."""
-    from mechanics.combat.items import generate_random_equipment
-    from mechanics.combat.items.anomalous_gear import apply_anomalous_incursions_gear_rules
-    from mechanics.combat.items.envelope import serialize_item
+    from mechanics.items import generate_random_equipment
+    from mechanics.items.anomalous_gear import apply_anomalous_incursions_gear_rules
+    from mechanics.items.envelope import serialize_item
 
     eq = generate_random_equipment(
         scenario=scen_key,
@@ -1433,8 +1433,8 @@ def _apply_anomalous_shop_overlays(
     enriches un-enriched equipment (with Cult aether/bio & Syndicate electric/physical bias),
     injects folklore ward pools, handles Monastic daily caps, and surfaces Public Agency Vault requisitions.
     """
-    from mechanics.combat.equipment import enrich_equipment_item
-    from mechanics.combat.items.anomalous_gear import apply_anomalous_incursions_gear_rules
+    from mechanics.items.equipment import enrich_equipment_item
+    from mechanics.items.anomalous_gear import apply_anomalous_incursions_gear_rules
 
     shop_arch = str(shop_ctx.get("shop_faction_archetype") or "")
     player_arch = str(shop_ctx.get("player_faction_archetype") or session.get("joined_faction", "freelancer") if isinstance(session, dict) else (shop_ctx.get("player_faction_archetype") or "freelancer"))
@@ -1597,7 +1597,7 @@ async def generate_merchant_shop(
     _is_llm_mocked = hasattr(call_llm_json, "_mock_name")
     effective_store_mode = ""
     if is_phone_shop or merchant_type in ("online_merchant", "school_mart"):
-        from mechanics.combat.online_store import (
+        from mechanics.economy.online_store import (
             build_phone_store_catalog,
             normalize_phone_store_mode,
         )
@@ -1701,9 +1701,9 @@ async def generate_merchant_shop(
                                       is_nsfw=scenario_data.uses_nsfw_model(scen_key), use_utility=True)
         result = namegen.resolve_tokens_deep(result, scenario=scen_key)
     else:
-        from mechanics.combat.items import generate_random_equipment as _gen_eq, generate_random_clothing as _gen_clothing
-        from mechanics.combat.items.consumables import generate_procedural_potion, generate_procedural_food, generate_procedural_drink
-        from mechanics.combat.items.envelope import serialize_item as _serialize_item
+        from mechanics.items import generate_random_equipment as _gen_eq, generate_random_clothing as _gen_clothing
+        from mechanics.items.consumables import generate_procedural_potion, generate_procedural_food, generate_procedural_drink
+        from mechanics.items.envelope import serialize_item as _serialize_item
         procedural_stock = []
         if is_phone_shop or merchant_type == "online_merchant":
             procedural_stock.extend([
@@ -1965,8 +1965,8 @@ async def generate_merchant_shop(
             ]
         }
 
-    from mechanics.combat.items import parse_item_tier
-    from mechanics.combat.online_store import (
+    from mechanics.items import parse_item_tier
+    from mechanics.economy.online_store import (
         STORE_MODE_SCHOOL_MART,
         compute_phone_item_badges,
         get_eligible_phone_store_categories,
@@ -2022,7 +2022,7 @@ async def generate_merchant_shop(
 
     # Integrate Procedural Potions for Potion Merchants
     if merchant_type == "potion_merchant":
-        from mechanics.combat.items import generate_procedural_potion
+        from mechanics.items import generate_procedural_potion
         # Add a mix of Tier 3, Tier 2, and potential Tier 1 potion
         p_t3 = generate_procedural_potion(tier=3, genre=scen_key)
         p_t2 = generate_procedural_potion(tier=2, genre=scen_key)
@@ -2034,7 +2034,7 @@ async def generate_merchant_shop(
 
     # Integrate Procedural Foods & Drinks
     if merchant_type in ("food_merchant", "cafe_merchant", "tavern_merchant"):
-        from mechanics.combat.items import generate_procedural_food, generate_procedural_drink
+        from mechanics.items import generate_procedural_food, generate_procedural_drink
         if merchant_type == "cafe_merchant":
             # Cafes specialize in artisanal drinks and light desserts
             d_t3 = generate_procedural_drink(tier=3, genre=scen_key)
@@ -2071,7 +2071,7 @@ async def generate_merchant_shop(
         and not scenario_data.is_anomalous_incursions_scenario(scen_key)
         and (merchant_type in ("spellbook_merchant", "magic_merchant", "general_merchant"))
     ):
-        from mechanics.combat.spells import get_all_spells
+        from mechanics.magic.spells import get_all_spells
         all_spells = get_all_spells()
         available_keys = list(all_spells.keys())
         random.shuffle(available_keys)
@@ -2377,7 +2377,7 @@ async def evaluate_items_for_sale(items: list, session: Optional[Dict[str, Any]]
 
     _is_llm_mocked = hasattr(call_llm_json, "_mock_name")
     if not _is_llm_mocked:
-        from mechanics.combat.items import parse_item_tier
+        from mechanics.items import parse_item_tier
         prices = {}
         for i in items:
             t = parse_item_tier(i)

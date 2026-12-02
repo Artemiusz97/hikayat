@@ -15,7 +15,7 @@ from catalogs.character_data import (
 from db import STAT_COLUMN
 from mechanics.system.skill_check import success_chance
 from mechanics.world import evaluate_shop_staff_availability, resolve_scene_merchant_ui_state
-from mechanics.combat.merchant import (  # pylint: disable=no-name-in-module  # resolved lazily via mechanics.combat.merchant.__getattr__ (PEP 562)
+from mechanics.economy.merchant import (  # pylint: disable=no-name-in-module  # resolved lazily via mechanics.economy.merchant.__getattr__ (PEP 562)
     handle_talk_to_merchant as _handle_talk_to_merchant,
 )
 from mechanics.world.locations import is_location_engine_enabled, is_hub_location

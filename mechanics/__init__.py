@@ -1,6 +1,10 @@
 import sys
-from .combat import equipment, items, spells, traits, enemies, merchant
-from .social import persona, relationships, genealogy, school_roster, town_roster, factions, races, physical_state, attributes
+from .combat import enemies, attributes
+from . import items
+from .items import equipment
+from .economy import merchant
+from .magic import spells, traits
+from .social import persona, relationships, genealogy, school_roster, town_roster, factions, races, physical_state
 from .world import locations, waypoints, world_forge, mobility
 from .narrative import events, event_handlers, clues, bounty, intent, choice_generator
 from .system import memory, phone, save_system, time_engine, concurrency

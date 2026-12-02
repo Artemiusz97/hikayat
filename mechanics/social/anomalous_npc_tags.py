@@ -87,7 +87,7 @@ _UNSET = object()
 
 def _get_known_faction_class_names_lower() -> set[str]:
     try:
-        from mechanics.combat.items.anomalous_gear import (
+        from mechanics.items.anomalous_gear import (
             ANOMALOUS_FACTION_CLASSES,
             _LEGACY_ANOMALOUS_CLASS_FACTIONS,
         )
@@ -675,7 +675,7 @@ def format_innate_ability_details(innate_abilities: List[Any]) -> List[Dict[str,
     """Resolves spell IDs or dicts into rich UI/dossier metadata."""
     if not innate_abilities:
         return []
-    from mechanics.combat.spells.registry import get_spell
+    from mechanics.magic.spells.registry import get_spell
     details: List[Dict[str, Any]] = []
     for item in innate_abilities:
         sp = get_spell(item) if isinstance(item, str) else (item if isinstance(item, dict) else None)
@@ -886,7 +886,7 @@ def hydrate_anomalous_npc_profile(
             or ("Independent Hunter" if faction_id == "freelancer" else f"Tier {agent_tier} Operative")
         ).strip()
 
-        from mechanics.combat.spells.awakened_kits import (
+        from mechanics.magic.spells.awakened_kits import (
             build_awakened_kit_ids,
             derive_default_3axis,
             normalize_anomalous_attribute,
@@ -1431,7 +1431,7 @@ def resolve_anomalous_ally_combat_action(
         return
 
     # --- BRANCH B: SPECIAL AGENT & FOLKLORE SPIRIT (MP-Driven Innate Abilities + Mana-Infused Weapon) ---
-    from mechanics.combat.spells.registry import get_spell
+    from mechanics.magic.spells.registry import get_spell
     cur_mp = int(comp.get("mp", 0) or 0)
     agent_tier = max(1, int(comp.get("agent_tier", 1) or 1))
     raw_abilities = list(comp.get("innate_abilities") or [])
@@ -1524,7 +1524,7 @@ def resolve_anomalous_ally_combat_action(
         apply_stability_and_break,
         compute_stability_shred,
     )
-    from mechanics.combat.spells.awakened_kits import build_awakened_kit_ids, normalize_anomalous_attribute
+    from mechanics.magic.spells.awakened_kits import build_awakened_kit_ids, normalize_anomalous_attribute
 
     is_fk_ally = bool(tag == TAG_FOLKLORE_VILLAGER or comp.get("is_folklore_villager"))
     fk_default_attr = (
@@ -1736,7 +1736,7 @@ def resolve_hostile_special_agent_ability_modifier(
         return None
     cur_mp = int(enemy.get("mp", 0) or 0)
 
-    from mechanics.combat.spells.registry import get_spell
+    from mechanics.magic.spells.registry import get_spell
     r = rng or random
     resolved = []
     cand_abilities = list(enemy.get("innate_abilities") or [])

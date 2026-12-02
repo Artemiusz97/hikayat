@@ -230,7 +230,7 @@ def persist_dm_media_items_and_milestone(
     current_day: int,
 ) -> dict[str, Any]:
     """Creates Digital Media Item(s) for all DM photo/video tags and records milestone memories."""
-    from mechanics.combat.items import create_digital_media_item
+    from mechanics.items import create_digital_media_item
 
     scen_key = str((session or {}).get("scenario") or "")
     is_child_contact = is_child_record(contact, scen_key=scen_key)

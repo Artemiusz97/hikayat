@@ -1364,7 +1364,7 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
             with savepoint(conn, "sp_load_heal_1"):
                 from catalogs.scenario_data import is_anomalous_incursions_scenario
                 if is_anomalous_incursions_scenario(sess_data.get("scenario", "")):
-                    from mechanics.combat.items.anomalous_gear import sync_equipped_anomalous_spells
+                    from mechanics.items.anomalous_gear import sync_equipped_anomalous_spells
                     sync_equipped_anomalous_spells(user_id)
         except Exception as exc:
             _log.warning("Post-load anomalous gear sync failed for session %s: %s", new_session_id, exc)

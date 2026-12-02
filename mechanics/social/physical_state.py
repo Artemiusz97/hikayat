@@ -3212,7 +3212,7 @@ def classify_wearable_gift_slot(
     meta = it.get("metadata") if isinstance(it.get("metadata"), dict) else {}
     if not meta and it.get("effect"):
         try:
-            from mechanics.combat.items.envelope import parse_item
+            from mechanics.items.envelope import parse_item
             parsed = parse_item(str(it.get("effect") or ""))
             if isinstance(parsed, dict):
                 meta = parsed

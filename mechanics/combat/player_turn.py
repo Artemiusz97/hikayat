@@ -17,13 +17,13 @@ from mechanics.combat.awakened_resonance import (
     ensure_autonomous_construct, get_starting_encounter_pips, update_encounter_pips,
 )
 from mechanics.combat.enemies import get_enemy_armor_profile, get_enemy_weapon_profile
-from mechanics.combat.equipment import parse_equipment_metadata
-from mechanics.combat.items.anomalous_gear import aggregate_equipped_anomalous_passives
-from mechanics.combat.items.consumables import parse_item_effect
-from mechanics.combat.spells.awakened_kits import (
+from mechanics.items.equipment import parse_equipment_metadata
+from mechanics.items.anomalous_gear import aggregate_equipped_anomalous_passives
+from mechanics.items.consumables import parse_item_effect
+from mechanics.magic.spells.awakened_kits import (
     derive_default_3axis, get_awakened_basic_strike, normalize_anomalous_attribute,
 )
-from mechanics.social.attributes import calculate_combat_attributes
+from mechanics.combat.attributes import calculate_combat_attributes
 from mechanics.stealth import is_actor_combat_vanished, is_actor_hidden, set_actor_combat_vanished
 from mechanics.system.skill_check import resolve_check
 
@@ -317,7 +317,7 @@ def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:
                 if is_non_attack_tactic:
                     elem_eval = str(action.get("element") or "").lower()
                 elif action.get("spell_id"):
-                    from mechanics.combat.spells import get_spell as _get_sp_tb
+                    from mechanics.magic.spells import get_spell as _get_sp_tb
                     sp_id_tb = action.get("spell_id")
                     if action.get("is_basic_strike") or str(sp_id_tb or "").startswith("awk_basic_"):
                         sp_tb = get_awakened_basic_strike(p_attr, p_med, equipped_weapon=weapon_item)

@@ -356,7 +356,7 @@ def apply_item_to_target(
     is_spellbook = False
     spell_id = None
     if item.get("item_type") == "Spellbook" or item.get("effect", "").startswith("[SPELLBOOK_JSON]"):
-        from mechanics.combat.equipment import parse_equipment_metadata
+        from mechanics.items.equipment import parse_equipment_metadata
         meta = parse_equipment_metadata(item)
         spell_id = meta.get("spell_id")
         is_spellbook = True
@@ -365,7 +365,7 @@ def apply_item_to_target(
         parts = item_name.split(":", 1)
         if len(parts) > 1:
             sp_name = parts[1].strip()
-            from mechanics.combat.spells import get_all_spells
+            from mechanics.magic.spells import get_all_spells
             for sid, sp in get_all_spells().items():
                 if sp["name"].lower() == sp_name.lower():
                     spell_id = sid
@@ -397,7 +397,7 @@ def apply_item_to_target(
             pass
         if not spell_id:
             return False, "❌ This spellbook appears illegible or damaged."
-        from mechanics.combat.spells import get_spell, register_spell
+        from mechanics.magic.spells import get_spell, register_spell
 
         # If spellbook embeds procedural spell definition, register it immediately
         if "meta" in locals() and isinstance(meta, dict) and "spell_data" in meta:

@@ -6,7 +6,7 @@ from typing import Any, Callable, Iterable, Mapping
 import db
 from catalogs import scenario_data
 from mechanics.combat.enemy_profiles import is_anomalous_danger_zone
-from mechanics.combat.items.anomalous_gear import aggregate_equipped_anomalous_passives
+from mechanics.items.anomalous_gear import aggregate_equipped_anomalous_passives
 from mechanics.world.anomalous_sites.catalog import (
     HOSTILE_HQ_SITE_IDS,
     PACIFIABLE_WILD_SITE_IDS,

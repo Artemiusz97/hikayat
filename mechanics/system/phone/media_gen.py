@@ -6,7 +6,7 @@ from typing import Any, Callable, Mapping, Optional
 
 import db
 from media import image_client
-from mechanics.combat.items import (
+from mechanics.items import (
     is_digital_item,
     parse_digital_item_metadata,
     update_digital_media_image,

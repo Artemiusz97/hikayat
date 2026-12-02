@@ -927,7 +927,7 @@ def generate_procedural_spellbook_item(
     """Generates an inventory item spellbook / grimoire teaching a procedurally generated spell."""
     scen_key = normalize_scenario_key(scenario)
     if scen_key in ("anomalous_incursions", "urban_anomalies"):
-        from mechanics.combat.items.consumables.generators import generate_procedural_potion
+        from mechanics.items.consumables.generators import generate_procedural_potion
         return generate_procedural_potion(tier=tier, genre="anomalous_incursions")
 
     spell = generate_procedural_spell(scenario=scenario, tier=tier, school=school)

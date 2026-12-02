@@ -254,7 +254,7 @@ def get_all_class_templates() -> dict[str, dict]:
         if isinstance(class_dict, dict):
             all_classes.update(class_dict)
     try:
-        from mechanics.combat.items.anomalous_gear import get_all_anomalous_faction_classes
+        from mechanics.items.anomalous_gear import get_all_anomalous_faction_classes
         all_classes.update(get_all_anomalous_faction_classes())
     except Exception:
         pass
@@ -267,7 +267,7 @@ def get_class_templates(scenario: str | None = None, starting_faction: str | Non
     try:
         from catalogs.scenario_data import is_anomalous_incursions_scenario, is_anomalous_high_school_scenario
         if is_anomalous_incursions_scenario(scenario):
-            from mechanics.combat.items.anomalous_gear import get_anomalous_faction_classes
+            from mechanics.items.anomalous_gear import get_anomalous_faction_classes
             default_fac = "student_freelancer" if is_anomalous_high_school_scenario(scenario) else "public_agency"
             return get_anomalous_faction_classes(starting_faction or default_fac)
     except Exception:
@@ -289,7 +289,7 @@ def get_all_starting_weapons() -> list[str]:
                     seen.add(w)
                     all_weapons.append(w)
     try:
-        from mechanics.combat.items.anomalous_gear import ANOMALOUS_FACTION_WEAPONS
+        from mechanics.items.anomalous_gear import ANOMALOUS_FACTION_WEAPONS
         for w_list in ANOMALOUS_FACTION_WEAPONS.values():
             for w in w_list:
                 if w not in seen:
@@ -323,7 +323,7 @@ def get_starting_weapons(scenario: str | None = None, starting_faction: str | No
         if is_non_combat_scenario(scenario):
             return []
         if is_anomalous_incursions_scenario(scenario):
-            from mechanics.combat.items.anomalous_gear import get_anomalous_faction_weapons
+            from mechanics.items.anomalous_gear import get_anomalous_faction_weapons
             default_fac = "student_freelancer" if is_anomalous_high_school_scenario(scenario) else "public_agency"
             return get_anomalous_faction_weapons(starting_faction or default_fac)
     except Exception:
@@ -362,7 +362,7 @@ def get_starter_gear_by_class(scenario: str = "fantasy", char_class: str = "", g
     class_info = scen_classes.get(char_class)
     if not class_info:
         try:
-            from mechanics.combat.items.anomalous_gear import get_all_anomalous_faction_classes
+            from mechanics.items.anomalous_gear import get_all_anomalous_faction_classes
             class_info = get_all_anomalous_faction_classes().get(char_class)
         except Exception:
             pass
@@ -436,7 +436,7 @@ def get_starter_gear_by_class(scenario: str = "fantasy", char_class: str = "", g
     try:
         from catalogs.scenario_data import is_non_combat_scenario, is_school_scenario
         if is_non_combat_scenario(scenario):
-            from mechanics.combat.items.clothing import can_equip_item_in_scenario
+            from mechanics.items.clothing import can_equip_item_in_scenario
             gear_map["Weapon"] = None
             gear_map["Shield"] = None
             gear_map["Armor"] = None
@@ -484,7 +484,7 @@ def get_starting_items(scenario: str = "fantasy", char_class: str = "", starting
     class_info = scen_classes.get(char_class)
     if not class_info:
         try:
-            from mechanics.combat.items.anomalous_gear import get_all_anomalous_faction_classes
+            from mechanics.items.anomalous_gear import get_all_anomalous_faction_classes
             class_info = get_all_anomalous_faction_classes().get(char_class)
         except Exception:
             pass
@@ -502,7 +502,7 @@ def get_starting_items(scenario: str = "fantasy", char_class: str = "", starting
     try:
         from catalogs.scenario_data import is_anomalous_incursions_scenario
         if is_anomalous_incursions_scenario(scenario):
-            from mechanics.combat.items.anomalous_gear import (
+            from mechanics.items.anomalous_gear import (
                 get_anomalous_faction_starting_items,
                 infer_anomalous_faction_from_class,
             )
@@ -792,7 +792,7 @@ def derive_combat_attributes(
     cha: int = 1, int_: int = 1, agi: int = 1, luk: int = 1
 ) -> dict:
     """Computes base combat attributes directly from individual SPECIAL values."""
-    from mechanics.social.attributes import calculate_combat_attributes
+    from mechanics.combat.attributes import calculate_combat_attributes
     return calculate_combat_attributes({
         "str_": str_, "per_": per_, "end_": end_,
         "cha": cha, "int_": int_, "agi": agi, "luk": luk
@@ -806,8 +806,8 @@ def calculate_combat_attributes(
     allow_non_combat: bool = False,
     session_id: int | None = None,
 ) -> dict:
-    """Convenience alias delegating to mechanics.social.attributes.calculate_combat_attributes."""
-    from mechanics.social.attributes import calculate_combat_attributes as _calc
+    """Convenience alias delegating to mechanics.combat.attributes.calculate_combat_attributes."""
+    from mechanics.combat.attributes import calculate_combat_attributes as _calc
     return _calc(
         character,
         equipped_items,
@@ -818,14 +818,14 @@ def calculate_combat_attributes(
 
 
 def generate_equipment(scenario: str = "fantasy", slot: str = "Weapon", tier: int | None = None, archetype: str | None = None, name: str | None = None) -> dict:
-    """Convenience alias delegating to mechanics.combat.items.generate_random_equipment."""
-    from mechanics.combat.items import generate_random_equipment
+    """Convenience alias delegating to mechanics.items.generate_random_equipment."""
+    from mechanics.items import generate_random_equipment
     return generate_random_equipment(scenario, slot, tier, archetype=archetype, name=name)
 
 
 def generate_starting_weapons(scenario: str = "fantasy", count: int = 6) -> list[dict]:
     """Generates procedural starting weapons using the new weapon generation system."""
-    from mechanics.combat.items.weapons import generate_starting_weapons as _gen_w
+    from mechanics.items.weapons import generate_starting_weapons as _gen_w
     return _gen_w(scenario=scenario, count=count)
 
 
@@ -838,8 +838,8 @@ def generate_starter_equipment_loadout(
     tier: int = 3,
     starting_faction: str = "",
 ) -> dict:
-    """Convenience alias delegating to mechanics.combat.items.generate_starter_equipment_loadout."""
-    from mechanics.combat.items import generate_starter_equipment_loadout as _gen_loadout
+    """Convenience alias delegating to mechanics.items.generate_starter_equipment_loadout."""
+    from mechanics.items import generate_starter_equipment_loadout as _gen_loadout
     return _gen_loadout(
         scenario=scenario,
         char_class=char_class,
@@ -852,14 +852,14 @@ def generate_starter_equipment_loadout(
 
 
 def format_equipment_card(metadata: dict) -> str:
-    """Convenience alias delegating to mechanics.combat.items.format_equipment_card."""
-    from mechanics.combat.items import format_equipment_card as _fmt
+    """Convenience alias delegating to mechanics.items.format_equipment_card."""
+    from mechanics.items import format_equipment_card as _fmt
     return _fmt(metadata)
 
 
 def parse_equipment_metadata(item: dict) -> dict:
-    """Convenience alias delegating to mechanics.combat.equipment.parse_equipment_metadata."""
-    from mechanics.combat.equipment import parse_equipment_metadata as _parse
+    """Convenience alias delegating to mechanics.items.equipment.parse_equipment_metadata."""
+    from mechanics.items.equipment import parse_equipment_metadata as _parse
     return _parse(item)
 
 

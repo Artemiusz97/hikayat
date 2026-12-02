@@ -1104,7 +1104,7 @@ def evaluate_shop_staff_availability(
     if is_kiosk_location(eff_loc, node=node):
         return _availability_result(available=True, reason="kiosk_bypass", reason_message="An automated self-service kiosk hums softly, ready to dispense stock.", facility_node_id=resolved_node_id)
 
-    from mechanics.combat.merchant import FOLKLORE_CATALOG_MERCHANT_TYPES, is_lantern_tide
+    from mechanics.economy.merchant import FOLKLORE_CATALOG_MERCHANT_TYPES, is_lantern_tide
 
     _spirit_shop_node_ids = {
         "loc_crossroads_night_market",

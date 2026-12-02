@@ -268,7 +268,7 @@ def build_media_gallery_embed(session_id: int, user_id: int, filter_contact: str
     app_emoji = branding.get("gallery_emoji", "📸")
 
     inv_items = db.get_inventory(user_id) if user_id else []
-    from mechanics.combat.items import is_digital_item, parse_digital_item_metadata
+    from mechanics.items import is_digital_item, parse_digital_item_metadata
     all_digital = [it for it in inv_items if is_digital_item(it)]
 
     # Apply Contact filter
@@ -352,7 +352,7 @@ def resolve_digital_media_local_file(item: dict) -> str | None:
     """Returns the verified local image file path in GENERATED_IMAGES_DIR for a digital media item, if present."""
     if not isinstance(item, dict):
         return None
-    from mechanics.combat.items import parse_digital_item_metadata
+    from mechanics.items import parse_digital_item_metadata
 
     d_meta = parse_digital_item_metadata(item) or {}
     image_url = str(d_meta.get("image_url") or item.get("image_url") or "").strip()
@@ -370,7 +370,7 @@ def resolve_digital_media_local_file(item: dict) -> str | None:
 
 def _build_media_item_detail_embed(item: dict) -> discord.Embed:
     """Builds a full-resolution visual card for an individual photo or video item."""
-    from mechanics.combat.items import parse_digital_item_metadata
+    from mechanics.items import parse_digital_item_metadata
     d_meta = parse_digital_item_metadata(item) or {}
     caption = d_meta.get("caption") or item.get("effect", "")
     if caption.startswith("[DIGITAL_JSON]"):
@@ -473,7 +473,7 @@ def build_phone_home_embed(session_id: int, user_id: int) -> discord.Embed:
 
     # Gallery / Photo Vault status
     inv_items = db.get_inventory(user_id) if user_id else []
-    from mechanics.combat.items import is_digital_item, parse_digital_item_metadata
+    from mechanics.items import is_digital_item, parse_digital_item_metadata
     digital_media = [it for it in inv_items if is_digital_item(it)]
     photo_count = sum(1 for it in digital_media if "video" not in (parse_digital_item_metadata(it) or {}).get("media_type", "photo").lower())
     video_count = len(digital_media) - photo_count

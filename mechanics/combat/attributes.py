@@ -53,7 +53,7 @@ def calculate_combat_attributes(
     eff_char: Dict[str, Any] = dict(character or {})
     if not eff_char.get("is_monster") and not eff_char.get("is_enemy") and not eff_char.get("is_summon"):
         try:
-            from mechanics.combat.spells.spirit_court_perks import (
+            from mechanics.magic.spells.spirit_court_perks import (
                 apply_spirit_court_stat_bonuses,
                 get_spirit_court_stat_bonuses,
             )
@@ -146,8 +146,8 @@ def calculate_combat_attributes(
     has_combat_armor = False
     clothing_suppressed = False
     if equipped_items:
-        from mechanics.combat.equipment import parse_equipment_metadata
-        from mechanics.combat.items.clothing import CLOTHING_TOPS, CLOTHING_BOTTOMS
+        from mechanics.items.equipment import parse_equipment_metadata
+        from mechanics.items.clothing import CLOTHING_TOPS, CLOTHING_BOTTOMS
         civilian_archs = set(CLOTHING_TOPS.keys()) | set(CLOTHING_BOTTOMS.keys()) | {"clothes"}
         for item in equipped_items:
             if not isinstance(item, dict):
@@ -163,8 +163,8 @@ def calculate_combat_attributes(
     has_anomalous_gear = False
     anom_passives: Dict[str, Any] = {}
     if equipped_items:
-        from mechanics.combat.equipment import parse_equipment_metadata
-        from mechanics.combat.items.clothing import CLOTHING_TOPS, CLOTHING_BOTTOMS
+        from mechanics.items.equipment import parse_equipment_metadata
+        from mechanics.items.clothing import CLOTHING_TOPS, CLOTHING_BOTTOMS
         civilian_archs = set(CLOTHING_TOPS.keys()) | set(CLOTHING_BOTTOMS.keys()) | {"clothes"}
         gear_tags = set()
         for item in equipped_items:
@@ -267,7 +267,7 @@ def calculate_combat_attributes(
 
         if has_anomalous_gear:
             try:
-                from mechanics.combat.items.anomalous_gear import aggregate_equipped_anomalous_passives
+                from mechanics.items.anomalous_gear import aggregate_equipped_anomalous_passives
                 anom_passives = aggregate_equipped_anomalous_passives(equipped_items)
                 flat_acc += int(anom_passives.get("bonus_acc", 0) or 0)
                 flat_eva += int(anom_passives.get("bonus_eva", 0) or 0)
@@ -340,7 +340,7 @@ def calculate_combat_attributes(
 
 
     # Check if a shield or off-hand weapon is equipped
-    from mechanics.combat.equipment import parse_equipment_metadata
+    from mechanics.items.equipment import parse_equipment_metadata
     has_shield = False
     offhand_weapon_meta = None
     offhand_item = None
@@ -442,7 +442,7 @@ def calculate_combat_attributes(
     for item in (equipped_items or []):
         if not isinstance(item, dict):
             continue
-        from mechanics.combat.equipment import parse_equipment_metadata
+        from mechanics.items.equipment import parse_equipment_metadata
         a_meta = parse_equipment_metadata(item)
         mods = a_meta.get("stat_modifiers") or {}
 

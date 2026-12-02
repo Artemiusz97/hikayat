@@ -261,12 +261,12 @@ def build_character_sheet_embed(
             inline=False
         )
     else:
-        from mechanics.social.attributes import calculate_combat_attributes, format_combat_attributes_text
+        from mechanics.combat.attributes import calculate_combat_attributes, format_combat_attributes_text
         equipped_list = [item for item in equipment.values() if item] if equipment else None
         attrs = calculate_combat_attributes(char, equipped_list, scenario=char_scen, session_id=active_sid)
         embed.add_field(name="⚔️ Combat Attributes", value=format_combat_attributes_text(attrs), inline=False)
 
-    from mechanics.combat.equipment import is_two_handed
+    from mechanics.items.equipment import is_two_handed
     weapon_item = equipment.get("Weapon") if equipment else None
     weapon_is_2h = is_two_handed(weapon_item) if weapon_item else False
     has_armor = bool(equipment.get("Armor")) if equipment else False
@@ -295,14 +295,14 @@ def build_character_sheet_embed(
         known_sids = list(db.get_learned_spells(char.get("user_id", 0), char=char) or [])
         if active_sid:
             try:
-                from mechanics.combat.spells.spirit_court_perks import get_active_spirit_court_summon_spell_ids
+                from mechanics.magic.spells.spirit_court_perks import get_active_spirit_court_summon_spell_ids
                 for _sc_sid in get_active_spirit_court_summon_spell_ids(int(active_sid)):
                     if _sc_sid not in known_sids:
                         known_sids.append(_sc_sid)
             except Exception:
                 pass
         if known_sids:
-            from mechanics.combat.spells import get_spell
+            from mechanics.magic.spells import get_spell
             s_tags = []
             for sid in known_sids:
                 sp = get_spell(sid)

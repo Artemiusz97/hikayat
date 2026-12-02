@@ -161,8 +161,8 @@ def generate_categorized_combat_actions(party: list, monster: dict, location: st
     monster_name = monster.get("name", "Enemy")
     player_luk = _get_stat_val(char, "LUK")
 
-    from mechanics.social.attributes import calculate_combat_attributes
-    from mechanics.combat.equipment import parse_equipment_metadata
+    from mechanics.combat.attributes import calculate_combat_attributes
+    from mechanics.items.equipment import parse_equipment_metadata
 
     equipped_items = [item for item in inventory if isinstance(item, dict) and item.get("equipped")] if inventory else []
     _cg_sid = int(session["id"]) if isinstance(session, dict) and session.get("id") else None
@@ -498,7 +498,7 @@ def generate_categorized_combat_actions(party: list, monster: dict, location: st
     from catalogs.scenario_data import is_anomalous_incursions_scenario
     is_anom_combat = is_anomalous_incursions_scenario(scenario or "")
     if is_anom_combat:
-        from mechanics.combat.spells.awakened_kits import (
+        from mechanics.magic.spells.awakened_kits import (
             get_awakened_basic_strike,
             normalize_anomalous_attribute,
         )
@@ -538,13 +538,13 @@ def generate_categorized_combat_actions(party: list, monster: dict, location: st
 
     # 2. MAGIC & SPELLS / AWAKENED ABILITIES CATEGORY
     magic = []
-    from mechanics.combat.spells import (
+    from mechanics.magic.spells import (
         format_spell_choice_label,
         get_active_spirit_court_summon_spell_ids,
         get_spell,
         get_starter_spells,
     )
-    from mechanics.combat.spells.awakened_kits import get_actor_spell as _get_actor_spell_safe
+    from mechanics.magic.spells.awakened_kits import get_actor_spell as _get_actor_spell_safe
     user_id = char.get("user_id")
     eff_sid_mc = int(session["id"]) if isinstance(session, dict) and session.get("id") else None
     learned_spells = list(db.get_learned_spells(user_id, char=char, session_id=eff_sid_mc) if user_id else [])
@@ -637,7 +637,7 @@ def generate_categorized_combat_actions(party: list, monster: dict, location: st
     active_pacts = []
     if is_anom_combat and user_id:
         try:
-            from mechanics.pacts import (
+            from mechanics.magic.pacts import (
                 build_pact_spell_def,
                 compute_pact_cast_costs,
                 get_patron_by_id,
@@ -788,7 +788,7 @@ def generate_categorized_combat_actions(party: list, monster: dict, location: st
     _kin_match = None
     if is_anom_combat and active_pacts:
         try:
-            from mechanics.pacts import evaluate_kin_authority
+            from mechanics.magic.pacts import evaluate_kin_authority
             _kin_match = evaluate_kin_authority(active_pacts, monster, scenario_or_key=scenario or "anomalous_incursions")
             if _kin_match and _kin_match.get("matched"):
                 monster["dossier_revealed"] = True

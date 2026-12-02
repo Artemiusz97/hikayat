@@ -526,7 +526,7 @@ def build_scenario_genre_zone_rules(session: dict, kind: Kind = "turn") -> str:
 def build_session_zone(session: dict, kind: Kind = "turn") -> str:
     """Z1: changes only when scenario / style settings change."""
     import game_engine
-    from mechanics.combat.merchant import merchant_prompt_note
+    from mechanics.economy.merchant import merchant_prompt_note
     return SEP.join(p.strip() for p in [
         game_engine._scenario_block(session),
         game_engine._style_block(session, kind=kind),

@@ -389,7 +389,7 @@ class AnomalousAttunementView(discord.ui.View):
 
     def _build_controls(self):
         self.clear_items()
-        from mechanics.combat.spells.awakened_kits import (
+        from mechanics.magic.spells.awakened_kits import (
             ATTRIBUTE_META,
             ARCHETYPE_META,
             MEDIUM_META,
@@ -562,7 +562,7 @@ class TelemetryCalibrationView(discord.ui.View):
 
     def _build_items(self):
         self.clear_items()
-        from mechanics.combat.spells.awakened_kits import ATTRIBUTE_META, ARCHETYPE_META, MEDIUM_META
+        from mechanics.magic.spells.awakened_kits import ATTRIBUTE_META, ARCHETYPE_META, MEDIUM_META
 
         attr_sel = discord.ui.Select(
             placeholder="Choose Recalibrated Attribute (9)...",
@@ -714,8 +714,8 @@ class LoadoutWeaponSelectView(discord.ui.View):
         options = []
         for w in weapons[:24]:
             try:
-                from mechanics.combat.items.weapons import generate_random_equipment as gen_weapon
-                from mechanics.combat.items.tags import is_narrative_item
+                from mechanics.items.weapons import generate_random_equipment as gen_weapon
+                from mechanics.items.tags import is_narrative_item
                 from catalogs.scenario_data import is_non_combat_scenario
                 w_item = gen_weapon(scenario=scenario, slot="Weapon", tier=3, name=w)
                 w_meta = w_item.get("metadata", {})
@@ -1159,7 +1159,7 @@ class LoadoutEquipmentPreviewView(discord.ui.View):
             )
             from catalogs.scenario_data import is_anomalous_incursions_scenario
             if isinstance(gear_map, dict) and is_anomalous_incursions_scenario(scenario):
-                from mechanics.combat.items.anomalous_gear import apply_anomalous_faction_starter_theme
+                from mechanics.items.anomalous_gear import apply_anomalous_faction_starter_theme
                 gear_map = apply_anomalous_faction_starter_theme(
                     gear_map,
                     scenario=scenario,
@@ -1170,7 +1170,7 @@ class LoadoutEquipmentPreviewView(discord.ui.View):
                     starting_weapon=self.weapon_name,
                 )
         else:
-            from mechanics.combat.items import generate_starter_equipment_loadout
+            from mechanics.items import generate_starter_equipment_loadout
             try:
                 gear_map = generate_starter_equipment_loadout(
                     scenario=scenario,
@@ -1187,7 +1187,7 @@ class LoadoutEquipmentPreviewView(discord.ui.View):
                 gear_map = get_starter_gear_by_class(scenario, self.char_class, gender=gender, race=race)
 
         from catalogs.scenario_data import is_non_combat_scenario, is_school_scenario
-        from mechanics.combat.items.clothing import can_equip_item_in_scenario
+        from mechanics.items.clothing import can_equip_item_in_scenario
         if is_non_combat_scenario(scenario) and isinstance(gear_map, dict):
             gear_map["Weapon"] = None
             gear_map["Shield"] = None

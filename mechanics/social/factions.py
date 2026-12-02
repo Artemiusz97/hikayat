@@ -59,7 +59,7 @@ def is_spirit_court_faction(faction: Mapping[str, Any] | None) -> bool:
     ):
         return True
     try:
-        from mechanics.combat.spells.spirit_court_perks import resolve_village_key_for_spirit_faction
+        from mechanics.magic.spells.spirit_court_perks import resolve_village_key_for_spirit_faction
 
         return bool(resolve_village_key_for_spirit_faction(faction))
     except Exception:
@@ -1137,7 +1137,7 @@ def validate_faction_hq_action_access(
     )
 
     if is_spirit_court:
-        from mechanics.combat.spells.spirit_court_perks import resolve_village_key_for_spirit_faction
+        from mechanics.magic.spells.spirit_court_perks import resolve_village_key_for_spirit_faction
         from mechanics.narrative.spirit_court_bounties import is_spirit_court_bounty_board_eligible
 
         sc_vk = resolve_village_key_for_spirit_faction(faction)
@@ -1698,7 +1698,7 @@ def get_active_perks(
         in ("faction_spirit_kitsune", "faction_spirit_bunian", "faction_spirit_ghoul")
     )
     if is_spirit_court:
-        from mechanics.combat.spells.spirit_court_perks import get_spirit_court_active_perks
+        from mechanics.magic.spells.spirit_court_perks import get_spirit_court_active_perks
         return get_spirit_court_active_perks(faction, reputation_score)
 
     arch = infer_anomalous_faction_archetype(faction)

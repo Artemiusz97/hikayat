@@ -12,9 +12,9 @@ import random
 from typing import Any, Callable, Dict, Optional, Tuple
 
 from mechanics.combat.enemies import get_enemy_armor_profile
-from mechanics.combat.spells import SUMMON_TEMPLATES, calculate_spell_damage, get_spell
-from mechanics.combat.spells.awakened_kits import get_awakened_basic_strike
-from mechanics.social.attributes import calculate_combat_attributes
+from mechanics.magic.spells import SUMMON_TEMPLATES, calculate_spell_damage, get_spell
+from mechanics.magic.spells.awakened_kits import get_awakened_basic_strike
+from mechanics.combat.attributes import calculate_combat_attributes
 from mechanics.stealth import set_actor_combat_vanished
 
 from .formulas import get_elemental_multiplier, try_inflict_status
@@ -95,7 +95,7 @@ def resolve_player_spell_action(
     sp_id_pre = str((spell.get("id") if isinstance(spell, dict) else None) or spell_id or "").strip()
     if sp_id_pre.startswith("spirit_summon_"):
         eff_sid_sp = (session.get("id") if isinstance(session, dict) else None) or ctx.get("sess_id_cbt")
-        from mechanics.combat.spells.spirit_court_perks import is_spirit_court_summon_spell_active
+        from mechanics.magic.spells.spirit_court_perks import is_spirit_court_summon_spell_active
         if not eff_sid_sp or not is_spirit_court_summon_spell_active(int(eff_sid_sp), sp_id_pre):
             sp_disp = (spell.get("name") if isinstance(spell, dict) else None) or sp_id_pre
             combat_log.append(

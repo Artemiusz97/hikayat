@@ -39,7 +39,7 @@ def _extract_item_flat_tags(item: Dict[str, Any]) -> Tuple[List[str], str, str]:
     """Extracts normalized lowercase tags, slot, and item_type from an item and its [GEAR_JSON] metadata."""
     meta: Dict[str, Any] = {}
     try:
-        from mechanics.combat.equipment.metadata import parse_equipment_metadata
+        from mechanics.items.equipment.metadata import parse_equipment_metadata
         meta = parse_equipment_metadata(item) or {}
     except Exception:
         meta = {}

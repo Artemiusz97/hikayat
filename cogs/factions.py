@@ -291,7 +291,7 @@ def build_faction_detail_embed(faction: dict, char: dict) -> discord.Embed:
         embed.add_field(name="Active Perks", value="\n".join(f"• {p}" for p in perks), inline=False)
 
     if is_spirit_court_faction(faction):
-        from mechanics.combat.spells.spirit_court_perks import (
+        from mechanics.magic.spells.spirit_court_perks import (
             SPIRIT_COURT_SUMMON_SPELLS,
             SPIRIT_COURT_SWORN_ALLY_SPECS,
             SPIRIT_COURT_SWORN_ALLY_THRESHOLD,
