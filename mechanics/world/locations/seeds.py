@@ -3,12 +3,11 @@ from .constants import *
 import hashlib
 import json
 import re
-from pathlib import Path
 from typing import Dict, Any, List, Mapping, Optional, Tuple
+from catalogs.data_paths import LOCATIONS_SEED_PATH as _SEED_PATH
 import db
 
 
-_SEED_PATH = Path(__file__).resolve().parent.parent.parent.parent / "data" / "locations_seed.json"
 _LOCATION_SEEDS_CACHE: Dict[str, Any] = {}
 _SEED_PROP_SLUG_CACHE: Dict[str, Dict[str, str]] = {}
 
@@ -2380,7 +2379,7 @@ def get_node_props(
     Returns the list of interactive micro-location props for a given spatial node.
     Checks:
       1. Custom runtime state (`world_nodes.state_json["props"]`)
-      2. Authored `"props"` in `data/locations_seed.json` (with session personalization)
+      2. Authored `"props"` in `data/catalogs/locations/locations_seed.json` (with session personalization)
       3. Deterministic archetype props via `get_room_contextual_props`
     """
     nid = str(node_id or "").strip()

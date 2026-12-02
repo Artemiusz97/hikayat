@@ -2,9 +2,10 @@ from __future__ import annotations
 """Static constants, default rules, template catalog loader, and ID helpers for REALM boundaries."""
 
 import json
-import os
 import re
 from typing import Any
+
+from catalogs.data_paths import DYNAMIC_REALM_TEMPLATES_PATH
 
 PORTAL_EDGE_TYPES: frozenset[str] = frozenset({
     "planar_portal",
@@ -46,23 +47,13 @@ DEFAULT_REALM_RULES: dict[str, Any] = {
     "portal_icon": "",
 }
 
-_DYNAMIC_TEMPLATES_PATH = os.path.normpath(
-    os.path.join(
-        os.path.dirname(__file__),
-        "..",
-        "..",
-        "..",
-        "..",
-        "data",
-        "dynamic_realm_templates.json",
-    )
-)
+_DYNAMIC_TEMPLATES_PATH = DYNAMIC_REALM_TEMPLATES_PATH
 
 
 def _load_dynamic_realm_templates() -> dict[str, dict[str, Any]]:
     try:
-        if os.path.isfile(_DYNAMIC_TEMPLATES_PATH):
-            with open(_DYNAMIC_TEMPLATES_PATH, "r", encoding="utf-8") as fh:
+        if _DYNAMIC_TEMPLATES_PATH.is_file():
+            with _DYNAMIC_TEMPLATES_PATH.open("r", encoding="utf-8") as fh:
                 parsed = json.load(fh)
             if isinstance(parsed, dict):
                 return {

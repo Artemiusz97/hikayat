@@ -4,7 +4,7 @@ Minimal valid shapes matching Hikayat's schema loaders (`scenario_data.py`, `cha
 
 ---
 
-## 1. Genre & Starting Hook Entry (`data/genres.json`)
+## 1. Genre & Starting Hook Entry (`data/catalogs/campaigns/genres.json`)
 
 Every genre/modifier defines `category`, `prompt_instructions`, `allowed_mechanics`, and **6 `starting_hooks`** (2 `"hub_launchpad"`, 2 `"in_media_res"`, 2 `"delve_threshold"`):
 
@@ -55,7 +55,7 @@ Every genre/modifier defines `category`, `prompt_instructions`, `allowed_mechani
 
 ---
 
-## 2. Class Template Entry (`data/class_templates.json`)
+## 2. Class Template Entry (`data/catalogs/characters/class_templates.json`)
 
 ```json
 {

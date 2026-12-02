@@ -55,14 +55,14 @@ MAX_STAT_VALUE = 10
 import re
 import json
 import logging
-from pathlib import Path
+
+from catalogs.data_paths import (
+    CLASS_TEMPLATES_PATH,
+    CLASS_WEAPON_LOCALES_PATH,
+    STARTING_WEAPONS_PATH,
+)
 
 log = logging.getLogger(__name__)
-
-DATA_DIR = Path(__file__).resolve().parent / "data"
-CLASS_TEMPLATES_PATH = DATA_DIR / "class_templates.json"
-STARTING_WEAPONS_PATH = DATA_DIR / "starting_weapons.json"
-CLASS_WEAPON_LOCALES_PATH = DATA_DIR / "class_weapon_locales.json"
 
 _class_templates_cache: dict | None = None
 _starting_weapons_cache: dict | None = None

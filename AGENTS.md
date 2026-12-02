@@ -4,7 +4,7 @@ These architectural contracts apply to **every** code change in Hikayat. They ar
 
 ## 1. Domain-Driven Modularity & Package Contracts
 - **4-Layer Separation & Import Direction**:
-  1. **Static Data & Catalogs** (`data/*.json`, `constants.py`, `catalog.py`, `prompts.py`, `keywords.py`)
+  1. **Static Data & Catalogs** (`data/catalogs/**/*.json`, `constants.py`, `catalog.py`, `prompts.py`, `keywords.py`)
   2. **Deterministic Mechanics & State Machines** (`mechanics/<domain>/`)
   3. **Persistence & Turn Orchestration** (`db/<domain>.py`, `game_engine/`, `services/turn_service.py`)
   4. **Delivery Adapters** (`api/`, `cogs/`, `web/src/`)
@@ -46,7 +46,7 @@ These architectural contracts apply to **every** code change in Hikayat. They ar
 | `services/turn_service.py`, `game_engine/turn/`, 5 normalized models | `hikayat-turn-and-social-engine` |
 | `llm_client/`, `game_engine/prompts.py`, `game_engine/choices_cleaner/`, `image_client.py` | `hikayat-llm-prose-and-prompts` |
 | `api/`, `cogs/`, `web/src/` (REST/WS protocol, SPA UI, Discord parity) | `hikayat-omnichannel-ui` |
-| `data/*.json`, scenarios, items, spells, `localization/`, `web/src/locales/` | `hikayat-scenario-and-content` |
+| `data/catalogs/**/*.json`, scenarios, items, spells, `localization/`, `web/src/locales/` | `hikayat-scenario-and-content` |
 | Pytest presets, 6 fuzz simulators, seed replay, release packaging | `hikayat-sim-and-test` |
 | Splitting >800L Python/React modules, package barrels, layer inversions | `hikayat-refactoring-playbook` |
 

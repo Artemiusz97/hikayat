@@ -89,7 +89,7 @@ def _ensure_clock_dict(climax: Dict[str, Any], eligible: bool) -> Dict[str, Any]
 
 
 def get_threat_threshold_text(segment: int, lang: str = "en") -> Dict[str, str]:
-    """Returns localized `{title, teaser, directive}` for thresholds 2, 4, 6 from `quest_engines_catalog.json`."""
+    """Returns localized `{title, teaser, directive}` for thresholds 2, 4, 6 from `quest_engines.json`."""
     eff_lang = normalize_quest_locale(lang)
     catalog = load_quest_engines_catalog()
     thresholds = catalog.get("threat_thresholds") or {}

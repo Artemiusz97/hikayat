@@ -20,9 +20,9 @@ import copy
 import json
 import random
 from functools import lru_cache
-from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from catalogs.data_paths import ANOMALOUS_STARTER_CLASSES_PATH as _STARTER_CATALOG_PATH
 from mechanics.combat.items.envelope import serialize_item
 
 ANOMALOUS_MELEE_ARCHETYPES: List[str] = [
@@ -1021,9 +1021,6 @@ def sync_equipped_anomalous_spells(
         "empowered_spells": empowered_ids,
         "learned_spells": updated_spells,
     }
-
-
-_STARTER_CATALOG_PATH = Path(__file__).resolve().parents[3] / "data" / "anomalous_starter_classes.json"
 
 
 @lru_cache(maxsize=1)

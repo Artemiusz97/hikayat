@@ -294,7 +294,7 @@ def is_excluded_from_random_incursions(
                 }
             )
             try:
-                # Anomalous seed zones live in data/locations_seed.json (the old `seeds_anomalous`
+                # Anomalous seed zones live in data/catalogs/locations/locations_seed.json (the old `seeds_anomalous`
                 # module no longer exists, so this lookup previously failed silently every call).
                 from .seeds import get_scenario_seed_data
                 _known_scenarios = scenario_data.load_scenarios()

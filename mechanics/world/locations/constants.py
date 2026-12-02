@@ -1,8 +1,9 @@
 """Static spatial keyword catalogs, zone/archetype rules, and compiled shop/gate patterns."""
 from __future__ import annotations
 
-from pathlib import Path
 import re
+
+from catalogs.data_paths import LOCATIONS_SEED_PATH as _SEED_PATH
 
 LOCATION_SCENARIOS = {
     "furry_high_school_drama",
@@ -32,7 +33,6 @@ TAG_TO_LOCATION_SEED_KEY = {
     "furry_anomalous_high_school": "anomalous_high_school",
     "nsfw_furry_gore_anomalous_high_school": "anomalous_high_school",
 }
-_SEED_PATH = Path(__file__).resolve().parent.parent.parent.parent / "data" / "locations_seed.json"
 
 ENCLOSED_ROOM_KEYWORDS = {
     "room", "office", "classroom", "lab", "clinic", "library", "hall", "dorm",

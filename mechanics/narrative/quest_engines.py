@@ -3,8 +3,9 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+from catalogs.data_paths import CAMPAIGN_STORYLETS_PATH, QUEST_ENGINES_PATH
 
 CANONICAL_QUEST_ENGINES: Tuple[str, ...] = (
     "MYSTERY_CASE",
@@ -60,8 +61,7 @@ def load_quest_engines_catalog() -> Dict[str, Any]:
     global _CATALOG_CACHE
     if _CATALOG_CACHE is not None:
         return _CATALOG_CACHE
-    catalog_path = Path(__file__).resolve().parents[2] / "data" / "quest_engines_catalog.json"
-    with catalog_path.open("r", encoding="utf-8") as fh:
+    with QUEST_ENGINES_PATH.open("r", encoding="utf-8") as fh:
         _CATALOG_CACHE = json.load(fh)
     return _CATALOG_CACHE
 
@@ -70,8 +70,7 @@ def load_campaign_storylets_catalog() -> Dict[str, Any]:
     global _STORYLETS_CACHE
     if _STORYLETS_CACHE is not None:
         return _STORYLETS_CACHE
-    catalog_path = Path(__file__).resolve().parents[2] / "data" / "campaign_storylets_catalog.json"
-    with catalog_path.open("r", encoding="utf-8") as fh:
+    with CAMPAIGN_STORYLETS_PATH.open("r", encoding="utf-8") as fh:
         _STORYLETS_CACHE = json.load(fh)
     return _STORYLETS_CACHE
 

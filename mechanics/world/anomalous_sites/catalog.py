@@ -2,13 +2,11 @@ from __future__ import annotations
 
 from functools import lru_cache
 import json
-from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
+from catalogs.data_paths import ANOMALOUS_SITES_PATH as _CATALOG_PATH
 import db
 import scenario_data
-
-_CATALOG_PATH = Path(__file__).resolve().parents[3] / "data" / "anomalous_sites_catalog.json"
 
 THEME_PARK_SITE_ID = "loc_theme_park"
 THEME_PARK_EPICENTER_IDS: frozenset[str] = frozenset({

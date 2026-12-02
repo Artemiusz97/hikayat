@@ -1,12 +1,10 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from typing import Any
 
+from catalogs.data_paths import WORLD_EVENTS_PATH as CATALOG_PATH
 import scenario_data
-
-CATALOG_PATH = Path(__file__).resolve().parents[3] / "data" / "world_events_catalog.json"
 
 _TAG_TO_FAMILIES: dict[str, tuple[str, ...]] = {
     "fantasy": ("fantasy",),
@@ -29,13 +27,13 @@ _CATALOG_CACHE: list[dict[str, Any]] | None = None
 
 
 def load_event_catalog(*, reload: bool = False) -> list[dict[str, Any]]:
-    """Loads procedural world event and rumor templates from data/world_events_catalog.json."""
+    """Loads procedural world event and rumor templates from data/catalogs/narrative/world_events.json."""
     global _CATALOG_CACHE
     if _CATALOG_CACHE is not None and not reload:
         return _CATALOG_CACHE
     raw = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
     if not isinstance(raw, list):
-        raise ValueError("world_events_catalog.json must contain a top-level list of templates.")
+        raise ValueError("world_events.json must contain a top-level list of templates.")
     _CATALOG_CACHE = raw
     return _CATALOG_CACHE
 

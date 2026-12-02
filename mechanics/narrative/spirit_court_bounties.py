@@ -7,7 +7,7 @@ Cohesive domain module for:
   strictly exempt from Human Agency mandatory quotas, salary suspension & 3-bounty slot caps)
 - Rotating 3 Daily Commissions per discovered Village HQ spanning all 4 Veiled frontier biomes
   (`zone_spirit_wilds`, `zone_spirit_peaks`, `zone_spirit_mire`, `zone_spirit_boneyard`) AND
-  `realm_city_metro` (`target_realm_id` + `target_node_id`), loaded from Layer 1 `folklore_villages_catalog.json`
+  `realm_city_metro` (`target_realm_id` + `target_node_id`), loaded from Layer 1 `folklore_villages.json`
 - Two-Track Ghoul Quest Board: guarantees >= 1 fast dark crime (+12..+18 rep; gore-respecting;
   -5 Kitsune/Bunian ripple + Human Agency heat on stealth failure / overt desecration) AND
   >= 1 slower grey-neutral job (+5..+6 rep; zero cross-court splash).
@@ -42,7 +42,7 @@ _TEMPLATES_CACHE: dict[str, list[dict[str, Any]]] | None = None
 
 
 def get_spirit_court_commission_templates() -> dict[str, list[dict[str, Any]]]:
-    """Loads Layer 1 `spirit_court_commissions` templates from `data/folklore_villages_catalog.json`."""
+    """Loads Layer 1 `spirit_court_commissions` templates from `data/catalogs/locations/folklore_villages.json`."""
     global _TEMPLATES_CACHE
     if _TEMPLATES_CACHE is None:
         from mechanics.world.locations.folklore_veil import load_folklore_villages_catalog

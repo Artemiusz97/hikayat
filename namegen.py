@@ -15,10 +15,8 @@ scenario, and substitutes it everywhere that token appears.
 import json
 import random
 import re
-from pathlib import Path
+from catalogs.data_paths import NAMEGEN_DATA_PATH as _DATA_PATH
 from mechanics.world.locations.seeds import is_school_scenario
-
-_DATA_PATH = Path(__file__).parent / "data" / "namegen_data.json"
 
 with open(_DATA_PATH, encoding="utf-8") as f:
     _DATA = json.load(f)

@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS characters (
     char_class          TEXT NOT NULL,
     class_description   TEXT DEFAULT '',
     gender              TEXT DEFAULT '',  -- profile/flavor only, zero mechanical effect (see character_data.GENDER_OPTIONS)
-    scenario            TEXT DEFAULT 'fantasy',  -- scenario key from data/scenarios.json
+    scenario            TEXT DEFAULT 'fantasy',  -- scenario key from data/catalogs/campaigns/scenarios.json
     race                TEXT DEFAULT 'human',
     race_description    TEXT DEFAULT '',
     str_ INTEGER, per_ INTEGER, end_ INTEGER, cha INTEGER, int_ INTEGER, agi INTEGER, luk INTEGER,
@@ -118,7 +118,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     combat_ui_style     TEXT DEFAULT 'battle_deck', -- 'battle_deck' | 'multi_dropdown'
     result_display      TEXT DEFAULT 'detailed',  -- 'detailed' | 'compact' -- fixed for the session's lifetime
     merchant_json       TEXT DEFAULT '{}',   -- current merchant encounter/shop state (see db.save_merchant_state); '{}' = no merchant involvement right now
-    scenario            TEXT DEFAULT 'fantasy',  -- scenario key from data/scenarios.json (see scenario_data.py)
+    scenario            TEXT DEFAULT 'fantasy',  -- scenario key from data/catalogs/campaigns/scenarios.json (see scenario_data.py)
     physical_state_json TEXT DEFAULT '{}',   -- internal micro-spatial, posture, clothing, and prop state
     dialogue_partner    TEXT DEFAULT NULL,   -- name of NPC the player is currently actively talking to (or NULL if in open hub)
     phone_social_state_json TEXT DEFAULT '{}',

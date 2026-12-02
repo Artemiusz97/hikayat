@@ -13,21 +13,21 @@ All content in Hikayat feeds directly into deterministic Python mechanics. Alway
 
 When adding or overhauling a playable scenario (see `tests/test_anomalous_incursions.py` as the reference pattern), wire **all 8 touchpoints** (see `references/content_templates.md` for JSON shapes):
 
-1. **`data/scenarios.json`**: Register scenario key (`name`, `display_name`, `emoji`, `dropdown_label`, `tags`, `description`, `tone_guidelines`).
+1. **`data/catalogs/campaigns/scenarios.json`**: Register scenario key (`name`, `display_name`, `emoji`, `dropdown_label`, `tags`, `description`, `tone_guidelines`).
 2. **`scenario_data.py`**: Add scenario key aliases in `resolve_scenario_key()` and tag aliases in `resolve_tag_keys()`.
-3. **`data/genres.json`**: Define genre/modifier metadata:
+3. **`data/catalogs/campaigns/genres.json`**: Define genre/modifier metadata:
    - `category`: `"genre"` or `"modifier"`.
    - `allowed_mechanics`: Subset of `"merchant_encounters"`, `"relationship_meter"`, `"contact_list"`, `"faction_reputation"`, `"tactical_combat"`, `"smartphone_hub"`, etc.
    - `starting_hooks`: Provide **6 balanced hooks** — 2 `"hub_launchpad"`, 2 `"in_media_res"`, 2 `"delve_threshold"`. Each hook includes `starting_minute`, `hook`, `suggested_location` (3-tier `➔` path), `directive`, `focal_point`, `scheduled_roles`, `initial_physical_state` (`posture`, `posture_qualifier`, `holding`, `stance`, `composure`, `is_wet`), `starting_prop` (`name`, `item_type`, `effect`), and `visual_cues`.
-4. **`data/class_templates.json`**: Add scenario classes with `description`, `starting_items` (`[name, item_type, effect_desc, qty]`), and `starter_gear` slot map (`Head`, `Weapon`, `Armor`, `Top`, `Bottom`, `Gloves`, `Shoes`, `Shield` -> `[name, desc, tier]`).
-5. **`data/starting_weapons.json`**: Map scenario key to its list of canonical starter weapon names (`[]` if unarmed slice-of-life/high-school).
-6. **`data/locations_seed.json` & `mechanics/world/locations/`**: Seed the 3-tier world graph and register any dynamic `{session_*}` location tokens in `hierarchy.py` (`resolve_session_location_tokens`).
-7. **`namegen.py` & `data/namegen_data.json`**: Add culturally/thematically appropriate name pools, settlement/agency generators, and faction names.
+4. **`data/catalogs/characters/class_templates.json`**: Add scenario classes with `description`, `starting_items` (`[name, item_type, effect_desc, qty]`), and `starter_gear` slot map (`Head`, `Weapon`, `Armor`, `Top`, `Bottom`, `Gloves`, `Shoes`, `Shield` -> `[name, desc, tier]`).
+5. **`data/catalogs/characters/starting_weapons.json`**: Map scenario key to its list of canonical starter weapon names (`[]` if unarmed slice-of-life/high-school).
+6. **`data/catalogs/locations/locations_seed.json` & `mechanics/world/locations/`**: Seed the 3-tier world graph and register any dynamic `{session_*}` location tokens in `hierarchy.py` (`resolve_session_location_tokens`).
+7. **`namegen.py` & `data/catalogs/characters/namegen_data.json`**: Add culturally/thematically appropriate name pools, settlement/agency generators, and faction names.
 8. **Scenario Rosters & Gear Tables** (if specialized): Hook into `mechanics/social/` (`school_roster.py`, `agent_roster.py`) and `mechanics/combat/items/`.
 
 ---
 
-## 2. 3-Tier Spatial Locations (`data/locations_seed.json`)
+## 2. 3-Tier Spatial Locations (`data/catalogs/locations/locations_seed.json`)
 
 World geography uses a 3-tier hierarchy joined by `" ➔ "` (`Zone ➔ Primary Facility ➔ Sub-Location`):
 
@@ -95,7 +95,7 @@ python scripts/run_tests.py agent tests/test_locations.py tests/test_class_templ
 ---
 
 ## 6. Common Mistakes & Red Flags
-- **Missing `is_entrance: 1`**: Adding a `primary_location` in `data/locations_seed.json` without an entrance `sub_location` breaks `graph_seeder.py` traversal wiring.
+- **Missing `is_entrance: 1`**: Adding a `primary_location` in `data/catalogs/locations/locations_seed.json` without an entrance `sub_location` breaks `graph_seeder.py` traversal wiring.
 - **Portal/passageway words inside Tier-3 props**: Using structural movement nouns (`door`, `gate`, `stairs`, `corridor`, `exit`, `stairwell`) in static room `props` fails `tests/test_tier3_locations_vs_props_separation.py`.
 - **Locale key or `{placeholder}` drift**: Editing `web/src/locales/en.json` or `localization/en.py` without updating `pl`, `ms`, `zh`, and `de` (or dropping `{dest}` / `{npc}` tokens) fails parity checks.
 - **Hardcoded class totals**: Adding or counting classes without accounting for anomalous faction classes breaks `character_data.py` template tests (`tests/test_class_templates.py`).

@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import json
 import logging
-from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from catalogs.data_paths import FOLKLORE_VILLAGES_PATH
 import db
 import scenario_data
 
@@ -72,15 +72,14 @@ PERMISSION_TOKEN_SLUGS: Dict[str, str] = {
 
 
 def load_folklore_villages_catalog() -> Dict[str, Any]:
-    """Loads and caches data/folklore_villages_catalog.json."""
+    """Loads and caches data/catalogs/locations/folklore_villages.json."""
     global _CATALOG_CACHE
     if _CATALOG_CACHE is not None:
         return _CATALOG_CACHE
-    catalog_path = Path(__file__).resolve().parents[3] / "data" / "folklore_villages_catalog.json"
     try:
-        _CATALOG_CACHE = json.loads(catalog_path.read_text(encoding="utf-8"))
+        _CATALOG_CACHE = json.loads(FOLKLORE_VILLAGES_PATH.read_text(encoding="utf-8"))
     except Exception as exc:
-        log.warning("Failed loading folklore_villages_catalog.json: %s", exc)
+        log.warning("Failed loading folklore_villages.json: %s", exc)
         _CATALOG_CACHE = {}
     return _CATALOG_CACHE
 

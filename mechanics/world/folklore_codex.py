@@ -3,7 +3,7 @@ from __future__ import annotations
 Canonical Global Folklore Encyclopedia & Procedural Pool Loader (`mechanics/world/folklore_codex.py`).
 
 Manages:
-- Layer-1 catalog loading & caching (`data/folklore_codex.json`, `data/anomaly_procedural_pools.json`)
+- Layer-1 catalog loading & caching (`data/catalogs/lore/folklore_codex.json`, `data/catalogs/lore/anomaly_procedural_pools.json`)
 - Track B (~40%) Canonical Folklore selection with strict non-mutating filtering (Type, Disposition,
   Temperament, Sapience, Threat Tier Band, Biome/Time, Active Breach Deduplication, Singular Retirement,
   Species Multi-Day Cooldown, Unseen 3.5x Priority, and Gore/Furry Variant Weighting)
@@ -15,24 +15,23 @@ import hashlib
 import json
 import logging
 import random
-from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from catalogs.data_paths import (
+    ANOMALY_PROCEDURAL_POOLS_PATH as _PROCEDURAL_POOLS_PATH,
+    FOLKLORE_CODEX_PATH as _FOLKLORE_CODEX_PATH,
+)
 import db
 import scenario_data
 
 _log = logging.getLogger(__name__)
-
-_DATA_DIR = Path(__file__).resolve().parents[2] / "data"
-_PROCEDURAL_POOLS_PATH = _DATA_DIR / "anomaly_procedural_pools.json"
-_FOLKLORE_CODEX_PATH = _DATA_DIR / "folklore_codex.json"
 
 _POOLS_CACHE: Optional[Dict[str, Any]] = None
 _CODEX_CACHE: Optional[Dict[str, Any]] = None
 
 
 def load_procedural_pools(reload: bool = False) -> Dict[str, Any]:
-    """Loads and caches `data/anomaly_procedural_pools.json`."""
+    """Loads and caches `data/catalogs/lore/anomaly_procedural_pools.json`."""
     global _POOLS_CACHE
     if _POOLS_CACHE is None or reload:
         with _PROCEDURAL_POOLS_PATH.open("r", encoding="utf-8") as fh:
@@ -41,7 +40,7 @@ def load_procedural_pools(reload: bool = False) -> Dict[str, Any]:
 
 
 def load_folklore_codex_data(reload: bool = False) -> Dict[str, Any]:
-    """Loads and caches `data/folklore_codex.json`."""
+    """Loads and caches `data/catalogs/lore/folklore_codex.json`."""
     global _CODEX_CACHE
     if _CODEX_CACHE is None or reload:
         with _FOLKLORE_CODEX_PATH.open("r", encoding="utf-8") as fh:

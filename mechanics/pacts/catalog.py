@@ -2,7 +2,7 @@ from __future__ import annotations
 """
 Static & Compositional Entity Patron Catalog (Layer 2).
 
-Loads `data/entity_patrons.json`, enforces scenario tag gates (`nsfw`, `gore`, `furry`),
+Loads `data/catalogs/lore/entity_patrons.json`, enforces scenario tag gates (`nsfw`, `gore`, `furry`),
 maps Canonical Folklore Codex sapient spirits, deterministically synthesizes Pacts for
 captured procedural `sapient` anomalies across 9 x 4 = 36 zero-MP templates, and registers
 all Pact combat skills (`mp_cost: 0`) into in-memory `SPELL_REGISTRY`.
@@ -12,9 +12,12 @@ import copy
 import hashlib
 import json
 import logging
-from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from catalogs.data_paths import (
+    ENTITY_PATRONS_PATH as PATRONS_DATA_PATH,
+    FOLKLORE_CODEX_PATH,
+)
 from localization import SUPPORTED_LOCALES
 
 
@@ -30,9 +33,6 @@ from scenario_data import (
 )
 
 log = logging.getLogger(__name__)
-
-PATRONS_DATA_PATH = Path(__file__).resolve().parents[2] / "data" / "entity_patrons.json"
-FOLKLORE_CODEX_PATH = Path(__file__).resolve().parents[2] / "data" / "folklore_codex.json"
 
 _PATRONS_CACHE: Optional[Dict[str, Any]] = None
 _FOLKLORE_BY_ID_CACHE: Optional[Dict[str, Dict[str, Any]]] = None
@@ -50,7 +50,7 @@ def is_entity_contracts_scenario(scenario_or_key: Any) -> bool:
 
 
 def load_entity_patrons_catalog(*, reload: bool = False) -> Dict[str, Any]:
-    """Loads and caches `data/entity_patrons.json`."""
+    """Loads and caches `data/catalogs/lore/entity_patrons.json`."""
     global _PATRONS_CACHE
     if _PATRONS_CACHE is not None and not reload:
         return _PATRONS_CACHE
