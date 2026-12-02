@@ -1075,7 +1075,8 @@ def generate_sibling_student_peer(
     role_override: str = "",
     club_override: str = "",
     gender: str = "",
-    relation_type: str = ""
+    relation_type: str = "",
+    age_group_override: str = "",
 ) -> dict:
     """
     Generates an authentic, quirky student record for a character's sibling.
@@ -1187,6 +1188,13 @@ def generate_sibling_student_peer(
     classroom_name = get_session_classroom_name(session_id, scen_key) or "Classroom 2-B (Homeroom)"
     commons_name = get_session_student_commons_name(session_id, scen_key) or "Student Commons & Central Plaza"
 
+    from mechanics.social.roster_tags import derive_age_group, normalize_age_group
+    sib_age_group = normalize_age_group(age_group_override) or derive_age_group(
+        grade=fam_grade,
+        role=final_role,
+        scen_key=scen_key,
+    )
+
     return {
         "session_id": session_id,
         "name": clean_name,
@@ -1194,6 +1202,7 @@ def generate_sibling_student_peer(
         "gender": sib_gender,
         "role": final_role,
         "grade": fam_grade,
+        "age_group": sib_age_group,
         "club": final_club,
         "clique": chosen["clique"],
         "primary_facility": f"{school_name} ➔ {classroom_name} ➔ Student Desks Cluster",

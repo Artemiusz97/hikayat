@@ -47,6 +47,8 @@ async def _check_discord_comms_gate(
         await interaction.response.send_message(msg, ephemeral=True)
     return False
 from mechanics.combat.items import update_digital_media_image
+from mechanics.social.roster_tags import is_child_record
+from .dm_grounding import is_child_dm_intent_blocked, is_child_dm_text_blocked
 from mechanics.social.relationships import (
     can_player_dm_contact,
     is_contact_blocked,
@@ -533,11 +535,12 @@ class DMChatView(PhoneOwnerRestrictedView):
         scen_key = session_obj.get("scenario", "fantasy") if session_obj else "fantasy"
         is_nsfw = scenario_data.is_nsfw_scenario(scen_key)
         is_romantic = str(contact.get("track", "platonic")).lower() == "romantic"
+        self.is_child_contact = is_child_record(contact, scen_key=scen_key)
 
         # Row 0: Social & Romance
         chat_btn = discord.ui.Button(label="Have a Chat", emoji="💬", style=discord.ButtonStyle.primary, row=0)
         flirt_btn = discord.ui.Button(label="Flirt & Tease", emoji="💌", style=discord.ButtonStyle.success, row=0)
-        if is_romantic:
+        if is_romantic and not self.is_child_contact:
             meet_btn = discord.ui.Button(label="Ask Out for a Date", emoji="🌹", style=discord.ButtonStyle.secondary, row=0)
         else:
             meet_btn = discord.ui.Button(label="Ask to Meet Up", emoji="📍", style=discord.ButtonStyle.secondary, row=0)
@@ -549,11 +552,12 @@ class DMChatView(PhoneOwnerRestrictedView):
         photo_btn.callback = self._quick_photo
 
         self.add_item(chat_btn)
-        self.add_item(flirt_btn)
+        if not self.is_child_contact:
+            self.add_item(flirt_btn)
         self.add_item(meet_btn)
         self.add_item(photo_btn)
 
-        if is_nsfw:
+        if is_nsfw and not self.is_child_contact:
             nsfw_photo_btn = discord.ui.Button(label="Swap Intimate Photos", emoji="🔞", style=discord.ButtonStyle.danger, row=0)
             nsfw_photo_btn.callback = self._quick_nsfw_photo
             self.add_item(nsfw_photo_btn)
@@ -677,6 +681,16 @@ class DMChatView(PhoneOwnerRestrictedView):
             return
 
         self.contact = active_contact
+        is_child_dm = is_child_record(active_contact, scen_key=scen_key)
+        if is_child_dm and (
+            is_child_dm_intent_blocked(intent)
+            or is_child_dm_text_blocked(message_text)
+        ):
+            await interaction.followup.send(
+                "Romantic or intimate messaging is not allowed for child contacts.",
+                ephemeral=True,
+            )
+            return
         if not message_text:
             message_text = await generate_player_chat_message(session, active_contact, char, intent=intent)
 

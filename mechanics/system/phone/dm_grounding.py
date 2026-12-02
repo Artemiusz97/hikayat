@@ -1,9 +1,47 @@
 from __future__ import annotations
-import re
 import logging
+import re
+from typing import Any
 import db
 
 log = logging.getLogger("hikayat.phone")
+
+CHILD_BLOCKED_DM_INTENTS: frozenset[str] = frozenset({
+    "flirt",
+    "spicy_ask",
+    "ask_spicy",
+    "nsfw_photo",
+    "nsfw_video",
+    "spicy_send",
+    "send_spicy",
+    "nsfw_send",
+})
+
+
+_CHILD_BLOCKED_DM_TEXT_RE = re.compile(
+    r"\b(?:"
+    r"kiss(?:\s+(?:me|you|her|him))?|make\s+out|seduc\w*|undress\w*|strip(?:\s+for\s+me)?|"
+    r"nudes?|naked|nsfw|lewd|erotic|horny|sex|sexy|lingerie|panties|bra|topless|bottomless|"
+    r"foreplay|sleep\s+with\s+(?:me|you)|be\s+my\s+(?:lover|girlfriend|boyfriend)|"
+    r"date\s+me|go\s+on\s+a\s+date|flirt\w*"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def is_child_dm_intent_blocked(intent: Any) -> bool:
+    """True when a phone DM intent is romantic/intimate/NSFW and forbidden for child contacts."""
+    return str(intent or "").strip().lower() in CHILD_BLOCKED_DM_INTENTS
+
+
+def is_child_dm_text_blocked(text: Any) -> bool:
+    """True when custom player DM text contains romantic, flirtatious, or sexually explicit advances."""
+    clean = str(text or "").strip()
+    if not clean or clean == "__auto__":
+        return False
+    if is_child_dm_intent_blocked(detect_custom_message_intent(clean)):
+        return True
+    return bool(_CHILD_BLOCKED_DM_TEXT_RE.search(clean))
 
 
 def get_dm_requirement(

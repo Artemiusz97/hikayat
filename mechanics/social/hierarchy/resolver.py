@@ -30,7 +30,15 @@ from mechanics.social.hierarchy.catalog import (
     DeferenceProtocol,
     SocialStanding,
 )
-from mechanics.social.roster_tags import AGE_GROUP_ADULT, AGE_GROUP_TEEN, derive_age_group, is_school_scenario
+from mechanics.social.roster_tags import (
+    AGE_GROUP_TEEN,
+    AGE_GROUP_YOUNG_ADULT,
+    derive_age_group,
+    is_adult_age_group,
+    is_school_scenario,
+    is_youth_age_group,
+    normalize_age_group,
+)
 
 _SUPPORTED_NARRATIVE_STYLES = frozenset({"noir", "witty", "shakespearean", "brainrot"})
 
@@ -443,19 +451,32 @@ def resolve_social_standing(
     scen_str = str(scenario or ent.get("scenario") or "").strip()
     is_school = is_school_scenario(scen_str)
     is_fam = bool(ent.get("is_adult_family") or bi.get("is_adult_family"))
-    eff_origin = str(origin_mode or ent.get("origin_mode") or bi.get("origin_mode") or "").strip().lower()
-    explicit_age = str(ent.get("age_group") or bi.get("age_group") or "").strip().lower()
-    if explicit_age in (AGE_GROUP_TEEN, AGE_GROUP_ADULT):
-        age_group = explicit_age
-    elif is_player and eff_origin in ("adult", "student", "teen"):
-        age_group = AGE_GROUP_ADULT if eff_origin == "adult" else AGE_GROUP_TEEN
-    else:
-        age_group = str(
-            derive_age_group(grade=grade, role=role, social_role_type=srt, scen_key=scen_str or "fantasy", is_family=is_fam)
-        ).strip().lower() or AGE_GROUP_ADULT
-
     is_sovereign = bool(ent.get("is_sovereign") or bi.get("is_sovereign"))
     is_royal_heir = bool(ent.get("is_royal_heir") or bi.get("is_royal_heir"))
+    eff_origin = str(origin_mode or ent.get("origin_mode") or bi.get("origin_mode") or "").strip().lower()
+    app_raw = ent.get("appearance")
+    app_map = app_raw if isinstance(app_raw, Mapping) else {}
+    explicit_age = normalize_age_group(ent.get("age_group") or bi.get("age_group") or app_map.get("age_group"))
+    if is_player and eff_origin in ("student", "teen"):
+        age_group = AGE_GROUP_TEEN
+    elif explicit_age:
+        age_group = explicit_age
+    elif is_player and eff_origin == "adult":
+        age_group = AGE_GROUP_YOUNG_ADULT
+    else:
+        age_group = str(
+            derive_age_group(
+                grade=grade,
+                role=role,
+                social_role_type=srt,
+                scen_key=scen_str or "fantasy",
+                is_family=is_fam,
+                agent_tier=_safe_int(ent.get("agent_tier") or bi.get("agent_tier"), 0),
+                is_sovereign=is_sovereign,
+                is_royal_heir=is_royal_heir,
+            )
+        ).strip().lower() or AGE_GROUP_YOUNG_ADULT
+
     is_feral_sov = bool(
         is_sovereign
         and (
@@ -601,11 +622,11 @@ def resolve_social_standing(
                 or _FACULTY_CIVIC_FALLBACK_RE.search(f"{role} {fac_title} {rank_title}")
             )
         )
-        if is_school and age_group == AGE_GROUP_ADULT and is_explicit_faculty:
+        if is_school and is_adult_age_group(age_group) and is_explicit_faculty:
             tier = 3
             domain = "academic_civic"
             title = title or role or "Faculty"
-        elif is_school and age_group == AGE_GROUP_TEEN:
+        elif is_school and is_youth_age_group(age_group):
             tier = 1
             domain = "academic_civic"
         elif faction_rank >= 3:
@@ -613,7 +634,7 @@ def resolve_social_standing(
             domain = "faction_formal"
 
     # Special case: explicit delinquent/student council club string without loaded faction table
-    if not is_student_leader and is_school and age_group == AGE_GROUP_TEEN:
+    if not is_student_leader and is_school and is_youth_age_group(age_group):
         probe_low = (role + " " + fac_title + " " + rank_title).lower()
         if ("student council president" in probe_low) or ("council president" in probe_low):
             is_student_leader = True
@@ -1062,11 +1083,11 @@ def resolve_deference_protocol(
         return _finish("faction_subordinate", suppress_banter=True, strictness=2 if tg_stand.authority_tier >= 3 else 1)
 
     # Guard: Student Council President / Gang Boss vs non-member teen peers -> casual peer!
-    if tg_stand.is_student_leader and sp_stand.age_group == AGE_GROUP_TEEN and not same_faction and not is_target_player:
+    if tg_stand.is_student_leader and is_youth_age_group(sp_stand.age_group) and not same_faction and not is_target_player:
         return _finish("peer_casual", suppress_banter=False, strictness=0)
 
     # 8c. Academic Civic (teen student -> adult faculty/principal)
-    if tg_stand.domain == "academic_civic" and tg_stand.age_group == AGE_GROUP_ADULT and sp_stand.age_group == AGE_GROUP_TEEN and not tg_stand.is_student_leader:
+    if tg_stand.domain == "academic_civic" and is_adult_age_group(tg_stand.age_group) and is_youth_age_group(sp_stand.age_group) and not tg_stand.is_student_leader:
         return _finish("academic_civic", suppress_banter=True, strictness=1)
 
     # 8d. Courteous Outsider (Tier 4 Faction Head / High Noble / Sacred Leader, or Tier 3 inside HQ/territory)

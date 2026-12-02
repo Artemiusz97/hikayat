@@ -186,11 +186,35 @@ def _build_roster_payload(
     is_24h_station: bool = False,
     roaming_route: list[str] | None = None,
     extra_basic_info: dict[str, Any] | None = None,
+    scen_key: str = "",
+    age_group: str = "",
 ) -> dict[str, Any]:
+    from mechanics.social.roster_tags import (
+        AGE_GROUP_ADULT,
+        AGE_GROUP_YOUNG_ADULT,
+        derive_age_group,
+        is_adult_age_group,
+        normalize_age_group,
+    )
+
+    eff_age = normalize_age_group(
+        age_group or ((extra_basic_info or {}).get("age_group") if isinstance(extra_basic_info, dict) else "")
+    )
+    if not eff_age:
+        eff_age = derive_age_group(
+            role=role or occupation,
+            social_role_type="adult_service",
+            scen_key=scen_key or "fantasy",
+        )
+        if is_unique_proprietor and eff_age == AGE_GROUP_YOUNG_ADULT:
+            eff_age = AGE_GROUP_ADULT
+        if not is_adult_age_group(eff_age):
+            eff_age = AGE_GROUP_YOUNG_ADULT
+
     basic: dict[str, Any] = {
         "role": role,
         "occupation": occupation,
-        "age_group": "adult",
+        "age_group": eff_age,
         "merchant_archetypes": list(merchant_archetypes or ()),
         "is_24h_station": bool(is_24h_station),
         "is_unique_proprietor": bool(is_unique_proprietor),
@@ -283,6 +307,7 @@ def ensure_venue_staff_seeded(
             workplace_node_id=nid, shift_profile=shift_profile,
             merchant_archetypes=spec.get("merchant_archetypes") or (),
             venue_name=node_name, is_unique_proprietor=is_unique, is_24h_station=is_24h,
+            scen_key=eff_scen,
         )
         row = db.upsert_world_roster_npc(sid, payload, turn_number=int(turn_number or 0))
         if isinstance(row, dict):
@@ -390,6 +415,7 @@ def ensure_roaming_merchants_seeded(
             origin="roaming_merchant", workplace_node_id=route[0],
             shift_profile="roaming_merchant", merchant_archetypes=roamer_archetypes,
             roaming_route=route, extra_basic_info={"is_roaming_merchant": True},
+            scen_key=eff_scen,
         )
         row = db.upsert_world_roster_npc(sid, payload, turn_number=int(turn_number or 0))
         if isinstance(row, dict):
@@ -487,6 +513,7 @@ def slot_fill_custom_action_role(
         merchant_archetypes=role_spec.get("merchant_archetypes") or (),
         venue_name=node_name, is_24h_station=bool(role_spec["is_24h_station"]),
         extra_basic_info={"slot_fill_role_key": role_key},
+        scen_key=eff_scen,
     )
     return db.upsert_world_roster_npc(sid, payload, turn_number=int(turn_number or 0))
 
@@ -576,6 +603,7 @@ def _spawn_replacement_hire(
         shift_profile=shift_profile,
         merchant_archetypes=list(p_basic.get("merchant_archetypes") or ("general_merchant", "food_merchant")),
         venue_name=node_name, staff_status_day=reopen_day, is_24h_station=is_24h,
+        scen_key=scen_key,
         extra_basic_info={"replacement_for_day": int(status_day), "replaces_npc_id": str(primary.get("npc_id") or "")},
     )
     return db.upsert_world_roster_npc(session_id, payload, turn_number=int(turn_number or 0))

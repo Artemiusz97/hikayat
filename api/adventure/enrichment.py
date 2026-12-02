@@ -784,7 +784,15 @@ def _enrich_session_for_client_body(
                 if isinstance(r, dict) and r.get("name")
             }
 
-        from mechanics.social.roster_tags import derive_age_group as _derive_age_group
+        from mechanics.social.roster_tags import (
+            AGE_GROUP_TEEN,
+            AGE_GROUP_YOUNG_ADULT,
+            _is_hs_student_heal_target,
+            age_group_from_numeric_age as _age_group_from_numeric_age,
+            derive_age_group as _derive_age_group,
+            is_school_scenario as _is_school_scenario,
+            normalize_age_group as _normalize_age_group,
+        )
 
         legacy_roster_by_name: dict[str, dict] | None = None
         quest_cast_by_name: dict[str, dict[str, Any]] | None = None
@@ -794,28 +802,6 @@ def _enrich_session_for_client_body(
             if not s or s.lower() in ("unknown", "none", "null", "n/a"):
                 return ""
             return s
-
-        def _age_group_from_numeric_age(val: Any) -> str:
-            try:
-                if val is None or isinstance(val, bool):
-                    return ""
-                num_str = str(val).strip()
-                if not num_str:
-                    return ""
-                age_val = int(float(num_str))
-            except (TypeError, ValueError):
-                return ""
-            if age_val <= 0:
-                return ""
-            if age_val < 13:
-                return "child"
-            if age_val <= 19:
-                return "teen"
-            if age_val <= 25:
-                return "young_adult"
-            if age_val <= 59:
-                return "adult"
-            return "elder"
 
         def _pick_demo_field(
             sources: list[dict | None],
@@ -887,7 +873,7 @@ def _enrich_session_for_client_body(
             demo_sources: list[dict | None] = [n_dict, c_rec, matched_wr, matched_agent]
             resolved_gender = _pick_demo_field(demo_sources, ("gender",), check_appearance=True)
             resolved_race = _pick_demo_field(demo_sources, ("race",), check_appearance=True)
-            resolved_age_group = _pick_demo_field(demo_sources, ("age_group",), check_appearance=False)
+            resolved_age_group = _pick_demo_field(demo_sources, ("age_group",), check_appearance=True)
             if sess_id and (not resolved_gender or not resolved_race or not resolved_age_group):
                 if legacy_roster_by_name is None:
                     try:
@@ -912,7 +898,7 @@ def _enrich_session_for_client_body(
                     if not resolved_race:
                         resolved_race = _pick_demo_field([matched_legacy], ("race",), check_appearance=True)
                     if not resolved_age_group:
-                        resolved_age_group = _pick_demo_field([matched_legacy], ("age_group",), check_appearance=False)
+                        resolved_age_group = _pick_demo_field([matched_legacy], ("age_group",), check_appearance=True)
 
             if (not resolved_gender or not resolved_race) and not _is_unnamed_or_generic_actor(n_name, n_dict):
                 matched_qcast = None
@@ -1138,56 +1124,102 @@ def _enrich_session_for_client_body(
                 or n_dict.get("anomalous_npc_tag") == "anomaly_entity"
             )
             if not is_anom_entity:
+                scen_str = str(session.get("scenario") or "")
+                eff_origin = _pick_demo_field([n_dict, matched_wr], ("origin",)).lower()
+                eff_shift = _pick_demo_field(demo_sources, ("shift_profile",)).lower()
+                eff_grade = _pick_demo_field(demo_sources, ("grade", "standing"))
+                eff_grade_low = eff_grade.lower()
+                eff_role = _pick_demo_field(demo_sources, ("role",))
+                eff_occ = _pick_demo_field(demo_sources, ("occupation",))
+                role_probe = (
+                    f"{eff_role} {eff_occ}".strip()
+                    if (eff_role and eff_occ and eff_occ.lower() not in eff_role.lower())
+                    else (eff_role or eff_occ)
+                )
+                eff_srt = _pick_demo_field(demo_sources, ("social_role_type",))
+                eff_tier: Any = 0
+                is_fam = False
+                is_student_flag = False
+                is_sovereign = False
+                is_royal_heir = False
+                for _dsrc in demo_sources:
+                    if not isinstance(_dsrc, dict):
+                        continue
+                    _dbi = _dsrc.get("basic_info") if isinstance(_dsrc.get("basic_info"), dict) else {}
+                    if not eff_tier:
+                        _tval = _dsrc.get("agent_tier") if _dsrc.get("agent_tier") is not None else _dbi.get("agent_tier")
+                        if _tval:
+                            eff_tier = _tval
+                    if (
+                        _dsrc.get("is_adult_family")
+                        or _dbi.get("is_adult_family")
+                        or _dsrc.get("household_role") in ("father", "mother", "guardian")
+                    ):
+                        is_fam = True
+                    if (
+                        _dsrc.get("is_student")
+                        or _dbi.get("is_student")
+                        or _dsrc.get("is_student_agent")
+                        or _dbi.get("is_student_agent")
+                        or _dsrc.get("is_student_operative")
+                        or _dbi.get("is_student_operative")
+                    ):
+                        is_student_flag = True
+                    if _dsrc.get("is_sovereign") or _dbi.get("is_sovereign"):
+                        is_sovereign = True
+                    if _dsrc.get("is_royal_heir") or _dbi.get("is_royal_heir"):
+                        is_royal_heir = True
+
                 final_age_group = ""
                 if resolved_age_group:
-                    final_age_group = resolved_age_group.lower().replace("-", "_").replace(" ", "_")
-                else:
+                    final_age_group = _normalize_age_group(resolved_age_group)
+                if not final_age_group:
                     raw_age = _pick_demo_field(demo_sources, ("age",), check_appearance=True)
                     if raw_age:
-                        final_age_group = _age_group_from_numeric_age(raw_age)
+                        raw_race_probe = _pick_demo_field(
+                            demo_sources,
+                            ("raw_race", "species", "race_description", "race"),
+                            check_appearance=True,
+                        )
+                        final_age_group = _age_group_from_numeric_age(
+                            raw_age,
+                            race=resolved_race,
+                            raw_race=raw_race_probe,
+                        )
+                if final_age_group == AGE_GROUP_YOUNG_ADULT and _is_school_scenario(scen_str):
+                    _heal_probe = {
+                        "origin": eff_origin,
+                        "social_role_type": eff_srt,
+                        "grade": eff_grade,
+                        "role": role_probe,
+                        "is_adult_family": is_fam,
+                        "is_student": is_student_flag,
+                    }
+                    if _is_hs_student_heal_target(_heal_probe, origin=eff_origin):
+                        final_age_group = AGE_GROUP_TEEN
                 if not final_age_group:
-                    eff_origin = _pick_demo_field([n_dict, matched_wr], ("origin",)).lower()
-                    eff_shift = _pick_demo_field(demo_sources, ("shift_profile",)).lower()
-                    eff_grade = _pick_demo_field(demo_sources, ("grade", "standing"))
-                    eff_grade_low = eff_grade.lower()
                     is_student_grade = any(
                         sg in eff_grade_low
                         for sg in ("freshman", "sophomore", "junior", "senior", "student", "youth peer")
                     ) and not eff_grade_low.startswith("tier ")
+                    eff_srt_for_derive = eff_srt
                     if (
                         eff_origin in ("venue_seed", "replacement_hire", "district_merchant", "civic_staff", "roaming_merchant")
                         and eff_shift != "student"
                         and not is_student_grade
+                        and not eff_srt_for_derive
                     ):
-                        final_age_group = "adult"
-                    else:
-                        eff_role = _pick_demo_field(demo_sources, ("role",))
-                        eff_occ = _pick_demo_field(demo_sources, ("occupation",))
-                        role_probe = (
-                            f"{eff_role} {eff_occ}".strip()
-                            if (eff_role and eff_occ and eff_occ.lower() not in eff_role.lower())
-                            else (eff_role or eff_occ)
-                        )
-                        eff_srt = _pick_demo_field(demo_sources, ("social_role_type",))
-                        is_fam = False
-                        for _fsrc in demo_sources:
-                            if not isinstance(_fsrc, dict):
-                                continue
-                            _fbi = _fsrc.get("basic_info") if isinstance(_fsrc.get("basic_info"), dict) else {}
-                            if (
-                                _fsrc.get("is_adult_family")
-                                or _fbi.get("is_adult_family")
-                                or _fsrc.get("household_role") in ("father", "mother", "guardian")
-                            ):
-                                is_fam = True
-                                break
-                        final_age_group = _derive_age_group(
-                            grade=eff_grade,
-                            role=role_probe,
-                            social_role_type=eff_srt,
-                            scen_key=str(session.get("scenario") or ""),
-                            is_family=is_fam,
-                        )
+                        eff_srt_for_derive = "adult_service"
+                    final_age_group = _derive_age_group(
+                        grade=eff_grade,
+                        role=role_probe,
+                        social_role_type=eff_srt_for_derive,
+                        scen_key=scen_str,
+                        is_family=is_fam,
+                        agent_tier=eff_tier,
+                        is_sovereign=is_sovereign,
+                        is_royal_heir=is_royal_heir,
+                    )
                 if final_age_group:
                     n_dict["age_group"] = final_age_group
 
@@ -1506,6 +1538,11 @@ async def _trigger_scene_image_broadcast(
         # Deterministically compose Danbooru / SDXL / Illustrious prompt and target aspect ratio
         composed = compose_turn_image_prompt(sess, outcome=outcome, action=action)
         prompt = (image_prompt.strip() if image_prompt and "masterpiece" in image_prompt else composed.prompt)
+        if image_prompt and "masterpiece" in image_prompt:
+            from mechanics.narrative.image_prompt_composer import _CHILD_NEGATIVE_EXTRA, _strip_child_nsfw_tags
+
+            if _CHILD_NEGATIVE_EXTRA in (composed.negative_prompt or ""):
+                prompt = _strip_child_nsfw_tags(prompt)
         target_size = composed.size
         negative_prompt = composed.negative_prompt
 

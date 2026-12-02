@@ -1231,11 +1231,16 @@ class LoadoutEquipmentPreviewView(discord.ui.View):
     def build_embed(self) -> discord.Embed:
         char = getattr(self, "_char", None) or db.get_character(self.user_id)
         equipment = getattr(self, "_equipment", None) or db.get_equipment(self.user_id)
+        session_ctx = {
+            "scenario": self.session_config.get("scenario", (char or {}).get("scenario", "fantasy")),
+            "origin_mode": self.session_config.get("origin_mode"),
+        }
         embed = build_character_sheet_embed(
             char,
             equipment,
             title_prefix="⚔️ Adventure Loadout: ",
             is_nsfw=self._is_nsfw(),
+            session=session_ctx,
         )
         if self._is_nsfw():
             surf = get_species_surface_profile(

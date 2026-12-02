@@ -413,6 +413,7 @@ class CharacterCreateRequest(BaseModel):
     agi: int = Field(1, ge=1, le=10)
     luk: int = Field(1, ge=1, le=10)
     appearance: Optional[dict] = None
+    age_group: Optional[str] = None
     stature: Optional[str] = None
     physique: Optional[str] = None
     breast_size: Optional[str] = None
@@ -432,6 +433,7 @@ class CharacterAppearanceUpdateRequest(BaseModel):
     user_id: int
     character_id: Optional[int] = None
     appearance: Optional[dict] = None
+    age_group: Optional[str] = None
     stature: Optional[str] = None
     physique: Optional[str] = None
     breast_size: Optional[str] = None

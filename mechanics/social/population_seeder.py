@@ -38,6 +38,7 @@ from mechanics.social.population_catalog import (
     ROLE_QUIRK_POOLS,
 )
 from mechanics.social.races import normalize_race
+from mechanics.social.roster_tags import derive_age_group, normalize_age_group
 from mechanics.social.town_roster import remap_town_node_for_scenario
 
 _AHS_CAMPUS_LEAF_REMAP: dict[str, str] = {
@@ -362,7 +363,6 @@ def _build_skeleton_payload(
         }
 
     grade = str(tmpl.get("grade") or "")
-    age_group = str(tmpl.get("age_group") or "adult")
     if origin == "campus_seed" and grade != "Staff":
         social_role_type = "student_peer"
     elif grade == "Youth Peer":
@@ -371,6 +371,12 @@ def _build_skeleton_payload(
         social_role_type = "faculty_staff"
     else:
         social_role_type = "civilian_resident"
+    age_group = normalize_age_group(tmpl.get("age_group")) or derive_age_group(
+        grade=grade,
+        role=eff_role,
+        social_role_type=social_role_type,
+        scen_key=scen_key,
+    )
 
     m_arch = str(tmpl.get("merchant_archetype") or "").strip()
     m_arches = [m_arch] if m_arch else []
@@ -637,6 +643,7 @@ def hydrate_roster_npc_on_scene(npc: Mapping[str, Any], scen_key: str) -> dict[s
         desc=f"{role} ({slot_seed})",
     )
     outfit_hint = _outfit_hint_for_npc(npc, basic, scen_key)
+    npc_age_group = str(basic.get("age_group") or npc.get("age_group") or "").strip()
     appearance = normalize_appearance(
         dict(existing_app) or {"outfit_style": outfit_hint},
         gender=gender,
@@ -646,6 +653,7 @@ def hydrate_roster_npc_on_scene(npc: Mapping[str, Any], scen_key: str) -> dict[s
         traits=traits,
         role=role,
         name=name,
+        age_group=npc_age_group,
     )
     quirk = ROLE_QUIRK_POOLS[_deterministic_idx(f"quirk:{slot_seed}", len(ROLE_QUIRK_POOLS))]
     drive = ROLE_DRIVE_POOLS[_deterministic_idx(f"drive:{slot_seed}", len(ROLE_DRIVE_POOLS))]

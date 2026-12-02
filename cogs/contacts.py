@@ -629,7 +629,8 @@ class ContactView(discord.ui.View):
                 fow_context=self.fow_context, char_name=self.char_name,
             ))
             from scenario_data import is_nsfw_scenario
-            if is_nsfw_scenario(scenario_key):
+            from mechanics.social.roster_tags import is_child_record
+            if is_nsfw_scenario(scenario_key) and not is_child_record(active_contact, scen_key=scenario_key):
                 self.add_item(IntimateProfileButton(
                     active_contact, scenario_key, user_id, contacts,
                     session_id=session_id, cog=cog, from_phone=from_phone,
@@ -1347,11 +1348,15 @@ def build_world_codex_embed(session_id: int, scenario_key: str, char_name: str, 
         )
         return embed, total_pages, unique_persons
 
+    from mechanics.social.roster_tags import AGE_GROUP_LABELS, resolve_character_badges
+
     for p in page_items:
         name = p.get("name", "Unknown")
         role = p.get("role") or p.get("occupation") or p.get("description") or "Citizen"
         race = p.get("race") or "Unknown"
         gender = p.get("gender") or "Unknown"
+        p_badges = resolve_character_badges(p, scen_key=scenario_key)
+        p_age_label = AGE_GROUP_LABELS.get(p_badges.age_group, p_badges.age_group.replace("_", " ").title())
         score, track = contact_scores.get(name.lower(), (0, "platonic"))
         tier = get_relationship_tier(score, track, scenario_key)
         bar = format_progress_bar(score, width=8)
@@ -1365,7 +1370,7 @@ def build_world_codex_embed(session_id: int, scenario_key: str, char_name: str, 
             anom_badge += " `[💀 Deceased]`"
         field_name = f"👤 {name}{anom_badge} — *{role}*"
         field_val = (
-            f"• **Race**: {format_race_display(race)} | **Gender**: {gender.capitalize()}\n"
+            f"• **Race**: {format_race_display(race)} | **Gender**: {gender.capitalize()} | **Age Group**: {p_age_label}\n"
             f"• **Affinity**: {score} [{bar}] ({tier['name']})\n"
             f"• *🔒 Detailed Profile Locked (Requires Friend 100+ or Party Member)*"
         )
@@ -1397,6 +1402,8 @@ def build_contact_list_embed(
         )
         return embed
 
+    from mechanics.social.roster_tags import AGE_GROUP_LABELS, resolve_character_badges
+
     for c in contacts[:15]:
         score = c.get("relationship_score", 0)
         track = c.get("track", "platonic")
@@ -1410,8 +1417,10 @@ def build_contact_list_embed(
         role_tag = f" — *{role}*" if role else ""
         bar = format_progress_bar(score, width=8)
         info_level = get_unlocked_info_level(score)
+        c_badges = resolve_character_badges(c, scen_key=scenario_key)
+        c_age_label = AGE_GROUP_LABELS.get(c_badges.age_group, c_badges.age_group.replace("_", " ").title())
 
-        status_line = f"Standing: **{tier['name']}** [{bar}] | Check Mod: `{mod_str}` | Info Lvl: `{info_level}/3`"
+        status_line = f"Standing: **{tier['name']}** [{bar}] | Age: `{c_age_label}` | Check Mod: `{mod_str}` | Info Lvl: `{info_level}/3`"
         if "schedule_revealed" not in c and not c.get("debug_revealed"):
             from mechanics.social.consequences import apply_fog_of_war_to_enriched_contact
             c = apply_fog_of_war_to_enriched_contact(
@@ -1526,12 +1535,19 @@ def build_contact_detail_embed(
         infer_contact_gender,
         sanitize_npc_description,
     )
+    from mechanics.social.roster_tags import AGE_GROUP_LABELS, resolve_character_badges
     info_lines = []
     race_val = contact.get("race") or basic.get("race") or ""
     display_race = race_val if race_val else "Unknown"
     info_lines.append(f"• **Race**: {format_race_display(display_race)}")
     gender_val = infer_contact_gender(contact) or "female"
     info_lines.append(f"• **Gender**: {gender_val.capitalize()}")
+    c_badges_detail = resolve_character_badges(enriched_c or contact, scen_key=scenario_key)
+    c_age_detail = AGE_GROUP_LABELS.get(
+        c_badges_detail.age_group,
+        c_badges_detail.age_group.replace("_", " ").title(),
+    )
+    info_lines.append(f"• **Age Group**: {c_age_detail}")
     if basic.get("age"):
         info_lines.append(f"• **Age**: {basic['age']}")
 

@@ -120,7 +120,12 @@ def _is_adult_world_row(row: dict, scen_key: str) -> bool:
     """Return True if a roster row represents an adult (not a teen/student or campus_seed student)."""
     if not isinstance(row, dict):
         return False
-    from mechanics.social.roster_tags import derive_age_group
+    from mechanics.social.roster_tags import (
+        derive_age_group,
+        is_adult_age_group,
+        is_youth_age_group,
+        normalize_age_group,
+    )
 
     bi = row.get("basic_info") if isinstance(row.get("basic_info"), dict) else {}
     grade_val = str(row.get("grade") or bi.get("grade") or "").strip()
@@ -135,14 +140,21 @@ def _is_adult_world_row(row: dict, scen_key: str) -> bool:
         return False
     if "student" in role_low and "former student" not in role_low:
         return False
-    if derive_age_group(grade=grade_val, role=role_val, social_role_type=srt_val, scen_key=scen_key) == "teen":
+    explicit_age = normalize_age_group(row.get("age_group") or bi.get("age_group"))
+    if explicit_age:
+        if is_youth_age_group(explicit_age):
+            return False
+        if is_adult_age_group(explicit_age) and str(row.get("origin") or "").lower() != "campus_seed":
+            return True
+    derived_age = derive_age_group(grade=grade_val, role=role_val, social_role_type=srt_val, scen_key=scen_key)
+    if is_youth_age_group(derived_age):
         # Unknown/neutral adult citizens in anomalous scenarios sometimes lack explicit grade; check role/origin carefully
-        if str(row.get("origin") or "").lower() == "campus_seed":
+        if str(row.get("origin") or "").lower() == "campus_seed" or derived_age == "child":
             return False
         if not grade_low and role_low and not any(tok in role_low for tok in ("teen", "student", "high school", "pupil", "delinquent")):
             return True
         return False
-    return True
+    return is_adult_age_group(derived_age)
 
 
 def _is_adult_profile(profile: dict | None, scen_key: str) -> bool:
@@ -178,6 +190,7 @@ def lookup_social_profile(session_id: int, user_id: int, query_name: str) -> dic
                 "npc_id": wr.get("npc_id") or str(wr.get("name", "")).lower().replace(" ", "_"),
                 "role": wr.get("role") or "Local Resident",
                 "grade": wr.get("grade") or "Adult",
+                "age_group": wr.get("age_group") or (wr.get("basic_info") or {}).get("age_group") or "",
                 "club": wr.get("club") or "",
                 "clique": wr.get("clique") or "",
                 "primary_facility": wr.get("workplace_node_id") or wr.get("hangout_node_id") or wr.get("home_node_id") or "",
@@ -199,6 +212,7 @@ def lookup_social_profile(session_id: int, user_id: int, query_name: str) -> dic
                     "npc_id": wr.get("npc_id") or str(wr.get("name", "")).lower().replace(" ", "_"),
                     "role": wr.get("role") or "Local Resident",
                     "grade": wr.get("grade") or "Adult",
+                    "age_group": wr.get("age_group") or (wr.get("basic_info") or {}).get("age_group") or "",
                     "club": wr.get("club") or "",
                     "clique": wr.get("clique") or "",
                     "primary_facility": wr.get("workplace_node_id") or wr.get("hangout_node_id") or wr.get("home_node_id") or "",

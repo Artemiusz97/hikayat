@@ -1063,6 +1063,60 @@ def _upgrade_legacy_agent_roster_3axis(
     return roster, modified
 
 
+def _derive_adult_special_agent_age_group(
+    agent_tier: int,
+    role: str,
+    rank_title: str,
+    scen_key: str,
+) -> str:
+    """Derives canonical adult 6-tier age_group from Special Agent tier/title."""
+    from mechanics.social.roster_tags import (
+        AGE_GROUP_ADULT,
+        AGE_GROUP_ELDER,
+        AGE_GROUP_MIDDLE_AGED,
+        AGE_GROUP_YOUNG_ADULT,
+        derive_age_group,
+    )
+
+    derived = derive_age_group(
+        role=f"{role} {rank_title}".strip(),
+        social_role_type="special_agent",
+        scen_key=scen_key,
+    )
+    if derived == AGE_GROUP_ELDER:
+        return AGE_GROUP_ELDER
+    tier_val = int(agent_tier or 1)
+    if tier_val >= 4:
+        return AGE_GROUP_MIDDLE_AGED
+    if tier_val == 3:
+        return AGE_GROUP_ADULT
+    return AGE_GROUP_YOUNG_ADULT
+
+
+def _clamp_adult_sibling_pair(a: Dict[str, Any], b: Dict[str, Any]) -> None:
+    """Clamps cross-faction adult sibling age brackets within at most 1 adjacent adult step."""
+    from mechanics.social.roster_tags import PLAYER_ADULT_AGE_GROUPS
+
+    ag_a = str(a.get("age_group") or "").strip().lower()
+    ag_b = str(b.get("age_group") or "").strip().lower()
+    if ag_a not in PLAYER_ADULT_AGE_GROUPS or ag_b not in PLAYER_ADULT_AGE_GROUPS:
+        return
+    ia = PLAYER_ADULT_AGE_GROUPS.index(ag_a)
+    ib = PLAYER_ADULT_AGE_GROUPS.index(ag_b)
+    if abs(ia - ib) <= 1:
+        return
+    if ia > ib + 1:
+        new_ag = PLAYER_ADULT_AGE_GROUPS[ib + 1]
+        a["age_group"] = new_ag
+        if isinstance(a.get("appearance"), dict):
+            a["appearance"]["age_group"] = new_ag
+    elif ib > ia + 1:
+        new_ag = PLAYER_ADULT_AGE_GROUPS[ia + 1]
+        b["age_group"] = new_ag
+        if isinstance(b.get("appearance"), dict):
+            b["appearance"]["age_group"] = new_ag
+
+
 def generate_anomalous_special_agents_roster(
     session_id: int,
     scen_key: str = "anomalous_incursions",
@@ -1261,12 +1315,16 @@ def generate_anomalous_special_agents_roster(
                 "cult_faction": "Dark hooded urban overcoat lined with geometric occult stitching",
                 "clandestine_faction": "Matte-black covert operator jacket with concealed relic holsters",
             }
+            agent_age_group = _derive_adult_special_agent_age_group(
+                agent_tier, str(bp.get("role") or ""), rank_title, scen_key
+            )
             appearance = normalize_appearance(
                 {"outfit_style": outfit_by_faction.get(faction_id, "Modern tactical field attire")},
                 gender=gender,
                 race=char_race,
                 scen_key=scen_key,
                 desc=bp["summary"],
+                age_group=agent_age_group,
             )
 
             roster.append({
@@ -1300,7 +1358,7 @@ def generate_anomalous_special_agents_roster(
                 "ability_medium": ag_med,
                 "innate_abilities": innate_abilities,
                 "appearance": appearance,
-                "age_group": "adult",
+                "age_group": agent_age_group,
                 "standing": f"Tier {agent_tier} ({rank_title})",
                 "social_role_type": "special_agent",
                 "is_special_agent": True,
@@ -1335,6 +1393,7 @@ def generate_anomalous_special_agents_roster(
     for idx_a, idx_b in cross_sibling_pairs:
         if idx_a < len(roster) and idx_b < len(roster):
             a, b = roster[idx_a], roster[idx_b]
+            _clamp_adult_sibling_pair(a, b)
             a["sibling_name"] = b["name"]
             b["sibling_name"] = a["name"]
             a["race"] = b["race"]
@@ -1493,6 +1552,7 @@ def generate_student_special_agents_roster(
             race=char_race,
             scen_key=scen_key,
             desc=bp["summary"],
+            age_group="teen",
         )
 
         student_agents.append({
@@ -1583,8 +1643,18 @@ def _build_merged_anomalous_high_school_directory(
                     item["npc_id"] = alt_id
                     break
         grade_str = str(item.get("grade") or "Student").strip()
-        is_adult_civ = grade_str in ("Faculty", "Citizen")
-        item["age_group"] = "adult" if is_adult_civ else "teen"
+        is_adult_civ = grade_str in ("Faculty", "Staff", "Citizen")
+        if is_adult_civ:
+            from mechanics.social.roster_tags import AGE_GROUP_YOUNG_ADULT, derive_age_group, is_adult_age_group
+            derived_civ_age = derive_age_group(
+                grade=grade_str,
+                role=str(item.get("role") or ""),
+                social_role_type=str(item.get("social_role_type") or ""),
+                scen_key=scen_key,
+            )
+            item["age_group"] = derived_civ_age if is_adult_age_group(derived_civ_age) else AGE_GROUP_YOUNG_ADULT
+        else:
+            item["age_group"] = "teen"
         item["standing"] = grade_str
         item["is_special_agent"] = False
         item["is_student_agent"] = False
@@ -1971,7 +2041,19 @@ def hydrate_faction_colleagues_to_contacts(session_id: int, faction_archetype_ke
                     "secondary_node_id": ag.get("secondary_node_id", ""),
                     "is_special_agent": True,
                     "is_student_agent": bool(ag.get("is_student_agent")),
-                    "age_group": ag.get("age_group", "adult"),
+                    "age_group": (
+                        "teen"
+                        if ag.get("is_student_agent")
+                        else (
+                            ag.get("age_group")
+                            or _derive_adult_special_agent_age_group(
+                                int(ag.get("agent_tier") or 1),
+                                str(ag.get("role") or ""),
+                                str(ag.get("rank_title") or ""),
+                                scen_key or "anomalous_incursions",
+                            )
+                        )
+                    ),
                     "residence_node_id": ag.get("residence_node_id", ""),
                     "residence_facility_id": ag.get("residence_facility_id", ""),
                     "residence_location": ag.get("residence_location", ""),
@@ -2301,11 +2383,20 @@ def evaluate_anomalous_companion_recruitment(
             except Exception:
                 active_campus_rift = None
 
+            from mechanics.social.roster_tags import (
+                AGE_GROUP_TEEN as _ar_teen,
+                AGE_GROUP_YOUNG_ADULT as _ar_ya,
+                is_adult_age_group as _ar_is_adult,
+                normalize_age_group as _ar_norm_ag,
+            )
+
+            _raw_ag_val = (special_agent or {}).get("age_group") or basic_info.get("age_group") or matched_contact.get("age_group")
+            _ag_norm_chk = _ar_norm_ag(_raw_ag_val)
             is_student_ag = bool(
                 (special_agent or {}).get("is_student_agent")
                 or basic_info.get("is_student_agent")
                 or matched_contact.get("is_student_agent")
-                or str((special_agent or {}).get("age_group") or basic_info.get("age_group") or matched_contact.get("age_group") or "").lower() == "teen"
+                or _ag_norm_chk == _ar_teen
                 or str((special_agent or {}).get("grade") or basic_info.get("grade") or matched_contact.get("grade") or "") in ("Freshman", "Sophomore", "Junior", "Senior")
             )
             if not active_campus_rift:
@@ -2320,7 +2411,7 @@ def evaluate_anomalous_companion_recruitment(
                             f"Student Operatives can only deploy off-campus after 15:00 dismissal or during an active Campus Anomaly breach."
                         ),
                     }
-                if not is_student_ag and is_on_campus and is_student_operative(session):
+                if not is_student_ag and _ar_is_adult(_ag_norm_chk or _ar_ya) and is_on_campus and is_student_operative(session):
                     return {
                         "allowed": False,
                         "cost": 0,

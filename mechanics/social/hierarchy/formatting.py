@@ -15,6 +15,7 @@ from mechanics.social.hierarchy.catalog import (
     DeferenceProtocol,
     SocialStanding,
 )
+from mechanics.social.roster_tags import AGE_GROUP_TEEN, normalize_age_group
 
 # Informal T-V pronoun patterns per language (detected in formal protocols; NEVER mutated outside EN)
 _INFORMAL_TV_RE: Dict[str, Pattern[str]] = {
@@ -200,7 +201,7 @@ def build_actor_speech_register_line(
             f"speaks with measured institutional weight and expects polite address."
         )
 
-    if standing.domain == "academic_civic" and standing.age_group == "teen":
+    if standing.domain == "academic_civic" and normalize_age_group(standing.age_group) == AGE_GROUP_TEEN:
         return "Speech Register: Student peer — casual youth dialogue with classmates; polite respect toward adults/faculty."
 
     return ""

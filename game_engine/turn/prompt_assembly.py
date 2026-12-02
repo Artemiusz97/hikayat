@@ -46,6 +46,19 @@ async def assemble_and_call_turn_llm(
     time_prompt_block = pre_state.time_prompt_block
     world_bundle = pre_state.world_bundle
     wp_block = pre_state.wp_block
+    _child_blocked_npcs = [
+        str(a.get("_child_romance_blocked_npc") or "a child character").strip()
+        for a in (actions or [])
+        if isinstance(a, dict) and a.get("_child_romance_blocked")
+    ]
+    _has_child_romance_block = bool(_child_blocked_npcs)
+    if _has_child_romance_block:
+        _blocked_names = ", ".join(dict.fromkeys(_child_blocked_npcs))
+        directive_note += (
+            f"\n[PRE-TURN CHILD SAFETY BLOCK]: The player's romantic or intimate advance involving a child character ({_blocked_names}) "
+            "was BLOCKED by the engine. Narrate an immediate, firm, strictly platonic deflection or mundane interruption. "
+            "NEVER depict romantic, flirtatious, suggestive, or intimate behavior with a child, and generate only strictly platonic/exploration choices.\n"
+        )
     # --- DYNAMIC TOKEN BUDGETING ---
     trimmed_scene_ctx = budget.trim(raw_scene_ctx, "lore")
     quest_board_text = ""
@@ -190,7 +203,7 @@ async def assemble_and_call_turn_llm(
     zone_0 = prompt_layout.build_static_core(mode, "turn")
     zone_1 = prompt_layout.build_session_zone(session)
     zone_1b = prompt_layout.build_world_canon_zone(session, world=world_bundle)
-    _we_nsfw = uses_nsfw_model(session.get("scenario"))
+    _we_nsfw = False if _has_child_romance_block else uses_nsfw_model(session.get("scenario"))
     _we_lang = str(session.get("narration_language") or session.get("language") or "en")
     from mechanics.world.world_events.formatting import format_macro_events_for_z2, format_rumors_for_z3
     _pa_realm_id = ""
@@ -208,7 +221,7 @@ async def assemble_and_call_turn_llm(
     )
     # Z2 ordered least -> most volatile; the clock changes every turn so it goes last.
     fresh_zone_2 = "\n".join(p for p in [
-        f"CHARACTER SHEET(S):\n{game_engine._party_sheet_text(party)}",
+        f"CHARACTER SHEET(S):\n{game_engine._party_sheet_text(party, session=session)}",
         f"{prompt_layout.SCENE_CONTEXT_HEADER}\n{trimmed_scene_ctx}",
         enemies_str.strip(),
         f"PHYSICAL CONTINUITY ANCHOR:\n{phys_prompt_block}",
@@ -264,7 +277,7 @@ async def assemble_and_call_turn_llm(
               prompt_layout.zone_fingerprints(zone_0, zone_1, zone_1b, zone_2),
               [len(z) for z in (zone_0, zone_1, zone_1b, zone_2)])
 
-    is_nsfw_flag = uses_nsfw_model(session.get("scenario"))
+    is_nsfw_flag = False if _has_child_romance_block else uses_nsfw_model(session.get("scenario"))
     response_schema = DeterministicCombatNarration if mode == "combat" else DeterministicTurnNarration
 
     result = None

@@ -565,9 +565,9 @@ def _is_town_citizen_or_youth_peer(npc: Dict[str, Any]) -> bool:
     srt = str(npc.get("social_role_type") or basic.get("social_role_type") or "").strip().lower()
     if srt == "adult_service" and grade != "faculty":
         return True
-    from mechanics.social.roster_tags import derive_age_group, normalize_standing
+    from mechanics.social.roster_tags import derive_age_group, is_adult_age_group, normalize_standing
     role = str(npc.get("role") or basic.get("role") or basic.get("occupation") or "").strip()
-    if role and derive_age_group(grade=grade, role=role, social_role_type=srt) == "adult":
+    if role and is_adult_age_group(derive_age_group(grade=grade, role=role, social_role_type=srt)):
         if normalize_standing(role=role, grade=grade) not in ("Faculty", "Staff"):
             return True
     return False
@@ -941,12 +941,15 @@ def get_npc_schedule_node_ids(
         or str(npc.get("anomalous_npc_tag") or basic.get("anomalous_npc_tag") or "").lower() == "special_agent"
     )
     is_stu_agent = bool(npc.get("is_student_agent") or basic.get("is_student_agent"))
+    from mechanics.social.roster_tags import _is_agent_tier_grade, is_youth_age_group
+
     grade_raw_low = str(npc.get("grade") or basic.get("grade") or "").strip().lower()
     age_grp_low = str(npc.get("age_group") or basic.get("age_group") or "").strip().lower()
     is_teen_npc = bool(
         is_stu_agent
-        or age_grp_low in ("teen", "student")
-        or any(g in grade_raw_low for g in ("freshman", "sophomore", "junior", "senior"))
+        or is_youth_age_group(age_grp_low)
+        or age_grp_low == "student"
+        or (not _is_agent_tier_grade(grade_raw_low) and any(g in grade_raw_low for g in ("freshman", "sophomore", "junior", "senior")))
     )
     if is_anom_hs and is_spec_agent and not is_teen_npc:
         is_school = False
@@ -1562,12 +1565,15 @@ def get_npc_schedule(
         or str(hydrated_npc.get("anomalous_npc_tag") or basic.get("anomalous_npc_tag") or "").lower() == "special_agent"
     )
     is_stu_s = bool(hydrated_npc.get("is_student_agent") or basic.get("is_student_agent"))
+    from mechanics.social.roster_tags import _is_agent_tier_grade, is_youth_age_group
+
     grade_s_low = str(hydrated_npc.get("grade") or basic.get("grade") or "").strip().lower()
     age_s_low = str(hydrated_npc.get("age_group") or basic.get("age_group") or "").strip().lower()
     is_teen_s = bool(
         is_stu_s
-        or age_s_low in ("teen", "student")
-        or any(g in grade_s_low for g in ("freshman", "sophomore", "junior", "senior"))
+        or is_youth_age_group(age_s_low)
+        or age_s_low == "student"
+        or (not _is_agent_tier_grade(grade_s_low) and any(g in grade_s_low for g in ("freshman", "sophomore", "junior", "senior")))
     )
     if is_anom_hs_s and is_spec_s and not is_teen_s:
         is_school = False

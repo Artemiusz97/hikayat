@@ -74,7 +74,7 @@ def _coerce_status_labels(raw_status: Any) -> list[str]:
     return [lbl for lbl in labels if lbl]
 
 
-def _character_sheet_text(char: dict, inventory: list | None = None) -> str:
+def _character_sheet_text(char: dict, inventory: list | None = None, *, session: dict | None = None) -> str:
     inventory_list = inventory if isinstance(inventory, list) else []
     equipment = {
         item["slot"]: item
@@ -248,9 +248,23 @@ def _character_sheet_text(char: dict, inventory: list | None = None) -> str:
             f"(Incorporate the protagonist's physical scale, height, and build into scene narration and physical interactions.)"
         )
 
+    age_stage_line = ""
+    try:
+        from mechanics.social.origin_mode import resolve_player_age_profile
+
+        eff_session = session if isinstance(session, dict) else {"scenario": char.get("scenario") or ""}
+        age_prof = resolve_player_age_profile(eff_session, char)
+        ag_disp = _format_age_group_label(str(age_prof.get("age_group") or ""))
+        if ag_disp:
+            age_stage_line = f" | Life Stage: {ag_disp}"
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        age_stage_line = ""
+
     safe_char_name = sanitize_character_name(char.get('name', 'Hero'), max_len=60, fallback='Hero')
     lines = [
-        f"Name: {safe_char_name}{race_line} | Class: {class_line} | Level: {char.get('level', 1)}{gender_line}",
+        f"Name: {safe_char_name}{race_line} | Class: {class_line} | Level: {char.get('level', 1)}{gender_line}{age_stage_line}",
         pronoun_rule,
         biology_rule,
     ]
@@ -285,12 +299,74 @@ def _character_sheet_text(char: dict, inventory: list | None = None) -> str:
     ])
     return "\n".join(lines)
 
-def _party_sheet_text(party: list) -> str:
+
+_AGE_STAGE_LABELS: dict[str, str] = {
+    "child": "Child",
+    "teen": "Teen",
+    "young_adult": "Young Adult",
+    "adult": "Adult",
+    "middle_aged": "Middle-Aged",
+    "elder": "Elder",
+}
+
+
+def _format_age_group_label(ag: str) -> str:
+    norm = str(ag or "").strip().lower()
+    if not norm:
+        return ""
+    return _AGE_STAGE_LABELS.get(norm, norm.replace("_", " ").title())
+
+
+def _resolve_scene_npc_age_group(
+    p_ent: dict,
+    c_rec: dict | None,
+    live_rec: dict | None,
+    scen_key: str,
+) -> str:
+    import mechanics.social.roster_tags as _rt_ctx
+
+    race_h = ""
+    grade_h = ""
+    role_h = ""
+    num_age = None
+    for src in (live_rec, p_ent, c_rec):
+        if not isinstance(src, dict):
+            continue
+        binfo = src.get("basic_info") if isinstance(src.get("basic_info"), dict) else {}
+        for cand in (src.get("age_group"), binfo.get("age_group")):
+            norm = _rt_ctx.normalize_age_group(cand)
+            if norm:
+                return norm
+        if not race_h:
+            race_h = str(src.get("race") or binfo.get("race") or "")
+        if not grade_h:
+            grade_h = str(src.get("grade") or binfo.get("grade") or "")
+        if not role_h:
+            role_h = str(src.get("role") or src.get("occupation") or binfo.get("role") or binfo.get("occupation") or "")
+        if num_age is None:
+            for a_c in (src.get("age"), binfo.get("age")):
+                if a_c not in (None, "", "None", "Unknown"):
+                    num_age = a_c
+                    break
+    if num_age is not None:
+        inferred = _rt_ctx.age_group_from_numeric_age(num_age, race=race_h)
+        if inferred:
+            return inferred
+    return _rt_ctx.derive_age_group(grade=grade_h, role=role_h, scen_key=scen_key)
+
+
+def _party_sheet_text(party: list, *, session: dict | None = None) -> str:
     """party: list of (char, inventory) tuples."""
     if len(party) == 1:
+        if session is not None:
+            return game_engine._character_sheet_text(*party[0], session=session)
         return game_engine._character_sheet_text(*party[0])
-    blocks = [f"--- {char['name']} ---\n{game_engine._character_sheet_text(char, inventory)}"
-              for char, inventory in party]
+    if session is not None:
+        blocks = [f"--- {char['name']} ---\n{game_engine._character_sheet_text(char, inventory, session=session)}"
+                  for char, inventory in party]
+    else:
+        blocks = [f"--- {char['name']} ---\n{game_engine._character_sheet_text(char, inventory)}"
+                  for char, inventory in party]
     return "\n\n".join(blocks)
 
 def _describe_tracked_entity(entity) -> str:
@@ -952,9 +1028,16 @@ def _scene_context_text(session_id: int, current_location: str,
         for _pp in present_persons:
             _live_src = _live_npc_by_low.get(str(_pp.get("name") or "").strip().lower())
             if isinstance(_live_src, dict):
-                for _lk in ("activity_key", "activity_tag", "micro_blocking", "person_key", "npc_id"):
+                for _lk in ("activity_key", "activity_tag", "micro_blocking", "person_key", "npc_id", "age_group", "role", "grade", "social_role_type"):
                     if _live_src.get(_lk) and not _pp.get(_lk):
                         _pp[_lk] = _live_src[_lk]
+                if isinstance(_live_src.get("basic_info"), dict):
+                    _pp_bi = _pp.setdefault("basic_info", {}) if isinstance(_pp.get("basic_info"), dict) else {}
+                    if isinstance(_pp_bi, dict):
+                        for _bk, _bv in _live_src["basic_info"].items():
+                            if _bv not in (None, "", "None", "Unknown", [], {}) and not _pp_bi.get(_bk):
+                                _pp_bi[_bk] = _bv
+                        _pp["basic_info"] = _pp_bi
                 if _live_src.get("activity_tag"):
                     _pp["activity_tag"] = _live_src["activity_tag"]
                 if _live_src.get("telltale_revealed"):
@@ -1035,6 +1118,8 @@ def _scene_context_text(session_id: int, current_location: str,
                 role_s = str(src_b.get("role") or (src_b.get("basic_info") or {}).get("role") or "Resident").strip()
                 gen_s = str(p.get("gender") or src_b.get("gender") or "").strip().lower()
                 gen_short = "F" if ("female" in gen_s or "woman" in gen_s) else ("M" if ("male" in gen_s or "man" in gen_s) else "NB")
+                b_age = _resolve_scene_npc_age_group(p, c_data_chk, live_src_chk, scen_key)
+                b_age_lbl = _format_age_group_label(b_age)
                 race_s = format_race_display(p.get("race") or src_b.get("race") or "Human")
                 app_s = p.get("appearance") or src_b.get("appearance") or {}
                 cue_parts = [str(app_s.get(k) or "").strip() for k in ("hair", "outfit_style") if isinstance(app_s, dict) and app_s.get(k)]
@@ -1054,7 +1139,9 @@ def _scene_context_text(session_id: int, current_location: str,
                 except Exception:
                     rank_tag_s = ""
                 act_part = f", {act_s}" if act_s else ""
-                bystander_micro_cards.append(f"- {p['name']} ({role_s}; {gen_short}, {race_s}, {cue_s}{act_part}{tell_s}){rank_tag_s}")
+                age_part = f"{b_age_lbl}, " if b_age_lbl else ""
+                child_tag_s = " [Child — strictly platonic]" if b_age == "child" else ""
+                bystander_micro_cards.append(f"- {p['name']} ({role_s}; {gen_short}, {age_part}{race_s}, {cue_s}{act_part}{tell_s}){rank_tag_s}{child_tag_s}")
                 continue
 
             raw_gen = str(p.get("gender") or "").strip().lower()
@@ -1198,7 +1285,12 @@ def _scene_context_text(session_id: int, current_location: str,
                 if (_is_ghoul_wanderer or 540 <= curr_mod_min < 1020) and not in_inner_enclave:
                     glamour_tell = str(p_bi.get("glamour_tell") or "a subtle otherworldly tell beneath polite traveller attire").strip()
                     details.append(f"Glamour Disguise: Wearing polite human traveller glamour in public save for a subtle tell ({glamour_tell})")
+            s_age = _resolve_scene_npc_age_group(p, c_data_present, live_src_chk, scen_key)
+            s_age_lbl = _format_age_group_label(s_age)
+            if s_age == "child":
+                details.append("Child — strictly platonic only")
             extra = (" (" + "; ".join(details) + ")") if details else ""
+            age_tag = f"Age: {s_age_lbl} | " if s_age_lbl else ""
             race_tag = f"Race: {format_race_display(race_raw)} | " if race_raw else ""
             # Binary Stance (Hostile vs Non-Hostile) and Combat Reaction Matrix
             is_non_combat = scenario_data.has_tag(scen_key, "non_combat") or scenario_data.has_tag(scen_key, "high_school_drama") or scenario_data.has_tag(scen_key, "slice_of_life")
@@ -1225,7 +1317,7 @@ def _scene_context_text(session_id: int, current_location: str,
                 else:
                     combat_tag = " | Combat: Civilian Bystander"
 
-            tag_inner = f"{gender_tag}{race_tag}{stance_tag}{combat_tag}"
+            tag_inner = f"{gender_tag}{age_tag}{race_tag}{stance_tag}{combat_tag}"
             status = str(p.get("status", "active")).strip().lower()
             if status in ("deceased", "dead", "killed"):
                 present_entries.append(f"{p['name']} [STATUS: DECEASED / DEAD - DO NOT RESURRECT OR INTRODUCE AS LIVING] [{tag_inner}]" + extra)

@@ -2,6 +2,7 @@ import { useState, useEffect, useId, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X, Sparkles, Heart, Zap, Package, RotateCcw } from 'lucide-react';
 import { AcrylicModal, MotionButton } from '../Common/MotionPrimitives';
+import { PLAYER_AGE_GROUP_OPTIONS } from '../../utils/npcDemographics';
 import {
   STATURE_OPTIONS,
   getAllowedPhysiqueOptions,
@@ -44,6 +45,7 @@ const CharacterCreatorModal = ({ isOpen, onClose, onCreateCharacter }) => {
   const [race, setRace] = useState('Human');
   const [customRace, setCustomRace] = useState('');
   const [raceDescription, setRaceDescription] = useState('');
+  const [ageGroup, setAgeGroup] = useState('young_adult');
   const [stature, setStature] = useState('');
   const [physique, setPhysique] = useState('');
 
@@ -63,6 +65,7 @@ const CharacterCreatorModal = ({ isOpen, onClose, onCreateCharacter }) => {
     setRace('Human');
     setCustomRace('');
     setRaceDescription('');
+    setAgeGroup('young_adult');
     setStature('');
     setPhysique('');
     setPreviewMediumSynergy('');
@@ -123,6 +126,7 @@ const CharacterCreatorModal = ({ isOpen, onClose, onCreateCharacter }) => {
         gender: effectiveGender,
         race: effectiveRace,
         race_description: raceDescription.trim(),
+        age_group: ageGroup,
         ...(stature ? { stature } : {}),
         ...(physique ? { physique } : {}),
         str: stats.str,
@@ -294,6 +298,31 @@ const CharacterCreatorModal = ({ isOpen, onClose, onCreateCharacter }) => {
                       )}
                     </div>
                   )}
+
+                  {/* Optional Age Group Selector */}
+                  <div>
+                    <label
+                      htmlFor={`${creatorResId}-age-group`}
+                      className="block text-[11px] uppercase tracking-wider font-bold text-gray-400 mb-1"
+                    >
+                      {t('creator.age_group_label', 'Age Group')}
+                    </label>
+                    <select
+                      id={`${creatorResId}-age-group`}
+                      value={ageGroup}
+                      onChange={(e) => setAgeGroup(e.target.value)}
+                      className="w-full bg-fantasy-dark border border-fantasy-border p-2 rounded text-sm text-gray-100 focus:outline-none focus:border-fantasy-accent"
+                    >
+                      {PLAYER_AGE_GROUP_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {t(opt.i18nKey, opt.fallback)}{opt.rangeHint ? ` ${opt.rangeHint}` : ''}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="mt-1 text-[10px] text-gray-400">
+                      {t('creator.age_group_hint', 'Apparent adult life stage (school scenarios automatically use Teen).')}
+                    </p>
+                  </div>
 
                   {/* Optional Height & Physique Build Controls */}
                   <div className="pt-2 border-t border-fantasy-border/40 space-y-2">

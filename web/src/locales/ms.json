@@ -783,7 +783,10 @@
     "skills_generic": "Kemahiran",
     "profile_badge_student": "Remaja • Pelajar",
     "profile_badge_agent": "Dewasa • Ejen Lapangan",
-    "profile_badge_adult": "Dewasa"
+    "profile_badge_adult": "Dewasa",
+    "age_group_label": "Kumpulan Umur",
+    "age_group_locked_note": "Dikunci kepada Remaja oleh senario sekolah aktif.",
+    "role_field_agent": "Ejen Lapangan"
   },
   "settings": {
     "title": "Tetapan Permainan",
@@ -1920,6 +1923,8 @@
     "gender_male": "Lelaki",
     "gender_female": "Perempuan",
     "race_label": "Bangsa / Spesies",
+    "age_group_label": "Kumpulan Umur",
+    "age_group_hint": "Tahap usia dewasa yang kelihatan (senario sekolah menggunakan Remaja secara automatik).",
     "race_human": "Manusia",
     "race_elf": "Elf",
     "race_dwarf": "Kerdil",

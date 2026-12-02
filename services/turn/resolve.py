@@ -485,6 +485,8 @@ async def _resolve_action_inner(
             "clue_pair_ids": list(a.get("clue_pair_ids") or []),
             "active_recall": a.get("active_recall"),
             "_deferred_dossier_discoveries": list(a.get("_deferred_dossier_discoveries") or []),
+            "_child_romance_blocked": bool(a.get("_child_romance_blocked", False)),
+            "_child_romance_blocked_npc": str(a.get("_child_romance_blocked_npc") or ""),
             "is_stealth": a.get("is_stealth", False),
             "stance": a.get("stance", "normal"),
             "stealth_state": a.get("stealth_state"),

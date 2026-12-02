@@ -97,7 +97,58 @@ def _get_rear_anatomy_option_lists():
     return REAR_SIZE_OPTIONS, REAR_TEXTURE_OPTIONS
 
 
-def build_character_sheet_embed(char: dict, equipment: dict, title_prefix: str = "", *, is_nsfw: bool | None = None) -> discord.Embed:
+_PLAYER_AGE_GROUP_OPTIONS: tuple[tuple[str, str, str], ...] = (
+    ("young_adult", "Young Adult", "20-29"),
+    ("adult", "Adult", "30-39"),
+    ("middle_aged", "Middle-Aged", "40-59"),
+    ("elder", "Elder", "60+"),
+)
+
+
+def _normalize_player_age_group(val: str | None) -> str:
+    from mechanics.social.roster_tags import (
+        AGE_GROUP_YOUNG_ADULT,
+        PLAYER_ADULT_AGE_GROUPS,
+        normalize_age_group,
+    )
+
+    norm = normalize_age_group(val)
+    return norm if norm in PLAYER_ADULT_AGE_GROUPS else AGE_GROUP_YOUNG_ADULT
+
+
+def _resolve_character_age_profile(char: dict, *, session: dict | None = None) -> dict:
+    from mechanics.social.origin_mode import resolve_player_age_profile
+
+    sess_ctx = session
+    if not isinstance(sess_ctx, dict):
+        sid = char.get("active_session_id")
+        if sid:
+            try:
+                sess_ctx = db.get_session(int(sid))
+            except Exception:
+                sess_ctx = None
+        elif char.get("user_id"):
+            try:
+                active_sid = db.get_active_session_id_for_user(int(char["user_id"]))
+                if active_sid:
+                    sess_ctx = db.get_session(int(active_sid))
+            except Exception:
+                sess_ctx = None
+    if not isinstance(sess_ctx, dict):
+        sess_ctx = {"scenario": char.get("scenario", "fantasy")}
+    elif not sess_ctx.get("scenario") and char.get("scenario"):
+        sess_ctx = {**sess_ctx, "scenario": char.get("scenario")}
+    return resolve_player_age_profile(sess_ctx, char)
+
+
+def build_character_sheet_embed(
+    char: dict,
+    equipment: dict,
+    title_prefix: str = "",
+    *,
+    is_nsfw: bool | None = None,
+    session: dict | None = None,
+) -> discord.Embed:
     from mechanics.social.races import format_race_display
     from mechanics.social.persona.core import heal_physique_for_context
     title = f"{title_prefix}{char['name']}"
@@ -120,11 +171,14 @@ def build_character_sheet_embed(char: dict, equipment: dict, title_prefix: str =
     scen_key = char.get("scenario", "fantasy")
     from scenario_data import get_scenario_display_name
     scen_name = get_scenario_display_name(scen_key)
+    age_profile = _resolve_character_age_profile(char, session=session)
+    age_display = age_profile.get("badge_label") or age_profile.get("age_tag") or "Young Adult"
     identity_line = f"Scenario: **{scen_name}**"
     if char.get("race"):
         identity_line += f"  |  Race: **{format_race_display(char['race'])}**"
     if char.get("gender"):
         identity_line += f"  |  Gender: **{char['gender']}**"
+    identity_line += f"  |  Age Group: **{age_display}**"
     stature_raw = app.get("stature") or app.get("height") or char.get("stature")
     physique_raw = app.get("physique") or char.get("physique")
     build_parts = [
@@ -195,7 +249,11 @@ def build_character_sheet_embed(char: dict, equipment: dict, title_prefix: str =
 
     from scenario_data import is_non_combat_scenario
     char_scen = char.get("scenario", "fantasy")
-    active_sid = db.get_active_session_id_for_user(char.get("user_id", 0)) if char.get("user_id") else None
+    active_sid = (
+        (session.get("id") or char.get("active_session_id"))
+        if isinstance(session, dict)
+        else (db.get_active_session_id_for_user(char.get("user_id", 0)) if char.get("user_id") else None)
+    )
     if is_non_combat_scenario(char_scen):
         embed.add_field(
             name="🎭 Scenario Mode",
@@ -264,7 +322,8 @@ class StatAllocationView(discord.ui.View):
     """
 
     def __init__(self, user_id: int, name: str, gender: str,
-                 race: str = "human", race_description: str = "", scenario: str = "fantasy"):
+                 race: str = "human", race_description: str = "", scenario: str = "fantasy",
+                 age_group: str = "young_adult"):
         super().__init__(timeout=300)
         self.user_id = user_id
         self.name = name
@@ -272,6 +331,7 @@ class StatAllocationView(discord.ui.View):
         self.race = race
         self.race_description = race_description
         self.scenario = scenario
+        self.age_group = _normalize_player_age_group(age_group)
         self.selected_stature: str = ""
         self.selected_physique: str = ""
         self.values = {s: BASE_STAT_VALUE for s in STATS}
@@ -374,6 +434,7 @@ class StatAllocationView(discord.ui.View):
 
     def build_embed(self) -> discord.Embed:
         from mechanics.social.races import format_race_display
+        from mechanics.social.roster_tags import AGE_GROUP_LABELS, is_school_scenario
         embed = discord.Embed(
             title=f"Allocate Stats — {self.name}",
             description="Invest your bonus points across your base attributes. Any points left unspent are saved -- use `/allocate` any time to spend them later.",
@@ -389,11 +450,16 @@ class StatAllocationView(discord.ui.View):
         race_str = format_race_display(self.race)
         if self.race_description:
             race_str += f"\n*{self.race_description}*"
+        age_label = (
+            "Teen (Locked by Scenario)"
+            if is_school_scenario(self.scenario)
+            else AGE_GROUP_LABELS.get(self.age_group, "Young Adult")
+        )
         stature_label = _format_stature_display(self.selected_stature) if self.selected_stature else "Auto-Roll"
         physique_label = self.selected_physique if self.selected_physique else "Auto-Roll"
         embed.add_field(
             name="Identity",
-            value=f"Race: {race_str}\nGender: {self.gender}\nBuild: {stature_label} • {physique_label}",
+            value=f"Race: {race_str}\nGender: {self.gender}\nAge Group: {age_label}\nBuild: {stature_label} • {physique_label}",
             inline=True,
         )
         embed.add_field(name=f"Selected — {STAT_NAMES[self.selected_stat]}",
@@ -473,7 +539,7 @@ class StatAllocationView(discord.ui.View):
             return
 
         leftover = self.points_remaining
-        appearance_payload = {}
+        appearance_payload = {"age_group": self.age_group}
         if self.selected_stature:
             appearance_payload["stature"] = self.selected_stature
         if self.selected_physique:
@@ -483,11 +549,17 @@ class StatAllocationView(discord.ui.View):
             stats=self.values, gold=STARTING_GOLD, pending_stat_points=leftover,
             gender=self.gender, scenario=self.scenario,
             race=self.race, race_description=self.race_description,
-            appearance=appearance_payload or None,
+            appearance=appearance_payload,
         )
         equipment = await adb(db.get_equipment, self.user_id)
 
-        embed = build_character_sheet_embed(char, equipment, title_prefix="✨ Character Created: ")
+        embed = await adb(
+            build_character_sheet_embed,
+            char,
+            equipment,
+            title_prefix="✨ Character Created: ",
+            session={"scenario": self.scenario or char.get("scenario", "fantasy")},
+        )
         embed.set_footer(text="Use /adventure start to embark on a quest and pick your scenario loadout.")
 
         await interaction.response.edit_message(content=None, embed=embed, view=None)
@@ -499,14 +571,20 @@ class StatAllocationView(discord.ui.View):
 
 
 class CharacterAppearanceEditView(discord.ui.View):
-    """Ephemeral editor for height, physique, and (when NSFW-gated) intimate anatomy."""
+    """Ephemeral editor for height, physique, age group, and (when NSFW-gated) intimate anatomy."""
 
-    def __init__(self, owner_id: int, char: dict, allow_nsfw: bool = False):
+    def __init__(self, owner_id: int, char: dict, allow_nsfw: bool = False, session: dict | None = None):
         super().__init__(timeout=300)
         self.owner_id = owner_id
         self.char = char
         self.allow_nsfw = bool(allow_nsfw)
         self._edit_tab = "primary"
+        self._session_ctx: dict = (
+            session
+            if isinstance(session, dict)
+            else {"scenario": char.get("scenario", "fantasy")}
+        )
+        self.age_profile = _resolve_character_age_profile(self.char, session=self._session_ctx)
         self._rebuild()
 
     def _current_state(self) -> tuple[str, str, bool]:
@@ -573,6 +651,29 @@ class CharacterAppearanceEditView(discord.ui.View):
         )
         roll_build_btn.callback = self._on_roll_build
         self.add_item(roll_build_btn)
+
+        from mechanics.social.roster_tags import AGE_GROUP_LABELS, AGE_GROUP_YOUNG_ADULT
+
+        if self.age_profile.get("age_locked_by_scenario"):
+            age_btn = discord.ui.Button(
+                label="Age: Teen (Locked)",
+                emoji="🎂",
+                style=discord.ButtonStyle.secondary,
+                disabled=True,
+                row=2,
+            )
+            self.add_item(age_btn)
+        else:
+            cur_age_key = str(self.age_profile.get("age_group") or AGE_GROUP_YOUNG_ADULT)
+            cur_age_lbl = AGE_GROUP_LABELS.get(cur_age_key, "Young Adult")
+            age_btn = discord.ui.Button(
+                label=f"Age: {cur_age_lbl}",
+                emoji="🎂",
+                style=discord.ButtonStyle.secondary,
+                row=2,
+            )
+            age_btn.callback = self._on_cycle_age_group
+            self.add_item(age_btn)
 
         if self.allow_nsfw:
             roll_feature_btn = discord.ui.Button(
@@ -732,9 +833,15 @@ class CharacterAppearanceEditView(discord.ui.View):
         )
         race_str = format_race_display(self.char.get("race", "human"))
         gender_str = self.char.get("gender", "Unknown")
+        age_display = self.age_profile.get("age_tag") or "Young Adult"
+        age_line = (
+            f"Age Group: **{age_display}** *(Locked by active school scenario)*"
+            if self.age_profile.get("age_locked_by_scenario")
+            else f"Age Group: **{age_display}**"
+        )
         embed.add_field(
             name="Identity",
-            value=f"Race: **{race_str}**  |  Gender: **{gender_str}**",
+            value=f"Race: **{race_str}**  |  Gender: **{gender_str}**\n{age_line}",
             inline=False,
         )
         embed.add_field(
@@ -795,8 +902,28 @@ class CharacterAppearanceEditView(discord.ui.View):
         updated = await adb(db.update_character_appearance, self.char["id"], payload)
         if updated:
             self.char = updated
+        self.age_profile = _resolve_character_age_profile(self.char, session=self._session_ctx)
         self._rebuild()
         await interaction.response.edit_message(embed=self.build_embed(), view=self)
+
+    async def _on_cycle_age_group(self, interaction: discord.Interaction):
+        if not await self._guard(interaction):
+            return
+        if self.age_profile.get("age_locked_by_scenario"):
+            await interaction.response.send_message(
+                "Age Group is locked to Teen in the active school scenario.",
+                ephemeral=True,
+            )
+            return
+        from mechanics.social.roster_tags import PLAYER_ADULT_AGE_GROUPS
+
+        cur_age = str(self.age_profile.get("age_group") or PLAYER_ADULT_AGE_GROUPS[0])
+        try:
+            idx = PLAYER_ADULT_AGE_GROUPS.index(cur_age)  # type: ignore[arg-type]
+        except ValueError:
+            idx = 0
+        next_age = PLAYER_ADULT_AGE_GROUPS[(idx + 1) % len(PLAYER_ADULT_AGE_GROUPS)]
+        await self._apply_update(interaction, {"age_group": next_age})
 
     async def _on_stature_select(self, interaction: discord.Interaction):
         if not await self._guard(interaction):
@@ -946,8 +1073,15 @@ class CharacterSheetView(discord.ui.View):
         from scenario_data import is_nsfw_scenario
         from cogs.scenario_picker import channel_allows_nsfw
 
+        active_session = None
+        if char.get("active_session_id"):
+            active_session = await adb(db.get_session, int(char["active_session_id"]))
+        elif char.get("user_id"):
+            active_sid = await adb(db.get_active_session_id_for_user, int(char["user_id"]))
+            if active_sid:
+                active_session = await adb(db.get_session, int(active_sid))
         allow_nsfw = is_nsfw_scenario(char.get("scenario", "fantasy")) and channel_allows_nsfw(interaction.channel)
-        view = CharacterAppearanceEditView(self.owner_id, char, allow_nsfw=allow_nsfw)
+        view = CharacterAppearanceEditView(self.owner_id, char, allow_nsfw=allow_nsfw, session=active_session)
         await interaction.response.send_message(embed=view.build_embed(), view=view, ephemeral=True)
 
     async def on_timeout(self):
@@ -963,27 +1097,43 @@ class CustomRaceModal(discord.ui.Modal, title="Describe Your Custom Race"):
         placeholder="Physical traits, species quirks, fur/tail features, or sensory traits",
         max_length=300, required=False)
 
-    def __init__(self, name: str, gender: str, scenario: str = "fantasy"):
+    def __init__(self, name: str, gender: str, scenario: str = "fantasy", age_group: str = "young_adult"):
         super().__init__()
         self.name = name
         self.gender = gender
         self.scenario = scenario
+        self.age_group = _normalize_player_age_group(age_group)
 
     async def on_submit(self, interaction: discord.Interaction):
         race = str(self.race_name)
         desc = str(self.race_desc)
-        view = StatAllocationView(interaction.user.id, self.name, self.gender, race=race, race_description=desc, scenario=self.scenario)
+        view = StatAllocationView(
+            interaction.user.id,
+            self.name,
+            self.gender,
+            race=race,
+            race_description=desc,
+            scenario=self.scenario,
+            age_group=self.age_group,
+        )
         await interaction.response.send_message(
             content=f"Race: **{race}** -- {desc}\n\nNow allocate your stats:", embed=view.build_embed(), view=view, ephemeral=True)
 
 
 class RaceSelectView(discord.ui.View):
-    def __init__(self, name: str, gender: str, scenario: str = "fantasy"):
+    def __init__(self, name: str, gender: str, scenario: str = "fantasy", age_group: str = "young_adult"):
         super().__init__(timeout=180)
+        from mechanics.social.roster_tags import is_school_scenario
+
         self.name = name
         self.gender = gender
         self.scenario = scenario
+        self.age_group = _normalize_player_age_group(age_group)
+        self.age_locked_by_scenario = is_school_scenario(self.scenario)
+        self._rebuild()
 
+    def _rebuild(self):
+        self.clear_items()
         races = [
             "Human", "Elf", "Dwarf", "Dark Elf", "Orc", "Goblin", "Gnome", "Halfling",
             "Beastfolk / Anthro", "Half-Beast / Hybrid", "Cyborg", "Android / Synth", "Mutant", "Alien",
@@ -993,16 +1143,48 @@ class RaceSelectView(discord.ui.View):
         options.append(discord.SelectOption(
             label="Custom Race...", value="__custom__", description="Type your own race/species & traits"))
 
-        select = discord.ui.Select(placeholder="Choose your race/species...", options=options)
+        select = discord.ui.Select(placeholder="Choose your race/species...", options=options, row=0)
         select.callback = self._on_select
         self.add_item(select)
+
+        if not self.age_locked_by_scenario:
+            age_options = [
+                discord.SelectOption(
+                    label=f"{label} ({hint})",
+                    value=val,
+                    default=(val == self.age_group),
+                )
+                for val, label, hint in _PLAYER_AGE_GROUP_OPTIONS
+            ]
+            age_select = discord.ui.Select(
+                placeholder="Age Group (optional — default Young Adult)",
+                options=age_options,
+                row=1,
+            )
+            age_select.callback = self._on_age_select
+            self.add_item(age_select)
+
+    async def _on_age_select(self, interaction: discord.Interaction):
+        self.age_group = _normalize_player_age_group(interaction.data["values"][0])
+        self._rebuild()
+        await interaction.response.edit_message(view=self)
 
     async def _on_select(self, interaction: discord.Interaction):
         value = interaction.data["values"][0]
         if value == "__custom__":
-            await interaction.response.send_modal(CustomRaceModal(self.name, self.gender, scenario=self.scenario))
+            await interaction.response.send_modal(
+                CustomRaceModal(self.name, self.gender, scenario=self.scenario, age_group=self.age_group)
+            )
         else:
-            view = StatAllocationView(interaction.user.id, self.name, self.gender, race=value, race_description="", scenario=self.scenario)
+            view = StatAllocationView(
+                interaction.user.id,
+                self.name,
+                self.gender,
+                race=value,
+                race_description="",
+                scenario=self.scenario,
+                age_group=self.age_group,
+            )
             await interaction.response.edit_message(
                 content=f"Race: **{value}**.\n\nNow allocate your stats:", embed=view.build_embed(), view=view)
 
@@ -1017,10 +1199,17 @@ class CustomGenderModal(discord.ui.Modal, title="Describe Your Gender"):
         self.scenario = scenario
 
     async def on_submit(self, interaction: discord.Interaction):
+        from mechanics.social.roster_tags import is_school_scenario
+
         gender = str(self.gender_text)
         view = RaceSelectView(self.name, gender, scenario=self.scenario)
+        school_note = (
+            "\n*(Age Group is locked to Teen in school scenarios.)*"
+            if is_school_scenario(self.scenario)
+            else ""
+        )
         await interaction.response.send_message(
-            content=f"Gender: **{gender}**. Now select your race/species:", view=view, ephemeral=True)
+            content=f"Gender: **{gender}**. Now select your race/species:{school_note}", view=view, ephemeral=True)
 
 
 class GenderSelectView(discord.ui.View):
@@ -1041,9 +1230,16 @@ class GenderSelectView(discord.ui.View):
         if value == "__custom__":
             await interaction.response.send_modal(CustomGenderModal(self.name, scenario=self.scenario))
         else:
+            from mechanics.social.roster_tags import is_school_scenario
+
             view = RaceSelectView(self.name, value, scenario=self.scenario)
+            school_note = (
+                "\n*(Age Group is locked to Teen in school scenarios.)*"
+                if is_school_scenario(self.scenario)
+                else ""
+            )
             await interaction.response.edit_message(
-                content=f"Gender: **{value}**. Now select your race/species:", view=view)
+                content=f"Gender: **{value}**. Now select your race/species:{school_note}", view=view)
 
 
 class ScenarioSelectView(discord.ui.View):
@@ -1261,7 +1457,19 @@ class CharacterCog(commands.Cog):
                 "You don't have a character yet. Use `/character create` first.", ephemeral=True)
             return
         equipment = await adb(db.get_equipment, interaction.user.id)
-        embed = build_character_sheet_embed(char, equipment)
+        active_session = None
+        if char.get("active_session_id"):
+            active_session = await adb(db.get_session, int(char["active_session_id"]))
+        elif char.get("user_id"):
+            active_sid = await adb(db.get_active_session_id_for_user, int(char["user_id"]))
+            if active_sid:
+                active_session = await adb(db.get_session, int(active_sid))
+        embed = await adb(
+            build_character_sheet_embed,
+            char,
+            equipment,
+            session=active_session or {"scenario": char.get("scenario", "fantasy")},
+        )
         await interaction.response.send_message(embed=embed, view=CharacterSheetView(interaction.user.id))
 
     @character_group.command(name="appearance", description="Customize your character's height, physique, and appearance")
@@ -1274,8 +1482,15 @@ class CharacterCog(commands.Cog):
         from scenario_data import is_nsfw_scenario
         from cogs.scenario_picker import channel_allows_nsfw
 
+        active_session = None
+        if char.get("active_session_id"):
+            active_session = await adb(db.get_session, int(char["active_session_id"]))
+        elif char.get("user_id"):
+            active_sid = await adb(db.get_active_session_id_for_user, int(char["user_id"]))
+            if active_sid:
+                active_session = await adb(db.get_session, int(active_sid))
         allow_nsfw = is_nsfw_scenario(char.get("scenario", "fantasy")) and channel_allows_nsfw(interaction.channel)
-        view = CharacterAppearanceEditView(interaction.user.id, char, allow_nsfw=allow_nsfw)
+        view = CharacterAppearanceEditView(interaction.user.id, char, allow_nsfw=allow_nsfw, session=active_session)
         await interaction.response.send_message(embed=view.build_embed(), view=view, ephemeral=True)
 
     @character_group.command(name="delete", description="Delete your character (irreversible)")

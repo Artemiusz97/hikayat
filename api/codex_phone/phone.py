@@ -16,6 +16,8 @@ from mechanics.combat.items import (
 from mechanics.system.concurrency import distributed_adventure_lock, distributed_session_lock
 from mechanics.social.folklore_roster import has_spirit_relay_contact
 from mechanics.social.origin_mode import resolve_player_age_profile
+from mechanics.social.roster_tags import is_child_age_group, is_child_record, resolve_record_age_group
+from mechanics.system.phone.dm_grounding import is_child_dm_intent_blocked, is_child_dm_text_blocked
 from mechanics.world.world_events.spirit_realm_events import (
     get_spirit_relay_static_note,
     is_spirit_relay_static_active,
@@ -155,6 +157,10 @@ async def get_phone_state(session_id: int, user_id: int = Query(...), request: R
                 except Exception:
                     _uc_bi = {}
             uc_bi_dict = _uc_bi if isinstance(_uc_bi, dict) else {}
+            uc_scen_ph = str((session or {}).get("scenario") or "fantasy")
+            uc_age_ph = resolve_record_age_group(uc_copy, scen_key=uc_scen_ph)
+            uc_copy["age_group"] = uc_age_ph
+            uc_copy["is_child_contact"] = is_child_age_group(uc_age_ph)
             uc_copy["spirit_relay_unlocked"] = has_spirit_relay_contact(uc_copy)
             uc_copy["folklore_village"] = str(uc_bi_dict.get("folklore_village") or "")
             uc_copy["is_blocked_contact"] = is_contact_blocked(uc_copy)
@@ -412,7 +418,8 @@ async def discover_peerpulse_profile(session_id: int, req: PeerPulseDiscoverRequ
 @router.post("/api/phone/{session_id}/peerpulse/friend-request")
 async def send_peerpulse_friend_request(session_id: int, req: PeerPulseFriendRequest, request: Request = None):
     """Resolves a PeerPulse friend request using CHA + mutual friend / shared club / sibling bonuses."""
-    pre_session, canonical_id = await verify_session_participant(request, session_id, req.user_id)
+    pre_session, eff_uid = await verify_session_participant(request, session_id, req.user_id)
+    canonical_id = await adb(db.resolve_canonical_user_id, eff_uid)
     req_prof = req.profile if isinstance(req.profile, dict) else {}
     target_query = str(req_prof.get("npc_id") or req_prof.get("name") or "").strip()
     if not target_query:
@@ -458,6 +465,10 @@ async def send_peerpulse_friend_request(session_id: int, req: PeerPulseFriendReq
                 except Exception:
                     _uc_bi = {}
             uc_bi_dict = _uc_bi if isinstance(_uc_bi, dict) else {}
+            uc_scen_ph = str((session or {}).get("scenario") or "fantasy")
+            uc_age_ph = resolve_record_age_group(uc_copy, scen_key=uc_scen_ph)
+            uc_copy["age_group"] = uc_age_ph
+            uc_copy["is_child_contact"] = is_child_age_group(uc_age_ph)
             uc_copy["spirit_relay_unlocked"] = has_spirit_relay_contact(uc_copy)
             uc_copy["folklore_village"] = str(uc_bi_dict.get("folklore_village") or "")
             uc_copy["is_blocked_contact"] = is_contact_blocked(uc_copy)
@@ -465,7 +476,7 @@ async def send_peerpulse_friend_request(session_id: int, req: PeerPulseFriendReq
             if not uc_copy.get("debug_revealed"):
                 if not phone_fow_loaded:
                     phone_fow_loaded = True
-                    ph_uid = int(req.user_id or 0)
+                    ph_uid = int(canonical_id or 0)
                     ph_set = await adb(db.get_settings, ph_uid) if ph_uid else {}
                     ph_dbg = bool((ph_set or {}).get("debug_reveal_all_info", 0))
                     ph_cid = int(char_id or 0)
@@ -509,7 +520,7 @@ async def send_peerpulse_friend_request(session_id: int, req: PeerPulseFriendReq
     return {
         "success": True,
         **res,
-        "profile": req.profile,
+        "profile": server_profile,
         "contacts": unlocked_contacts,
     }
 
@@ -517,9 +528,10 @@ async def send_peerpulse_friend_request(session_id: int, req: PeerPulseFriendReq
 @router.get("/api/phone/{session_id}/peerpulse/suggestions")
 async def get_peerpulse_suggestions(session_id: int, user_id: int = Query(...), request: Request = None):
     """Fetches suggested student peers for PeerPulse Graph."""
-    session, _ = await verify_session_participant(request, session_id, user_id)
+    session, eff_uid = await verify_session_participant(request, session_id, user_id)
+    canonical_id = await adb(db.resolve_canonical_user_id, eff_uid)
     await ensure_realm_comms_available(session_id, session=session)
-    suggestions = await adb(get_suggested_peers, session_id, user_id)
+    suggestions = await adb(get_suggested_peers, session_id, canonical_id)
     import scenario_data as _sd_sugg
 
     scen_sugg = session.get("scenario", "")
@@ -701,12 +713,24 @@ async def send_npc_message(session_id: int, npc_id: str, req: PhoneMessageReques
                     detail=f"No mortal signal — only befriended Spirit Relay or met Ossuary contacts can receive messages from {dm_realm_label}.",
                 )
 
+        is_child_dm = is_child_record(contact, scen_key=scen_key)
+        if is_child_dm and (
+            is_child_dm_intent_blocked(req.intent)
+            or is_child_dm_text_blocked(text)
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail="Romantic or intimate messaging is not allowed for child contacts.",
+            )
+
         if not text or text == "__auto__":
             text = await generate_player_chat_message(session, dict(contact), player_char, req.intent)
             if not text:
                 raise HTTPException(status_code=400, detail="Message cannot be empty")
 
         intent = req.intent or detect_custom_message_intent(text)
+        if is_child_dm and is_child_dm_intent_blocked(intent):
+            intent = "chat"
         reply_data = await generate_contact_dm_reply(
             session=session,
             contact=dict(contact),

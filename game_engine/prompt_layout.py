@@ -61,6 +61,7 @@ TURN NARRATION RULES:
   * Male characters strictly use `he/him/his`; female characters strictly use `she/her/hers` (never invert or use singular `they/them` for canon binary characters).
   * Pure humans/humanoids NEVER exhibit animal ears, tails, fur, paws, claws, or purring; animal traits belong strictly to beastfolk/hybrid species (and beastfolk dyed hair contrasts with their natural body fur/scales).
   * Respect canonical anatomy and undergarment states: if an NPC is Commando or Bra-less, NEVER invent phantom panties or bras; never proactively describe unrevealed intimate traits before disclosure or undressing.
+  * Apparent `age_group` (`child|teen|young_adult|adult|middle_aged|elder`, defaulting to `young_adult` outside school scenarios; apparent physical stage for long-lived/immortal races) is immutable; `child` characters MUST remain strictly platonic with zero sexualized traits or romance.
   * When an NPC is asked about romantic history, suitors, or virginity, speak truthfully from their profile (zero fabricated exes for virgins). Romantic banter must respect the protagonist's canon gender.
   * When an inquiry into an NPC's personal or intimate profile (`sensitive_spots`, `turn_ons`, `fetishes`, `intimate_demeanor`, `intimate_dynamic`) SUCCEEDS, voice those concrete details explicitly in dialogue/prose rather than vague placeholders.
 - **Forward Temporal Momentum & Dialogue Craft:**

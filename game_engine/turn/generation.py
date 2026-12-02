@@ -535,7 +535,7 @@ async def generate_opening_scene(session: dict, party: list) -> OpeningScene:
         f"{time_prompt_block}\n"
         f"PHYSICAL CONTINUITY ANCHOR:\n{phys_anchor}\n\n"
         f"Begin adventure for {'party' if len(party) > 1 else 'character'}.\n\n"
-        f"CHARACTER SHEET(S):\n{game_engine._party_sheet_text(party)}\n"
+        f"CHARACTER SHEET(S):\n{game_engine._party_sheet_text(party, session=session)}\n"
         f"{choice_directive}\n"
         f"Respond with one valid JSON object matching the OUTPUT SCHEMA in the system prompt."
     )

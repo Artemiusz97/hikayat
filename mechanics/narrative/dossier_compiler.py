@@ -480,6 +480,12 @@ def _resolve_and_register_quest_cast_npc(
         is_prohibited_teen_civilian_workplace,
         is_teen_student_civilian,
     )
+    from mechanics.social.roster_tags import (
+        AGE_GROUP_YOUNG_ADULT,
+        derive_age_group,
+        is_adult_age_group,
+        normalize_age_group,
+    )
 
     is_hs_scen = bool(
         scenario_data.is_high_school_scenario(scen_key)
@@ -489,13 +495,26 @@ def _resolve_and_register_quest_cast_npc(
     is_adult_emp = is_prohibited_teen_civilian_role(resolved_role) or is_prohibited_teen_civilian_workplace(
         resolved_wp_nid, ""
     )
-    resolved_age_group = str(
-        ex_c_bi.get("age_group")
-        or ex_r_bi.get("age_group")
-        or ("teen" if (is_hs_scen and not is_adult_emp and slot_role in ("informant", "accomplice", "witness")) else "adult")
-    ).strip()
+    existing_age = normalize_age_group(ex_c_bi.get("age_group") or ex_r_bi.get("age_group"))
+    if existing_age:
+        resolved_age_group = existing_age
+    elif is_hs_scen and not is_adult_emp and slot_role in ("informant", "accomplice", "witness"):
+        resolved_age_group = derive_age_group(role=resolved_role, scen_key=scen_key)
+    else:
+        resolved_age_group = derive_age_group(
+            role=resolved_role,
+            social_role_type="adult_service",
+            scen_key=scen_key,
+        )
     if is_adult_emp and not (ex_c_bi.get("is_special_agent") or ex_r_bi.get("is_special_agent")):
-        resolved_age_group = "adult"
+        if not is_adult_age_group(resolved_age_group):
+            resolved_age_group = derive_age_group(
+                role=resolved_role,
+                social_role_type="adult_service",
+                scen_key=scen_key,
+            )
+            if not is_adult_age_group(resolved_age_group):
+                resolved_age_group = AGE_GROUP_YOUNG_ADULT
 
     ex_wr_gender = normalize_gender(
         (ex_roster.get("gender") if isinstance(ex_roster, dict) else "") or ex_r_bi.get("gender") or ""

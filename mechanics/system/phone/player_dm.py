@@ -7,6 +7,8 @@ import scenario_data
 import mechanics.system.phone
 from game_engine.prompt_layout import build_side_channel_language_directive
 from typing import Any, Dict, List, Optional
+from mechanics.social.roster_tags import is_child_record
+from .dm_grounding import is_child_dm_intent_blocked
 from .media_captions import (
     generate_player_casual_photo,
     generate_player_spicy_photo
@@ -153,6 +155,12 @@ async def generate_player_chat_message(
     track = contact.get("track", "platonic")
     is_romantic = str(track).lower() == "romantic"
     scen_key = session.get("scenario", "fantasy")
+    is_child_contact = is_child_record(contact, scen_key=scen_key)
+    if is_child_contact:
+        track = "platonic"
+        is_romantic = False
+        if is_child_dm_intent_blocked(intent):
+            intent = "chat"
     char_name = player_char.get("name", "Hero")
 
     basic = contact.get("basic_info", {})
@@ -240,7 +248,7 @@ async def generate_player_chat_message(
             intent_directive = f"Ask {contact_name} if they have heard any interesting rumors, gossip, or intel today."
         elif intent in ("photo_ask", "ask_photo", "photo"):
             intent_directive = f"Ask {contact_name} to send you a quick photo of what they are up to right now."
-        elif intent in ("spicy_ask", "ask_spicy", "nsfw_photo", "nsfw_video"):
+        elif (not is_child_contact) and intent in ("spicy_ask", "ask_spicy", "nsfw_photo", "nsfw_video"):
             intent_directive = f"Request a dignified portrait of {contact_name} while strictly honoring `[HIERARCHY OVERRIDE]`." if _dm_hier_dir else f"Flirtatiously ask {contact_name} to send you a spicy photo."
 
         special_meetup_rule = ""
@@ -327,7 +335,7 @@ async def generate_player_chat_message(
 
             user_prompt,
             temperature=0.85,
-            is_nsfw=scenario_data.uses_nsfw_model(scen_key),
+            is_nsfw=(False if is_child_contact else scenario_data.uses_nsfw_model(scen_key)),
             use_utility=True
         )
         player_msg = (result.get("message") or "").strip()
@@ -365,12 +373,12 @@ async def generate_player_chat_message(
     if intent in ("photo_send", "send_photo"):
         photo_obj = generate_player_casual_photo(current_loc)
         return f"Here's what I'm up to right now! {photo_obj['display_text']}"
-    elif intent in ("spicy_send", "send_spicy", "nsfw_send"):
+    elif (not is_child_contact) and intent in ("spicy_send", "send_spicy", "nsfw_send"):
         photo_obj = generate_player_spicy_photo(player_char)
         return f"Thinking of you... {photo_obj['display_text']}"
     elif intent in ("photo_ask", "ask_photo", "photo"):
         return f"Hey {contact_name}! What are you up to right now? Send me a quick photo! 😊"
-    elif intent in ("spicy_ask", "ask_spicy", "nsfw_photo", "nsfw_video"):
+    elif (not is_child_contact) and intent in ("spicy_ask", "ask_spicy", "nsfw_photo", "nsfw_video"):
         return "Thinking of you... can you send me a spicy photo? 😉"
 
     # 2. Rumor / Intel

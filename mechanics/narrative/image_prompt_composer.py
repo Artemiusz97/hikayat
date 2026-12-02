@@ -23,6 +23,15 @@ from mechanics.social.persona import (
     normalize_physique,
     normalize_stature_tier,
 )
+from mechanics.social.roster_tags import (
+    AGE_GROUP_ADULT,
+    AGE_GROUP_CHILD,
+    AGE_GROUP_ELDER,
+    AGE_GROUP_MIDDLE_AGED,
+    is_child_age_group,
+    normalize_age_group,
+    resolve_record_age_group,
+)
 
 logger = logging.getLogger("hikayat.image_composer")
 
@@ -296,11 +305,106 @@ def format_physique_tags(
     return ", ".join(parts)
 
 
+_CHILD_NEGATIVE_EXTRA = "nsfw, nude, nipples, explicit, underwear, lingerie, suggestive"
+_CHILD_SFW_STRIP_RE = re.compile(
+    r"\b(?:"
+    r"nsfw|explicit|erotic|lewd|suggestive|seductive|alluring|sensual|aroused|"
+    r"intimate\s+(?:atmosphere|lighting|mood)|romantic\s+mood|soft\s+bedroom\s+glow|"
+    r"nude|naked|nudity|topless|bottomless|bare\s+chest|bare\s+shoulders|"
+    r"nipples?|areolae?|lingerie|undergarments?|underwear|panties|"
+    r"no\s+panties|no\s+underwear|no\s+bra|bra-?less|bra|brassiere|thong|boxers|briefs|corset|garter|"
+    r"cleavage|sideboob|underboob|breasts?|boobs?|bust|busty|flat\s+chest|"
+    r"penis|phallus|cock|bulge|crotch|genitals?|vagina|pussy|vulva|"
+    r"ass|butt|buttocks|wide\s+hips|thick\s+thighs|voluptuous|curvy|"
+    r"provocative|revealing|disheveled\s+clothes|messy\s+outfit|"
+    r"bath\s+towel\s+wrapped\s+around\s+body|swimwear|bikini"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def _resolve_profile_age_group(profile: Mapping[str, Any] | None) -> str:
+    """Resolves normalized 6-tier age_group from NPC profile, appearance, basic_info, numeric age, or role/grade."""
+    if not isinstance(profile, Mapping) or not profile:
+        return ""
+    scen_val = str(profile.get("_scenario") or profile.get("scenario") or "")
+    raw_race = str(profile.get("raw_race") or "")
+    if not raw_race and isinstance(profile.get("basic_info"), Mapping):
+        raw_race = str(profile["basic_info"].get("raw_race") or "")
+    return resolve_record_age_group(
+        profile,
+        scen_key=scen_val,
+        raw_race=raw_race,
+        default_derive=True,
+    )
+
+
+def _strip_child_nsfw_tags(text: str) -> str:
+    """Strips NSFW, suggestive, undergarment, or intimate anatomy tokens while preserving BREAK markers."""
+    if not text:
+        return ""
+    kept: List[str] = []
+    seen_non_break: set[str] = set()
+    for raw_tok in str(text).split(","):
+        tok = raw_tok.strip()
+        if not tok:
+            continue
+        if tok.upper() == "BREAK":
+            kept.append("BREAK")
+            continue
+        if _CHILD_SFW_STRIP_RE.search(tok):
+            continue
+        low = tok.lower()
+        if low in seen_non_break:
+            continue
+        seen_non_break.add(low)
+        kept.append(tok)
+    return ", ".join(kept)
+
+
+def format_age_group_tags(age_group: str = "", gender: str = "", race: str = "") -> str:
+    """Maps 6-tier age_group to calibrated Danbooru age tags (skipping feral beastfolk & teen/young_adult)."""
+    r_low = str(race or "").strip().lower()
+    if r_low in ("kitsune:myobu_fox", "ghoul:canid"):
+        return ""
+    ag = normalize_age_group(age_group)
+    if ag == AGE_GROUP_CHILD:
+        return "young child"
+    if not ag or ag not in (AGE_GROUP_ADULT, AGE_GROUP_MIDDLE_AGED, AGE_GROUP_ELDER):
+        return ""
+    is_fem = is_female_gender(gender)
+    is_m = (not is_fem) and is_male_gender(gender)
+    if ag == AGE_GROUP_ADULT:
+        if is_fem:
+            return "mature female"
+        if is_m:
+            return "mature male"
+        return "mature adult"
+    if ag == AGE_GROUP_MIDDLE_AGED:
+        if is_fem:
+            return "mature female, older woman"
+        if is_m:
+            return "middle-aged man, mature male"
+        return "middle-aged, mature"
+    if ag == AGE_GROUP_ELDER:
+        if is_fem:
+            return "elderly, old woman, wrinkles"
+        if is_m:
+            return "elderly, old man, wrinkles"
+        return "elderly, wrinkles"
+    return ""
+
+
 def format_npc_appearance_tags(npc_data: Dict[str, Any], intimate_context: bool = False) -> str:
     """Extracts physical Danbooru tags for an NPC from their appearance dictionary."""
     app = npc_data.get("appearance") or {}
     if not isinstance(app, dict):
         app = {}
+
+    npc_age_group = _resolve_profile_age_group(npc_data)
+    is_child_npc = is_child_age_group(npc_age_group)
+    if is_child_npc:
+        intimate_context = False
 
     tags: List[str] = []
 
@@ -320,6 +424,14 @@ def format_npc_appearance_tags(npc_data: Dict[str, Any], intimate_context: bool 
     )
     if spec_tags:
         tags.append(spec_tags)
+
+    age_tags = format_age_group_tags(
+        npc_age_group,
+        gender=str(npc_data.get("gender") or ""),
+        race=r_low_npc,
+    )
+    if age_tags:
+        tags.append(age_tags)
 
     # 2. Eye Color
     eye_col = app.get("eye_color") or ""
@@ -375,8 +487,22 @@ def format_npc_appearance_tags(npc_data: Dict[str, Any], intimate_context: bool 
 
     # 6. Outfit & Clothing State
     outfit = app.get("outfit_style") or ""
-    clothing_state = npc_data.get("_clothing_state") or {}
+    clothing_state = dict(npc_data.get("_clothing_state") or {})
     active_preset = str(npc_data.get("_active_outfit_preset") or "")
+    if is_child_npc:
+        for slot_k in ("top", "bottom"):
+            slot_val = str(clothing_state.get(slot_k) or "").strip()
+            slot_low = slot_val.lower()
+            if (
+                not slot_val
+                or slot_low in ("none", "removed", "nude", "naked", "bare", "topless", "bottomless", "undressed")
+                or _CHILD_SFW_STRIP_RE.search(slot_val)
+            ):
+                clothing_state[slot_k] = "clothed"
+        clothing_state.pop("under_top", None)
+        clothing_state.pop("under_bottom", None)
+        if any(p in active_preset.lower() for p in ("bath", "swim")):
+            active_preset = ""
     top_state = str(clothing_state.get("top", "clothed")).lower()
     bot_state = str(clothing_state.get("bottom", "clothed")).lower()
     live_wardrobe_tags = _synthesize_sdxl_wardrobe_tags(
@@ -392,13 +518,15 @@ def format_npc_appearance_tags(npc_data: Dict[str, Any], intimate_context: bool 
             tags.append(outfit)
         else:
             tags.append("shrine suzu bell collar")
-        return _join_tags(tags)
+        _fox_joined = _join_tags(tags)
+        return _strip_child_nsfw_tags(_fox_joined) if is_child_npc else _fox_joined
     if is_ghoul_canid:
         if outfit and any(kw in outfit.lower() for kw in ("collar", "tag", "chain", "silver")):
             tags.append(outfit)
         else:
             tags.append("iron-silver pack collar")
-        return _join_tags(tags)
+        _canid_joined = _join_tags(tags)
+        return _strip_child_nsfw_tags(_canid_joined) if is_child_npc else _canid_joined
 
     phys_tags = format_physique_tags(
         str(app.get("physique") or ""),
@@ -421,15 +549,15 @@ def format_npc_appearance_tags(npc_data: Dict[str, Any], intimate_context: bool 
             if not any(bad_w in t.lower() for bad_w in ("chubby", "plump", "overweight", "fat", "heavy build"))
         ]
 
-    if top_state in ("off", "removed") and bot_state in ("off", "removed"):
+    if (not is_child_npc) and top_state in ("off", "removed") and bot_state in ("off", "removed"):
         tags.append("nude")
-    elif "disheveled" in top_state or "disheveled" in bot_state:
+    elif (not is_child_npc) and ("disheveled" in top_state or "disheveled" in bot_state):
         tags.append("disheveled clothes, messy outfit")
         tags.extend(live_wardrobe_tags)
-    elif top_state in ("off", "removed"):
+    elif (not is_child_npc) and top_state in ("off", "removed"):
         tags.append("topless, bare chest")
         tags.extend(live_wardrobe_tags)
-    elif bot_state in ("off", "removed"):
+    elif (not is_child_npc) and bot_state in ("off", "removed"):
         tags.append("bottomless")
         tags.extend(live_wardrobe_tags)
     elif live_wardrobe_tags:
@@ -459,7 +587,7 @@ def format_npc_appearance_tags(npc_data: Dict[str, Any], intimate_context: bool 
             pass
 
     # 7. Assets (if intimate/NSFW context)
-    if intimate_context and not is_feral_rear_excluded(r_low_npc):
+    if intimate_context and (not is_child_npc) and not is_feral_rear_excluded(r_low_npc):
         if str(npc_data.get("gender", "")).lower() in ("female", "f", "woman", "girl"):
             raw_breast = str(app.get("breast_size") or "").strip()
             if raw_breast and raw_breast.lower() not in ("none", "unknown", "n/a", ""):
@@ -487,7 +615,10 @@ def format_npc_appearance_tags(npc_data: Dict[str, Any], intimate_context: bool 
             elif r_tier == "huge":
                 tags.append("curvy ass, wide hips" if is_bunian else "huge ass, wide hips, thick thighs")
 
-    return _join_tags(tags)
+    joined = _join_tags(tags)
+    if is_child_npc:
+        return _strip_child_nsfw_tags(joined)
+    return joined
 
 
 def format_expression_tags(check_tier: str = "", action_label: str = "", intimate_context: bool = False) -> str:
@@ -963,7 +1094,7 @@ def format_mood_tags(
 
 
 def _get_npc_profile(session_id: int, npc_name: str, session: Dict[str, Any]) -> Dict[str, Any]:
-    """Retrieves or builds the NPC profile dict from DB contacts or session current_npcs."""
+    """Retrieves or builds the NPC profile dict from DB contacts, world roster, or session current_npcs."""
     clean_name = str(npc_name or "").strip()
     profile = {"name": clean_name}
 
@@ -972,9 +1103,12 @@ def _get_npc_profile(session_id: int, npc_name: str, session: Dict[str, Any]) ->
     for entry in curr_npcs:
         if isinstance(entry, dict) and entry.get("name") and entry["name"].strip().lower() == clean_name.lower():
             profile.update(entry)
+            _e_ag = _resolve_profile_age_group(entry)
+            if _e_ag and not profile.get("age_group"):
+                profile["age_group"] = _e_ag
             break
 
-    # 2. Check DB contacts
+    # 2. Check DB contacts and world_roster fallback
     if session_id:
         try:
             contact = db.get_contact(session_id, clean_name)
@@ -991,8 +1125,39 @@ def _get_npc_profile(session_id: int, npc_name: str, session: Dict[str, Any]) ->
                     profile["appearance"] = p_app
                 if not profile.get("description") and contact.get("basic_info"):
                     profile["description"] = contact["basic_info"].get("description", "")
+                if not profile.get("age_group"):
+                    _c_ag = _resolve_profile_age_group(contact)
+                    if _c_ag:
+                        profile["age_group"] = _c_ag
         except Exception as e:
             logger.debug("Failed to fetch contact for %s: %s", clean_name, e)
+
+        try:
+            roster_row = db.get_world_roster_npc(session_id, clean_name)
+            if roster_row:
+                if not profile.get("race") and roster_row.get("race"):
+                    profile["race"] = roster_row["race"]
+                if not profile.get("gender") and roster_row.get("gender"):
+                    profile["gender"] = roster_row["gender"]
+                if not profile.get("species") and roster_row.get("species"):
+                    profile["species"] = roster_row["species"]
+                if not profile.get("role") and roster_row.get("role"):
+                    profile["role"] = roster_row["role"]
+                if isinstance(roster_row.get("appearance"), dict) and roster_row["appearance"]:
+                    p_app = dict(profile.get("appearance") or {})
+                    for _ak, _av in roster_row["appearance"].items():
+                        if _ak not in p_app or not p_app.get(_ak):
+                            p_app[_ak] = _av
+                    profile["appearance"] = p_app
+                _r_basic = roster_row.get("basic_info") if isinstance(roster_row.get("basic_info"), dict) else {}
+                if not profile.get("description") and _r_basic.get("description"):
+                    profile["description"] = _r_basic.get("description", "")
+                if not profile.get("age_group"):
+                    _r_ag = _resolve_profile_age_group(roster_row)
+                    if _r_ag:
+                        profile["age_group"] = _r_ag
+        except Exception as e:
+            logger.debug("Failed to fetch world_roster NPC for %s: %s", clean_name, e)
 
     return profile
 
@@ -1184,13 +1349,34 @@ def compose_turn_image_prompt(
         profile["_clothing_state"] = _f_actor.get("clothing", {})
         profile["_active_outfit_preset"] = _f_actor.get("active_outfit_preset", "")
 
+        has_child_focal = is_child_age_group(_resolve_profile_age_group(profile))
+        eff_intimate = False if has_child_focal else is_intimate
+        eff_env = environment_tags
+        if has_child_focal:
+            eff_mood = format_mood_tags(
+                action=action,
+                outcome=outcome,
+                is_intimate=False,
+                is_combat=bool(nearby_enemies),
+            )
+            eff_env = _strip_child_nsfw_tags(
+                _join_tags(
+                    scenery_archetype_tags,
+                    props_tags,
+                    time_lighting_tags,
+                    weather_tags,
+                    eff_mood,
+                    opening_cues,
+                )
+            )
+
         gender_raw = str(profile.get("gender") or "female").lower()
         if str(profile.get("race") or "").strip().lower() in ("kitsune:myobu_fox", "ghoul:canid"):
             gender_tag = "1animal, no humans"
         else:
             gender_tag = "1girl" if gender_raw in ("female", "f", "woman", "girl") else "1boy"
-        app_tags = format_npc_appearance_tags(profile, intimate_context=is_intimate)
-        expr_tags = format_expression_tags(check_tier, action.get("label", ""), intimate_context=is_intimate)
+        app_tags = format_npc_appearance_tags(profile, intimate_context=eff_intimate)
+        expr_tags = format_expression_tags(check_tier, action.get("label", ""), intimate_context=eff_intimate)
         pose_tags = format_pose_tags(actor_poses.get(focal_name, {}), location=location, focal_point=focal_point)
         camera_tags = "medium shot, upper body, facing viewer, eye level, looking at viewer, shallow depth of field, blurry background, bokeh, cinematic lighting, key visual"
 
@@ -1202,11 +1388,15 @@ def compose_turn_image_prompt(
             expr_tags,
             pose_tags,
             camera_tags,
-            environment_tags
+            eff_env,
         )
+        eff_neg = DEFAULT_NEGATIVE_PROMPT
+        if has_child_focal:
+            solo_prompt = _strip_child_nsfw_tags(solo_prompt)
+            eff_neg = _join_tags(DEFAULT_NEGATIVE_PROMPT, _CHILD_NEGATIVE_EXTRA)
         return ComposedImagePrompt(
             prompt=solo_prompt,
-            negative_prompt=DEFAULT_NEGATIVE_PROMPT,
+            negative_prompt=eff_neg,
             size=DIMENSION_PORTRAIT,
             orientation="portrait",
             focal_npc=focal_name,
@@ -1224,6 +1414,34 @@ def compose_turn_image_prompt(
     p1["_active_outfit_preset"] = _a1.get("active_outfit_preset", "")
     p2["_active_outfit_preset"] = _a2.get("active_outfit_preset", "")
 
+    has_child_focal = (
+        is_child_age_group(_resolve_profile_age_group(p1))
+        or is_child_age_group(_resolve_profile_age_group(p2))
+        or any(
+            is_child_age_group(_resolve_profile_age_group(_get_npc_profile(session_id, _vn, session)))
+            for _vn in valid_npcs[2:]
+        )
+    )
+    eff_intimate = False if has_child_focal else is_intimate
+    eff_env = environment_tags
+    if has_child_focal:
+        eff_mood = format_mood_tags(
+            action=action,
+            outcome=outcome,
+            is_intimate=False,
+            is_combat=bool(nearby_enemies),
+        )
+        eff_env = _strip_child_nsfw_tags(
+            _join_tags(
+                scenery_archetype_tags,
+                props_tags,
+                time_lighting_tags,
+                weather_tags,
+                eff_mood,
+                opening_cues,
+            )
+        )
+
     g1 = "girl" if str(p1.get("gender", "female")).lower() in ("female", "f", "woman", "girl") else "boy"
     g2 = "girl" if str(p2.get("gender", "female")).lower() in ("female", "f", "woman", "girl") else "boy"
 
@@ -1234,9 +1452,9 @@ def compose_turn_image_prompt(
     else:
         count_tag = "1boy, 1girl"
 
-    app1 = format_npc_appearance_tags(p1, intimate_context=is_intimate)
-    app2 = format_npc_appearance_tags(p2, intimate_context=is_intimate)
-    expr1 = format_expression_tags(check_tier, action.get("label", ""), intimate_context=is_intimate)
+    app1 = format_npc_appearance_tags(p1, intimate_context=eff_intimate)
+    app2 = format_npc_appearance_tags(p2, intimate_context=eff_intimate)
+    expr1 = format_expression_tags(check_tier, action.get("label", ""), intimate_context=eff_intimate)
     expr2 = "gentle smile, calm, looking at viewer"
     pose1 = format_pose_tags(actor_poses.get(npc1_name, {}), location=location, focal_point=focal_point)
     pose2 = format_pose_tags(actor_poses.get(npc2_name, {}), location=location, focal_point=focal_point)
@@ -1277,7 +1495,7 @@ def compose_turn_image_prompt(
         style_tags,
         count_tag,
         camera_tags,
-        environment_tags,
+        eff_env,
         extra_ambient
     )
     multi_prompt = (
@@ -1285,10 +1503,14 @@ def compose_turn_image_prompt(
         f"{g1} on the left, {app1}, {expr1}, {pose1}, BREAK, "
         f"{g2} on the right, {app2}, {expr2}, {pose2}"
     )
+    eff_neg = DEFAULT_NEGATIVE_PROMPT
+    if has_child_focal:
+        multi_prompt = _strip_child_nsfw_tags(multi_prompt)
+        eff_neg = _join_tags(DEFAULT_NEGATIVE_PROMPT, _CHILD_NEGATIVE_EXTRA)
 
     return ComposedImagePrompt(
         prompt=multi_prompt,
-        negative_prompt=DEFAULT_NEGATIVE_PROMPT,
+        negative_prompt=eff_neg,
         size=DIMENSION_WIDE,
         orientation="wide",
         focal_npc=npc1_name,
@@ -1340,7 +1562,7 @@ def compose_phone_media_prompt(
     ).strip()
 
     profile = _get_npc_profile(session_id, resolved_name, sess_dict)
-    for key in ("race", "gender", "species", "role", "pact_id", "pact_tier"):
+    for key in ("race", "gender", "species", "role", "age_group", "pact_id", "pact_tier"):
         if contact_dict.get(key) and not profile.get(key):
             profile[key] = contact_dict[key]
     if isinstance(contact_dict.get("appearance"), Mapping):
@@ -1349,7 +1571,7 @@ def compose_phone_media_prompt(
         profile["appearance"] = merged_app
     b_info = contact_dict.get("basic_info")
     if isinstance(b_info, Mapping):
-        for b_key in ("race", "gender", "species", "description", "role"):
+        for b_key in ("race", "gender", "species", "description", "role", "age_group"):
             if b_info.get(b_key) and not profile.get(b_key):
                 profile[b_key] = b_info.get(b_key)
         if isinstance(b_info.get("appearance"), Mapping):
@@ -1357,6 +1579,10 @@ def compose_phone_media_prompt(
             merged_app.update(b_info["appearance"])
             profile["appearance"] = merged_app
     profile["_scenario"] = scen_key
+
+    is_child_contact = is_child_age_group(_resolve_profile_age_group(profile))
+    if is_child_contact:
+        intimate_context = False
 
     gender_raw = str(profile.get("gender") or "female").strip().lower()
     if str(profile.get("race") or "").strip().lower() in ("kitsune:myobu_fox", "ghoul:canid"):
@@ -1386,6 +1612,8 @@ def compose_phone_media_prompt(
         time_desc=time_desc,
     )
     caption_cues = _sanitize_phone_caption_cues(caption)
+    if is_child_contact:
+        caption_cues = _strip_child_nsfw_tags(caption_cues)
 
     prompt = _join_tags(
         BASE_QUALITY_TOKENS,
@@ -1397,10 +1625,12 @@ def compose_phone_media_prompt(
         time_lighting_tags,
         caption_cues,
     )
+    if is_child_contact:
+        prompt = _strip_child_nsfw_tags(prompt)
     negative_prompt = _join_tags(
         DEFAULT_NEGATIVE_PROMPT,
         "phone frame, smartphone bezel, ui, status bar, text overlay",
-        "" if intimate_context else "nsfw, nude, nipples, explicit",
+        _CHILD_NEGATIVE_EXTRA if is_child_contact else ("" if intimate_context else "nsfw, nude, nipples, explicit"),
     )
     return ComposedImagePrompt(
         prompt=prompt,

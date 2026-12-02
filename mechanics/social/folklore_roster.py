@@ -90,11 +90,56 @@ def _build_villager_stats(tier: int, is_mystic: bool = False) -> Dict[str, int]:
     return {"STR": base + 1, "PER": base + 3, "END": base + 1, "CHA": base + 2, "INT": base + 1, "AGI": base + 4, "LUK": base + 1}
 
 
+def _derive_folklore_age_group(
+    spec: Dict[str, Any],
+    *,
+    social_role_type: str = "folklore_villager",
+) -> str:
+    """Derives role-aware 6-tier adult age_group for veiled folklore villagers and crossroads spirits."""
+    from mechanics.social.roster_tags import (
+        AGE_GROUP_YOUNG_ADULT,
+        derive_age_group,
+        is_adult_age_group,
+        normalize_age_group,
+    )
+
+    explicit = normalize_age_group(spec.get("age_group"))
+    if explicit and is_adult_age_group(explicit):
+        return explicit
+
+    slot_low = str(spec.get("slot_key") or spec.get("npc_id") or "").strip().lower()
+    role_parts: List[str] = [
+        str(spec.get("role") or "").strip(),
+        str(spec.get("rank_title") or "").strip(),
+    ]
+    if "elder" in slot_low:
+        role_parts.append("elder")
+    if "guardian" in slot_low:
+        role_parts.append("guardian")
+    if "healer" in slot_low:
+        role_parts.append("healer")
+    if spec.get("merchant_type") or "merchant" in slot_low:
+        role_parts.append("merchant")
+    role_text = " ".join(p for p in role_parts if p)
+
+    is_heir = bool(spec.get("is_royal_heir"))
+    is_sov = bool(spec.get("is_sovereign")) and not is_heir
+    derived = derive_age_group(
+        role=role_text,
+        social_role_type=social_role_type,
+        scen_key="anomalous_incursions",
+        is_sovereign=is_sov,
+        is_royal_heir=is_heir,
+    )
+    return derived if is_adult_age_group(derived) else AGE_GROUP_YOUNG_ADULT
+
+
 def build_villager_basic_info_dict(spec: Dict[str, Any], is_befriended: bool = False) -> Dict[str, Any]:
     """Constructs the canonical `basic_info` payload shared by stage previews and DB hydration."""
     v_key = str(spec.get("folklore_village") or "").strip().lower()
     ghoul_met_relay = v_key == "ghoul"
     relay_ok = bool(is_befriended or ghoul_met_relay)
+    age_grp = _derive_folklore_age_group(spec, social_role_type="folklore_villager")
     return {
         "role": spec["role"],
         "rank_title": spec["rank_title"],
@@ -102,7 +147,7 @@ def build_villager_basic_info_dict(spec: Dict[str, Any], is_befriended: bool = F
         "gender": spec["gender"],
         "race": spec["race"],
         "initial_form": spec.get("initial_form", spec["race"]),
-        "age_group": "adult",
+        "age_group": age_grp,
         "anomalous_npc_tag": "folklore_villager",
         "social_role_type": "folklore_villager",
         "is_folklore_villager": True,
@@ -228,7 +273,7 @@ def _build_kitsune_entry(
         "kitsune_form": initial_form,
     }
     tier = int(slot.get("agent_tier") or 3)
-    return {
+    entry = {
         "npc_id": npc_id,
         "slot_key": s_key,
         "name": full_name,
@@ -263,6 +308,8 @@ def _build_kitsune_entry(
         "hydrated": False,
         "befriended": False,
     }
+    entry["age_group"] = _derive_folklore_age_group(entry, social_role_type="folklore_villager")
+    return entry
 
 
 def _build_bunian_entry(
@@ -337,7 +384,7 @@ def _build_bunian_entry(
         appearance["predetermined_intercourse"] = "virgin"
         appearance["intercourse_experience"] = "virgin"
 
-    return {
+    entry = {
         "npc_id": npc_id,
         "slot_key": s_key,
         "name": full_name,
@@ -374,6 +421,8 @@ def _build_bunian_entry(
         "hydrated": False,
         "befriended": False,
     }
+    entry["age_group"] = _derive_folklore_age_group(entry, social_role_type="folklore_villager")
+    return entry
 
 
 def _build_ghoul_entry(
@@ -460,7 +509,7 @@ def _build_ghoul_entry(
         appearance["intercourse_experience"] = "virgin"
 
     tier = int(slot.get("agent_tier") or 3)
-    return {
+    entry = {
         "npc_id": npc_id,
         "slot_key": s_key,
         "name": full_name,
@@ -499,6 +548,8 @@ def _build_ghoul_entry(
         "hydrated": False,
         "befriended": False,
     }
+    entry["age_group"] = _derive_folklore_age_group(entry, social_role_type="folklore_villager")
+    return entry
 
 
 def _pick_non_sovereign_gender(rng: random.Random, scen_key: str, player_gender: str) -> str:
@@ -960,7 +1011,7 @@ def ensure_spirit_crossroads_roster(
         if npc_id_xr in existing_by_id:
             roster.append(existing_by_id[npc_id_xr])
             continue
-        roster.append({
+        xr_entry = {
             "npc_id": npc_id_xr,
             "slot_key": sk,
             "name": str(slot.get("name") or sk.replace("_", " ").title()),
@@ -979,7 +1030,9 @@ def ensure_spirit_crossroads_roster(
             "initial_affinity": 10,
             "hydrated": False,
             "befriended": False,
-        })
+        }
+        xr_entry["age_group"] = _derive_folklore_age_group(xr_entry, social_role_type="adult_service")
+        roster.append(xr_entry)
     if isinstance(session, dict) and not read_only:
         session["spirit_crossroads_roster"] = roster
     if persist_db and not read_only:
@@ -989,13 +1042,14 @@ def ensure_spirit_crossroads_roster(
 
 def build_crossroads_basic_info_dict(spec: Dict[str, Any], is_befriended: bool = False) -> Dict[str, Any]:
     """Constructs the canonical `basic_info` payload for a neutral Crossroads/Wilds spirit NPC."""
+    age_grp = _derive_folklore_age_group(spec, social_role_type="adult_service")
     return {
         "role": spec.get("role", "Spirit Confluence Resident"),
         "rank_title": spec.get("rank_title", "Confluence Resident"),
         "occupation": spec.get("role", "Spirit Confluence Resident"),
         "gender": spec.get("gender", ""),
         "race": spec.get("race", "spirit_broker"),
-        "age_group": "adult",
+        "age_group": age_grp,
         "anomalous_npc_tag": "civilian",
         "social_role_type": "spirit_crossroads_resident",
         "is_folklore_villager": False,

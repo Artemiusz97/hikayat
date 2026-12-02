@@ -783,7 +783,10 @@
     "skills_generic": "Skills",
     "profile_badge_student": "Teen • Student",
     "profile_badge_agent": "Adult • Field Agent",
-    "profile_badge_adult": "Adult"
+    "profile_badge_adult": "Adult",
+    "age_group_label": "Age Group",
+    "age_group_locked_note": "Locked to Teen by the active school scenario.",
+    "role_field_agent": "Field Agent"
   },
   "settings": {
     "title": "Game Settings",
@@ -1920,6 +1923,8 @@
     "gender_male": "Male",
     "gender_female": "Female",
     "race_label": "Race / Species",
+    "age_group_label": "Age Group",
+    "age_group_hint": "Apparent adult life stage (school scenarios automatically use Teen).",
     "race_human": "Human",
     "race_elf": "Elf",
     "race_dwarf": "Dwarf",

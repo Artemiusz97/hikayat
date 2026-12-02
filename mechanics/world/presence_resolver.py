@@ -404,6 +404,12 @@ def _hydrate_and_backfill_quest_waypoint_npc(
         is_prohibited_teen_civilian_workplace,
         is_teen_student_civilian,
     )
+    from mechanics.social.roster_tags import (
+        AGE_GROUP_YOUNG_ADULT,
+        derive_age_group,
+        is_adult_age_group,
+        normalize_age_group,
+    )
 
     is_hs_scen = bool(
         scenario_data.is_high_school_scenario(ctx.scen_key)
@@ -411,15 +417,30 @@ def _hydrate_and_backfill_quest_waypoint_npc(
     )
     cand_wp = str(wp_node or ctx.eff_node_id or "").strip()
     is_adult_emp = is_prohibited_teen_civilian_role(eff_role) or is_prohibited_teen_civilian_workplace(cand_wp, "")
-    default_age = "teen" if (is_hs_scen and not is_adult_emp and slot_name in ("informant", "accomplice", "witness")) else "adult"
-    eff_age = str(
+    existing_age = normalize_age_group(
         (cast_meta or {}).get("age_group")
         or ex_bi.get("age_group")
         or ex_merged.get("age_group")
-        or default_age
-    ).strip()
+    )
+    if existing_age:
+        eff_age = existing_age
+    elif is_hs_scen and not is_adult_emp and slot_name in ("informant", "accomplice", "witness"):
+        eff_age = derive_age_group(role=eff_role, scen_key=ctx.scen_key)
+    else:
+        eff_age = derive_age_group(
+            role=eff_role,
+            social_role_type="adult_service",
+            scen_key=ctx.scen_key,
+        )
     if is_adult_emp and not (ex_bi.get("is_special_agent") or ex_merged.get("is_special_agent")):
-        eff_age = "adult"
+        if not is_adult_age_group(eff_age):
+            eff_age = derive_age_group(
+                role=eff_role,
+                social_role_type="adult_service",
+                scen_key=ctx.scen_key,
+            )
+            if not is_adult_age_group(eff_age):
+                eff_age = AGE_GROUP_YOUNG_ADULT
 
     if eff_g and not base_stage_rec.get("gender"):
         base_stage_rec["gender"] = eff_g

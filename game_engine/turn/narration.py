@@ -219,11 +219,15 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
             try:
                 lead_char_obj = actions[0].get("char") if actions and isinstance(actions[0], dict) else None
                 party_for_phys = [(lead_char_obj, [])] if isinstance(lead_char_obj, dict) else []
+                _retry_child_blocked = any(
+                    isinstance(a, dict) and a.get("_child_romance_blocked")
+                    for a in (actions or [])
+                )
                 phys_block = build_physical_prompt_block(
                     session,
                     party_for_phys,
                     is_combat=is_combat_retry,
-                    is_nsfw=is_nsfw_scenario(session.get("scenario")),
+                    is_nsfw=(False if _retry_child_blocked else is_nsfw_scenario(session.get("scenario"))),
                     actions=actions,
                 )
                 if phys_block:
@@ -258,7 +262,7 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
                         inv = db.get_inventory(int(inv_uid))
                     except Exception:
                         inv = []
-                ch_sheet_str = f"\n\nPROTAGONIST CHARACTER SHEET:\n{game_engine._character_sheet_text(lead_char_obj, inv)}"
+                ch_sheet_str = f"\n\nPROTAGONIST CHARACTER SHEET:\n{game_engine._character_sheet_text(lead_char_obj, inv, session=session)}"
 
             return h_str, kw_str, c_block, p_block_str, ch_sheet_str, resolved_gender
 
@@ -345,6 +349,21 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
             "- In `@@CHOICES`, generate OPEN EXPLORATION, room inspection, or travel choices. DO NOT generate active dialogue choices."
         )
 
+    _child_blocked_npcs = [
+        str(a.get("_child_romance_blocked_npc") or "a child character").strip()
+        for a in (actions or [])
+        if isinstance(a, dict) and a.get("_child_romance_blocked")
+    ]
+    _has_child_romance_block = bool(_child_blocked_npcs)
+    child_block_directive = ""
+    if _has_child_romance_block:
+        _blocked_names = ", ".join(dict.fromkeys(_child_blocked_npcs))
+        child_block_directive = (
+            f"\n\n[PRE-TURN CHILD SAFETY BLOCK]: The player's romantic or intimate advance involving a child character ({_blocked_names}) "
+            "was BLOCKED by the engine. Narrate an immediate, firm, strictly platonic deflection or mundane interruption. "
+            "NEVER depict romantic, flirtatious, suggestive, or intimate behavior with a child, and generate only strictly platonic/exploration choices."
+        )
+
     frozen_block = (
         f"## FROZEN STATE (Authoritative Facts)\n"
         f"The player took the following action(s):\n{actions_text}\n\n"
@@ -353,11 +372,11 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
     closing_tail = game_engine.build_closing_reminder(session)
     user_prompt = (
         f"Context & Lore:\n{context_str}\n\n{frozen_block}"
-        f"Please generate the narration and next choices now based strictly on the frozen mechanics.{departure_directive}\n\n"
+        f"Please generate the narration and next choices now based strictly on the frozen mechanics.{departure_directive}{child_block_directive}\n\n"
         f"{closing_tail}"
     )
 
-    is_nsfw = uses_nsfw_model(session.get("scenario"))
+    is_nsfw = False if _has_child_romance_block else uses_nsfw_model(session.get("scenario"))
     profile_params = llm_client.resolve_narration_sampling_params(session, is_nsfw=is_nsfw)
     # Temperature bump for manual retries (attempt 1 uses style profile temperature, attempt 2+ bumps above profile)
     retry_temp = None if attempt <= 1 else min(1.2, round(profile_params["temperature"] + (attempt - 1) * 0.15, 2))

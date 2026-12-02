@@ -783,7 +783,10 @@
     "skills_generic": "技能",
     "profile_badge_student": "青少年 • 学生",
     "profile_badge_agent": "成年 • 外勤特工",
-    "profile_badge_adult": "成年"
+    "profile_badge_adult": "成年",
+    "age_group_label": "年龄段",
+    "age_group_locked_note": "当前校园剧本已将其锁定为青少年。",
+    "role_field_agent": "外勤特工"
   },
   "settings": {
     "title": "游戏设置",
@@ -1920,6 +1923,8 @@
     "gender_male": "男",
     "gender_female": "女",
     "race_label": "种族 / 物种",
+    "age_group_label": "年龄段",
+    "age_group_hint": "外显成年人生阶段（校园剧本会自动锁定为青少年）。",
     "race_human": "人类",
     "race_elf": "精灵",
     "race_dwarf": "矮人",

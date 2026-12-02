@@ -553,6 +553,7 @@ def _build_acquaintance_input_dict(
         "role": str(row.get("role") or r_basic.get("role") or "").strip(),
         "gender": str(row.get("gender") or r_basic.get("gender") or "").strip(),
         "race": str(row.get("race") or r_basic.get("race") or "human").strip(),
+        "age_group": str(row.get("age_group") or r_basic.get("age_group") or "").strip(),
         "tier_status": "acquaintance",
         "origin": str(row.get("origin") or "").strip(),
         "affinity_score": score,

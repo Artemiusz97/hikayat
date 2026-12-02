@@ -10,10 +10,19 @@ save slots). Every subsystem must read the origin through these helpers rather
 than re-deriving it from class names or factions.
 """
 
+import json
 from typing import Any, Mapping
 
 import db
 import scenario_data
+
+from .roster_tags import (
+    AGE_GROUP_LABELS,
+    AGE_GROUP_TEEN,
+    AGE_GROUP_YOUNG_ADULT,
+    PLAYER_ADULT_AGE_GROUPS,
+    normalize_age_group,
+)
 
 ORIGIN_ADULT = "adult"
 ORIGIN_STUDENT = "student"
@@ -107,27 +116,50 @@ def is_adult_ahs_operative_fail_closed(
     return normalize_origin_mode(raw_mode) == ORIGIN_ADULT
 
 
+def _parse_appearance_dict(char_dict: Mapping[str, Any]) -> dict[str, Any]:
+    app = char_dict.get("appearance")
+    if isinstance(app, Mapping):
+        return dict(app)
+    if isinstance(app, str) and app.strip():
+        try:
+            parsed = json.loads(app)
+            return dict(parsed) if isinstance(parsed, Mapping) else {}
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return {}
+    return {}
+
+
+def _resolve_player_adult_age_group(
+    char_dict: Mapping[str, Any],
+    app_dict: Mapping[str, Any],
+) -> tuple[str, str]:
+    raw_choice = app_dict.get("age_group") or char_dict.get("age_group")
+    norm = normalize_age_group(raw_choice)
+    chosen = norm if norm in PLAYER_ADULT_AGE_GROUPS else AGE_GROUP_YOUNG_ADULT
+    return chosen, AGE_GROUP_LABELS[chosen]
+
+
 def resolve_player_age_profile(
     session: Mapping[str, Any] | int | None,
     char: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Derive the canonical player age bracket, origin mode, and UI badge from session + character.
+    """Derive the canonical player age bracket, 6-tier age_group, origin mode, and UI badge from session + character.
 
     Rules:
     - Anomalous High: respects `session["origin_mode"]` (`"student"` vs `"adult"`), with legacy
       save fallback to `char["appearance"]["origin_mode"]` and `joined_faction_id == "student_freelancer"`
-      before defaulting to `"adult"`.
-    - Pure high school scenarios (`is_school_scenario`): always `"teen"` / `"student"`.
-    - All other scenarios: always `"adult"` (never student).
+      before defaulting to `"adult"`. Adult agents read optional `char["appearance"]["age_group"]`
+      validated against `PLAYER_ADULT_AGE_GROUPS` (default `"young_adult"`).
+    - Pure high school scenarios (`is_school_scenario`): always `"teen"` / `"student"` (`age_locked_by_scenario=True`).
+    - All other scenarios: adult PC reading optional `char["appearance"]["age_group"]` (default `"young_adult"`).
     """
     sess = _as_session(session)
     char_dict = dict(char) if isinstance(char, Mapping) else {}
+    app_dict = _parse_appearance_dict(char_dict)
     scen_key = str(sess.get("scenario") or "")
 
     if scenario_data.is_anomalous_high_school_scenario(scen_key):
         raw_mode = str(sess.get("origin_mode") or "").strip().lower()
-        app = char_dict.get("appearance")
-        app_dict = app if isinstance(app, Mapping) else {}
         if not raw_mode:
             app_mode = str(app_dict.get("origin_mode") or "").strip().lower()
             if app_mode:
@@ -145,46 +177,54 @@ def resolve_player_age_profile(
             grade = normalize_student_grade(raw_grade)
             return {
                 "age_bracket": "teen",
-                "age_tag": "Teen",
+                "age_group": AGE_GROUP_TEEN,
+                "age_tag": AGE_GROUP_LABELS[AGE_GROUP_TEEN],
                 "origin_mode": ORIGIN_STUDENT,
                 "is_student": True,
                 "is_adult_field_agent": False,
                 "student_grade": grade,
                 "badge_label": "Teen • Student",
+                "age_locked_by_scenario": True,
             }
+        chosen, label = _resolve_player_adult_age_group(char_dict, app_dict)
         return {
             "age_bracket": "adult",
-            "age_tag": "Adult",
+            "age_group": chosen,
+            "age_tag": label,
             "origin_mode": ORIGIN_ADULT,
             "is_student": False,
             "is_adult_field_agent": True,
             "student_grade": None,
-            "badge_label": "Adult • Field Agent",
+            "badge_label": f"{label} • Field Agent",
+            "age_locked_by_scenario": False,
         }
 
     if scenario_data.is_school_scenario(scen_key):
-        app = char_dict.get("appearance")
-        app_dict = app if isinstance(app, Mapping) else {}
         raw_grade = str(sess.get("student_grade") or app_dict.get("student_grade") or "").strip()
         grade = normalize_student_grade(raw_grade) if raw_grade else None
         return {
             "age_bracket": "teen",
-            "age_tag": "Teen",
+            "age_group": AGE_GROUP_TEEN,
+            "age_tag": AGE_GROUP_LABELS[AGE_GROUP_TEEN],
             "origin_mode": ORIGIN_STUDENT,
             "is_student": True,
             "is_adult_field_agent": False,
             "student_grade": grade,
             "badge_label": "Teen • Student",
+            "age_locked_by_scenario": True,
         }
 
+    chosen, label = _resolve_player_adult_age_group(char_dict, app_dict)
     return {
         "age_bracket": "adult",
-        "age_tag": "Adult",
+        "age_group": chosen,
+        "age_tag": label,
         "origin_mode": ORIGIN_ADULT,
         "is_student": False,
         "is_adult_field_agent": False,
         "student_grade": None,
-        "badge_label": "Adult",
+        "badge_label": label,
+        "age_locked_by_scenario": False,
     }
 
 

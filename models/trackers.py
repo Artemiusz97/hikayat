@@ -1,6 +1,46 @@
 from __future__ import annotations
+import re
 from typing import List, Optional, Dict, Literal, Any, Union
 from pydantic import BaseModel, Field, ConfigDict, model_validator, field_validator
+
+_CANONICAL_AGE_GROUPS = frozenset({"child", "teen", "young_adult", "adult", "middle_aged", "elder"})
+_AGE_GROUP_ALIASES = {
+    "kid": "child",
+    "juvenile": "child",
+    "preteen": "child",
+    "pre_teen": "child",
+    "toddler": "child",
+    "teenager": "teen",
+    "adolescent": "teen",
+    "youth": "teen",
+    "student": "teen",
+    "youth_peer": "teen",
+    "youngadult": "young_adult",
+    "ya": "young_adult",
+    "middleaged": "middle_aged",
+    "middle_age": "middle_aged",
+    "mid_aged": "middle_aged",
+    "mid_adult": "middle_aged",
+    "senior": "elder",
+    "elderly": "elder",
+    "old": "elder",
+    "aged": "elder",
+}
+
+
+def _coerce_optional_age_group(v: Any) -> Optional[str]:
+    """Normalize explicit age_group strings into one of the 6 canonical tiers or None."""
+    if v is None or isinstance(v, (bool, int, float, list, dict, tuple, set)):
+        return None
+    s = str(v).replace("\x00", "").strip()
+    while len(s) >= 2 and s[0] == s[-1] and s[0] in ("'", '"'):
+        s = s[1:-1].strip()
+    s = re.sub(r"[\s\-]+", "_", s.lower()).strip("_")
+    if not s or s in ("none", "null", "undefined", "unknown", "n_a", "n/a", "na"):
+        return None
+    if s in _CANONICAL_AGE_GROUPS:
+        return s
+    return _AGE_GROUP_ALIASES.get(s)
 
 
 class DictAccessibleModel(BaseModel):
@@ -89,6 +129,7 @@ class TrackerEntity(DictAccessibleModel):
     social_role_type: Optional[str] = Field(default=None, description="student_peer, faculty_staff, adult_service, or general")
     gender: Optional[str] = Field(default=None)
     age: Optional[Union[int, str]] = Field(default=None)
+    age_group: Optional[str] = Field(default=None)
     mannerisms: Optional[str] = Field(default=None)
     motivation: Optional[str] = Field(default=None)
     traits: List[str] = Field(default_factory=list)
@@ -101,6 +142,11 @@ class TrackerEntity(DictAccessibleModel):
     status_effects: List[Union[str, Dict[str, Any]]] = Field(default_factory=list, description="Short condition or mood tags (e.g. Bleeding, Stunned, Flustered, Angry, Scared, Aroused, Calm)")
     mood: Optional[str] = Field(default=None, description="Current emotional mood or state (e.g. Angry, Confused, Scared, Flustered, Aroused, Calm, Neutral)")
     descriptor: Optional[str] = Field(default=None, description="Short physical descriptor matching how the prose first describes this person (e.g. 'man in a disheveled investigator's coat')")
+
+    @field_validator("age_group", mode="before")
+    @classmethod
+    def coerce_age_group(cls, v: Any) -> Optional[str]:
+        return _coerce_optional_age_group(v)
 
     @field_validator("status_effects", mode="before")
     @classmethod
@@ -200,6 +246,7 @@ class NewEntity(DictAccessibleModel):
     social_role_type: Optional[str] = Field(default=None, description="student_peer, faculty_staff, adult_service, or general")
     gender: Optional[str] = None
     age: Optional[Union[int, str]] = None
+    age_group: Optional[str] = Field(default=None, description="Optional apparent life stage: child|teen|young_adult|adult|middle_aged|elder")
     appearance: Optional[Union[Appearance, Dict[str, Any], str]] = None
     description: Optional[str] = None
     disposition: Optional[str] = None
@@ -208,6 +255,11 @@ class NewEntity(DictAccessibleModel):
     motivation: Optional[str] = None
     mannerisms: Optional[str] = None
     descriptor: Optional[str] = Field(default=None, description="Short physical descriptor matching how the prose first describes this person (e.g. 'man in a disheveled investigator's coat')")
+
+    @field_validator("age_group", mode="before")
+    @classmethod
+    def coerce_new_entity_age_group(cls, v: Any) -> Optional[str]:
+        return _coerce_optional_age_group(v)
 
     @field_validator("descriptor", mode="before")
     @classmethod

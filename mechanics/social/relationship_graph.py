@@ -19,6 +19,7 @@ from contextlib import contextmanager
 from typing import Any, Dict, List, Mapping, Optional, Set, Tuple, Union
 
 import db
+from mechanics.social.roster_tags import is_adult_age_group
 
 logger = logging.getLogger(__name__)
 
@@ -1054,7 +1055,7 @@ def materialize_relations(
                 if ag_src is None and name:
                     from mechanics.social.agent_roster import find_special_agent_by_name
                     found_ag = find_special_agent_by_name(int(session_id), name, scen_key=scen_ag)
-                    if found_ag and not found_ag.get("is_student_agent") and str(found_ag.get("age_group") or "").lower() != "teen":
+                    if found_ag and not found_ag.get("is_student_agent") and is_adult_age_group(found_ag.get("age_group")):
                         ag_src = found_ag
                 if ag_src is not None:
                     solo_bp = resolve_agent_residence_blueprint(int(session_id), ag_src, scen_key=scen_ag)

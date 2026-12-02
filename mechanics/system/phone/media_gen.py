@@ -12,6 +12,7 @@ from mechanics.combat.items import (
     update_digital_media_image,
 )
 from mechanics.narrative.image_prompt_composer import compose_phone_media_prompt
+from mechanics.social.roster_tags import is_child_age_group, resolve_record_age_group
 
 log = logging.getLogger("hikayat.phone.media_gen")
 
@@ -120,6 +121,15 @@ async def generate_phone_media_image(
     if not valid_digital_item:
         return {"success": False, "reason": "media_not_found", "error": "Digital media item not found"}
 
+    raw_item_sid = meta.get("session_id")
+    if raw_item_sid not in (None, "", 0, "0"):
+        try:
+            item_sid = int(raw_item_sid)
+        except (TypeError, ValueError):
+            return {"success": False, "reason": "media_not_found", "error": "Digital media item not found"}
+        if item_sid != clean_session_id:
+            return {"success": False, "reason": "media_not_found", "error": "Digital media item not found"}
+
     if not is_session_image_gen_enabled(session, auto_only=auto_trigger):
         await _reset_stale_generating()
         return {"success": False, "skipped": True, "reason": "image_gen_disabled"}
@@ -168,6 +178,62 @@ async def generate_phone_media_image(
 
     _IN_FLIGHT_MEDIA_ITEMS.add(clean_item_id)
     try:
+        contact_lookup = str(meta.get("contact_npc_id") or meta.get("contact_name") or "").strip()
+        contact = None
+        fallback_profile = None
+        if contact_lookup:
+            def _load_media_contact_and_profile():
+                with db.ReadUnitOfWork():
+                    char_r = db.get_character(clean_user_id, session_id=clean_session_id)
+                    c_id = int(char_r.get("id", 0)) if isinstance(char_r, dict) else 0
+                    found_c = db.get_contact(clean_session_id, contact_lookup, character_id=c_id)
+                    if not found_c and meta.get("contact_name") and meta.get("contact_name") != contact_lookup:
+                        found_c = db.get_contact(clean_session_id, meta["contact_name"], character_id=c_id)
+                    prof = None
+                    if not found_c:
+                        from mechanics.narrative.image_prompt_composer import _get_npc_profile
+                        prof_name = str(meta.get("contact_name") or contact_lookup).strip()
+                        prof = _get_npc_profile(clean_session_id, prof_name, session)
+                    return found_c, prof
+
+            contact, fallback_profile = await db.adb(_load_media_contact_and_profile)
+
+        media_type_low = str(meta.get("media_type") or "photo").strip().lower()
+        is_nsfw_media = ("nsfw" in media_type_low or "intimate" in media_type_low)
+        scen_media = str(session.get("scenario") or "")
+        target_age_group = ""
+        if isinstance(contact, dict):
+            target_age_group = resolve_record_age_group(contact, scen_key=scen_media)
+        elif isinstance(fallback_profile, dict) and any(
+            fallback_profile.get(k)
+            for k in ("age_group", "age", "role", "occupation", "grade", "social_role_type", "appearance", "basic_info")
+        ):
+            target_age_group = resolve_record_age_group(fallback_profile, scen_key=scen_media)
+
+        if is_nsfw_media and (is_child_age_group(target_age_group) or not target_age_group):
+            await db.adb(
+                update_digital_media_image,
+                clean_item_id,
+                clean_user_id,
+                image_status="failed",
+            )
+            await _safe_broadcast(
+                broadcast_fn,
+                {
+                    "type": "PHONE_MEDIA_IMAGE",
+                    "session_id": clean_session_id,
+                    "item_id": clean_item_id,
+                    "image_url": existing_url,
+                    "image_status": "failed",
+                    "media_type": meta.get("media_type") or "photo",
+                },
+            )
+            return {
+                "success": False,
+                "reason": "child_safety_blocked",
+                "error": "NSFW media generation is blocked for child or unresolved contacts.",
+            }
+
         generating_media = await db.adb(
             update_digital_media_image,
             clean_item_id,
@@ -185,15 +251,6 @@ async def generate_phone_media_image(
                 "media_type": meta.get("media_type") or "photo",
             },
         )
-
-        contact_lookup = str(meta.get("contact_npc_id") or meta.get("contact_name") or "").strip()
-        contact = None
-        if contact_lookup:
-            char_row = await db.adb(db.get_character, clean_user_id, session_id=clean_session_id)
-            char_id = int(char_row.get("id", 0)) if isinstance(char_row, dict) else 0
-            contact = await db.adb(db.get_contact, clean_session_id, contact_lookup, character_id=char_id)
-            if not contact and meta.get("contact_name") and meta.get("contact_name") != contact_lookup:
-                contact = await db.adb(db.get_contact, clean_session_id, meta["contact_name"], character_id=char_id)
 
         composed = compose_phone_media_prompt(
             session,

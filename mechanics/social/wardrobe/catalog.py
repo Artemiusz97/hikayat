@@ -8,7 +8,12 @@ import hashlib
 from typing import Any, Dict, Mapping
 
 from mechanics.social.persona.core import is_male_gender as _canon_is_male_gender
-from mechanics.social.roster_tags import derive_age_group, normalize_standing
+from mechanics.social.roster_tags import (
+    derive_age_group,
+    is_youth_age_group,
+    normalize_age_group,
+    normalize_standing,
+)
 
 from .constants import (
     KIT_BATH,
@@ -198,7 +203,7 @@ def _extract_meta_flags(npc: Mapping[str, Any], scen_key: str) -> dict[str, Any]
     is_rebellious = any(k in persona_probe for k in ("rebel", "delinquent", "slacker", "rule-breaker", "unruly"))
 
     genre_family = resolve_wardrobe_genre_family(scen_key)
-    age_grp = str(npc.get("age_group") or basic.get("age_group") or "").strip().lower()
+    age_grp = normalize_age_group(npc.get("age_group") or basic.get("age_group"))
     if not age_grp:
         age_grp = derive_age_group(grade=grade, role=role, social_role_type=srt, scen_key=scen_key)
     standing = normalize_standing(role=role, grade=grade, scen_key=scen_key)
@@ -212,7 +217,7 @@ def _extract_meta_flags(npc: Mapping[str, Any], scen_key: str) -> dict[str, Any]
         or basic.get("is_student_operative")
         or srt == "student_peer"
         or standing in ("Freshman", "Sophomore", "Junior", "Senior", "Student")
-        or (age_grp == "teen" and genre_family in ("high_school", "anomalous_high") and standing not in ("Faculty", "Staff", "Citizen", "Youth Peer"))
+        or (is_youth_age_group(age_grp) and genre_family in ("high_school", "anomalous_high") and standing not in ("Faculty", "Staff", "Citizen", "Youth Peer"))
     )
 
     is_special_agent = bool(

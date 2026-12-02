@@ -496,7 +496,14 @@ def _spawn_canonical_role_npc_pre_turn(
         split_traits_and_preferences,
         normalize_appearance,
     )
-    from mechanics.social.roster_tags import derive_age_group, normalize_standing, is_school_scenario
+    from mechanics.social.roster_tags import (
+        AGE_GROUP_YOUNG_ADULT,
+        derive_age_group,
+        is_adult_age_group,
+        is_school_scenario,
+        normalize_age_group,
+        normalize_standing,
+    )
 
     scen_key = session.get("scenario", "fantasy") if isinstance(session, dict) else "fantasy"
     sess_id = session.get("id") if isinstance(session, dict) else None
@@ -524,17 +531,20 @@ def _spawn_canonical_role_npc_pre_turn(
             )
             if not r_prefs:
                 r_prefs = gen_prefs
-        r_app = dict(row.get("appearance") or {})
-        if not r_app:
-            r_app = normalize_appearance(
-                {}, gender=r_gender, race=r_race, desc=f"{r_name} ({r_role})",
-                scen_key=scen_key, traits=r_traits, role=r_role,
-            )
         r_grade = str(row.get("grade") or r_basic.get("grade") or "").strip()
         if not r_grade and is_school_scenario(scen_key):
             derived_st = normalize_standing(r_role, "", scen_key=scen_key)
             r_grade = derived_st if derived_st in ("Faculty", "Staff", "Citizen") else "Citizen"
-        r_age = str(row.get("age_group") or r_basic.get("age_group") or derive_age_group(grade=r_grade, role=r_role, scen_key=scen_key))
+        r_age = (
+            normalize_age_group(row.get("age_group") or r_basic.get("age_group"))
+            or derive_age_group(grade=r_grade, role=r_role, scen_key=scen_key)
+        )
+        r_app = dict(row.get("appearance") or {})
+        if not r_app:
+            r_app = normalize_appearance(
+                {}, gender=r_gender, race=r_race, desc=f"{r_name} ({r_role})",
+                scen_key=scen_key, traits=r_traits, role=r_role, age_group=r_age,
+            )
         r_basic.setdefault("role", r_role)
         r_basic.setdefault("grade", r_grade)
         r_basic.setdefault("age_group", r_age)
@@ -756,17 +766,6 @@ def _spawn_canonical_role_npc_pre_turn(
         race=race_val,
         seed_str=f"{npc_name}_{clean_role}_{effective_location}",
     )
-    app_dict = normalize_appearance(
-        {},
-        gender=gender,
-        race=race_val,
-        desc=f"{npc_name} ({clean_role})",
-        scen_key=scen_key,
-        traits=traits,
-        role=clean_role,
-    )
-    demeanor = str(app_dict.get("intimate_demeanor") or "attentive")
-
     char_grade = str((matched_seed_char or {}).get("grade") or ((matched_seed_char or {}).get("basic_info") or {}).get("grade") or "").strip()
     from mechanics.social.employment_policy import (
         is_prohibited_teen_civilian_role,
@@ -784,13 +783,30 @@ def _spawn_canonical_role_npc_pre_turn(
         if derived_standing in ("Faculty", "Staff", "Citizen"):
             char_grade = derived_standing
         else:
-            if derive_age_group(grade="", role=clean_role, scen_key=scen_key) == "adult":
+            if is_adult_age_group(derive_age_group(grade="", role=clean_role, scen_key=scen_key)):
                 char_grade = "Citizen"
             elif any(k in effective_location.lower() for k in ("school", "academy", "classroom", "campus", "courtyard", "cafeteria", "gate", "field", "gym", "hall")):
                 char_grade = "Sophomore"
             else:
                 char_grade = "Citizen"
-    char_age_group = "adult" if is_prohibited_for_teen else derive_age_group(grade=char_grade, role=clean_role, scen_key=scen_key)
+    derived_role_age = derive_age_group(grade=char_grade, role=clean_role, scen_key=scen_key)
+    if is_prohibited_for_teen and not is_adult_age_group(derived_role_age):
+        role_only_age = derive_age_group(grade="", role=clean_role, scen_key=scen_key)
+        char_age_group = role_only_age if is_adult_age_group(role_only_age) else AGE_GROUP_YOUNG_ADULT
+    else:
+        char_age_group = derived_role_age
+
+    app_dict = normalize_appearance(
+        {},
+        gender=gender,
+        race=race_val,
+        desc=f"{npc_name} ({clean_role})",
+        scen_key=scen_key,
+        traits=traits,
+        role=clean_role,
+        age_group=char_age_group,
+    )
+    demeanor = str(app_dict.get("intimate_demeanor") or "attentive")
     slug_id = re.sub(r"[^a-z0-9]+", "_", npc_name.lower()).strip("_")
 
     npc_dict = {

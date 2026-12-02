@@ -16,7 +16,16 @@ import json
 import re
 from typing import Any, Mapping
 
-from .roster_tags import _is_agent_tier_grade, derive_age_group, is_school_scenario
+from .roster_tags import (
+    AGE_GROUP_TEEN,
+    AGE_GROUP_YOUNG_ADULT,
+    _is_agent_tier_grade,
+    derive_age_group,
+    is_adult_age_group,
+    is_school_scenario,
+    is_youth_age_group,
+    normalize_age_group,
+)
 
 _STUDENT_GRADES_LOWER: frozenset[str] = frozenset({
     "freshman",
@@ -260,8 +269,8 @@ def is_teen_student_civilian(npc: Mapping[str, Any] | None, *, scen_key: str = "
     if not isinstance(npc, Mapping) or is_special_agent_npc(npc):
         return False
     basic = _parse_basic(npc)
-    age_grp = str(npc.get("age_group") or basic.get("age_group") or "").strip().lower()
-    if age_grp == "teen":
+    age_grp = normalize_age_group(npc.get("age_group") or basic.get("age_group"))
+    if is_youth_age_group(age_grp):
         return True
     grade = str(npc.get("grade") or basic.get("grade") or npc.get("standing") or "").strip().lower()
     if grade in _STUDENT_GRADES_LOWER:
@@ -271,11 +280,11 @@ def is_teen_student_civilian(npc: Mapping[str, Any] | None, *, scen_key: str = "
     srt = str(npc.get("social_role_type") or basic.get("social_role_type") or "").strip().lower()
     if srt in ("student_peer", "peer", "contemporary", "classmate"):
         return True
-    if age_grp in ("adult", "elder") or grade in ("faculty", "staff", "citizen", "adult"):
+    if is_adult_age_group(age_grp) or grade in ("faculty", "staff", "citizen", "adult"):
         return False
     if scen_key and is_school_scenario(scen_key):
         role = str(npc.get("role") or basic.get("role") or basic.get("occupation") or "").strip()
-        return derive_age_group(grade=grade, role=role, social_role_type=srt, scen_key=scen_key) == "teen"
+        return is_youth_age_group(derive_age_group(grade=grade, role=role, social_role_type=srt, scen_key=scen_key))
     return False
 
 
@@ -487,8 +496,25 @@ def heal_invalid_teen_civilian_employment(
         club_low = club_val.lower()
         fac_obj = officer_by_name.get(name_low)
 
+        cur_age_norm_pre = normalize_age_group(basic.get("age_group") or row.get("age_group"))
+        grade_pre_low = str(basic.get("grade") or row.get("grade") or "").strip().lower()
+        srt_pre_low = str(basic.get("social_role_type") or row.get("social_role_type") or "").strip().lower()
+        is_legacy_hs_young_adult = bool(
+            cur_age_norm_pre == AGE_GROUP_YOUNG_ADULT
+            and grade_pre_low not in ("faculty", "staff", "citizen")
+            and not is_prohibited_teen_civilian_role(role_val)
+            and (
+                origin_val == "campus_seed"
+                or grade_pre_low in _STUDENT_GRADES_LOWER
+                or name_low in surviving_school_names
+                or basic.get("is_student")
+                or srt_pre_low in ("student_peer", "peer", "contemporary", "classmate")
+            )
+        )
         is_teen_civ = is_teen_student_civilian(row, scen_key=eff_scen)
-        if not is_teen_civ and not (name_low in purged_names_low or (club_low and club_low in non_club_fac_names)):
+        if not is_teen_civ and not is_legacy_hs_young_adult and not (
+            name_low in purged_names_low or (club_low and club_low in non_club_fac_names)
+        ):
             continue
 
         should_be_adult = bool(
@@ -503,11 +529,18 @@ def heal_invalid_teen_civilian_employment(
         if should_be_adult:
             role_low = role_val.lower()
             target_grade = "Staff" if any(tok in role_low for tok in _SCHOOL_STAFF_ROLE_TOKENS) else "Citizen"
+            target_srt = "faculty_staff" if target_grade == "Staff" else "adult_service"
+            cur_age_norm = normalize_age_group(basic.get("age_group"))
+            target_age_group = (
+                cur_age_norm
+                if is_adult_age_group(cur_age_norm)
+                else derive_age_group(grade=target_grade, role=role_val, social_role_type=target_srt, scen_key=eff_scen)
+            )
             col_updates: dict[str, Any] = {}
             bi_updates: dict[str, Any] = {
-                "age_group": "adult",
+                "age_group": target_age_group,
                 "grade": target_grade,
-                "social_role_type": "faculty_staff" if target_grade == "Staff" else "adult_service",
+                "social_role_type": target_srt,
             }
             remove_keys: list[str] = ["is_student"]
             if str(row.get("shift_profile") or "").strip().lower() == "student":
@@ -536,7 +569,7 @@ def heal_invalid_teen_civilian_employment(
                     remove_keys.extend(["location", "primary_facility"])
 
             needs_write = (
-                str(basic.get("age_group") or "").strip().lower() != "adult"
+                not is_adult_age_group(basic.get("age_group"))
                 or str(basic.get("grade") or "").strip() != target_grade
                 or bool(col_updates)
                 or (club_val and bi_updates.get("club") == "")
@@ -546,7 +579,7 @@ def heal_invalid_teen_civilian_employment(
                 roster_mutations.append((npc_id, col_updates, bi_updates, tuple(remove_keys)))
                 healed_npc_snapshots[name_low] = {
                     "grade": target_grade,
-                    "age_group": "adult",
+                    "age_group": target_age_group,
                     "club": bi_updates.get("club", club_val),
                     "faction": bi_updates.get("faction", ""),
                     "workplace_node_id": new_wp_nid,
@@ -557,6 +590,7 @@ def heal_invalid_teen_civilian_employment(
             continue
 
         # Case B: Genuine student civilian holding a prohibited full-time / agency workplace
+        queued_case_b = False
         if (name_low in surviving_school_names or origin_val == "campus_seed" or basic.get("is_student")) and wp_nid:
             pt_spec = row.get("part_time_shift") or basic.get("part_time_shift")
             wp_low = wp_nid.lower()
@@ -582,8 +616,9 @@ def heal_invalid_teen_civilian_employment(
             if is_prohibited_teen_civilian_workplace(wp_nid, wp_name) or (
                 not is_campus_node and str(row.get("shift_profile") or "").strip().lower() in ("day", "night", "24h")
             ):
+                queued_case_b = True
                 col_updates = {"workplace_node_id": "", "shift_profile": "student"}
-                bi_updates = {"workplace_node_id": "", "shift_profile": "student", "age_group": "teen"}
+                bi_updates = {"workplace_node_id": "", "shift_profile": "student", "age_group": AGE_GROUP_TEEN}
                 remove_keys_b: list[str] = ["workplace_label", "workplace", "work_location_label"]
                 if isinstance(pt_spec, Mapping) and not is_allowed_teen_part_time_venue(
                     str(pt_spec.get("venue_node_id") or ""),
@@ -593,7 +628,7 @@ def heal_invalid_teen_civilian_employment(
                 roster_mutations.append((npc_id, col_updates, bi_updates, tuple(remove_keys_b)))
                 healed_npc_snapshots[name_low] = {
                     "grade": str(basic.get("grade") or row.get("grade") or ""),
-                    "age_group": "teen",
+                    "age_group": AGE_GROUP_TEEN,
                     "club": club_val,
                     "faction": "",
                     "workplace_node_id": "",
@@ -601,6 +636,21 @@ def heal_invalid_teen_civilian_employment(
                     "bi_updates": bi_updates,
                     "remove_keys": tuple(remove_keys_b),
                 }
+
+        # Case C: Heal legacy HS campus_seed / Youth Peer rows wrongly stamped with 'young_adult' -> 'teen'
+        if not queued_case_b and is_legacy_hs_young_adult:
+            bi_updates_c: dict[str, Any] = {"age_group": AGE_GROUP_TEEN}
+            roster_mutations.append((npc_id, {}, bi_updates_c, ()))
+            healed_npc_snapshots[name_low] = {
+                "grade": str(basic.get("grade") or row.get("grade") or ""),
+                "age_group": AGE_GROUP_TEEN,
+                "club": club_val,
+                "faction": "",
+                "workplace_node_id": wp_nid,
+                "workplace_label": wp_name,
+                "bi_updates": bi_updates_c,
+                "remove_keys": (),
+            }
 
     if not purge_school_keys and not roster_mutations:
         return 0
@@ -616,6 +666,7 @@ def heal_invalid_teen_civilian_employment(
                 updates=cols_u,
                 basic_info_updates=bi_u,
                 remove_basic_keys=rm_k,
+                allow_demographic_heal=True,
             ):
                 changed += 1
         curr_npcs = eff_sess.get("current_npcs")

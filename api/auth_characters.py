@@ -828,6 +828,32 @@ async def preview_character_gear(req: PreviewGearRequest):
     }
 
 
+def _resolve_validated_player_age_group(
+    raw_val: Optional[str],
+    *,
+    allow_default: bool = True,
+) -> Optional[str]:
+    """Validates and normalizes a player age_group against PLAYER_ADULT_AGE_GROUPS."""
+    from mechanics.social.roster_tags import (
+        AGE_GROUP_YOUNG_ADULT,
+        PLAYER_ADULT_AGE_GROUPS,
+        normalize_age_group,
+    )
+
+    if raw_val is None or not str(raw_val).strip():
+        return AGE_GROUP_YOUNG_ADULT if allow_default else None
+    norm = normalize_age_group(raw_val)
+    if norm not in PLAYER_ADULT_AGE_GROUPS:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Invalid age_group '{raw_val}'. "
+                f"Allowed values: {', '.join(PLAYER_ADULT_AGE_GROUPS)}."
+            ),
+        )
+    return norm
+
+
 def _format_character_dict(char: dict | None) -> dict | None:
     if not char:
         return None
@@ -840,6 +866,26 @@ def _format_character_dict(char: dict | None) -> dict | None:
             pass
     if d.get("scenario"):
         d["scenario_display_name"] = scenario_data.get_scenario_display_name(d["scenario"])
+
+    from mechanics.social.roster_tags import (
+        AGE_GROUP_YOUNG_ADULT,
+        PLAYER_ADULT_AGE_GROUPS,
+        normalize_age_group,
+    )
+
+    raw_age_src = (
+        d["appearance"].get("age_group")
+        if isinstance(d.get("appearance"), dict) and d["appearance"].get("age_group")
+        else d.get("age_group")
+    )
+    norm_age_src = normalize_age_group(raw_age_src)
+    eff_age_group = (
+        norm_age_src
+        if norm_age_src in PLAYER_ADULT_AGE_GROUPS
+        else AGE_GROUP_YOUNG_ADULT
+    )
+    d["age_group"] = eff_age_group
+
     if isinstance(d.get("appearance"), dict):
         from mechanics.social.persona import (
             classify_asset_size_tier,
@@ -851,6 +897,7 @@ def _format_character_dict(char: dict | None) -> dict | None:
             normalize_stature_tier,
         )
         app_copy = dict(d["appearance"])
+        app_copy["age_group"] = eff_age_group
         if app_copy.get("stature"):
             app_copy["stature"] = normalize_stature_tier(str(app_copy["stature"]))
         if app_copy.get("physique"):
@@ -1017,6 +1064,11 @@ async def create_character(req: CharacterCreateRequest, request: Request = None)
         user_id = await adb(db.resolve_canonical_user_id, req.user_id)
         async with distributed_user_lock(user_id):
             appearance_payload = dict(req.appearance or {})
+            raw_req_age = req.age_group if req.age_group is not None else appearance_payload.get("age_group")
+            appearance_payload["age_group"] = _resolve_validated_player_age_group(
+                raw_req_age,
+                allow_default=True,
+            )
             is_req_m = any(kw in str(req.gender or "Male").lower() for kw in ("male", "man", "boy")) and "female" not in str(req.gender or "Male").lower()
             if is_req_m:
                 if req.penis_size:
@@ -1291,6 +1343,13 @@ async def update_character_appearance(req: CharacterAppearanceUpdateRequest, req
         target_char = char
 
     appearance_update = dict(req.appearance or {})
+    raw_age = req.age_group if req.age_group is not None else appearance_update.get("age_group")
+    if raw_age is not None:
+        validated_age = _resolve_validated_player_age_group(raw_age, allow_default=False)
+        if validated_age is not None:
+            appearance_update["age_group"] = validated_age
+        else:
+            appearance_update.pop("age_group", None)
     char_gen = target_char.get("gender", "male")
     is_char_m = any(kw in str(char_gen).lower() for kw in ("male", "man", "boy")) and "female" not in str(char_gen).lower()
     if is_char_m:
@@ -1317,8 +1376,9 @@ async def update_character_appearance(req: CharacterAppearanceUpdateRequest, req
     if not updated:
         raise HTTPException(status_code=404, detail="Character not found or update failed")
 
+    formatted_updated = _format_character_dict(updated)
     return {
         "success": True,
-        "character": _format_character_dict(updated),
-        "appearance": updated.get("appearance", {})
+        "character": formatted_updated,
+        "appearance": (formatted_updated or {}).get("appearance", {}),
     }

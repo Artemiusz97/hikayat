@@ -15,6 +15,36 @@ import random
 import re
 from typing import Dict, Any, List
 from ..core import *
+from mechanics.social.roster_tags import (
+    AGE_GROUP_CHILD,
+    AGE_GROUP_ELDER,
+    age_group_from_numeric_age,
+    derive_age_group,
+    is_child_age_group,
+    is_long_lived_race,
+    normalize_age_group,
+)
+
+_CHILD_ALLOWED_STATURES = frozenset({"short", "miniature"})
+_CHILD_ALLOWED_PHYSIQUES = ("Slim", "Average", "Chubby")
+_ELDER_MORTAL_HAIR_COLORS = ("silver", "grey", "white", "salt-and-pepper")
+_CHILD_STRIPPED_INTIMATE_KEYS = (
+    "breast_size", "penis_size", "asset_texture", "rear_size", "rear_texture",
+    "erotic_openness", "intimate_demeanor", "intimate_dynamic",
+    "sensitive_spots", "turn_ons", "turn_offs", "fetishes", "desires_and_kinks",
+    "act_likes", "act_dislikes", "undergarments", "bra", "underwear",
+    "predetermined_intercourse", "intercourse_experience", "oral_experience",
+    "manual_experience", "anal_experience",
+    "body_likes", "body_dislikes", "height_pref_seeded",
+    "intimate_revealed", "intercourse_revealed", "oral_revealed",
+    "manual_revealed", "anal_revealed", "demeanor_revealed",
+    "dynamic_revealed", "openness_revealed", "sensitive_spots_revealed",
+    "turn_ons_revealed", "turn_offs_revealed", "fetishes_revealed",
+    "act_preferences_revealed", "body_preferences_revealed",
+    "underwear_revealed", "all_revealed",
+    "had_first_time_with_player", "intimate_memories",
+    "past_intimate_history", "past_intimate_entries",
+)
 
 def extract_appearance_from_text(text: str, name: str = "") -> Dict[str, str]:
     """Extracts physical appearance traits (eyes, stature, coat/fur, hair) directly from narrative text."""
@@ -1364,7 +1394,7 @@ def heal_intimate_preferences_surgically(appr: Dict[str, Any], gender: str = "")
     return appr
 
 
-def normalize_appearance(raw_app: Dict[str, Any] | str = None, gender: str = "", race: str = "human", scen_key: str = "fantasy", desc: Any = "", traits: List[str] = None, role: str = "", name: str = "") -> Dict[str, Any]:
+def normalize_appearance(raw_app: Dict[str, Any] | str = None, gender: str = "", race: str = "human", scen_key: str = "fantasy", desc: Any = "", traits: List[str] = None, role: str = "", name: str = "", age_group: str = "") -> Dict[str, Any]:
     """Normalizes raw appearance data, applying smart stature defaults and gating NSFW fields."""
     if isinstance(raw_app, str):
         try:
@@ -1375,6 +1405,20 @@ def normalize_appearance(raw_app: Dict[str, Any] | str = None, gender: str = "",
         app_dict = dict(raw_app)
     else:
         app_dict = {}
+
+    eff_age_group = normalize_age_group(age_group or app_dict.get("age_group"))
+    if not eff_age_group and app_dict.get("age") not in (None, "", "None", "Unknown"):
+        eff_age_group = age_group_from_numeric_age(app_dict.get("age"), race=str(race or ""))
+    if not eff_age_group:
+        _eff_role = str(role or app_dict.get("role") or app_dict.get("occupation") or "").strip()
+        _eff_grade = str(app_dict.get("grade") or "").strip()
+        if _eff_role or _eff_grade:
+            eff_age_group = derive_age_group(
+                grade=_eff_grade,
+                role=_eff_role,
+                scen_key=str(scen_key or "fantasy"),
+            )
+    is_child = eff_age_group == AGE_GROUP_CHILD
 
     desc_text = str(desc or "")
     extracted_app = extract_appearance_from_text(desc_text)
@@ -1449,6 +1493,12 @@ def normalize_appearance(raw_app: Dict[str, Any] | str = None, gender: str = "",
         stature = normalize_stature_tier(str(extracted_app["stature"]))
     else:
         stature = roll_dynamic_stature(race=race, gender=raw_g, seed=seed_str)
+    if is_child and stature not in _CHILD_ALLOWED_STATURES:
+        stature = (
+            "miniature"
+            if (not app_dict.get("stature") and not extracted_app.get("stature") and (hash_val % 4 == 0))
+            else "short"
+        )
 
     # Distinctive features, Outfit style & Physique
     distinctive_features = str(app_dict.get("distinctive_features") or app_dict.get("features") or app_dict.get("marks") or "").strip()
@@ -1476,6 +1526,17 @@ def normalize_appearance(raw_app: Dict[str, Any] | str = None, gender: str = "",
     physique = heal_physique_for_context(raw_phys, gender=raw_g, stature=stature, race=race) if raw_phys else ""
     if not physique:
         physique = roll_dynamic_physique(gender=raw_g, stature=stature, race=race, seed=seed_str)
+    if is_child and physique not in _CHILD_ALLOWED_PHYSIQUES:
+        child_phys_pool = ("Slim", "Average") if "bunian" in str(race or "").lower() else _CHILD_ALLOWED_PHYSIQUES
+        if physique in ("Athletic", "Muscular", "Toned", "Petite", "Lithe", "Slender", "Wiry"):
+            physique = "Slim"
+        elif physique in ("Curvy", "Voluptuous", "Stocky", "Burly", "Broad-Shouldered", "Heavyset"):
+            physique = "Average"
+        else:
+            physique = child_phys_pool[hash_val % len(child_phys_pool)]
+        physique = heal_physique_for_context(physique, gender=raw_g, stature=stature, race=race) or "Slim"
+        if physique not in _CHILD_ALLOWED_PHYSIQUES:
+            physique = "Slim"
 
     # Hair handling
     hair_raw = app_dict.get("hair")
@@ -1513,17 +1574,31 @@ def normalize_appearance(raw_app: Dict[str, Any] | str = None, gender: str = "",
             if not natural_color or natural_color in ("unknown", "natural"):
                 natural_color = rolled_nat
         else:
-            # 35% hair dye rate across all archetypes (Humans, Beastfolk, Half-Beasts, Fantasy Humanoids)
-            h_color, is_dyed, rolled_nat = roll_hair_color_and_dye(
-                race=race,
-                name=char_name,
-                coat_color=coat_color,
-                ear_tail_feature=distinctive_features,
-                seed=str(seed_str),
-                force_dye=is_dyed_explicit
+            _is_scaly_or_feathered_beast = bool(
+                is_full_beast and (skin_type in ("scaly", "feathered") or is_scaly_race(race))
             )
-            if not natural_color or natural_color in ("unknown", "natural"):
-                natural_color = rolled_nat
+            if (
+                eff_age_group == AGE_GROUP_ELDER
+                and not is_dyed_explicit
+                and not is_long_lived_race(race)
+                and not _is_scaly_or_feathered_beast
+            ):
+                h_color = _ELDER_MORTAL_HAIR_COLORS[hash_val % len(_ELDER_MORTAL_HAIR_COLORS)]
+                is_dyed = False
+                if not natural_color or natural_color in ("unknown", "natural"):
+                    natural_color = h_color
+            else:
+                # 35% hair dye rate across all archetypes (Humans, Beastfolk, Half-Beasts, Fantasy Humanoids)
+                h_color, is_dyed, rolled_nat = roll_hair_color_and_dye(
+                    race=race,
+                    name=char_name,
+                    coat_color=coat_color,
+                    ear_tail_feature=distinctive_features,
+                    seed=str(seed_str),
+                    force_dye=is_dyed_explicit
+                )
+                if not natural_color or natural_color in ("unknown", "natural"):
+                    natural_color = rolled_nat
     else:
         # Explicit hair_color provided by caller or LLM
         rolled_nat = infer_natural_hair_color(
@@ -1581,17 +1656,19 @@ def normalize_appearance(raw_app: Dict[str, Any] | str = None, gender: str = "",
             + (list(_raw_bd_chk) if isinstance(_raw_bd_chk, (list, tuple, set)) else [])
         )
     )
-    has_explicit_intimate = _has_erotic_body_prefs or any(
-        app_dict.get(k) for k in (
-            "breast_size", "penis_size", "asset_texture", "rear_size", "rear_texture",
-            "turn_ons", "sensitive_spots",
-            "fetishes", "intimate_demeanor", "intimate_dynamic",
-            "act_likes", "act_dislikes", "undergarments", "bra", "underwear",
-            "predetermined_intercourse", "intercourse_experience", "intimate_revealed",
-            "turn_offs", "desires_and_kinks", "turn_offs_revealed"
+    has_explicit_intimate = (not is_child) and (
+        _has_erotic_body_prefs or any(
+            app_dict.get(k) for k in (
+                "breast_size", "penis_size", "asset_texture", "rear_size", "rear_texture",
+                "turn_ons", "sensitive_spots",
+                "fetishes", "intimate_demeanor", "intimate_dynamic",
+                "act_likes", "act_dislikes", "undergarments", "bra", "underwear",
+                "predetermined_intercourse", "intercourse_experience", "intimate_revealed",
+                "turn_offs", "desires_and_kinks", "turn_offs_revealed"
+            )
         )
     )
-    if is_nsfw_scenario(scen_key) or has_explicit_intimate:
+    if (not is_child) and (is_nsfw_scenario(scen_key) or has_explicit_intimate):
         def _clean_nsfw_val(val: Any) -> str:
             v_str = str(val or "").strip().lower()
             if v_str in ("", "n/a", "none", "null", "unknown", "false", "0"):
@@ -2016,13 +2093,13 @@ def normalize_appearance(raw_app: Dict[str, Any] | str = None, gender: str = "",
             else:
                 result["undergarments"] = dyn_under
 
-    # Height preferences (SFW-safe: seeded once across both SFW & NSFW unless feral myobu_fox)
-    _is_nsfw_ctx = bool(is_nsfw_scenario(scen_key) or has_explicit_intimate)
+    # Height preferences (SFW-safe: seeded once across both SFW & NSFW unless feral myobu_fox or child)
+    _is_nsfw_ctx = (not is_child) and bool(is_nsfw_scenario(scen_key) or has_explicit_intimate)
     _existing_likes, _existing_dislikes = normalize_body_preferences(
         result.get("body_likes") if "body_likes" in result else app_dict.get("body_likes"),
         result.get("body_dislikes") if "body_dislikes" in result else app_dict.get("body_dislikes"),
     )
-    if is_feral_rear_excluded(race):
+    if is_child or is_feral_rear_excluded(race):
         result.pop("body_likes", None)
         result.pop("body_dislikes", None)
         result.pop("height_pref_seeded", None)
@@ -2048,14 +2125,19 @@ def normalize_appearance(raw_app: Dict[str, Any] | str = None, gender: str = "",
         result["height_pref_seeded"] = True
 
     # Preserve all revealed flags and metadata state from input dictionary
-    for flag_k in (
-        "social_flags",
-        "intimate_revealed", "intercourse_revealed", "oral_revealed", "manual_revealed",
-        "demeanor_revealed", "dynamic_revealed", "openness_revealed",
-        "sensitive_spots_revealed", "turn_ons_revealed", "turn_offs_revealed", "fetishes_revealed",
-        "act_preferences_revealed", "body_preferences_revealed", "mannerisms_revealed", "underwear_revealed", "all_revealed",
-        "had_first_time_with_player", "intimate_memories", "past_intimate_history", "past_intimate_entries"
-    ):
+    _preserved_flag_keys = (
+        ("social_flags", "mannerisms_revealed")
+        if is_child
+        else (
+            "social_flags",
+            "intimate_revealed", "intercourse_revealed", "oral_revealed", "manual_revealed",
+            "demeanor_revealed", "dynamic_revealed", "openness_revealed",
+            "sensitive_spots_revealed", "turn_ons_revealed", "turn_offs_revealed", "fetishes_revealed",
+            "act_preferences_revealed", "body_preferences_revealed", "mannerisms_revealed", "underwear_revealed", "all_revealed",
+            "had_first_time_with_player", "intimate_memories", "past_intimate_history", "past_intimate_entries"
+        )
+    )
+    for flag_k in _preserved_flag_keys:
         if flag_k in app_dict:
             result[flag_k] = app_dict[flag_k]
 
@@ -2065,9 +2147,15 @@ def normalize_appearance(raw_app: Dict[str, Any] | str = None, gender: str = "",
     ):
         if _fk in app_dict:
             result[_fk] = app_dict[_fk]
-    result = enforce_intimacy_safeguard_invariants(result, gender=gender)
-    if _is_nsfw_ctx:
-        result = heal_intimate_preferences_surgically(result, gender=gender)
+    if is_child:
+        for _strip_k in _CHILD_STRIPPED_INTIMATE_KEYS:
+            result.pop(_strip_k, None)
+    else:
+        result = enforce_intimacy_safeguard_invariants(result, gender=gender)
+        if _is_nsfw_ctx:
+            result = heal_intimate_preferences_surgically(result, gender=gender)
+    if eff_age_group:
+        result["age_group"] = eff_age_group
     return result
 
 def merge_appearance_safely(existing_app: Dict[str, Any], incoming_app: Dict[str, Any]) -> Dict[str, Any]:
@@ -2083,8 +2171,26 @@ def merge_appearance_safely(existing_app: Dict[str, Any], incoming_app: Dict[str
         norm_existing_p = normalize_physique(merged["physique"])
         if norm_existing_p:
             merged["physique"] = norm_existing_p
+    _merged_race = str(merged.get("race") or "")
+    _merged_is_child = is_child_age_group(merged.get("age_group")) or (
+        not normalize_age_group(merged.get("age_group"))
+        and merged.get("age") not in (None, "", "None", "Unknown")
+        and age_group_from_numeric_age(merged.get("age"), race=_merged_race) == AGE_GROUP_CHILD
+    )
     if not incoming_app or not isinstance(incoming_app, dict):
+        if _merged_is_child:
+            for _strip_k in _CHILD_STRIPPED_INTIMATE_KEYS:
+                merged.pop(_strip_k, None)
+            merged["age_group"] = AGE_GROUP_CHILD
         return merged
+
+    _inc_race = str(incoming_app.get("race") or _merged_race or "")
+    _inc_is_child = is_child_age_group(incoming_app.get("age_group")) or (
+        not normalize_age_group(incoming_app.get("age_group"))
+        and incoming_app.get("age") not in (None, "", "None", "Unknown")
+        and age_group_from_numeric_age(incoming_app.get("age"), race=_inc_race) == AGE_GROUP_CHILD
+    )
+    _is_child_merge = _merged_is_child or _inc_is_child
 
     # 1. Snapshot one-way reveal flags BEFORE merging
     _one_way_true_flags = (
@@ -2220,6 +2326,16 @@ def merge_appearance_safely(existing_app: Dict[str, Any], incoming_app: Dict[str
         not had_first_time and
         not has_sex_mem
     )
+
+    if _is_child_merge:
+        for _strip_k in _CHILD_STRIPPED_INTIMATE_KEYS:
+            merged.pop(_strip_k, None)
+        merged["age_group"] = AGE_GROUP_CHILD
+        if merged.get("physique"):
+            norm_merged_p = normalize_physique(merged["physique"])
+            if norm_merged_p:
+                merged["physique"] = norm_merged_p
+        return merged
 
     if is_unanchored_procedural_regen:
         # Block rogue procedural generation from ratcheting an established canon virgin

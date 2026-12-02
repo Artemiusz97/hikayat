@@ -18,7 +18,17 @@ import {
 import { apiCall } from '../../api/client';
 import { AcrylicModal, CollapsibleSection, MotionButton } from '../Common/MotionPrimitives';
 import CurrencyBadge from '../Common/CurrencyBadge';
-import { formatGender, formatRace, formatStature, formatPhysique, normalizeStatureClient, normalizePhysiqueClient } from '../../utils/npcDemographics';
+import {
+  PLAYER_AGE_GROUP_OPTIONS,
+  formatAgeCategory,
+  formatGender,
+  formatPhysique,
+  formatRace,
+  formatStature,
+  normalizePhysiqueClient,
+  normalizePlayerAgeGroupClient,
+  normalizeStatureClient,
+} from '../../utils/npcDemographics';
 import {
   REAR_SIZE_OPTIONS,
   STATURE_OPTIONS,
@@ -287,6 +297,13 @@ const CharacterSheet = ({
     charRSize
   );
 
+  const isAgeLocked = Boolean(playerProfile?.age_locked_by_scenario);
+  const charAgeGroup = normalizePlayerAgeGroupClient(
+    character?.age_group ||
+      character?.appearance?.age_group ||
+      (!isAgeLocked ? playerProfile?.age_group : '')
+  );
+  const [editAgeGroup, setEditAgeGroup] = useState(charAgeGroup);
   const [editStature, setEditStature] = useState(charStature);
   const [editPhysique, setEditPhysique] = useState(charPhysique);
   const prevModalOpenRef = useRef(false);
@@ -295,6 +312,7 @@ const CharacterSheet = ({
     const opening = showAppearanceModal && !prevModalOpenRef.current;
     prevModalOpenRef.current = showAppearanceModal;
     if (charPresent && opening) {
+      setEditAgeGroup(charAgeGroup);
       setEditStature(charStature);
       setEditPhysique(charPhysique);
       setEditBSize(charBSize);
@@ -303,7 +321,7 @@ const CharacterSheet = ({
       setEditRSize(charRSize);
       setEditRTexture(charRearTex);
     }
-  }, [charPresent, charStature, charPhysique, charBSize, charPSize, charAssetTex, charRSize, charRearTex, showAppearanceModal]);
+  }, [charPresent, charAgeGroup, charStature, charPhysique, charBSize, charPSize, charAssetTex, charRSize, charRearTex, showAppearanceModal]);
 
   const effScenario = String(scenario?.scenario || (typeof scenario === 'string' ? scenario : '') || character?.scenario || '').toLowerCase();
   const isNsfw = Boolean(
@@ -326,6 +344,7 @@ const CharacterSheet = ({
         character_id: character.id,
         stature: editStature || 'average',
         physique: healPhysiqueForSelection(editPhysique, character?.gender, editStature, character?.race) || 'Average',
+        ...(!isAgeLocked ? { age_group: editAgeGroup } : {}),
       };
       if (isNsfw) {
         if (isMale) {
@@ -450,21 +469,31 @@ const CharacterSheet = ({
               </span>
             );
           })()}
-          {playerProfile?.badge_label && (
-            <span
-              className={`px-2 py-0.5 rounded-md border font-semibold text-xs ${
-                playerProfile.is_student
-                  ? 'bg-sky-950/70 border-sky-700/60 text-sky-200'
-                  : 'bg-emerald-950/70 border-emerald-700/60 text-emerald-200'
-              }`}
-            >
-              {playerProfile.is_student
-                ? t('character.profile_badge_student', playerProfile.badge_label)
-                : playerProfile.origin_mode === 'adult'
-                ? t('character.profile_badge_agent', playerProfile.badge_label)
-                : t('character.profile_badge_adult', playerProfile.badge_label)}
-            </span>
-          )}
+          {(() => {
+            const displayAgeGroup = isAgeLocked
+              ? (playerProfile?.age_group || playerProfile?.age_bracket || 'teen')
+              : (character?.age_group || character?.appearance?.age_group || playerProfile?.age_group || playerProfile?.age_bracket || '');
+            const ageBadgeInfo = formatAgeCategory(displayAgeGroup, t);
+            if (!playerProfile?.badge_label && !ageBadgeInfo) return null;
+            const roleSuffix = playerProfile?.is_student
+              ? ` • ${t('scene.student_tag', 'Student')}`
+              : playerProfile?.is_adult_field_agent
+              ? ` • ${t('character.role_field_agent', 'Field Agent')}`
+              : '';
+            const badgeText = ageBadgeInfo
+              ? `${ageBadgeInfo.label}${roleSuffix}`
+              : (playerProfile?.badge_label || '');
+            const badgeStyle = playerProfile?.is_student
+              ? 'bg-sky-950/70 border-sky-700/60 text-sky-200'
+              : playerProfile?.is_adult_field_agent
+              ? 'bg-emerald-950/70 border-emerald-700/60 text-emerald-200'
+              : (ageBadgeInfo?.pillClass || 'bg-emerald-950/70 border-emerald-700/60 text-emerald-200');
+            return (
+              <span className={`px-2 py-0.5 rounded-md border font-semibold text-xs ${badgeStyle}`}>
+                {badgeText}
+              </span>
+            );
+          })()}
           {playerProfile?.is_student && playerProfile?.student_grade && (
             <span className="hk-chip text-indigo-200 border-indigo-700/50 bg-indigo-950/50">
               {playerProfile.student_grade}
@@ -835,6 +864,32 @@ const CharacterSheet = ({
               >
                 🎲 {t('build.roll_build', 'Roll Build')}
               </button>
+            </div>
+            <div>
+              <label className="block text-[10px] uppercase tracking-wider font-bold text-gray-300 mb-1">
+                {t('character.age_group_label', 'Age Group')}
+              </label>
+              <select
+                value={isAgeLocked ? 'teen' : editAgeGroup}
+                disabled={isAgeLocked}
+                onChange={(e) => setEditAgeGroup(e.target.value)}
+                className="w-full bg-fantasy-dark/70 border border-fantasy-border/60 p-2 rounded-lg text-xs text-gray-100 disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                {isAgeLocked ? (
+                  <option value="teen">{t('scene.age_teen', 'Teen')}</option>
+                ) : (
+                  PLAYER_AGE_GROUP_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {t(opt.i18nKey, opt.fallback)}{opt.rangeHint ? ` ${opt.rangeHint}` : ''}
+                    </option>
+                  ))
+                )}
+              </select>
+              {isAgeLocked && (
+                <p className="mt-1 text-[10px] text-sky-300/90">
+                  🔒 {t('character.age_group_locked_note', 'Locked to Teen by the active school scenario.')}
+                </p>
+              )}
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>

@@ -50,7 +50,7 @@ class SocialStanding:
     faction_id: str = ""
     faction_name: str = ""
     faction_rank: int = 0
-    age_group: str = "adult"
+    age_group: str = "young_adult"
     preferred_address: str = ""
     is_sovereign: bool = False
     is_royal_heir: bool = False

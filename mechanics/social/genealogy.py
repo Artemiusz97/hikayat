@@ -25,6 +25,89 @@ from mechanics.social.persona.core import is_female_gender, is_male_gender
 from mechanics.social.races import (
     normalize_race,
 )
+from mechanics.social.roster_tags import (
+    AGE_GROUP_CHILD,
+    AGE_GROUP_ELDER,
+    AGE_GROUP_MIDDLE_AGED,
+    AGE_GROUP_TEEN,
+    AGE_GROUP_YOUNG_ADULT,
+    PLAYER_ADULT_AGE_GROUPS,
+    age_group_from_numeric_age,
+    derive_age_group,
+    is_school_scenario,
+    is_youth_age_group,
+    normalize_age_group,
+)
+
+_ADULT_SIBLING_LADDER = PLAYER_ADULT_AGE_GROUPS
+
+
+def _resolve_subject_age_group(contact: dict | None = None, scenario: str = "fantasy") -> str:
+    """Resolves a household subject's 6-tier age_group from contact fields or role context."""
+    c = contact if isinstance(contact, dict) else {}
+    basic = c.get("basic_info") if isinstance(c.get("basic_info"), dict) else {}
+    app = c.get("appearance") if isinstance(c.get("appearance"), dict) else {}
+    explicit = normalize_age_group(c.get("age_group") or app.get("age_group") or basic.get("age_group"))
+    if explicit:
+        return explicit
+    numeric_age = age_group_from_numeric_age(
+        basic.get("age") or app.get("age") or "",
+        race=str(c.get("race") or ""),
+    )
+    if numeric_age:
+        return numeric_age
+    derived = derive_age_group(
+        role=str(basic.get("role") or c.get("role") or ""),
+        grade=str(basic.get("grade") or ""),
+        scen_key=str(scenario or "fantasy"),
+    )
+    if derived:
+        return derived
+    return AGE_GROUP_TEEN if is_school_scenario(scenario) else AGE_GROUP_YOUNG_ADULT
+
+
+def _scale_parent_age_group(child_age_group: str = "", scenario: str = "fantasy") -> str:
+    """Scales parent age_group based on subject age: child/teen/young_adult -> middle_aged; adult+ -> elder."""
+    norm = normalize_age_group(child_age_group)
+    if not norm:
+        norm = AGE_GROUP_TEEN if is_school_scenario(scenario) else AGE_GROUP_YOUNG_ADULT
+    if norm in (AGE_GROUP_CHILD, AGE_GROUP_TEEN, AGE_GROUP_YOUNG_ADULT):
+        return AGE_GROUP_MIDDLE_AGED
+    return AGE_GROUP_ELDER
+
+
+def _scale_sibling_age_group(
+    child_age_group: str = "",
+    scenario: str = "fantasy",
+    sib_grade: str = "",
+    is_older: bool = False,
+    prefer_shift: bool = False,
+) -> str:
+    """Scales sibling age_group for school grades or <=1 adjacent adult bracket."""
+    if is_school_scenario(scenario):
+        g_low = str(sib_grade or "").strip().lower()
+        if g_low in ("middle schooler", "freshman", "sophomore", "junior", "senior"):
+            return AGE_GROUP_TEEN
+        if "college" in g_low or "university" in g_low or "alumnus" in g_low:
+            return AGE_GROUP_YOUNG_ADULT
+    subj = normalize_age_group(child_age_group) or (
+        AGE_GROUP_TEEN if is_school_scenario(scenario) else AGE_GROUP_YOUNG_ADULT
+    )
+    if subj in _ADULT_SIBLING_LADDER:
+        idx = _ADULT_SIBLING_LADDER.index(subj)
+        if not prefer_shift:
+            return subj
+        step = 1 if is_older else -1
+        return _ADULT_SIBLING_LADDER[max(0, min(len(_ADULT_SIBLING_LADDER) - 1, idx + step))]
+    if subj == AGE_GROUP_CHILD:
+        return AGE_GROUP_TEEN if (is_older and prefer_shift) else AGE_GROUP_CHILD
+    if subj == AGE_GROUP_TEEN:
+        if is_older and prefer_shift:
+            return AGE_GROUP_YOUNG_ADULT
+        if (not is_older) and prefer_shift and not is_school_scenario(scenario):
+            return AGE_GROUP_CHILD
+        return AGE_GROUP_TEEN
+    return AGE_GROUP_YOUNG_ADULT
 
 
 def _strip_nee_suffix(name: str) -> str:
@@ -316,6 +399,7 @@ def reverse_generate_parents(
     scenario: str = "fantasy",
     hash_val: int = 0,
     exclude_first_names: Optional[set[str]] = None,
+    child_age_group: str = "",
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """
     Works backward from the child character to generate Father and Mother:
@@ -453,6 +537,8 @@ def reverse_generate_parents(
     child_hair = child_appearance.get("hair") or "Golden-Blonde"
     child_fur = child_appearance.get("fur") or child_appearance.get("coat") or "Golden-Blonde Fur"
 
+    parent_age_group = _scale_parent_age_group(child_age_group, scenario=scenario)
+
     father = {
         "relation": "Father",
         "name": father_name,
@@ -462,6 +548,7 @@ def reverse_generate_parents(
         "gender": "male",
         "status": father_status,
         "occupation": father_role,
+        "age_group": parent_age_group,
         "features": f"{child_eyes} eyes, {child_hair} hair" + (f", {child_fur}" if father_race.startswith("beastfolk") else "")
     }
 
@@ -475,10 +562,14 @@ def reverse_generate_parents(
         "gender": "female",
         "status": mother_status,
         "occupation": mother_role,
+        "age_group": parent_age_group,
         "features": f"{child_eyes} eyes, {child_hair} hair" + (f", {child_fur}" if mother_race.startswith("beastfolk") else "")
     }
 
     return (father, mother)
+
+
+generate_parents = reverse_generate_parents
 
 
 def roll_sibling_race(
@@ -576,7 +667,8 @@ def generate_siblings(
     scenario: str = "fantasy",
     hash_val: int = 0,
     contact_grade: str = "Junior",
-    existing_sibling_count: int = 0
+    existing_sibling_count: int = 0,
+    child_age_group: str = "",
 ) -> List[Dict[str, Any]]:
     """
     Generates siblings using a diminishing probability ladder:
@@ -623,6 +715,16 @@ def generate_siblings(
 
     grade_map = {"Freshman": 1, "Sophomore": 2, "Junior": 3, "Senior": 4}
     base_grade_val = grade_map.get(contact_grade, 3)
+    subj_age_group = normalize_age_group(child_age_group) or (
+        AGE_GROUP_TEEN if is_school else AGE_GROUP_YOUNG_ADULT
+    )
+    use_school_grades = bool(
+        is_school
+        and not (
+            subj_age_group in _ADULT_SIBLING_LADDER
+            and str(contact_grade or "") not in grade_map
+        )
+    )
 
     HIGH_SCHOOL_STUDENT_ROLES = [
         ("Student Council Aide", "Student Council"),
@@ -672,7 +774,7 @@ def generate_siblings(
         # School grade & contactability resolution
         sib_grade = ""
         is_contactable = False
-        if is_school:
+        if use_school_grades:
             age_roll = abs(sib_hash * 19 + 11) % 100
             if base_grade_val == 3:  # Junior
                 if is_older:
@@ -725,6 +827,14 @@ def generate_siblings(
         if sib_race.startswith("beastfolk") or sib_race.startswith("half_beast"):
             features_str += f", {child_fur}"
 
+        sib_age_group = _scale_sibling_age_group(
+            subj_age_group,
+            scenario=scenario,
+            sib_grade=sib_grade,
+            is_older=is_older,
+            prefer_shift=((abs(sib_hash * 23) % 2) == 1),
+        )
+
         sib_dict = {
             "relation": relation_title,
             "name": sib_name,
@@ -734,6 +844,7 @@ def generate_siblings(
             "gender": gender,
             "status": sib_status,
             "occupation": sib_role,
+            "age_group": sib_age_group,
             "features": features_str
         }
         if sib_grade:
@@ -1057,6 +1168,7 @@ def _generate_narrative_siblings(
             "relation": "Older Sister",
             "role": "Student",
             "grade": "Junior",
+            "age_group": derive_age_group(role="Student", grade="Junior", scen_key=scenario),
             "race": father.get("race", "half_beast:fennec"),
             "gender": "female",
             "status": "Alive",
@@ -1066,6 +1178,7 @@ def _generate_narrative_siblings(
         return narrative_siblings
 
     # Procedural generation:
+    subj_age_group = _resolve_subject_age_group(known_contact, scenario=scenario)
     existing_contacts_names = {c.get("name", "").lower() for c in session_contacts}
     existing_contacts_names.add(known_contact.get("name", "").lower())
 
@@ -1085,8 +1198,9 @@ def _generate_narrative_siblings(
             "first_name": s_first,
             "surname": s_last,
             "relation": "Sister" if s_gen == "female" else "Brother",
-            "role": "Student",
-            "grade": "Sophomore",
+            "role": "Student" if is_school_scenario(scenario) else "Relative",
+            "grade": "Sophomore" if is_school_scenario(scenario) else "",
+            "age_group": AGE_GROUP_TEEN if is_school_scenario(scenario) else subj_age_group,
             "race": father.get("race", "human"),
             "gender": s_gen,
             "status": "Alive",
@@ -1095,12 +1209,14 @@ def _generate_narrative_siblings(
         })
 
     if len(narrative_siblings) < 1:
-        c_grade = (known_contact.get("basic_info") or {}).get("grade", "Junior")
+        _c_basic = known_contact.get("basic_info") or {}
+        c_grade = _c_basic.get("grade") or ("Junior" if is_school_scenario(scenario) else "")
         proc_sibs = generate_siblings(
             father, mother, child_appearance,
             scenario=scenario, hash_val=household_hash,
             contact_grade=c_grade,
-            existing_sibling_count=len(narrative_siblings)
+            existing_sibling_count=len(narrative_siblings),
+            child_age_group=subj_age_group,
         )
         for ps in proc_sibs:
             p_first = ps.get("first_name", "")
@@ -1109,13 +1225,14 @@ def _generate_narrative_siblings(
             p_full = ps.get("name", f"{p_first} {clean_surname}")
             if p_full.lower() not in existing_contacts_names and p_first.lower() != f_first.lower() and p_first.lower() != m_first.lower():
                 is_older = "older" in ps.get("relation", "").lower()
-                p_grade = ps.get("grade") or ("Senior" if is_older else "Freshman")
+                p_grade = ps.get("grade") or (("Senior" if is_older else "Freshman") if is_school_scenario(scenario) else "")
                 narrative_siblings.append({
                     "name": p_full,
                     "first_name": p_first,
                     "surname": clean_surname,
                     "relation": ps.get("relation", "Sister" if ps.get("gender") == "female" else "Brother"),
                     "grade": p_grade,
+                    "age_group": ps.get("age_group") or derive_age_group(role=ps.get("occupation", "Student"), grade=p_grade, scen_key=scenario),
                     "gender": ps.get("gender", "female"),
                     "role": ps.get("occupation", "Student"),
                     "club": ps.get("club", ""),
@@ -1170,6 +1287,12 @@ def _hydrate_household_entity(hh: dict, contact: dict, scenario: str, conn: Any 
 
     f_info = household.get("father") or {}
     m_info = household.get("mother") or {}
+    _subj_age_grp = _resolve_subject_age_group(contact, scenario=scenario)
+    _fallback_p_age = _scale_parent_age_group(_subj_age_grp, scenario=scenario)
+    if isinstance(f_info, dict) and f_info and not normalize_age_group(f_info.get("age_group")):
+        f_info["age_group"] = _fallback_p_age
+    if isinstance(m_info, dict) and m_info and not normalize_age_group(m_info.get("age_group")):
+        m_info["age_group"] = _fallback_p_age
     f_name = f_info.get("name", "")
     m_name_val = m_info.get("name", "")
 
@@ -1186,19 +1309,26 @@ def _hydrate_household_entity(hh: dict, contact: dict, scenario: str, conn: Any 
                 household["father"]["id"] = m.get("id")
                 household["father"]["npc_id"] = m.get("npc_id")
                 household["father"]["is_contactable"] = True
+                _m_age = normalize_age_group(m.get("age_group") or (m.get("appearance") or {}).get("age_group") or (m.get("basic_info") or {}).get("age_group"))
+                if _m_age:
+                    household["father"]["age_group"] = _m_age
                 continue
             elif p_match == "mother":
                 household["mother"]["id"] = m.get("id")
                 household["mother"]["npc_id"] = m.get("npc_id")
                 household["mother"]["is_contactable"] = True
+                _m_age = normalize_age_group(m.get("age_group") or (m.get("appearance") or {}).get("age_group") or (m.get("basic_info") or {}).get("age_group"))
+                if _m_age:
+                    household["mother"]["age_group"] = _m_age
                 continue
 
             m_b = m.get("basic_info") or {}
-            m_gr = m_b.get("grade", "Junior")
+            m_gr = m_b.get("grade", "Junior" if is_school_scenario(scenario) else "")
             m_gen = m.get("gender") or "female"
             m_rl = m_b.get("role", "Student")
             m_race = m.get("race") or household.get("father", {}).get("race")
             m_app = m.get("appearance") or {}
+            m_age = _resolve_subject_age_group(m, scenario=scenario)
             children_dict[m_first_c.lower()] = {
                 "id": m.get("id"),
                 "npc_id": m.get("npc_id"),
@@ -1209,6 +1339,7 @@ def _hydrate_household_entity(hh: dict, contact: dict, scenario: str, conn: Any 
                 "grade_val": grade_order.get(m_gr, 2),
                 "gender": m_gen,
                 "role": m_rl,
+                "age_group": m_age,
                 "club": m_b.get("club", ""),
                 "race": m_race,
                 "status": "Alive",
@@ -1220,7 +1351,9 @@ def _hydrate_household_entity(hh: dict, contact: dict, scenario: str, conn: Any 
     for ns in household.get("narrative_siblings", []):
         ns_first = ns.get("first_name") or extract_surname_and_firstname(ns.get("name", ""))[0]
         if ns_first.lower() not in children_dict:
-            ns_gr = ns.get("grade", "Junior")
+            ns_gr = ns.get("grade", "Junior" if is_school_scenario(scenario) else "")
+            ns_role = ns.get("role") or ns.get("occupation", "Student")
+            ns_age = normalize_age_group(ns.get("age_group")) or derive_age_group(role=ns_role, grade=ns_gr, scen_key=scenario)
             children_dict[ns_first.lower()] = {
                 "name": ns.get("name"),
                 "first_name": ns_first,
@@ -1228,7 +1361,8 @@ def _hydrate_household_entity(hh: dict, contact: dict, scenario: str, conn: Any 
                 "grade": ns_gr,
                 "grade_val": grade_order.get(ns_gr, 2),
                 "gender": ns.get("gender", "female"),
-                "role": ns.get("role") or ns.get("occupation", "Student"),
+                "role": ns_role,
+                "age_group": ns_age,
                 "club": ns.get("club", ""),
                 "race": ns.get("race") or household.get("father", {}).get("race"),
                 "status": ns.get("status", "Alive"),
@@ -1253,7 +1387,7 @@ def _hydrate_household_entity(hh: dict, contact: dict, scenario: str, conn: Any 
 
     if not is_calling_parent and c_first and c_first.lower() not in children_dict:
         c_b = contact.get("basic_info") or {}
-        c_gr = c_b.get("grade", "Junior")
+        c_gr = c_b.get("grade", "Junior" if is_school_scenario(scenario) else "")
         children_dict[c_first.lower()] = {
             "id": contact.get("id"),
             "npc_id": contact.get("npc_id"),
@@ -1264,6 +1398,7 @@ def _hydrate_household_entity(hh: dict, contact: dict, scenario: str, conn: Any 
             "grade_val": grade_order.get(c_gr, 2),
             "gender": contact.get("gender") or "female",
             "role": c_b.get("role", "Student"),
+            "age_group": _subj_age_grp,
             "club": c_b.get("club", ""),
             "race": contact.get("race") or household.get("father", {}).get("race"),
             "status": "Alive",
@@ -1291,6 +1426,7 @@ def _hydrate_household_entity(hh: dict, contact: dict, scenario: str, conn: Any 
                     "grade_val": a_gval,
                     "gender": "female",
                     "role": a_role,
+                    "age_group": AGE_GROUP_TEEN,
                     "race": "beastfolk:fox",
                     "status": "Alive",
                     "is_contactable": True,
@@ -1299,6 +1435,7 @@ def _hydrate_household_entity(hh: dict, contact: dict, scenario: str, conn: Any 
             else:
                 children_dict[a_key]["gender"] = "female"
                 children_dict[a_key]["race"] = "beastfolk:fox"
+                children_dict[a_key].setdefault("age_group", AGE_GROUP_TEEN)
 
     household["children"] = list(children_dict.values())
     try:
@@ -1360,6 +1497,7 @@ def get_or_create_household(
             scenario=scenario,
             hash_val=household_hash,
             exclude_first_names={c_first.lower()} if c_first else None,
+            child_age_group=_resolve_subject_age_group(contact, scenario=scenario),
         )
         hh = {
             "id": 0,
@@ -1495,6 +1633,7 @@ def get_or_create_household(
         scenario=scenario,
         hash_val=household_hash,
         exclude_first_names={c_first.lower()} if c_first else None,
+        child_age_group=_resolve_subject_age_group(contact, scenario=scenario),
     )
 
     _apply_non_traditional_family_status(father, mother, contact)
@@ -1626,6 +1765,8 @@ def build_family_tree_for_member(
                 child_entry["npc_id"] = c["npc_id"]
             if c.get("grade"):
                 child_entry["grade"] = c["grade"]
+            if c.get("age_group"):
+                child_entry["age_group"] = c["age_group"]
             if c.get("is_contactable"):
                 child_entry["is_contactable"] = True
             if c.get("club"):
@@ -1690,6 +1831,8 @@ def build_family_tree_for_member(
             sib_entry["npc_id"] = c["npc_id"]
         if c.get("grade"):
             sib_entry["grade"] = c["grade"]
+        if c.get("age_group"):
+            sib_entry["age_group"] = c["age_group"]
         if c.get("is_contactable"):
             sib_entry["is_contactable"] = True
         if c.get("club"):
@@ -1732,11 +1875,13 @@ def hydrate_parent_to_contact(session_id: int, household_id: int, parent_role: s
     p_gender = parent.get("gender", "female" if role_key == "mother" else "male")
     p_race = parent.get("race", "human")
     p_role = parent.get("occupation", "Parent")
+    p_age = normalize_age_group(parent.get("age_group")) or AGE_GROUP_MIDDLE_AGED
     p_desc = f"{p_role} of the {hh.get('surname', '')} family."
 
     basic_info = {
         "role": p_role,
         "grade": "Adult",
+        "age_group": p_age,
         "household_role": role_key,
         "is_adult_family": True,
         "description": p_desc,
@@ -1744,7 +1889,8 @@ def hydrate_parent_to_contact(session_id: int, household_id: int, parent_role: s
         "traits": [p_role, f"{hh.get('surname', '')} Household"],
     }
     appearance = {
-        "features": parent.get("features", "")
+        "age_group": p_age,
+        "features": parent.get("features", ""),
     }
     npc_id = _strip_nee_suffix(p_name).lower().replace(" ", "_").replace("'", "")
     contact = db.upsert_contact(
@@ -2043,7 +2189,7 @@ def ensure_contact_relations(
         if _ag_src is None and session_id and is_anomalous_realty_scenario(scenario):
             from mechanics.social.agent_roster import find_special_agent_by_name
             _found_ag = find_special_agent_by_name(int(session_id), name, scen_key=scenario)
-            if _found_ag and not _found_ag.get("is_student_agent") and str(_found_ag.get("age_group") or "").lower() != "teen":
+            if _found_ag and not _found_ag.get("is_student_agent") and not is_youth_age_group(_found_ag.get("age_group")):
                 _ag_src = _found_ag
         if _ag_src is not None:
             _solo_agent_res = resolve_agent_residence_blueprint(int(session_id or 0), _ag_src, scen_key=scenario)
@@ -2090,7 +2236,8 @@ def ensure_contact_relations(
                             role_override=fam.get("occupation", ""),
                             club_override=fam.get("club", ""),
                             gender=fam.get("gender", ""),
-                            relation_type=r_type
+                            relation_type=r_type,
+                            age_group_override=str(fam.get("age_group") or ""),
                         )
                         new_recs.append(rec)
                         existing_names.add(fam_name.lower())
@@ -2233,7 +2380,8 @@ def ensure_contact_relations(
                             role_override=fam.get("occupation", ""),
                             club_override=fam.get("club", ""),
                             gender=fam.get("gender", ""),
-                            relation_type=r_type
+                            relation_type=r_type,
+                            age_group_override=str(fam.get("age_group") or ""),
                         )
                         new_recs.append(rec)
                         existing_names.add(fam_name.lower())
@@ -2271,7 +2419,7 @@ def ensure_contact_relations(
                         if _sib_src is None and session_id and is_anomalous_realty_scenario(scenario):
                             from mechanics.social.agent_roster import find_special_agent_by_name
                             _found_sib = find_special_agent_by_name(int(session_id), s_name, scen_key=scenario)
-                            if _found_sib and not _found_sib.get("is_student_agent") and str(_found_sib.get("age_group") or "").lower() != "teen":
+                            if _found_sib and not _found_sib.get("is_student_agent") and not is_youth_age_group(_found_sib.get("age_group")):
                                 _sib_src = _found_sib
                         if _sib_src is not None:
                             _sib_solo_res = resolve_agent_residence_blueprint(int(session_id or 0), _sib_src, scen_key=scenario)

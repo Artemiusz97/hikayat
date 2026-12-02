@@ -25,6 +25,121 @@ def _safe_minute(val: Any, default: int = 480) -> int:
         return default
 
 
+async def _is_target_npc_child(
+    session_obj: dict[str, Any] | None,
+    dp_name: str,
+    char_id_val: int,
+    scen_str: str,
+) -> bool:
+    """Determines whether a named target NPC is a child (strictly platonic boundary)."""
+    clean_nm = str(dp_name or "").strip()
+    if not clean_nm:
+        return False
+    low_nm = clean_nm.lower()
+    slug_nm = low_nm.replace(" ", "_")
+
+    from mechanics.social.roster_tags import (
+        age_group_from_numeric_age,
+        derive_age_group,
+        is_child_age_group,
+        normalize_age_group,
+    )
+
+    def _entry_explicit_age_group(entry: Any) -> str:
+        if not isinstance(entry, dict):
+            return ""
+        binfo = entry.get("basic_info") if isinstance(entry.get("basic_info"), dict) else {}
+        app_info = entry.get("appearance") if isinstance(entry.get("appearance"), dict) else {}
+        for cand in (entry.get("age_group"), binfo.get("age_group"), app_info.get("age_group")):
+            norm = normalize_age_group(cand)
+            if norm:
+                return norm
+        race_h = str(entry.get("race") or binfo.get("race") or "")
+        raw_race_h = str(entry.get("raw_race") or binfo.get("raw_race") or "")
+        for a_cand in (entry.get("age"), binfo.get("age")):
+            if a_cand not in (None, "", "None", "Unknown"):
+                inf = age_group_from_numeric_age(a_cand, race=race_h, raw_race=raw_race_h)
+                if inf:
+                    return inf
+        return ""
+
+    def _entry_derived_age_group(entry: Any) -> str:
+        if not isinstance(entry, dict):
+            return ""
+        binfo = entry.get("basic_info") if isinstance(entry.get("basic_info"), dict) else {}
+        role_h = str(entry.get("role") or entry.get("occupation") or binfo.get("role") or binfo.get("occupation") or "")
+        grade_h = str(entry.get("grade") or binfo.get("grade") or "")
+        if role_h or grade_h:
+            return derive_age_group(grade=grade_h, role=role_h, scen_key=scen_str)
+        return ""
+
+    mem_explicit = ""
+    mem_derived = ""
+    if isinstance(session_obj, dict):
+        import namegen as _ng_child_chk
+
+        all_mem_entries: List[dict[str, Any]] = []
+        all_mem_names: List[str] = []
+        for list_key in ("current_npcs", "npcs_present", "party_npcs"):
+            for ent in (session_obj.get(list_key) or []):
+                if not isinstance(ent, dict):
+                    continue
+                all_mem_entries.append(ent)
+                nm_str = str(ent.get("name") or "").strip()
+                if nm_str:
+                    all_mem_names.append(nm_str)
+        for ent in all_mem_entries:
+            e_name = str(ent.get("name") or "").strip()
+            e_name_low = e_name.lower()
+            e_nid = str(ent.get("npc_id") or "").strip().lower()
+            is_tok_match = bool(
+                e_name
+                and low_nm
+                and low_nm in {
+                    str(tok).strip().lower()
+                    for tok in _ng_child_chk.get_unique_person_tokens(e_name, peer_names=all_mem_names, min_len=2)
+                }
+            )
+            if e_name_low == low_nm or e_nid == slug_nm or e_nid == low_nm or is_tok_match:
+                exp_ag = _entry_explicit_age_group(ent)
+                if exp_ag:
+                    if is_child_age_group(exp_ag):
+                        return True
+                    if not mem_explicit:
+                        mem_explicit = exp_ag
+                drv_ag = _entry_derived_age_group(ent)
+                if drv_ag == "child":
+                    return True
+                if drv_ag and not mem_derived:
+                    mem_derived = drv_ag
+
+    sess_id_val = session_obj.get("id") if isinstance(session_obj, dict) else None
+    if sess_id_val:
+        def _lookup_db_npc() -> str:
+            with db.ReadUnitOfWork():
+                c_hit = db.get_contact(int(sess_id_val), clean_nm, int(char_id_val or 0))
+                if not c_hit and slug_nm != low_nm:
+                    c_hit = db.get_contact(int(sess_id_val), slug_nm, int(char_id_val or 0))
+                wr_hit = db.get_world_roster_npc(int(sess_id_val), clean_nm)
+                lb_hit = db.get_lorebook_entity(int(sess_id_val), clean_nm)
+                for rec in (c_hit, wr_hit, lb_hit):
+                    exp_ag = _entry_explicit_age_group(rec)
+                    if exp_ag:
+                        return exp_ag
+                for rec in (c_hit, wr_hit, lb_hit):
+                    drv_ag = _entry_derived_age_group(rec)
+                    if drv_ag:
+                        return drv_ag
+            return ""
+
+        db_ag = await adb(_lookup_db_npc)
+        if db_ag:
+            return is_child_age_group(db_ag)
+    if mem_explicit or mem_derived:
+        return is_child_age_group(mem_explicit or mem_derived)
+    return False
+
+
 def _safe_int(val: Any, default: int = 0) -> int:
     """Safely coerces untrusted numeric values to `int` without raising TypeError/OverflowError."""
     if val is None:
@@ -1670,6 +1785,8 @@ async def prepare_and_roll_action(
                 item_was_consumed = True
 
     # ── Persona DC Modifiers ─────────────────────────────────────────
+    child_romance_blocked = False
+    child_blocked_npc = ""
     act_cat = str(chosen.get("action_category") or ("custom" if is_custom else "")).strip()
     deferred_dossier_discoveries: List[Dict[str, Any]] = []
 
@@ -1680,6 +1797,29 @@ async def prepare_and_roll_action(
         or chosen.get("target_npc")
         or (classification.get("target_npc") if is_custom else None)
     )
+    def _named_scene_npcs_in_label() -> List[str]:
+        if not isinstance(session, dict):
+            return []
+        scene_pool = [
+            str(n.get("name") or "").strip() if isinstance(n, dict) else str(n or "").strip()
+            for n in (session.get("current_npcs") or [])
+        ]
+        scene_pool = [nm for nm in scene_pool if nm and nm.lower() != "none"]
+        if not scene_pool:
+            return []
+        import namegen as _ng_scene_nm
+
+        act_lbl_sc = label_text.lower()
+        return [
+            nm for nm in scene_pool
+            if nm.lower() in act_lbl_sc
+            or any(
+                re.search(rf"\b{re.escape(tok)}\b", act_lbl_sc)
+                for tok in _ng_scene_nm.get_unique_person_tokens(nm, peer_names=scene_pool, min_len=2)
+            )
+        ]
+
+    _named_scene_matches = _named_scene_npcs_in_label()
     if not explicit_target:
         import namegen
         act_lbl = label_text.lower()
@@ -1695,16 +1835,59 @@ async def prepare_and_roll_action(
         ]
         if len(named_dps) == 1:
             explicit_target = named_dps[0]
+        elif len(_named_scene_matches) == 1:
+            explicit_target = _named_scene_matches[0]
+
+    def _fallback_scene_npc_names() -> List[str]:
+        if not isinstance(session, dict):
+            return []
+        scene_pool = [
+            str(n.get("name") or "").strip() if isinstance(n, dict) else str(n or "").strip()
+            for n in (session.get("current_npcs") or [])
+        ]
+        scene_pool = [nm for nm in scene_pool if nm and nm.lower() != "none"]
+        if not scene_pool:
+            return []
+        return _named_scene_matches if _named_scene_matches else scene_pool
 
     target_candidates = [explicit_target] if explicit_target else list(sess_dp)
+    _chosen_intent_pre = str(chosen.get("intent") or (classification.get("intent") if is_custom else "") or "").strip().lower()
+    _chosen_sub_pre = str(chosen.get("sub_intent") or (classification.get("sub_intent") if is_custom else "") or "").strip().lower()
+    _rom_sub_intents = {
+        "kiss", "foreplay", "manual_give", "manual_receive", "manual_mutual",
+        "oral_give", "oral_receive", "oral_mutual", "intercourse",
+        "anal_give", "anal_receive", "anal_mutual", "date", "confession",
+    }
     is_romantic_attempt = (
-        act_cat in ("romantic_confession", "affection", "intimate_act")
+        act_cat in ("romantic_confession", "affection", "affection_touch", "intimate_act")
+        or _chosen_intent_pre in ("romantic_confession", "affection_touch", "intimate_act")
+        or _chosen_sub_pre in _rom_sub_intents
         or any(
             kw in label_text.lower()
             for kw in ("confess", "kiss", "flirt", "seduc", "intimate", "make out", "ask out", "romantic")
         )
     )
-    if target_candidates and isinstance(session, dict) and session.get("id") and (
+    if _named_scene_matches:
+        _pre_raw_cands = list(_named_scene_matches)
+        if explicit_target and explicit_target.strip().lower() not in {x.strip().lower() for x in _pre_raw_cands}:
+            _pre_raw_cands.append(explicit_target)
+        _pre_child_cands = _pre_raw_cands
+    else:
+        _pre_child_cands = target_candidates or (_fallback_scene_npc_names() if is_romantic_attempt else [])
+    if is_romantic_attempt and _pre_child_cands:
+        _scen_pre = str(session.get("scenario") or "fantasy") if isinstance(session, dict) else "fantasy"
+        _cid_pre = int(char.get("id") or 0) if isinstance(char, dict) else 0
+        for _dp_chk in _pre_child_cands:
+            if _dp_chk and await _is_target_npc_child(session if isinstance(session, dict) else None, _dp_chk, _cid_pre, _scen_pre):
+                child_romance_blocked = True
+                child_blocked_npc = str(_dp_chk)
+                break
+        if child_romance_blocked:
+            is_romantic_attempt = False
+            act_cat = "dialogue"
+            stat = "NONE"
+            req_val = 0
+    if not child_romance_blocked and target_candidates and isinstance(session, dict) and session.get("id") and (
         stat not in ("NONE", "FREE", "ITEM") or is_romantic_attempt
     ):
         _pl_app = char.get("appearance") or {}
@@ -2275,6 +2458,40 @@ async def prepare_and_roll_action(
     if act_intent == "dialogue_exit":
         act_ends_dialogue = True
 
+    if not child_romance_blocked and (
+        act_intent in ("romantic_confession", "affection_touch", "intimate_act")
+        or act_cat in ("romantic_confession", "affection", "affection_touch", "intimate_act")
+        or str(act_sub_intent or "").strip().lower() in _rom_sub_intents
+    ):
+        _post_named = _named_scene_npcs_in_label()
+        if act_target:
+            _post_cands = [act_target]
+            for _nm_p in _post_named:
+                if _nm_p.strip().lower() != str(act_target).strip().lower():
+                    _post_cands.append(_nm_p)
+        elif _post_named:
+            _post_cands = list(_post_named)
+        else:
+            _post_cands = target_candidates or _fallback_scene_npc_names()
+        _scen_post = str(session.get("scenario") or "fantasy") if isinstance(session, dict) else "fantasy"
+        _cid_post = int(char.get("id") or 0) if isinstance(char, dict) else 0
+        for _dp_post in _post_cands:
+            if _dp_post and await _is_target_npc_child(session if isinstance(session, dict) else None, _dp_post, _cid_post, _scen_post):
+                child_romance_blocked = True
+                child_blocked_npc = str(_dp_post)
+                break
+    if child_romance_blocked:
+        act_cat = "dialogue"
+        act_intent = "general_action"
+        act_sub_intent = ""
+        stat = "NONE"
+        req_val = 0
+        rate = 0
+        res = skill_check.CheckResult(
+            chance=0, roll=100.0, tier="fail", tier_label="Blocked", succeeded=False, requirement=0
+        )
+        deferred_dossier_discoveries.clear()
+
     resolved_intent = {
         "intent": act_intent,
         "sub_intent": act_sub_intent,
@@ -2546,6 +2763,8 @@ async def prepare_and_roll_action(
         "use_ward": bool(chosen.get("use_ward")),
         "ward_item_name": str(chosen.get("ward_item_name") or ""),
         "_deferred_dossier_discoveries": deferred_dossier_discoveries,
+        "_child_romance_blocked": child_romance_blocked,
+        "_child_romance_blocked_npc": child_blocked_npc,
     })
     if isinstance(_etiquette_eval, dict):
         action["_etiquette_eval"] = dict(_etiquette_eval)

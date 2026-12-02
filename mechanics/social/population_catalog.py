@@ -14,6 +14,136 @@ from __future__ import annotations
 from typing import Any
 
 
+_CATALOG_ELDER_TOKENS: tuple[str, ...] = ("elder", "retiree")
+_CATALOG_MASTER_MERCH_TOKENS: tuple[str, ...] = (
+    "master tailor",
+    "broth master",
+    "apothecary master",
+    "wok chef",
+)
+_CATALOG_JUNIOR_MERCH_TOKENS: tuple[str, ...] = (
+    "clerk",
+    "barista",
+    "cashier",
+    "runner",
+    "server",
+    "host",
+    "seller",
+    "hawker",
+    "kiosk",
+    "mixer",
+    "fry cook",
+    "buyer",
+    "peddler",
+    "dealer",
+    "chandler",
+)
+_CATALOG_ESTABLISHED_MERCH_TOKENS: tuple[str, ...] = (
+    "pharmacist",
+    "apothecary",
+    "tailor",
+    "stylist",
+    "sommelier",
+    "broker",
+    "outfitter",
+    "quartermaster",
+    "artisan",
+    "steward",
+    "concierge",
+    "roaster",
+    "setter",
+    "keeper",
+    "shopkeeper",
+    "proprietor",
+    "bartender",
+)
+_CATALOG_SENIOR_CIVIC_TOKENS: tuple[str, ...] = (
+    "foreman",
+    "harbormaster",
+    "logistics marshal",
+    "gate warden",
+    "verger",
+    "tunnel watchman",
+)
+_CATALOG_JUNIOR_CIVIC_TOKENS: tuple[str, ...] = (
+    "assistant",
+    "stagehand",
+    "docent",
+    "projectionist",
+    "cutman",
+    "audio host",
+    "sweeper",
+    "tech",
+    "registrar",
+    "ranger",
+)
+_CATALOG_ESTABLISHED_CIVIC_TOKENS: tuple[str, ...] = (
+    "nurse",
+    "medic",
+    "paramedic",
+    "engineer",
+    "inspector",
+    "pilot",
+    "coordinator",
+    "librarian",
+    "groundskeeper",
+    "caretaker",
+    "custodian",
+    "security",
+    "guard",
+    "steward",
+    "concierge",
+    "lifeguard",
+    "captain",
+    "controller",
+    "sous-chef",
+    "proctor",
+    "archivist",
+    "hazmat",
+    "keeper",
+)
+
+
+def _default_catalog_age_group(
+    role: str,
+    *,
+    origin: str,
+    is_unique_proprietor: bool = False,
+    nocturnal: bool = False,
+) -> str:
+    """Pure Layer-1 deterministic default age group for catalog entries."""
+    r_low = str(role or "").strip().lower()
+    if any(tok in r_low for tok in _CATALOG_ELDER_TOKENS):
+        return "elder"
+
+    if origin == "district_merchant":
+        if is_unique_proprietor:
+            if any(tok in r_low for tok in _CATALOG_MASTER_MERCH_TOKENS):
+                return "middle_aged"
+            return "adult"
+        if any(tok in r_low for tok in _CATALOG_JUNIOR_MERCH_TOKENS):
+            return "young_adult"
+        if any(tok in r_low for tok in _CATALOG_ESTABLISHED_MERCH_TOKENS):
+            return "adult"
+        return "young_adult"
+
+    if origin == "roaming_merchant":
+        if nocturnal or "tinker" in r_low or "ward peddler" in r_low:
+            return "adult"
+        return "young_adult"
+
+    if origin == "civic_staff":
+        if any(tok in r_low for tok in _CATALOG_SENIOR_CIVIC_TOKENS):
+            return "middle_aged"
+        if any(tok in r_low for tok in _CATALOG_JUNIOR_CIVIC_TOKENS):
+            return "young_adult"
+        if any(tok in r_low for tok in _CATALOG_ESTABLISHED_CIVIC_TOKENS):
+            return "adult"
+        return "young_adult"
+
+    return "young_adult"
+
+
 def _merch(
     slot_id: str,
     role: str,
@@ -26,6 +156,7 @@ def _merch(
     home_node_id: str = "",
     culture_hint: str = "",
     gender_hint: str = "",
+    age_group: str = "",
     is_unique_proprietor: bool = False,
     folklore_pool: str = "",
     nsfw_venue: bool = False,
@@ -33,6 +164,9 @@ def _merch(
     closes_at_20: bool = False,
     is_24h_station: bool = False,
 ) -> dict[str, Any]:
+    eff_age = age_group or _default_catalog_age_group(
+        role, origin="district_merchant", is_unique_proprietor=is_unique_proprietor
+    )
     return {
         "slot_id": slot_id,
         "origin": "district_merchant",
@@ -51,7 +185,7 @@ def _merch(
         "closes_at_22": closes_at_22,
         "closes_at_20": closes_at_20,
         "is_24h_station": is_24h_station,
-        "age_group": "adult",
+        "age_group": eff_age,
     }
 
 
@@ -66,11 +200,12 @@ def _civic(
     home_node_id: str = "",
     culture_hint: str = "",
     gender_hint: str = "",
-    age_group: str = "adult",
+    age_group: str = "",
     closes_at_22: bool = False,
     closes_at_20: bool = False,
     is_24h_station: bool = False,
 ) -> dict[str, Any]:
+    eff_age = age_group or _default_catalog_age_group(role, origin="civic_staff")
     return {
         "slot_id": slot_id,
         "origin": "civic_staff",
@@ -82,7 +217,7 @@ def _civic(
         "shift_profile": shift_profile,
         "culture_hint": culture_hint,
         "gender_hint": gender_hint,
-        "age_group": age_group,
+        "age_group": eff_age,
         "closes_at_22": closes_at_22,
         "closes_at_20": closes_at_20,
         "is_24h_station": is_24h_station,
@@ -102,7 +237,11 @@ def _vendor(
     folklore_pool: str = "",
     culture_hint: str = "",
     gender_hint: str = "",
+    age_group: str = "",
 ) -> dict[str, Any]:
+    eff_age = age_group or _default_catalog_age_group(
+        role, origin="roaming_merchant", nocturnal=nocturnal
+    )
     return {
         "slot_id": slot_id,
         "origin": "roaming_merchant",
@@ -119,7 +258,7 @@ def _vendor(
         "folklore_pool": folklore_pool,
         "culture_hint": culture_hint,
         "gender_hint": gender_hint,
-        "age_group": "adult",
+        "age_group": eff_age,
     }
 
 
@@ -133,7 +272,7 @@ def _ped(
     workplace_node_id: str = "",
     hangout_node_id: str = "",
     home_node_id: str = "",
-    age_group: str = "adult",
+    age_group: str = "young_adult",
     grade: str = "",
     culture_hint: str = "",
     gender_hint: str = "",
@@ -169,7 +308,7 @@ def _hs_student(
     hangout_node_id: str,
     *,
     part_time_shift: dict[str, Any] | None = None,
-    age_group: str = "young_adult",
+    age_group: str = "teen",
     culture_hint: str = "",
     gender_hint: str = "",
 ) -> dict[str, Any]:
@@ -257,9 +396,9 @@ ANOMALOUS_DISTRICT_MERCHANTS: tuple[dict[str, Any], ...] = (
     _merch("anom_m_uni_union_day", "Student Union Bookshop Barista", "zone_university", "loc_uni_student_union", "cafe_merchant", "day"),
     _merch("anom_m_uni_union_eve", "Student Union Late-Night Kiosk", "zone_university", "loc_uni_student_union", "convenience_merchant", "evening"),
     # zone_chinatown (3)
-    _merch("anom_m_ct_market_chef", "Chinatown Night Market Wok Chef", "zone_chinatown", "loc_ct_night_market", "night_market_merchant", "evening", is_unique_proprietor=True),
+    _merch("anom_m_ct_market_chef", "Chinatown Night Market Wok Chef", "zone_chinatown", "loc_ct_night_market", "night_market_merchant", "evening", age_group="middle_aged", is_unique_proprietor=True),
     _merch("anom_m_ct_apothecary_prop", "Herbal Apothecary Master", "zone_chinatown", "loc_ct_herbal_apothecary", "potion_merchant", "day", is_unique_proprietor=True, folklore_pool="urban_market"),
-    _merch("anom_m_ct_apothecary_app", "Herbal Apothecary Mixer", "zone_chinatown", "loc_ct_herbal_apothecary", "potion_merchant", "evening", folklore_pool="urban_market", closes_at_22=True),
+    _merch("anom_m_ct_apothecary_app", "Herbal Apothecary Mixer", "zone_chinatown", "loc_ct_herbal_apothecary", "potion_merchant", "evening", age_group="adult", folklore_pool="urban_market", closes_at_22=True),
     # zone_undercity (1)
     _merch("anom_m_uc_bazaar", "Drifter Bazaar Salvage Peddler", "zone_undercity", "loc_uc_drifter_bazaar", "general_merchant", "night", is_unique_proprietor=True),
 )
@@ -421,7 +560,7 @@ _ANOM_PED_SPECS: tuple[tuple[str, str, str, tuple[str, ...], tuple[str, ...], st
     ("anom_p_dk_7", "Seafood Stall Delivery Runner", "zone_city_docks", ("loc_harbor_fish_market", "loc_ct_night_market", "loc_downtown_ramen_alley", "loc_metro_transit_terminal"), ("loc_harbor_fish_market", "loc_ct_night_market", "loc_downtown_game_arcade"), "young_adult", "", ""),
     # zone_suburbs (6)
     ("anom_p_sb_1", "Morning Dog-Walking Retiree", "zone_suburbs", ("loc_local_park", "loc_suburb_konbini", "loc_suburb_laundry", "loc_sunken_plaza"), ("loc_local_park", "loc_es_bamboo_footbath_bridge", "loc_botanical_zoo"), "elder", "", ""),
-    ("anom_p_sb_2", "Suburban Homemaker Shopper", "zone_suburbs", ("loc_suburb_konbini", "loc_local_park", "loc_downtown_shopping_arcade", "loc_suburb_laundry"), ("loc_harbor_fish_market", "loc_downtown_shopping_arcade", "loc_local_park"), "adult", "", ""),
+    ("anom_p_sb_2", "Suburban Homemaker Shopper", "zone_suburbs", ("loc_suburb_konbini", "loc_local_park", "loc_downtown_shopping_arcade", "loc_suburb_laundry"), ("loc_harbor_fish_market", "loc_downtown_shopping_arcade", "loc_local_park"), "elder", "", ""),
     ("anom_p_sb_3", "Evening Marathon Runner", "zone_suburbs", ("loc_local_park", "loc_coastal_overlook", "loc_suburb_konbini", "loc_downtown_ramen_alley"), ("loc_forest_trails", "loc_sandy_beach", "loc_local_park"), "young_adult", "", ""),
     ("anom_p_sb_4", "Prep-School Cram Tutor", "zone_suburbs", ("loc_metro_transit_terminal", "loc_school_courtyard", "loc_suburb_konbini", "loc_uptown_roastery"), ("loc_uni_clocktower_library", "loc_uptown_roastery", "loc_static_cinema"), "adult", "", ""),
     ("anom_p_sb_5", "Apartment Maintenance Handyman", "zone_suburbs", ("loc_suburb_laundry", "loc_suburb_konbini", "loc_backstreet_black_market", "loc_local_park"), ("loc_suburb_laundry", "loc_ct_night_market", "loc_rusty_pipe_bar"), "adult", "", ""),
@@ -627,20 +766,20 @@ HS_EXTRA_TOWN_MERCHANTS_AND_VENDORS: tuple[dict[str, Any], ...] = (
 # ---------------------------------------------------------------------------
 _HS_PED_SPECS: tuple[tuple[str, str, str, tuple[str, ...], tuple[str, ...], str, str], ...] = (
     # 14 Rival-Academy Youth Peers
-    ("hs_y_1", "Rival-Academy Track Sprinter", "zone_downtown", ("loc_city_square", "loc_local_park", "loc_cafe", "loc_convenience_store"), ("loc_sandy_beach", "loc_city_square", "loc_arcade"), "young_adult", "Youth Peer"),
-    ("hs_y_2", "Prep Cram-School Ace", "zone_downtown", ("loc_city_square", "loc_cafe", "loc_gift_store", "loc_convenience_store"), ("loc_cafe", "loc_city_square", "loc_karaoke"), "young_adult", "Youth Peer"),
-    ("hs_y_3", "Conservatory Violinist Teen", "zone_downtown", ("loc_city_square", "loc_accessories_store", "loc_cafe", "loc_sakura_grove"), ("loc_park_shrine", "loc_cafe", "loc_restaurant"), "young_adult", "Youth Peer"),
-    ("hs_y_4", "Downtown Skate Crew Leader", "zone_downtown", ("loc_city_square", "loc_arcade", "loc_clothing_store", "loc_night_market"), ("loc_coastal_pier", "loc_arcade", "loc_night_market"), "young_adult", "Youth Peer"),
-    ("hs_y_5", "Rival Swim Club Captain", "zone_seaside_bay", ("loc_coastal_pier", "loc_sandy_beach", "loc_seaside_cafe", "loc_city_square"), ("loc_sandy_beach", "loc_seaside_cafe", "loc_night_market"), "young_adult", "Youth Peer"),
-    ("hs_y_6", "St. Jude Transfer Gamer", "zone_downtown", ("loc_arcade", "loc_convenience_store", "loc_restaurant", "loc_karaoke"), ("loc_arcade", "loc_night_market", "loc_karaoke"), "young_adult", "Youth Peer"),
-    ("hs_y_7", "Kendo District Finalist", "zone_recreational_park", ("loc_park_shrine", "loc_local_park", "loc_city_square", "loc_restaurant"), ("loc_park_shrine", "loc_hilltop_lookout", "loc_night_market"), "young_adult", "Youth Peer"),
-    ("hs_y_8", "Boutique Part-Time Fashionista", "zone_downtown", ("loc_clothing_store", "loc_accessories_store", "loc_cafe", "loc_city_square"), ("loc_brand_clothing_store", "loc_seaside_cafe", "loc_karaoke"), "young_adult", "Youth Peer"),
-    ("hs_y_9", "Seaside Volleys Sophomore", "zone_seaside_bay", ("loc_sandy_beach", "loc_seaside_cafe", "loc_coastal_pier", "loc_city_square"), ("loc_sandy_beach", "loc_picnic_pavilions", "loc_seaside_cafe"), "young_adult", "Youth Peer"),
-    ("hs_y_10", "Indies Band Bassist Teen", "zone_downtown", ("loc_karaoke", "loc_city_square", "loc_arcade", "loc_night_market"), ("loc_karaoke", "loc_coastal_pier", "loc_night_market"), "young_adult", "Youth Peer"),
-    ("hs_y_11", "Photography Contest Teen", "zone_recreational_park", ("loc_sakura_grove", "loc_hilltop_lookout", "loc_cafe", "loc_city_square"), ("loc_park_lake", "loc_coastal_pier", "loc_night_market"), "young_adult", "Youth Peer"),
-    ("hs_y_12", "Evening Cram Commuter", "zone_downtown", ("loc_city_square", "loc_convenience_store", "loc_cafe", "loc_restaurant"), ("loc_gift_store", "loc_arcade", "loc_restaurant"), "young_adult", "Youth Peer"),
-    ("hs_y_13", "Parkside Street Dancer", "zone_downtown", ("loc_city_square", "loc_local_park", "loc_clothing_store", "loc_night_market"), ("loc_city_square", "loc_sandy_beach", "loc_night_market"), "young_adult", "Youth Peer"),
-    ("hs_y_14", "Botanical Tea-Club Rival", "zone_recreational_park", ("loc_sakura_grove", "loc_park_shrine", "loc_cafe", "loc_gift_store"), ("loc_sakura_grove", "loc_park_lake", "loc_seaside_cafe"), "young_adult", "Youth Peer"),
+    ("hs_y_1", "Rival-Academy Track Sprinter", "zone_downtown", ("loc_city_square", "loc_local_park", "loc_cafe", "loc_convenience_store"), ("loc_sandy_beach", "loc_city_square", "loc_arcade"), "teen", "Youth Peer"),
+    ("hs_y_2", "Prep Cram-School Ace", "zone_downtown", ("loc_city_square", "loc_cafe", "loc_gift_store", "loc_convenience_store"), ("loc_cafe", "loc_city_square", "loc_karaoke"), "teen", "Youth Peer"),
+    ("hs_y_3", "Conservatory Violinist Teen", "zone_downtown", ("loc_city_square", "loc_accessories_store", "loc_cafe", "loc_sakura_grove"), ("loc_park_shrine", "loc_cafe", "loc_restaurant"), "teen", "Youth Peer"),
+    ("hs_y_4", "Downtown Skate Crew Leader", "zone_downtown", ("loc_city_square", "loc_arcade", "loc_clothing_store", "loc_night_market"), ("loc_coastal_pier", "loc_arcade", "loc_night_market"), "teen", "Youth Peer"),
+    ("hs_y_5", "Rival Swim Club Captain", "zone_seaside_bay", ("loc_coastal_pier", "loc_sandy_beach", "loc_seaside_cafe", "loc_city_square"), ("loc_sandy_beach", "loc_seaside_cafe", "loc_night_market"), "teen", "Youth Peer"),
+    ("hs_y_6", "St. Jude Transfer Gamer", "zone_downtown", ("loc_arcade", "loc_convenience_store", "loc_restaurant", "loc_karaoke"), ("loc_arcade", "loc_night_market", "loc_karaoke"), "teen", "Youth Peer"),
+    ("hs_y_7", "Kendo District Finalist", "zone_recreational_park", ("loc_park_shrine", "loc_local_park", "loc_city_square", "loc_restaurant"), ("loc_park_shrine", "loc_hilltop_lookout", "loc_night_market"), "teen", "Youth Peer"),
+    ("hs_y_8", "Boutique Part-Time Fashionista", "zone_downtown", ("loc_clothing_store", "loc_accessories_store", "loc_cafe", "loc_city_square"), ("loc_brand_clothing_store", "loc_seaside_cafe", "loc_karaoke"), "teen", "Youth Peer"),
+    ("hs_y_9", "Seaside Volleys Sophomore", "zone_seaside_bay", ("loc_sandy_beach", "loc_seaside_cafe", "loc_coastal_pier", "loc_city_square"), ("loc_sandy_beach", "loc_picnic_pavilions", "loc_seaside_cafe"), "teen", "Youth Peer"),
+    ("hs_y_10", "Indies Band Bassist Teen", "zone_downtown", ("loc_karaoke", "loc_city_square", "loc_arcade", "loc_night_market"), ("loc_karaoke", "loc_coastal_pier", "loc_night_market"), "teen", "Youth Peer"),
+    ("hs_y_11", "Photography Contest Teen", "zone_recreational_park", ("loc_sakura_grove", "loc_hilltop_lookout", "loc_cafe", "loc_city_square"), ("loc_park_lake", "loc_coastal_pier", "loc_night_market"), "teen", "Youth Peer"),
+    ("hs_y_12", "Evening Cram Commuter", "zone_downtown", ("loc_city_square", "loc_convenience_store", "loc_cafe", "loc_restaurant"), ("loc_gift_store", "loc_arcade", "loc_restaurant"), "teen", "Youth Peer"),
+    ("hs_y_13", "Parkside Street Dancer", "zone_downtown", ("loc_city_square", "loc_local_park", "loc_clothing_store", "loc_night_market"), ("loc_city_square", "loc_sandy_beach", "loc_night_market"), "teen", "Youth Peer"),
+    ("hs_y_14", "Botanical Tea-Club Rival", "zone_recreational_park", ("loc_sakura_grove", "loc_park_shrine", "loc_cafe", "loc_gift_store"), ("loc_sakura_grove", "loc_park_lake", "loc_seaside_cafe"), "teen", "Youth Peer"),
     # 32 Adult & Elder Townspeople Pedestrians
     ("hs_p_1", "Morning Rail Salaryman", "zone_downtown", ("loc_city_square", "loc_convenience_store", "loc_restaurant", "loc_karaoke"), ("loc_local_park", "loc_cafe", "loc_restaurant"), "adult", "Citizen"),
     ("hs_p_2", "Neighborhood Florist", "zone_downtown", ("loc_gift_store", "loc_city_square", "loc_cafe", "loc_local_park"), ("loc_sakura_grove", "loc_gift_store", "loc_night_market"), "adult", "Citizen"),
@@ -664,7 +803,7 @@ _HS_PED_SPECS: tuple[tuple[str, str, str, tuple[str, ...], tuple[str, ...], str,
     ("hs_p_20", "Station Bookstore Editor", "zone_downtown", ("loc_city_square", "loc_cafe", "loc_gift_store", "loc_restaurant"), ("loc_cafe", "loc_park_shrine", "loc_restaurant"), "adult", "Citizen"),
     ("hs_p_21", "Nightclub Sound Mixer", "zone_downtown", ("loc_convenience_store", "loc_arcade", "loc_nightclub", "loc_night_market"), ("loc_nightclub", "loc_karaoke", "loc_restaurant"), "young_adult", "Citizen"),
     ("hs_p_22", "Shrine Calligraphy Volunteer", "zone_recreational_park", ("loc_park_shrine", "loc_sakura_grove", "loc_cafe", "loc_city_square"), ("loc_park_shrine", "loc_sakura_grove", "loc_night_market"), "elder", "Citizen"),
-    ("hs_p_23", "Marine Shellcraft Artisan", "zone_seaside_bay", ("loc_sandy_beach", "loc_gift_store", "loc_seaside_cafe", "loc_coastal_pier"), ("loc_sandy_beach", "loc_coastal_pier", "loc_night_market"), "adult", "Citizen"),
+    ("hs_p_23", "Marine Shellcraft Artisan", "zone_seaside_bay", ("loc_sandy_beach", "loc_gift_store", "loc_seaside_cafe", "loc_coastal_pier"), ("loc_sandy_beach", "loc_coastal_pier", "loc_night_market"), "middle_aged", "Citizen"),
     ("hs_p_24", "Downtown Pastry Critic", "zone_downtown", ("loc_cafe", "loc_seaside_cafe", "loc_restaurant", "loc_brand_clothing_store"), ("loc_cafe", "loc_seaside_cafe", "loc_night_market"), "adult", "Citizen"),
     ("hs_p_25", "Evening Commuter Cyclist", "zone_residential", ("loc_local_park", "loc_city_square", "loc_convenience_store", "loc_coastal_pier"), ("loc_park_lake", "loc_coastal_pier", "loc_picnic_pavilions"), "adult", "Citizen"),
     ("hs_p_26", "Boardwalk Street Magician", "zone_seaside_bay", ("loc_coastal_pier", "loc_city_square", "loc_night_market", "loc_sandy_beach"), ("loc_coastal_pier", "loc_sandy_beach", "loc_night_market"), "young_adult", "Citizen"),

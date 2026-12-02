@@ -977,7 +977,16 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
               from mechanics.combat.items import create_digital_media_item
               m_type = "video" if "video" in item_name.lower() or "clip" in item_name.lower() else "photo"
               caption = outcome.get("outcome_narrative", "").split("\n")[0][:250] or item_name
-              added_id = create_digital_media_item(user_id, item_name, m_type, caption, subject=session.get("current_location", "Local Area"), tags=["misc", "digital", "story"])
+              added_id = create_digital_media_item(
+                  user_id,
+                  item_name,
+                  m_type,
+                  caption,
+                  subject=session.get("current_location", "Local Area"),
+                  tags=["misc", "digital", "story"],
+                  session_id=session_id,
+                  character_id=char.get("id") if isinstance(char, dict) else None,
+              )
               gain_lbl = item_name
           else:
               itm_meta_key = str(item_name).strip().lower()
@@ -4213,11 +4222,35 @@ def _reduce_entities_and_gifts(session_id: int, session: dict, outcome: dict, pa
         import namegen
         if not namegen.is_valid_entity_name(ent_name) or namegen.is_collective_entity_name(ent_name):
             continue
+        import mechanics.social.roster_tags as _rt_ent
+
         raw_race = entity.get("race") or "" if ent_type.lower() == "person" else ""
         norm_race = normalize_race(raw_race, scen_key=scen_key) if raw_race else raw_race
         raw_app = entity.get("appearance", {}) if ent_type.lower() == "person" else {}
         gender = entity.get("gender", "")
-        norm_app = normalize_appearance(raw_app, gender=gender, race=norm_race or "human", scen_key=scen_key)
+        ent_age_group = ""
+        eff_age_group = ""
+        if ent_type.lower() == "person":
+            raw_ent_ag = entity.get("age_group") or (raw_app.get("age_group") if isinstance(raw_app, dict) else None)
+            ent_age_group = _rt_ent.normalize_age_group(raw_ent_ag)
+            if not ent_age_group and entity.get("age") not in (None, "", "None", "Unknown"):
+                ent_age_group = _rt_ent.age_group_from_numeric_age(
+                    entity.get("age"),
+                    race=norm_race or "",
+                    raw_race=raw_race or "",
+                )
+            eff_age_group = ent_age_group or _rt_ent.derive_age_group(
+                grade=str(entity.get("grade") or ""),
+                role=str(entity.get("role") or entity.get("occupation") or ""),
+                scen_key=scen_key,
+            )
+        norm_app = normalize_appearance(
+            raw_app,
+            gender=gender,
+            race=norm_race or "human",
+            scen_key=scen_key,
+            age_group=eff_age_group,
+        )
   
         import mechanics.social.persona as persona
         clean_desc = persona.sanitize_npc_description(entity.get("description", ""), norm_app)
@@ -4249,6 +4282,8 @@ def _reduce_entities_and_gifts(session_id: int, session: dict, outcome: dict, pa
                 ent_binfo = {}
                 if clean_desc:
                     ent_binfo["description"] = clean_desc
+                if ent_age_group:
+                    ent_binfo["age_group"] = ent_age_group
                 for k in ("role", "occupation", "faction", "club", "club_role", "grade", "clique", "age", "location", "motivation", "mannerisms", "disposition"):
                     val = entity.get(k)
                     if val not in (None, "", "None", "Unknown", [], {}):
@@ -4301,6 +4336,7 @@ def _reduce_media_capture(session_id: int, session: dict, party: list, outcome: 
                     caption=caption_text,
                     subject=m_entry.get("location") or session.get("current_location", "Local Area"),
                     tags=["misc", "digital", "story"],
+                    session_id=session_id,
                 )
                 if item_id:
                     media_label = f"📸 Photo: {subject}" if "photo" in media_type else f"📹 Video: {subject}"
@@ -4343,7 +4379,8 @@ def _reduce_media_capture(session_id: int, session: dict, party: list, outcome: 
                             media_type=media_type,
                             caption=caption_text,
                             subject=session.get("current_location", "Local Area"),
-                            tags=["misc", "digital", "story"]
+                            tags=["misc", "digital", "story"],
+                            session_id=session_id,
                         )
                         if item_id:
                             media_label = f"📸 Photo: {subject}" if "photo" in media_type else f"📹 Video: {subject}"

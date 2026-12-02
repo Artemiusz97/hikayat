@@ -9,6 +9,7 @@ import mechanics.system.phone
 import scenario_data
 from game_engine.prompt_layout import build_side_channel_language_directive
 from mechanics.social.relationships import clamp_score, is_contact_eligible
+from mechanics.social.roster_tags import is_child_record
 
 log = logging.getLogger("hikayat.phone")
 
@@ -33,6 +34,7 @@ async def handle_dm_over_limit(
     current_day: int,
     session: Optional[dict[str, Any]] = None,
     speaker_gender: str = "",
+    is_child_contact: bool = False,
 ) -> dict[str, Any]:
     """Handles over-limit phone DM attempts with escalating badgering penalties."""
     over_count = daily_limits.get(intent_category, {}).get("over_limit_count", 0) + 1
@@ -94,7 +96,7 @@ async def handle_dm_over_limit(
             system_prompt,
             user_prompt,
             temperature=0.7,
-            is_nsfw=scenario_data.uses_nsfw_model(scen_key),
+            is_nsfw=(False if is_child_contact else scenario_data.uses_nsfw_model(scen_key)),
             use_utility=True,
         )
         reply_text = (res_json.get("reply_text") or "").strip()
@@ -230,15 +232,22 @@ def persist_dm_media_items_and_milestone(
     """Creates Digital Media Item(s) for all DM photo/video tags and records milestone memories."""
     from mechanics.combat.items import create_digital_media_item
 
+    scen_key = str((session or {}).get("scenario") or "")
+    is_child_contact = is_child_record(contact, scen_key=scen_key)
+    if is_child_contact:
+        track = "platonic"
+
     parsed_attachments: list[Tuple[str, str]] = []
     for intimate_kw, kind_kw, raw_cap in _DM_MEDIA_TAG_RE.findall(reply_text or ""):
         m_type = f"{'nsfw_' if intimate_kw else ''}{'video' if kind_kw.lower() == 'video' else 'photo'}"
+        if is_child_contact and ("nsfw" in m_type or "intimate" in m_type):
+            continue
         cap = raw_cap.strip()
         if cap:
             parsed_attachments.append((m_type, cap))
 
     if not parsed_attachments:
-        if intent in ("nsfw_photo", "nsfw_video", "spicy_ask", "ask_spicy") and reply_text:
+        if (not is_child_contact) and intent in ("nsfw_photo", "nsfw_video", "spicy_ask", "ask_spicy") and reply_text:
             fallback_type = "nsfw_video" if "video" in intent else "nsfw_photo"
             parsed_attachments.append((fallback_type, reply_text))
         elif intent in ("photo", "video", "photo_ask", "ask_photo") and reply_text:
@@ -251,6 +260,8 @@ def persist_dm_media_items_and_milestone(
     turn_dm = max(1, len((session or {}).get("history") or []))
 
     for media_type, media_caption in parsed_attachments:
+        if is_child_contact and ("nsfw" in media_type.lower() or "intimate" in media_type.lower()):
+            continue
         if p_uid:
             created_id = create_digital_media_item(
                 user_id=p_uid,
@@ -259,6 +270,8 @@ def persist_dm_media_items_and_milestone(
                 caption=media_caption,
                 tags=["misc", "digital"],
                 contact_npc_id=npc_id,
+                session_id=session_id,
+                character_id=player_char.get("id"),
             )
             if created_id:
                 digital_item_ids.append(int(created_id))
@@ -288,26 +301,27 @@ def persist_dm_media_items_and_milestone(
             track=track,
             new_memory=media_mem,
         )
-        try:
-            from mechanics.social.persona.intimacy.ledger import record_intimate_turn_encounter
+        if not is_child_contact:
+            try:
+                from mechanics.social.persona.intimacy.ledger import record_intimate_turn_encounter
 
-            dm_ev_tag = f"dm_{media_type}"
-            record_intimate_turn_encounter(
-                session_id=session_id,
-                character_id=npc_id,
-                character_name=contact_name,
-                character_gender=str(contact.get("gender") or ""),
-                partner_id="player",
-                partner_name=str(player_char.get("name") or "Player"),
-                milestone_event=dm_ev_tag,
-                turn_number=turn_dm,
-                day_number=current_day,
-                location="Phone DM",
-                custom_summary=media_mem,
-                is_physical_override=False,
-            )
-        except Exception as _dm_med_err:
-            log.warning(f"[phone] Failed to record DM media milestone: {_dm_med_err}")
+                dm_ev_tag = f"dm_{media_type}"
+                record_intimate_turn_encounter(
+                    session_id=session_id,
+                    character_id=npc_id,
+                    character_name=contact_name,
+                    character_gender=str(contact.get("gender") or ""),
+                    partner_id="player",
+                    partner_name=str(player_char.get("name") or "Player"),
+                    milestone_event=dm_ev_tag,
+                    turn_number=turn_dm,
+                    day_number=current_day,
+                    location="Phone DM",
+                    custom_summary=media_mem,
+                    is_physical_override=False,
+                )
+            except Exception as _dm_med_err:
+                log.warning(f"[phone] Failed to record DM media milestone: {_dm_med_err}")
 
     return {
         "digital_item_id": digital_item_ids[0] if digital_item_ids else None,

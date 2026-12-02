@@ -783,7 +783,10 @@
     "skills_generic": "Fähigkeiten",
     "profile_badge_student": "Jugendlich • Schüler",
     "profile_badge_agent": "Erwachsen • Feldagent",
-    "profile_badge_adult": "Erwachsen"
+    "profile_badge_adult": "Erwachsen",
+    "age_group_label": "Altersgruppe",
+    "age_group_locked_note": "Durch das aktive Schulszenario auf Teenager gesperrt.",
+    "role_field_agent": "Feldagent"
   },
   "settings": {
     "title": "Spieleinstellungen",
@@ -1920,6 +1923,8 @@
     "gender_male": "Männlich",
     "gender_female": "Weiblich",
     "race_label": "Volk / Spezies",
+    "age_group_label": "Altersgruppe",
+    "age_group_hint": "Scheinbare erwachsene Lebensphase (Schulszenarien verwenden automatisch Teenager).",
     "race_human": "Mensch",
     "race_elf": "Elf",
     "race_dwarf": "Zwerg",

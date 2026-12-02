@@ -18,6 +18,7 @@ def _is_empty_info_val(val) -> bool:
 def _merge_basic_info_safely(existing_info: dict | None, incoming_info: dict | None) -> dict:
     """Non-destructively merges incoming basic_info into existing_info without allowing
     empty strings or placeholder values ('', 'None', 'Unknown') to overwrite populated fields.
+    Preserves valid canonical age_group once set (sole exception: HS student young_adult -> teen heal).
     """
     merged = {}
     if isinstance(existing_info, dict):
@@ -28,6 +29,21 @@ def _merge_basic_info_safely(existing_info: dict | None, incoming_info: dict | N
         for k, v in incoming_info.items():
             if not _is_empty_info_val(v):
                 merged[k] = v.strip() if isinstance(v, str) else v
+    has_age_key = (
+        (isinstance(existing_info, dict) and "age_group" in existing_info)
+        or (isinstance(incoming_info, dict) and "age_group" in incoming_info)
+        or ("age_group" in merged)
+    )
+    if has_age_key:
+        from mechanics.social.roster_tags import resolve_immutable_age_group
+        resolved_age = resolve_immutable_age_group(
+            existing_info if isinstance(existing_info, dict) else None,
+            incoming_info if isinstance(incoming_info, dict) else None,
+        )
+        if resolved_age:
+            merged["age_group"] = resolved_age
+        else:
+            merged.pop("age_group", None)
     return merged
 
 _LEADING_ROLE_STOPWORDS = {
@@ -261,6 +277,7 @@ def _enrich_contact_basic_info(
 
     npc_slug = name_clean.lower().replace(" ", "_")
     name_low = name_clean.lower()
+    from mechanics.social.roster_tags import AGE_GROUP_TEEN, is_adult_age_group, is_child_age_group, normalize_age_group
 
     # 1. Cross-reference school_directory
     try:
@@ -345,11 +362,13 @@ def _enrich_contact_basic_info(
                 ar_gender = ar_row.get("gender")
                 ar_cls = ar_row.get("agent_class")
                 ar_fac = ar_row.get("faction_name")
+                ar_age = ar_row.get("age_group")
             else:
                 ar_race = ar_row["race"]
                 ar_gender = ar_row["gender"]
                 ar_cls = ar_row["agent_class"]
                 ar_fac = ar_row["faction_name"]
+                ar_age = ar_row["age_group"] if "age_group" in ar_row.keys() else ""
             if not _is_empty_info_val(ar_race):
                 info["race"] = ar_race.strip()
                 info["_canonical_race"] = ar_race.strip()
@@ -360,6 +379,10 @@ def _enrich_contact_basic_info(
                 info["role"] = ar_cls.strip()
             if _is_empty_info_val(info.get("faction")) and not _is_empty_info_val(ar_fac):
                 info["faction"] = ar_fac.strip()
+            if not normalize_age_group(info.get("age_group")) and not _is_empty_info_val(ar_age):
+                ar_age_norm = normalize_age_group(ar_age)
+                if ar_age_norm:
+                    info["age_group"] = ar_age_norm
     except Exception:
         pass
 
@@ -497,15 +520,25 @@ def _enrich_contact_basic_info(
             "coach", "athletic director", "advisor", "parent", "father", "mother", "detective", "police", "officer", "vendor",
             "operator", "dispatch", "operative", "agent", "investigator", "director", "commander", "clerk", "receptionist", "bartender", "barista"
         )
+
         grade_lower = str(info.get("grade") or "").strip().lower()
-        age_grp_lower = str(info.get("age_group") or "").strip().lower()
+        age_grp_norm = normalize_age_group(info.get("age_group"))
         srt_lower = str(info.get("social_role_type") or "").strip().lower()
+        is_student_agent_flag = (
+            age_grp_norm == AGE_GROUP_TEEN
+            or bool(info.get("is_student_agent") or info.get("is_student_operative") or info.get("is_student"))
+        )
         is_faculty_or_adult = (
             any(kw in role_lower for kw in faculty_keywords)
             or grade_lower in ("faculty", "adult", "citizen", "staff", "operative")
             or grade_lower.startswith("tier ")
-            or age_grp_lower == "adult"
-            or srt_lower in ("faculty_staff", "adult_service", "special_agent", "family_relative", "parent")
+            or (
+                is_adult_age_group(age_grp_norm)
+                and grade_lower not in ("freshman", "sophomore", "junior", "senior", "youth peer", "student")
+            )
+            or is_child_age_group(age_grp_norm)
+            or srt_lower in ("faculty_staff", "adult_service", "family_relative", "parent")
+            or (srt_lower == "special_agent" and not is_student_agent_flag)
             or bool(info.get("is_adult_family"))
         )
 

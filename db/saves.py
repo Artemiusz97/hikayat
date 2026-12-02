@@ -1279,6 +1279,15 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
                             item_dict["effect"] = "[GEAR_JSON]" + json.dumps(eff_meta, separators=(",", ":"))
                     except (json.JSONDecodeError, TypeError, ValueError):
                         pass
+            raw_eff_dig = str(item_dict.get("effect") or "")
+            if raw_eff_dig.startswith("[DIGITAL_JSON]") and new_session_id:
+                try:
+                    dig_meta = json.loads(raw_eff_dig[len("[DIGITAL_JSON]"):].strip())
+                    if isinstance(dig_meta, dict) and dig_meta.get("session_id"):
+                        dig_meta["session_id"] = int(new_session_id)
+                        item_dict["effect"] = "[DIGITAL_JSON]" + json.dumps(dig_meta, separators=(",", ":"))
+                except (json.JSONDecodeError, TypeError, ValueError):
+                    pass
             item_dict = {
                 k: (json.dumps(v) if isinstance(v, (dict, list)) else v)
                 for k, v in item_dict.items()

@@ -137,6 +137,8 @@ def create_digital_media_item(
     contact_npc_id: str = "",
     image_url: str = "",
     image_status: str = "idle",
+    session_id: Optional[int] = None,
+    character_id: Optional[int] = None,
 ) -> Optional[int]:
     """
     Creates a collectible digital photo or video in the player's inventory.
@@ -181,8 +183,24 @@ def create_digital_media_item(
         "image_url": str(image_url or ""),
         "image_status": resolved_status,
     }
+    if session_id:
+        try:
+            clean_sid = int(session_id)
+            if clean_sid > 0:
+                meta["session_id"] = clean_sid
+        except (TypeError, ValueError):
+            pass
     effect_str = serialize_digital_item_metadata(meta)
-    return db.add_item(user_id, item_name, item_type="Misc", effect=effect_str, slot_cost=0, force=True)
+    return db.add_item(
+        user_id,
+        item_name,
+        item_type="Misc",
+        effect=effect_str,
+        slot_cost=0,
+        force=True,
+        character_id=character_id,
+        session_id=session_id,
+    )
 
 
 def update_digital_media_image(

@@ -269,6 +269,44 @@ def _update_roster_columns(conn: sqlite3.Connection, row_id: int, cols: dict[str
     return conn.execute("SELECT * FROM world_roster WHERE id = ?", (row_id,)).fetchone()
 
 
+def _apply_immutable_roster_age_group(
+    merged_basic: dict[str, Any],
+    existing_basic: Mapping[str, Any],
+    incoming_basic: Mapping[str, Any],
+    *,
+    existing_origin: str = "",
+    existing_role: str = "",
+    existing_top_age: Any = None,
+    incoming_top_age: Any = None,
+) -> None:
+    """Preserves valid canonical `age_group` once stored (sole exception: HS student young_adult -> teen heal)."""
+    ex_meta = dict(existing_basic) if isinstance(existing_basic, Mapping) else {}
+    if existing_role and "role" not in ex_meta:
+        ex_meta["role"] = existing_role
+    if existing_top_age not in (None, "") and "age_group" not in ex_meta:
+        ex_meta["age_group"] = existing_top_age
+
+    in_meta = dict(incoming_basic) if isinstance(incoming_basic, Mapping) else {}
+    if incoming_top_age not in (None, "") and "age_group" not in in_meta:
+        in_meta["age_group"] = incoming_top_age
+
+    if (
+        "age_group" in ex_meta
+        or "age_group" in in_meta
+        or "age_group" in merged_basic
+    ):
+        from mechanics.social.roster_tags import resolve_immutable_age_group
+        resolved_age = resolve_immutable_age_group(
+            ex_meta,
+            in_meta,
+            existing_origin=existing_origin,
+        )
+        if resolved_age:
+            merged_basic["age_group"] = resolved_age
+        else:
+            merged_basic.pop("age_group", None)
+
+
 def _build_roster_upsert_columns(npc_data: dict[str, Any], existing: dict[str, Any], final_name: str, t_num: int) -> dict[str, Any]:
     in_basic = _json_field(npc_data, "basic_info", "basic_info_json", parse_json_dict)
     in_app = _json_field(npc_data, "appearance", "appearance_json", parse_json_dict)
@@ -294,6 +332,15 @@ def _build_roster_upsert_columns(npc_data: dict[str, Any], existing: dict[str, A
     res_unlocked = int(bool(_first_present((npc_data, in_basic, existing), "residence_unlocked")))
     roaming_route = [str(x).strip() for x in in_route if str(x or "").strip()] if in_route is not None and (in_route or not existing) else list(existing.get("roaming_route") or [])
     merged_basic = merge_dict_safely(existing.get("basic_info") or {}, in_basic)
+    _apply_immutable_roster_age_group(
+        merged_basic,
+        existing.get("basic_info") or {},
+        in_basic,
+        existing_origin=str(existing.get("origin") or ""),
+        existing_role=str(existing.get("role") or ""),
+        existing_top_age=existing.get("age_group"),
+        incoming_top_age=npc_data.get("age_group"),
+    )
     if role:
         merged_basic.setdefault("role", role)
     merged_basic = mirror_anchors_into_basic_info(merged_basic, workplace, home, hangout, shift_profile, bool(res_unlocked))
@@ -507,6 +554,15 @@ def hydrate_world_roster_visuals(
             merged_app = merge_dict_safely(existing.get("appearance") or {}, in_app)
             merged_traits = _dedupe_str_list(existing.get("traits") or [], in_traits)
             merged_basic = merge_dict_safely(existing.get("basic_info") or {}, in_basic)
+            _apply_immutable_roster_age_group(
+                merged_basic,
+                existing.get("basic_info") or {},
+                in_basic,
+                existing_origin=str(existing.get("origin") or ""),
+                existing_role=str(existing.get("role") or ""),
+                existing_top_age=existing.get("age_group"),
+                incoming_top_age=item.get("age_group"),
+            )
             merged_basic["visual_hydrated"] = True
 
             c.execute(
@@ -789,6 +845,7 @@ def heal_world_roster_npc_employment(
     updates: Mapping[str, Any] | None = None,
     basic_info_updates: Mapping[str, Any] | None = None,
     remove_basic_keys: Sequence[str] = (),
+    allow_demographic_heal: bool = False,
     conn: sqlite3.Connection | None = None,
 ) -> bool:
     """Safely updates employment/demographic fields on a `world_roster` NPC row and linked contacts."""
@@ -802,12 +859,39 @@ def heal_world_roster_npc_employment(
         row = _find_roster_row(c, sid, raw_nid)
         if row is None:
             return False
+
+        def _apply_heal_age(target_info: dict[str, Any], orig_info: Mapping[str, Any]) -> None:
+            inc_map = basic_info_updates if isinstance(basic_info_updates, Mapping) else {}
+            if allow_demographic_heal:
+                from mechanics.social.roster_tags import normalize_age_group
+
+                inc_ag = normalize_age_group(inc_map.get("age_group")) if "age_group" in inc_map else ""
+                orig_ag = normalize_age_group(orig_info.get("age_group"))
+                if inc_ag:
+                    target_info["age_group"] = inc_ag
+                elif orig_ag:
+                    target_info["age_group"] = orig_ag
+                else:
+                    target_info.pop("age_group", None)
+            else:
+                _apply_immutable_roster_age_group(
+                    target_info,
+                    orig_info,
+                    inc_map,
+                    existing_origin=str(row["origin"] or ""),
+                    existing_role=str(row["role"] or ""),
+                )
+
         basic_info = parse_json_dict(row["basic_info_json"])
+        orig_basic = dict(basic_info)
         for rk in (remove_basic_keys or ()):
+            if str(rk) == "age_group":
+                continue
             basic_info.pop(str(rk), None)
         if isinstance(basic_info_updates, Mapping):
             for bk, bv in basic_info_updates.items():
                 basic_info[str(bk)] = bv
+        _apply_heal_age(basic_info, orig_basic)
 
         col_updates: dict[str, Any] = {
             "basic_info_json": json.dumps(basic_info),
@@ -821,11 +905,15 @@ def heal_world_roster_npc_employment(
         _update_roster_columns(c, int(row["id"]), col_updates)
 
         def _sync_contact(c_info: dict[str, Any]) -> None:
+            orig_c = dict(c_info)
             for rk in (remove_basic_keys or ()):
+                if str(rk) == "age_group":
+                    continue
                 c_info.pop(str(rk), None)
             if isinstance(basic_info_updates, Mapping):
                 for bk, bv in basic_info_updates.items():
                     c_info[str(bk)] = bv
+            _apply_heal_age(c_info, orig_c)
 
         _update_matching_contacts_basic_info(
             c,
@@ -1030,7 +1118,8 @@ def apply_world_roster_autonomy_mutations(
             new_staff_day = _opt_int(mut.get("staff_status_day"))
             staff_day_val = new_staff_day if new_staff_day is not None else int(cur.get("staff_status_day") or 0)
 
-            b_info = dict(cur.get("basic_info") or {})
+            prev_b_info = dict(cur.get("basic_info") or {})
+            b_info = dict(prev_b_info)
             if "autonomy_override" in mut:
                 ov = mut["autonomy_override"]
                 if isinstance(ov, dict) and ov:
@@ -1050,8 +1139,15 @@ def apply_world_roster_autonomy_mutations(
             if isinstance(mut.get("basic_info_updates"), dict):
                 b_info = merge_dict_safely(b_info, mut["basic_info_updates"])
                 for uk, uv in mut["basic_info_updates"].items():
-                    if uv in ("", None):
+                    if uv in ("", None) and uk != "age_group":
                         b_info.pop(uk, None)
+                _apply_immutable_roster_age_group(
+                    b_info,
+                    prev_b_info,
+                    mut["basic_info_updates"],
+                    existing_origin=str(cur.get("origin") or ""),
+                    existing_role=str(cur.get("role") or ""),
+                )
             b_info = mirror_anchors_into_basic_info(
                 b_info, new_workplace, new_home, new_hangout,
                 str(cur.get("shift_profile") or "day"), bool(cur.get("residence_unlocked")),
@@ -1197,6 +1293,12 @@ def batch_commit_opening_npcs(
                     b_info["role"] = npc.get("role", "")
                 if "description" in npc and not b_info.get("description"):
                     b_info["description"] = npc.get("description", "")
+                for _dk in ("age_group", "age", "grade", "social_role_type", "agent_tier"):
+                    if npc.get(_dk) not in (None, "") and not b_info.get(_dk):
+                        b_info[_dk] = npc[_dk]
+                for _bk in ("is_adult_family", "is_sovereign", "is_royal_heir"):
+                    if npc.get(_bk) and not b_info.get(_bk):
+                        b_info[_bk] = True
             if not b_info.get("location"):
                 b_info["location"] = location
             b_info["met_in_person"] = True
@@ -1207,6 +1309,7 @@ def batch_commit_opening_npcs(
                 "role": b_info.get("role", "") or (npc.get("role", "") if isinstance(npc, dict) else ""),
                 "gender": npc.get("gender", "") if isinstance(npc, dict) else "",
                 "race": npc.get("race", "") if isinstance(npc, dict) else "",
+                "age_group": b_info.get("age_group", "") or (npc.get("age_group", "") if isinstance(npc, dict) else ""),
                 "traits": (npc.get("traits") or []) if isinstance(npc, dict) else [],
                 "appearance": (npc.get("appearance") or {}) if isinstance(npc, dict) else {},
                 "origin": (existing_wr.get("origin") if existing_wr else None) or (npc.get("origin") if isinstance(npc, dict) and npc.get("origin") else "venue_seed"),

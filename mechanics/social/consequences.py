@@ -691,6 +691,10 @@ def apply_fog_of_war_to_enriched_contact(
             _is_nsfw_fow = False
     else:
         _is_nsfw_fow = False
+    from mechanics.social.roster_tags import is_child_record as _is_child_fow_contact
+
+    if _is_child_fow_contact(c, scen_key=str(c.get("scenario") or "")):
+        _is_nsfw_fow = False
     c["is_nsfw"] = bool(_is_nsfw_fow)
     openness_unlocked = bool(
         _is_nsfw_fow

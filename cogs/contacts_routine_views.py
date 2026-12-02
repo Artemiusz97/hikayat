@@ -795,16 +795,20 @@ def build_acquaintance_detail_embed(
     reveal_debug: bool = False,
 ) -> discord.Embed:
     """Build the Discord detail embed for a single read-only Acquaintance."""
+    from mechanics.social.roster_tags import AGE_GROUP_LABELS, resolve_character_badges
+
     name = str(acquaintance.get("name") or "Unknown")
     workplace = str(acquaintance.get("workplace_label") or acquaintance.get("role") or "Acquaintance")
     origin = str(acquaintance.get("origin") or "Unknown")
     aff = _resolve_aff(acquaintance)
     tier_info = get_relationship_tier(aff, track="platonic", scenario=scenario_key or "default")
     tier_name = str((tier_info or {}).get("name") or "Acquaintance")
+    a_badges = resolve_character_badges(dict(acquaintance), scen_key=scenario_key or "fantasy")
+    a_age_label = AGE_GROUP_LABELS.get(a_badges.age_group, a_badges.age_group.replace("_", " ").title())
 
     embed = discord.Embed(
         title=f"👥 {name} (Acquaintance)",
-        description=f"*{workplace}*\nOrigin: `{origin}` | Standing: **{tier_name}** (`{aff:+d}`)",
+        description=f"*{workplace}*\nAge Group: **{a_age_label}** | Origin: `{origin}` | Standing: **{tier_name}** (`{aff:+d}`)",
         color=0x64748B,
     )
 

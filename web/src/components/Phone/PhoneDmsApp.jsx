@@ -404,8 +404,12 @@ const PhoneDmsApp = ({
                 const rumorLocked = !!(dailyLimits?.rumor?.locked || (dailyLimits?.rumor?.used ?? 0) >= 1);
                 const photoLocked = !!(dailyLimits?.photo?.locked || (dailyLimits?.photo?.used ?? 0) >= 3);
                 const spicyLocked = !!(dailyLimits?.spicy?.locked || (dailyLimits?.spicy?.used ?? 0) >= 3);
+                const isChildContact = Boolean(
+                  activeContactEntry?.is_child_contact ||
+                    String(activeContactEntry?.age_group || '').toLowerCase() === 'child'
+                );
 
-                const intentOptions = [
+                const allIntentOptions = [
                   {
                     id: 'chat',
                     label: t('phone.dms.action_chat', 'Chat'),
@@ -526,6 +530,12 @@ const PhoneDmsApp = ({
                     ),
                   },
                 ];
+
+                const intentOptions = isChildContact
+                  ? allIntentOptions.filter(
+                      (opt) => !['flirt', 'spicy_ask', 'spicy_send'].includes(opt.id)
+                    )
+                  : allIntentOptions;
 
                 return (
                   <div className="grid grid-cols-4 gap-1.5 pt-2 border-t border-neutral-800/80 shrink-0">

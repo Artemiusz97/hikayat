@@ -9,7 +9,23 @@ import inspect
 import json
 import math
 import re
-from typing import Dict, Any, List, Optional, Set
+from typing import Dict, Any, List, Mapping, Optional, Set
+
+from mechanics.social.roster_tags import (
+    AGE_GROUP_ADULT,
+    AGE_GROUP_TEEN,
+    AGE_GROUP_YOUNG_ADULT,
+    _STUDENT_GRADES,
+    _STUDENT_ROLE_EXCEPTIONS,
+    _is_agent_tier_grade,
+    age_group_from_numeric_age,
+    derive_age_group,
+    is_adult_age_group,
+    is_anomalous_high_school_contact_eligible,
+    is_child_age_group,
+    normalize_age_group,
+    to_demographic_tier,
+)
 
 MIN_RELATIONSHIP = -100
 MAX_RELATIONSHIP = 300
@@ -126,13 +142,12 @@ def is_contact_eligible(
         return False
 
     if scenario_data.is_anomalous_high_school_scenario(scenario):
-        from mechanics.social.roster_tags import derive_age_group, is_anomalous_high_school_contact_eligible
         from mechanics.social.origin_mode import is_student_operative
         from mechanics.social.anomalous_npc_tags import classify_anomalous_npc_tag, TAG_SPECIAL_AGENT
 
-        player_age_grp = "teen"
+        player_age_grp = AGE_GROUP_TEEN
         if isinstance(raw_entity_dict, dict) and raw_entity_dict.get("player_age_group"):
-            player_age_grp = str(raw_entity_dict.get("player_age_group")).strip().lower()
+            player_age_grp = to_demographic_tier(raw_entity_dict.get("player_age_group"), default=AGE_GROUP_TEEN)
         elif preloaded_session is not None or (session_id and not skip_session_lookup):
             try:
                 if preloaded_session is not None:
@@ -140,9 +155,9 @@ def is_contact_eligible(
                 else:
                     import db as _db_ahs
                     sess_ahs = _db_ahs.get_session(int(session_id)) or {}
-                player_age_grp = "teen" if is_student_operative(sess_ahs) else "adult"
+                player_age_grp = AGE_GROUP_TEEN if is_student_operative(sess_ahs) else AGE_GROUP_ADULT
             except Exception:
-                player_age_grp = "teen"
+                player_age_grp = AGE_GROUP_TEEN
 
         probe_ent = dict(raw_entity_dict) if isinstance(raw_entity_dict, dict) else {
             "name": name,
@@ -196,8 +211,8 @@ def is_contact_eligible(
                 preloaded_session=preloaded_session,
             ) == TAG_SPECIAL_AGENT
         )
-        npc_age_grp = str(age_group or "").strip().lower()
-        if npc_age_grp not in ("teen", "adult"):
+        npc_age_grp = normalize_age_group(age_group)
+        if not npc_age_grp:
             npc_age_grp = derive_age_group(
                 grade=grade,
                 role=role,
@@ -205,9 +220,17 @@ def is_contact_eligible(
                 scen_key=scenario,
                 is_family=is_adult_family,
             )
-            if npc_is_agent and grade not in ("Freshman", "Sophomore", "Junior", "Senior", "Youth Peer", "Student") and not probe_ent.get("is_student_agent"):
-                if not any(k in str(grade or "").lower() for k in ("freshman", "sophomore", "junior", "senior", "student")):
-                    npc_age_grp = "adult"
+            g_low_ahs = str(grade or "").lower().strip()
+            is_hs_stu_grade_ahs = (
+                not _is_agent_tier_grade(g_low_ahs)
+                and (
+                    any(k in g_low_ahs for k in _STUDENT_GRADES)
+                    or g_low_ahs in ("youth peer", "student")
+                )
+            )
+            if npc_is_agent and not is_hs_stu_grade_ahs and not probe_ent.get("is_student_agent"):
+                if not is_adult_age_group(npc_age_grp):
+                    npc_age_grp = AGE_GROUP_YOUNG_ADULT
 
         srt_clean_ahs = str(social_role_type or "").lower().strip()
         is_fam_ahs = bool(is_adult_family or srt_clean_ahs in ("family_relative", "parent"))
@@ -242,23 +265,46 @@ def is_contact_eligible(
         if name and _NON_PEER_HIGH_SCHOOL_RE[0].search(str(name)):
             return False
 
-        # Fast-path: Check explicit age_group if present on entity
-        if age_group.lower() == "adult":
+        # Fast-path: Check explicit age_group if present on entity (heal legacy HS campus student 'young_adult' -> 'teen')
+        g_low_hs = str(grade or "").lower().strip()
+        is_legacy_hs_stu_ya = (
+            normalize_age_group(age_group) == AGE_GROUP_YOUNG_ADULT
+            and (
+                (
+                    not _is_agent_tier_grade(g_low_hs)
+                    and (any(k in g_low_hs for k in _STUDENT_GRADES) or g_low_hs in ("youth peer", "student"))
+                )
+                or srt_clean in ("student_peer", "peer", "contemporary", "classmate")
+                or bool(
+                    isinstance(raw_entity_dict, dict)
+                    and (
+                        raw_entity_dict.get("is_student")
+                        or (raw_entity_dict.get("basic_info") or {}).get("is_student")
+                        or (
+                            str(raw_entity_dict.get("origin") or "").lower() == "campus_seed"
+                            and g_low_hs not in ("faculty", "staff", "citizen")
+                            and srt_clean not in ("faculty_staff", "adult_service", "family_relative", "parent")
+                        )
+                    )
+                )
+            )
+        )
+        norm_explicit_age = AGE_GROUP_TEEN if is_legacy_hs_stu_ya else normalize_age_group(age_group)
+        if is_adult_age_group(norm_explicit_age) or is_child_age_group(norm_explicit_age):
             return False
-        if age_group.lower() == "teen":
+        if norm_explicit_age == AGE_GROUP_TEEN:
             return True
 
         # Fast-path: In-memory derivation before querying SQLite
-        from mechanics.social.roster_tags import derive_age_group, _STUDENT_ROLE_EXCEPTIONS
         if grade or social_role_type:
             derived_age = derive_age_group(grade=grade, role=role, social_role_type=social_role_type, scen_key=scenario, is_family=is_adult_family)
-            if derived_age == "adult":
+            if is_adult_age_group(derived_age) or is_child_age_group(derived_age):
                 return False
-            if derived_age == "teen":
+            if derived_age == AGE_GROUP_TEEN:
                 return True
         elif not session_id and role:
             derived_age = derive_age_group(grade="", role=role, social_role_type=social_role_type, scen_key=scenario, is_family=is_adult_family)
-            if derived_age == "adult":
+            if is_adult_age_group(derived_age) or is_child_age_group(derived_age):
                 return False
             r_low = str(role or "").strip().lower()
             if any(k in r_low for k in _STUDENT_ROLE_EXCEPTIONS):
@@ -342,8 +388,19 @@ def is_contact_eligible(
             if any(rx.search(f"{name} {role}") for rx in _NON_PEER_HIGH_SCHOOL_RE):
                 return False
 
+        if age_group and (is_adult_age_group(age_group) or is_child_age_group(age_group)):
+            if is_child_age_group(age_group):
+                return False
+            g_low_fin = str(grade or "").lower().strip()
+            is_hs_stu_grade_fin = (
+                not _is_agent_tier_grade(g_low_fin)
+                and (any(k in g_low_fin for k in _STUDENT_GRADES) or g_low_fin in ("youth peer", "student"))
+            )
+            if not (normalize_age_group(age_group) == AGE_GROUP_YOUNG_ADULT and is_hs_stu_grade_fin):
+                return False
+
         derived_age = derive_age_group(grade=grade, role=role, social_role_type=social_role_type, scen_key=scenario, is_family=is_adult_family)
-        if derived_age == "adult":
+        if is_adult_age_group(derived_age) or is_child_age_group(derived_age):
             return False
         return True
 
@@ -695,6 +752,101 @@ def is_gender_and_orientation_compatible(char_gender: str, npc_gender: str, npc_
     return True
 
 
+def is_romance_blocked_for_npc(
+    npc_or_age: Any,
+    *,
+    role: str = "",
+    grade: str = "",
+    social_role_type: str = "",
+    scenario: str = "",
+) -> bool:
+    """True when an NPC resolves to 'child' and must be hard-blocked from romance/intimacy."""
+    if isinstance(npc_or_age, str):
+        if is_child_age_group(npc_or_age):
+            return True
+        if normalize_age_group(npc_or_age):
+            return False
+        if role or grade or social_role_type:
+            return is_child_age_group(
+                derive_age_group(
+                    grade=grade,
+                    role=role,
+                    social_role_type=social_role_type,
+                    scen_key=scenario or "fantasy",
+                )
+            )
+        return False
+
+    if not isinstance(npc_or_age, Mapping):
+        if role or grade or social_role_type:
+            return is_child_age_group(
+                derive_age_group(
+                    grade=grade,
+                    role=role,
+                    social_role_type=social_role_type,
+                    scen_key=scenario or "fantasy",
+                )
+            )
+        return False
+
+    raw_bi = npc_or_age.get("basic_info")
+    if isinstance(raw_bi, str) and raw_bi.strip():
+        try:
+            parsed_bi = json.loads(raw_bi)
+            bi = parsed_bi if isinstance(parsed_bi, Mapping) else {}
+        except (TypeError, ValueError):
+            bi = {}
+    elif isinstance(raw_bi, Mapping):
+        bi = raw_bi
+    else:
+        bi = {}
+
+    raw_app = npc_or_age.get("appearance")
+    if isinstance(raw_app, str) and raw_app.strip():
+        try:
+            parsed_app = json.loads(raw_app)
+            app = parsed_app if isinstance(parsed_app, Mapping) else {}
+        except (TypeError, ValueError):
+            app = {}
+    elif isinstance(raw_app, Mapping):
+        app = raw_app
+    else:
+        app = {}
+
+    explicit_age = normalize_age_group(
+        npc_or_age.get("age_group") or bi.get("age_group") or app.get("age_group")
+    )
+    if explicit_age:
+        return is_child_age_group(explicit_age)
+
+    raw_age = npc_or_age.get("age")
+    if raw_age is None or raw_age == "":
+        raw_age = bi.get("age") if bi.get("age") not in (None, "") else app.get("age")
+    if raw_age not in (None, ""):
+        race_val = str(npc_or_age.get("race") or bi.get("race") or app.get("race") or "").strip()
+        num_group = age_group_from_numeric_age(raw_age, race=race_val)
+        if num_group:
+            return is_child_age_group(num_group)
+
+    eff_role = str(role or npc_or_age.get("role") or bi.get("role") or npc_or_age.get("occupation") or bi.get("occupation") or "").strip()
+    eff_grade = str(grade or npc_or_age.get("grade") or bi.get("grade") or "").strip()
+    eff_srt = str(social_role_type or npc_or_age.get("social_role_type") or bi.get("social_role_type") or "").strip()
+    eff_scen = str(scenario or npc_or_age.get("scenario") or bi.get("scenario") or "fantasy").strip()
+    eff_fam = bool(
+        npc_or_age.get("is_adult_family")
+        or bi.get("is_adult_family")
+        or npc_or_age.get("household_role") in ("father", "mother", "guardian")
+    )
+    derived = derive_age_group(
+        grade=eff_grade,
+        role=eff_role,
+        social_role_type=eff_srt,
+        scen_key=eff_scen,
+        is_family=eff_fam,
+    )
+    return is_child_age_group(derived)
+
+
 def can_trigger_romantic_confession(
     session_id: int,
     character_id: int,
@@ -724,6 +876,9 @@ def can_trigger_romantic_confession(
     # 3. Contact lookup
     contact = db.get_contact(session_id, npc_name, character_id)
     if not contact:
+        return False
+
+    if is_romance_blocked_for_npc(contact, scenario=scenario):
         return False
 
     # 4. Affinity threshold check (>= 100: Friend / Crush tier unlocks romance route)
