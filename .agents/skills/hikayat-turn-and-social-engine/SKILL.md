@@ -25,7 +25,7 @@ Use this runbook when working on `services/turn_service.py`, `game_engine/`, `mo
 3. **Deterministic Phases 1–5 (`game_engine/turn/`, `game_engine/npcs/`, `game_engine/state/`)**
    *(Phase names below are conceptual labels for the pipeline, not code identifiers.)*
    - **Phase 1 — Cast & Dialogue Authority**:
-     - Managed by `game_engine/npcs/cast_planner.py` (`CastPlan`), `presence.py`, `stage_manager.py`, `dialogue_tracking.py`, and `reconciliation.py`.
+     - Managed by `game_engine/npcs/cast_planner.py` (`CastPlan`), `presence.py`, `stage_manager/`, `dialogue_tracking.py`, and `reconciliation.py`.
      - Python owns `present_npcs`, `dialogue_partners`, `bystander_npcs`, and `departing_npcs`. Never resurrect departed NPCs via prose quotation scraping; `dialogue_exit` closes active loops immediately.
    - **Phase 2 — Social, Intimacy & Physical State**:
      - Pre-turn disclosures and witness checks (`resolve_pre_turn_social_and_disclosures`, `evaluate_pre_turn_witness_detection`).
