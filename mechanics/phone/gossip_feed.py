@@ -142,7 +142,7 @@ async def generate_gossip_feed_posts(session: dict, force_refresh: bool = False)
                 )
     except Exception:
         pass
-    from game_engine.prompt_layout import build_side_channel_language_directive
+    from game_engine.prompts.prompt_layout import build_side_channel_language_directive
     try:
         from mechanics.social.factions.hierarchy import build_gossip_hierarchy_directive
         _gf_cached_factions = session.get("_cached_factions")
@@ -437,7 +437,7 @@ async def scour_feed_for_rumor(session: dict, user_id: int) -> dict:
             f"Location: {loc}.\n"
             f"Output a JSON object with: {{\"clue\": \"string (1-2 sentences of valuable clue)\", \"source\": \"string (e.g. {source_examples})\"}}"
         )
-        from game_engine.prompt_layout import build_side_channel_language_directive
+        from game_engine.prompts.prompt_layout import build_side_channel_language_directive
         rumor_lang_dir = build_side_channel_language_directive(session, text_fields=("clue", "source"), style="narrative")
         if rumor_lang_dir:
             system_prompt += f"\n{rumor_lang_dir}"

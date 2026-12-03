@@ -10,7 +10,7 @@ from discord import app_commands
 
 import db
 from catalogs.character_data import get_item_icon
-from game_engine.choice_icons import (
+from game_engine.text.choice_icons import (
     get_choice_emoji as _get_choice_emoji,  # static-check: ignore[unused-import]
     get_choice_quest_icon as _get_choice_quest_icon,  # static-check: ignore[unused-import]
     get_choice_skill_emoji as _get_choice_skill_emoji,  # static-check: ignore[unused-import]

@@ -261,7 +261,7 @@ async def _execute_manage_party_companion(req: CompanionPartyRequest):
         pass
     updated_sess = await adb(db.get_session, req.session_id) or {}
     try:
-        from game_engine.quest_turn_resolver import handle_npc_death_or_recruitment_fallout
+        from game_engine.quests.quest_turn_resolver import handle_npc_death_or_recruitment_fallout
 
         await adb(
             handle_npc_death_or_recruitment_fallout,

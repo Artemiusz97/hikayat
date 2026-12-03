@@ -87,7 +87,7 @@ COMBAT NARRATION RULES:
 def build_static_core(mode: Mode, kind: Kind) -> str:
     """Z0a + Z0b. Pure function of constants, so it is byte-identical in every process."""
     from llm_client import GM_SHARED_RULES                       # lazy: avoids import cycles
-    from game_engine.schemas import (
+    from game_engine.prompts.schemas import (
         COMBAT_SENTINEL_FORMAT,
         NARRATIVE_SENTINEL_FORMAT,
         SCENE_SCHEMA,
@@ -294,7 +294,7 @@ def _style_voice_directive_for_lang(
 
 
 def build_language_directive(session: dict, kind: Kind = "turn") -> str:
-    from game_engine.prompts import resolve_style_and_pacing
+    from game_engine.prompts.system_prompts import resolve_style_and_pacing
     lang = str(session.get("narration_language") or session.get("language") or "en").lower().strip().split("-")[0]
     eff_style, _, _ = resolve_style_and_pacing(session)
     is_opening = kind == "opening"
@@ -366,7 +366,7 @@ def build_side_channel_language_directive(
     """Builds a compact language & schema-preservation directive for side-channel LLM subsystems."""
     if not session or not isinstance(session, dict):
         return ""
-    from game_engine.prompts import resolve_style_and_pacing
+    from game_engine.prompts.system_prompts import resolve_style_and_pacing
     lang = str(session.get("narration_language") or session.get("language") or "en").lower().strip().split("-")[0]
     eff_style, _, _ = resolve_style_and_pacing(session)
 
@@ -677,12 +677,12 @@ def resolve_prompt_epoch(
         return fresh_zone_2, default_prefix, None
 
     try:
-        from game_engine.turn_context import resolve_target_turn
+        from game_engine.prompts.turn_context import resolve_target_turn
         turn_num = resolve_target_turn(None, session)
     except (TypeError, ValueError):
         turn_num = 1
 
-    from game_engine.prompts import resolve_style_and_pacing
+    from game_engine.prompts.system_prompts import resolve_style_and_pacing
     eff_style, eff_pacing, eff_dialogue = resolve_style_and_pacing(session)
     style_triplet = f"{eff_style}|{eff_pacing}|{eff_dialogue}"
     settings_sig = (
@@ -847,7 +847,7 @@ CLOSING_REMINDER = (
 
 def build_closing_reminder(session: dict | None = None) -> str:
     """Append a low-volatility-free Z3 tail micro-quota anchor without busting Z0-Z2 KV caches."""
-    from game_engine.prompts import resolve_style_and_pacing
+    from game_engine.prompts.system_prompts import resolve_style_and_pacing
     eff_style, eff_pacing, eff_dialogue = resolve_style_and_pacing(session)
     quota_map = {
         "concise": "1 short para @@OUTCOME (2-3 sent) + 1 short para @@NEXT (2-3 sent), snappy 8-14w choices",

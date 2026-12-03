@@ -5,7 +5,7 @@ import re
 import db
 from catalogs import scenario_data
 import mechanics.phone
-from game_engine.prompt_layout import build_side_channel_language_directive
+from game_engine.prompts.prompt_layout import build_side_channel_language_directive
 from typing import Any, Dict, List, Optional
 from mechanics.characters.rosters.roster_tags import is_child_record
 from .dm_grounding import is_child_dm_intent_blocked

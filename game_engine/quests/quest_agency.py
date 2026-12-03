@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Optional
 
 import db
 from mechanics.system import skill_check
-from game_engine.quest_lifecycle import (
+from game_engine.quests.quest_lifecycle import (
     complete_remediation_bounty_if_linked,
     evaluate_skipped_threatened_optionals,
     resolve_chapter_transition,
@@ -103,7 +103,7 @@ def resolve_caseboard_deduction(
                             db.upsert_quest_dossier(session_id, qid_rec, climax_spec=climax_r, engaged_flag=1)
                         unlocked_opts_r = []
                         try:
-                            from game_engine.quest_turn_resolver import unlock_hidden_quest_optional
+                            from game_engine.quests.quest_turn_resolver import unlock_hidden_quest_optional
                             unlocked_opts_r = unlock_hidden_quest_optional(session_id, quest_id=qid_rec, trigger_source="clue_found")
                         except Exception:
                             pass
@@ -309,7 +309,7 @@ def resolve_caseboard_deduction(
                             pass
                 unlocked_opts = []
                 try:
-                    from game_engine.quest_turn_resolver import unlock_hidden_quest_optional
+                    from game_engine.quests.quest_turn_resolver import unlock_hidden_quest_optional
                     unlocked_opts = unlock_hidden_quest_optional(session_id, quest_id=qid, trigger_source="clue_found", turn_number=eff_turn)
                 except Exception:
                     pass
@@ -400,7 +400,7 @@ def resolve_suspect_accusation(
     - Wrong suspect (`mode == 'private'`) -> `-5` rapport with suspect + `+1` `alert_level` (quest stays Active unless Alert maxes).
     - Wrong suspect (`mode == 'formal'`) -> Quest `Failed` immediately + persistent `WorldScar`!
     """
-    from game_engine.quests import apply_quest_failure_consequences
+    from game_engine.quests.quest_engine import apply_quest_failure_consequences
 
     q = db.get_quest_by_id(session_id, quest_id)
     dossier = db.get_quest_dossier(session_id, quest_id)
@@ -583,7 +583,7 @@ def resolve_quest_turn_in_or_betrayal(
     - `'destroy'`: Destroy dangerous MacGuffin.
     - `'fence'`: Sell MacGuffin to black market (`fencing_gold` + `pending_retaliation` + `WorldScar`).
     """
-    from game_engine.quests import apply_quest_failure_consequences
+    from game_engine.quests.quest_engine import apply_quest_failure_consequences
 
     q = db.get_quest_by_id(session_id, quest_id)
     dossier = db.get_quest_dossier(session_id, quest_id)

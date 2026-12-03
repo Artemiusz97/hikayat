@@ -1339,7 +1339,7 @@ async def _resolve_action_inner(
         )
         if prewarm_args is not None:
             pw_cur_ch, pw_next_ch = prewarm_args
-            from game_engine.quest_lifecycle import prewarm_chapter_ahead
+            from game_engine.quests.quest_lifecycle import prewarm_chapter_ahead
             pw_task = asyncio.create_task(
                 prewarm_chapter_ahead(
                     session_id=session_id,

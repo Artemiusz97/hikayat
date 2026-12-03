@@ -1,18 +1,18 @@
 from __future__ import annotations
 
-from .keywords import *
-from .prompts import *
-from .schemas import *
+from .text.keywords import *
+from .prompts.system_prompts import *
+from .prompts.schemas import *
 from .core import *
 from .core import _get_npc_name, _norm_dialogue_name
-from .context import *
-from .context import _character_sheet_text, _party_sheet_text, _describe_tracked_entity, _history_text, _known_world_text, _style_block, _scenario_block
-from .context import _load_known_world, _world_canon_text, _scene_context_text, _quest_board_parts
+from .prompts.context import *
+from .prompts.context import _character_sheet_text, _party_sheet_text, _describe_tracked_entity, _history_text, _known_world_text, _style_block, _scenario_block
+from .prompts.context import _load_known_world, _world_canon_text, _scene_context_text, _quest_board_parts
 from .npcs import *
 from .npcs import _sanitize_outcome_person_names, _distribute_fallback_locations
-from .quests import *
-from .quests import _is_valid_investigation_note, _is_similar_clue, can_accept_side_bounty, can_accept_rumor_investigation, can_accept_minor_bounty
-from .quest_lifecycle import (
+from .quests.quest_engine import *
+from .quests.quest_engine import _is_valid_investigation_note, _is_similar_clue, can_accept_side_bounty, can_accept_rumor_investigation, can_accept_minor_bounty
+from .quests.quest_lifecycle import (
     sanitize_dossier_prose,
     compile_campaign_spine_at_turn_zero,
     seed_or_discover_dossier_clue,
@@ -31,7 +31,7 @@ from .quest_lifecycle import (
     heal_session_quests_on_load,
     sync_dossier_main_stage_advance,
 )
-from .quest_turn_resolver import (
+from .quests.quest_turn_resolver import (
     is_approach_burned,
     unlock_hidden_quest_optional,
     resolve_quest_optional_objective,
@@ -43,7 +43,7 @@ from .quest_turn_resolver import (
     resolve_clue_source_claim,
     resolve_post_turn_dossier_hooks,
 )
-from .quest_agency import (
+from .quests.quest_agency import (
     prune_completed_stage_choices,
     resolve_caseboard_deduction,
     resolve_suspect_accusation,
@@ -57,7 +57,7 @@ from .quest_agency import (
 )
 from .state import *
 from .turn import *
-from .turn_context import (
+from .prompts.turn_context import (
     SpatialGraphView,
     TurnExecutionContext,
     TurnContext,
@@ -75,14 +75,14 @@ from .choices_cleaner import (
     is_malformed_choice_label,
     order_choices_canonically,
 )
-from .choice_icons import (
+from .text.choice_icons import (
     get_choice_quest_icon,
     get_choice_skill_emoji,
     get_choice_emoji,
     split_outcome_and_next_paragraphs,
 )
-from .prompt_layout import build_language_directive, build_side_channel_language_directive, build_closing_reminder
-from .pronoun_resolver import tag_narrative_pronouns, strip_pronoun_tags, annotate_turn_pronouns
+from .prompts.prompt_layout import build_language_directive, build_side_channel_language_directive, build_closing_reminder
+from .text.pronoun_resolver import tag_narrative_pronouns, strip_pronoun_tags, annotate_turn_pronouns
 from llm_client import call_llm_json, call_llm_json_stream, call_llm_narrator, call_llm_narrator_stream
 from mechanics.characters.rosters.roster_tags import (
     AgeGroup,

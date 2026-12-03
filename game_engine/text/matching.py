@@ -192,7 +192,7 @@ def matches_keyword_boundary(
     allow_negated: bool = True
 ) -> bool:
     """
-    Word-boundary keyword matcher for backward compatibility with game_engine.keywords.
+    Word-boundary keyword matcher for backward compatibility with game_engine.text.keywords.
     Strictly prevents Scunthorpe collisions and optionally checks negation guards.
     """
     if isinstance(keywords, str):

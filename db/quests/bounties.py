@@ -33,7 +33,7 @@ def claim_quest_reward(session_id: int, quest_id: str, party_user_ids: list[int]
             return {"already_claimed": True}
 
         try:
-            from game_engine.quests import consume_quest_delivery_item_if_needed
+            from game_engine.quests.quest_engine import consume_quest_delivery_item_if_needed
 
             consume_quest_delivery_item_if_needed(session_id, quest, party_user_ids)
         except sqlite3.Error:

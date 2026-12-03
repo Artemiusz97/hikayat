@@ -39,7 +39,7 @@ from mechanics.characters.persona import (
 )
 from mechanics.characters.races import format_race_display
 from mechanics.world.locations import format_llm_location_context, is_location_engine_enabled
-from .core import *
+from ..core import *
 
 
 def _coerce_status_labels(raw_status: Any) -> list[str]:
@@ -452,7 +452,7 @@ def _format_history_prompt_entry(item, is_latest: bool = True) -> str:
         clean_witnesses = [w for w in clean_witnesses if w]
         wit_str = f" [Witnessed by: {', '.join(clean_witnesses)}]" if clean_witnesses else ""
 
-        from game_engine.pronoun_resolver import strip_pronoun_tags
+        from game_engine.text.pronoun_resolver import strip_pronoun_tags
         if item.get("type") == "scene":
             title = _sanitize_history_header_token(str(item.get("scene_title") or "Opening"), max_len=80, fallback="Opening")
             nar = strip_pronoun_tags(item.get("next_narrative") or item.get("narrative") or "")

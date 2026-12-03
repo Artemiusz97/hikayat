@@ -12,14 +12,14 @@ from mechanics.characters.persona.actor_card import *
 from mechanics.intimacy import *
 from mechanics.narrative.scene.intent import *
 from game_engine.core import VALID_STATS, is_nsfw_scenario
-from game_engine.schemas import CLASSIFY_SCHEMA
+from game_engine.prompts.schemas import CLASSIFY_SCHEMA
 from config import LLM_OPENING_TIMEOUT, LLM_PASS1_TIMEOUT, LLM_REQUEST_TIMEOUT
 from catalogs import namegen
 import logging
 log = logging.getLogger(__name__)
 import game_engine
 from db import adb
-from game_engine.turn_context import TurnContext
+from game_engine.prompts.turn_context import TurnContext
 from models.llm_schemas import ActionClassification, OpeningScene
 
 def get_narrative_requirements(
@@ -30,7 +30,7 @@ def get_narrative_requirements(
     kind: str = "turn",
 ) -> str:
     """Generate dynamic NARRATIVE REQUIREMENTS text from Narrative Style, Pacing, and Dialogue Style."""
-    from game_engine.prompts import (
+    from game_engine.prompts.system_prompts import (
         CANON_PERSISTENCE_SHIELD,
         OPENING_CHOICE_INSTRUCTIONS,
         PACING_CHOICE_INSTRUCTIONS,
@@ -241,7 +241,7 @@ async def generate_opening_scene(session: dict, party: list) -> OpeningScene:
 
 
 
-    import game_engine.prompt_layout as prompt_layout
+    import game_engine.prompts.prompt_layout as prompt_layout
     from mechanics.combat import is_in_combat
 
     mode = "combat" if is_in_combat(session) else "narrative"

@@ -17,7 +17,7 @@ def handle_location_changed(event: LocationChangedEvent):
     # This might trigger passive encounters, but for now we just log it or handle specific hooks.
     log.info(f"Session {event.session_id} party moved from {event.old_location} to {event.new_location}")
     try:
-        from game_engine.quests import evaluate_quest_state_predicates, trigger_pending_retaliation_if_eligible
+        from game_engine.quests.quest_engine import evaluate_quest_state_predicates, trigger_pending_retaliation_if_eligible
         evaluate_quest_state_predicates(event.session_id, user_id=event.party_uids[0] if event.party_uids else None)
         sess = db.get_session(event.session_id)
         if sess:
@@ -48,7 +48,7 @@ def handle_npc_status_changed(event: NPCStatusChangedEvent):
         status=event.status
     )
     try:
-        from game_engine.quests import evaluate_quest_state_predicates
+        from game_engine.quests.quest_engine import evaluate_quest_state_predicates
         evaluate_quest_state_predicates(
             event.session_id,
             event_info={"type": "NPCStatusChanged", "name": event.name, "status": event.status}
@@ -86,7 +86,7 @@ def handle_item_gifted(event: ItemGiftedEvent):
     except Exception as e:
         log.warning(f"Error equipping wearable gift on {npc_clean}: {e}")
     try:
-        from game_engine.quests import evaluate_quest_state_predicates
+        from game_engine.quests.quest_engine import evaluate_quest_state_predicates
         evaluate_quest_state_predicates(event.session_id, user_id=event.user_id)
     except Exception as e:
         log.warning(f"Error evaluating quest predicates on item gifted: {e}")
@@ -94,7 +94,7 @@ def handle_item_gifted(event: ItemGiftedEvent):
 def handle_item_gained(event: ItemGainedEvent):
     db.add_item(event.user_id, event.item_name, event.source, event.item_desc)
     try:
-        from game_engine.quests import evaluate_quest_state_predicates
+        from game_engine.quests.quest_engine import evaluate_quest_state_predicates
         evaluate_quest_state_predicates(event.session_id, user_id=event.user_id)
     except Exception as e:
         log.warning(f"Error evaluating quest predicates on item gained: {e}")

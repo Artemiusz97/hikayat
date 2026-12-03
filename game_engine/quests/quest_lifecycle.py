@@ -684,7 +684,7 @@ def accept_bounty_contract(
                 "reason": elig.get("reason") or "Faction rules prohibit accepting this bounty.",
             }
 
-    from game_engine.quests import can_accept_side_bounty
+    from game_engine.quests.quest_engine import can_accept_side_bounty
     from mechanics.narrative.quests.spirit_court_bounties import (
         can_accept_spirit_court_commission,
         is_spirit_court_quest,
@@ -936,7 +936,7 @@ def forfeit_side_bounty(
         }
 
     # Commitment Point-of-No-Return crossed -> Contract Failure + WorldScar!
-    from game_engine.quests import apply_quest_failure_consequences
+    from game_engine.quests.quest_engine import apply_quest_failure_consequences
 
     uids = list(party_user_ids or ([int(actor_uid)] if actor_uid is not None else members))
     fail_res = apply_quest_failure_consequences(

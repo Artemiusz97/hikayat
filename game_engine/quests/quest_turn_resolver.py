@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Optional
 import db
 from catalogs import scenario_data
 from mechanics.system import skill_check
-from game_engine.quest_lifecycle import (
+from game_engine.quests.quest_lifecycle import (
     complete_remediation_bounty_if_linked,
     evaluate_skipped_threatened_optionals,
     resolve_chapter_transition,
@@ -403,7 +403,7 @@ def resolve_quest_approach_failure(
     - For legacy quests (`status_stage != 'compiled'`): preserves legacy 2-strike counter compatibility.
     """
     from db.quests import append_quest_note_flag_in_db
-    from game_engine.quests import apply_quest_failure_consequences
+    from game_engine.quests.quest_engine import apply_quest_failure_consequences
 
     qid = str(quest.get("quest_id") or "")
     sub_obj_id = waypoint.get("sub_obj_id")
@@ -1925,7 +1925,7 @@ def resolve_quest_combat_outcome(
     - `fled_enemies` (Boss escaped) -> promotes Boss into `campaign_spines.nemeses_json`;
       resolves `failure` on strict Elimination else `partial_success` (`0.5x` gold).
     """
-    from game_engine.quests import apply_quest_failure_consequences
+    from game_engine.quests.quest_engine import apply_quest_failure_consequences
 
     q = db.get_quest_by_id(session_id, quest_id)
     dossier = db.get_quest_dossier(session_id, quest_id)
@@ -2198,7 +2198,7 @@ def evaluate_intimate_liaison_turn(
     - Risky-venue / `#SecretAffair` walk-ins trigger a 1-shot salvage check (`CHA`/`AGI`/`BRIBE`) before Scandal failure.
     - Concluded consensual encounter silently completes quest (`clean_success`) with zero mid-act UI/prompt spam.
     """
-    from game_engine.quests import apply_quest_failure_consequences
+    from game_engine.quests.quest_engine import apply_quest_failure_consequences
 
     q = db.get_quest_by_id(session_id, quest_id)
     dossier = db.get_quest_dossier(session_id, quest_id)
@@ -2588,7 +2588,7 @@ def resolve_post_turn_dossier_hooks(
 ) -> Dict[str, Any]:
     """Unified post-turn orchestrator for epilogue choices, NPC death/recruitment fallout,
     partner-verified INTIMATE_LIAISON resolution, and quest combat outcomes."""
-    from game_engine.quest_lifecycle import resolve_epilogue_choice
+    from game_engine.quests.quest_lifecycle import resolve_epilogue_choice
 
     sess = session if isinstance(session, dict) else (db.get_session(session_id) or {})
     out = outcome if isinstance(outcome, dict) else {}

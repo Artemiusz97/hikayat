@@ -8,7 +8,7 @@ import time
 import db
 from catalogs import scenario_data
 log = logging.getLogger("hikayat.phone")
-from game_engine.prompt_layout import build_side_channel_language_directive
+from game_engine.prompts.prompt_layout import build_side_channel_language_directive
 from mechanics.system.skill_check import resolve_check, CheckResult
 from mechanics.social.relationships.relationships_engine import clamp_score, is_contact_eligible
 from mechanics.characters.rosters.roster_tags import is_child_record

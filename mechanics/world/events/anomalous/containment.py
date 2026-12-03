@@ -286,7 +286,7 @@ def _complete_or_advance_linked_quest_containment(
 ) -> Dict[str, Any]:
     """Advances or completes a Bounty / Story Quest sub-objective when an agitated Non-Hostile Entity is contained in combat."""
     from db.quests import append_quest_note_flag_in_db
-    from game_engine.quests import grant_stage_acquisition_item_if_needed
+    from game_engine.quests.quest_engine import grant_stage_acquisition_item_if_needed
 
     quest = db.get_quest_by_id(session_id, quest_id)
     if not quest or quest.get("status") != "Active":
@@ -1003,7 +1003,7 @@ def handle_killed_non_hostile_entity(
         }
 
     if not quest.get("is_story_quest"):
-        from game_engine.quests import apply_quest_failure_consequences
+        from game_engine.quests.quest_engine import apply_quest_failure_consequences
         fail_res = apply_quest_failure_consequences(
             session_id=session_id,
             quest=quest,

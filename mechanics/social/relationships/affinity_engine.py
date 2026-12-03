@@ -25,7 +25,7 @@ from mechanics.magic.traits.data import (
     SOCIAL_STANCES_DISLIKES,
 )
 from mechanics.magic.traits.core import is_gift_item, get_trait
-from game_engine.matching import matches_keyword_boundary
+from game_engine.text.matching import matches_keyword_boundary
 
 logger = logging.getLogger("hikayat.mechanics.social.relationships.affinity_engine")
 

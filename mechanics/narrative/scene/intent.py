@@ -884,7 +884,7 @@ def classify_action_intent(action_text: str, context: Optional[IntentContext] = 
         # ----------------------------------------------------------------------
         # Priority 5: Companion Recruitment (Combat Scenarios)
         # ----------------------------------------------------------------------
-        from game_engine.matching import matches_keyword_boundary
+        from game_engine.text.matching import matches_keyword_boundary
         is_org_recruit = matches_keyword_boundary(act_lower, RECRUIT_DISAMBIGUATION_GUARDS, allow_negated=False)
         if not is_org_recruit and matches_keyword_boundary(act_lower, RECRUIT_KEYWORDS, allow_negated=False):
             target = _extract_target_npc(raw_text, ctx)

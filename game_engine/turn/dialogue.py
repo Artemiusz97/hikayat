@@ -1399,7 +1399,7 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
             except Exception:
                 _dealt_social_seeds_section = ""
 
-        from game_engine.prompts import resolve_style_and_pacing
+        from game_engine.prompts.system_prompts import resolve_style_and_pacing
         _, _, _eff_dlg_mode = resolve_style_and_pacing(session)
         if _eff_dlg_mode == "off":
             _two_way_conv_directive = (

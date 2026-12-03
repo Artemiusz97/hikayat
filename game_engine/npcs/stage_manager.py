@@ -12,7 +12,7 @@ import db
 from mechanics.combat import is_in_combat
 from game_engine.npcs.presence import classify_scene_npcs
 from game_engine.core import _get_npc_name
-from game_engine.turn_context import resolve_target_turn
+from game_engine.prompts.turn_context import resolve_target_turn
 from mechanics.world.locations import (
     RESERVED_STAGE_STATE_KEYS,
     extract_movement_destination,
@@ -4466,7 +4466,7 @@ def resolve_post_turn_stage_delta(
     )
 
     # 2. Structured Departures (dismisses_npc action tag; cast_events departures applied by CastPlanner)
-    from game_engine.matching import matches_keyword_boundary
+    from game_engine.text.matching import matches_keyword_boundary
     departed_names = set()
     raw_present_low = {_get_npc_name(rn).strip().lower() for rn in (raw_npcs_present or []) if _get_npc_name(rn)}
     for a_dep in (actions or []):

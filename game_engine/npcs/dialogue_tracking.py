@@ -6,7 +6,7 @@ from catalogs import scenario_data
 import game_engine
 from game_engine.core import *
 from game_engine.core import _get_npc_name
-from game_engine.matching import matches_keyword_boundary
+from game_engine.text.matching import matches_keyword_boundary
 from mechanics.world.locations import extract_movement_destination, get_zone_location_name, is_hub_location
 
 

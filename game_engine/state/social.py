@@ -2675,7 +2675,7 @@ def resolve_pre_turn_social_and_disclosures(
     etiquette_faction_updates: List[Dict[str, Any]] = []
 
     # Check whether any co-op action explicitly addresses or targets specific NPC(s) (D15)
-    from game_engine.matching import matches_keyword_boundary
+    from game_engine.text.matching import matches_keyword_boundary
     from catalogs import namegen
     explicit_action_targets = set()
     for a_item in norm_actions:

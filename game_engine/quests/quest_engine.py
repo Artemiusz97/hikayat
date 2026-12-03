@@ -8,7 +8,7 @@ import db
 import game_engine
 from catalogs import scenario_data
 from mechanics.world.locations import is_school_scenario, process_llm_location_update
-from .core import *
+from ..core import *
 
 logger = logging.getLogger(__name__)
 
@@ -417,7 +417,7 @@ def ensure_story_quest_exists(session: dict) -> dict | None:
                     db.batch_update_quest_waypoint_labels(wp_updates)
                 sq = db.get_active_story_quest(session_id)
             try:
-                from game_engine.quest_lifecycle import compile_campaign_spine_at_turn_zero
+                from game_engine.quests.quest_lifecycle import compile_campaign_spine_at_turn_zero
                 compile_campaign_spine_at_turn_zero(
                     session_id,
                     scen_key=str(session.get("scenario") or "fantasy"),
@@ -462,7 +462,7 @@ def ensure_story_quest_exists(session: dict) -> dict | None:
             db.save_quest_waypoints(session_id=session_id, quest_id=sq_id, waypoints=wps, sub_obj_id=so_id)
 
     try:
-        from game_engine.quest_lifecycle import compile_campaign_spine_at_turn_zero
+        from game_engine.quests.quest_lifecycle import compile_campaign_spine_at_turn_zero
         compile_campaign_spine_at_turn_zero(
             session_id,
             scen_key=str(session.get("scenario") or "fantasy"),
@@ -537,7 +537,7 @@ async def generate_story_quest(session_id: int, session: dict, chapter_num: int,
             "The sub-quests should assemble the final keys, allies, preparations, and revelations needed for the upcoming grand finale in Chapter 10.\n"
         )
 
-    from game_engine.prompt_layout import build_side_channel_language_directive
+    from game_engine.prompts.prompt_layout import build_side_channel_language_directive
     sq_lang_dir = build_side_channel_language_directive(
         session,
         text_fields=("title", "objective", "sub_quests[].text", "sub_quests[].waypoints[].stage_label"),
@@ -682,7 +682,7 @@ async def generate_story_quest(session_id: int, session: dict, chapter_num: int,
         return base_data
 
     from mechanics.world.locations import sanitize_location_target, clean_narrative_location_arrows
-    from game_engine.quest_lifecycle import sanitize_dossier_prose
+    from game_engine.quests.quest_lifecycle import sanitize_dossier_prose
 
     raw_sub = result.get("sub_quests") or result.get("sub_objectives") or []
     polished_texts: list[str] = []
@@ -1172,13 +1172,13 @@ def apply_quest_update(session_id: int, quest_update: dict, party_user_ids: list
 
     if status == "Completed" and party_user_ids:
         try:
-            from game_engine.quest_lifecycle import complete_remediation_bounty_if_linked
+            from game_engine.quests.quest_lifecycle import complete_remediation_bounty_if_linked
             complete_remediation_bounty_if_linked(session_id, quest_id)
         except Exception:
             pass
         notice = db.claim_quest_reward(session_id, quest_id, party_user_ids)
         if notice and notice.get("claimed") and (notice.get("is_story_quest") or is_sq):
-            from game_engine.quest_lifecycle import resolve_chapter_transition
+            from game_engine.quests.quest_lifecycle import resolve_chapter_transition
             ch_res = resolve_chapter_transition(
                 session_id=session_id,
                 quest=matched_quest or {"quest_id": quest_id, "title": title, "is_story_quest": 1},
@@ -1199,7 +1199,7 @@ def apply_quest_update(session_id: int, quest_update: dict, party_user_ids: list
         return notice
 
     if status == "Failed" and is_sq and session_id:
-        from game_engine.quest_lifecycle import resolve_chapter_transition
+        from game_engine.quests.quest_lifecycle import resolve_chapter_transition
         ch_fail_res = resolve_chapter_transition(
             session_id=session_id,
             quest=matched_quest or {"quest_id": quest_id, "title": title, "is_story_quest": 1},
@@ -2088,7 +2088,7 @@ def handle_failed_quest_skill_check(
     Stage-1 immunity, Companion Rescue Shield, Anomalous containment branching, and
     legacy 2-strike compatibility).
     """
-    from game_engine.quest_turn_resolver import resolve_quest_approach_failure
+    from game_engine.quests.quest_turn_resolver import resolve_quest_approach_failure
     eff_appr = str(approach or waypoint.get("approach") or waypoint.get("stat") or "CHECK")
     return resolve_quest_approach_failure(
         session_id=session_id,
@@ -2603,7 +2603,7 @@ def _resolve_pre_turn_quests_impl(
                             if res_adv.get("is_bonus_clue"):
                                 if session_id:
                                     try:
-                                        from game_engine.quest_turn_resolver import resolve_clue_source_claim
+                                        from game_engine.quests.quest_turn_resolver import resolve_clue_source_claim
                                         b_res = resolve_clue_source_claim(
                                             session_id,
                                             qid,
@@ -2621,7 +2621,7 @@ def _resolve_pre_turn_quests_impl(
                                 continue
                             if persist_db and session_id and (res_adv.get("trigger") == "key_clue" or res_adv.get("matched_clue_source_id")):
                                 try:
-                                    from game_engine.quest_turn_resolver import resolve_clue_source_claim
+                                    from game_engine.quests.quest_turn_resolver import resolve_clue_source_claim
                                     resolve_clue_source_claim(
                                         session_id,
                                         qid,
@@ -2829,7 +2829,7 @@ def _resolve_pre_turn_quests_impl(
                                     if res_so.get("is_bonus_clue"):
                                         if session_id:
                                             try:
-                                                from game_engine.quest_turn_resolver import resolve_clue_source_claim
+                                                from game_engine.quests.quest_turn_resolver import resolve_clue_source_claim
                                                 b_res_so = resolve_clue_source_claim(
                                                     session_id,
                                                     qid,
@@ -2848,7 +2848,7 @@ def _resolve_pre_turn_quests_impl(
                                     _kc_synced_here = False
                                     if persist_db and session_id and (res_so.get("trigger") == "key_clue" or res_so.get("matched_clue_source_id")):
                                         try:
-                                            from game_engine.quest_turn_resolver import resolve_clue_source_claim
+                                            from game_engine.quests.quest_turn_resolver import resolve_clue_source_claim
                                             resolve_clue_source_claim(
                                                 session_id,
                                                 qid,
@@ -2913,7 +2913,7 @@ def _resolve_pre_turn_quests_impl(
                                             stg_npc = str(nxt_wp.get("target_npc") or so.get("target_npc") or "")
                                             if so_id == 0 and not _kc_synced_here:
                                                 try:
-                                                    from game_engine.quest_lifecycle import sync_dossier_main_stage_advance
+                                                    from game_engine.quests.quest_lifecycle import sync_dossier_main_stage_advance
                                                     sync_dossier_main_stage_advance(session_id, qid, comp_st)
                                                 except Exception as _sync_mid_err:
                                                     logger.debug("Intermediate stage dossier sync failed: %s", _sync_mid_err)
@@ -3004,7 +3004,7 @@ def _resolve_pre_turn_quests_impl(
                             _dos_chk = db.get_quest_dossier(session_id, qid)
                             if _dos_chk and _dos_chk.get("status_stage") == "compiled":
                                 if bool(so.get("is_optional")):
-                                    from game_engine.quest_turn_resolver import resolve_quest_optional_objective
+                                    from game_engine.quests.quest_turn_resolver import resolve_quest_optional_objective
                                     _opt_res = resolve_quest_optional_objective(
                                         session_id=session_id,
                                         quest_id=qid,
@@ -3289,7 +3289,7 @@ def _resolve_pre_turn_quests_impl(
     has_completed_sq = bool(completed_quests and any(q.get("is_story_quest") for q in completed_quests))
 
     if has_completed_sq and session_id:
-        from game_engine.quest_lifecycle import resolve_chapter_transition
+        from game_engine.quests.quest_lifecycle import resolve_chapter_transition
         sq_item = next((q for q in (completed_quests or []) if q.get("is_story_quest")), None) or {}
         ch_res = resolve_chapter_transition(
             session_id=session_id,
@@ -3366,7 +3366,7 @@ def forfeit_side_bounty(
     Delegates side-bounty forfeit/abandonment to `quest_lifecycle.forfeit_side_bounty`
     (enforcing Co-op Host Guard and Commitment Point-of-No-Return anti-cheese rules).
     """
-    from game_engine.quest_lifecycle import forfeit_side_bounty as _lifecycle_forfeit
+    from game_engine.quests.quest_lifecycle import forfeit_side_bounty as _lifecycle_forfeit
 
     q = db.get_quest_by_id(session_id, quest_id) or {}
     client_npc = q.get("client_npc") or ""

@@ -19,9 +19,9 @@ log = logging.getLogger(__name__)
 
 
 
-from .keywords import *
-from .prompts import *
-from .schemas import *
+from .text.keywords import *
+from .prompts.system_prompts import *
+from .prompts.schemas import *
 
 MAX_CAMPAIGN_CHAPTERS = 10
 

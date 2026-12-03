@@ -231,7 +231,7 @@ def _build_quest_and_bounty_directives(session: dict, ctx, include_fow: bool = T
 
     if include_fow and session and session.get("id"):
         try:
-            from game_engine.quest_agency import build_fog_of_war_quest_prompt_block
+            from game_engine.quests.quest_agency import build_fog_of_war_quest_prompt_block
             fow_block = build_fog_of_war_quest_prompt_block(
                 int(session["id"]),
                 session=session,

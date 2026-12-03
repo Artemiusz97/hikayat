@@ -642,7 +642,7 @@ async def run_post_turn_phase(
             # Enforce that failed checks in social/non-combat scenes impact relationship affinity rather than physical HP
             if (is_non_combat_scen or is_social_turn) and has_failed_check:
                 from mechanics.world.venues.mobility import get_session_dialogue_partners
-                from game_engine.matching import matches_keyword_boundary
+                from game_engine.text.matching import matches_keyword_boundary
                 dp_list = get_session_dialogue_partners(session) if isinstance(session, dict) else []
                 target_npc = None
                 if actions:
@@ -1464,7 +1464,7 @@ async def run_post_turn_phase(
             or ("epilogue_endless_mode" in _ep_intents)
         )
         if _is_epilogue_turn:
-            from game_engine.quest_lifecycle import build_universal_epilogue_choices, resolve_epilogue_choice
+            from game_engine.quests.quest_lifecycle import build_universal_epilogue_choices, resolve_epilogue_choice
             act_lbl_joined = " ".join(
                 str(a.get("label") or a.get("action") or "").lower()
                 for a in (actions or []) if isinstance(a, dict)
@@ -1969,7 +1969,7 @@ async def run_post_turn_phase(
             res["schedule_departed_npcs"] = stage_info["schedule_departed_npcs"]
 
         try:
-            from game_engine.pronoun_resolver import annotate_turn_pronouns
+            from game_engine.text.pronoun_resolver import annotate_turn_pronouns
             res = annotate_turn_pronouns(res, session=session, party=party)
         except Exception:
             pass

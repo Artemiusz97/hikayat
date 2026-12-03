@@ -44,7 +44,7 @@ These architectural contracts apply to **every** code change in Hikayat. They ar
 | :--- | :--- |
 | `db/` schemas, migrations, saves, rollbacks | `hikayat-db-lifecycle-checklist` |
 | `services/turn_service.py`, `game_engine/turn/`, 5 normalized models | `hikayat-turn-and-social-engine` |
-| `llm_client/`, `game_engine/prompts.py`, `game_engine/choices_cleaner/`, `media/image_client.py`, `media/image_prompt_composer.py` | `hikayat-llm-prose-and-prompts` |
+| `llm_client/`, `game_engine/prompts/`, `game_engine/choices_cleaner/`, `media/image_client.py`, `media/image_prompt_composer.py` | `hikayat-llm-prose-and-prompts` |
 | `api/`, `cogs/`, `web/src/` (REST/WS protocol, SPA UI, Discord parity) | `hikayat-omnichannel-ui` |
 | `data/catalogs/**/*.json`, `catalogs/`, scenarios, items, spells, `localization/`, `web/src/locales/` | `hikayat-scenario-and-content` |
 | Pytest presets, 6 fuzz simulators, seed replay, release packaging | `hikayat-sim-and-test` |

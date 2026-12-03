@@ -2,7 +2,7 @@
 """Read-only prompt, schema, retry, and llm_client proxy invariant checker.
 
 Verifies without touching SQLite or making network calls:
-  1. `game_engine/prompt_layout.py`: `build_static_core` is `@functools.cache` / `@lru_cache`
+  1. `game_engine/prompts/prompt_layout.py`: `build_static_core` is `@functools.cache` / `@lru_cache`
      and calls zero non-deterministic `time` / `datetime` / `random` / `uuid` helpers.
   2. `llm_client/__init__.py`: installs `install_submodule_proxy` and exposes live mutable
      `_http_client`, `_embed_http_client`, `_nsfw_http_client` bindings.
@@ -36,8 +36,8 @@ REQUIRED_PROXIES: tuple[str, ...] = (
 
 
 def _check_static_prompt_zone() -> Dict[str, Any]:
-    path = REPO_ROOT / "game_engine" / "prompt_layout.py"
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename="game_engine/prompt_layout.py")
+    path = REPO_ROOT / "game_engine" / "prompts" / "prompt_layout.py"
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename="game_engine/prompts/prompt_layout.py")
     func = next(
         (
             node
@@ -47,7 +47,7 @@ def _check_static_prompt_zone() -> Dict[str, Any]:
         None,
     )
     if func is None:
-        return {"ok": False, "detail": "build_static_core not found in game_engine/prompt_layout.py"}
+        return {"ok": False, "detail": "build_static_core not found in game_engine/prompts/prompt_layout.py"}
 
     dec_names: Set[str] = set()
     for dec in func.decorator_list:

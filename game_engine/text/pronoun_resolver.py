@@ -18,7 +18,7 @@ import re
 from typing import Dict, Any, List, Optional, Set, Tuple
 
 import db
-from game_engine.keywords import _split_into_sentences
+from game_engine.text.keywords import _split_into_sentences
 
 FEMININE_PRONOUNS = {"she", "her", "hers", "herself"}
 MASCULINE_PRONOUNS = {"he", "him", "his", "himself"}

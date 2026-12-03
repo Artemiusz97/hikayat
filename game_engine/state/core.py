@@ -1,6 +1,6 @@
 from __future__ import annotations
 from typing import Any, Optional
-from game_engine.turn_context import (
+from game_engine.prompts.turn_context import (
     TurnExecutionContext,
     resolve_target_turn,
 )

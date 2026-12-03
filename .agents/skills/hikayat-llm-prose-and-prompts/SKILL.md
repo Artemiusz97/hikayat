@@ -5,11 +5,11 @@ description: "Use this skill whenever modifying LLM prompts, KV-cache prompt ord
 
 # Hikayat LLM Orchestration, Prose Guardrails & Image Prompt Runbook
 
-Use this guide whenever working on `llm_client/`, `game_engine/prompts.py`, `game_engine/prompt_layout.py`, `game_engine/turn/narration.py`, `game_engine/pronoun_resolver.py`, `game_engine/choices_cleaner/`, `models/llm_schemas.py`, `media/image_client.py`, or `media/image_prompt_composer.py`.
+Use this guide whenever working on `llm_client/`, `game_engine/prompts/system_prompts.py`, `game_engine/prompts/prompt_layout.py`, `game_engine/turn/narration.py`, `game_engine/text/pronoun_resolver.py`, `game_engine/choices_cleaner/`, `models/llm_schemas.py`, `media/image_client.py`, or `media/image_prompt_composer.py`.
 
 ---
 
-## 1. Cache-Ordered Prompt Layout (`game_engine/prompt_layout.py`)
+## 1. Cache-Ordered Prompt Layout (`game_engine/prompts/prompt_layout.py`)
 
 Hikayat orders prompt blocks strictly from **least volatile to most volatile** so OpenAI/Gemini/DeepSeek/Anthropic KV prefix caches hit across turns:
 
@@ -49,7 +49,7 @@ When a turn produces empty/emergency fallback prose (`_is_fallback_narrative`), 
 1. **Zero Stat & Tag Leakage**:
    - Player-facing prose (`outcome_narrative`, `next_narrative`, choice labels) must **never** expose raw HP/MP numbers, dice `%`, `DC` integers, or `[ITEM_JSON]` / `[GEAR_JSON]` / `[SPELLBOOK_JSON]` envelopes.
    - Always pass prose through `sanitize_comparative_cliches` and enemy encounter guards (`ensure_enemy_encounter_narrative` when hostile enemies are present; no phantom combat when `nearby_enemies` is empty).
-2. **Pronoun Resolution (`game_engine/pronoun_resolver.py`)**:
+2. **Pronoun Resolution (`game_engine/text/pronoun_resolver.py`)**:
    - Wraps resolved 3rd-person pronouns in `<ref char="Name" role="Role">pronoun</ref>` using `build_actor_registry()`.
    - Always call `strip_pronoun_tags()` / `format_pronouns_for_prompt()` before injecting stored history back into LLM prompts so `<ref>` markup never leaks into future completions.
 3. **Hybrid Choice Pipeline (`game_engine/choices_cleaner/`)**:

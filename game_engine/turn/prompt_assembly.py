@@ -37,7 +37,7 @@ async def assemble_and_call_turn_llm(
     mode = pre_state.mode
     new_partners = pre_state.new_partners
     phys_prompt_block = pre_state.phys_prompt_block
-    import game_engine.prompt_layout as prompt_layout
+    import game_engine.prompts.prompt_layout as prompt_layout
     raw_scene_ctx = pre_state.raw_scene_ctx
     scene_loc = pre_state.scene_loc
     scene_npcs_for_prompt = pre_state.scene_npcs_for_prompt

@@ -318,7 +318,7 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
         elif resolved_lead_gender:
             session["lead_character_gender"] = resolved_lead_gender
 
-    from game_engine.prompt_layout import (
+    from game_engine.prompts.prompt_layout import (
         build_anomalous_resonance_directive,
         build_language_directive,
         build_scenario_genre_zone_rules,
@@ -432,7 +432,7 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
     )
 
     try:
-        from game_engine.pronoun_resolver import tag_narrative_pronouns
+        from game_engine.text.pronoun_resolver import tag_narrative_pronouns
         retry_npcs = applied.get("npcs_present") or session.get("current_npcs")
         retry_dp = applied.get("dialogue_partner") or session.get("dialogue_partner")
         for _p_key in ("outcome_narrative", "next_narrative"):

@@ -205,7 +205,7 @@ def extract_species_from_race(race: str) -> str:
     r = str(race).strip().lower().replace("-", " ").replace("_", " ")
     if ":" in r:
         return r.split(":")[-1].strip().replace(" ", "_")
-    from game_engine.matching import find_keyword_match
+    from game_engine.text.matching import find_keyword_match
     species_list = [
         "fennec_fox", "fennec fox", "fennec", "cheetah", "tiger", "lion", "mouse", "rat",
         "rabbit", "bunny", "cat", "wolf", "fox", "bear", "bird", "reptile"

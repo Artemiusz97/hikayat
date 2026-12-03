@@ -314,7 +314,7 @@ async def generate_arc_digest(
     else:
         import db as _db_dig
         import llm_client  # lazy import to avoid circular deps at module load time
-        from game_engine.prompt_layout import build_side_channel_language_directive
+        from game_engine.prompts.prompt_layout import build_side_channel_language_directive
 
         turns_text = "\n".join(f"- {t}" for t in raw_turns)
         user_msg = (

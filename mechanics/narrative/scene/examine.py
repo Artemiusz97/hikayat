@@ -623,7 +623,7 @@ def scrub_examine_prose(raw_text: str) -> str:
     txt = re.sub(r"\[(?:ITEM|GEAR|CONSUMABLE|SPELLBOOK|DIGITAL)_JSON:[^\]]*\]", "", txt, flags=re.IGNORECASE)
     txt = _STAT_LEAK_RE.sub("", txt)
     try:
-        from game_engine.keywords import sanitize_comparative_cliches
+        from game_engine.text.keywords import sanitize_comparative_cliches
         txt = sanitize_comparative_cliches(txt)
     except Exception:
         pass

@@ -6,7 +6,7 @@ deterministic comparative cliché sanitization filter for Hikayat.
 import re
 from typing import Any
 
-from game_engine.matching import (
+from game_engine.text.matching import (
     matches_keyword_boundary,  # static-check: ignore[unused-import]
 )
 

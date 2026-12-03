@@ -2,7 +2,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 from .constants import *
 from .helpers import get_combined_narrative, is_check_success
-from game_engine.turn_context import (
+from game_engine.prompts.turn_context import (
     TurnExecutionContext,
     resolve_pre_turn_quest_res,
     resolve_target_turn,
@@ -78,7 +78,7 @@ def _evaluate_npc_milestones(
         VALID_MILESTONE_EVENTS,
     )
     from mechanics.world.venues.mobility import get_session_dialogue_partners
-    from game_engine.matching import matches_keyword_boundary
+    from game_engine.text.matching import matches_keyword_boundary
 
     current_intercourse = intercourse_exp or app_dict.get("intercourse_experience") or "virgin"
     current_oral = oral_exp or app_dict.get("oral_experience") or "inexperienced"
@@ -1486,7 +1486,7 @@ def _reduce_deterministic_waypoints(
                             comp_st = int(n.get("completed_stage_index") or n.get("stage_completed") or 1)
                             if so_id == 0 and comp_st >= 1:
                                 try:
-                                    from game_engine.quest_lifecycle import sync_dossier_main_stage_advance
+                                    from game_engine.quests.quest_lifecycle import sync_dossier_main_stage_advance
                                     sync_dossier_main_stage_advance(session_id, qid, comp_st)
                                 except Exception:
                                     pass
@@ -1661,7 +1661,7 @@ def _reduce_deterministic_waypoints(
                                                 comp_st = int(n.get("completed_stage_index") or n.get("stage_completed") or 1)
                                                 if so_id == 0 and comp_st >= 1:
                                                     try:
-                                                        from game_engine.quest_lifecycle import sync_dossier_main_stage_advance
+                                                        from game_engine.quests.quest_lifecycle import sync_dossier_main_stage_advance
                                                         sync_dossier_main_stage_advance(session_id, qid, comp_st)
                                                     except Exception:
                                                         pass

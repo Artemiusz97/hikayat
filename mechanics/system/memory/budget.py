@@ -13,7 +13,7 @@ KEY PRINCIPLE:
   - This module only controls how many characters / tokens each *input*
     section may contribute to the user prompt.
 
-Usage (in game_engine/context.py or turn.py)::
+Usage (in game_engine/prompts/context.py or turn.py)::
 
     from mechanics.system.memory.budget import DynamicTokenBudget, SceneMode
     budget = DynamicTokenBudget.from_session(session, party, actions)

@@ -1331,7 +1331,7 @@ async def generate_bounty_board(
     scen_block = _scenario_block(session)
     loc = session.get("current_location", "the local hub")
 
-    from game_engine.prompt_layout import build_side_channel_language_directive
+    from game_engine.prompts.prompt_layout import build_side_channel_language_directive
     bounty_lang_dir = build_side_channel_language_directive(
         session,
         text_fields=("title", "objective", "required_item", "reward_item", "waypoints[].stage_label"),
@@ -1585,7 +1585,7 @@ async def generate_bounty_board(
 
     def _save_bounties_sync(raw_list):
         from mechanics.world.locations import clean_narrative_location_arrows, parse_tiered_location
-        from game_engine.quest_lifecycle import sanitize_dossier_prose
+        from game_engine.quests.quest_lifecycle import sanitize_dossier_prose
         for idx, b in enumerate(raw_list):
             if not isinstance(b, dict):
                 continue
@@ -2159,7 +2159,7 @@ async def generate_faction_bounty_board(session: dict, faction: dict,
     loc_prose = format_clean_location_prose(loc, include_zone=True, preposition="in")
     bounties_raw = []
     try:
-        from game_engine.prompt_layout import build_side_channel_language_directive
+        from game_engine.prompts.prompt_layout import build_side_channel_language_directive
         fac_lang_dir = build_side_channel_language_directive(
             session,
             text_fields=("title", "objective", "required_item", "reward_item", "waypoints[].stage_label"),
@@ -2744,7 +2744,7 @@ def seed_contact_commission_if_eligible(session_id: int, session: dict = None) -
 
     # Phase 4 Comms: Send incoming Phone DM / Courier dispatch
     try:
-        from game_engine.quests import send_quest_comms_message
+        from game_engine.quests.quest_engine import send_quest_comms_message
         send_quest_comms_message(
             session_id=session_id,
             sender_npc_id=c_name,

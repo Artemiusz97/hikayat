@@ -588,7 +588,7 @@ DEFAULT_EQUIP_SLOT_FOR_ITEM_TYPE = {
 
 
 def get_item_icon(name: str, item_type: str = "", effect: str = "", slot: str = "") -> str:
-    from game_engine.matching import matches_keyword
+    from game_engine.text.matching import matches_keyword
     from localization import ICON_KEYWORDS
 
     name_lower = (name or "").lower()

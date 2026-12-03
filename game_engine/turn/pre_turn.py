@@ -11,7 +11,7 @@ from contextlib import nullcontext
 from db import adb
 from game_engine.core import is_nsfw_scenario
 from game_engine.npcs.cast_planner import _matches_name_boundary
-from game_engine.turn_context import TurnExecutionContext
+from game_engine.prompts.turn_context import TurnExecutionContext
 from .dialogue import _build_dialogue_prompt_block
 from .encounter_narrative import _get_enemy_base_name, _infer_incursion_action_from_label
 from .generation import log
@@ -1072,7 +1072,7 @@ async def run_pre_turn_phase(
             if i_dir and i_dir not in directive_note:
                 directive_note += f"\n{i_dir}\n"
 
-    from game_engine.quests import resolve_pre_turn_quests_and_clues
+    from game_engine.quests.quest_engine import resolve_pre_turn_quests_and_clues
     _old_loc_for_quests = session.get("current_location")
     if effective_location:
         session["current_location"] = effective_location
@@ -1250,7 +1250,7 @@ async def run_pre_turn_phase(
                         ):
                             if _is_rush_action:
                                 try:
-                                    from game_engine.quest_turn_resolver import evaluate_nonlinear_leads_and_climax_gate as _eval_rush
+                                    from game_engine.quests.quest_turn_resolver import evaluate_nonlinear_leads_and_climax_gate as _eval_rush
                                     _eval_rush(_q_sp_sid, _qid, rush_climax=True)
                                     _qd_rushed = db.get_quest_dossier(_q_sp_sid, _qid)
                                     if _qd_rushed and isinstance(_qd_rushed.get("climax_spec"), dict):

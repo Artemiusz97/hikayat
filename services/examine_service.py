@@ -233,7 +233,7 @@ def _build_examine_prompts(
 
     lang_block = ""
     try:
-        from game_engine.prompt_layout import build_language_directive
+        from game_engine.prompts.prompt_layout import build_language_directive
         lang_block = build_language_directive(sess_for_lang, kind="opening")
     except Exception:
         lang_block = ""
