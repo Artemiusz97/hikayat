@@ -1,3 +1,7 @@
+"""Layer-3 unified SQLite persistence facade (`db.<fn>()`) spanning all seven domain subpackages.
+
+Belongs here: explicit re-exports of every persistence callable, registry constant, and UoW helper for AST resolution. Does not belong here: upward imports from `services/`, `api/`, or `cogs/`, or raw business formulas (`mechanics/`).
+"""
 from __future__ import annotations
 
 from .core import (

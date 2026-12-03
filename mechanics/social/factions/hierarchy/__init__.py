@@ -1,7 +1,8 @@
+"""Universal social hierarchy templates, deference protocols, and rank display formatting.
+
+Belongs here: rank catalogs, deference evaluators, and hierarchy card formatters. Does not belong here: faction HQ mutations or API/Discord handlers (`api/`, `cogs/`).
+"""
 from __future__ import annotations
-"""
-mechanics/social/factions/hierarchy/__init__.py — Universal Social Hierarchy & Deference Facade
-"""
 from .catalog import (
     FACTION_TEMPLATE_HIERARCHY_MAP,
     FORMAL_DECK_TEMPLATES,

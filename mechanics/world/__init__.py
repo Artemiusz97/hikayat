@@ -1,3 +1,7 @@
+"""World simulation facade aggregating locations, venues, waypoints, presence, events, anomalies, folklore.
+
+Belongs here: re-exports from world subpackages (`locations/`, `presence/`, `events/`, `anomalies/`, `folklore/`, `venues/`, `waypoints/`). Does not belong here: loose root domain `.py` files, SQLite graph CRUD (`db/world/`), or delivery routes (`api/`, `cogs/`).
+"""
 from .presence.world_schedule import (
     SCENARIO_WORLD_SCHEDULES,
     is_weekend,

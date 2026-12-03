@@ -1,3 +1,7 @@
+"""World Pulse macro/minor events, scenario modifiers, social hooks, and anomalous event escalation.
+
+Belongs here: event catalogs, scheduling pulse advancement, formatting, and the `anomalous/` events subpackage. Does not belong here: SQLite event storage (`db/world/world_events.py`) or WebSocket broadcast routes (`api/routes/world_events.py`).
+"""
 from __future__ import annotations
 
 from .catalog import get_eligible_templates, is_minor_event_scenario_eligible, load_event_catalog, render_localized_template

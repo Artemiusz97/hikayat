@@ -1,4 +1,7 @@
-"""Package exports."""
+"""Deterministic post-LLM state reducers, vitals/resource normalization, and turn history pushers.
+
+Belongs here: reducer pipelines (`reducers.py`, `social.py`), pre-turn resource resolution, and scene payload extractors. Does not belong here: raw SQLite table definitions (`db/`) or FastAPI WebSocket emission (`api/`).
+"""
 from __future__ import annotations
 
 from .constants import (_ITEM_BLOCKLIST, ENABLE_DYNAMIC_MULTIPASS)

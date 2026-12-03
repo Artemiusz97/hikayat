@@ -1,3 +1,7 @@
+"""Layer-2 deterministic simulation mechanics root package and compatibility aliases.
+
+Belongs here: domain-scoped simulation subpackages and legacy submodule aliases (`sys.modules`). Does not belong here: raw SQLite queries (`db/`) or Discord/FastAPI delivery handlers (`cogs/`, `api/`).
+"""
 import sys
 from .combat import enemies, attributes
 from . import items

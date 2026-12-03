@@ -1,3 +1,7 @@
+"""Anomalous site catalogs, containment domain rules, harvesting, lifecycle, and puzzle locks.
+
+Belongs here: static/procedural anomalous site mechanics and exploration puzzles. Does not belong here: containment service workflows (`services/anomalous_containment_service.py`) or HTTP routes (`api/`).
+"""
 from __future__ import annotations
 
 from .catalog import (

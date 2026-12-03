@@ -1,7 +1,8 @@
+"""Dynamic NPC wardrobe presets, outfit dossiers, gifting requests, and contextual resolution.
+
+Belongs here: duty/casual/sleepwear catalogs, gift-wear resolution, and wardrobe dossier helpers. Does not belong here: shop pricing (`mechanics/economy/`) or intimate encounter math (`mechanics/intimacy/`).
+"""
 from __future__ import annotations
-"""
-Hikayat Dynamic NPC Wardrobe Package (`mechanics.characters.wardrobe`).
-"""
 
 from .catalog import build_npc_wardrobe_presets, format_wardrobe_summary
 from .constants import (

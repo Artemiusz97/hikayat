@@ -1,7 +1,8 @@
+"""Mathematical stealth, acoustic noise modeling, alert state machines, and escalation tracking.
+
+Belongs here: `UNAWARE`/`SUSPICIOUS`/`SEARCHING`/`DETECTED` state transitions, noise formulas, and alert updates. Does not belong here: tactical combat damage (`mechanics/combat/`) or API/Discord toggles (`api/`, `cogs/`).
+"""
 from __future__ import annotations
-"""
-Hikayat Stealth Mechanics Package.
-"""
 from mechanics.stealth.alert_tracker import (
     ALERT_UNAWARE,
     ALERT_SUSPICIOUS,

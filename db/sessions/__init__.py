@@ -1,4 +1,7 @@
-"""Session, checkpoint save/load, memory/commitments, and user settings persistence package."""
+"""Session lifecycle, checkpoint save/load cloning, memory/commitments, and settings (`db.sessions`).
+
+Belongs here: session state, turn rollback, ID-remapping save slots, compacted history/FTS5 memory, and user/debug preferences. Does not belong here: connection/migration plumbing (`db/core/`) or turn lock orchestration (`services/turn_service.py`).
+"""
 from __future__ import annotations
 
 from ..core.module_proxy import install_submodule_proxy as _install_submodule_proxy

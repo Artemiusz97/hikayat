@@ -1,4 +1,7 @@
-"""Package exports."""
+"""Discord interactive `discord.ui.View` and button/select menus for active adventure play.
+
+Belongs here: session-restricted views for choices, loadout, travel, merchant, quests, contracts, social, and World Pulse. Does not belong here: standalone embed construction (`cogs/adventure/embeds/`) or FastAPI endpoints (`api/`).
+"""
 from .base import SessionRestrictedView
 from .constants import (
     XP_REWARDS, STATS, STAT_NAMES, STAT_EMOJI, MAX_LEVEL,

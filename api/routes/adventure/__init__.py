@@ -1,3 +1,7 @@
+"""FastAPI adventure session, turn execution, streaming, and map locations router subpackage.
+
+Belongs here: embark/turn HTTP handlers, in-flight task tracking, client snapshot enrichment, and submodule proxy forwarding. Does not belong here: headless turn mechanics (`services/turn_service.py`, `game_engine/`) or WebSocket broadcast core (`api/deps.py`).
+"""
 from __future__ import annotations
 
 import asyncio

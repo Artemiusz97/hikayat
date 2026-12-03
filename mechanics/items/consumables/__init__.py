@@ -1,4 +1,7 @@
-"""Modular Item Effects, Procedural Consumable Generators & Target Application Engine."""
+"""Modular consumable effects, procedural potion/food generators, and target application engine.
+
+Belongs here: consumable templates, metadata parsing, and deterministic usage resolution. Does not belong here: equipment DT/DR tables (`mechanics/items/equipment/`) or store pricing (`mechanics/economy/`).
+"""
 from .metadata import (
     POTION_PURPOSE_TAGS,
     POTION_EFFECT_TAGS,

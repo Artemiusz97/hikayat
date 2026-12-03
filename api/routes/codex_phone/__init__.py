@@ -1,3 +1,7 @@
+"""FastAPI Codex, Factions, Quests, Party, Lorebook, Contacts, and Smartphone router subpackage.
+
+Belongs here: HTTP endpoints projecting dossiers, bounties, factions, party companions, and PeerPulse messages with proxy wiring. Does not belong here: core relationship/phone mechanics (`mechanics/social/`, `mechanics/phone/`) or raw SQL (`db/`).
+"""
 from __future__ import annotations
 
 from fastapi import APIRouter

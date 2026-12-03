@@ -1,3 +1,7 @@
+"""Entity contracts, patron appraisals, geas obligations, and pact ritual resolvers.
+
+Belongs here: patron catalog rules, taste appraisals, formatting, and pact execution logic. Does not belong here: SQLite contract tables (`db/characters/contracts.py`) or WebSocket routes (`api/routes/contracts.py`).
+"""
 from __future__ import annotations
 
 from .catalog import (

@@ -1,3 +1,5 @@
-from __future__ import annotations
+"""Character identity, racial normalization, genealogy, physical state, and rosters package.
 
-"""Character identity, persona, genealogy, rosters, physical state, and wardrobe mechanics."""
+Belongs here: race/genealogy rules, actor physical-state & garment FSMs, folklore ghoul transforms, `persona/`, `rosters/`, and `wardrobe/`. Does not belong here: SQLite persistence (`db/`) or HTTP/Discord controllers (`api/`, `cogs/`).
+"""
+from __future__ import annotations

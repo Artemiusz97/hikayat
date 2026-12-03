@@ -1,3 +1,7 @@
+"""Pre-turn CastPlanner, stage management, presence enforcement, and dialogue tracking subpackage.
+
+Belongs here: authoritative scene cast staging (`CastPlan`), descriptor presence, and NPC reconciliation guards. Does not belong here: NPC schedule definitions (`mechanics/world/presence/`) or relationship math (`mechanics/social/`).
+"""
 from .cast_planner import (
     CastPlan,
     plan_pre_turn,

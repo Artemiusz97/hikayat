@@ -1,4 +1,7 @@
-"""Character profiles, inventory/spells, and entity contracts persistence package."""
+"""Character profiles, inventory/spellbooks, and entity contract persistence subpackage (`db.characters`).
+
+Belongs here: character stats/equipment CRUD, `[ITEM_JSON]` inventory rows, and contract/grudge storage with live proxy wiring. Does not belong here: upward `services/`/`api/`/`cogs/` imports or equipment stat formulas (`mechanics/items/`).
+"""
 from __future__ import annotations
 
 from ..core.module_proxy import install_submodule_proxy as _install_submodule_proxy

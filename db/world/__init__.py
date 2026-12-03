@@ -1,4 +1,7 @@
-"""World graph, legacy node aliases, world events, and player property persistence package."""
+"""World spatial graph, legacy node aliases, world events, and player realty persistence (`db.world`).
+
+Belongs here: world node/edge queries, macro/minor event logs, and property/spare-key persistence with proxy forwarding. Does not belong here: Dijkstra routing or seeding rules (`mechanics/world/locations/`) or HTTP endpoints (`api/routes/realty.py`).
+"""
 from __future__ import annotations
 
 from ..core.module_proxy import install_submodule_proxy as _install_submodule_proxy

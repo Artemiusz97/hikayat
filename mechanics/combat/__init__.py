@@ -1,3 +1,7 @@
+"""Deterministic tactical combat engine (SPECIAL stats, DT/DR, enemy AI, sparring, loadouts).
+
+Belongs here: combat formulas, turn loops, targeting, status effects, and post-combat loot reconciliation. Does not belong here: item catalog definitions (`mechanics/items/`) or FastAPI/Discord UI views (`api/`, `cogs/`).
+"""
 from .formulas import *
 from .sparring import *
 from .types import *

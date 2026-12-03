@@ -1,3 +1,7 @@
+"""Discord `AdventureCog` package composing gameplay loop, merchant, faction, and World Pulse mixins.
+
+Belongs here: cog entrypoint (`cog.py`), domain mixins, and re-exports from `embeds/` and `views/`. Does not belong here: core turn resolution (`services/turn_service.py`), choice cleaning (`game_engine/choices_cleaner/`), or Web routes (`api/`).
+"""
 from .cog import AdventureCog, setup
 from .embeds import *
 from .embeds import (

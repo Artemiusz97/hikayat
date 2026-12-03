@@ -1,4 +1,7 @@
-"""Quest, bounty, Caseboard clue, waypoint, and dossier projection persistence package."""
+"""Quest, bounty, Caseboard clue, waypoint, and campaign epilogue persistence (`db.quests`).
+
+Belongs here: SQLite helpers for quests, bounty boards, clues, waypoints, and epilogue branches with proxy support. Does not belong here: clue deduction scoring (`mechanics/narrative/quests/`) or API payloads (`api/routes/codex_phone/`).
+"""
 from __future__ import annotations
 
 import db

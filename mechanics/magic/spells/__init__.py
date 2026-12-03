@@ -1,3 +1,7 @@
+"""Canonical spell registry, class/awakened kits, Spirit Court perks, and procedural spell scaling.
+
+Belongs here: spell definitions, scaling formulas, and kit assignment builders. Does not belong here: combat turn targeting (`mechanics/combat/player_spells.py`) or DB storage (`db/`).
+"""
 from .registry import (
     SPELL_REGISTRY,
     get_spell,

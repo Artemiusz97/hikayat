@@ -1,13 +1,13 @@
 # Hikayat Engineering Invariants & Best Practices
 
-These architectural contracts apply to **every** code change in Hikayat. They are enforced by `scripts/static_check.py` (crash-class & async/commit static bugs), `tests/test_codebase_contracts.py` (facade call resolution, layer boundaries, serialization, Pydantic dual-access), `tests/test_agent_docs_contracts.py` (agent docs cite only real files, skills, flags, and facade functions), and `scripts/package_release.py` (personal path scan). See §5 for commands.
+These architectural contracts apply to **every** code change in Hikayat (see [`DIRECTORY_MAP.md`](DIRECTORY_MAP.md) for the domain-to-module lookup index). They are enforced by `scripts/static_check.py` (crash-class & async/commit static bugs), `tests/test_codebase_contracts.py` (facade call resolution, layer boundaries, serialization, Pydantic dual-access, layout guardrails), `tests/test_agent_docs_contracts.py` (agent docs cite only real files, skills, flags, and facade functions), and `scripts/package_release.py` (personal path scan). See §5 for commands.
 
 ## 1. Domain-Driven Modularity & Package Contracts
 - **4-Layer Separation & Import Direction**:
-  1. **Static Data & Catalogs** (`data/catalogs/**/*.json`, `catalogs/`, `constants.py`, `catalog.py`, `prompts.py`, `keywords.py`)
+  1. **Static Data & Catalogs** (`data/catalogs/**/*.json`, `catalogs/`, `localization/`, `constants.py`, `catalog.py`, `game_engine/prompts/system_prompts.py`, `game_engine/text/keywords.py`)
   2. **Deterministic Mechanics & State Machines** (`mechanics/<domain>/`)
-  3. **Persistence & Turn Orchestration** (`db/<domain>.py`, `game_engine/`, `services/turn_service.py`)
-  4. **Delivery Adapters** (`api/`, `cogs/`, `web/src/`)
+  3. **Persistence & Turn Orchestration** (`db/{core,sessions,characters,world,social,quests,dossiers}/`, `game_engine/`, `services/turn_service.py`)
+  4. **Delivery Adapters** (`api/routes/`, `cogs/`, `web/src/`)
   Never mix static lookup catalogs, raw SQLite queries, deterministic state transitions, and LLM prompt formatting in one file. `db/` must never import `services/`, `api/`, or `cogs/`, and `mechanics/` must never add new imports of delivery frameworks (`discord`, `fastapi`, `cogs`, `api`) — enforced by `tests/test_codebase_contracts.py`.
 - **Cohesive Single-Window Modules**: Target ~300–800 lines for logic modules organized around one domain responsibility (pure static data/catalog/locale files are exempt; treat ~1,500+ lines in a logic module as a refactor trigger when responsibilities mix). Decompose by lifecycle role (`constants.py`, `repository.py`, `resolver.py`, `formatting.py`) rather than arbitrary byte caps or `import *` dumps.
 - **AST Call Resolution & Facade Contract**: Every `db.<fn>()`, `game_engine.<fn>()`, `llm_client.<fn>()`, and `self.cog.<fn>()` call across the repository **must** resolve to a real callable exported at the package root (`db/__init__.py`, `game_engine/__init__.py`, `llm_client/__init__.py`, or `AdventureCog` mixins). Never add or move a function in a submodule without explicitly re-exporting it at the package root, and preserve live mutable `_http_client` / `_embed_http_client` / `_nsfw_http_client` proxy bindings in `llm_client/__init__.py` so `tests/conftest.py` network blocking remains active.
@@ -45,7 +45,7 @@ These architectural contracts apply to **every** code change in Hikayat. They ar
 | `db/` schemas, migrations, saves, rollbacks | `hikayat-db-lifecycle-checklist` |
 | `services/turn_service.py`, `game_engine/turn/`, 5 normalized models | `hikayat-turn-and-social-engine` |
 | `llm_client/`, `game_engine/prompts/`, `game_engine/choices_cleaner/`, `media/image_client.py`, `media/image_prompt_composer.py` | `hikayat-llm-prose-and-prompts` |
-| `api/`, `cogs/`, `web/src/` (REST/WS protocol, SPA UI, Discord parity) | `hikayat-omnichannel-ui` |
+| `api/`, `api/routes/`, `cogs/`, `web/src/` (REST/WS protocol, SPA UI, Discord parity) | `hikayat-omnichannel-ui` |
 | `data/catalogs/**/*.json`, `catalogs/`, scenarios, items, spells, `localization/`, `web/src/locales/` | `hikayat-scenario-and-content` |
 | Pytest presets, 6 fuzz simulators, seed replay, release packaging | `hikayat-sim-and-test` |
 | Splitting >800L Python/React modules, package barrels, layer inversions | `hikayat-refactoring-playbook` |

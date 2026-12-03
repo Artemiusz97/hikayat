@@ -1,3 +1,7 @@
+"""Structured item registry, slot equipment archetypes, tags, and `[ITEM_JSON]` envelopes.
+
+Belongs here: armor/weapon/accessory definitions, envelope serialization, `equipment/`, and `consumables/`. Does not belong here: merchant pricing (`mechanics/economy/`) or player SQLite inventory queries (`db/characters/inventory.py`).
+"""
 from __future__ import annotations
 
 from mechanics.items.weapons import (

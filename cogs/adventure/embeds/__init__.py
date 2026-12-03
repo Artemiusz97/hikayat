@@ -1,4 +1,7 @@
-"""Discord AdventureCog embed builders package."""
+"""Discord `AdventureCog` embed formatters for scenes, party vitals, quests, and forensic caseboards.
+
+Belongs here: Discord embed builders and shared embed truncation/formatting helpers (`caseboard.py`, `party.py`, `quests.py`, `scene.py`). Does not belong here: interactive button callbacks (`cogs/adventure/views/`) or core game logic (`game_engine/`, `mechanics/`).
+"""
 from __future__ import annotations
 
 import db

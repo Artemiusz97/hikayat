@@ -38,7 +38,7 @@ Use this runbook when working on `services/turn_service.py`, `game_engine/`, `mo
      - Stealth state updates (`UNAWARE`, `SUSPICIOUS`, `SEARCHING`, `DETECTED`) in `mechanics/stealth/`.
    - **Phase 5 — Bounded Narration & Post-Sanitizers**:
      - Dual-model routing in `llm_client/` (`LLM_MODEL` for prose, `LLM_UTILITY_MODEL` for background tasks, `NSFW_LLM_*` isolation for mature scenarios, 3,500-token reasoning headroom).
-     - Post-generation passes: `ensure_enemy_encounter_narrative` (`game_engine/turn/core.py`), `pronoun_resolver.py`, `sanitize_comparative_cliches`, and `choices_cleaner/`.
+     - Post-generation passes: `ensure_enemy_encounter_narrative` (`game_engine/turn/encounter_narrative.py`), `pronoun_resolver.py`, `sanitize_comparative_cliches`, and `choices_cleaner/`.
 
 ---
 
@@ -52,7 +52,7 @@ Hikayat persists complex social/world state in normalized SQLite tables rather t
    - Records structured intimate events (`record_intimate_event`, `get_intimate_events`), experience transitions, and immutable appearance profiles (`mechanics/intimacy/appearance.py`).
 3. **Normalized Social Graph & Relationship Network** (`mechanics/social/relationships/relationship_graph.py`, `relationships_engine.py`, `affinity_engine.py`)
    - Tracks multi-axis NPC-to-player and NPC-to-NPC ties, mutual friends (`mechanics/phone/social_graph.py`), and romance tracks.
-4. **Unified Commitments & Circadian Schedule Engine** (`mechanics/system/commitments_engine.py`, `mechanics/world/presence/npc_schedule.py`, `time_engine.py`)
+4. **Unified Commitments & Circadian Schedule Engine** (`mechanics/system/commitments_engine.py`, `mechanics/world/presence/npc_schedule.py`, `mechanics/system/time_engine.py`)
    - Commitments track promises, dates, and rendezvous windows (`add_commitment`, `get_commitment`, `cancel_commitment`).
    - `npc_schedule.py` uses **5 daily minute blocks** (`0..1439`): `morning` (360–719), `lunch` (720–779), `afternoon` (780–1019), `evening` (1020–1199), `night` (1200–1439 & 0–359), with `BLOCK_BOUNDARIES` (`commute` 420, `extracurricular` 900) and weekday vs. weekend station rules.
 5. **Normalized Actor Physical State & Garment Layer Model** (`mechanics/characters/physical_state.py`)

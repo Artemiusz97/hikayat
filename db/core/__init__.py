@@ -1,3 +1,7 @@
+"""SQLite connection pooling, schema DDL, versioned migrations, table registry, and DB isolation.
+
+Belongs here: `UnitOfWork`, `SCHEMA`, `SCHEMA_MIGRATIONS`, `SESSION_TABLE_REGISTRY`, `install_submodule_proxy`, and `use_temporary_db`. Does not belong here: domain query helpers (`db/{sessions,characters,world,social,quests,dossiers}/`) or game rules (`mechanics/`).
+"""
 from __future__ import annotations
 
 from config import DB_PATH
