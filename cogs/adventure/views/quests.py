@@ -6,8 +6,16 @@ import db
 from db import adb
 import game_engine
 from mechanics.narrative.quests.bounty import get_quest_type_icon as _quest_type_icon
-from mechanics.system.concurrency import distributed_session_lock
+from mechanics.system.concurrency import LockAcquisitionError, distributed_session_lock
 from ..embeds import _get_quest_scenario_labels, _build_chronicle_tapestry_embed, _build_quest_log_embed, _build_bounty_board_embed
+
+
+async def _send_lock_busy(interaction: discord.Interaction, exc: LockAcquisitionError) -> None:
+    msg = f"⏳ {exc}"
+    if interaction.response.is_done():
+        await interaction.followup.send(msg, ephemeral=True)
+    else:
+        await interaction.response.send_message(msg, ephemeral=True)
 
 class ActiveBountySelect(discord.ui.Select):
     def __init__(self, session_id: int, bounties: list[dict], selected_quest_id: str | None = None):
@@ -185,23 +193,28 @@ class ClueDeductionView(SessionRestrictedView):
             pair_key = f"{min(int(self.clue_a_id), int(self.clue_b_id))}:{max(int(self.clue_a_id), int(self.clue_b_id))}"
             eff_clue_b_id = self.clue_b_id
 
-        async with distributed_session_lock(self.session_id):
-            session = await adb(db.get_session, self.session_id)
-            cur_turn = int(await adb(db.infer_session_turn, session))
-            attempts_map = dict((session or {}).get("deduction_attempts_turn") or {})
-            if attempts_map.get(pair_key) == cur_turn:
-                await interaction.response.send_message("⏳ You already attempted to connect this lead or pair this turn. Advance the story or try another lead!", ephemeral=True)
-                return
+        ded_res: dict = {}
+        try:
+            async with distributed_session_lock(self.session_id):
+                session = await adb(db.get_session, self.session_id)
+                cur_turn = int(await adb(db.infer_session_turn, session))
+                attempts_map = dict((session or {}).get("deduction_attempts_turn") or {})
+                if attempts_map.get(pair_key) == cur_turn:
+                    await interaction.response.send_message("⏳ You already attempted to connect this lead or pair this turn. Advance the story or try another lead!", ephemeral=True)
+                    return
 
-            ded_res = await adb(
-                game_engine.resolve_caseboard_deduction,
-                self.session_id,
-                self.clue_a_id,
-                eff_clue_b_id,
-                interaction.user.id,
-            )
-            attempts_map[pair_key] = cur_turn
-            await adb(db.update_session, self.session_id, extra={"deduction_attempts_turn": attempts_map})
+                ded_res = await adb(
+                    game_engine.resolve_caseboard_deduction,
+                    self.session_id,
+                    self.clue_a_id,
+                    eff_clue_b_id,
+                    interaction.user.id,
+                )
+                attempts_map[pair_key] = cur_turn
+                await adb(db.update_session, self.session_id, extra={"deduction_attempts_turn": attempts_map})
+        except LockAcquisitionError as exc:
+            await _send_lock_busy(interaction, exc)
+            return
 
         if not ded_res.get("is_valid"):
             prefix = "🚩 **Red Herring Rejected:**" if ded_res.get("is_red_herring") else "🔍 **No Logical Link:**"
@@ -423,13 +436,18 @@ class ChronicleTapestryView(SessionRestrictedView):
 
     def _make_epilogue_callback(self, choice_id: str):
         async def callback(interaction: discord.Interaction):
-            async with distributed_session_lock(self.session_id):
-                res = await adb(
-                    game_engine.resolve_epilogue_choice,
-                    self.session_id,
-                    choice_id,
-                    [interaction.user.id],
-                )
+            res: dict = {}
+            try:
+                async with distributed_session_lock(self.session_id):
+                    res = await adb(
+                        game_engine.resolve_epilogue_choice,
+                        self.session_id,
+                        choice_id,
+                        [interaction.user.id],
+                    )
+            except LockAcquisitionError as exc:
+                await _send_lock_busy(interaction, exc)
+                return
             view, embed = await create_quest_log_view_and_embed(self.session_id, tab="Goals")
             await interaction.response.edit_message(embed=embed, view=view)
             msg = (
@@ -692,13 +710,18 @@ class QuestLogView(SessionRestrictedView):
 
     def _make_epilogue_decision_callback(self, choice_id: str):
         async def callback(interaction: discord.Interaction):
-            async with distributed_session_lock(self.session_id):
-                res = await adb(
-                    game_engine.resolve_epilogue_choice,
-                    self.session_id,
-                    choice_id,
-                    [interaction.user.id],
-                )
+            res: dict = {}
+            try:
+                async with distributed_session_lock(self.session_id):
+                    res = await adb(
+                        game_engine.resolve_epilogue_choice,
+                        self.session_id,
+                        choice_id,
+                        [interaction.user.id],
+                    )
+            except LockAcquisitionError as exc:
+                await _send_lock_busy(interaction, exc)
+                return
             view, embed = await create_quest_log_view_and_embed(self.session_id, tab="Goals")
             await interaction.response.edit_message(embed=embed, view=view)
             msg = (
@@ -803,19 +826,23 @@ class QuestLogView(SessionRestrictedView):
                 await interaction.response.send_message("No active compiled investigation dossier found.", ephemeral=True)
                 return
 
-            async with distributed_session_lock(self.session_id):
-                res = await adb(
-                    game_engine.resolve_suspect_accusation,
-                    self.session_id,
-                    target_qid,
-                    suspect,
-                    mode,
-                    interaction.user.id,
-                )
-                view, embed = await create_quest_log_view_and_embed(self.session_id, tab="Caseboard", selected_suspect=suspect)
-                await interaction.response.edit_message(embed=embed, view=view)
-                icon = "✅" if res.get("correct") else ("🛑" if mode == "formal" else "⚠️")
-                await interaction.followup.send(f"{icon} {res.get('message') or 'Accusation resolved.'}", ephemeral=True)
+            try:
+                async with distributed_session_lock(self.session_id):
+                    res = await adb(
+                        game_engine.resolve_suspect_accusation,
+                        self.session_id,
+                        target_qid,
+                        suspect,
+                        mode,
+                        interaction.user.id,
+                    )
+                    view, embed = await create_quest_log_view_and_embed(self.session_id, tab="Caseboard", selected_suspect=suspect)
+                    await interaction.response.edit_message(embed=embed, view=view)
+                    icon = "✅" if res.get("correct") else ("🛑" if mode == "formal" else "⚠️")
+                    await interaction.followup.send(f"{icon} {res.get('message') or 'Accusation resolved.'}", ephemeral=True)
+            except LockAcquisitionError as exc:
+                await _send_lock_busy(interaction, exc)
+                return
         return callback
 
     async def _abandon_selected_bounty(self, interaction: discord.Interaction):
@@ -833,14 +860,19 @@ class QuestLogView(SessionRestrictedView):
                 ephemeral=True,
             )
             return
-        async with distributed_session_lock(self.session_id):
-            forfeit_res = await adb(
-                game_engine.forfeit_side_bounty,
-                self.session_id,
-                self.selected_quest_id,
-                [interaction.user.id],
-                interaction.user.id,
-            )
+        forfeit_res: dict = {}
+        try:
+            async with distributed_session_lock(self.session_id):
+                forfeit_res = await adb(
+                    game_engine.forfeit_side_bounty,
+                    self.session_id,
+                    self.selected_quest_id,
+                    [interaction.user.id],
+                    interaction.user.id,
+                )
+        except LockAcquisitionError as exc:
+            await _send_lock_busy(interaction, exc)
+            return
         if not forfeit_res.get("success"):
             await interaction.response.send_message(
                 f"🔒 {forfeit_res.get('reason') or 'Cannot abandon this contract.'}",
@@ -878,11 +910,15 @@ class QuestLogView(SessionRestrictedView):
             )
             return
         await interaction.response.defer()
-        async with distributed_session_lock(self.session_id):
-            bounties = await game_engine.generate_bounty_board(session)
-            embed = _build_bounty_board_embed(session, bounties)
-            view = BountyBoardView(session, bounties)
-            await interaction.followup.edit_message(message_id=interaction.message.id, embed=embed, view=view)
+        try:
+            async with distributed_session_lock(self.session_id):
+                bounties = await game_engine.generate_bounty_board(session)
+                embed = _build_bounty_board_embed(session, bounties)
+                view = BountyBoardView(session, bounties)
+                await interaction.followup.edit_message(message_id=interaction.message.id, embed=embed, view=view)
+        except LockAcquisitionError as exc:
+            await _send_lock_busy(interaction, exc)
+            return
 
 
 class ContractDispositionSelect(discord.ui.Select):
@@ -938,17 +974,22 @@ class ContractDispositionSelect(discord.ui.Select):
 
     async def callback(self, interaction: discord.Interaction):
         disp = self.values[0]
-        async with distributed_session_lock(self.session_id):
-            sess = await adb(db.get_session, self.session_id) or {}
-            res = await adb(
-                game_engine.resolve_quest_turn_in_or_betrayal,
-                self.session_id,
-                self.quest_id,
-                interaction.user.id,
-                disp,
-                None,
-                str(sess.get("current_location") or ""),
-            )
+        res: dict = {}
+        try:
+            async with distributed_session_lock(self.session_id):
+                sess = await adb(db.get_session, self.session_id) or {}
+                res = await adb(
+                    game_engine.resolve_quest_turn_in_or_betrayal,
+                    self.session_id,
+                    self.quest_id,
+                    interaction.user.id,
+                    disp,
+                    None,
+                    str(sess.get("current_location") or ""),
+                )
+        except LockAcquisitionError as exc:
+            await _send_lock_busy(interaction, exc)
+            return
         if not res.get("success"):
             await interaction.response.send_message(f"⚠️ {res.get('reason') or 'Cannot resolve turn-in yet.'}", ephemeral=True)
             return
@@ -1026,13 +1067,18 @@ class BountySelect(discord.ui.Select):
                 )
                 return
 
-        acc_res = await game_engine.accept_bounty_contract_async(
-            session_id=self.session_id,
-            quest_id=quest_id,
-            user_id=interaction.user.id,
-            haggle_advance=bool(self.haggle_advance),
-            enrich_llm=False,
-        )
+        acc_res: dict = {}
+        try:
+            acc_res = await game_engine.accept_bounty_contract_async(
+                session_id=self.session_id,
+                quest_id=quest_id,
+                user_id=interaction.user.id,
+                haggle_advance=bool(self.haggle_advance),
+                enrich_llm=False,
+            )
+        except LockAcquisitionError as exc:
+            await _send_lock_busy(interaction, exc)
+            return
         if not acc_res.get("success"):
             await interaction.response.send_message(
                 f"⚠️ {acc_res.get('reason') or 'Cannot accept this bounty right now.'}",
@@ -1098,15 +1144,19 @@ class BountyBoardView(SessionRestrictedView):
         if session is None:
             return
         await interaction.response.defer()
-        async with distributed_session_lock(self.session_id):
-            fresh_sess = await _ensure_bounty_board_access(interaction, self.session_id)
-            if fresh_sess is None:
-                return
-            self.session = fresh_sess
-            new_bounties = await game_engine.generate_bounty_board(fresh_sess, force_refresh=True)
-            embed = _build_bounty_board_embed(fresh_sess, new_bounties)
-            view = BountyBoardView(fresh_sess, new_bounties, haggle_advance=self.haggle_advance)
-            await interaction.followup.edit_message(message_id=interaction.message.id, embed=embed, view=view)
+        try:
+            async with distributed_session_lock(self.session_id):
+                fresh_sess = await _ensure_bounty_board_access(interaction, self.session_id)
+                if fresh_sess is None:
+                    return
+                self.session = fresh_sess
+                new_bounties = await game_engine.generate_bounty_board(fresh_sess, force_refresh=True)
+                embed = _build_bounty_board_embed(fresh_sess, new_bounties)
+                view = BountyBoardView(fresh_sess, new_bounties, haggle_advance=self.haggle_advance)
+                await interaction.followup.edit_message(message_id=interaction.message.id, embed=embed, view=view)
+        except LockAcquisitionError as exc:
+            await _send_lock_busy(interaction, exc)
+            return
 
     async def _open_quest_log(self, interaction: discord.Interaction):
         view, embed = await create_quest_log_view_and_embed(self.session_id, tab="Main Quest")

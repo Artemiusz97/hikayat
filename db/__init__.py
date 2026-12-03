@@ -882,7 +882,6 @@ __all__ = [
     "nullify_orphaned_implicated_contacts",
     "parse_json_dict",
     "parse_json_list",
-    "persist_anomalous_quest_containment",
     "pick_non_empty",
     "preload_epistemic_matrix",
     "preload_prepare_action_bundle",
@@ -1047,10 +1046,3 @@ __all__ = [
     "vacuum_database",
     "verify_session_clue",
 ]
-
-
-def persist_anomalous_quest_containment(*args, **kwargs):
-    """Backward-compatible facade delegating to Layer-3 `services.anomalous_containment_service`."""
-    from services.anomalous_containment_service import persist_anomalous_quest_containment as _impl
-
-    return _impl(*args, **kwargs)

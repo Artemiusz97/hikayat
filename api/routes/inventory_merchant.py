@@ -46,7 +46,6 @@ from mechanics.items import (
     is_hostile_or_covert_consumable,
 )
 from mechanics.economy.merchant import MERCHANT_ARCHETYPES
-from mechanics.system.concurrency import distributed_adventure_lock, distributed_session_lock
 from ..security import verify_session_participant, verify_user_access
 from mechanics.world import evaluate_shop_staff_availability
 from mechanics.world.locations import (
@@ -65,6 +64,8 @@ from ..deps import (
     MerchantSellRequest,
     MerchantHaggleRequest,
     MerchantRumorRequest,
+    distributed_adventure_lock,
+    distributed_session_lock,
     ensure_realm_comms_available,
 )
 

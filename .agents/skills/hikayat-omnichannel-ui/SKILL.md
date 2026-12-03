@@ -43,7 +43,7 @@ Do **not** send turn actions over WebSockets. Hikayat separates HTTP command sub
 - **Serialization Rule**: Always convert `CheckResult` objects via `api/deps.py` (`serializable_action()`; `server._serializable_action` compatibility alias) before returning JSON or calling `ws.send_json()`.
 
 ### Discord Parity (`cogs/`)
-- `cogs/adventure/cog.py` composes `game_loop_mixin.py`, `merchant_mixin.py`, `faction_mixin.py`, `cogs/adventure/embeds/`, and interactive `discord.ui.View` classes in `cogs/adventure/views/` (`loadout.py`, `locations.py`, `quests.py`, etc.), alongside `cogs/{character,factions,inventory,settings,debug}.py` and `cogs/contacts/` (`contacts_cog.py`, `contacts_routine_views.py`).
+- `cogs/adventure/cog.py` composes `game_loop_mixin.py`, `merchant_mixin.py`, `faction_mixin.py`, `cogs/adventure/embeds/`, and interactive `discord.ui.View` classes in `cogs/adventure/views/` (`loadout.py`, `factions.py`, `saves.py`, `locations.py`, `quests.py`, etc.), alongside `cogs/{character,factions,inventory,settings,debug}.py`, `cogs/contacts/` (`contacts_cog.py`, `contacts_routine_views.py`), and `cogs/phone/` (`embeds.py`, `views.py`).
 - When adding a new player-facing capability (e.g., bounty action, faction HQ perk, stealth toggle, phone feature), expose it cleanly through `TurnService` / `mechanics/` so both `api/` + `web/` and `cogs/` stay synchronized.
 
 ---

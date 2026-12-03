@@ -14,7 +14,7 @@ from mechanics.social.relationships.relationships_engine import clamp_score, is_
 from mechanics.characters.rosters.roster_tags import is_child_record
 from mechanics.system.input_sanitizer import fence_player_message, sanitize_prompt_lore
 
-from .embeds import *
+from .branding import *
 
 from .gossip_feed import *
 from .social_graph import *

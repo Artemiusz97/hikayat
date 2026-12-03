@@ -14,11 +14,6 @@ import mechanics.narrative.quests.bounty
 import mechanics.characters.genealogy
 import mechanics.characters.persona
 import mechanics.social.relationships.relationships_engine
-from mechanics.system.concurrency import (
-    distributed_adventure_lock,
-    distributed_session_lock,
-    distributed_user_lock,
-)
 from mechanics.phone import (
     detect_custom_message_intent,
     discover_suggested_peer,
@@ -51,6 +46,9 @@ from ...deps import (
     PhoneMessageRequest,
     QuestTurnInRequest,
     SuspectAccusationRequest,
+    distributed_adventure_lock,
+    distributed_session_lock,
+    distributed_user_lock,
     manager,
     serializable_action,
 )

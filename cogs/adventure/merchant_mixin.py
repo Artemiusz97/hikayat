@@ -6,13 +6,13 @@ import game_engine
 from catalogs import scenario_data
 from mechanics.system.skill_check import resolve_check
 from mechanics.world import evaluate_shop_staff_availability
-from mechanics.economy.merchant import (  # pylint: disable=no-name-in-module  # resolved lazily via mechanics.economy.merchant.__getattr__ (PEP 562)
-    build_merchant_embed as _merchant_embed,
-    compute_item_resale_payout,
-    MerchantView,
+from mechanics.economy.merchant import compute_item_resale_payout
+from .views.merchant import (
     BuySelectView,
-    SellSelectView,
+    MerchantView,
     RumorView,
+    SellSelectView,
+    build_merchant_embed as _merchant_embed,
 )
 from .embeds import scene_embed, sync_scene_embed
 from .views import ChoiceView, SyncChoiceView
@@ -361,7 +361,7 @@ class MerchantMixin:
         from mechanics.system.concurrency import LockAcquisitionError, distributed_adventure_lock
 
         try:
-            async with distributed_adventure_lock(user_id, session_id, raise_http_error=False):
+            async with distributed_adventure_lock(user_id, session_id):
                 session = await adb(db.get_session, session_id)
                 if not session:
                     await interaction.response.send_message("Session not found.", ephemeral=True)
@@ -673,7 +673,7 @@ class MerchantMixin:
         from mechanics.system.concurrency import LockAcquisitionError, distributed_adventure_lock
 
         try:
-            async with distributed_adventure_lock(user_id, session_id, raise_http_error=False):
+            async with distributed_adventure_lock(user_id, session_id):
                 session = await adb(db.get_session, session_id)
                 if not session:
                     await interaction.response.send_message("Session not found.", ephemeral=True)
@@ -770,7 +770,7 @@ class MerchantMixin:
         stale_click = False
         result_text = ""
         try:
-            async with distributed_adventure_lock(user_id, session_id, raise_http_error=False):
+            async with distributed_adventure_lock(user_id, session_id):
                 session = await adb(db.get_session, session_id)
                 merchant = session["merchant"]
                 rumors = merchant.get("rumors", [])

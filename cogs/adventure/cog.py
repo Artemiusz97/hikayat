@@ -242,7 +242,8 @@ class AdventureCog(commands.Cog, GameLoopMixin, MerchantMixin, FactionMixin, Wor
             return
 
         scen_key = session.get("scenario", "fantasy")
-        from mechanics.phone import scenario_has_smartphone, build_phone_home_embed, PhoneMainView
+        from cogs.phone import PhoneMainView, build_phone_home_embed
+        from mechanics.phone import scenario_has_smartphone
         if not scenario_has_smartphone(scen_key):
             await interaction.response.send_message(
                 "❌ Your current scenario does not feature a personal device or communication hub.",
@@ -888,7 +889,8 @@ class AdventureCog(commands.Cog, GameLoopMixin, MerchantMixin, FactionMixin, Wor
     @adventure_group.command(name="save", description="Save your active adventure progress to a named checkpoint slot")
     @app_commands.describe(name="Name for your save slot (e.g. Chapter 1, Before Boss, Castle Gate)")
     async def save_slot_cmd(self, interaction: discord.Interaction, name: str):
-        from mechanics.system.save_system import validate_slot_name, OverwriteConfirmView
+        from mechanics.system.save_system import validate_slot_name
+        from .views.saves import OverwriteConfirmView
         try:
             clean_name = validate_slot_name(name)
         except ValueError as e:
@@ -927,7 +929,7 @@ class AdventureCog(commands.Cog, GameLoopMixin, MerchantMixin, FactionMixin, Wor
     @adventure_group.command(name="load", description="Load a saved adventure checkpoint")
     @app_commands.describe(name="The name of the save slot to restore")
     async def load_slot_cmd(self, interaction: discord.Interaction, name: str):
-        from mechanics.system.save_system import LoadConfirmView
+        from .views.saves import LoadConfirmView
         char = await adb(db.get_character, interaction.user.id)
         if not char:
             await interaction.response.send_message("❌ You don't have an active character. Create one with `/character create` first.", ephemeral=True)
@@ -974,7 +976,7 @@ class AdventureCog(commands.Cog, GameLoopMixin, MerchantMixin, FactionMixin, Wor
 
     @adventure_group.command(name="saves", description="Browse and manage your saved adventure checkpoints")
     async def list_saves_cmd(self, interaction: discord.Interaction):
-        from mechanics.system.save_system import build_saves_list_embed, SaveManagerView
+        from .views.saves import build_saves_list_embed, SaveManagerView
         char = await adb(db.get_character, interaction.user.id)
         if not char:
             await interaction.response.send_message("❌ You don't have an active character. Create one with `/character create` first.", ephemeral=True)
@@ -988,7 +990,7 @@ class AdventureCog(commands.Cog, GameLoopMixin, MerchantMixin, FactionMixin, Wor
     @adventure_group.command(name="delete_save", description="Permanently delete an adventure save slot")
     @app_commands.describe(name="The name of the save slot to delete")
     async def delete_save_cmd(self, interaction: discord.Interaction, name: str):
-        from mechanics.system.save_system import DeleteSaveConfirmView
+        from .views.saves import DeleteSaveConfirmView
         char = await adb(db.get_character, interaction.user.id)
         if not char:
             await interaction.response.send_message("❌ You don't have an active character. Create one with `/character create` first.", ephemeral=True)

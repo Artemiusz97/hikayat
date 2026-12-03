@@ -15,9 +15,7 @@ from catalogs.character_data import (
 from db import STAT_COLUMN
 from mechanics.system.skill_check import success_chance
 from mechanics.world import evaluate_shop_staff_availability, resolve_scene_merchant_ui_state
-from mechanics.economy.merchant import (  # pylint: disable=no-name-in-module  # resolved lazily via mechanics.economy.merchant.__getattr__ (PEP 562)
-    handle_talk_to_merchant as _handle_talk_to_merchant,
-)
+from .merchant import handle_talk_to_merchant as _handle_talk_to_merchant
 from mechanics.world.locations import is_location_engine_enabled, is_hub_location
 from mechanics.system.concurrency import distributed_adventure_lock
 from ..embeds import *
@@ -1040,7 +1038,7 @@ class ChoiceView(SessionRestrictedView):
         from services.examine_service import invalidate_examine_cache
 
         try:
-            async with distributed_session_lock(self.session_id, raise_http_error=False):
+            async with distributed_session_lock(self.session_id):
                 session = await adb(db.get_session, self.session_id)
                 if not session:
                     await interaction.response.send_message("Session not found.", ephemeral=True)
@@ -1168,7 +1166,7 @@ class ChoiceView(SessionRestrictedView):
                 raise
 
     async def _phone_callback(self, interaction: discord.Interaction):
-        from mechanics.phone import build_phone_home_embed, PhoneMainView
+        from cogs.phone import build_phone_home_embed, PhoneMainView
         embed = await adb(build_phone_home_embed, self.session_id, interaction.user.id)
         view = PhoneMainView(self.cog, self.session_id, interaction.user.id)
         try:
@@ -1529,7 +1527,7 @@ class SyncChoiceView(SessionRestrictedView):
             else:
                 await interaction.response.send_message(msg, ephemeral=True)
             return
-        from mechanics.phone import build_phone_home_embed, PhoneMainView
+        from cogs.phone import build_phone_home_embed, PhoneMainView
         embed = await adb(build_phone_home_embed, self.session_id, interaction.user.id)
         view = PhoneMainView(self.cog, self.session_id, interaction.user.id)
         try:
@@ -1603,7 +1601,7 @@ class SyncChoiceView(SessionRestrictedView):
         from services.examine_service import invalidate_examine_cache
 
         try:
-            async with distributed_session_lock(self.session_id, raise_http_error=False):
+            async with distributed_session_lock(self.session_id):
                 session = await adb(db.get_session, self.session_id)
                 if not session:
                     await interaction.response.send_message("Session not found.", ephemeral=True)

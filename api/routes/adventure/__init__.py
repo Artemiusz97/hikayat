@@ -24,7 +24,6 @@ from mechanics.combat.loadouts import ensure_combatant_loadout
 from mechanics.narrative.quests.campaign_spine import PLACEHOLDER_ACTOR_RE
 from mechanics.narrative.scene.dossier_compiler import resolve_quest_npc_fallback_gender
 from mechanics.characters.races import roll_scenario_npc_race
-from mechanics.system.concurrency import distributed_adventure_lock, distributed_session_lock
 from mechanics.world import resolve_scene_merchant_ui_state
 from services.examine_service import invalidate_examine_cache
 from services.turn_service import TurnService
@@ -41,6 +40,8 @@ from ...deps import (
     StartAdventureRequest,
     ToggleNonLethalRequest,
     ToggleStealthRequest,
+    distributed_adventure_lock,
+    distributed_session_lock,
     enrich_choices_with_odds,
     enrich_session_party_members,
     logger,

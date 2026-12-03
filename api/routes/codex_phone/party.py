@@ -12,8 +12,7 @@ from mechanics.combat.loadouts import (
     compute_companion_vitals,
     ensure_combatant_loadout,
 )
-from mechanics.system.concurrency import distributed_adventure_lock
-from ...deps import CompanionPartyRequest
+from ...deps import CompanionPartyRequest, distributed_adventure_lock
 from ...security import verify_session_participant
 
 router = APIRouter()

@@ -36,7 +36,7 @@ class GameLoopMixin:
                     pass
 
             try:
-                async with distributed_session_lock(session_id, raise_http_error=False):
+                async with distributed_session_lock(session_id):
                     user_id = interaction.user.id
                     session = await adb(db.get_session, session_id)
                     if not session or session["status"] != "active":
@@ -196,7 +196,7 @@ class GameLoopMixin:
                 except (discord.NotFound, discord.HTTPException):
                     pass
             try:
-                async with distributed_session_lock(session_id, raise_http_error=False):
+                async with distributed_session_lock(session_id):
                     session = await adb(db.get_session, session_id)
                     if not session or session.get("status") != "active":
                         await self._safe_send(interaction, content="This adventure isn't active anymore.", ephemeral=True)
@@ -437,10 +437,19 @@ class GameLoopMixin:
             except Exception:
                 pick_to_store = pick
 
-            async with distributed_session_lock(session_id):
-                await adb(db.set_pending_pick, session_id, user_id, pick_to_store)
-                session = await adb(db.get_session, session_id)
-                waiting_on = [uid for uid in member_ids if str(uid) not in session["pending_picks"]]
+            waiting_on: list[int] = []
+            try:
+                async with distributed_session_lock(session_id):
+                    await adb(db.set_pending_pick, session_id, user_id, pick_to_store)
+                    session = await adb(db.get_session, session_id)
+                    waiting_on = [uid for uid in member_ids if str(uid) not in session["pending_picks"]]
+            except LockAcquisitionError:
+                msg = "⏳ Turn resolution is currently in progress. Please wait a moment and try again."
+                if interaction.response.is_done():
+                    await interaction.followup.send(msg, ephemeral=True)
+                else:
+                    await interaction.response.send_message(msg, ephemeral=True)
+                return
 
             if waiting_on:
                 mentions = ", ".join(f"<@{uid}>" for uid in waiting_on)
@@ -461,7 +470,7 @@ class GameLoopMixin:
 
     async def _check_party_ready_and_resolve(self, session_id: int, interaction: discord.Interaction):
             try:
-                async with distributed_session_lock(session_id, raise_http_error=False):
+                async with distributed_session_lock(session_id):
                     session = await adb(db.get_session, session_id)
                     picks = session["pending_picks"]
                     member_ids = session["turn_order"]

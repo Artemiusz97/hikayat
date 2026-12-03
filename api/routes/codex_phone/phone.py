@@ -13,7 +13,6 @@ from mechanics.items import (
     parse_digital_item_metadata,
     update_digital_media_image,
 )
-from mechanics.system.concurrency import distributed_adventure_lock, distributed_session_lock
 from mechanics.characters.rosters.folklore_roster import has_spirit_relay_contact
 from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
 from mechanics.characters.rosters.roster_tags import is_child_age_group, is_child_record, resolve_record_age_group
@@ -49,6 +48,8 @@ from ...deps import (
     PhoneFeedActionRequest,
     PhoneMediaGenerateRequest,
     PhoneMessageRequest,
+    distributed_adventure_lock,
+    distributed_session_lock,
     ensure_realm_comms_available,
     manager,
 )

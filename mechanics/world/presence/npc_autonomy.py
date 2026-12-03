@@ -554,7 +554,7 @@ def compute_boundary_autonomy_deltas(
             pk, contacts=contacts, party_keys=party_keys, player_ties=player_ties, npc_row=r,
         )
 
-    from mechanics.phone.embeds import scenario_has_smartphone
+    from mechanics.phone.branding import scenario_has_smartphone
 
     has_phone = bool(scenario_has_smartphone(scen_key))
     pair_day_seen: set[tuple[int, str, str]] = set()

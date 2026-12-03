@@ -13,9 +13,13 @@ from pydantic import BaseModel
 import db
 from db import adb
 from mechanics.magic.pacts import build_contracts_overview_payload, execute_pact_ritual_action
-from mechanics.system.concurrency import distributed_adventure_lock
 from .adventure import enrich_session_for_client
-from ..deps import serializable_action, manager, require_active_session
+from ..deps import (
+    distributed_adventure_lock,
+    manager,
+    require_active_session,
+    serializable_action,
+)
 from ..security import verify_session_participant
 
 router = APIRouter()

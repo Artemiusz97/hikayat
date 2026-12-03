@@ -3,7 +3,6 @@ from __future__ import annotations
 import random
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Request
-from mechanics.system.concurrency import distributed_adventure_lock, distributed_user_lock
 from ..security import (
     extract_actor_token,
     is_strict_auth_context,
@@ -19,6 +18,8 @@ from catalogs import scenario_data
 from catalogs import scenario_variants
 from catalogs import character_data as cd
 from ..deps import (
+    distributed_adventure_lock,
+    distributed_user_lock,
     logger,
     GuestAuthRequest,
     DiscordAuthRequest,

@@ -14,7 +14,7 @@ Follow this runbook whenever decomposing large logic modules (`~800–1,500+` li
 - **Decompose by lifecycle role**: Split around cohesive domain boundaries (`constants.py`, `repository.py`, `resolver.py`, `formatting.py`, or UI subcomponents/hooks) rather than arbitrary byte caps or `from ... import *`.
 - **Enforce 4-layer dependency direction** (`tests/test_codebase_contracts.py`):
   - Layer 3 `db/` must **never** import `services/`, `api/`, or `cogs/`.
-  - Layer 2 `mechanics/` must **never** add new imports of delivery frameworks (`discord`, `fastapi`, `cogs`, `api`).
+  - Layer 2 `mechanics/` must **never** import delivery frameworks (`discord`, `fastapi`, `cogs`, `api`).
 
 ---
 

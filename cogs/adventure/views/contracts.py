@@ -13,7 +13,7 @@ import db
 from db import adb
 from localization import get_pact_ui_label
 from mechanics.magic.pacts import build_contracts_overview_payload, execute_pact_ritual_action
-from mechanics.system.concurrency import distributed_adventure_lock
+from mechanics.system.concurrency import LockAcquisitionError, distributed_adventure_lock
 from .base import SessionRestrictedView
 
 _ROMAN_TIERS: Dict[int, str] = {1: "I", 2: "II", 3: "III"}
@@ -377,6 +377,9 @@ class EntityContractsView(SessionRestrictedView):
                         tier=tier,
                         lang=self.lang,
                     )
+            except LockAcquisitionError as err:
+                await interaction.followup.send(f"⏳ {err}", ephemeral=True)
+                return
             except ValueError as err:
                 await interaction.followup.send(f"❌ {err}", ephemeral=True)
                 return

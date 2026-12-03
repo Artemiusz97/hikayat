@@ -6,7 +6,7 @@ from fastapi import (
     Request,
 )
 from db import adb
-from mechanics.system.concurrency import distributed_session_lock
+from ...deps import distributed_session_lock
 from ...security import verify_session_participant
 
 router = APIRouter()

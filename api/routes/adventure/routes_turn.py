@@ -15,7 +15,6 @@ from fastapi import (
 from db import adb
 from services.examine_service import invalidate_examine_cache
 from services.turn_service import TurnService
-from mechanics.system.concurrency import distributed_session_lock
 from ...security import verify_session_participant
 from ...deps import (
     ActionRequest,
@@ -24,6 +23,7 @@ from ...deps import (
     RetryAdventureRequest,
     ToggleNonLethalRequest,
     ToggleStealthRequest,
+    distributed_session_lock,
     logger,
     manager,
     serializable_action,

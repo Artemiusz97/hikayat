@@ -34,14 +34,7 @@ SKIP_DIRS: Set[str] = {
 }
 DB_FORBIDDEN_ROOTS: Set[str] = {"services", "api", "cogs"}
 MECH_FORBIDDEN_ROOTS: Set[str] = {"discord", "fastapi", "cogs", "api"}
-MECH_LEGACY_ALLOWLIST: Set[str] = {
-    "mechanics/economy/merchant.py",
-    "mechanics/social/factions/factions_engine.py",
-    "mechanics/system/concurrency.py",
-    "mechanics/phone/embeds.py",
-    "mechanics/phone/views.py",
-    "mechanics/system/save_system.py",
-}
+MECH_LEGACY_ALLOWLIST: Set[str] = set()
 
 
 def _iter_repo_files(exts: Tuple[str, ...]) -> List[Path]:
@@ -87,8 +80,6 @@ def _check_layer_imports(py_path: Path) -> List[str]:
         for mod in imported:
             top = mod.split(".", 1)[0]
             if is_db and top in DB_FORBIDDEN_ROOTS:
-                if rel == "db/__init__.py" and mod == "services.anomalous_containment_service":
-                    continue
                 violations.append(f"{rel}:{node.lineno} imports {mod} (db -> {top} forbidden)")
             elif is_mech and top in MECH_FORBIDDEN_ROOTS and rel not in MECH_LEGACY_ALLOWLIST:
                 violations.append(f"{rel}:{node.lineno} imports {mod} (mechanics -> {top} forbidden)")

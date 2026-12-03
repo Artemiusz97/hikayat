@@ -1,10 +1,9 @@
-from __future__ import annotations
 """
 Merchant Mechanic Module for Hikayat.
 
-Provides modular merchant encounters, shop generation, item sale evaluations,
-and Discord UI views (MerchantView, MerchantVoteView, BuySelectView, SellSelectView, RumorView).
+Provides modular merchant encounters, shop generation, and item sale evaluations.
 """
+from __future__ import annotations
 import json
 import logging
 import random
@@ -2760,26 +2759,3 @@ async def generate_faction_quartermaster_shop(faction: dict, session: dict) -> d
     if qm_ctx.get("pricing_badge"):
         out_qm["pricing_badge"] = qm_ctx["pricing_badge"]
     return out_qm
-
-
-# -----------------------------------------------------------------------------
-# FACADE & BACKWARD COMPATIBILITY
-# Dynamically re-export UI views extracted to cogs.adventure.views.merchant
-# -----------------------------------------------------------------------------
-def __getattr__(name: str):
-    if name in (
-        "BazaarStoreSelectDropdown",
-        "BazaarStoreSelectView",
-        "MerchantVoteView",
-        "BuySelectView",
-        "SellSelectView",
-        "RumorView",
-        "MerchantView",
-        "build_merchant_embed",
-        "handle_talk_to_merchant",
-    ):
-        import cogs.adventure.views.merchant as _merchant_views
-        val = getattr(_merchant_views, name)
-        globals()[name] = val
-        return val
-    raise AttributeError(f"module '{__name__}' has no attribute '{name}'")

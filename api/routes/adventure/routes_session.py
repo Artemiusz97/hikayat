@@ -15,7 +15,6 @@ from db import adb
 from catalogs.scenario_data import get_scenario_display_name
 from services.examine_service import invalidate_examine_cache
 from services.turn_service import TurnService
-from mechanics.system.concurrency import distributed_adventure_lock
 from ...security import (
     verify_session_participant,
     verify_user_access,
@@ -27,6 +26,7 @@ from ...deps import (
     ResumeSessionRequest,
     SaveSlotRequest,
     StartAdventureRequest,
+    distributed_adventure_lock,
     logger,
     manager,
 )

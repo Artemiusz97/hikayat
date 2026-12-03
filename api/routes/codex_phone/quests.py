@@ -14,7 +14,7 @@ from mechanics.social.factions.factions_engine import (
     validate_faction_hq_action_access,
 )
 from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
-from mechanics.system.concurrency import distributed_session_lock
+from mechanics.system.concurrency import LockAcquisitionError
 from mechanics.world.locations import get_notice_board_label, location_has_bounty_board
 from ...deps import (
     BountyActionRequest,
@@ -23,6 +23,7 @@ from ...deps import (
     EpilogueChoiceRequest,
     QuestTurnInRequest,
     SuspectAccusationRequest,
+    distributed_session_lock,
     ensure_realm_comms_available,
     serializable_action,
 )
@@ -639,13 +640,16 @@ async def bounty_contract_action(session_id: int, req: BountyActionRequest, requ
     advance_result = None
     forfeit_details = None
     if action == "accept":
-        acc_res = await game_engine.accept_bounty_contract_async(
-            session_id=session_id,
-            quest_id=req.quest_id,
-            user_id=req.user_id,
-            haggle_advance=bool(req.haggle_advance),
-            enrich_llm=False,
-        )
+        try:
+            acc_res = await game_engine.accept_bounty_contract_async(
+                session_id=session_id,
+                quest_id=req.quest_id,
+                user_id=req.user_id,
+                haggle_advance=bool(req.haggle_advance),
+                enrich_llm=False,
+            )
+        except LockAcquisitionError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         if not acc_res.get("success"):
             raise HTTPException(
                 status_code=int(acc_res.get("status_code") or 400),

@@ -64,12 +64,14 @@ if sys.platform.startswith("win"):
 
 
 import logging
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 import config
 import db
+from mechanics.system.concurrency import LockAcquisitionError
 
 from api.deps import (
     serializable_action,
@@ -314,6 +316,14 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Hikayat Web API", version=config.APP_VERSION, lifespan=lifespan)
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 
+
+@app.exception_handler(LockAcquisitionError)
+async def _lock_acquisition_exception_handler(
+    request: Request,
+    exc: LockAcquisitionError,
+) -> JSONResponse:
+    return JSONResponse(status_code=409, content={"detail": str(exc)})
+
 # Register domain routers
 app.include_router(auth_characters_router)
 app.include_router(inventory_merchant_router)
@@ -364,7 +374,6 @@ class SafeStaticFiles(StaticFiles):
         return response
 
 
-from fastapi.responses import FileResponse, Response
 from pathlib import Path
 
 

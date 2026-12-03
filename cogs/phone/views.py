@@ -48,7 +48,7 @@ async def _check_discord_comms_gate(
     return False
 from mechanics.items import update_digital_media_image
 from mechanics.characters.rosters.roster_tags import is_child_record
-from .dm_grounding import is_child_dm_intent_blocked, is_child_dm_text_blocked
+from mechanics.phone.dm_grounding import is_child_dm_intent_blocked, is_child_dm_text_blocked
 from mechanics.social.relationships.relationships_engine import (
     can_player_dm_contact,
     is_contact_blocked,
@@ -57,19 +57,21 @@ from mechanics.social.relationships.relationships_engine import (
     safe_get_contacts,
 )
 
+from mechanics.phone.branding import (
+    get_phone_branding,
+    resolve_digital_media_local_file,
+)
 from .embeds import (
     build_media_gallery_embed,
     build_phone_home_embed,
-    get_phone_branding,
-    resolve_digital_media_local_file,
     _build_media_item_detail_embed,
     _build_dm_chat_embed,
     _build_gossip_feed_embed,
     _build_social_profile_embed,
 )
-from .messaging import *
-from .media_captions import generate_player_photo_caption
-from .media_gen import (
+from mechanics.phone.messaging import *
+from mechanics.phone.media_captions import generate_player_photo_caption
+from mechanics.phone.media_gen import (
     generate_phone_media_image,
     is_media_item_in_flight,
     is_session_image_gen_enabled,
@@ -366,7 +368,7 @@ class PhoneMainView(PhoneOwnerRestrictedView):
 
     async def _open_feed(self, interaction: discord.Interaction):
         from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
-        from .gossip_feed import cleanup_stale_campus_gossip_for_adult, is_stale_campus_gossip_post
+        from mechanics.phone.gossip_feed import cleanup_stale_campus_gossip_for_adult, is_stale_campus_gossip_post
 
         await interaction.response.defer()
         session, char = await db.adb(
@@ -1770,7 +1772,7 @@ class PhoneRealtyView(PhoneOwnerRestrictedView):
         if not await _check_discord_comms_gate(interaction, self.session_id):
             return
         try:
-            async with distributed_adventure_lock(self.user_id, self.session_id, raise_http_error=False):
+            async with distributed_adventure_lock(self.user_id, self.session_id):
                 sess = await db.adb(db.get_session, self.session_id)
                 if not sess or str(sess.get("status") or "active").strip().lower() != "active":
                     await interaction.followup.send("❌ This adventure session is no longer active.", ephemeral=True)
@@ -1804,7 +1806,7 @@ class PhoneRealtyView(PhoneOwnerRestrictedView):
         if not await _check_discord_comms_gate(interaction, self.session_id):
             return
         try:
-            async with distributed_session_lock(self.session_id, raise_http_error=False):
+            async with distributed_session_lock(self.session_id):
                 sess = await db.adb(db.get_session, self.session_id)
                 if not sess or str(sess.get("status") or "active").strip().lower() != "active":
                     await interaction.followup.send("❌ This adventure session is no longer active.", ephemeral=True)
@@ -1935,7 +1937,7 @@ class PhoneSpareKeySelectView(PhoneOwnerRestrictedView):
         if not await _check_discord_comms_gate(interaction, self.session_id):
             return
         try:
-            async with distributed_session_lock(self.session_id, raise_http_error=False):
+            async with distributed_session_lock(self.session_id):
                 sess = await db.adb(db.get_session, self.session_id)
                 if not sess or str(sess.get("status") or "active").strip().lower() != "active":
                     await interaction.followup.send("❌ This adventure session is no longer active.", ephemeral=True)

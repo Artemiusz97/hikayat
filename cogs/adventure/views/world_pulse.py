@@ -8,7 +8,7 @@ import discord
 import db
 from db import adb
 from .base import SessionRestrictedView
-from mechanics.system.concurrency import distributed_session_lock
+from mechanics.system.concurrency import LockAcquisitionError, distributed_session_lock
 from mechanics.world.events import build_client_world_pulse_payload
 
 
@@ -181,8 +181,9 @@ class RumorTrackSelect(discord.ui.Select):
                     int(c_min),
                     int(turn_num),
                 )
-        except ValueError as exc:
-            msg = f"⚠️ {exc}"
+        except (LockAcquisitionError, ValueError) as exc:
+            prefix = "⏳" if isinstance(exc, LockAcquisitionError) else "⚠️"
+            msg = f"{prefix} {exc}"
             if interaction.response.is_done():
                 await interaction.followup.send(msg, ephemeral=True)
             else:

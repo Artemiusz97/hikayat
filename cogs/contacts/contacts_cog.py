@@ -675,7 +675,7 @@ class ContactView(discord.ui.View):
                     row=phone_row
                 )
                 async def _on_text(inter: discord.Interaction):
-                    from mechanics.phone import DMChatView, _build_dm_chat_embed
+                    from cogs.phone import DMChatView, _build_dm_chat_embed
                     _sess_chk = await adb(db.get_session, session_id)
                     _party_chk = await adb(db.get_session_party_npcs, session_id)
                     _p_names_chk = {str(p.get("name", "")).strip().lower() for p in (_party_chk or [])}
@@ -710,7 +710,7 @@ class ContactView(discord.ui.View):
                 row=phone_row
             )
             async def _on_home(inter: discord.Interaction):
-                from mechanics.phone import PhoneMainView, build_phone_home_embed
+                from cogs.phone import PhoneMainView, build_phone_home_embed
                 home_embed = build_phone_home_embed(session_id, user_id)
                 home_view = PhoneMainView(cog, session_id, user_id)
                 await inter.response.edit_message(embed=home_embed, view=home_view)
@@ -791,7 +791,7 @@ class ContactView(discord.ui.View):
                     row=action_row,
                 )
                 async def _on_home(inter: discord.Interaction):
-                    from mechanics.phone import PhoneMainView, build_phone_home_embed
+                    from cogs.phone import PhoneMainView, build_phone_home_embed
                     home_embed = build_phone_home_embed(self.session_id, self.user_id)
                     home_view = PhoneMainView(self.cog, self.session_id, self.user_id)
                     await inter.response.edit_message(embed=home_embed, view=home_view)
@@ -2114,7 +2114,7 @@ class FolkloreEncyclopediaView(discord.ui.View):
         await self._refresh(interaction, mode=next_mode, page=0)
 
     async def _on_phone_home(self, interaction: discord.Interaction):
-        from mechanics.phone import PhoneMainView, build_phone_home_embed
+        from cogs.phone import PhoneMainView, build_phone_home_embed
         home_embed = await adb(build_phone_home_embed, int(self.session_id), self.user_id)
         home_view = PhoneMainView(self.cog, int(self.session_id), self.user_id)
         await interaction.response.edit_message(embed=home_embed, view=home_view)
