@@ -120,7 +120,11 @@ _ADULT_SERVICE_KEYWORDS = (
 _STUDENT_ROLE_EXCEPTIONS = (
     "student council", "class rep", "class representative", "student teacher",
     "peer tutor", "club president", "club vice president", "club leader",
-    "club officer", "team captain", "club captain", "prefect", "delinquent", "cheerleader", "valedictorian",
+    "club officer", "team captain", "club captain", "varsity captain",
+    "swim captain", "track captain", "basketball captain", "soccer captain",
+    "volleyball captain", "tennis captain", "baseball captain", "kendo captain",
+    "cheer captain", "debate captain", "squad captain", "sports captain",
+    "athletic captain", "prefect", "delinquent", "cheerleader", "valedictorian",
     "transfer student", "exchange student", "cyclist", "student"
 )
 

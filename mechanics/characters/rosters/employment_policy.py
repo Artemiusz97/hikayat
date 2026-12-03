@@ -397,6 +397,8 @@ def heal_invalid_teen_civilian_employment(
     roster: list[dict[str, Any]] | None = None,
     nodes_by_id: Mapping[str, dict[str, Any]] | None = None,
     session: dict[str, Any] | None = None,
+    school_roster: list[dict[str, Any]] | None = None,
+    purged_school_keys_out: set[str] | None = None,
 ) -> int:
     """
     Idempotently self-heals persisted saves where adult agency/professional staff
@@ -415,7 +417,7 @@ def heal_invalid_teen_civilian_employment(
         return 0
 
     eff_factions = factions if factions is not None else (db.get_factions(sid) or [])
-    school_dir = db.get_school_roster(sid) or []
+    school_dir = school_roster if school_roster is not None else (db.get_school_roster(sid) or [])
     eff_roster = roster if roster is not None else (db.get_world_roster(sid, include_legacy_rosters=False) or [])
     eff_nodes = nodes_by_id
     if eff_nodes is None:
@@ -659,6 +661,9 @@ def heal_invalid_teen_civilian_employment(
         changed = 0
         if purge_school_keys:
             changed += int(db.delete_school_roster_entries(sid, purge_school_keys) or 0)
+            if purged_school_keys_out is not None:
+                purged_school_keys_out.update(str(k).strip().lower() for k in purge_school_keys if k)
+                purged_school_keys_out.update(purged_names_low)
         for nid_val, cols_u, bi_u, rm_k in roster_mutations:
             if db.heal_world_roster_npc_employment(
                 sid,

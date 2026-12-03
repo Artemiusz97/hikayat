@@ -233,6 +233,7 @@ def _load_raw_legacy_entries(
     loc_cache: dict[tuple[str, bool], str],
     *,
     session_was_provided: bool = False,
+    school_roster: list[dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
     entries: list[dict[str, Any]] = []
     by_key: dict[str, dict[str, Any]] = {}
@@ -248,7 +249,8 @@ def _load_raw_legacy_entries(
             by_key.setdefault(ak, adapted)
 
     if sid > 0 and is_high_school_setting(eff_scen):
-        for sr in (db.get_school_roster(sid) or []):
+        eff_school_rows = school_roster if school_roster is not None else (db.get_school_roster(sid) or [])
+        for sr in eff_school_rows:
             if isinstance(sr, Mapping):
                 _push(adapt_legacy_entry_for_presence(sid, sr, "school", nodes_by_id, loc_cache))
 
@@ -415,6 +417,7 @@ def preload_presence_context(
         ):
             seed_node_id = parent_id
 
+    preloaded_school_roster: list[dict[str, Any]] | None = None
     if persist_db:
         if sid > 0 and is_population_seeding_supported(eff_scen):
             ensure_world_population_seeded(sid, eff_scen, session=session, turn_number=0)
@@ -429,8 +432,26 @@ def preload_presence_context(
         if sid > 0:
             from mechanics.characters.rosters.employment_policy import heal_invalid_teen_civilian_employment
 
-            if heal_invalid_teen_civilian_employment(sid, scen_key=eff_scen, roster=roster_rows, nodes_by_id=nodes_by_id):
+            if is_high_school_setting(eff_scen):
+                preloaded_school_roster = db.get_school_roster(sid) or []
+            purged_school_keys: set[str] = set()
+            if heal_invalid_teen_civilian_employment(
+                sid,
+                scen_key=eff_scen,
+                roster=roster_rows,
+                nodes_by_id=nodes_by_id,
+                session=session_dict,
+                school_roster=preloaded_school_roster,
+                purged_school_keys_out=purged_school_keys,
+            ):
                 roster_rows = db.get_world_roster(sid, include_legacy_rosters=False) or []
+                if purged_school_keys and preloaded_school_roster is not None:
+                    preloaded_school_roster = [
+                        sr for sr in preloaded_school_roster
+                        if isinstance(sr, Mapping)
+                        and str(sr.get("npc_id") or "").strip().lower() not in purged_school_keys
+                        and str(sr.get("name") or "").strip().lower() not in purged_school_keys
+                    ]
     elif sid > 0:
         # Read-only pre-turn stage preview: seed inside a rolled-back SAVEPOINT and defer
         # persistent world_roster inserts until UnitOfWork commit in apply_outcome.
@@ -636,6 +657,7 @@ def preload_presence_context(
         nodes_by_id,
         loc_cache,
         session_was_provided=session_was_provided,
+        school_roster=preloaded_school_roster,
     )
     for leg in raw_legacy_entries:
         if is_deceased_or_arrested(leg):
