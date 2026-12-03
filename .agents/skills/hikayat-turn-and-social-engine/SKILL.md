@@ -48,7 +48,7 @@ Hikayat persists complex social/world state in normalized SQLite tables rather t
 
 1. **Normalized Household & Genealogy Model** (`mechanics/characters/genealogy.py`, `db/social/households_factions.py`)
    - Tracks canonical family trees (parents, siblings, spouses), shared residences, and household concurrency.
-2. **Normalized Intimacy Ledger & Excitement Model** (`mechanics/intimacy/ledger.py`, `mechanics/intimacy/intimate_excitement.py`)
+2. **Normalized Intimacy Ledger & Excitement Model** (`mechanics/intimacy/ledger.py`, `mechanics/intimacy/intimate_excitement/`)
    - Records structured intimate events (`record_intimate_event`, `get_intimate_events`), experience transitions, and immutable appearance profiles (`mechanics/intimacy/appearance.py`).
 3. **Normalized Social Graph & Relationship Network** (`mechanics/social/relationships/relationship_graph.py`, `relationships_engine.py`, `affinity_engine.py`)
    - Tracks multi-axis NPC-to-player and NPC-to-NPC ties, mutual friends (`mechanics/phone/social_graph.py`), and romance tracks.
