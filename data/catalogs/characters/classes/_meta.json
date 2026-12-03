@@ -1,0 +1,16 @@
+{
+  "order": [
+    "fantasy",
+    "sci_fi",
+    "cyberpunk",
+    "steampunk",
+    "dark_fantasy",
+    "isekai_fantasy",
+    "high_school_drama",
+    "nuclear_post_apocalypse",
+    "slice_of_life",
+    "anomalous_incursions",
+    "urban_anomalies",
+    "urban_fantasy"
+  ]
+}

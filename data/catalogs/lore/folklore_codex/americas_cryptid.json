@@ -1,0 +1,493 @@
+[
+  {
+    "codex_id": "folk_wendigo",
+    "canonical_name": "Gaunt Frost-Heart",
+    "subtitle": "The Insatiable Winter Voice-Mimic",
+    "tradition_key": "americas_cryptid",
+    "tradition": "Americas & Global Cryptids",
+    "type": "entity",
+    "form": "cryptid_therian",
+    "form_label": "Cryptid / Therian Beast",
+    "physicality": "corporeal",
+    "sapience": "sapient",
+    "disposition": "hostile",
+    "non_hostile_temperament": "",
+    "uniqueness": "singular",
+    "cooldown_days": 4,
+    "min_tier": 4,
+    "max_tier": 5,
+    "biomes": [
+      "nature",
+      "transit",
+      "industrial"
+    ],
+    "times": [
+      "night"
+    ],
+    "primary_element": "ice",
+    "offensive_element": "ice",
+    "weaknesses": [
+      "fire",
+      "aether"
+    ],
+    "resistances": [
+      "ice",
+      "wind",
+      "physical"
+    ],
+    "immunities": [],
+    "combat_profile": {
+      "archetype": "Brute",
+      "hp_scale": 1.45,
+      "stat_weights": {
+        "STR": 1.4,
+        "AGI": 1.35,
+        "INT": 1.0,
+        "PER": 1.0,
+        "CHA": 1.0,
+        "END": 1.35,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "A towering, emaciated figure of ash-grey hide and glacial bone with a heart of solid blue ice beating visibly behind frost-rimmed ribs, mimicking lost voices from the treeline.",
+    "furry_appearance_override": "A towering, emaciated figure of ash-grey hide and glacial bone with a heart of solid blue ice beating visibly behind frost-rimmed ribs, mimicking lost voices from the treeline.",
+    "sensory_omen": "Pine resin cracks with sudden sub-zero cold as a distorted, pitch-shifted voice calls for help using your own dispatcher's cadence.",
+    "gore_omen_override": "Frost-blackened tendons creak across a fifteen-foot gaunt frame as steaming tallow drips around a crystalline heart of solid ice.",
+    "lore_summary": "Born of extreme winter famine and greed in Northern Algonquian legend, growing larger the more it devours—unstoppable until its frozen heart of ice is melted with searing flame or silver-ash.",
+    "taboo_id": "taboo_true_name_silence",
+    "custom_taboo_rule": "Never answer its stolen distress calls in the dark, and mundane steel cannot kill it until thermal fire thaws its heart of ice.",
+    "custom_protocol": "Ignore its mimicked cries completely and focus intense thermal fire or cauterizing heat directly upon its frozen chest core.",
+    "is_therian_native": true,
+    "is_visceral_horror": true,
+    "disguise_profile": null,
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "silver_reed",
+      "white_incense"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Pemburu Suara Musim Sejuk Berhati Ais",
+        "form_label": "Kriptid / Binatang Therian",
+        "appearance": "Gergasi kurus kering berkulit kelabu abu yang membalut ketat tulangnya, dengan mata bercahaya cengkung dan rongga dada ternganga menyimpan jantung ais beku yang tidak cair.",
+        "sensory_omen": "Getah pokok pain merekah akibat suhu dingin melampau tatkala suara herot yang meniru nada panggilan renjer anda meminta tolong dari dalam kegelapan.",
+        "lore_summary": "Lahir daripada kebuluran musim sejuk yang dahsyat dan ketamakan kanibal dalam legenda Algonquian Utara, membesar semakin banyak ia memangsa—tidak dapat ditumpaskan sehinggalah jantung ais bekunya dileburkan dengan api membakar atau abu perak.",
+        "furry_appearance_override": "Raksasa berbulu putih berkepala tengkorak rusa dengan tulang rusuk berongga tajam, meniru suara orang tersesat dari pinggir hutan.",
+        "gore_omen_override": "Urat hitam fros berkeriut pada tubuh kurus setinggi lima belas kaki tatkala lemak mayat menitis di sekitar jantung hablur ais pejal.",
+        "custom_taboo_rule": "Jangan sesekali menyahut panggilan cemas curiannya dalam kegelapan; senjata besi biasa tidak mampu membunuhnya sehinggalah haba api meleburkan jantung aisnya.",
+        "custom_protocol": "Abaikan panggilan tiruannya sepenuhnya dan tumpukan api pembakar bersuhu tinggi terus pada teras beku di dadanya."
+      },
+      "pl": {
+        "subtitle": "Nienasycony Zimowy Naśladowca Głosów",
+        "form_label": "Kryptyd / Zwierz Terian",
+        "appearance": "Wychudzony, popielatoszary olbrzym o wysuszonej skórze opiętej na kościach, z zapadniętymi jarzącymi się oczami i otwartą klatką piersiową skrywającą nielodowate serce z czystego lodu.",
+        "sensory_omen": "Żywica sosnowa pęka od nagłego mrozu, gdy zniekształcony głos wzywa pomocy, używając intonacji twojego dyspozytora.",
+        "lore_summary": "Zrodzony ze skrajnego głodu i kanibalizmu w legendach północnych Algonkinów; rośnie wraz z każdą pożartą ofiarą i jest niepowstrzymany, dopóki jego lodowe serce nie zostanie stopione ogniem.",
+        "furry_appearance_override": "Białofutry potwór o czaszce jelenia i żebrach ostrych jak brzytwy, naśladujący głosy zaginionych zza ściany lasu.",
+        "gore_omen_override": "Sczerniałe od mrozu ścięgna trzeszczą w pięciometrowym szkielecie, gdy parujący łój kapie wokół krystalicznego lodowego serca.",
+        "custom_taboo_rule": "Nigdy nie odpowiadaj na jego wołanie w ciemności; zwykła stal go nie ima, póki żar nie stopi jego lodowego serca.",
+        "custom_protocol": "Zignoruj jego naśladowczy krzyk i skieruj skoncentrowany ogień termiczny lub żar bezpośrednio na lodowy rdzeń w klatce piersiowej."
+      },
+      "zh": {
+        "display_name": "霜心枯魔（温迪戈）",
+        "subtitle": "冰心拟声永饥寒林怪",
+        "appearance": "高耸瘦削、灰皮冰骨的严冬巨怪，覆霜肋骨后可见一颗坚实蓝冰心脏搏动，从林线深处模仿失踪者的求救声。",
+        "furry_appearance_override": "高耸瘦削、灰皮冰骨的严冬巨怪，覆霜肋骨后可见一颗坚实蓝冰心脏搏动，从林线深处模仿失踪者的求救声。",
+        "sensory_omen": "松脂在骤降严寒中噼啪崩裂，树林深处用你调度员的语调传出变调扭曲的呼救声。",
+        "gore_omen_override": "冻黑肌腱在十五尺枯瘦骨架上嘎吱作响，冒热气的脂膏滴落在晶莹剔透的纯冰心脏周围。",
+        "lore_summary": "北美阿尔冈昆传说中由寒冬饥馑与贪婪催生的凶怪，越吞噬越庞大——唯有以烈焰或银灰彻底融化其冰封之心方能将其终结。",
+        "custom_taboo_rule": "绝不可在黑暗中回应它窃取的求救声，且在烈火融化其冰心之前，寻常钢铁无法将其消灭。",
+        "custom_protocol": "彻底无视拟声求救，集中高温烈焰或灼烧火力直击其胸腔冰封核心。",
+        "form_label": "神秘生物 / 兽化异兽"
+      },
+      "de": {
+        "display_name": "Hageres Frostherz (Wendigo)",
+        "subtitle": "Der Unersättliche Winter-Stimmenimitator",
+        "appearance": "Eine turmhohe, ausgemergelte Gestalt aus aschgrauer Haut und Gletscherknochen mit einem sichtbar hinter bereiften Rippen schlagenden Herzen aus blauem Eis, die vom Waldrand verlorene Stimmen nachahmt.",
+        "furry_appearance_override": "Eine turmhohe, ausgemergelte Gestalt aus aschgrauer Haut und Gletscherknochen mit einem sichtbar hinter bereiften Rippen schlagenden Herzen aus blauem Eis, die vom Waldrand verlorene Stimmen nachahmt.",
+        "sensory_omen": "Kiefernharz knackt in plötzlicher Eiseskälte, während eine verzerrte Stimme im Tonfall deiner eigenen Leitstelle um Hilfe ruft.",
+        "gore_omen_override": "Frostgeschwärzte Sehnen knarren über einem viereinhalb Meter hohen dürren Rahmen, während dampfender Talg um ein kristallenes Eisherz tropft.",
+        "lore_summary": "Aus extremer Winterhungersnot und Gier der nördlichen Algonkin-Sagen geboren, wächst es mit jedem Verschlingen – unaufhaltsam, bis sein gefrorenes Eisherz mit lodernder Flamme oder Silberasche geschmolzen wird.",
+        "custom_taboo_rule": "Antworte im Dunkeln niemals auf seine gestohlenen Notrufe; gewöhnlicher Stahl ist wirkungslos, solange kein Feuer sein Eisherz auftaut.",
+        "custom_protocol": "Ignoriere seine imitierten Rufe vollständig und richte intensive Hitze oder Kauterfeuer direkt auf seinen gefrorenen Brustkern.",
+        "form_label": "Kryptid / Therian-Bestie"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_la_llorona",
+    "canonical_name": "La Llorona",
+    "subtitle": "The Weeping Canal Shade",
+    "tradition_key": "americas_cryptid",
+    "tradition": "Americas & Global Cryptids",
+    "type": "entity",
+    "form": "spectral_apparition",
+    "form_label": "Spectral Apparition",
+    "physicality": "non_corporeal",
+    "sapience": "compulsive",
+    "disposition": "reactive",
+    "non_hostile_temperament": "spook",
+    "uniqueness": "singular",
+    "cooldown_days": 4,
+    "min_tier": 2,
+    "max_tier": 4,
+    "biomes": [
+      "coastal",
+      "nature",
+      "urban",
+      "transit"
+    ],
+    "times": [
+      "night"
+    ],
+    "primary_element": "water",
+    "offensive_element": "water",
+    "weaknesses": [
+      "electric",
+      "earth"
+    ],
+    "resistances": [
+      "water",
+      "ice",
+      "wind"
+    ],
+    "immunities": [
+      "physical",
+      "ballistic"
+    ],
+    "combat_profile": {
+      "archetype": "Caster",
+      "hp_scale": 1.1,
+      "stat_weights": {
+        "STR": 1.0,
+        "AGI": 1.0,
+        "INT": 1.0,
+        "PER": 1.3,
+        "CHA": 1.35,
+        "END": 1.2,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "A veiled mourning woman in waterlogged white lace drifting along concrete storm-canals and river bridges, wringing spectral hands.",
+    "furry_appearance_override": "A veiled white-wolf mourning shade in waterlogged lace drifting along misty riverbanks.",
+    "sensory_omen": "River-mist rises over dry pavement as an anguished wail echoes along the canal—sounding loudest when distant and whisper-soft when right beside you.",
+    "gore_omen_override": "River-mist rises over dry pavement as an anguished wail echoes along the canal—sounding loudest when distant and whisper-soft when right beside you.",
+    "lore_summary": "Latin America's iconic Weeping Woman of rivers and flood-channels, sharing the uncanny inverted-distance omen where a faint cry signals imminent proximity.",
+    "taboo_id": "taboo_hydro_conductor",
+    "custom_taboo_rule": "Propagates through standing water and high humidity; never douse it with water or aqueous solutions.",
+    "custom_protocol": "Drain surrounding conduits and calcify the damp floor with geomantic earth or high-voltage arcs.",
+    "is_therian_native": false,
+    "is_visceral_horror": false,
+    "disguise_profile": null,
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": {
+      "paradox_id": "llorona_inverse_cry",
+      "rule_summary": "Inverted Wail: When her mourning cry sounds faint and far downriver, she stands within arm's reach.",
+      "observe_hint": "Her wail faded to a faint sigh—step back from the canal edge immediately, she is right here!"
+    },
+    "appeasement_tags": [
+      "white_incense",
+      "iron_nail"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Roh Meratap Terusan Banjir",
+        "form_label": "Penampakan Roh Ghaib",
+        "appearance": "Wanita berkerudung bergaun renda putih basah kuyup melayang di sepanjang terusan konkrit dan jambatan sungai, meramas-ramas jemari ghaibnya dalam ratapan duka.",
+        "sensory_omen": "Kabus sungai naik di atas jalan tar kering tatkala raungan ratapan pilu bergema di sepanjang terusan—berbunyi paling kuat apabila jauh dan berbisik lembut apabila betul-betul di sebelah anda.",
+        "lore_summary": "Wanita Menangis yang ikonik di Amerika Latin di terusan dan sungai, berkongsi petanda jarak songsang yang menyeramkan di mana tangisan sayup menandakan dia sudah berada di sisi anda.",
+        "furry_appearance_override": "Bayang serigala putih berkabung dengan gaun renda basah melayang di sepanjang tebing sungai berkabus.",
+        "gore_omen_override": "Kabus sungai naik di atas jalan tar kering tatkala raungan ratapan pilu bergema di sepanjang terusan—berbunyi paling kuat apabila jauh dan berbisik lembut apabila betul-betul di sebelah anda.",
+        "custom_taboo_rule": "Merayap dan membiak melalui air bertakung dan kelembapan tinggi; jangan sesekali menyimbahnya dengan air atau larutan cecair.",
+        "custom_protocol": "Keringkan saluran di sekeliling dan keraskan lantai lembap menggunakan tanah geomantik atau arka voltan tinggi.",
+        "omen_paradox_rule": "Lolongan Songsang: Apabila ratapannya berbunyi sayup di hilir sungai, dia sebenarnya berdiri dalam jarak capaian tangan."
+      },
+      "pl": {
+        "subtitle": "Płacząca Zjawa z Kanałów Burzowych",
+        "form_label": "Widmowa Zjawa",
+        "appearance": "Spowita w żałobny welon kobieta w ociekających wodą białych koronkach, sunąca wzdłuż betonowych kanałów burzowych i mostów, załamująca widmowe dłonie.",
+        "sensory_omen": "Rzeczna mgła unosi się nad suchym betonem, gdy rozdzierający szloch niesie się kanałem – najgłośniejszy z oddali i ledwie szeptany, gdy stoi tuż obok.",
+        "lore_summary": "Ikoniczna Płacząca Kobieta z Ameryki Łacińskiej strasząca nad rzekami; jej lament podlega prawu odwróconego dystansu – cichy płacz oznacza bezpośrednie zagrożenie.",
+        "furry_appearance_override": "Biała wilczyca-żałobnica w przemoczonych koronkach sunąca wzdłuż mglistych brzegów rzeki.",
+        "gore_omen_override": "Rzeczna mgła unosi się nad suchym betonem, gdy rozdzierający szloch niesie się kanałem – najgłośniejszy z oddali i ledwie szeptany, gdy stoi tuż obok.",
+        "custom_taboo_rule": "Rozprzestrzenia się przez stojącą wodę i wilgoć; nigdy nie polewaj jej wodą ani roztworami wodnymi.",
+        "custom_protocol": "Opróżnij okoliczne przewody i osusz wilgotną posadzkę ziemią geomantyczną lub łukami wysokiego napięcia.",
+        "omen_paradox_rule": "Odwrócony Lament: Gdy jej zawodzący płacz brzmi cicho i z daleka, stoi na wyciągnięcie ręki."
+      },
+      "zh": {
+        "display_name": "哭泣女（拉约罗娜）",
+        "subtitle": "运河白纱逆声哀妇",
+        "appearance": "披着浸透河水的白蕾丝面纱、沿水泥排洪渠与河桥飘荡的哀服女子，不住绞扭苍白灵手。",
+        "furry_appearance_override": "披着浸透河水白纱的苍白母狼哀魂，沿着迷雾河岸无声飘移。",
+        "sensory_omen": "干燥路面上腾起河雾，凄厉哀号沿运河回荡——离得远时震耳欲聋，近在咫尺时反而轻如耳语。",
+        "gore_omen_override": "干燥路面上腾起河雾，凄厉哀号沿运河回荡——离得远时震耳欲聋，近在咫尺时反而轻如耳语。",
+        "lore_summary": "拉丁美洲家喻户晓的河岸与泄洪渠“哭泣女”，同样具备声音距离反转的诡异征兆——哭声越微弱，代表她越贴近身侧。",
+        "custom_taboo_rule": "借积水与高湿环境蔓延增殖；切勿对其泼洒清水或任何水剂。",
+        "custom_protocol": "排干周边积水管道，以地脉干土或高压电弧令潮湿地面钙化封固。",
+        "omen_paradox_rule": "逆距哀号：当她的哭声听起来微弱遥远时，其实就站在触手可及之处。",
+        "form_label": "灵体幽影"
+      },
+      "de": {
+        "display_name": "La Llorona",
+        "subtitle": "Der Weinende Kanalschatten",
+        "appearance": "Eine verschleierte Trauerfrau in wassergetränkter weißer Spitze, die entlang von Betonkanälen und Flussbrücken schwebt und spektrale Hände ringt.",
+        "furry_appearance_override": "Ein verschleierter Weißwolf-Trauerschemen in durchnässter Spitze an nebligen Flussufern.",
+        "sensory_omen": "Flussnebel steigt über trockenem Asphalt auf, während ein qualvolles Klagen am Kanal widerhallt – am lautesten in der Ferne und flüsterleise direkt neben dir.",
+        "gore_omen_override": "Flussnebel steigt über trockenem Asphalt auf, während ein qualvolles Klagen am Kanal widerhallt – am lautesten in der Ferne und flüsterleise direkt neben dir.",
+        "lore_summary": "Lateinamerikas berühmte Weinende Frau an Flüssen und Flutkanälen, gekennzeichnet durch das unheimliche Entfernungs-Paradoxon, bei dem ein leises Wimmern unmittelbare Nähe verrät.",
+        "custom_taboo_rule": "Breitet sich über stehendes Wasser und hohe Luftfeuchte aus; niemals mit Wasser oder wässrigen Lösungen übergießen.",
+        "custom_protocol": "Leite umliegende Rinnen trocken und kalzifiziere den feuchten Boden mit geomantischer Erde oder Hochspannungsbögen.",
+        "omen_paradox_rule": "Umgekehrtes Klagen: Klingt ihr Trauerschrei schwach und fern flussabwärts, steht sie bereits in Griffweite.",
+        "form_label": "Spektrale Erscheinung"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_el_silbon",
+    "canonical_name": "El Silbón",
+    "subtitle": "The Seven-Note Whistling Sack-Walker",
+    "tradition_key": "americas_cryptid",
+    "tradition": "Americas & Global Cryptids",
+    "type": "entity",
+    "form": "acoustic_predator",
+    "form_label": "Acoustic / Resonance Predator",
+    "physicality": "corporeal",
+    "sapience": "compulsive",
+    "disposition": "hostile",
+    "non_hostile_temperament": "",
+    "uniqueness": "singular",
+    "cooldown_days": 4,
+    "min_tier": 3,
+    "max_tier": 5,
+    "biomes": [
+      "transit",
+      "nature",
+      "urban"
+    ],
+    "times": [
+      "night"
+    ],
+    "primary_element": "wind",
+    "offensive_element": "physical",
+    "weaknesses": [
+      "earth",
+      "fire"
+    ],
+    "resistances": [
+      "wind",
+      "bio"
+    ],
+    "immunities": [],
+    "combat_profile": {
+      "archetype": "Stalker",
+      "hp_scale": 1.2,
+      "stat_weights": {
+        "STR": 1.3,
+        "AGI": 1.35,
+        "INT": 1.0,
+        "PER": 1.3,
+        "CHA": 1.0,
+        "END": 1.0,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "An impossibly lanky shadow in a wide-brimmed hat carrying a rattling burlap sack over one shoulder while whistling the rising musical scale C-D-E-F-G-A-B.",
+    "furry_appearance_override": "A towering, reed-thin maned-wolf shadow in a wide hat carrying a rattling burlap sack while whistling a seven-note scale.",
+    "sensory_omen": "Seven crisp whistled notes (*do-re-mi-fa-sol-la-si*) drift down the street—deceptively faint when he looms directly behind the lamppost.",
+    "gore_omen_override": "Seven crisp whistled notes (*do-re-mi-fa-sol-la-si*) drift down the street—deceptively faint when he looms directly behind the lamppost.",
+    "lore_summary": "The feared Whistling Phantom of Venezuelan & Colombian Llanos folklore: if his seven-note whistle sounds loud, you are safe; if it sounds faint and distant, he is right behind you—repelled only by chili-pepper smoke, a whip-crack, or a barking hound.",
+    "taboo_id": "taboo_rhythm_sync",
+    "custom_taboo_rule": "Moves and parries in a locked 4/4 metronomic beat; attacking on-beat is automatically countered.",
+    "custom_protocol": "Clap or step on an irregular off-beat polyrhythm to desynchronize {anchor_fixture} before snapping the seal shut.",
+    "is_therian_native": false,
+    "is_visceral_horror": false,
+    "disguise_profile": null,
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": {
+      "paradox_id": "silbon_inverse_whistle",
+      "rule_summary": "Inverted Whistle Scale: Loud whistling means El Silbón is blocks away; a faint whistle means he stands inches behind you.",
+      "observe_hint": "That seven-note whistle barely whispered—he is standing directly behind you!"
+    },
+    "appeasement_tags": [
+      "coarse_salt",
+      "kaffir_lime"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Penjulang Karung Bersiul Tujuh Nada",
+        "form_label": "Pemangsa Akustik / Resonans",
+        "appearance": "Bayang kurus lampai bertopi lebar memikul guni guni berkerontang di atas bahu sambil meniup siulan nada muzik menaik C-D-E-F-G-A-B.",
+        "sensory_omen": "Tujuh nada siulan tajam (*do-re-mi-fa-sol-la-si*) melayang di jalanan—berbunyi sayup memperdaya apabila dia berdiri tepat di belakang tiang lampu di sebelah anda.",
+        "lore_summary": "Hantu Bersiul yang digeruni dalam folklor Llanos Venezuela & Colombia: jika siulannya berbunyi kuat, anda selamat; jika siulannya berbunyi sayup di kejauhan, dia berada tepat di belakang anda—diusir dengan asap cili, libasan cemeti, atau salakan anjing.",
+        "furry_appearance_override": "Lembaga serigala bersurai lampai bertopi lebar memikul guni berkerontang sambil bersiul skala tujuh nada.",
+        "gore_omen_override": "Tujuh nada siulan tajam (*do-re-mi-fa-sol-la-si*) melayang di jalanan—berbunyi sayup memperdaya apabila dia berdiri tepat di belakang tiang lampu di sebelah anda.",
+        "custom_taboo_rule": "Bergerak dan menepis mengikut rentak metronom 4/4 yang tetap; menyerang mengikut rentaknya akan ditangkis secara automatik.",
+        "custom_protocol": "Tepuk tangan atau melangkah mengikut poliritma luar rentak yang tidak teratur untuk menyahsegerakkan {anchor_fixture} sebelum mengatup meterai.",
+        "omen_paradox_rule": "Skala Siulan Songsang: Siulan kuat bermakna El Silbón berada beberapa blok jauhnya; siulan sayup bermakna dia berdiri beberapa inci di belakang anda."
+      },
+      "pl": {
+        "subtitle": "Siedmionotowy Gwizdacz z Workiem Kości",
+        "form_label": "Drapieżnik Akustyczny / Rezonansowy",
+        "appearance": "Niezwykle tyczkowaty cień w kapeluszu z szerokim rondem niosący grzechoczący jutowy wór na ramieniu i gwiżdżący rosnącą skalę dźwięków C-D-E-F-G-A-B.",
+        "sensory_omen": "Siedem czystych zagwizdanych nut (*do-re-mi-fa-sol-la-si*) płynie ulicą – zwodniczo cichych, gdy upiór czai się tuż za latarnią za twoimi plecami.",
+        "lore_summary": "Postrach llanos Wenezueli i Kolumbii: głośny gwizd oznacza bezpieczeństwo, cichy – że stoi tuż za tobą; odpędza go dym z papryczek chili, trzask bata lub ujadanie psa.",
+        "furry_appearance_override": "Wysoki, wiotki wilk grzywiasty w szerokim kapeluszu niosący grzechoczący wór i wygwizdujący siedmionotową gamę.",
+        "gore_omen_override": "Siedem czystych zagwizdanych nut (*do-re-mi-fa-sol-la-si*) płynie ulicą – zwodniczo cichych, gdy upiór czai się tuż za latarnią za twoimi plecami.",
+        "custom_taboo_rule": "Porusza się i paruje w metronomicznym takcie 4/4; atak w rytm uderzenia taktu jest automatycznie kontrowany.",
+        "custom_protocol": "Klaszcz lub stawiaj kroki w nieregularnym polirytmie, aby zdesynchronizować {anchor_fixture} przed zatrzaśnięciem pieczęci.",
+        "omen_paradox_rule": "Odwrócona Skala Gwizdu: Głośny gwizd oznacza, że El Silbón jest daleko; cichy gwizd zwiastuje, że stoi tuż za tobą."
+      },
+      "zh": {
+        "display_name": "吹哨人（埃尔西尔冯）",
+        "subtitle": "七音口哨负袋瘦影",
+        "appearance": "戴宽檐帽、瘦长得出奇的黑影，单肩扛着咔啦作响的粗麻袋，一路吹着C-D-E-F-G-A-B七音上行音阶口哨。",
+        "furry_appearance_override": "戴宽檐帽、细长如苇的高大鬃狼黑影，肩扛作响麻袋吹着七音口哨。",
+        "sensory_omen": "七声清脆口哨（do-re-mi-fa-sol-la-si）沿街飘来——当他高耸在路灯正后方时，哨音反而轻得像在几条街外。",
+        "gore_omen_override": "七声清脆口哨（do-re-mi-fa-sol-la-si）沿街飘来——当他高耸在路灯正后方时，哨音反而轻得像在几条街外。",
+        "lore_summary": "委内瑞拉与哥伦比亚平原传说中令人丧胆的吹哨幽魂：口哨洪亮说明平安无事，口哨细弱遥远则说明他就在你脑后——唯辣椒浓烟、长鞭脆响或猎犬狂吠可将其喝退。",
+        "custom_taboo_rule": "严格按照4/4节拍器律动移步格挡；踩在正拍上的攻击会被自动弹反。",
+        "custom_protocol": "以不规则切分反拍击掌或踏步扰乱{anchor_fixture}的节律同步，趁隙合拢封印。",
+        "omen_paradox_rule": "逆距口哨音阶：口哨响亮代表吹哨人在数个街区之外；微弱口哨代表他就站在你身后数寸处。",
+        "form_label": "声学共振捕食体"
+      },
+      "de": {
+        "display_name": "El Silbón",
+        "subtitle": "Der Siebenton-Pfeifende Sackwanderer",
+        "appearance": "Ein unmöglich schlaksiger Schatten mit breitkrempigem Hut und klapperndem Jutesack über der Schulter, der die aufsteigende Tonleiter C-D-E-F-G-A-H pfeift.",
+        "furry_appearance_override": "Ein turmhoher, schilfdünner Mähnenwolf-Schatten mit breitem Hut und klapperndem Jutesack, der eine Siebenton-Tonleiter pfeift.",
+        "sensory_omen": "Sieben klare gepfiffene Töne (*do-re-mi-fa-sol-la-si*) wehen die Straße entlang – trügerisch leise genau dann, wenn er unmittelbar hinter der Laterne aufragt.",
+        "gore_omen_override": "Sieben klare gepfiffene Töne (*do-re-mi-fa-sol-la-si*) wehen die Straße entlang – trügerisch leise genau dann, wenn er unmittelbar hinter der Laterne aufragt.",
+        "lore_summary": "Das gefürchtete Pfeifende Phantom aus den Llanos Venezuelas und Kolumbiens: Klingt sein Pfiff laut, bist du sicher; klingt er fern und leise, steht er direkt hinter dir – vertrieben nur durch Chilischotenrauch, Peitschenknall oder Hundegebell.",
+        "custom_taboo_rule": "Bewegt und pariert in einem starren metronomischen 4/4-Takt; Angriffe auf den Schlag werden automatisch gekontert.",
+        "custom_protocol": "Klatsche oder tritt in einem unregelmäßigen Off-Beat-Polyrhythmus, um {anchor_fixture} aus dem Takt zu bringen, ehe das Siegel zuschnappt.",
+        "omen_paradox_rule": "Umgekehrte Pfeiftonleiter: Lautes Pfeifen bedeutet, El Silbón ist Straßenblocks entfernt; ein leiser Pfiff heißt, er steht wenige Zentimeter hinter dir.",
+        "form_label": "Akustischer / Resonanz-Jäger"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_mothman",
+    "canonical_name": "Point Pleasant Harbinger",
+    "subtitle": "The Red-Lensed Substation Omen",
+    "tradition_key": "americas_cryptid",
+    "tradition": "Americas & Global Cryptids",
+    "type": "entity",
+    "form": "cryptid_therian",
+    "form_label": "Cryptid / Therian Beast",
+    "physicality": "corporeal",
+    "sapience": "sapient",
+    "disposition": "passive",
+    "non_hostile_temperament": "spook",
+    "uniqueness": "singular",
+    "cooldown_days": 4,
+    "min_tier": 2,
+    "max_tier": 5,
+    "biomes": [
+      "industrial",
+      "transit",
+      "coastal",
+      "urban"
+    ],
+    "times": [
+      "night",
+      "dusk"
+    ],
+    "primary_element": "electric",
+    "offensive_element": "electric",
+    "weaknesses": [
+      "earth",
+      "wind"
+    ],
+    "resistances": [
+      "electric",
+      "aether"
+    ],
+    "immunities": [],
+    "combat_profile": {
+      "archetype": "Caster",
+      "hp_scale": 1.15,
+      "stat_weights": {
+        "STR": 1.0,
+        "AGI": 1.4,
+        "INT": 1.25,
+        "PER": 1.45,
+        "CHA": 1.0,
+        "END": 1.0,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "A seven-foot grey-winged nocturnal cryptid with no visible neck and twin self-luminous crimson eyes perched silently atop steel bridge girders and high-voltage pylons.",
+    "furry_appearance_override": "A seven-foot grey-winged nocturnal cryptid with no visible neck and twin self-luminous crimson eyes perched silently atop steel bridge girders and high-voltage pylons.",
+    "sensory_omen": "Radio receivers fill with rhythmic oscillating static and car batteries dim as twin reflector-red eyes flare without flapping a wing.",
+    "gore_omen_override": "Radio receivers fill with rhythmic oscillating static and car batteries dim as twin reflector-red eyes flare without flapping a wing.",
+    "lore_summary": "The famous 1966 Point Pleasant cryptid associated with structural premonitions and electromagnetic interference—rarely aggressive unless fired upon, functioning more as an ominous sentinel than a predator.",
+    "taboo_id": "taboo_voltage_parasite",
+    "custom_taboo_rule": "Siphons live electrical current and arc discharges; sever nearby breakers and never strike it with ungrounded electric current.",
+    "custom_protocol": "Drive a copper grounding spike into the substrate and isolate the anomaly inside an insulated Faraday lattice.",
+    "is_therian_native": true,
+    "is_visceral_horror": false,
+    "disguise_profile": null,
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "silver_reed"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Petanda Pencawang Mata Merah",
+        "form_label": "Kriptid / Binatang Therian",
+        "appearance": "Kriptid malam bersayap kelabu setinggi tujuh kaki tanpa leher ketara dengan sepasang mata merah menyala bertengger senyap di atas palang jambatan keluli dan tiang pylon voltan tinggi.",
+        "sensory_omen": "Penerima radio dipenuhi hingar statik berayun dan lampu bateri kereta malap tatkala sepasang mata merah menyala marak tanpa mengibaskan sayap.",
+        "lore_summary": "Kriptid Point Pleasant 1966 yang masyhur, dikaitkan dengan firasat keruntuhan struktur dan gangguan elektromagnet—jarang menyerang melainkan ditembak, bertindak sebagai pengawas firasat berbanding pemangsa.",
+        "furry_appearance_override": "Kriptid malam bersayap kelabu setinggi tujuh kaki tanpa leher ketara dengan sepasang mata merah menyala bertengger senyap di atas palang jambatan keluli dan tiang pylon voltan tinggi.",
+        "gore_omen_override": "Penerima radio dipenuhi hingar statik berayun dan lampu bateri kereta malap tatkala sepasang mata merah menyala marak tanpa mengibaskan sayap.",
+        "custom_taboo_rule": "Menyerap arus elektrik hidup dan percikan arka; putuskan pemutus litar berdekatan dan jangan serang dengan arus elektrik tanpa pembumian.",
+        "custom_protocol": "Tancapkan pancang kuprum pembumian ke dalam tanah dan asingkan anomali di dalam sangkar Faraday bertebat."
+      },
+      "pl": {
+        "subtitle": "Zwiastun z Podstacji o Czerwonych Ślepiach",
+        "form_label": "Kryptyd / Zwierz Terian",
+        "appearance": "Siedmiostopowa szaroskrzydła nocna kryptydy bez widocznej szyi, o parze samoistnie świecących szkarłatnych ślepi, czatująca w milczeniu na stalowych dźwigarach mostów i słupach wysokiego napięcia.",
+        "sensory_omen": "Odbiorniki radiowe szumią rytmicznymi oscylacjami, a akumulatory samochodowe słabną, gdy para odblaskowych czerwonych ślepi rozbłyska bez choćby jednego machnięcia skrzydłem.",
+        "lore_summary": "Słynna kryptyda z Point Pleasant (1966) powiązana z katastrofami i zakłóceniami elektromagnetycznymi; rzadko agresywna bez sprowokowania, będąca raczej ponurym wartownikiem zwiastującym nieszczęście.",
+        "furry_appearance_override": "Siedmiostopowa szaroskrzydła nocna kryptydy bez widocznej szyi, o parze samoistnie świecących szkarłatnych ślepi, czatująca w milczeniu na stalowych dźwigarach mostów i słupach wysokiego napięcia.",
+        "gore_omen_override": "Odbiorniki radiowe szumią rytmicznymi oscylacjami, a akumulatory samochodowe słabną, gdy para odblaskowych czerwonych ślepi rozbłyska bez choćby jednego machnięcia skrzydłem.",
+        "custom_taboo_rule": "Wysysa żywy prąd i łuki elektryczne; wyłącz pobliskie bezpieczniki i nigdy nie atakuj go nieuziemionym prądem.",
+        "custom_protocol": "Wbij miedziany szpikulec uziemiający w podłoże i odizoluj anomalię wewnątrz izolowanej klatki Faradaya."
+      },
+      "zh": {
+        "display_name": "普莱森特角天蛾先兆",
+        "subtitle": "红眸变电站灾兆翼影",
+        "appearance": "身高七尺、不见脖颈的灰翼夜行神秘生物，双眸自发猩红荧光，无声栖立于钢梁大桥与高压电塔顶端。",
+        "furry_appearance_override": "身高七尺、不见脖颈的灰翼夜行神秘生物，双眸自发猩红荧光，无声栖立于钢梁大桥与高压电塔顶端。",
+        "sensory_omen": "收音机充满规律震荡电流杂音，汽车电瓶骤然黯淡，一对反光镜般的猩红巨眼不扇一翅骤然亮起。",
+        "gore_omen_override": "收音机充满规律震荡电流杂音，汽车电瓶骤然黯淡，一对反光镜般的猩红巨眼不扇一翅骤然亮起。",
+        "lore_summary": "1966年美国普莱森特角著名的神秘生物，常与结构灾变预兆和强电磁干扰伴生——只要不主动开火便极少伤人，更像不祥的守望哨卫而非捕食者。",
+        "custom_taboo_rule": "会虹吸活体电网电流与电弧放电；务必先切断附近电闸，严禁用未接地电流攻击它。",
+        "custom_protocol": "将紫铜接地长钉打入基岩，并将异常体隔离在绝缘法拉第笼网格之内。",
+        "form_label": "神秘生物 / 兽化异兽"
+      },
+      "de": {
+        "display_name": "Point-Pleasant-Vorbote (Mothman)",
+        "subtitle": "Das Rotäugige Umspannwerk-Omen",
+        "appearance": "Ein über zwei Meter großer, graugeflügelter Nachtkryptid ohne erkennbaren Hals und mit zwei selbstleuchtenden karminroten Augen, lautlos auf Stahlbrückenträgern und Hochspannungsmasten hockend.",
+        "furry_appearance_override": "Ein über zwei Meter großer, graugeflügelter Nachtkryptid ohne erkennbaren Hals und mit zwei selbstleuchtenden karminroten Augen, lautlos auf Stahlbrückenträgern und Hochspannungsmasten hockend.",
+        "sensory_omen": "Funkgeräte füllen sich mit rhythmischem Rauschen und Autobatterien werden schwach, während zwei reflektorrote Augen ohne einen einzigen Flügelschlag aufglühen.",
+        "gore_omen_override": "Funkgeräte füllen sich mit rhythmischem Rauschen und Autobatterien werden schwach, während zwei reflektorrote Augen ohne einen einzigen Flügelschlag aufglühen.",
+        "lore_summary": "Der berühmte Kryptid von Point Pleasant aus dem Jahr 1966, verbunden mit Einsturzvorahnungen und elektromagnetischen Störungen – selten aggressiv, solange man nicht auf ihn feuert, eher unheilvoller Wächter als Raubtier.",
+        "custom_taboo_rule": "Saugt aktiven Netzstrom und Lichtbögen auf; trenne nahe Sicherungen und greife ihn niemals mit ungeerdetem Strom an.",
+        "custom_protocol": "Treibe einen Kupfer-Erdungsspieß in den Untergrund und isoliere die Anomalie in einem abgeschirmten Faraday-Gitter.",
+        "form_label": "Kryptid / Therian-Bestie"
+      }
+    }
+  }
+]

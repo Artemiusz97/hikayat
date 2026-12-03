@@ -1,0 +1,119 @@
+{
+  "version": "1.0",
+  "traditions": [
+    {
+      "key": "nusantara",
+      "label": "Nusantara / Malay Hikayat",
+      "emoji": "🌺",
+      "locales": {
+        "ms": {
+          "label": "Nusantara / Hikayat Melayu"
+        },
+        "pl": {
+          "label": "Nusantara / Malajski Hikayat"
+        },
+        "zh": {
+          "label": "努山塔拉 / 马来民间传说"
+        },
+        "de": {
+          "label": "Nusantara / Malaiische Hikayat"
+        }
+      }
+    },
+    {
+      "key": "japanese_yokai",
+      "label": "Japanese Yokai & Urban Legends",
+      "emoji": "🏮",
+      "locales": {
+        "ms": {
+          "label": "Yōkai Jepun & Legenda Bandar"
+        },
+        "pl": {
+          "label": "Japońskie Yōkai i Legendy Miejskie"
+        },
+        "zh": {
+          "label": "日本妖怪与都市怪谈"
+        },
+        "de": {
+          "label": "Japanische Yōkai & Moderne Sagen"
+        }
+      }
+    },
+    {
+      "key": "east_asian",
+      "label": "Chinese & East Asian Folklore",
+      "emoji": "📜",
+      "locales": {
+        "ms": {
+          "label": "Folklor Cina & Asia Timur"
+        },
+        "pl": {
+          "label": "Folklor Chiński i Wschodnioazjatycki"
+        },
+        "zh": {
+          "label": "中华与东亚志怪民俗"
+        },
+        "de": {
+          "label": "Chinesische & Ostasiatische Folklore"
+        }
+      }
+    },
+    {
+      "key": "european_slavic",
+      "label": "European, Celtic & Slavic Myth",
+      "emoji": "🌿",
+      "locales": {
+        "ms": {
+          "label": "Mitos Eropah, Celtik & Slavik"
+        },
+        "pl": {
+          "label": "Mity Europejskie, Celtyckie i Słowiańskie"
+        },
+        "zh": {
+          "label": "欧洲、凯尔特与斯拉夫神话"
+        },
+        "de": {
+          "label": "Europäische, Keltische & Slawische Mythen"
+        }
+      }
+    },
+    {
+      "key": "mena_south_asian",
+      "label": "MENA & South Asian Folklore",
+      "emoji": "🏺",
+      "locales": {
+        "ms": {
+          "label": "Folklor Timur Tengah, Afrika Utara & Asia Selatan"
+        },
+        "pl": {
+          "label": "Folklor Bliskowschodni i Południowoazjatycki"
+        },
+        "zh": {
+          "label": "中东、北非与南亚民俗"
+        },
+        "de": {
+          "label": "Nahöstliche & Südasiatische Folklore"
+        }
+      }
+    },
+    {
+      "key": "americas_cryptid",
+      "label": "Americas & Global Cryptids",
+      "emoji": "🦉",
+      "locales": {
+        "ms": {
+          "label": "Kriptid Benua Amerika & Global"
+        },
+        "pl": {
+          "label": "Kryptydy Obu Ameryk i Globalne"
+        },
+        "zh": {
+          "label": "美洲与全球神秘生物"
+        },
+        "de": {
+          "label": "Amerikanische & Globale Kryptiden"
+        }
+      }
+    }
+  ]
+}

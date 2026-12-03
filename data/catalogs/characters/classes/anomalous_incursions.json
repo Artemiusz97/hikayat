@@ -1,0 +1,3644 @@
+{
+  "Public Safety Field Hunter": {
+    "description": "High-mobility tactical operative trained in close-quarters anomaly interception, rapid breaching, and lethal entity suppression.",
+    "starting_items": [
+      [
+        "Field Trauma Kit",
+        "Consumable",
+        "Rapid-application coagulant and adrenaline injector.",
+        1
+      ],
+      [
+        "Flashbang Grenade",
+        "Consumable",
+        "High-intensity disorienting charge.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Tactical Balaclava & Comms",
+        "Fire-retardant headwear with radio earpiece.",
+        1
+      ],
+      "Weapon": [
+        "Tactical Suppression Shotgun",
+        "Short-barreled pump-action shotgun loaded with heavy slug rounds.",
+        2
+      ],
+      "Armor": [
+        "Standard-Issue Containment Plate Carrier",
+        "Modular bureau chest rig with lead-lined evidence pouches.",
+        3
+      ],
+      "Top": [
+        "Reinforced Bureau Combat Shirt",
+        "Durable dark tactical utility wear.",
+        1
+      ],
+      "Bottom": [
+        "Reinforced Cargo Trousers",
+        "Ripstop tactical trousers with knee-pad inserts.",
+        2
+      ],
+      "Gloves": [
+        "Tactical Grip Gloves",
+        "Non-slip leather gloves with carbon-fiber knuckle guards.",
+        1
+      ],
+      "Shoes": [
+        "Bureau Rapid-Response Field Boots",
+        "Matte-black tactical boots built for subway tunnels and wet concrete.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Pemburu Medan Keselamatan Awam",
+        "description": "Operatif taktikal mobiliti tinggi yang dilatih untuk memintas anomali jarak dekat, serbuan pantas, dan penundukan entiti bahaya.",
+        "starter_gear": {
+          "Head": [
+            "Balaklawa Taktikal & Alat Komunikasi",
+            "Penutup kepala tahan api dengan fon telinga radio.",
+            1
+          ],
+          "Weapon": [
+            "Senapang Patah Pelenyap Taktikal",
+            "Senapang patah pam laras pendek yang dimuatkan dengan peluru slug berat.",
+            2
+          ],
+          "Armor": [
+            "Pembawa Plat Kurungan Piawai",
+            "Peralatan dada modular biro dengan kantung bahan bukti berlapik plumbum.",
+            3
+          ],
+          "Top": [
+            "Kemeja Tempur Biro Diperkukuh",
+            "Pakaian kegunaan taktikal gelap yang tahan lasak.",
+            1
+          ],
+          "Bottom": [
+            "Seluar Kargo Diperkukuh",
+            "Seluar taktikal ripstop dengan pelapik lutut.",
+            2
+          ],
+          "Gloves": [
+            "Sarung Tangan Cengkaman Taktikal",
+            "Sarung tangan kulit anti-gelincir dengan pelindung buku lima gentian karbon.",
+            1
+          ],
+          "Shoes": [
+            "But Medan Tindak Balas Pantas Biro",
+            "But taktikal hitam kusam yang dibina untuk terowong bawah tanah dan konkrit basah.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Polowy łowca bezpieczeństwa publicznego",
+        "description": "Wysoce mobilny agent taktyczny wyszkolony w przechwytywaniu anomalii w zwarciu, szybkich wyłomach i bezwzględnej pacyfikacji bytów.",
+        "starter_gear": {
+          "Head": [
+            "Kominiarka taktyczna z łącznością",
+            "Trudnopalne nakrycie głowy ze słuchawką radiową.",
+            1
+          ],
+          "Weapon": [
+            "Taktyczna strzelba tłumiąca",
+            "Krótkolufowa strzelba powtarzalna pump-action załadowana ciężkimi pociskami typu breneka.",
+            2
+          ],
+          "Armor": [
+            "Standardowa kamizelka na płyty izolacyjne",
+            "Modułowa kamizelka biurowa z kieszeniami dowodowymi podszytymi ołowiem.",
+            3
+          ],
+          "Top": [
+            "Wzmocniona koszula bojowa biura",
+            "Wytrzymała ciemna odzież taktyczna.",
+            1
+          ],
+          "Bottom": [
+            "Wzmocnione bojówki",
+            "Taktyczne spodnie ripstop z kieszeniami na nakolanniki.",
+            2
+          ],
+          "Gloves": [
+            "Taktyczne rękawice antypoślizgowe",
+            "Antypoślizgowe skórzane rękawice z osłonami kostek z włókna węglowego.",
+            1
+          ],
+          "Shoes": [
+            "Buty polowe szybkiego reagowania biura",
+            "Matowoczarne buty taktyczne stworzone do tuneli metra i mokrego betonu.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Bureau Forensic Investigator": {
+    "description": "Specialized forensics agent using electronic resonance scanners and occult analysis to track, catalogue, and contain spatial distortions.",
+    "starting_items": [
+      [
+        "Sub-Harmonic Resonance Scanner",
+        "Tool",
+        "Handheld sensor registering spatial distortions and abnormal frequencies.",
+        2
+      ],
+      [
+        "Sealed Evidence Canisters",
+        "Tool",
+        "Lead-lined canisters for hazardous anomalous residues.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Spectral Optical Visor",
+        "Tactical polarized glasses detecting unnatural luminescence and light bends.",
+        1
+      ],
+      "Weapon": [
+        "Bureau Issue Service Pistol",
+        "Standard 9mm duty pistol with precision barrel rifling.",
+        2
+      ],
+      "Armor": [
+        "Concealed Bureau Kevlar Vest",
+        "Taxpayer-funded low-profile ballistic vest worn beneath agency attire.",
+        2
+      ],
+      "Top": [
+        "Dark Trenchcoat & Tie",
+        "Professional bureau field suit with occult-dampening lining.",
+        2
+      ],
+      "Bottom": [
+        "Tailored Field Slacks",
+        "Reinforced charcoal slacks suited for active investigation.",
+        1
+      ],
+      "Gloves": [
+        "Nitrile-Lined Leather Gloves",
+        "Insulated gloves preventing contact contamination.",
+        1
+      ],
+      "Shoes": [
+        "Polished Field Oxfords",
+        "Reinforced rubber-soled leather shoes.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Penyiasat Forensik Biro",
+        "description": "Ejen forensik khusus yang menggunakan pengimbas resonans elektronik dan analisis okult untuk menjejak, mengkatalog, dan mengekang herotan ruang.",
+        "starter_gear": {
+          "Head": [
+            "Visor Optik Spektrum",
+            "Cermin mata berkutub taktikal yang mengesan kilauan tidak wajar dan pembiasan cahaya.",
+            1
+          ],
+          "Weapon": [
+            "Pistol Khidmat Keluaran Biro",
+            "Pistol tugasan 9mm standard dengan alur laras berketepatan tinggi.",
+            2
+          ],
+          "Armor": [
+            "Ves Kevlar Tersembunyi Biro",
+            "Ves balistik profil rendah tajaan pembayar cukai yang dipakai di sebalik pakaian agensi.",
+            2
+          ],
+          "Top": [
+            "Kot Parit Gelap & Tali Leher",
+            "Sut medan profesional biro dengan lapisan peredam kuasa ghaib.",
+            2
+          ],
+          "Bottom": [
+            "Seluar Medan Terpasang",
+            "Seluar arang diperkukuh yang sesuai untuk penyiasatan aktif.",
+            1
+          ],
+          "Gloves": [
+            "Sarung Tangan Kulit Berlapis Nitril",
+            "Sarung tangan berpenebat yang menghalang pencemaran sentuhan.",
+            1
+          ],
+          "Shoes": [
+            "Kasut Oxford Medan Berkilat",
+            "Kasut kulit bertapak getah diperkukuh.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Śledczy kryminalistyczny biura",
+        "description": "Wyspecjalizowany agent kryminalistyki wykorzystujący skanery rezonansowe i analizę okultystyczną do namierzania, katalogowania i zabezpieczania zniekształceń przestrzeni.",
+        "starter_gear": {
+          "Head": [
+            "Spektralny wizjer optyczny",
+            "Taktyczne okulary polaryzacyjne wykrywające nienaturalną luminescencję i załamania światła.",
+            1
+          ],
+          "Weapon": [
+            "Służbowy pistolet biura",
+            "Standardowy pistolet służbowy 9 mm z precyzyjnym gwintowaniem lufy.",
+            2
+          ],
+          "Armor": [
+            "Dyskretna kamizelka kevlarowa biura",
+            "Niskoprofilowa kamizelka balistyczna noszona pod garniturem agencji.",
+            2
+          ],
+          "Top": [
+            "Ciemny trencz i krawat",
+            "Profesjonalny garnitur polowy biura z podszewką tłumiącą zjawiska okultystyczne.",
+            2
+          ],
+          "Bottom": [
+            "Dopasowane spodnie polowe",
+            "Wzmocnione grafitowe spodnie przystosowane do intensywnych śledztw.",
+            1
+          ],
+          "Gloves": [
+            "Skórzane rękawice podszyte nitrylem",
+            "Izolowane rękawice chroniące przed skażeniem kontaktowym.",
+            1
+          ],
+          "Shoes": [
+            "Wypolerowane oxfordy polowe",
+            "Wzmocnione skórzane buty na gumowej podeszwie.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Quarantine Containment Engineer": {
+    "description": "Heavy hazmat and containment specialist equipped with spatial anchoring tools, suppression foam, and reality barrier emitters.",
+    "starting_items": [
+      [
+        "Emergency Ward Pylon",
+        "Tool",
+        "Deployable tripod emitter establishing a temporary spatial stability zone.",
+        2
+      ],
+      [
+        "Pressurized Suppression Foam",
+        "Consumable",
+        "Aerosol canister spraying fast-hardening anomalous barrier foam.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Hazmat Respirator Helmet",
+        "Full-face positive pressure respirator with filtered air intake.",
+        2
+      ],
+      "Weapon": [
+        "Arc-Discharge Stun Baton",
+        "Heavy telescoping baton delivering pulsed electromagnetic shock.",
+        2
+      ],
+      "Armor": [
+        "Insulated Hazmat Exosuit",
+        "Heavy hermetically sealed hazard containment suit.",
+        4
+      ],
+      "Top": [
+        "Rubberized Utility Overalls",
+        "Chemical and tear-resistant protective workwear.",
+        2
+      ],
+      "Bottom": [
+        "Reinforced Hazmat Trousers",
+        "Heavy insulated overalls with radiation-reflective layering.",
+        2
+      ],
+      "Gloves": [
+        "Heavy Insulated Gauntlets",
+        "Thick rubber-and-kevlar gloves protecting against energy discharge.",
+        2
+      ],
+      "Shoes": [
+        "Hazard Chemical Boots",
+        "Heavy vulcanized rubber boots with puncture-proof soles.",
+        2
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Jurutera Pengekangan Kuarantin",
+        "description": "Pakar bahan berbahaya dan pengekangan yang dilengkapi peralatan sauh ruang, buih penindas, dan pemancar sekatan realiti.",
+        "starter_gear": {
+          "Head": [
+            "Topeng Pernafasan Hazmat",
+            "Topeng pernafasan tekanan positif muka penuh dengan saluran masuk udara bertapis.",
+            2
+          ],
+          "Weapon": [
+            "Belantan Pegun Nyahcas Arka",
+            "Belantan teleskopik berat yang melepaskan kejutan elektromagnet berdenyut.",
+            2
+          ],
+          "Armor": [
+            "Eksosut Hazmat Berpenebat",
+            "Sut pembendung bahaya berat yang kedap udara sepenuhnya.",
+            4
+          ],
+          "Top": [
+            "Baju Ganding Utiliti Bergetah",
+            "Pakaian kerja pelindung yang kalis bahan kimia dan koyakan.",
+            2
+          ],
+          "Bottom": [
+            "Seluar Hazmat Diperkukuh",
+            "Seluar ganding bertebat berat dengan lapisan pemantul sinaran.",
+            2
+          ],
+          "Gloves": [
+            "Sarung Tangan Panjang Bertebat Berat",
+            "Sarung tangan getah dan kevlar tebal yang melindungi daripada nyahcas tenaga.",
+            2
+          ],
+          "Shoes": [
+            "But Bahan Kimia Bahaya",
+            "But getah tervulkan berat dengan tapak kalis tusukan.",
+            2
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Inżynier zabezpieczeń kwarantanny",
+        "description": "Ciężki specjalista ds. skażeń i powstrzymywania zagrożeń, wyposażony w kotwice przestrzenne, pianę tłumiącą i emitery barier rzeczywistości.",
+        "starter_gear": {
+          "Head": [
+            "Kask z respiratorem hazmat",
+            "Pełnotwarzowy respirator nadciśnieniowy z filtrowanym wlotem powietrza.",
+            2
+          ],
+          "Weapon": [
+            "Pałka ogłuszająca z wyładowaniem łukowym",
+            "Ciężka pałka teleskopowa generująca impulsowe porażenie elektromagnetyczne.",
+            2
+          ],
+          "Armor": [
+            "Izolowany egzoszkielet hazmat",
+            "Ciężki, hermetycznie uszczelniony skafander ochronny.",
+            4
+          ],
+          "Top": [
+            "Gumowany kombinezon roboczy",
+            "Odzież ochronna odporna na chemikalia i rozdarcia.",
+            2
+          ],
+          "Bottom": [
+            "Wzmocnione spodnie hazmat",
+            "Ciężkie ocieplane spodnie z powłoką odbijającą promieniowanie.",
+            2
+          ],
+          "Gloves": [
+            "Ciężkie rękawice izolowane",
+            "Grube rękawice z gumy i kevlaru chroniące przed wyładowaniami energii.",
+            2
+          ],
+          "Shoes": [
+            "Buty chemoodporne",
+            "Ciężkie wulkanizowane buty gumowe z podeszwą odporną na przebicia.",
+            2
+          ]
+        }
+      }
+    }
+  },
+  "Occult Precision Marksman": {
+    "description": "Precision suppression marksman neutralizing anomalous vectors from overwatch perches with talisman-inscribed ballistic ammunition.",
+    "starting_items": [
+      [
+        "Runic Precision Monocular",
+        "Tool",
+        "Compact spotter scope revealing ethereal silhouettes through smoke and walls.",
+        2
+      ],
+      [
+        "Consecrated Silver Magazine",
+        "Consumable",
+        "Extended magazine packed with silver-cored ammunition.",
+        2
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Tactical Ballistic Cap",
+        "Low-profile cap with integrated comms clip.",
+        1
+      ],
+      "Weapon": [
+        "Suppressed Scout Carbine",
+        "Compact semi-automatic rifle equipped with a specialized sound and flash suppressor.",
+        3
+      ],
+      "Armor": [
+        "Modular Plate Carrier",
+        "Lightweight ballistic vest allowing unrestricted arm movement.",
+        2
+      ],
+      "Top": [
+        "Weather-Resistant Windbreaker",
+        "Dark matte windbreaker masking thermal signature.",
+        1
+      ],
+      "Bottom": [
+        "Weatherproof Utility Trousers",
+        "Water-repellent combat trousers with zippered pockets.",
+        1
+      ],
+      "Gloves": [
+        "Shooter Grip Gloves",
+        "Precision shooting gloves with tactile index finger pads.",
+        1
+      ],
+      "Shoes": [
+        "All-Terrain Field Boots",
+        "Silent tread boots providing stable footing on damp concrete.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Penembak Jitu Okult",
+        "description": "Penembak tepat penindas yang meneutralkan vektor anomali dari kedudukan tinjau tinggi menggunakan peluru balistik berukir azimat.",
+        "starter_gear": {
+          "Head": [
+            "Topi Balistik Taktikal",
+            "Topi profil rendah dengan klip komunikasi bersepadu.",
+            1
+          ],
+          "Weapon": [
+            "Karbin Peninjau Berperedam",
+            "Raifal separa automatik padat yang dilengkapi peredam bunyi dan kilat khusus.",
+            3
+          ],
+          "Armor": [
+            "Pembawa Plat Modular",
+            "Ves balistik ringan yang membolehkan pergerakan lengan tanpa kekangan.",
+            2
+          ],
+          "Top": [
+            "Baju Penahan Angin Kalis Cuaca",
+            "Jaket penahan angin hitam kusam yang menyembunyikan tandatangan haba.",
+            1
+          ],
+          "Bottom": [
+            "Seluar Utiliti Kalis Cuaca",
+            "Seluar tempur kalis air dengan poket berzip.",
+            1
+          ],
+          "Gloves": [
+            "Sarung Tangan Cengkaman Penembak",
+            "Sarung tangan menembak berketepatan tinggi dengan pad jari telunjuk taktil.",
+            1
+          ],
+          "Shoes": [
+            "But Medan Serba Rupa Bumi",
+            "But bertapak senyap yang memberikan pijakan stabil di atas konkrit lembap.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Okultystyczny strzelec wyborowy",
+        "description": "Strzelec precyzyjny neutralizujący wektory anomalne z pozycji obserwacyjnych za pomocą amunicji grawerowanej talizmanami.",
+        "starter_gear": {
+          "Head": [
+            "Taktyczna czapka balistyczna",
+            "Niskoprofilowa czapka ze zintegrowanym klipsem na mikrofon słuchawki.",
+            1
+          ],
+          "Weapon": [
+            "Wytłumiony karabinek zwiadowczy",
+            "Kompaktowy karabin samopowtarzalny z dedykowanym tłumikiem dźwięku i płomienia.",
+            3
+          ],
+          "Armor": [
+            "Modułowa kamizelka typu plate carrier",
+            "Lekka kamizelka balistyczna zapewniająca pełną swobodę ruchów ramion.",
+            2
+          ],
+          "Top": [
+            "Wodoodporna wiatrówka",
+            "Ciemna matowa wiatrówka maskująca sygnaturę termiczną.",
+            1
+          ],
+          "Bottom": [
+            "Wodoodporne bojówki użytkowe",
+            "Wodoodporne spodnie bojowe z kieszeniami zapinanymi na zamek.",
+            1
+          ],
+          "Gloves": [
+            "Rękawice strzeleckie o wysokiej chwytności",
+            "Precyzyjne rękawice strzeleckie z czułymi opuszkami na palcu wskazującym.",
+            1
+          ],
+          "Shoes": [
+            "Terenowe buty polowe",
+            "Buty z cichym bieżnikiem zapewniające stabilne oparcie na wilgotnym betonie.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Bureau Aegis Esper": {
+    "description": "Regulated psychic liaison channeling sanctioned mental barriers and kinetic disruption fields under strict containment oversight.",
+    "starting_items": [
+      [
+        "Cognitive Stabilizer Ampoule",
+        "Consumable",
+        "Fast-acting neuro-sedative dampening psychological terror.",
+        1
+      ],
+      [
+        "Bureau Mental Dampener Ring",
+        "Tool",
+        "Electromagnetic ring providing resistance to mental incursions.",
+        2
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Polarized Cognito-Filter Glasses",
+        "Bureau-issue anti-memetic eyewear filtering anomalous visual noise.",
+        1
+      ],
+      "Weapon": [
+        "Kinetic Force Baton",
+        "Reinforced alloy baton weighted with kinetic force-damping coils.",
+        2
+      ],
+      "Armor": [
+        "Bureau Ballistic Trench Under-Rig",
+        "Reinforced weave harness designed for rapid urban containment.",
+        2
+      ],
+      "Top": [
+        "Bureau Field Inspector Blazer",
+        "Structured dark blazer bearing a concealed municipal clearance pin.",
+        1
+      ],
+      "Bottom": [
+        "Tailored Charcoal Bureau Slacks",
+        "Reinforced wool-blend agency slacks tailored for active pursuit.",
+        1
+      ],
+      "Gloves": [
+        "Tactile Trigger-Guard Gauntlets",
+        "Precision contractor gloves engineered for recoil control.",
+        1
+      ],
+      "Shoes": [
+        "Polished Steel-Toe Agency Oxfords",
+        "Dress oxfords concealing puncture-resistant soles and ankle support.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Esper Aegis Biro",
+        "description": "Pegawai psikik berkanun yang menjana perisai minda berdaftar dan medan gangguan kinetik di bawah pengawasan pengekangan ketat.",
+        "starter_gear": {
+          "Head": [
+            "Cermin Mata Penapis Kognitif Berkutub",
+            "Cermin mata anti-memetik keluaran biro yang menapis gangguan visual anomali.",
+            1
+          ],
+          "Weapon": [
+            "Belantan Daya Kinetik",
+            "Belantan aloi diperkukuh yang dibratkan dengan gelung peredam daya kinetik.",
+            2
+          ],
+          "Armor": [
+            "Abah-Abah Bawah Kot Parit Balistik Biro",
+            "Abah-abah tenunan bertetulang yang direka untuk kurungan pantas di kawasan bandar.",
+            2
+          ],
+          "Top": [
+            "Blazer Pemeriksa Medan Biro",
+            "Blazer gelap berstruktur yang menyemat pin pelepasan perbandaran tersembunyi.",
+            1
+          ],
+          "Bottom": [
+            "Seluar Kemas Arang Terpasang Biro",
+            "Seluar agensi campuran bulu diperkukuh yang disesuaikan untuk pengejaran aktif.",
+            1
+          ],
+          "Gloves": [
+            "Sarung Tangan Pelindung Picu Taktil",
+            "Sarung tangan kontraktor berketepatan tinggi yang direka untuk mengawal sentakan senjata.",
+            1
+          ],
+          "Shoes": [
+            "Kasut Oxford Agensi Berhujung Keluli Berkilat",
+            "Kasut oxford formal yang menyembunyikan tapak kalis tusukan dan sokongan buku lali.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Esper tarczy biura",
+        "description": "Zarejestrowany łącznik parapsychiczny manifestujący autoryzowane bariery mentalne i pola kinetyczne pod ścisłym nadzorem powstrzymywania.",
+        "starter_gear": {
+          "Head": [
+            "Okulary z filtrem kognitywnym",
+            "Służbowe okulary antymemetyczne odfiltrowujące anomalny szum wizualny.",
+            1
+          ],
+          "Weapon": [
+            "Kinetyczna pałka szturmowa",
+            "Wzmocniona pałka ze stopów metali z wewnętrznymi cewkami tłumiącymi siłę uderzenia.",
+            2
+          ],
+          "Armor": [
+            "Podpłaszczowa uprząż balistyczna biura",
+            "Wzmocniona uprząż zaprojektowana do szybkich pacyfikacji w terenie miejskim.",
+            2
+          ],
+          "Top": [
+            "Marynarka inspektora polowego biura",
+            "Ciemna usztywniana marynarka ze schowaną wpiętą odznaką miejską.",
+            1
+          ],
+          "Bottom": [
+            "Dopasowane grafitowe spodnie biura",
+            "Wzmocnione wełniane spodnie agencji skrojone do pościgów w terenie.",
+            1
+          ],
+          "Gloves": [
+            "Czułe rękawice strzeleckie",
+            "Precyzyjne rękawice kontraktowe zaprojektowane z myślą o pełnej kontroli odrzutu.",
+            1
+          ],
+          "Shoes": [
+            "Wypolerowane oxfordy agencji z blachą",
+            "Eleganckie półbuty z ukrytą wkładką antyprzebiciową i usztywnieniem kostki.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Asset Recovery Operator": {
+    "description": "High-clearance conglomerate strike operative clad in Centurion composite plate, sweeping breach floors with optic-linked VX-4 smart carbines.",
+    "starting_items": [
+      [
+        "VitaSeal Combat Stim-Injector",
+        "Consumable",
+        "Medical-grade synthetic adrenaline auto-injector restoring stamina and pain tolerance.",
+        1
+      ],
+      [
+        "Shaped Vault-Breaching Charge",
+        "Consumable",
+        "Cleanroom-engineered directional charge calibrated to shear sealed containment doors.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "OptiLink Mk.III Telemetry Visor",
+        "Augmented-reality tactical visor streaming live spatial threat vectors and squad biometrics.",
+        1
+      ],
+      "Weapon": [
+        "VX-4 Smart Carbine",
+        "Short-stroke gas-piston smart carbine linking ballistic drop compensation to optic visors.",
+        3
+      ],
+      "Armor": [
+        "Centurion Composite Plate Rig",
+        "Ceramic-polymer chest carrier engineered in cleanrooms for multi-hit anomaly suppression.",
+        3
+      ],
+      "Top": [
+        "Centurion Matte-Carbon Operator Shirt",
+        "Breathable ripstop combat shirt with reinforced ballistic-weave shoulder yokes.",
+        1
+      ],
+      "Bottom": [
+        "Centurion Articulated Operator Trousers",
+        "Ergonomic ripstop tactical trousers with integrated magnetic sidearm mounts.",
+        2
+      ],
+      "Gloves": [
+        "OptiLink Haptic Smart-Link Gloves",
+        "Conductive synthetic gloves syncing weapon grip telemetry directly to visor reticles.",
+        1
+      ],
+      "Shoes": [
+        "Centurion Shock-Damped Assault Boots",
+        "Lightweight composite assault boots built for rapid stairwell insertion and drop landings.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Operatif Pemulihan Aset",
+        "description": "Operatif gempur konglomerat berkelulusan tinggi berpakaian plat komposit Centurion, menyapu aras pencerobohan dengan karbina pintar VX-4 berpaut optik.",
+        "starter_gear": {
+          "Head": [
+            "Visor Telemetri OptiLink Mk.III",
+            "Visor taktikal realiti terimbuh yang menstrimkan vektor ancaman ruang dan biometrik skuad secara langsung.",
+            1
+          ],
+          "Weapon": [
+            "Karbina Pintar VX-4",
+            "Karbina pintar omboh gas lejang pendek yang memautkan pampasan balistik ke visor optik.",
+            3
+          ],
+          "Armor": [
+            "Rig Plat Komposit Centurion",
+            "Pembawa plat dada seramik-polimer yang direka di bilik bersih untuk menahan serangan anomali berulang.",
+            3
+          ],
+          "Top": [
+            "Kemeja Pengendali Karbon Kusam Centurion",
+            "Kemeja tempur ripstop bernafas dengan bahu diperkukuh tenunan balistik.",
+            1
+          ],
+          "Bottom": [
+            "Seluar Pengendali Berartikulasi Centurion",
+            "Seluar taktikal ripstop ergonomik dengan cagak senjata sisi bermagnet bersepadu.",
+            2
+          ],
+          "Gloves": [
+            "Sarung Tangan Pautan Pintar Haptik OptiLink",
+            "Sarung tangan sintetik konduktif yang menyelaraskan telemetri genggaman senjata terus ke visor.",
+            1
+          ],
+          "Shoes": [
+            "But Serbuan Redaman Kejutan Centurion",
+            "But serbuan komposit ringan yang dibina untuk kemasukan tangga pantas dan pendaratan tinggi.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Operator Odzyskiwania Aktywów",
+        "description": "Wysoko uprawniony operator szturmowy konglomeratu w pancerzu Centurion, czyszczący strefy wyłomu karabinkiem inteligentnym VX-4.",
+        "starter_gear": {
+          "Head": [
+            "Wizjer telemetryczny OptiLink Mk.III",
+            "Taktyczny wizjer rozszerzonej rzeczywistości przesyłający na żywo wektory zagrożeń i biometrię oddziału.",
+            1
+          ],
+          "Weapon": [
+            "Karabinek inteligentny VX-4",
+            "Tłokowy karabinek inteligentny łączący kompensację opadu pocisku z wizjerem optycznym.",
+            3
+          ],
+          "Armor": [
+            "Kompozytowa kamizelka płytowa Centurion",
+            "Ceramiczno-polimerowy noszak płyt zaprojektowany w sterylnych laboratoriach do ochrony przed anomaliami.",
+            3
+          ],
+          "Top": [
+            "Koszula operatorska Centurion z matowego włókna",
+            "Oddychająca koszula bojowa ripstop ze wzmocnionymi ramionami ze splotu balistycznego.",
+            1
+          ],
+          "Bottom": [
+            "Profilowane spodnie operatorskie Centurion",
+            "Ergonomiczne spodnie taktyczne ripstop ze zintegrowanymi uchwytami magnetycznymi na broń boczną.",
+            2
+          ],
+          "Gloves": [
+            "Rękawice haptyczne OptiLink Smart-Link",
+            "Przewodzące rękawice syntetyczne synchronizujące chwyt broni bezpośrednio z celownikiem wizjera.",
+            1
+          ],
+          "Shoes": [
+            "Buty szturmowe Centurion z tłumieniem wstrząsów",
+            "Lekkie kompozytowe buty szturmowe stworzone do szybkich wejść po klatkach schodowych.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Applied Ordnance Specialist": {
+    "description": "Special-projects weapons technician deploying PC-12 directed-pulse scatterguns, high-density stasis cells, and Meridian exo-weave rigs in live containment zones.",
+    "starting_items": [
+      [
+        "Solstice Stasis Capacitor Cell",
+        "Tool",
+        "High-density capacitor cell overcharging directed-energy emitters and containment locks.",
+        2
+      ],
+      [
+        "Resonance Null-Pulse Grenade",
+        "Consumable",
+        "Precision electromagnetic pulse canister collapsing localized anomalous fields.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "VX-Series Ballistic Respirator Mask",
+        "Matte-carbon half-mask filtering anomalous particulate miasma during high-rise breaches.",
+        1
+      ],
+      "Weapon": [
+        "PC-12 Directed-Pulse Shotgun",
+        "Electromagnetic scattergun projecting focused kinetic-arc bursts against unstable entities.",
+        3
+      ],
+      "Armor": [
+        "Meridian Exo-Weave Tactical Vest",
+        "Serialized load-bearing vest fitted with magnetic caseless magazine caddies.",
+        3
+      ],
+      "Top": [
+        "Obsidian Asymmetric Techwear Coat",
+        "Weather-sealed matte-black shell jacket with concealed cable routing for field sensors.",
+        2
+      ],
+      "Bottom": [
+        "Centurion Articulated Operator Trousers",
+        "Ergonomic ripstop tactical trousers with integrated magnetic sidearm mounts.",
+        2
+      ],
+      "Gloves": [
+        "Centurion Carbon-Knuckle Gauntlets",
+        "Molded carbon-knuckle tactical gloves engineered for zero-slip recoil control.",
+        1
+      ],
+      "Shoes": [
+        "Obsidian Silent-Tread Tech High-Tops",
+        "Acoustic-damped urban striders with high-grip polymer soles for glass and marble floors.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Pakar Persenjataan Gunaan",
+        "description": "Juruteknik senjata projek khas yang mengatur senapang patah denyutan PC-12, sel stasis berketumpatan tinggi, dan rig tenunan ekso Meridian di zon pembendungan aktif.",
+        "starter_gear": {
+          "Head": [
+            "Topeng Pernafasan Balistik Siri-VX",
+            "Topeng separuh karbon kusam yang menapis miasma zarah anomali semasa serbuan bangunan tinggi.",
+            1
+          ],
+          "Weapon": [
+            "Senapang Patah Denyutan Terarah PC-12",
+            "Senapang tabur elektromagnet yang memancarkan letusan arka kinetik terfokus terhadap entiti tidak stabil.",
+            3
+          ],
+          "Armor": [
+            "Ves Taktikal Tenunan Ekso Meridian",
+            "Ves galas beban bernombor siri yang dilengkapi pemegang kelopak tanpa kelongsong bermagnet.",
+            3
+          ],
+          "Top": [
+            "Kot Techwear Asimetri Obsidian",
+            "Jaket luar hitam kusam kalis cuaca dengan laluan kabel tersembunyi untuk sensor lapangan.",
+            2
+          ],
+          "Bottom": [
+            "Seluar Pengendali Berartikulasi Centurion",
+            "Seluar taktikal ripstop ergonomik dengan cagak senjata sisi bermagnet bersepadu.",
+            2
+          ],
+          "Gloves": [
+            "Sarung Tangan Berbuku Karbon Centurion",
+            "Sarung tangan taktikal buku karbon acuan untuk kawalan sentakan tanpa gelincir.",
+            1
+          ],
+          "Shoes": [
+            "Kasut Tinggi Tapak Senyap Obsidian",
+            "Kasut taktikal bandar berperedam bunyi dengan tapak polimer cengkaman tinggi untuk lantai marmar.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Specjalista Uzbrojenia Stosowanego",
+        "description": "Technik uzbrojenia projektów specjalnych wykorzystujący strzelby impulsowe PC-12, ogniwa stazy oraz kamizelki Meridian Exo-Weave.",
+        "starter_gear": {
+          "Head": [
+            "Balistyczna półmaska filtrująca serii VX",
+            "Matowowęglowa półmaska filtrująca anomalne aerozole podczas szturmów wysokościowych.",
+            1
+          ],
+          "Weapon": [
+            "Strzelba impulsowa PC-12",
+            "Elektromagnetyczna strzelba emitująca skupione impulsy kinetyczne przeciw niestabilnym bytom.",
+            3
+          ],
+          "Armor": [
+            "Kamizelka taktyczna Meridian Exo-Weave",
+            "Numerowana kamizelka taktyczna z magnetycznymi ładownicami na amunicję bezłuskową.",
+            3
+          ],
+          "Top": [
+            "Asymetryczna kurtka techwear Obsidian",
+            "Wodoszczelna, matowoczarna kurtka techniczna z ukrytymi kanałami na przewody czujników.",
+            2
+          ],
+          "Bottom": [
+            "Profilowane spodnie operatorskie Centurion",
+            "Ergonomiczne spodnie taktyczne ripstop ze zintegrowanymi uchwytami magnetycznymi na broń boczną.",
+            2
+          ],
+          "Gloves": [
+            "Rękawice taktyczne Centurion z karbonowymi kostkami",
+            "Profilowane rękawice z osłonami kłykci z włókna węglowego zapewniające pewną kontrolę odrzutu.",
+            1
+          ],
+          "Shoes": [
+            "Ciche buty wysokie Obsidian Tech",
+            "Wygłuszone buty miejskie z podeszwą polimerową o wysokiej przyczepności na szkle i marmurze.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Executive Containment Agent": {
+    "description": "Discreet C-suite containment troubleshooter combining bespoke Obsidian ballisticweave tailoring with a Solstice monomolecular blade to secure high-value specimens.",
+    "starting_items": [
+      [
+        "Cryo-Lock Specimen Capsule",
+        "Tool",
+        "Vacuum-insulated cryogenic cylinder for transporting volatile anomalous cores intact.",
+        2
+      ],
+      [
+        "Micro-Refraction Optical Clip",
+        "Tool",
+        "Lapel light-bending emitter softening visual silhouette across glass corridors.",
+        2
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Meridian Carbon-Weave Comms Headset",
+        "Low-profile carbon-fiber earpiece with encrypted satellite telemetry uplink.",
+        1
+      ],
+      "Weapon": [
+        "Solstice Monomolecular Katana",
+        "Laser-honed high-carbon alloy blade balanced to shear dense anomalous carapace.",
+        2
+      ],
+      "Armor": [
+        "Obsidian Ballisticweave Duster",
+        "Tailored high-collar longcoat lined with flexible aramid-nanotube ballistic panels.",
+        3
+      ],
+      "Top": [
+        "Solstice Tailored Security Blazer",
+        "Structured executive security jacket cut for concealed holsters and unrestricted draw.",
+        2
+      ],
+      "Bottom": [
+        "Solstice Aramid-Stitched Executive Slacks",
+        "Sharp dark dress slacks woven from slash-resistant aramid fibers for high-floor operations.",
+        1
+      ],
+      "Gloves": [
+        "OptiLink Haptic Smart-Link Gloves",
+        "Conductive synthetic gloves syncing weapon grip telemetry directly to visor reticles.",
+        1
+      ],
+      "Shoes": [
+        "Obsidian Silent-Tread Tech High-Tops",
+        "Acoustic-damped urban striders with high-grip polymer soles for glass and marble floors.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Ejen Pembendungan Eksekutif",
+        "description": "Penyelesai krisis pembendungan berprofil tinggi yang menggabungkan jahitan balistik Obsidian bersama bilah monomolekul Solstice bagi mengamankan spesimen bernilai tinggi.",
+        "starter_gear": {
+          "Head": [
+            "Set Kepala Komunikasi Tenunan Karbon Meridian",
+            "Alat dengar gentian karbon berprofil rendah dengan pautan naik telemetri satelit tersulit.",
+            1
+          ],
+          "Weapon": [
+            "Katana Monomolekul Solstice",
+            "Bilah aloi karbon tinggi terasah laser yang diseimbangkan untuk membelah cangkerang anomali.",
+            2
+          ],
+          "Armor": [
+            "Kot Labuh Tenunan Balistik Obsidian",
+            "Kot labuh berkolar tinggi yang dilapisi panel balistik tiub nano aramid anjal.",
+            3
+          ],
+          "Top": [
+            "Blazer Keselamatan Terpasang Solstice",
+            "Jaket keselamatan eksekutif berstruktur yang dipotong khas untuk sarung senjata tersembunyi.",
+            2
+          ],
+          "Bottom": [
+            "Seluar Eksekutif Jahitan Aramid Solstice",
+            "Seluar kemas gelap yang ditenun daripada gentian aramid tahan hiris untuk operasi aras tinggi.",
+            1
+          ],
+          "Gloves": [
+            "Sarung Tangan Pautan Pintar Haptik OptiLink",
+            "Sarung tangan sintetik konduktif yang menyelaraskan telemetri genggaman senjata terus ke visor.",
+            1
+          ],
+          "Shoes": [
+            "Kasut Tinggi Tapak Senyap Obsidian",
+            "Kasut taktikal bandar berperedam bunyi dengan tapak polimer cengkaman tinggi untuk lantai marmar.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Agent Zabezpieczeń Zarządu",
+        "description": "Dyskretny agent ds. incydentów wysokiego szczebla łączący krawiectwo balistyczne Obsidian z monomolekularną kataną Solstice.",
+        "starter_gear": {
+          "Head": [
+            "Zestaw słuchawkowy Meridian z plecionki węglowej",
+            "Niskoprofilowa słuchawka z włókna węglowego z szyfrowanym łączem satelitarnym.",
+            1
+          ],
+          "Weapon": [
+            "Katana monomolekularna Solstice",
+            "Ostrzona laserowo klinga ze stopu wysokowęglowego wyważona do cięcia anomalnych pancerzy.",
+            2
+          ],
+          "Armor": [
+            "Płaszcz balistyczny Obsidian",
+            "Skrojony na miarę płaszcz z wysokim kołnierzem, podszyty elastycznymi panelami z nanorurek aramidowych.",
+            3
+          ],
+          "Top": [
+            "Skrojona marynarka ochrony Solstice",
+            "Elegancka marynarka ochrony zarządu skrojona pod ukryte kabury i swobodne dobycie broni.",
+            2
+          ],
+          "Bottom": [
+            "Spodnie wizytowe Solstice ze szwami aramidowymi",
+            "Eleganckie ciemne spodnie utkane z odpornych na przecięcia włókien aramidowych.",
+            1
+          ],
+          "Gloves": [
+            "Rękawice haptyczne OptiLink Smart-Link",
+            "Przewodzące rękawice syntetyczne synchronizujące chwyt broni bezpośrednio z celownikiem wizjera.",
+            1
+          ],
+          "Shoes": [
+            "Ciche buty wysokie Obsidian Tech",
+            "Wygłuszone buty miejskie z podeszwą polimerową o wysokiej przyczepności na szkle i marmurze.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Overwatch Telemetry Specialist": {
+    "description": "High-altitude marksman networked into orbital sensor feeds, neutralizing apex entities from skyline vantage points with an SR-88 gauss precision rifle.",
+    "starting_items": [
+      [
+        "Orbital Telemetry Uplink Dart",
+        "Tool",
+        "Micro-transponder sensor dart painting live target vectors onto squad visors.",
+        2
+      ],
+      [
+        "Sub-Zero Sabot Magazine",
+        "Consumable",
+        "Thermal-sinking sabot rounds that flash-chill anomalous tissue on impact.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "OptiLink Mk.III Telemetry Visor",
+        "Augmented-reality tactical visor streaming live spatial threat vectors and squad biometrics.",
+        1
+      ],
+      "Weapon": [
+        "SR-88 Gauss Precision Rifle",
+        "Coil-assisted electromagnetic marksman rifle built for silent overwatch across city blocks.",
+        3
+      ],
+      "Armor": [
+        "Centurion Composite Plate Rig",
+        "Ceramic-polymer chest carrier engineered in cleanrooms for multi-hit anomaly suppression.",
+        3
+      ],
+      "Top": [
+        "Centurion Matte-Carbon Operator Shirt",
+        "Breathable ripstop combat shirt with reinforced ballistic-weave shoulder yokes.",
+        1
+      ],
+      "Bottom": [
+        "Solstice Aramid-Stitched Executive Slacks",
+        "Sharp dark dress slacks woven from slash-resistant aramid fibers for high-floor operations.",
+        1
+      ],
+      "Gloves": [
+        "Centurion Carbon-Knuckle Gauntlets",
+        "Molded carbon-knuckle tactical gloves engineered for zero-slip recoil control.",
+        1
+      ],
+      "Shoes": [
+        "Centurion Shock-Damped Assault Boots",
+        "Lightweight composite assault boots built for rapid stairwell insertion and drop landings.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Pakar Telemetri Pemantauan",
+        "description": "Penembak tepat aras tinggi yang dirangkaikan ke suapan sensor orbit, meneutralkan entiti puncak dari sudut langit menggunakan raifal ketepatan gauss SR-88.",
+        "starter_gear": {
+          "Head": [
+            "Visor Telemetri OptiLink Mk.III",
+            "Visor taktikal realiti terimbuh yang menstrimkan vektor ancaman ruang dan biometrik skuad secara langsung.",
+            1
+          ],
+          "Weapon": [
+            "Raifal Ketepatan Gauss SR-88",
+            "Raifal penembak tepat elektromagnet berbantu gegelung untuk pemantauan senyap merentasi blok bandar.",
+            3
+          ],
+          "Armor": [
+            "Rig Plat Komposit Centurion",
+            "Pembawa plat dada seramik-polimer yang direka di bilik bersih untuk menahan serangan anomali berulang.",
+            3
+          ],
+          "Top": [
+            "Kemeja Pengendali Karbon Kusam Centurion",
+            "Kemeja tempur ripstop bernafas dengan bahu diperkukuh tenunan balistik.",
+            1
+          ],
+          "Bottom": [
+            "Seluar Eksekutif Jahitan Aramid Solstice",
+            "Seluar kemas gelap yang ditenun daripada gentian aramid tahan hiris untuk operasi aras tinggi.",
+            1
+          ],
+          "Gloves": [
+            "Sarung Tangan Berbuku Karbon Centurion",
+            "Sarung tangan taktikal buku karbon acuan untuk kawalan sentakan tanpa gelincir.",
+            1
+          ],
+          "Shoes": [
+            "But Serbuan Redaman Kejutan Centurion",
+            "But serbuan komposit ringan yang dibina untuk kemasukan tangga pantas dan pendaratan tinggi.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Specjalista Telemetrii i Wsparcia Ogniowego",
+        "description": "Strzelec wyborowy podłączony do orbitalnej sieci czujników, eliminujący zagrożenia z dachów wieżowców karabinem Gaussa SR-88.",
+        "starter_gear": {
+          "Head": [
+            "Wizjer telemetryczny OptiLink Mk.III",
+            "Taktyczny wizjer rozszerzonej rzeczywistości przesyłający na żywo wektory zagrożeń i biometrię oddziału.",
+            1
+          ],
+          "Weapon": [
+            "Karabin wyborowy Gaussa SR-88",
+            "Wspomagany cewkowo elektromagnetyczny karabin wyborowy do cichego wsparcia z wysokości.",
+            3
+          ],
+          "Armor": [
+            "Kompozytowa kamizelka płytowa Centurion",
+            "Ceramiczno-polimerowy noszak płyt zaprojektowany w sterylnych laboratoriach do ochrony przed anomaliami.",
+            3
+          ],
+          "Top": [
+            "Koszula operatorska Centurion z matowego włókna",
+            "Oddychająca koszula bojowa ripstop ze wzmocnionymi ramionami ze splotu balistycznego.",
+            1
+          ],
+          "Bottom": [
+            "Spodnie wizytowe Solstice ze szwami aramidowymi",
+            "Eleganckie ciemne spodnie utkane z odpornych na przecięcia włókien aramidowych.",
+            1
+          ],
+          "Gloves": [
+            "Rękawice taktyczne Centurion z karbonowymi kostkami",
+            "Profilowane rękawice z osłonami kłykci z włókna węglowego zapewniające pewną kontrolę odrzutu.",
+            1
+          ],
+          "Shoes": [
+            "Buty szturmowe Centurion z tłumieniem wstrząsów",
+            "Lekkie kompozytowe buty szturmowe stworzone do szybkich wejść po klatkach schodowych.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Heavy Loss-Prevention Vanguard": {
+    "description": "Armored containment spearhead anchoring vault lockdowns in reinforced Meridian exo-weave with a Titan-IV piezo maul and ballistic entry shield.",
+    "starting_items": [
+      [
+        "Polymer Plate-Bonding Aerosol",
+        "Consumable",
+        "Rapid-curing structural resin sealing micro-fractures across composite armor plates.",
+        2
+      ],
+      [
+        "High-Decibel Concussion Canister",
+        "Consumable",
+        "Directional acoustic-flash charge staggering hostile entities in enclosed corridors.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "VX-Series Ballistic Respirator Mask",
+        "Matte-carbon half-mask filtering anomalous particulate miasma during high-rise breaches.",
+        1
+      ],
+      "Weapon": [
+        "Titan-IV Piezo Breaching Maul",
+        "Heavy alloy breaching maul housing piezo-kinetic impact cells inside a weighted head.",
+        3
+      ],
+      "Armor": [
+        "Meridian Exo-Weave Tactical Vest",
+        "Serialized load-bearing vest fitted with magnetic caseless magazine caddies.",
+        4
+      ],
+      "Top": [
+        "Obsidian Asymmetric Techwear Coat",
+        "Weather-sealed matte-black shell jacket with concealed cable routing for field sensors.",
+        2
+      ],
+      "Bottom": [
+        "Centurion Articulated Operator Trousers",
+        "Ergonomic ripstop tactical trousers with integrated magnetic sidearm mounts.",
+        2
+      ],
+      "Gloves": [
+        "Centurion Carbon-Knuckle Gauntlets",
+        "Molded carbon-knuckle tactical gloves engineered for zero-slip recoil control.",
+        1
+      ],
+      "Shoes": [
+        "Centurion Shock-Damped Assault Boots",
+        "Lightweight composite assault boots built for rapid stairwell insertion and drop landings.",
+        1
+      ],
+      "Shield": [
+        "Titan-Series Alloy Breaching Shield",
+        "Ballistic alloy entry barrier with an integrated polarized view-port and stun strip.",
+        2
+      ]
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Barisan Hadapan Pencegahan Kerugian Berat",
+        "description": "Peneraju pembendungan berperisai yang mengawal penutupan bilik kebal dalam tenunan ekso Meridian bersama tukul piezo Titan-IV dan perisai serbuan aloi.",
+        "starter_gear": {
+          "Head": [
+            "Topeng Pernafasan Balistik Siri-VX",
+            "Topeng separuh karbon kusam yang menapis miasma zarah anomali semasa serbuan bangunan tinggi.",
+            1
+          ],
+          "Weapon": [
+            "Tukul Pemecah Piezo Titan-IV",
+            "Tukul pemecah aloi berat yang menempatkan sel impak piezo-kinetik di dalam kepalanya.",
+            3
+          ],
+          "Armor": [
+            "Ves Taktikal Tenunan Ekso Meridian",
+            "Ves galas beban bernombor siri yang dilengkapi pemegang kelopak tanpa kelongsong bermagnet.",
+            4
+          ],
+          "Top": [
+            "Kot Techwear Asimetri Obsidian",
+            "Jaket luar hitam kusam kalis cuaca dengan laluan kabel tersembunyi untuk sensor lapangan.",
+            2
+          ],
+          "Bottom": [
+            "Seluar Pengendali Berartikulasi Centurion",
+            "Seluar taktikal ripstop ergonomik dengan cagak senjata sisi bermagnet bersepadu.",
+            2
+          ],
+          "Gloves": [
+            "Sarung Tangan Berbuku Karbon Centurion",
+            "Sarung tangan taktikal buku karbon acuan untuk kawalan sentakan tanpa gelincir.",
+            1
+          ],
+          "Shoes": [
+            "But Serbuan Redaman Kejutan Centurion",
+            "But serbuan komposit ringan yang dibina untuk kemasukan tangga pantas dan pendaratan tinggi.",
+            1
+          ],
+          "Shield": [
+            "Perisai Pemecah Aloi Siri-Titan",
+            "Penghadang masuk aloi balistik dengan tingkap pandang terpolarisasi dan jalur kejut.",
+            2
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Ciężka Awangarda Ochrony Zasobów",
+        "description": "Opancerzony szpic szturmowy utrzymujący kordony skarbca w kamizelce Meridian Exo-Weave z młotem Titan-IV i tarczą balistyczną.",
+        "starter_gear": {
+          "Head": [
+            "Balistyczna półmaska filtrująca serii VX",
+            "Matowowęglowa półmaska filtrująca anomalne aerozole podczas szturmów wysokościowych.",
+            1
+          ],
+          "Weapon": [
+            "Piezokinetyczny młot wyważeniowy Titan-IV",
+            "Ciężki młot szturmowy ze stopów metali z ogniwami piezokinetycznymi w głowicy.",
+            3
+          ],
+          "Armor": [
+            "Kamizelka taktyczna Meridian Exo-Weave",
+            "Numerowana kamizelka taktyczna z magnetycznymi ładownicami na amunicję bezłuskową.",
+            4
+          ],
+          "Top": [
+            "Asymetryczna kurtka techwear Obsidian",
+            "Wodoszczelna, matowoczarna kurtka techniczna z ukrytymi kanałami na przewody czujników.",
+            2
+          ],
+          "Bottom": [
+            "Profilowane spodnie operatorskie Centurion",
+            "Ergonomiczne spodnie taktyczne ripstop ze zintegrowanymi uchwytami magnetycznymi na broń boczną.",
+            2
+          ],
+          "Gloves": [
+            "Rękawice taktyczne Centurion z karbonowymi kostkami",
+            "Profilowane rękawice z osłonami kłykci z włókna węglowego zapewniające pewną kontrolę odrzutu.",
+            1
+          ],
+          "Shoes": [
+            "Buty szturmowe Centurion z tłumieniem wstrząsów",
+            "Lekkie kompozytowe buty szturmowe stworzone do szybkich wejść po klatkach schodowych.",
+            1
+          ],
+          "Shield": [
+            "Aluminiowo-tytanowa tarcza wyważeniowa serii Titan",
+            "Balistyczna tarcza szturmowa ze spolaryzowanym wizjerem i listwą ogłuszającą.",
+            2
+          ]
+        }
+      }
+    }
+  },
+  "Licensed Field Specialist": {
+    "description": "Seasoned private-firm operative handling sensitive client retainers with a gunsmith-tuned 5.56mm carbine, fitted Level-IIIA armor, and reliable field craft.",
+    "starting_items": [
+      [
+        "High-Lumen Tactical Strobe Light",
+        "Tool",
+        "Anodized aircraft-aluminum UV/white strobe light cutting through anomalous shadow.",
+        1
+      ],
+      [
+        "Purified Rock-Salt Flare Charge",
+        "Consumable",
+        "Hand-packed magnesium signal flare blended with consecrated rock salt to disrupt entities.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Encrypted Dual-Band Comms Headset",
+        "Noise-attenuating tactical headset tuned to the firm's private encrypted dispatch channel.",
+        1
+      ],
+      "Weapon": [
+        "Custom-Tuned 5.56mm Field Carbine",
+        "Gunsmith-accurized 5.56mm semi-auto carbine with a crisp two-stage trigger and weapon light.",
+        2
+      ],
+      "Armor": [
+        "Custom-Fitted Level-IIIA Kevlar Vest",
+        "Tailored soft-ballistic carrier fitted with ward-stitched trauma liners and clean mag pouches.",
+        2
+      ],
+      "Top": [
+        "Weatherproof Ripstop Field Jacket",
+        "Storm-sealed ripstop field jacket with gusseted shoulders and hidden document pockets.",
+        1
+      ],
+      "Bottom": [
+        "Reinforced Ripstop Tactical Trousers",
+        "Articulated field trousers with articulated knees and dedicated organizer slots for meters.",
+        1
+      ],
+      "Gloves": [
+        "Padded Leather Shooting Gloves",
+        "Supple full-grain leather shooting gloves with stitched recoil pads and trigger-finger sensitivity.",
+        1
+      ],
+      "Shoes": [
+        "Waterproof Tactical Entry Boots",
+        "Full-grain leather and Vibram-sole tactical boots built for flooded tunnels and industrial concrete.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Pakar Lapangan Berlesen",
+        "description": "Operatif firma swasta berpengalaman yang mengendalikan kontrak pelanggan sensitif dengan karbina 5.56mm talaan khas dan ves Kevlar Tahap-IIIA.",
+        "starter_gear": {
+          "Head": [
+            "Set Kepala Komunikasi Dwi-Jalur Tersulit",
+            "Set kepala taktikal peredam hingar yang ditala ke saluran gerakan tersulit milik firma.",
+            1
+          ],
+          "Weapon": [
+            "Karbina Lapangan 5.56mm Talaan Khas",
+            "Karbina separa automatik 5.56mm talaan pakar senjata dengan picu dua peringkat dan lampu taktikal.",
+            2
+          ],
+          "Armor": [
+            "Ves Kevlar Tahap-IIIA Terpasang Khas",
+            "Ves balistik lembut ditempah khas dengan pelapik trauma berjahit tangkal dan poket kelopak kemas.",
+            2
+          ],
+          "Top": [
+            "Jaket Lapangan Ripstop Kalis Cuaca",
+            "Jaket lapangan ripstop tahan ribut dengan bahu berlipat dan poket dokumen tersembunyi.",
+            1
+          ],
+          "Bottom": [
+            "Seluar Taktikal Ripstop Diperkukuh",
+            "Seluar lapangan berlutut kukuh dengan ruang khas untuk alat pengukur dan kelopak ganti.",
+            1
+          ],
+          "Gloves": [
+            "Sarung Tangan Menembak Kulit Berlapik",
+            "Sarung tangan menembak kulit asli lembut dengan pelapik sentakan dan kepekaan jari picu.",
+            1
+          ],
+          "Shoes": [
+            "But Serbuan Taktikal Kalis Air",
+            "But taktikal kulit penuh bertapak Vibram untuk terowong berair dan konkrit industri.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Licencjonowany Specjalista Polowy",
+        "description": "Doświadczony operator prywatnej kancelarii realizujący zlecenia z rusznikarsko strojonym karabinkiem 5,56 mm i dopasowaną kamizelką klasy IIIA.",
+        "starter_gear": {
+          "Head": [
+            "Szyfrowany dwuzakresowy zestaw słuchawkowy",
+            "Wygłuszający zestaw słuchawkowy dostrojony do prywatnego, szyfrowanego kanału kancelarii.",
+            1
+          ],
+          "Weapon": [
+            "Strojony rusznikarsko karabinek polowy 5,56 mm",
+            "Precyzyjny karabinek samopowtarzalny 5,56 mm z dwustopniowym spustem i latarką taktyczną.",
+            2
+          ],
+          "Armor": [
+            "Dopasowana kamizelka kewlarowa klasy IIIA",
+            "Szyta na miarę miękka kamizelka balistyczna z wkładkami antyurazowymi i ładownicami.",
+            2
+          ],
+          "Top": [
+            "Wodoszczelna kurtka polowa ripstop",
+            "Odporna na niepogodę kurtka terenowa z klinami naramiennymi i ukrytymi kieszeniami na akta.",
+            1
+          ],
+          "Bottom": [
+            "Wzmocnione spodnie taktyczne ripstop",
+            "Profilowane spodnie polowe ze wzmocnionymi kolanami i przegrodami na mierniki polowe.",
+            1
+          ],
+          "Gloves": [
+            "Wyściełane skórzane rękawice strzeleckie",
+            "Miękkie rękawice ze skóry licowej z poduszkami tłumiącymi odrzut i wyczuciem języka spustowego.",
+            1
+          ],
+          "Shoes": [
+            "Wodoodporne taktyczne buty szturmowe",
+            "Skórzane buty taktyczne na podeszwie Vibram przystosowane do zalanych tuneli i betonu.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Close-Quarters Entry Specialist": {
+    "description": "Methodical point-operator clearing cramped basements and warded thresholds in modular ceramic plates with a custom 12-gauge tactical entry shotgun.",
+    "starting_items": [
+      [
+        "Forged Steel Halligan Entry Bar",
+        "Tool",
+        "Balanced one-piece forged steel pry-and-wedge bar for silent lock and doorway forcing.",
+        1
+      ],
+      [
+        "Tactical Screening Smoke Canister",
+        "Consumable",
+        "Low-toxicity dense grey smoke charge masking squad movement across open sightlines.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Ballistic Entry Bump-Helmet",
+        "Lightweight aramid entry helmet fitted with rail mounts for strobes and ear protection.",
+        1
+      ],
+      "Weapon": [
+        "12-Gauge Tactical Entry Shotgun",
+        "Short-barreled 12-gauge pump-action entry shotgun tuned with ghost-ring tritium sights.",
+        2
+      ],
+      "Armor": [
+        "Modular Ceramic Entry Plate Carrier",
+        "Professional multi-curve ceramic plate rig balanced for tight corridor and stairwell entries.",
+        3
+      ],
+      "Top": [
+        "Heavy Waxed-Canvas Tactical Coat",
+        "Abrasion-resistant waxed cotton coat lined with copper-mesh pockets for ward canisters.",
+        2
+      ],
+      "Bottom": [
+        "Reinforced Ripstop Tactical Trousers",
+        "Articulated field trousers with articulated knees and dedicated organizer slots for meters.",
+        1
+      ],
+      "Gloves": [
+        "Hard-Knuckle Breaching Gloves",
+        "Flame-resistant Nomex and goatskin gloves with molded knuckle guards for forced entry.",
+        1
+      ],
+      "Shoes": [
+        "Waterproof Tactical Entry Boots",
+        "Full-grain leather and Vibram-sole tactical boots built for flooded tunnels and industrial concrete.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Pakar Serbuan Jarak Dekat",
+        "description": "Operatif barisan hadapan sistematik yang membersihkan ruang bawah tanah sempit dalam plat seramik modular dengan senapang patah serbuan 12-tolok.",
+        "starter_gear": {
+          "Head": [
+            "Topi Keledar Serbuan Balistik",
+            "Topi keledar serbuan aramid ringan yang dilengkapi rel cagak untuk lampu strob dan pelindung telinga.",
+            1
+          ],
+          "Weapon": [
+            "Senapang Patah Serbuan Taktikal 12-Tolok",
+            "Senapang patah pam laras pendek 12-tolok yang dilengkapi pejera cincin tritium.",
+            2
+          ],
+          "Armor": [
+            "Pembawa Plat Seramik Serbuan Modular",
+            "Rig plat seramik lengkung profesional yang diseimbangkan untuk serbuan koridor sempit dan tangga.",
+            3
+          ],
+          "Top": [
+            "Kot Taktikal Kanvas Berlilin Tebal",
+            "Kot kapas berlilin tahan lasak yang dilapisi poket jejaring tembaga untuk kanister tangkal.",
+            2
+          ],
+          "Bottom": [
+            "Seluar Taktikal Ripstop Diperkukuh",
+            "Seluar lapangan berlutut kukuh dengan ruang khas untuk alat pengukur dan kelopak ganti.",
+            1
+          ],
+          "Gloves": [
+            "Sarung Tangan Pemecah Buku Keras",
+            "Sarung tangan Nomex kalis api dan kulit kambing dengan pelindung buku jari untuk serbuan pintu.",
+            1
+          ],
+          "Shoes": [
+            "But Serbuan Taktikal Kalis Air",
+            "But taktikal kulit penuh bertapak Vibram untuk terowong berair dan konkrit industri.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Specjalista Wejść Siłowych CQB",
+        "description": "Metodyczny szpic szturmowy czyszczący ciasne podziemia w modułowych płytach ceramicznych ze strzelbą wyważeniową kalibru 12.",
+        "starter_gear": {
+          "Head": [
+            "Balistyczny kask szturmowy",
+            "Lekki kask aramidowy z szynami montażowymi na oświetlenie stroboskopowe i ochronniki słuchu.",
+            1
+          ],
+          "Weapon": [
+            "Taktyczna strzelba wyważeniowa kal. 12",
+            "Krótkolufowa strzelba powtarzalna kalibru 12 z trytowymi przyrządami celowniczymi ghost-ring.",
+            2
+          ],
+          "Armor": [
+            "Modułowy noszak płyt ceramicznych",
+            "Profesjonalna kamizelka z profilowanymi płytami ceramicznymi do działań w ciasnych korytarzach.",
+            3
+          ],
+          "Top": [
+            "Ciężka taktyczna kurtka z woskowanego płótna",
+            "Odporna na przetarcia kurtka z woskowanego płótna z kieszeniami ekranowanymi siatką miedzianą.",
+            2
+          ],
+          "Bottom": [
+            "Wzmocnione spodnie taktyczne ripstop",
+            "Profilowane spodnie polowe ze wzmocnionymi kolanami i przegrodami na mierniki polowe.",
+            1
+          ],
+          "Gloves": [
+            "Rękawice wyważeniowe z twardymi kłykciami",
+            "Trudnopalne rękawice z tkaniny Nomex i koziej skóry z osłonami kłykci do wejść siłowych.",
+            1
+          ],
+          "Shoes": [
+            "Wodoodporne taktyczne buty szturmowe",
+            "Skórzane buty taktyczne na podeszwie Vibram przystosowane do zalanych tuneli i betonu.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Private Case Investigator": {
+    "description": "Sharp partner-firm detective working discreet urban retainers with a match-grade .357 revolver, silver-halide forensics camera, and calibrated Hume reader.",
+    "starting_items": [
+      [
+        "Calibrated Handheld Hume & EMF Reader",
+        "Tool",
+        "Bench-calibrated dual-channel field meter tracking spatial density drops and electromagnetic spikes.",
+        1
+      ],
+      [
+        "Medium-Format Silver-Halide Field Camera",
+        "Tool",
+        "Precision mechanical film camera capturing cognitive and spectral silhouettes invisible to CMOS sensors.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Polarized Tactical Shooting Glasses",
+        "Ballistic-rated wrap-around lenses ground with anti-glare coatings to spot spatial shimmer.",
+        1
+      ],
+      "Weapon": [
+        "Match-Grade .357 Service Revolver",
+        "Hand-fitted .357 Magnum six-shooter with a honed action and walnut target grips.",
+        2
+      ],
+      "Armor": [
+        "Concealed Tailored Ballistic Under-Vest",
+        "Discreet breathable ballistic vest tailored to sit invisibly beneath an investigator's coat.",
+        2
+      ],
+      "Top": [
+        "Tailored Wool Investigator Trenchcoat",
+        "Classic charcoal weatherproof wool trenchcoat cut for long stakeouts and clean sidearm access.",
+        1
+      ],
+      "Bottom": [
+        "Tailored Charcoal Field Slacks",
+        "Hard-wearing stretch-wool slacks sharp enough for client briefings and agile enough for alleys.",
+        1
+      ],
+      "Gloves": [
+        "Padded Leather Shooting Gloves",
+        "Supple full-grain leather shooting gloves with stitched recoil pads and trigger-finger sensitivity.",
+        1
+      ],
+      "Shoes": [
+        "Resoled Leather Field Oxfords",
+        "Hand-welted leather oxfords fitted with lugged rubber tactical outsoles for quiet footing.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Penyiasat Kes Persendirian",
+        "description": "Detektif tajam firma rakan kongsi yang menyiasat kes bandar sulit dengan revolver .357 gred pertandingan, kamera forensik halida perak, dan pembaca Hume.",
+        "starter_gear": {
+          "Head": [
+            "Cermin Mata Menembak Taktikal Terpolarisasi",
+            "Kanta pelindung bertaraf balistik dengan salutan anti-silau untuk mengesan herotan ruang.",
+            1
+          ],
+          "Weapon": [
+            "Revolver Perkhidmatan .357 Gred Pertandingan",
+            "Revolver enam tembakan .357 Magnum larasan tangan dengan mekanisme licin dan hulu kayu walnut.",
+            2
+          ],
+          "Armor": [
+            "Ves Dalam Balistik Tersembunyi",
+            "Ves balistik bernafas berprofil nipis yang dijahit agar tidak kelihatan di bawah kot penyiasat.",
+            2
+          ],
+          "Top": [
+            "Kot Parit Bulu Penyiasat Terpasang",
+            "Kot parit bulu arang kalis cuaca klasik yang dipotong untuk intipan panjang dan capaian senjata pantas.",
+            1
+          ],
+          "Bottom": [
+            "Seluar Lapangan Arang Terpasang",
+            "Seluar bulu regang tahan lasak yang kemas untuk taklimat pelanggan dan tangkas di lorong sempit.",
+            1
+          ],
+          "Gloves": [
+            "Sarung Tangan Menembak Kulit Berlapik",
+            "Sarung tangan menembak kulit asli lembut dengan pelapik sentakan dan kepekaan jari picu.",
+            1
+          ],
+          "Shoes": [
+            "Kasut Oxford Lapangan Kulit Bertapak Taktikal",
+            "Kasut kulit oxford jahitan tangan dengan tapak getah taktikal untuk langkah yang senyap.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Prywatny Śledczy ds. Anomalii",
+        "description": "Bystry detektyw kancelarii partnerskiej prowadzący dyskretne śledztwa z wyczynowym rewolwerem .357, aparatem srebrowym i miernikiem Hume'a.",
+        "starter_gear": {
+          "Head": [
+            "Spolaryzowane taktyczne okulary strzeleckie",
+            "Okulary balistyczne z powłoką antyodblaskową ułatwiającą dostrzeganie anomalnych zniekształceń.",
+            1
+          ],
+          "Weapon": [
+            "Wyczynowy rewolwer służbowy .357 Magnum",
+            "Ręcznie pasowany sześciostrzałowiec .357 Magnum z dopracowanym spustem i orzechowym chwytem.",
+            2
+          ],
+          "Armor": [
+            "Ukryta skrojona kamizelka podmarynarkowa",
+            "Dyskretna, oddychająca kamizelka balistyczna skrojona do noszenia pod płaszczem śledczego.",
+            2
+          ],
+          "Top": [
+            "Wełniany trencz śledczego szyty na miarę",
+            "Klasyczny grafitowy trencz z impregnowanej wełny skrojony pod długie obserwacje i szybkie dobycie broni.",
+            1
+          ],
+          "Bottom": [
+            "Skrojone grafitowe spodnie terenowe",
+            "Wytrzymałe spodnie z elastycznej wełny — eleganckie na spotkaniach z klientem, wygodne w akcji.",
+            1
+          ],
+          "Gloves": [
+            "Wyściełane skórzane rękawice strzeleckie",
+            "Miękkie rękawice ze skóry licowej z poduszkami tłumiącymi odrzut i wyczuciem języka spustowego.",
+            1
+          ],
+          "Shoes": [
+            "Skórzane półbuty terenowe na podeszwie taktycznej",
+            "Szyte ramowo skórzane oksfordy na przyczepnej gumowej podeszwie zapewniającej cichy krok.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Field Ward & Countermeasure Tech": {
+    "description": "Boutique countermeasure specialist deploying custom-machined copper grounding arrays, acoustic ward charges, and a suppressed 9mm tactical SMG.",
+    "starting_items": [
+      [
+        "Braided Copper Grounding Spike",
+        "Tool",
+        "Machined copper-and-silver earthing rod bleeding off localized spatial static.",
+        2
+      ],
+      [
+        "Warded Iron Flash-Canister",
+        "Consumable",
+        "Gunsmith-packed cold-iron and magnesium flash charge disrupting incorporeal manifestations.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Polarized Tactical Shooting Glasses",
+        "Ballistic-rated wrap-around lenses ground with anti-glare coatings to spot spatial shimmer.",
+        1
+      ],
+      "Weapon": [
+        "Suppressed 9mm Tactical SMG",
+        "Roller-delayed 9mm submachine gun fitted with an integral sound suppressor and red-dot optic.",
+        2
+      ],
+      "Armor": [
+        "Custom-Fitted Level-IIIA Kevlar Vest",
+        "Tailored soft-ballistic carrier fitted with ward-stitched trauma liners and clean mag pouches.",
+        2
+      ],
+      "Top": [
+        "Heavy Waxed-Canvas Tactical Coat",
+        "Abrasion-resistant waxed cotton coat lined with copper-mesh pockets for ward canisters.",
+        2
+      ],
+      "Bottom": [
+        "Reinforced Ripstop Tactical Trousers",
+        "Articulated field trousers with articulated knees and dedicated organizer slots for meters.",
+        1
+      ],
+      "Gloves": [
+        "Padded Leather Shooting Gloves",
+        "Supple full-grain leather shooting gloves with stitched recoil pads and trigger-finger sensitivity.",
+        1
+      ],
+      "Shoes": [
+        "Waterproof Tactical Entry Boots",
+        "Full-grain leather and Vibram-sole tactical boots built for flooded tunnels and industrial concrete.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Juruteknik Tangkal & Tindakan Balas Lapangan",
+        "description": "Pakar tindakan balas butik yang memasang pancang pembumian tembaga buatan khas, cas tangkal besi, dan SMG taktikal 9mm berperedam.",
+        "starter_gear": {
+          "Head": [
+            "Cermin Mata Menembak Taktikal Terpolarisasi",
+            "Kanta pelindung bertaraf balistik dengan salutan anti-silau untuk mengesan herotan ruang.",
+            1
+          ],
+          "Weapon": [
+            "SMG Taktikal 9mm Berperedam",
+            "Submesingan 9mm berkunci penggelek yang dipasang peredam bunyi bersepadu dan optik titik merah.",
+            2
+          ],
+          "Armor": [
+            "Ves Kevlar Tahap-IIIA Terpasang Khas",
+            "Ves balistik lembut ditempah khas dengan pelapik trauma berjahit tangkal dan poket kelopak kemas.",
+            2
+          ],
+          "Top": [
+            "Kot Taktikal Kanvas Berlilin Tebal",
+            "Kot kapas berlilin tahan lasak yang dilapisi poket jejaring tembaga untuk kanister tangkal.",
+            2
+          ],
+          "Bottom": [
+            "Seluar Taktikal Ripstop Diperkukuh",
+            "Seluar lapangan berlutut kukuh dengan ruang khas untuk alat pengukur dan kelopak ganti.",
+            1
+          ],
+          "Gloves": [
+            "Sarung Tangan Menembak Kulit Berlapik",
+            "Sarung tangan menembak kulit asli lembut dengan pelapik sentakan dan kepekaan jari picu.",
+            1
+          ],
+          "Shoes": [
+            "But Serbuan Taktikal Kalis Air",
+            "But taktikal kulit penuh bertapak Vibram untuk terowong berair dan konkrit industri.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Technik Pieczęci i Środków Zaradczych",
+        "description": "Specjalista ds. zabezpieczeń polowych rozstawiający miedziane uziemiacze, ładunki ochronne oraz wytłumiony pistolet maszynowy 9 mm.",
+        "starter_gear": {
+          "Head": [
+            "Spolaryzowane taktyczne okulary strzeleckie",
+            "Okulary balistyczne z powłoką antyodblaskową ułatwiającą dostrzeganie anomalnych zniekształceń.",
+            1
+          ],
+          "Weapon": [
+            "Wytłumiony pistolet maszynowy 9 mm",
+            "Pistolet maszynowy 9 mm ze zintegrowanym tłumikiem dźwięku i celownikiem kolimatorowym.",
+            2
+          ],
+          "Armor": [
+            "Dopasowana kamizelka kewlarowa klasy IIIA",
+            "Szyta na miarę miękka kamizelka balistyczna z wkładkami antyurazowymi i ładownicami.",
+            2
+          ],
+          "Top": [
+            "Ciężka taktyczna kurtka z woskowanego płótna",
+            "Odporna na przetarcia kurtka z woskowanego płótna z kieszeniami ekranowanymi siatką miedzianą.",
+            2
+          ],
+          "Bottom": [
+            "Wzmocnione spodnie taktyczne ripstop",
+            "Profilowane spodnie polowe ze wzmocnionymi kolanami i przegrodami na mierniki polowe.",
+            1
+          ],
+          "Gloves": [
+            "Wyściełane skórzane rękawice strzeleckie",
+            "Miękkie rękawice ze skóry licowej z poduszkami tłumiącymi odrzut i wyczuciem języka spustowego.",
+            1
+          ],
+          "Shoes": [
+            "Wodoodporne taktyczne buty szturmowe",
+            "Skórzane buty taktyczne na podeszwie Vibram przystosowane do zalanych tuneli i betonu.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Containment Escort Vanguard": {
+    "description": "Disciplined protective specialist holding perimeter cordons for investigators in ceramic plates with a cold-iron-edged polycarbonate shield and breaching maul.",
+    "starting_items": [
+      [
+        "Reinforced Door-Wedge & Seal Kit",
+        "Tool",
+        "Rachet-locking steel door chocks and copper ward-tape for sealing cleared rooms.",
+        1
+      ],
+      [
+        "Concentrated Ammonia Wake-Ampoules",
+        "Consumable",
+        "Pharmaceutical inhalant snap-ampoules clearing cognitive fog and psychic drowsiness.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Ballistic Entry Bump-Helmet",
+        "Lightweight aramid entry helmet fitted with rail mounts for strobes and ear protection.",
+        1
+      ],
+      "Weapon": [
+        "Weighted Alloy Breaching Maul",
+        "Drop-forged steel and cold-iron entry maul balanced for shattering warded locks and bone.",
+        2
+      ],
+      "Armor": [
+        "Modular Ceramic Entry Plate Carrier",
+        "Professional multi-curve ceramic plate rig balanced for tight corridor and stairwell entries.",
+        3
+      ],
+      "Top": [
+        "Weatherproof Ripstop Field Jacket",
+        "Storm-sealed ripstop field jacket with gusseted shoulders and hidden document pockets.",
+        1
+      ],
+      "Bottom": [
+        "Tailored Charcoal Field Slacks",
+        "Hard-wearing stretch-wool slacks sharp enough for client briefings and agile enough for alleys.",
+        1
+      ],
+      "Gloves": [
+        "Hard-Knuckle Breaching Gloves",
+        "Flame-resistant Nomex and goatskin gloves with molded knuckle guards for forced entry.",
+        1
+      ],
+      "Shoes": [
+        "Waterproof Tactical Entry Boots",
+        "Full-grain leather and Vibram-sole tactical boots built for flooded tunnels and industrial concrete.",
+        1
+      ],
+      "Shield": [
+        "Reinforced Polycarbonate Entry Shield",
+        "Thick optical-grade polycarbonate shield edged with cold-forged iron grounding trim.",
+        2
+      ]
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Barisan Hadapan Pengiring Pembendungan",
+        "description": "Pakar perlindungan berdisiplin yang mengawal perimeter penyiasat dalam plat seramik dengan perisai polikarbonat berbingkai besi sejuk dan tukul pemecah.",
+        "starter_gear": {
+          "Head": [
+            "Topi Keledar Serbuan Balistik",
+            "Topi keledar serbuan aramid ringan yang dilengkapi rel cagak untuk lampu strob dan pelindung telinga.",
+            1
+          ],
+          "Weapon": [
+            "Tukul Pemecah Aloi Berpemberat",
+            "Tukul serbuan keluli tempa dan besi sejuk untuk memecahkan kunci bertangkal dan halangan keras.",
+            2
+          ],
+          "Armor": [
+            "Pembawa Plat Seramik Serbuan Modular",
+            "Rig plat seramik lengkung profesional yang diseimbangkan untuk serbuan koridor sempit dan tangga.",
+            3
+          ],
+          "Top": [
+            "Jaket Lapangan Ripstop Kalis Cuaca",
+            "Jaket lapangan ripstop tahan ribut dengan bahu berlipat dan poket dokumen tersembunyi.",
+            1
+          ],
+          "Bottom": [
+            "Seluar Lapangan Arang Terpasang",
+            "Seluar bulu regang tahan lasak yang kemas untuk taklimat pelanggan dan tangkas di lorong sempit.",
+            1
+          ],
+          "Gloves": [
+            "Sarung Tangan Pemecah Buku Keras",
+            "Sarung tangan Nomex kalis api dan kulit kambing dengan pelindung buku jari untuk serbuan pintu.",
+            1
+          ],
+          "Shoes": [
+            "But Serbuan Taktikal Kalis Air",
+            "But taktikal kulit penuh bertapak Vibram untuk terowong berair dan konkrit industri.",
+            1
+          ],
+          "Shield": [
+            "Perisai Serbuan Polikarbonat Diperkukuh",
+            "Perisai polikarbonat gred optik tebal berbingkai besi tempa sejuk untuk pembumian anomali.",
+            2
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Awangarda Eskorty i Kordonu",
+        "description": "Zdyscyplinowany specjalista ochronny utrzymujący kordon dla śledczych z poliwęglanową tarczą okutą zimnym żelazem i młotem wyważeniowym.",
+        "starter_gear": {
+          "Head": [
+            "Balistyczny kask szturmowy",
+            "Lekki kask aramidowy z szynami montażowymi na oświetlenie stroboskopowe i ochronniki słuchu.",
+            1
+          ],
+          "Weapon": [
+            "Wyważony młot wyważeniowy ze stopu stali",
+            "Kuty młot szturmowy ze stali i zimnego żelaza do rozbijania zaklętych zamków i barier.",
+            2
+          ],
+          "Armor": [
+            "Modułowy noszak płyt ceramicznych",
+            "Profesjonalna kamizelka z profilowanymi płytami ceramicznymi do działań w ciasnych korytarzach.",
+            3
+          ],
+          "Top": [
+            "Wodoszczelna kurtka polowa ripstop",
+            "Odporna na niepogodę kurtka terenowa z klinami naramiennymi i ukrytymi kieszeniami na akta.",
+            1
+          ],
+          "Bottom": [
+            "Skrojone grafitowe spodnie terenowe",
+            "Wytrzymałe spodnie z elastycznej wełny — eleganckie na spotkaniach z klientem, wygodne w akcji.",
+            1
+          ],
+          "Gloves": [
+            "Rękawice wyważeniowe z twardymi kłykciami",
+            "Trudnopalne rękawice z tkaniny Nomex i koziej skóry z osłonami kłykci do wejść siłowych.",
+            1
+          ],
+          "Shoes": [
+            "Wodoodporne taktyczne buty szturmowe",
+            "Skórzane buty taktyczne na podeszwie Vibram przystosowane do zalanych tuneli i betonu.",
+            1
+          ],
+          "Shield": [
+            "Wzmocniona poliwęglanowa tarcza szturmowa",
+            "Gruba tarcza z poliwęglanu klasy optycznej okuta kutym na zimno żelazem uziemiającym.",
+            2
+          ]
+        }
+      }
+    }
+  },
+  "Shrine Exorcist Ascetic": {
+    "description": "Consecrated warrior-monk wielding sanctified polearms and spirit-binding seals to banish and cleanse incursions.",
+    "starting_items": [
+      [
+        "Consecrated Salt Pouch",
+        "Consumable",
+        "Blessed sea salt scattering spiritual corruption and staggering entities.",
+        1
+      ],
+      [
+        "Purification Paper Talisman (Ofuda)",
+        "Tool",
+        "Inscribed paper seal disrupting anomalous energy fields.",
+        2
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Braided Shimenawa Headband",
+        "Sacred hemp headband consecrated with mountain shrine incense.",
+        1
+      ],
+      "Weapon": [
+        "Purifying Shrine Naginata",
+        "Curved polearm blade folded from sanctified steel and dipped in shrine waters.",
+        3
+      ],
+      "Armor": [
+        "Ofuda-Lined Lacquered Do-Maru Vest",
+        "Traditional lamellar chest protector woven with warding talismans.",
+        3
+      ],
+      "Top": [
+        "Consecrated Indigo Shrine Haori",
+        "Flowing exorcist coat embroidered with silver bell-flower crests.",
+        2
+      ],
+      "Bottom": [
+        "Pleated Exorcist Hakama",
+        "Divided indigo shrine hakama pleated for swift footwork.",
+        2
+      ],
+      "Gloves": [
+        "Cinnabar-Inscribed Binding Wraps",
+        "Consecrated linen hand-wraps inked with spirit-sealing glyphs.",
+        1
+      ],
+      "Shoes": [
+        "Reinforced Rubber-Soled Tabi Boots",
+        "Modernized split-toe exorcist boots built for silent urban footing.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Pertapa Penghalau Roh Makam",
+        "description": "Rahib pahlawan yang ditahbiskan, menghunus senjata galah suci dan mohor pengikat roh untuk mengusir serta membersihkan pencerobohan makhluk halus.",
+        "starter_gear": {
+          "Head": [
+            "Lilitan Kepala Shimenawa Berjalin",
+            "Lilitan kepala rami suci yang disucikan dengan asap kemenyan kuil pergunungan.",
+            1
+          ],
+          "Weapon": [
+            "Naginata Kuil Penyucian",
+            "Senjata galah berbilah lengkung yang ditempa daripada keluli suci dan dicelup dalam air perigi kuil.",
+            3
+          ],
+          "Armor": [
+            "Ves Berlak Do-Maru Dilapik Ofuda",
+            "Pelindung dada berlamela tradisional yang dijalin dengan azimat pelindung ofuda.",
+            3
+          ],
+          "Top": [
+            "Haori Kuil Indigo Berkat",
+            "Baju luar penghalau syaitan beralun yang disulam lambang bunga loceng perak.",
+            2
+          ],
+          "Bottom": [
+            "Hakama Penghalau Syaitan Berlipat",
+            "Seluar hakama kuil warna indigo yang berlipat kemas untuk kepantasan gerak kaki.",
+            2
+          ],
+          "Gloves": [
+            "Kain Balut Ikatan Tulisan Sinabar",
+            "Kain balut tangan linen yang disucikan dan ditulisi glif pengunci semangat.",
+            1
+          ],
+          "Shoes": [
+            "But Tabi Bertapak Getah Diperkukuh",
+            "But tabi berbelah hujung moden yang dibina untuk langkah senyap di bandar.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Ascetyczny egzorcysta chramu",
+        "description": "Wyświęcony mnich-wojownik władający uświęconą bronią drzewcową i pieczęciami wiążącymi duchy, by wypędzać i oczyszczać skażenie.",
+        "starter_gear": {
+          "Head": [
+            "Pleciona opaska shimenawa",
+            "Święta opaska z konopi uświęcona dymem kadzideł z górskiej świątyni.",
+            1
+          ],
+          "Weapon": [
+            "Oczyszczająca naginata chramowa",
+            "Broń drzewcowa z zakrzywionym ostrzem ze świętej stali, hartowanym w źródlanej wodzie chramu.",
+            3
+          ],
+          "Armor": [
+            "Lakierowana kamizela do-maru podszyta ofuda",
+            "Tradycyjny lamelkowy pancerz na klatkę piersiową przepleciony ochronnymi talizmanami.",
+            3
+          ],
+          "Top": [
+            "Uświęcone indygo haori chramowe",
+            "Zwiewny płaszcz egzorcysty wyhaftowany w srebrne herby z motywem dzwonków.",
+            2
+          ],
+          "Bottom": [
+            "Plisowane hakama egzorcysty",
+            "Tradycyjne szerokie spodnie chramowe w kolorze indygo, plisowane dla ułatwienia szybkiej pracy nóg.",
+            2
+          ],
+          "Gloves": [
+            "Owijki spętania zapisane cynobrem",
+            "Uświęcone lniane pasy na dłonie pokryte glifami pieczętującymi duchy.",
+            1
+          ],
+          "Shoes": [
+            "Wzmocnione buty tabi na gumowej podeszwie",
+            "Zmodernizowane buty z rozdzielonymi palcami do bezszelestnego poruszania się po mieście.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Temple Kagura Ritualist": {
+    "description": "Divine maiden or ritual officiant wielding consecrated yumi bows and sacred suzu bells to disperse corruption from afar.",
+    "starting_items": [
+      [
+        "Sacred Kagura Bell",
+        "Tool",
+        "Bronze bell whose chimes calm spiritual agitation and reveal invisibles.",
+        2
+      ],
+      [
+        "Blessed Spring Water Flask",
+        "Consumable",
+        "Purified water restoring mental lucidity and physical vitality.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Consecrated Silk Brow-Wrap",
+        "Indigo cloth band inscribed with protective Sanskrit-inspired wards.",
+        1
+      ],
+      "Weapon": [
+        "Sacred Ritual Yumi Bow",
+        "Asymmetric lacquered bamboo longbow shooting arrows blessed with holy cedar smoke.",
+        2
+      ],
+      "Armor": [
+        "Sacred Hemp & Silk Ward Breastplate",
+        "Lightweight ceremonial armor hardened against spiritual miasma.",
+        2
+      ],
+      "Top": [
+        "Cinnabar-Trimmed Exorcist Kosode",
+        "Traditional wide-sleeved robe consecrated for purification rites.",
+        2
+      ],
+      "Bottom": [
+        "Pleated Exorcist Hakama",
+        "Divided indigo shrine hakama pleated for swift footwork.",
+        2
+      ],
+      "Gloves": [
+        "Sanctified Silk Ritual Bracers",
+        "Armored forearm guards stitched with braided red ward-cord.",
+        1
+      ],
+      "Shoes": [
+        "Sanctified Mountain Waraji Striders",
+        "Weatherproof woven footwear blessed at the Grand Temple torii.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Peritual Kagura Kuil",
+        "description": "Gadis suci atau pegawai upacara yang menggunakan busur yumi bertahbis dan loceng suzu keramat untuk melenyapkan kekotoran rohani dari kejauhan.",
+        "starter_gear": {
+          "Head": [
+            "Kain Dahi Sutera Berkat",
+            "Kain lilitan dahi indigo yang ditulisi mantera pelindung berilhamkan bahasa Sanskrit.",
+            1
+          ],
+          "Weapon": [
+            "Busur Yumi Upacara Suci",
+            "Busur panjang buluh berlak tak simetri yang menembak anak panah berkat diselubungi asap kayu sedar.",
+            2
+          ],
+          "Armor": [
+            "Perisai Dada Tangkal Rami & Sutera Suci",
+            "Baju perisai upacara ringan yang dikeraskan bagi menepis kabus miasma rohani.",
+            2
+          ],
+          "Top": [
+            "Kosode Penghalau Syaitan Berhias Sinabar",
+            "Jubah tradisional berlengan lebar yang disucikan untuk upacara pembersihan.",
+            2
+          ],
+          "Bottom": [
+            "Hakama Penghalau Syaitan Berlipat",
+            "Seluar hakama kuil warna indigo yang berlipat kemas untuk kepantasan gerak kaki.",
+            2
+          ],
+          "Gloves": [
+            "Pelindung Lengan Sutera Upacara Disucikan",
+            "Pelindung lengan bawah berperisai yang dijahit dengan tali tangkal merah berjalin.",
+            1
+          ],
+          "Shoes": [
+            "Sandal Waraji Gunung Disucikan",
+            "Alas kaki anyaman kalis cuaca yang diberkati di pintu gerbang torii Kuil Agung.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Rytualistka kagura ze świątyni",
+        "description": "Kapłanka świątynna lub szafarka rytuałów władająca uświęconym łukiem yumi i dzwonkami suzu, by rozpraszać zepsucie z dystansu.",
+        "starter_gear": {
+          "Head": [
+            "Uświęcona jedwabna opaska na czoło",
+            "Opaska z ciemnoniebieskiego jedwabiu pokryta ochronnymi sanskryckimi mantrami.",
+            1
+          ],
+          "Weapon": [
+            "Święty łuk rytualny yumi",
+            "Asymetryczny łuk z lakierowanego bambusa strzelający strzałami okadzonymi świętym cedrem.",
+            2
+          ],
+          "Armor": [
+            "Rytualny napierśnik z konopi i jedwabiu",
+            "Lekki ceremonialny pancerz utwardzony przeciwko duchowej miazmie.",
+            2
+          ],
+          "Top": [
+            "Egzorcystyczne kosode obszyte cynobrem",
+            "Tradycyjna szata z szerokimi rękawami uświęcona do rytuałów oczyszczenia.",
+            2
+          ],
+          "Bottom": [
+            "Plisowane hakama egzorcysty",
+            "Tradycyjne szerokie spodnie chramowe w kolorze indygo, plisowane dla ułatwienia szybkiej pracy nóg.",
+            2
+          ],
+          "Gloves": [
+            "Uświęcone jedwabne karwasze rytualne",
+            "Pancerne karwasze przedramion obszyte czerwonym plecionym sznurem ochronnym.",
+            1
+          ],
+          "Shoes": [
+            "Uświęcone górskie sandały waraji",
+            "Odporne na warunki pogodowe plecione obuwie pobłogosławione przy bramie torii Wielkiej Świątyni.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Consecrated Blade Warden": {
+    "description": "Master of traditional swordsmanship trained to slice through ethereal phantoms with tamahagane blades soaked in sacred oils.",
+    "starting_items": [
+      [
+        "Whetstone of Holy Dew",
+        "Consumable",
+        "Ceremonial whetstone coating weapons in phantom-cleaving light.",
+        1
+      ],
+      [
+        "Incense Smokebomb",
+        "Consumable",
+        "Purifying herbal smoke cloud masking movement and blinding fiends.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Lacquered Crow-Tengu Half-Visor",
+        "Traditional carved half-mask worn by nocturnal shrine exorcists.",
+        1
+      ],
+      "Weapon": [
+        "Consecrated Steel Katana",
+        "Curved tamahagane blade etched with protective purification chants.",
+        2
+      ],
+      "Armor": [
+        "Prayer-Bead Reinforced Chest Wrap",
+        "Layered exorcist chest binding anchored by blessed iron rings.",
+        2
+      ],
+      "Top": [
+        "Warded Monastic Sleeveless Gi",
+        "Agile ascetic martial tunic allowing unrestricted talisman casting.",
+        1
+      ],
+      "Bottom": [
+        "Bound Shinobi-Cut Shrine Trousers",
+        "Ankle-wrapped monastic trousers suited for rooftop pursuit.",
+        1
+      ],
+      "Gloves": [
+        "Cinnabar-Inscribed Binding Wraps",
+        "Consecrated linen hand-wraps inked with spirit-sealing glyphs.",
+        1
+      ],
+      "Shoes": [
+        "Reinforced Rubber-Soled Tabi Boots",
+        "Modernized split-toe exorcist boots built for silent urban footing.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Penjaga Pedang Keramat",
+        "description": "Pendekar pedang tradisional ulung yang dilatih membelah lembaga halus dengan bilah tamahagane yang direndam minyak keramat.",
+        "starter_gear": {
+          "Head": [
+            "Visor Separuh Gagak Tengu Berlak",
+            "Topeng separuh ukiran tradisional yang dipakai oleh penghalau syaitan kuil waktu malam.",
+            1
+          ],
+          "Weapon": [
+            "Katana Keluli Berkat",
+            "Bilah tamahagane melengkung yang diukir jampi pembersihan pelindung.",
+            2
+          ],
+          "Armor": [
+            "Kain Balut Dada Tasbih Diperkukuh",
+            "Ikatan dada penghalau syaitan berlapis yang diikat kemas dengan cincin besi berkat.",
+            2
+          ],
+          "Top": [
+            "Gi Biara Bertangkal Tanpa Lengan",
+            "Baju tunik seni mempertahankan diri zahid yang tangkas, memudahkan lontaran azimat tanpa batasan.",
+            1
+          ],
+          "Bottom": [
+            "Seluar Kuil Potongan Shinobi Berikat",
+            "Seluar biara berbalut buku lali yang sesuai untuk pengejaran di atas bumbung.",
+            1
+          ],
+          "Gloves": [
+            "Kain Balut Ikatan Tulisan Sinabar",
+            "Kain balut tangan linen yang disucikan dan ditulisi glif pengunci semangat.",
+            1
+          ],
+          "Shoes": [
+            "But Tabi Bertapak Getah Diperkukuh",
+            "But tabi berbelah hujung moden yang dibina untuk langkah senyap di bandar.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Strażnik uświęconego ostrza",
+        "description": "Mistrz tradycyjnej szermierki wyszkolony w cięciu eterycznych widm za pomocą ostrzy z tamahagane nasączonych świętymi olejami.",
+        "starter_gear": {
+          "Head": [
+            "Lakierowana półmaska kruka tengu",
+            "Tradycyjna rzeźbiona półmaska noszona przez nocnych egzorcystów świątynnych.",
+            1
+          ],
+          "Weapon": [
+            "Konsekrowana stalowa katana",
+            "Zakrzywione ostrze ze stali tamahagane z wyrytymi pieśniami oczyszczenia.",
+            2
+          ],
+          "Armor": [
+            "Opaska na pierś wzmocniona paciorkami modlitewnymi",
+            "Wielowarstwowa opaska na klatkę piersiową spięta pobłogosławionymi żelaznymi pierścieniami.",
+            2
+          ],
+          "Top": [
+            "Ochronne klasztorne gi bez rękawów",
+            "Zwinna szata mnicha wojownika zapewniająca pełną swobodę przy rzucaniu talizmanów.",
+            1
+          ],
+          "Bottom": [
+            "Wiązane spodnie chramowe o kroju shinobi",
+            "Owijane w kostkach spodnie klasztorne przystosowane do pościgów na dachach.",
+            1
+          ],
+          "Gloves": [
+            "Owijki spętania zapisane cynobrem",
+            "Uświęcone lniane pasy na dłonie pokryte glifami pieczętującymi duchy.",
+            1
+          ],
+          "Shoes": [
+            "Wzmocnione buty tabi na gumowej podeszwie",
+            "Zmodernizowane buty z rozdzielonymi palcami do bezszelestnego poruszania się po mieście.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Crow-Feather Ascetic Warder": {
+    "description": "Mystical ascetic who communes with crow spirits and mountain deities, channeling curse-breaking rosaries and wind incantations.",
+    "starting_items": [
+      [
+        "Crow-Bone Divination Set",
+        "Tool",
+        "Runed avian bones pointing toward focal points of spiritual disturbance.",
+        2
+      ],
+      [
+        "Binding Spirit Rosary",
+        "Consumable",
+        "108-bead wooden rosary snaring malicious phantoms.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Lacquered Crow-Tengu Half-Visor",
+        "Traditional carved half-mask worn by nocturnal shrine exorcists.",
+        1
+      ],
+      "Weapon": [
+        "Crow-Feather Exorcism Staff",
+        "Shakujo ringed staff adorned with midnight corvid feathers.",
+        2
+      ],
+      "Armor": [
+        "Ofuda-Lined Lacquered Do-Maru Vest",
+        "Traditional lamellar chest protector woven with warding talismans.",
+        3
+      ],
+      "Top": [
+        "Consecrated Indigo Shrine Haori",
+        "Flowing exorcist coat embroidered with silver bell-flower crests.",
+        2
+      ],
+      "Bottom": [
+        "Bound Shinobi-Cut Shrine Trousers",
+        "Ankle-wrapped monastic trousers suited for rooftop pursuit.",
+        1
+      ],
+      "Gloves": [
+        "Sanctified Silk Ritual Bracers",
+        "Armored forearm guards stitched with braided red ward-cord.",
+        1
+      ],
+      "Shoes": [
+        "Sanctified Mountain Waraji Striders",
+        "Weatherproof woven footwear blessed at the Grand Temple torii.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Pertapa Bulu Gagak",
+        "description": "Pertapa mistik yang berdamping dengan roh gagak dan dewa gunung, menyalurkan tasbih pematah kutukan dan jampi angin.",
+        "starter_gear": {
+          "Head": [
+            "Visor Separuh Gagak Tengu Berlak",
+            "Topeng separuh ukiran tradisional yang dipakai oleh penghalau syaitan kuil waktu malam.",
+            1
+          ],
+          "Weapon": [
+            "Tongkat Halau Syaitan Bulu Gagak",
+            "Tongkat bergelung shakujo yang dihiasi bulu burung gagak pekat.",
+            2
+          ],
+          "Armor": [
+            "Ves Berlak Do-Maru Dilapik Ofuda",
+            "Pelindung dada berlamela tradisional yang dijalin dengan azimat pelindung ofuda.",
+            3
+          ],
+          "Top": [
+            "Haori Kuil Indigo Berkat",
+            "Baju luar penghalau syaitan beralun yang disulam lambang bunga loceng perak.",
+            2
+          ],
+          "Bottom": [
+            "Seluar Kuil Potongan Shinobi Berikat",
+            "Seluar biara berbalut buku lali yang sesuai untuk pengejaran di atas bumbung.",
+            1
+          ],
+          "Gloves": [
+            "Pelindung Lengan Sutera Upacara Disucikan",
+            "Pelindung lengan bawah berperisai yang dijahit dengan tali tangkal merah berjalin.",
+            1
+          ],
+          "Shoes": [
+            "Sandal Waraji Gunung Disucikan",
+            "Alas kaki anyaman kalis cuaca yang diberkati di pintu gerbang torii Kuil Agung.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Wroniopióry asceta ochronny",
+        "description": "Mistyczny asceta obcujący z kruczymi duchami i bóstwami górskimi, stosujący różańce zdejmujące klątwy i inkantacje wiatru.",
+        "starter_gear": {
+          "Head": [
+            "Lakierowana półmaska kruka tengu",
+            "Tradycyjna rzeźbiona półmaska noszona przez nocnych egzorcystów świątynnych.",
+            1
+          ],
+          "Weapon": [
+            "Egzorcyzmujący kostur z piórami kruka",
+            "Laska shakujo z pierścieniami ozdobiona piórami kruka.",
+            2
+          ],
+          "Armor": [
+            "Lakierowana kamizela do-maru podszyta ofuda",
+            "Tradycyjny lamelkowy pancerz na klatkę piersiową przepleciony ochronnymi talizmanami.",
+            3
+          ],
+          "Top": [
+            "Uświęcone indygo haori chramowe",
+            "Zwiewny płaszcz egzorcysty wyhaftowany w srebrne herby z motywem dzwonków.",
+            2
+          ],
+          "Bottom": [
+            "Wiązane spodnie chramowe o kroju shinobi",
+            "Owijane w kostkach spodnie klasztorne przystosowane do pościgów na dachach.",
+            1
+          ],
+          "Gloves": [
+            "Uświęcone jedwabne karwasze rytualne",
+            "Pancerne karwasze przedramion obszyte czerwonym plecionym sznurem ochronnym.",
+            1
+          ],
+          "Shoes": [
+            "Uświęcone górskie sandały waraji",
+            "Odporne na warunki pogodowe plecione obuwie pobłogosławione przy bramie torii Wielkiej Świątyni.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Talisman Seal Scribe": {
+    "description": "Temple scholar specializing in ancient script, entity binding barriers, and portable barrier arrays.",
+    "starting_items": [
+      [
+        "Cinnabar Calligraphy Ink & Brush",
+        "Tool",
+        "Ceremonial tools for painting wards upon stone, steel, or skin.",
+        2
+      ],
+      [
+        "Grand Warding Seal Slip",
+        "Consumable",
+        "Large parchment sealing doorway portals against entity passage.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Braided Shimenawa Headband",
+        "Sacred hemp headband consecrated with mountain shrine incense.",
+        1
+      ],
+      "Weapon": [
+        "Cinnabar-Etched Wakizashi",
+        "Short sword with cinnabar lacquer channels channeling spiritual energy.",
+        2
+      ],
+      "Armor": [
+        "Sacred Hemp & Silk Ward Breastplate",
+        "Lightweight ceremonial armor hardened against spiritual miasma.",
+        2
+      ],
+      "Top": [
+        "Cinnabar-Trimmed Exorcist Kosode",
+        "Traditional wide-sleeved robe consecrated for purification rites.",
+        2
+      ],
+      "Bottom": [
+        "Pleated Exorcist Hakama",
+        "Divided indigo shrine hakama pleated for swift footwork.",
+        2
+      ],
+      "Gloves": [
+        "Cinnabar-Inscribed Binding Wraps",
+        "Consecrated linen hand-wraps inked with spirit-sealing glyphs.",
+        1
+      ],
+      "Shoes": [
+        "Reinforced Rubber-Soled Tabi Boots",
+        "Modernized split-toe exorcist boots built for silent urban footing.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Penulis Mohor Azimat",
+        "description": "Cendekiawan kuil yang mengkhusus dalam tulisan kuno, sekatan pengikat entiti, dan susunan benteng mudah alih.",
+        "starter_gear": {
+          "Head": [
+            "Lilitan Kepala Shimenawa Berjalin",
+            "Lilitan kepala rami suci yang disucikan dengan asap kemenyan kuil pergunungan.",
+            1
+          ],
+          "Weapon": [
+            "Wakizashi Ukiran Sinabar",
+            "Pedang pendek dengan alur lak sinabar yang menyalurkan tenaga rohani.",
+            2
+          ],
+          "Armor": [
+            "Perisai Dada Tangkal Rami & Sutera Suci",
+            "Baju perisai upacara ringan yang dikeraskan bagi menepis kabus miasma rohani.",
+            2
+          ],
+          "Top": [
+            "Kosode Penghalau Syaitan Berhias Sinabar",
+            "Jubah tradisional berlengan lebar yang disucikan untuk upacara pembersihan.",
+            2
+          ],
+          "Bottom": [
+            "Hakama Penghalau Syaitan Berlipat",
+            "Seluar hakama kuil warna indigo yang berlipat kemas untuk kepantasan gerak kaki.",
+            2
+          ],
+          "Gloves": [
+            "Kain Balut Ikatan Tulisan Sinabar",
+            "Kain balut tangan linen yang disucikan dan ditulisi glif pengunci semangat.",
+            1
+          ],
+          "Shoes": [
+            "But Tabi Bertapak Getah Diperkukuh",
+            "But tabi berbelah hujung moden yang dibina untuk langkah senyap di bandar.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Skryba pieczęci talizmanów",
+        "description": "Uczony świątynny specjalizujący się w starożytnych pismach, barierach wiążących byty i przenośnych macierzach ochronnych.",
+        "starter_gear": {
+          "Head": [
+            "Pleciona opaska shimenawa",
+            "Święta opaska z konopi uświęcona dymem kadzideł z górskiej świątyni.",
+            1
+          ],
+          "Weapon": [
+            "Wakizashi grawerowane cynobrem",
+            "Krótki miecz ze żłobieniami wypełnionymi cynobrowym lakierem przewodzącym energię duchową.",
+            2
+          ],
+          "Armor": [
+            "Rytualny napierśnik z konopi i jedwabiu",
+            "Lekki ceremonialny pancerz utwardzony przeciwko duchowej miazmie.",
+            2
+          ],
+          "Top": [
+            "Egzorcystyczne kosode obszyte cynobrem",
+            "Tradycyjna szata z szerokimi rękawami uświęcona do rytuałów oczyszczenia.",
+            2
+          ],
+          "Bottom": [
+            "Plisowane hakama egzorcysty",
+            "Tradycyjne szerokie spodnie chramowe w kolorze indygo, plisowane dla ułatwienia szybkiej pracy nóg.",
+            2
+          ],
+          "Gloves": [
+            "Owijki spętania zapisane cynobrem",
+            "Uświęcone lniane pasy na dłonie pokryte glifami pieczętującymi duchy.",
+            1
+          ],
+          "Shoes": [
+            "Wzmocnione buty tabi na gumowej podeszwie",
+            "Zmodernizowane buty z rozdzielonymi palcami do bezszelestnego poruszania się po mieście.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Underground Occult Broker": {
+    "description": "Streetwise informant and grey-market dealer packing a concealed heavy revolver and brass knuckles for close encounters.",
+    "starting_items": [
+      [
+        "Encrypted Burner Phone",
+        "Tool",
+        "Untraceable cellular device connected to the black market bounty net.",
+        1
+      ],
+      [
+        "Street Trauma Patch",
+        "Consumable",
+        "Cheap coagulant compress stopping acute arterial bleeding.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Tinted Night-Runner Shades",
+        "Scratch-resistant urban sunglasses hiding bloodshot late-shift eyes.",
+        1
+      ],
+      "Weapon": [
+        "Concealed Snub-Nose Revolver",
+        "Heavy .38 Special snub-nose revolver concealed in a quick-draw holster.",
+        2
+      ],
+      "Armor": [
+        "Surplus Concealed Soft-Armor Vest",
+        "Modified surplus Kevlar vest worn discreetly under street clothes.",
+        2
+      ],
+      "Top": [
+        "Distressed Leather Moto-Jacket",
+        "Scuffed biker jacket with reinforced elbows and hidden seams.",
+        2
+      ],
+      "Bottom": [
+        "Kevlar-Stitched Dark Raw Denim",
+        "Heavy-duty street jeans reinforced at the knees and seams.",
+        1
+      ],
+      "Gloves": [
+        "Fingerless Padded Moto-Gloves",
+        "Scuffed leather street gloves offering grip without losing touch.",
+        1
+      ],
+      "Shoes": [
+        "Worn Lug-Sole Urban Combat Boots",
+        "Dependable waterproof street boots with steel shanks.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Broker Okult Bawah Tanah",
+        "description": "Pemberi maklumat jalanan licik dan pedagang pasaran kelabu yang menyembunyikan revolver berat serta buku lima tembaga untuk pertempuran jarak dekat.",
+        "starter_gear": {
+          "Head": [
+            "Cermin Mata Gelap Pelari Malam",
+            "Cermin mata bandar tahan calar yang menyembunyikan mata merah akibat syif larut malam.",
+            1
+          ],
+          "Weapon": [
+            "Revolver Muncung Kontot Tersembunyi",
+            "Revolver .38 Khas muncung pendek berat yang disembunyikan dalam sarung tarikan pantas.",
+            2
+          ],
+          "Armor": [
+            "Ves Perisai Lembut Tersembunyi Lebihan",
+            "Ves Kevlar lebihan yang diubah suai, dipakai secara berhati-hati di bawah pakaian biasa.",
+            2
+          ],
+          "Top": [
+            "Jaket Motosikal Kulit Lusuh",
+            "Jaket penunggang motosikal bercalar dengan siku diperkukuh dan jahitan tersembunyi.",
+            2
+          ],
+          "Bottom": [
+            "Denim Gelap Mentah Jahitan Kevlar",
+            "Seluar jean jalanan tugas berat yang diperkukuh pada lutut dan jahitan kelim.",
+            1
+          ],
+          "Gloves": [
+            "Sarung Tangan Motosikal Berpad Tanpa Jari",
+            "Sarung tangan jalanan kulit bercalar yang menawarkan cengkaman kukuh tanpa mengurangkan sentuhan rasa.",
+            1
+          ],
+          "Shoes": [
+            "But Tempur Bandar Bertapak Kasar Usang",
+            "But jalanan kalis air yang boleh diharap dengan batang pengukuh keluli.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Podziemny broker okultyzmu",
+        "description": "Bystry informator i handlarz szarej strefy noszący ukryty ciężki rewolwer i kastet na wypadek starć w zwarciu.",
+        "starter_gear": {
+          "Head": [
+            "Przyciemniane okulary nocnego biegacza",
+            "Odporne na zarysowania okulary miejskie kryjące przekrwione po nocnej zmianie oczy.",
+            1
+          ],
+          "Weapon": [
+            "Ukryty rewolwer z krótką lufą",
+            "Ciężki rewolwer .38 Special snub-nose noszony w kaburze do szybkiego dobycia.",
+            2
+          ],
+          "Armor": [
+            "Dyskretna miękka kamizelka z demobilu",
+            "Zmodyfikowana kamizelka kevlarowa noszona ukradkiem pod codziennym ubraniem.",
+            2
+          ],
+          "Top": [
+            "Znoszona skórzana kurtka motocyklowa",
+            "Poobcierana kurtka motocyklowa ze wzmocnionymi łokciami i ukrytymi szwami.",
+            2
+          ],
+          "Bottom": [
+            "Ciemny surowy dżins z kevlarowymi szwami",
+            "Pancerne dżinsy miejskie ze wzmocnionymi szwami i strefami kolan.",
+            1
+          ],
+          "Gloves": [
+            "Wyściełane rękawice motocyklowe bez palców",
+            "Poobcierane skórzane rękawice uliczne zapewniające chwyt bez utraty czucia w palcach.",
+            1
+          ],
+          "Shoes": [
+            "Rozchodzone miejskie buty bojowe",
+            "Niezawodne nieprzemakalne buty miejskie z głębokim bieżnikiem i stalowym usztywnieniem.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Rogue Bounty Stalker": {
+    "description": "Rugged tracker scouring abandoned subway lines and back alleys with a modified hunting rifle and survival blade.",
+    "starting_items": [
+      [
+        "High-Intensity Flare",
+        "Consumable",
+        "Blinding chemical torch driving off photophobic entities.",
+        1
+      ],
+      [
+        "Makeshift Entity Snare",
+        "Tool",
+        "Reinforced steel-cable trap immobilizing quadrupeds and crawlers.",
+        2
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Low-Profile Black Cap & Earbuds",
+        "Unassuming streetwear cap paired with bone-conduction scanner audio.",
+        1
+      ],
+      "Weapon": [
+        "Lever-Action Hunting Rifle",
+        "Rugged .30-30 lever rifle modified with a shortened barrel and fiber-optic sights.",
+        3
+      ],
+      "Armor": [
+        "Street-Modded Trauma Plate Rig",
+        "Custom duct-taped ceramic plate carrier cobbled from salvage.",
+        2
+      ],
+      "Top": [
+        "Reinforced Heavy Canvas Duster",
+        "Rugged street coat lined with makeshift slash-resistant panels.",
+        2
+      ],
+      "Bottom": [
+        "Reinforced Ripstop Streetwear Cargo Pants",
+        "Multi-pocket urban cargo pants holding spare mags and batteries.",
+        1
+      ],
+      "Gloves": [
+        "Taped Street-Brawler Wraps",
+        "Pragmatic athletic tape and leather palm guards.",
+        1
+      ],
+      "Shoes": [
+        "Worn Lug-Sole Urban Combat Boots",
+        "Dependable waterproof street boots with steel shanks.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Pemburu Ganjaran Liar",
+        "description": "Penjejak kental yang menyusuri laluan tren bawah tanah terbiar dan lorong belakang berbekalkan raifal pemburu terubah suai dan pisau ikhtiar hidup.",
+        "starter_gear": {
+          "Head": [
+            "Topi Hitam Profil Rendah & Fon Telinga",
+            "Topi pakaian jalanan sederhana yang dipadankan dengan audio pengimbas konduksi tulang.",
+            1
+          ],
+          "Weapon": [
+            "Raifal Pemburu Tuil",
+            "Raifal tuil .30-30 tahan lasak yang diubah suai dengan laras pendek dan pembidik gentian optik.",
+            3
+          ],
+          "Armor": [
+            "Peralatan Plat Trauma Ubah Suai Jalanan",
+            "Pembawa plat seramik tersuai dengan pita pelekat yang dipasang daripada sisa buangan.",
+            2
+          ],
+          "Top": [
+            "Kot Panjang Duster Kanvas Tebal Diperkukuh",
+            "Kot jalanan lasak yang dilapik panel kalis libas buatan sendiri.",
+            2
+          ],
+          "Bottom": [
+            "Seluar Kargo Jalanan Ripstop Diperkukuh",
+            "Seluar kargo bandar berbilang poket yang memuatkan kelongsong ganti dan bateri.",
+            1
+          ],
+          "Gloves": [
+            "Kain Balut Petarung Jalanan Berpelekat",
+            "Pita atletik pragmatik dan pelindung tapak tangan kulit.",
+            1
+          ],
+          "Shoes": [
+            "But Tempur Bandar Bertapak Kasar Usang",
+            "But jalanan kalis air yang boleh diharap dengan batang pengukuh keluli.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Samotny łowca nagród",
+        "description": "Nieokrzesany tropiciel przeszukujący opuszczone linie metra i ciemne zaułki ze zmodyfikowanym sztucerem i nożem surwiwalowym.",
+        "starter_gear": {
+          "Head": [
+            "Dyskretna czarna czapka ze słuchawkami",
+            "Niepozorna czapka z daszkiem połączona ze słuchawkami kostnymi do nasłuchu skanera.",
+            1
+          ],
+          "Weapon": [
+            "Myśliwski sztucer z dźwignią przeładowania",
+            "Solidny karabin .30-30 z mechanizmem lever-action, skróconą lufą i światłowodowymi przyrządami celowniczymi.",
+            3
+          ],
+          "Armor": [
+            "Uliczna kamizelka na płyty balistyczne",
+            "Samoróbka na ceramiczne płyty balistyczne posklejana taśmą naprawczą ze złomu.",
+            2
+          ],
+          "Top": [
+            "Wzmocniony płaszcz z grubego brezentu",
+            "Surowy miejski płaszcz podszyty prowizorycznymi panelami odpornymi na cięcia.",
+            2
+          ],
+          "Bottom": [
+            "Wzmocnione uliczne bojówki ripstop",
+            "Wielokieszeniowe miejskie bojówki mieszczące zapasowe magazynki i baterie.",
+            1
+          ],
+          "Gloves": [
+            "Owijki ulicznego zabijaki",
+            "Praktyczne taśmy sportowe i skórzane ochraniacze dłoni.",
+            1
+          ],
+          "Shoes": [
+            "Rozchodzone miejskie buty bojowe",
+            "Niezawodne nieprzemakalne buty miejskie z głębokim bieżnikiem i stalowym usztywnieniem.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Street Alchemist & Tinkerer": {
+    "description": "Crafty urban drifter cobbling anomalous scraps into volatile improvised concoctions and sawed-off firearms.",
+    "starting_items": [
+      [
+        "Improvised Phosphor Flask",
+        "Consumable",
+        "Mason jar of volatile incendiary gel burning with blinding white heat.",
+        1
+      ],
+      [
+        "Copper Grounding Wire Roll",
+        "Tool",
+        "Flexible grounding coil deflecting electrical and psychic arc feedback.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Ribbed Urban Beanie & Mic Clip",
+        "Comfortable knit beanie concealing a throat-mic transceiver.",
+        1
+      ],
+      "Weapon": [
+        "Sawed-Off Street Scattergun",
+        "Double-barreled 12-gauge shotgun cut down for devastating close-quarters blast.",
+        2
+      ],
+      "Armor": [
+        "Street-Modded Trauma Plate Rig",
+        "Custom duct-taped ceramic plate carrier cobbled from salvage.",
+        2
+      ],
+      "Top": [
+        "Urban Concealed-Carry Street Hoodie",
+        "Heavyweight charcoal hoodie with hidden interior draw-pockets.",
+        1
+      ],
+      "Bottom": [
+        "Reinforced Ripstop Streetwear Cargo Pants",
+        "Multi-pocket urban cargo pants holding spare mags and batteries.",
+        1
+      ],
+      "Gloves": [
+        "Taped Street-Brawler Wraps",
+        "Pragmatic athletic tape and leather palm guards.",
+        1
+      ],
+      "Shoes": [
+        "Custom High-Traction Street Runners",
+        "Broken-in athletic sneakers built for sprinting across alleys.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Ahli Alkimia & Tukang Jalanan",
+        "description": "Gelandangan kota pintar yang mengolah serpihan anomali menjadi ramuan buatan mudah meletup dan senjata api laras pendek.",
+        "starter_gear": {
+          "Head": [
+            "Kupiah Bandar Berjalur & Klip Mikrofon",
+            "Kupiah rajut selesa yang menyembunyikan pemancar mikrofon tekak.",
+            1
+          ],
+          "Weapon": [
+            "Senapang Patah Laras Kontot Jalanan",
+            "Senapang patah tolok 12 berengsel yang disandang di dalam beg gitar kanvas berkusyen.",
+            2
+          ],
+          "Armor": [
+            "Peralatan Plat Trauma Ubah Suai Jalanan",
+            "Pembawa plat seramik tersuai dengan pita pelekat yang dipasang daripada sisa buangan.",
+            2
+          ],
+          "Top": [
+            "Baju Hoodi Jalanan Bawaan Tersembunyi",
+            "Baju berhud arang tebal dengan poket dalaman tersembunyi yang mudah dicapai.",
+            1
+          ],
+          "Bottom": [
+            "Seluar Kargo Jalanan Ripstop Diperkukuh",
+            "Seluar kargo bandar berbilang poket yang memuatkan kelongsong ganti dan bateri.",
+            1
+          ],
+          "Gloves": [
+            "Kain Balut Petarung Jalanan Berpelekat",
+            "Pita atletik pragmatik dan pelindung tapak tangan kulit.",
+            1
+          ],
+          "Shoes": [
+            "Kasut Larian Jalanan Cengkaman Tinggi Tersuai",
+            "Kasut sniker sukan yang telah disesuaikan untuk pecutan merentasi lorong sempit.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Uliczny alchemik i majsterkowicz",
+        "description": "Sprytny miejski włóczęga przetwarzający anomalny złom w niestabilne mikstury i obrzyny.",
+        "starter_gear": {
+          "Head": [
+            "Prążkowana czapka z mikrofonem",
+            "Wygodna czapka beanie skrywająca mikrotelefon krtaniowy.",
+            1
+          ],
+          "Weapon": [
+            "Obrzyn ze strzelby ulicznej",
+            "Łamana strzelba gładkolufowa kalibru 12 noszona w wyściełanym futerale na gitarę.",
+            2
+          ],
+          "Armor": [
+            "Uliczna kamizelka na płyty balistyczne",
+            "Samoróbka na ceramiczne płyty balistyczne posklejana taśmą naprawczą ze złomu.",
+            2
+          ],
+          "Top": [
+            "Uliczna bluza z kapturem do skrytego noszenia broni",
+            "Ciężka grafitowa bluza z kapturem z ukrytymi wewnętrznymi kieszeniami.",
+            1
+          ],
+          "Bottom": [
+            "Wzmocnione uliczne bojówki ripstop",
+            "Wielokieszeniowe miejskie bojówki mieszczące zapasowe magazynki i baterie.",
+            1
+          ],
+          "Gloves": [
+            "Owijki ulicznego zabijaki",
+            "Praktyczne taśmy sportowe i skórzane ochraniacze dłoni.",
+            1
+          ],
+          "Shoes": [
+            "Spersonalizowane uliczne buty do biegania",
+            "Rozchodzone sportowe sneakersy stworzone do sprintów w ciasnych alejkach.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Grid Runner & Signal Jacker": {
+    "description": "Urban scrapper hacking containment frequencies and running contraband with compact submachine guns and signal scramblers.",
+    "starting_items": [
+      [
+        "Backdoor Scanner Dongle",
+        "Tool",
+        "Hacked RF receiver intercepting municipal agency breach dispatches.",
+        2
+      ],
+      [
+        "Flash Grenade",
+        "Consumable",
+        "High-intensity disorienting charge.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Tinted Night-Runner Shades",
+        "Scratch-resistant urban sunglasses hiding bloodshot late-shift eyes.",
+        1
+      ],
+      "Weapon": [
+        "Scrapped Compact SMG",
+        "Modified 9mm machine pistol with a high-capacity drum magazine.",
+        2
+      ],
+      "Armor": [
+        "Surplus Concealed Soft-Armor Vest",
+        "Modified surplus Kevlar vest worn discreetly under street clothes.",
+        2
+      ],
+      "Top": [
+        "Weatherproof Midnight Windbreaker",
+        "Reflective-piped urban shell jacket built for neon rain.",
+        1
+      ],
+      "Bottom": [
+        "Kevlar-Stitched Dark Raw Denim",
+        "Heavy-duty street jeans reinforced at the knees and seams.",
+        1
+      ],
+      "Gloves": [
+        "Fingerless Padded Moto-Gloves",
+        "Scuffed leather street gloves offering grip without losing touch.",
+        1
+      ],
+      "Shoes": [
+        "Custom High-Traction Street Runners",
+        "Broken-in athletic sneakers built for sprinting across alleys.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Pelari Rangkaian & Pemintas Isyarat",
+        "description": "Pejuang jalanan kota yang menggodam frekuensi pengekangan dan menyeludup barang larangan bersenjatakan submesingan kompak dan pengacau isyarat.",
+        "starter_gear": {
+          "Head": [
+            "Cermin Mata Gelap Pelari Malam",
+            "Cermin mata bandar tahan calar yang menyembunyikan mata merah akibat syif larut malam.",
+            1
+          ],
+          "Weapon": [
+            "Submesingan Padat Besi Buruk",
+            "Pistol mesingan 9mm ubah suai dengan kelongsong dram berkapasiti tinggi.",
+            2
+          ],
+          "Armor": [
+            "Ves Perisai Lembut Tersembunyi Lebihan",
+            "Ves Kevlar lebihan yang diubah suai, dipakai secara berhati-hati di bawah pakaian biasa.",
+            2
+          ],
+          "Top": [
+            "Baju Penahan Angin Tengah Malam Kalis Cuaca",
+            "Jaket lapisan luar bandar berpaip pemantul cahaya yang direka khas untuk hujan lampu neon.",
+            1
+          ],
+          "Bottom": [
+            "Denim Gelap Mentah Jahitan Kevlar",
+            "Seluar jean jalanan tugas berat yang diperkukuh pada lutut dan jahitan kelim.",
+            1
+          ],
+          "Gloves": [
+            "Sarung Tangan Motosikal Berpad Tanpa Jari",
+            "Sarung tangan jalanan kulit bercalar yang menawarkan cengkaman kukuh tanpa mengurangkan sentuhan rasa.",
+            1
+          ],
+          "Shoes": [
+            "Kasut Larian Jalanan Cengkaman Tinggi Tersuai",
+            "Kasut sniker sukan yang telah disesuaikan untuk pecutan merentasi lorong sempit.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Sieciarz i przechwytywacz sygnałów",
+        "description": "Miejski szabrownik łamiący częstotliwości powstrzymywania i szmuglujący kontrabandę za pomocą pistoletów maszynowych i zagłuszaczy sygnału.",
+        "starter_gear": {
+          "Head": [
+            "Przyciemniane okulary nocnego biegacza",
+            "Odporne na zarysowania okulary miejskie kryjące przekrwione po nocnej zmianie oczy.",
+            1
+          ],
+          "Weapon": [
+            "Składany kompaktowy pistolet maszynowy",
+            "Zmodyfikowany pistolet maszynowy 9 mm z pojemnym magazynkiem bębnowym.",
+            2
+          ],
+          "Armor": [
+            "Dyskretna miękka kamizelka z demobilu",
+            "Zmodyfikowana kamizelka kevlarowa noszona ukradkiem pod codziennym ubraniem.",
+            2
+          ],
+          "Top": [
+            "Nieprzemakalna wiatrówka w kolorze północy",
+            "Miejska kurtka membranowa z odblaskowymi lamówkami stworzona na deszcz w świetle neonów.",
+            1
+          ],
+          "Bottom": [
+            "Ciemny surowy dżins z kevlarowymi szwami",
+            "Pancerne dżinsy miejskie ze wzmocnionymi szwami i strefami kolan.",
+            1
+          ],
+          "Gloves": [
+            "Wyściełane rękawice motocyklowe bez palców",
+            "Poobcierane skórzane rękawice uliczne zapewniające chwyt bez utraty czucia w palcach.",
+            1
+          ],
+          "Shoes": [
+            "Spersonalizowane uliczne buty do biegania",
+            "Rozchodzone sportowe sneakersy stworzone do sprintów w ciasnych alejkach.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Back-Alley Blade Drifter": {
+    "description": "Silent melee mercenary armed with a wicked combat machete and improvised occult wards etched into scrap metal.",
+    "starting_items": [
+      [
+        "Smuggled Occult Curio",
+        "Tool",
+        "Strange petrified anomalous eyeball detecting nearby illusions.",
+        2
+      ],
+      [
+        "Styptic Powder Canister",
+        "Consumable",
+        "Antiseptic powder preventing septic shock from entity claw lacerations.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Low-Profile Black Cap & Earbuds",
+        "Unassuming streetwear cap paired with bone-conduction scanner audio.",
+        1
+      ],
+      "Weapon": [
+        "Scuffed Trench Machete",
+        "Heavy steel clearing blade etched with defensive glyphs.",
+        2
+      ],
+      "Armor": [
+        "Street-Modded Trauma Plate Rig",
+        "Custom duct-taped ceramic plate carrier cobbled from salvage.",
+        2
+      ],
+      "Top": [
+        "Distressed Leather Moto-Jacket",
+        "Scuffed biker jacket with reinforced elbows and hidden seams.",
+        2
+      ],
+      "Bottom": [
+        "Reinforced Ripstop Streetwear Cargo Pants",
+        "Multi-pocket urban cargo pants holding spare mags and batteries.",
+        1
+      ],
+      "Gloves": [
+        "Taped Street-Brawler Wraps",
+        "Pragmatic athletic tape and leather palm guards.",
+        1
+      ],
+      "Shoes": [
+        "Worn Lug-Sole Urban Combat Boots",
+        "Dependable waterproof street boots with steel shanks.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Pendekar Lorong Belakang",
+        "description": "Tentera upahan jarak dekat senyap yang bersenjatakan parang tempur ganas dan pendinding okult buatan sendiri yang diukir pada kepingan logam.",
+        "starter_gear": {
+          "Head": [
+            "Topi Hitam Profil Rendah & Fon Telinga",
+            "Topi pakaian jalanan sederhana yang dipadankan dengan audio pengimbas konduksi tulang.",
+            1
+          ],
+          "Weapon": [
+            "Parang Parit Bercalar",
+            "Bilah penebas keluli berat yang diukir lambang glif pertahanan.",
+            2
+          ],
+          "Armor": [
+            "Peralatan Plat Trauma Ubah Suai Jalanan",
+            "Pembawa plat seramik tersuai dengan pita pelekat yang dipasang daripada sisa buangan.",
+            2
+          ],
+          "Top": [
+            "Jaket Motosikal Kulit Lusuh",
+            "Jaket penunggang motosikal bercalar dengan siku diperkukuh dan jahitan tersembunyi.",
+            2
+          ],
+          "Bottom": [
+            "Seluar Kargo Jalanan Ripstop Diperkukuh",
+            "Seluar kargo bandar berbilang poket yang memuatkan kelongsong ganti dan bateri.",
+            1
+          ],
+          "Gloves": [
+            "Kain Balut Petarung Jalanan Berpelekat",
+            "Pita atletik pragmatik dan pelindung tapak tangan kulit.",
+            1
+          ],
+          "Shoes": [
+            "But Tempur Bandar Bertapak Kasar Usang",
+            "But jalanan kalis air yang boleh diharap dengan batang pengukuh keluli.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Zaułkowy szermierz tułacz",
+        "description": "Cichy najemnik do walki w zwarciu, uzbrojony w śmiercionośną maczetę bojową i improwizowane znaki ochronne wyryte w złomie.",
+        "starter_gear": {
+          "Head": [
+            "Dyskretna czarna czapka ze słuchawkami",
+            "Niepozorna czapka z daszkiem połączona ze słuchawkami kostnymi do nasłuchu skanera.",
+            1
+          ],
+          "Weapon": [
+            "Wyszczerbiona maczeta okopowa",
+            "Ciężka stalowa maczeta z wyrytymi glifami obronnymi.",
+            2
+          ],
+          "Armor": [
+            "Uliczna kamizelka na płyty balistyczne",
+            "Samoróbka na ceramiczne płyty balistyczne posklejana taśmą naprawczą ze złomu.",
+            2
+          ],
+          "Top": [
+            "Znoszona skórzana kurtka motocyklowa",
+            "Poobcierana kurtka motocyklowa ze wzmocnionymi łokciami i ukrytymi szwami.",
+            2
+          ],
+          "Bottom": [
+            "Wzmocnione uliczne bojówki ripstop",
+            "Wielokieszeniowe miejskie bojówki mieszczące zapasowe magazynki i baterie.",
+            1
+          ],
+          "Gloves": [
+            "Owijki ulicznego zabijaki",
+            "Praktyczne taśmy sportowe i skórzane ochraniacze dłoni.",
+            1
+          ],
+          "Shoes": [
+            "Rozchodzone miejskie buty bojowe",
+            "Niezawodne nieprzemakalne buty miejskie z głębokim bieżnikiem i stalowym usztywnieniem.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Pact Contractor": {
+    "description": "Daring operative who entered a mutual binding pact with a secured entity, channeling surreal supernatural phenomena at physical cost.",
+    "starting_items": [
+      [
+        "Blood Binding Vial",
+        "Consumable",
+        "Sealed crimson vial sustaining anomalous pact resonances.",
+        2
+      ],
+      [
+        "Protective Cinnabar Talisman",
+        "Tool",
+        "Carved cinnabar amulet warding against entity possession.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Shadow-Veiled Shutter Glasses",
+        "Tinted eyewear obscuring unnatural pupil dilation caused by entity bonding.",
+        1
+      ],
+      "Weapon": [
+        "Talisman-Etched Trench Knife",
+        "Combat dagger inscribed with binding runes that glow during entity channeling.",
+        2
+      ],
+      "Armor": [
+        "Ward-Inscribed Leather Duster",
+        "Heavy leather trenchcoat lined with protective stitching.",
+        3
+      ],
+      "Top": [
+        "Loose Linen Shirt",
+        "Breathable shirt allowing quick access to runic skin marks.",
+        1
+      ],
+      "Bottom": [
+        "Dark Combat Jeans",
+        "Comfortable durable denim with reinforced seams.",
+        1
+      ],
+      "Gloves": [
+        "Fingerless Binding Wraps",
+        "Black fabric wraps laced with ward threads around the wrists.",
+        1
+      ],
+      "Shoes": [
+        "Low-Profile Tactical Runners",
+        "Quiet rubber-soled shoes built for silent maneuvering.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Pengikat Perjanjian Entiti",
+        "description": "Operatif berani yang memeterai pakatan ikatan bersama entiti tertawan, menyalurkan fenomena ghaib luar biasa dengan mengorbankan fizikalnya.",
+        "starter_gear": {
+          "Head": [
+            "Cermin Mata Tingkap Berbayang",
+            "Cermin mata gelap berbidai yang menyembunyikan pembesaran anak mata tidak wajar akibat ikatan entiti.",
+            1
+          ],
+          "Weapon": [
+            "Pisau Parit Ukiran Azimat",
+            "Belati tempur yang diukir tulisan runa pengikat yang bercahaya semasa penyaluran entiti.",
+            2
+          ],
+          "Armor": [
+            "Kot Panjang Duster Kulit Bertangkal",
+            "Kot kulit tebal yang dilapik jahitan pelindung daripada bahaya.",
+            3
+          ],
+          "Top": [
+            "Kemeja Linen Longgar",
+            "Kemeja bernafas yang memudahkan akses pantas ke tanda runa pada kulit.",
+            1
+          ],
+          "Bottom": [
+            "Seluar Jean Tempur Gelap",
+            "Denim selesa dan tahan lasak dengan kelim diperkukuh.",
+            1
+          ],
+          "Gloves": [
+            "Kain Balut Ikatan Tanpa Jari",
+            "Kain balut hitam berjalin benang tangkal di sekeliling pergelangan tangan.",
+            1
+          ],
+          "Shoes": [
+            "Kasut Larian Taktikal Profil Rendah",
+            "Kasut bertapak getah senyap yang dibina untuk pergerakan tanpa bunyi.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Związany paktem",
+        "description": "Odważny agent, który zawarł obustronny pakt z zabezpieczonym bytem, manifestując niesamowite zjawiska nadprzyrodzone kosztem własnego ciała.",
+        "starter_gear": {
+          "Head": [
+            "Okulary żaluzjowe spowite cieniem",
+            "Przyciemniane okulary skrywające nienaturalne rozszerzenie źrenic wywołane więzią z bytem.",
+            1
+          ],
+          "Weapon": [
+            "Sztylet okopowy pokryty runami",
+            "Sztylet bojowy z wyrytymi runami spętania, które jarzą się podczas manifestacji bytu.",
+            2
+          ],
+          "Armor": [
+            "Skórzany prochowiec z inskrypcjami ochronnymi",
+            "Ciężki skórzany płaszcz podszyty ochronnymi szwami.",
+            3
+          ],
+          "Top": [
+            "Luźna lniana koszula",
+            "Przewiewna koszula ułatwiająca szybki dostęp do runicznych znaków na skórze.",
+            1
+          ],
+          "Bottom": [
+            "Ciemne dżinsy bojowe",
+            "Wygodne, trwałe dżinsy ze wzmocnionymi szwami.",
+            1
+          ],
+          "Gloves": [
+            "Owijki spętania bez palców",
+            "Czarne materiałowe owijki przeplecione nićmi ochronnymi wokół nadgarstków.",
+            1
+          ],
+          "Shoes": [
+            "Niskoprofilowe buty taktyczne",
+            "Ciche buty na gumowej podeszwie stworzone do bezszelestnego przemieszczania się.",
+            1
+          ]
+        }
+      }
+    }
+  }
+}

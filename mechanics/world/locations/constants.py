@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 
-from catalogs.data_paths import LOCATIONS_SEED_PATH as _SEED_PATH
+from catalogs.data_paths import LOCATIONS_SEED_DIR as _SEED_PATH
 
 LOCATION_SCENARIOS = {
     "furry_high_school_drama",

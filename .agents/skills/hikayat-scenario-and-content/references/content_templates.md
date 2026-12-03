@@ -55,26 +55,24 @@ Every genre/modifier defines `category`, `prompt_instructions`, `allowed_mechani
 
 ---
 
-## 2. Class Template Entry (`data/catalogs/characters/class_templates.json`)
+## 2. Class Template Entry (`data/catalogs/characters/classes/`, e.g. `data/catalogs/characters/classes/fantasy.json`)
 
 ```json
 {
-  "<scenario_key>": {
-    "<Class Name>": {
-      "description": "Concise one-sentence class archetype description.",
-      "starting_items": [
-        ["Emblem Focus", "Quest", "Short functional effect text.", 1]
-      ],
-      "starter_gear": {
-        "Head": ["Traveler Hood", "Lightweight hood shielding against rain.", 1],
-        "Weapon": ["Iron Broadsword", "Balanced steel blade.", 2],
-        "Armor": ["Brigandine Jerkin", "Riveted leather coat.", 2],
-        "Top": ["Woven Linen Tunic", "Breathable tunic worn beneath armor.", 1],
-        "Bottom": ["Sturdy Riding Trousers", "Reinforced wool trousers.", 1],
-        "Gloves": ["Leather Half-Gloves", "Supple grip gloves.", 1],
-        "Shoes": ["Cobbled Leather Boots", "Weatherproof buckled boots.", 1],
-        "Shield": ["Oak Buckler", "Light round parrying shield.", 1]
-      }
+  "<Class Name>": {
+    "description": "Concise one-sentence class archetype description.",
+    "starting_items": [
+      ["Emblem Focus", "Quest", "Short functional effect text.", 1]
+    ],
+    "starter_gear": {
+      "Head": ["Traveler Hood", "Lightweight hood shielding against rain.", 1],
+      "Weapon": ["Iron Broadsword", "Balanced steel blade.", 2],
+      "Armor": ["Brigandine Jerkin", "Riveted leather coat.", 2],
+      "Top": ["Woven Linen Tunic", "Breathable tunic worn beneath armor.", 1],
+      "Bottom": ["Sturdy Riding Trousers", "Reinforced wool trousers.", 1],
+      "Gloves": ["Leather Half-Gloves", "Supple grip gloves.", 1],
+      "Shoes": ["Cobbled Leather Boots", "Weatherproof buckled boots.", 1],
+      "Shield": ["Oak Buckler", "Light round parrying shield.", 1]
     }
   }
 }

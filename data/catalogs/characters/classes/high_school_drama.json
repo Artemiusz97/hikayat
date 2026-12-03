@@ -1,0 +1,1500 @@
+{
+  "Delinquent": {
+    "description": "Rebellious student known for tough spirit, defying strict dress codes, and fierce loyalty.",
+    "starting_items": [
+      [
+        "Leather Wallet & Keychain",
+        "Quest",
+        "Heavy chain wallet with locker keys and bus pass.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": null,
+      "Weapon": null,
+      "Top": [
+        "Unbuttoned Gakuran Jacket",
+        "Customized loose uniform jacket worn over a casual shirt.",
+        1
+      ],
+      "Bottom": [
+        "Pleated Plaid Skirt / Wide-Leg Uniform Trousers",
+        "Customized uniform bottoms favored by campus troublemakers.",
+        1
+      ],
+      "Gloves": null,
+      "Shoes": [
+        "Modified Sneakers",
+        "High-top sneakers built for quick action and rooftop hops.",
+        1
+      ],
+      "Shield": null,
+      "Armor": null,
+      "Accessory 1": [
+        "Silver Skull Keychain",
+        "Heavy silver skull keychain dangling from a belt loop.",
+        1
+      ],
+      "Accessory 2": [
+        "Studded Leather Wristband",
+        "Tough leather wristband with subtle metallic studs.",
+        1
+      ]
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Pelajar Pemberontak",
+        "description": "Pelajar degil berjiwa kental yang mengingkari etika pakaian ketat dan amat setia kawan.",
+        "starter_gear": {
+          "Top": [
+            "Jaket Gakuran Tidak Berbutang",
+            "Jaket seragam longgar tersuai yang dipakai di luar kemeja santai.",
+            1
+          ],
+          "Bottom": [
+            "Skirt Berlipat Corak Petak / Seluar Seragam Kaki Lebar",
+            "Pakaian bahagian bawah seragam tersuai kegemaran pengacau kampus.",
+            1
+          ],
+          "Shoes": [
+            "Kasut Sniker Ubah Suai",
+            "Kasut sniker tinggi yang direka untuk aksi pantas dan lompatan di atas bumbung.",
+            1
+          ],
+          "Accessory 1": [
+            "Rantai Kunci Tengkorak Perak",
+            "Rantai kunci tengkorak perak berat yang tergantung pada gelung tali pinggang.",
+            1
+          ],
+          "Accessory 2": [
+            "Gelang Tangan Kulit Berpaku",
+            "Gelang tangan kulit lasak dengan paku logam halus.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Szkolny chuligan",
+        "description": "Zbuntowany uczeń słynący z twardego charakteru, łamania regulaminu ubioru i niezłomnej lojalności.",
+        "starter_gear": {
+          "Top": [
+            "Rozpięta kurtka gakuran",
+            "Zmodyfikowana, luźna kurtka mundurkowa noszona na codziennej koszuli.",
+            1
+          ],
+          "Bottom": [
+            "Plisowana spódnica w kratę / Szerokie spodnie mundurowe",
+            "Zmodyfikowany dół mundurka chętnie wybierany przez kampusowych rozrabiaków.",
+            1
+          ],
+          "Shoes": [
+            "Zmodyfikowane trampki",
+            "Wysokie trampki stworzone do szybkich akcji i skakania po dachach.",
+            1
+          ],
+          "Accessory 1": [
+            "Brelok ze srebrną czaszką",
+            "Ciężki srebrny brelok z czaszką zwisający ze szlufki paska.",
+            1
+          ],
+          "Accessory 2": [
+            "Ćwiekowana skórzana opaska",
+            "Mocna skórzana opaska na nadgarstek z subtelnymi metalowymi ćwiekami.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Varsity Athlete": {
+    "description": "Energetic sports prodigy whose physical stamina, teamwork, and athletic reflexes dominate the field.",
+    "starting_items": [
+      [
+        "Championship Whistle & Stopwatch",
+        "Quest",
+        "Precision sports timer and whistle used during practice.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": null,
+      "Weapon": null,
+      "Top": [
+        "Letterman Varsity Jacket",
+        "Thick wool and leather jacket emblazoned with the school sports crest.",
+        1
+      ],
+      "Bottom": [
+        "Athletic Uniform Skirt / Tracksuit Athletic Pants",
+        "Comfortable, flexible sports training uniform bottoms.",
+        1
+      ],
+      "Gloves": null,
+      "Shoes": [
+        "High-Traction Cleats",
+        "High-performance athletic sneakers built for rapid sprints.",
+        1
+      ],
+      "Shield": null,
+      "Armor": null,
+      "Accessory 1": [
+        "Sports Wristband",
+        "Absorbent terrycloth wristband worn during rigorous practice.",
+        1
+      ],
+      "Accessory 2": [
+        "Stopwatch Lanyard",
+        "Digital coach stopwatch hanging from a nylon lanyard.",
+        1
+      ]
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Jaguh Sukan",
+        "description": "Bintang sukan bertenaga yang menguasai gelanggang dengan stamina fizikal, semangat sepasukan, dan refleks tajam.",
+        "starter_gear": {
+          "Top": [
+            "Jaket Varsity Letterman",
+            "Jaket bulu tebal dan kulit yang dihiasi lambang sukan sekolah.",
+            1
+          ],
+          "Bottom": [
+            "Skirt Seragam Sukan / Seluar Sukan Sut Trek",
+            "Pakaian bahagian bawah latihan sukan yang selesa dan fleksibel.",
+            1
+          ],
+          "Shoes": [
+            "Kasut Sukan Berpaku Cengkaman Tinggi",
+            "Kasut sniker sukan berprestasi tinggi yang direka untuk larian pecut pantas.",
+            1
+          ],
+          "Accessory 1": [
+            "Peluh Tangan Sukan",
+            "Pelindung pergelangan tangan daripada kain tuala yang menyerap peluh ketika latihan lasak.",
+            1
+          ],
+          "Accessory 2": [
+            "Tali Jam Randik",
+            "Jam randik digital jurulatih yang tergantung pada lanyard nilon.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Sportowiec reprezentacji",
+        "description": "Pełen energii talent sportowy dominujący na boisku dzięki tężyźnie fizycznej, grze zespołowej i błyskawicznemu refleksowi.",
+        "starter_gear": {
+          "Top": [
+            "Kurtka bejsbolówka letterman",
+            "Gruba wełniano-skórzana kurtka ozdobiona herbem sportowym szkoły.",
+            1
+          ],
+          "Bottom": [
+            "Sportowa spódnica mundurkowa / Sportowe spodnie dresowe",
+            "Wygodny, elastyczny dół sportowego stroju treningowego.",
+            1
+          ],
+          "Shoes": [
+            "Korki o wysokiej przyczepności",
+            "Wyczynowe buty sportowe stworzone do błyskawicznych sprintów.",
+            1
+          ],
+          "Accessory 1": [
+            "Opaska sportowa na nadgarstek",
+            "Chłonna frotka noszona podczas wyczerpujących treningów.",
+            1
+          ],
+          "Accessory 2": [
+            "Stoper na smyczy",
+            "Cyfrowy stoper trenerski zawieszony na nylonowej smyczy.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Honor Student": {
+    "description": "Academic achiever who excels at problem-solving, research, and test scores.",
+    "starting_items": [
+      [
+        "Scientific Calculator & Notebook",
+        "Quest",
+        "Advanced graphing calculator and meticulously organized notes.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": null,
+      "Weapon": null,
+      "Top": [
+        "Neat School Cardigan",
+        "Cozy knitted sweater over a crisp buttoned uniform shirt.",
+        1
+      ],
+      "Bottom": [
+        "Pleated School Skirt / Standard Uniform Pants",
+        "Clean and orderly school uniform bottoms.",
+        1
+      ],
+      "Gloves": null,
+      "Shoes": [
+        "Standard School Loafers",
+        "Comfortable polished everyday school shoes.",
+        1
+      ],
+      "Shield": null,
+      "Armor": null,
+      "Accessory 1": [
+        "Smart Reading Glasses",
+        "Tortoiseshell frames with blue-light filtering.",
+        1
+      ],
+      "Accessory 2": [
+        "High-Yield Fountain Pen",
+        "Weighted fountain pen with quick-drying navy ink.",
+        1
+      ]
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Pelajar Teladan",
+        "description": "Pelajar cemerlang yang unggul dalam penyelesaian masalah, penyelidikan rapi, dan gred peperiksaan tertinggi.",
+        "starter_gear": {
+          "Top": [
+            "Kardigan Sekolah Kemas",
+            "Baju sejuk rajutan yang selesa dipakai di atas kemeja seragam berbutang rapi.",
+            1
+          ],
+          "Bottom": [
+            "Skirt Sekolah Berlipat / Seluar Seragam Standard",
+            "Pakaian bahagian bawah seragam sekolah yang kemas dan teratur.",
+            1
+          ],
+          "Shoes": [
+            "Kasut Loafer Sekolah Standard",
+            "Kasut sekolah harian yang digilap dan selesa dipakai.",
+            1
+          ],
+          "Accessory 1": [
+            "Cermin Mata Membaca Pintar",
+            "Bingkai corak tempurung kura-kura dengan penapis cahaya biru.",
+            1
+          ],
+          "Accessory 2": [
+            "Pen Mata Bulat Berkapasiti Tinggi",
+            "Pen berdakwat basah berwajaran dengan dakwat biru tua cepat kering.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Wzorowy uczeń",
+        "description": "Prymusek osiągający znakomite wyniki, mistrz rozwiązywania problemów, analizy i najwyższych ocen.",
+        "starter_gear": {
+          "Top": [
+            "Schludny szkolny kardigan",
+            "Przytulny dzianinowy sweter noszony na zapiętej koszuli mundurka.",
+            1
+          ],
+          "Bottom": [
+            "Plisowana spódnica szkolna / Standardowe spodnie mundurowe",
+            "Czysty i schludny dół szkolnego mundurka.",
+            1
+          ],
+          "Shoes": [
+            "Standardowe szkolne mokasyny",
+            "Wygodne, wypolerowane codzienne buty szkolne.",
+            1
+          ],
+          "Accessory 1": [
+            "Eleganckie okulary do czytania",
+            "Szylkretowe oprawki z filtrem światła niebieskiego.",
+            1
+          ],
+          "Accessory 2": [
+            "Wydajne wieczne pióro",
+            "Wyważone pióro wieczne z szybkoschnącym granatowym atramentem.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Aspiring Actor": {
+    "description": "Expressive performer capable of intense emotions, dramatic flair, deception, and theatrical charm.",
+    "starting_items": [
+      [
+        "Script Notebook & Theater Pass",
+        "Quest",
+        "Annotated script full of memorized lines and stage directions.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": null,
+      "Weapon": null,
+      "Top": [
+        "Tailored Uniform Blazer",
+        "Fitted school blazer with tasteful custom lapel flair.",
+        1
+      ],
+      "Bottom": [
+        "Pleated Plaid Skirt / Custom Fitted Slacks",
+        "Fashionable and tailored school uniform bottoms.",
+        1
+      ],
+      "Gloves": null,
+      "Shoes": [
+        "Polished Stage Loafers",
+        "Stylish leather shoes suitable for rehearsals and performance.",
+        1
+      ],
+      "Shield": null,
+      "Armor": null,
+      "Accessory 1": [
+        "Drama Mask Brooch",
+        "Polished silver comedy and tragedy theater brooch pinned to the collar.",
+        1
+      ],
+      "Accessory 2": [
+        "Monologue Cue Cards",
+        "Laminated ring-bound cue cards filled with highlighted rehearsal lines.",
+        1
+      ]
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Bakal Bintang Teater",
+        "description": "Pelakon ekspresif yang berupaya memaparkan emosi mendalam, gaya dramatik, muslihat licik, dan pesona panggung.",
+        "starter_gear": {
+          "Top": [
+            "Blazer Seragam Terpasang",
+            "Blazer sekolah terpasang kemas dengan keanggunan lapel tersuai.",
+            1
+          ],
+          "Bottom": [
+            "Skirt Berlipat Corak Petak / Seluar Kemas Tersuai",
+            "Pakaian bahagian bawah seragam sekolah yang bergaya dan terpasang kemas.",
+            1
+          ],
+          "Shoes": [
+            "Kasut Loafer Pentas Berkilat",
+            "Kasut kulit bergaya yang sesuai untuk sesi latihan dan persembahan.",
+            1
+          ],
+          "Accessory 1": [
+            "Kerongsang Topeng Teater",
+            "Kerongsang teater perak berkilat berbentuk komedi dan tragedi yang disematkan pada kolar.",
+            1
+          ],
+          "Accessory 2": [
+            "Kad Isyarat Monolog",
+            "Kad isyarat bergelung dan berlamina yang dipenuhi baris dialog latihan yang digariskan.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Aspirujący aktor",
+        "description": "Ekspresyjny wykonawca zdolny do wywoływania skrajnych emocji, teatralnego dramatyzmu, mistyfikacji i scenicznego uroku.",
+        "starter_gear": {
+          "Top": [
+            "Dopasowana marynarka szkolna",
+            "Taliowana marynarka mundurka ze stylowym, spersonalizowanym kołnierzem.",
+            1
+          ],
+          "Bottom": [
+            "Plisowana spódnica w kratę / Dopasowane spodnie wyjściowe",
+            "Modny i taliowany dół szkolnego mundurka.",
+            1
+          ],
+          "Shoes": [
+            "Wypolerowane mokasyny sceniczne",
+            "Stylowe skórzane buty idealne na próby i występy.",
+            1
+          ],
+          "Accessory 1": [
+            "Broszka z maskami teatralnymi",
+            "Wypolerowana srebrna broszka z maskami komedii i tragedii przypięta do kołnierza.",
+            1
+          ],
+          "Accessory 2": [
+            "Karty z tekstem monologu",
+            "Laminowane fiszki na kółku wypełnione zakreślonymi kwestiami z prób.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "School Journalist": {
+    "description": "Tenacious campus reporter investigating school scandals, uncovering rumors, and exposing secrets.",
+    "starting_items": [
+      [
+        "Press Badge & Voice Recorder",
+        "Quest",
+        "Official school newspaper credential and dictaphone full of interviews.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": null,
+      "Weapon": null,
+      "Top": [
+        "Reporter's Trench Blazer",
+        "Smart blazer over button-down shirt with pen slots and notebook pocket.",
+        1
+      ],
+      "Bottom": [
+        "Pencil Skirt / Smart Slacks",
+        "Crisp school uniform bottoms.",
+        1
+      ],
+      "Gloves": null,
+      "Shoes": [
+        "Pavement-Pounding Loafers",
+        "Comfortable leather shoes broken in from chasing scoops.",
+        1
+      ],
+      "Shield": null,
+      "Armor": null,
+      "Accessory 1": [
+        "Press ID Card & Lanyard",
+        "Official student press pass clipped to an eye-catching lanyard.",
+        1
+      ],
+      "Accessory 2": [
+        "Dictaphone Voice Recorder",
+        "Compact digital voice recorder for capturing quick hallway interviews.",
+        1
+      ]
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Wartawan Sekolah",
+        "description": "Wartawan kampus gigih yang menyiasat skandal sekolah, membongkar khabar angin, dan mendedahkan rahsia gelap.",
+        "starter_gear": {
+          "Top": [
+            "Blazer Parit Wartawan",
+            "Blazer bergaya di luar kemeja butang lengkap dengan slot pen dan poket buku nota.",
+            1
+          ],
+          "Bottom": [
+            "Skirt Pensel / Seluar Kemas Bergaya",
+            "Pakaian bahagian bawah seragam sekolah yang rapi dan kemas.",
+            1
+          ],
+          "Shoes": [
+            "Kasut Loafer Penjelajah Jalanan",
+            "Kasut kulit selesa yang telah lama digunakan untuk memburu berita hangat.",
+            1
+          ],
+          "Accessory 1": [
+            "Kad Pengenalan Akhbar & Lanyard",
+            "Pas akhbar pelajar rasmi yang diklip pada lanyard yang menarik perhatian.",
+            1
+          ],
+          "Accessory 2": [
+            "Perakam Suara Diktifon",
+            "Perakam suara digital padat untuk merakam temu bual pantas di koridor.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Szkolny dziennikarz",
+        "description": "Nieustępliwy reporter śledzący szkolne skandale, weryfikujący plotki i ujawniający tajemnice.",
+        "starter_gear": {
+          "Top": [
+            "Marynarka reporterska",
+            "Elegancka marynarka noszona na koszuli, z przegródkami na długopisy i kieszenią na notatnik.",
+            1
+          ],
+          "Bottom": [
+            "Ołówkowa spódnica / Eleganckie spodnie",
+            "Schludny dół szkolnego mundurka.",
+            1
+          ],
+          "Shoes": [
+            "Wychodzone mokasyny reporterskie",
+            "Wygodne skórzane buty wydeptane w pogoni za gorącymi tematami.",
+            1
+          ],
+          "Accessory 1": [
+            "Legitymacja prasowa na smyczy",
+            "Oficjalna studencka legitymacja prasowa przypięta do rzucającej się w oczy smyczy.",
+            1
+          ],
+          "Accessory 2": [
+            "Dyktafon cyfrowy",
+            "Kompaktowy dyktafon cyfrowy do szybkiego nagrywania wywiadów na korytarzu.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Occult Enthusiast": {
+    "description": "Eccentric student fascinated by urban legends, tarot readings, campus ghost stories, and strange rituals.",
+    "starting_items": [
+      [
+        "Forbidden Campus Mythos Grimoire",
+        "Quest",
+        "Handwritten binder detailing supernatural campus rumors and tarot cards.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": null,
+      "Weapon": null,
+      "Top": [
+        "Goth-Altered School Blazer",
+        "Dark blazer adorned with occult enamel pins and silver chain accents.",
+        1
+      ],
+      "Bottom": [
+        "Pleated Plaid Skirt / Dark Trousers",
+        "Alternative-style school uniform bottoms.",
+        1
+      ],
+      "Gloves": null,
+      "Shoes": [
+        "Platform Creepers",
+        "Heavy chunky black platform shoes.",
+        1
+      ],
+      "Shield": null,
+      "Armor": null,
+      "Accessory 1": [
+        "Tarot Card Deck & Velvet Pouch",
+        "Worn pocket Rider-Waite tarot deck in a midnight-blue velvet pouch.",
+        1
+      ],
+      "Accessory 2": [
+        "Obsidian Crystal Pendant",
+        "Polished black obsidian stone hung on a cord to deflect negative energy.",
+        1
+      ]
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Peminat Okult",
+        "description": "Pelajar pelik yang taksub dengan legenda bandar, bacaan tarot, kisah seram sekolah, dan upacara aneh.",
+        "starter_gear": {
+          "Top": [
+            "Blazer Sekolah Ubah Suai Goth",
+            "Blazer gelap yang dihiasi pin enamel ilmu ghaib dan aksen rantai perak.",
+            1
+          ],
+          "Bottom": [
+            "Skirt Berlipat Corak Petak / Seluar Gelap",
+            "Pakaian bahagian bawah seragam sekolah bergaya alternatif.",
+            1
+          ],
+          "Shoes": [
+            "Kasut Creeper Bertapak Tebal",
+            "Kasut tebal hitam bertapak platform yang berat dan bergaya.",
+            1
+          ],
+          "Accessory 1": [
+            "Dek Kad Tarot & Uncang Baldu",
+            "Dek tarot poket Rider-Waite lusuh di dalam uncang baldu biru gelap.",
+            1
+          ],
+          "Accessory 2": [
+            "Loket Kristal Obsidian",
+            "Batu obsidian hitam berkilat yang tergantung pada tali untuk menolak tenaga negatif.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Pasjonat okultyzmu",
+        "description": "Ekscentryczny uczeń zafascynowany miejskimi legendami, tarotem, szkolnymi duchami i dziwacznymi rytuałami.",
+        "starter_gear": {
+          "Top": [
+            "Gotycka marynarka szkolna",
+            "Ciemna marynarka ozdobiona okultystycznymi emaliowanymi przypinkami i srebrnymi łańcuszkami.",
+            1
+          ],
+          "Bottom": [
+            "Plisowana spódnica w kratę / Ciemne spodnie",
+            "Dół szkolnego mundurka w stylu alternatywnym.",
+            1
+          ],
+          "Shoes": [
+            "Buty creepers na platformie",
+            "Ciężkie, masywne czarne buty na grubej platformie.",
+            1
+          ],
+          "Accessory 1": [
+            "Talia tarota w aksamitnym woreczku",
+            "Znoszona kieszonkowa talia tarota Ridera-Waite'a w granatowym aksamitnym woreczku.",
+            1
+          ],
+          "Accessory 2": [
+            "Wisior z obsydianowym kryształem",
+            "Gładki czarny obsydian zawieszony na rzemyku, by odpędzać negatywną energię.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Tech Prodigy": {
+    "description": "Computer whiz and AV specialist skilled at hardware tinkering, coding, digital audio, and school network diagnostics.",
+    "starting_items": [
+      [
+        "Pocket Diagnostic Toolkit & Flash Drive",
+        "Quest",
+        "Multi-bit precision screwdriver and encrypted high-capacity thumb drive.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": null,
+      "Weapon": null,
+      "Top": [
+        "Zip-Up Uniform Hoodie",
+        "Oversized comfortable hoodie worn over school uniform collared shirt.",
+        1
+      ],
+      "Bottom": [
+        "Pleated Tech Skirt / School Trousers",
+        "Comfortable uniform bottoms equipped with extra cable loops.",
+        1
+      ],
+      "Gloves": null,
+      "Shoes": [
+        "Cushioned Runner Sneakers",
+        "Modern lightweight sneakers built for long hours at the workstation.",
+        1
+      ],
+      "Shield": null,
+      "Armor": null,
+      "Accessory 1": [
+        "Wireless Monitor Headphones",
+        "Noise-canceling over-ear headphones worn comfortably around the neck.",
+        1
+      ],
+      "Accessory 2": [
+        "Multi-Tool USB Keychain",
+        "High-capacity flash drive featuring integrated mini screwdrivers and diagnostic tools.",
+        1
+      ]
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Pakar Teknologi Muda",
+        "description": "Pakar komputer dan audio-visual yang mahir membaiki perkakasan, pengaturcaraan, audio digital, dan diagnostik rangkaian sekolah.",
+        "starter_gear": {
+          "Top": [
+            "Baju Hoodi Seragam Berzip",
+            "Baju sejuk berhud besar dan selesa dipakai di luar kemeja berkolar seragam sekolah.",
+            1
+          ],
+          "Bottom": [
+            "Skirt Teknologi Berlipat / Seluar Sekolah",
+            "Pakaian bahagian bawah seragam selesa yang dilengkapi gelung kabel tambahan.",
+            1
+          ],
+          "Shoes": [
+            "Kasut Sniker Larian Berkusyen",
+            "Kasut sniker ringan moden yang dibina untuk berjam-jam bekerja di stesen komputer.",
+            1
+          ],
+          "Accessory 1": [
+            "Fon Kepala Monitor Tanpa Wayar",
+            "Fon kepala kedap bunyi melitupi telinga yang selesa digantung di leher.",
+            1
+          ],
+          "Accessory 2": [
+            "Rantai Kunci USB Pelbagai Alat",
+            "Pemacu kilat berkapasiti tinggi yang dilengkapi pemutar skru mini bersepadu dan alat diagnostik.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Geniusz komputerowy",
+        "description": "Cudowne dziecko technologii i specjalista AV biegły w majsterkowaniu przy sprzęcie, kodowaniu i diagnostyce sieci.",
+        "starter_gear": {
+          "Top": [
+            "Rozpinana bluza z kapturem",
+            "Obszerna, wygodna bluza z kapturem noszona na koszuli z kołnierzykiem.",
+            1
+          ],
+          "Bottom": [
+            "Technologiczna plisowana spódnica / Spodnie szkolne",
+            "Wygodny dół mundurka wyposażony w dodatkowe szlufki na kable.",
+            1
+          ],
+          "Shoes": [
+            "Amortyzowane buty do biegania",
+            "Nowoczesne lekkie trampki stworzone do wielogodzinnej pracy przy biurku.",
+            1
+          ],
+          "Accessory 1": [
+            "Bezprzewodowe słuchawki studyjne",
+            "Wygodne wokółuszne słuchawki z redukcją szumów noszone na szyi.",
+            1
+          ],
+          "Accessory 2": [
+            "Brelok USB z narzędziami",
+            "Pojemny pendrive z wbudowanymi mini-śrubokrętami i narzędziami diagnostycznymi.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Artistic Soul": {
+    "description": "Creative illustrator and painter with an eye for aesthetics, quiet observation, and visual storytelling.",
+    "starting_items": [
+      [
+        "Hardbound Sketchbook & Micron Pens",
+        "Quest",
+        "Thick multimedia sketchbook filled with character sketches and observational drawings.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": null,
+      "Weapon": null,
+      "Top": [
+        "Oversized Knitted Cardigan",
+        "Pastel school cardigan with spacious pockets holding pens and markers.",
+        1
+      ],
+      "Bottom": [
+        "Pleated Plaid Skirt / Relaxed Uniform Slacks",
+        "Artfully relaxed school uniform bottoms.",
+        1
+      ],
+      "Gloves": null,
+      "Shoes": [
+        "Canvas Casual Low-Tops",
+        "Comfortable canvas sneakers decorated with hand-drawn doodles.",
+        1
+      ],
+      "Shield": null,
+      "Armor": null,
+      "Accessory 1": [
+        "Charcoal Smudge Ring",
+        "Simple silver band worn on the sketching finger, slightly dusted with graphite.",
+        1
+      ],
+      "Accessory 2": [
+        "Pocket Sketchbook",
+        "Moleskine pocket sketchbook filled with quick gestural character studies.",
+        1
+      ]
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Jiwa Seni",
+        "description": "Pelukis kreatif yang peka terhadap estetika visual, pemerhatian tenang, dan penceritaan gambar.",
+        "starter_gear": {
+          "Top": [
+            "Kardigan Rajut Bersaiz Besar",
+            "Kardigan sekolah warna pastel dengan poket luas berisi pen dan pen penanda.",
+            1
+          ],
+          "Bottom": [
+            "Skirt Berlipat Corak Petak / Seluar Seragam Santai",
+            "Pakaian bahagian bawah seragam sekolah yang santai dan berseni.",
+            1
+          ],
+          "Shoes": [
+            "Kasut Kanvas Rendah Santai",
+            "Kasut kanvas selesa yang dihiasi dengan lukisan conteng tangan.",
+            1
+          ],
+          "Accessory 1": [
+            "Cincin Kesan Arang",
+            "Cincin perak ringkas yang dipakai pada jari melukis, dilitupi debu grafit halus.",
+            1
+          ],
+          "Accessory 2": [
+            "Buku Lakaran Poket",
+            "Buku lakaran poket Moleskine yang dipenuhi kajian gerak watak secara pantas.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Artystyczna dusza",
+        "description": "Kreatywny ilustrator i malarz o wyczulonym zmyśle estetycznym, cichy obserwator z talentem do opowieści wizualnych.",
+        "starter_gear": {
+          "Top": [
+            "Obszerny dzianinowy kardigan",
+            "Pastelowy kardigan szkolny z pojemnymi kieszeniami mieszczącymi długopisy i markery.",
+            1
+          ],
+          "Bottom": [
+            "Plisowana spódnica w kratę / Luźne spodnie mundurowe",
+            "Artystycznie luźny dół szkolnego mundurka.",
+            1
+          ],
+          "Shoes": [
+            "Niskie trampki płócienne",
+            "Wygodne płócienne tenisówki ozdobione odręcznymi rysunkami.",
+            1
+          ],
+          "Accessory 1": [
+            "Pierścień wybrudzony węglem",
+            "Prosta srebrna obrączka noszona na palcu do szkicowania, lekko przyprószona grafitem.",
+            1
+          ],
+          "Accessory 2": [
+            "Kieszonkowy szkicownik",
+            "Kieszonkowy szkicownik Moleskine wypełniony szybkimi szkicami postaci.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Campus Trendsetter": {
+    "description": "Fashion-forward social butterfly whose charisma, style, and popular gossip dictate school trends.",
+    "starting_items": [
+      [
+        "Compact Mirror & Social Planner",
+        "Quest",
+        "Gilded makeup compact and diary tracking birthdays and weekend party invites.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": null,
+      "Weapon": null,
+      "Top": [
+        "Tailored Fitted School Blazer",
+        "Custom-tailored uniform blazer with rolled cuffs and silk pocket square.",
+        1
+      ],
+      "Bottom": [
+        "Pleated Tartan Mini Skirt / Slim-Fit Uniform Chinos",
+        "Trendy and modern tailored school uniform bottoms.",
+        1
+      ],
+      "Gloves": null,
+      "Shoes": [
+        "Designer Platform Loafers",
+        "Polished luxury loafers that stand out in the hallway crowd.",
+        1
+      ],
+      "Shield": null,
+      "Armor": null,
+      "Accessory 1": [
+        "Designer Ribbon Choker",
+        "Silky velvet ribbon choker adorned with a delicate designer pearl charm.",
+        1
+      ],
+      "Accessory 2": [
+        "Rose Gold Smartwatch",
+        "Chic modern smartwatch displaying color-coordinated notifications.",
+        1
+      ]
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Pencetus Trend Kampus",
+        "description": "Ikon fesyen yang ramah, berkarisma, bergaya anggun, dan menguasai gosip serta trend terkini sekolah.",
+        "starter_gear": {
+          "Top": [
+            "Blazer Sekolah Terpasang Kemas",
+            "Blazer seragam tersuai khas dengan manset digulung dan sapu tangan sutera di poket.",
+            1
+          ],
+          "Bottom": [
+            "Skirt Mini Tartan Berlipat / Seluar Chino Seragam Sendat",
+            "Pakaian bahagian bawah seragam sekolah tersuai yang moden dan bergaya.",
+            1
+          ],
+          "Shoes": [
+            "Kasut Loafer Platform Pereka",
+            "Kasut loafer mewah berkilat yang menarik perhatian ramai di koridor.",
+            1
+          ],
+          "Accessory 1": [
+            "Coker Reben Pereka",
+            "Coker reben baldu sutera yang dihiasi loket mutiara pereka yang halus.",
+            1
+          ],
+          "Accessory 2": [
+            "Jam Tangan Pintar Emas Mawar",
+            "Jam tangan pintar moden yang bergaya dengan paparan pemberitahuan yang diselaraskan warnanya.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Szkolna ikona stylu",
+        "description": "Wyczulony na modę lider towarzyski, którego charyzma, styl i znajomość plotek wyznaczają szkolne trendy.",
+        "starter_gear": {
+          "Top": [
+            "Dopasowana marynarka szkolna",
+            "Szyta na miarę marynarka mundurka z podwiniętymi mankietami i jedwabną poszetką.",
+            1
+          ],
+          "Bottom": [
+            "Plisowana minispódniczka w szkocką kratę / Spodnie chinosy slim-fit",
+            "Modny i nowocześnie skrojony dół szkolnego mundurka.",
+            1
+          ],
+          "Shoes": [
+            "Markowe mokasyny na platformie",
+            "Błyszczące luksusowe mokasyny wyróżniające się w korytarzowym tłumie.",
+            1
+          ],
+          "Accessory 1": [
+            "Aksamitny naszyjnik choker",
+            "Aksamitny naszyjnik choker z delikatną perłową zawieszką od projektanta.",
+            1
+          ],
+          "Accessory 2": [
+            "Smartwatch w kolorze różowego złota",
+            "Szykowny, nowoczesny smartwatch wyświetlający powiadomienia dopasowane kolorystycznie.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Band Musician": {
+    "description": "Passionate instrumentalist and songwriter with sharp rhythm, stage presence, and expressive energy.",
+    "starting_items": [
+      [
+        "Guitar Pick Tin & Sheet Music",
+        "Quest",
+        "Engraved tin containing custom picks and handwritten chord charts.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": null,
+      "Weapon": null,
+      "Top": [
+        "Vintage Denim Vest over School Shirt",
+        "Custom denim outer vest worn over an unbuttoned school uniform shirt.",
+        1
+      ],
+      "Bottom": [
+        "Plaid Pleated Skirt / Black Uniform Denim",
+        "Rocker-styled school uniform bottoms.",
+        1
+      ],
+      "Gloves": null,
+      "Shoes": [
+        "High-Top Canvas Sneakers",
+        "Classic scuffed sneakers with custom laces.",
+        1
+      ],
+      "Shield": null,
+      "Armor": null,
+      "Accessory 1": [
+        "Celluloid Guitar Pick Necklace",
+        "Medium-gauge tortoiseshell guitar pick strung onto a silver ball chain.",
+        1
+      ],
+      "Accessory 2": [
+        "Leather Guitar Wristband",
+        "Soft leather wrist support for long chord practice sessions.",
+        1
+      ]
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Pemuzik Kumpulan",
+        "description": "Pemain alat muzik dan penggubah lagu bersemangat dengan rentak mantap, aura pentas, dan luahan tenaga memukau.",
+        "starter_gear": {
+          "Top": [
+            "Ves Denim Vintaj di Luar Kemeja Sekolah",
+            "Ves denim luar tersuai yang dipakai di atas kemeja seragam sekolah tidak berbutang.",
+            1
+          ],
+          "Bottom": [
+            "Skirt Berlipat Corak Petak / Denim Seragam Hitam",
+            "Pakaian bahagian bawah seragam sekolah bergaya pemuzik rock.",
+            1
+          ],
+          "Shoes": [
+            "Kasut Sniker Kanvas Tinggi",
+            "Kasut sniker klasik bercalar dengan tali kasut tersuai.",
+            1
+          ],
+          "Accessory 1": [
+            "Rantai Kalung Pemetik Gitar Seluloid",
+            "Pemetik gitar corak kulit penyu berketebalan sederhana yang diikat pada rantai bola perak.",
+            1
+          ],
+          "Accessory 2": [
+            "Gelang Tangan Kulit Pemain Gitar",
+            "Sokongan pergelangan tangan kulit lembut untuk sesi latihan kord yang panjang.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Muzyk zespołu",
+        "description": "Pełen pasji instrumentalista i autor piosenek o nienagannym poczuciu rytmu, charyzmie scenicznej i wyrazistej energii.",
+        "starter_gear": {
+          "Top": [
+            "Klasyczna dżinsowa kamizelka na koszulę",
+            "Spersonalizowana dżinsowa kamizelka noszona na rozpiętej koszuli mundurka.",
+            1
+          ],
+          "Bottom": [
+            "Plisowana spódnica w kratę / Czarny dżins mundurowy",
+            "Dół szkolnego mundurka w rockowym stylu.",
+            1
+          ],
+          "Shoes": [
+            "Wysokie trampki płócienne",
+            "Klasyczne, lekko znoszone trampki z nietypowymi sznurówkami.",
+            1
+          ],
+          "Accessory 1": [
+            "Naszyjnik z kostką gitarową",
+            "Szylkretowa kostka gitarowa o średniej grubości zawieszona na srebrnym kulkowym łańcuszku.",
+            1
+          ],
+          "Accessory 2": [
+            "Skórzana opaska gitarowa na nadgarstek",
+            "Miękka skórzana opaska usztywniająca nadgarstek podczas długich prób akordów.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Home Ec Specialist": {
+    "description": "Culinary talent and crafting expert skilled at baking gourmet treats, tailoring uniforms, and comforting friends.",
+    "starting_items": [
+      [
+        "Insulated Bento Box & Fresh Pastries",
+        "Quest",
+        "Two-tier bento packed with homemade treats and culinary recipe cards.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": null,
+      "Weapon": null,
+      "Top": [
+        "Crisp Embroidered School Blouse / Pressed Uniform Shirt",
+        "Spotless white school uniform top with delicate floral embroidery on collar.",
+        1
+      ],
+      "Bottom": [
+        "Pleated School Apron-Skirt / Pressed Baker Slacks",
+        "Neat uniform bottoms equipped with deep pockets for culinary timers.",
+        1
+      ],
+      "Gloves": null,
+      "Shoes": [
+        "Slip-Resistant Kitchen Loafers",
+        "Comfortable cushioned shoes certified for culinary lab floors.",
+        1
+      ],
+      "Shield": null,
+      "Armor": null,
+      "Accessory 1": [
+        "Pastry Measuring Tape Charm",
+        "Miniature vintage measuring tape keychain with pastel enamel detailing.",
+        1
+      ],
+      "Accessory 2": [
+        "Pocket Recipe Notebook",
+        "Ring-bound index card booklet containing tested pastry and seasoning notes.",
+        1
+      ]
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Pakar Ekonomi Rumah Tangga",
+        "description": "Bakat kulinari dan kraf yang mahir membakar manisan lazat, menjahit pakaian seragam, dan menenangkan rakan.",
+        "starter_gear": {
+          "Top": [
+            "Blaus Sekolah Bersulam Kemas / Kemeja Seragam Seterika",
+            "Baju bahagian atas seragam putih bersih dengan sulaman bunga halus pada kolar.",
+            1
+          ],
+          "Bottom": [
+            "Skirt-Apron Sekolah Berlipat / Seluar Kemas Pembuat Roti",
+            "Pakaian bahagian bawah seragam yang kemas dilengkapi poket dalam untuk pemasa masakan.",
+            1
+          ],
+          "Shoes": [
+            "Kasut Loafer Dapur Anti-Gelincir",
+            "Kasut berkusyen yang selesa dan diperakui untuk lantai makmal kulinari.",
+            1
+          ],
+          "Accessory 1": [
+            "Loket Pita Pengukur Pastri",
+            "Rantai kunci pita pengukur vintaj miniatur dengan kemasan enamel pastel.",
+            1
+          ],
+          "Accessory 2": [
+            "Buku Nota Resipi Poket",
+            "Buku kad indeks bergelung yang mengandungi nota pastri dan perasa yang telah diuji.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Mistrz gospodarstwa domowego",
+        "description": "Talent kulinarny i ekspert rękodzieła potrafiący piec wykwintne smakołyki, poprawiać mundurki i wspierać przyjaciół.",
+        "starter_gear": {
+          "Top": [
+            "Śnieżnobiała haftowana bluzka / Wyprasowana koszula",
+            "Nieskazitelnie biała góra mundurka z delikatnym haftem kwiatowym na kołnierzyku.",
+            1
+          ],
+          "Bottom": [
+            "Plisowana spódnica z fartuchem / Spodnie piekarskie w kant",
+            "Schludny dół mundurka wyposażony w głębokie kieszenie na minutniki kuchenne.",
+            1
+          ],
+          "Shoes": [
+            "Antypoślizgowe mokasyny kuchenne",
+            "Wygodne, amortyzowane buty z certyfikatem na posadzki pracowni gastronomicznej.",
+            1
+          ],
+          "Accessory 1": [
+            "Brelok z miarką cukierniczą",
+            "Miniaturowy brelok z zabytkową taśmą mierniczą i pastelową emalią.",
+            1
+          ],
+          "Accessory 2": [
+            "Kieszonkowy zeszyt z przepisami",
+            "Notesik na spirali zawierający sprawdzone receptury na ciasta i przyprawy.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Quiet Bookworm": {
+    "description": "Avid reader and literary scholar with vast trivia knowledge, observant silence, and deep insight.",
+    "starting_items": [
+      [
+        "Vintage Paperback & Library Pass",
+        "Quest",
+        "Dog-eared classic novel with a personalized embossed leather bookmark.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": null,
+      "Weapon": null,
+      "Top": [
+        "Oversized Wool School Pullover",
+        "Soft and warm school knit pullover over collared shirt.",
+        1
+      ],
+      "Bottom": [
+        "Pleated Plaid Skirt / Pressed School Slacks",
+        "Orderly and modest school uniform bottoms.",
+        1
+      ],
+      "Gloves": null,
+      "Shoes": [
+        "Silent Rubber-Soled Loafers",
+        "Discreet shoes that make no sound on hardwood library floors.",
+        1
+      ],
+      "Shield": null,
+      "Armor": null,
+      "Accessory 1": [
+        "Wire-Rimmed Reading Spectacles",
+        "Classic thin gold wire spectacles that add an intellectual aura.",
+        1
+      ],
+      "Accessory 2": [
+        "Pressed Flower Bookmark",
+        "Laminated delicate dried blossom bookmark keeping place in a thick novel.",
+        1
+      ]
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Kutu Buku Pendiam",
+        "description": "Pembaca tegar dan pencinta sastera dengan pengetahuan am luas, keheningan tajam, dan pemikiran mendalam.",
+        "starter_gear": {
+          "Top": [
+            "Baju Sejuk Bulu Sekolah Bersaiz Besar",
+            "Baju sejuk rajutan sekolah yang lembut dan hangat dipakai di atas kemeja berkolar.",
+            1
+          ],
+          "Bottom": [
+            "Skirt Berlipat Corak Petak / Seluar Sekolah Berseterika",
+            "Pakaian bahagian bawah seragam sekolah yang sopan dan teratur.",
+            1
+          ],
+          "Shoes": [
+            "Kasut Loafer Senyap Bertapak Getah",
+            "Kasut berprofil rendah yang tidak mengeluarkan sebarang bunyi di atas lantai kayu perpustakaan.",
+            1
+          ],
+          "Accessory 1": [
+            "Cermin Mata Membaca Berbingkai Dawai",
+            "Cermin mata dawai emas nipis klasik yang menyerlahkan aura intelektual.",
+            1
+          ],
+          "Accessory 2": [
+            "Penanda Buku Bunga Kering",
+            "Penanda buku bunga kering halus berlamina yang menandakan muka surat novel tebal.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Cichy mól książkowy",
+        "description": "Zapalony czytelnik i erudyta o ogromnej wiedzy ogólnej, wnikliwym milczeniu i głębokim zmyśle obserwacji.",
+        "starter_gear": {
+          "Top": [
+            "Obszerny wełniany sweter szkolny",
+            "Miękki i ciepły dzianinowy sweter szkolny noszony na koszuli z kołnierzykiem.",
+            1
+          ],
+          "Bottom": [
+            "Plisowana spódnica w kratę / Wyprasowane spodnie szkolne",
+            "Skromny i uporządkowany dół szkolnego mundurka.",
+            1
+          ],
+          "Shoes": [
+            "Ciche mokasyny na gumowej podeszwie",
+            "Dyskretne buty, które nie wydają dźwięku na parkiecie biblioteki.",
+            1
+          ],
+          "Accessory 1": [
+            "Okulary do czytania w drucianych oprawkach",
+            "Klasyczne cienkie oprawki ze złotego drutu, dodające aury intelektualisty.",
+            1
+          ],
+          "Accessory 2": [
+            "Zakładka z suszonym kwiatem",
+            "Laminowana zakładka z delikatnym suszonym kwiatem, zaznaczająca stronę w grubej powieści.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Class Organizer": {
+    "description": "Resourceful coordinator and dependable planner skilled at mediating disputes and arranging school events.",
+    "starting_items": [
+      [
+        "Executive Event Planner & Stamp Kit",
+        "Quest",
+        "Color-coded agenda binder with school calendar and official approval stamp.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": null,
+      "Weapon": null,
+      "Top": [
+        "Pressed Academic Blazer",
+        "Crisp, impeccably ironed navy uniform blazer with school badge.",
+        1
+      ],
+      "Bottom": [
+        "Crisp Pleated Skirt / Tailored Uniform Trousers",
+        "Immaculate school uniform bottoms adhering perfectly to school standards.",
+        1
+      ],
+      "Gloves": null,
+      "Shoes": [
+        "Polished Black Uniform Loafers",
+        "Mirror-shine traditional school loafers.",
+        1
+      ],
+      "Shield": null,
+      "Armor": null,
+      "Accessory 1": [
+        "Executive Planner & Pen Set",
+        "Immaculately indexed school schedule book with a clip-on gel pen.",
+        1
+      ],
+      "Accessory 2": [
+        "Hall Monitor / Class Rep Armband",
+        "Crisp crimson armband signifying official student council authority.",
+        1
+      ]
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Pengatur Kelas",
+        "description": "Penyelaras berdaya usaha dan perancang dipercayai yang mahir mendamaikan pertikaian dan mengurus acara sekolah.",
+        "starter_gear": {
+          "Top": [
+            "Blazer Akademik Berseterika",
+            "Blazer seragam biru kelasi yang kemas dan diseterika rapi dengan lencana sekolah.",
+            1
+          ],
+          "Bottom": [
+            "Skirt Berlipat Kemas / Seluar Seragam Terpasang",
+            "Pakaian bahagian bawah seragam sekolah yang sempurna mematuhi piawaian sekolah.",
+            1
+          ],
+          "Shoes": [
+            "Kasut Loafer Seragam Hitam Berkilat",
+            "Kasut loafer sekolah tradisional berkilat seperti cermin.",
+            1
+          ],
+          "Accessory 1": [
+            "Set Perancang Eksekutif & Pen",
+            "Buku jadual sekolah berindeks rapi lengkap dengan pen gel klip.",
+            1
+          ],
+          "Accessory 2": [
+            "Lilitan Lengan Pengawas / Wakil Kelas",
+            "Lilitan lengan merah terang yang menandakan kuasa rasmi majlis perwakilan pelajar.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Organizator klasowy",
+        "description": "Zaradny koordynator i niezawodny planista, biegły w zażegnywaniu sporów i organizowaniu wydarzeń szkolnych.",
+        "starter_gear": {
+          "Top": [
+            "Wyprasowana marynarka akademicka",
+            "Nienagannie wyprasowana granatowa marynarka mundurkowa z tarczą szkoły.",
+            1
+          ],
+          "Bottom": [
+            "Schludna plisowana spódnica / Dopasowane spodnie mundurowe",
+            "Nieskazitelny dół mundurka idealnie spełniający standardy szkoły.",
+            1
+          ],
+          "Shoes": [
+            "Wypolerowane czarne mokasyny szkolne",
+            "Lśniące tradycyjne szkolne mokasyny wypolerowane na lustrzany błysk.",
+            1
+          ],
+          "Accessory 1": [
+            "Zestaw z terminarzem i długopisem",
+            "Perfekcyjnie podzielony na sekcje szkolny planer z dopiętym długopisem żelowym.",
+            1
+          ],
+          "Accessory 2": [
+            "Opaska dyżurnego / Przewodniczącego klasy",
+            "Szkarłatna opaska na ramię oznaczająca oficjalną władzę samorządu uczniowskiego.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Rooftop Daydreamer": {
+    "description": "Laid-back slacker and philosophical observer who knows every secret quiet spot and rooftop breeze.",
+    "starting_items": [
+      [
+        "Rooftop Access Key & Canned Coffee",
+        "Quest",
+        "Unmarked brass key and a cold can of sweet milk coffee.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": null,
+      "Weapon": null,
+      "Top": [
+        "Loose Untucked School Polo",
+        "Comfortable, breathable uniform polo shirt left casually untucked.",
+        1
+      ],
+      "Bottom": [
+        "Relaxed School Skirt / Casual Uniform Chinos",
+        "Comfortable, loose-fitting school uniform bottoms for lounging.",
+        1
+      ],
+      "Gloves": null,
+      "Shoes": [
+        "Slip-On Deck Shoes",
+        "Easy-on, easy-off canvas shoes perfect for taking naps on grass or benches.",
+        1
+      ],
+      "Shield": null,
+      "Armor": null,
+      "Accessory 1": [
+        "Faded Friendship Bracelet",
+        "Hand-woven colorful cord bracelet tied loose and frayed at the edges.",
+        1
+      ],
+      "Accessory 2": [
+        "Retro Earbuds & MP3 Player",
+        "Classic wired white earphones paired with a compact vintage music player.",
+        1
+      ]
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Pelamun Bumbung",
+        "description": "Pelajar santai dan pemerhati falsafah yang mengetahui setiap sudut tenang rahsia dan bayu bumbung sekolah.",
+        "starter_gear": {
+          "Top": [
+            "Baju Polo Sekolah Longgar Tidak Dimasukkan",
+            "Baju polo seragam selesa dan bernafas yang dibiarkan santai di luar seluar.",
+            1
+          ],
+          "Bottom": [
+            "Skirt Sekolah Santai / Seluar Chino Seragam Kasual",
+            "Pakaian bahagian bawah seragam sekolah longgar yang selesa untuk bersantai.",
+            1
+          ],
+          "Shoes": [
+            "Kasut Geladak Sarung",
+            "Kasut kanvas mudah pakai dan tanggal yang sempurna untuk melelapkan mata di padang atau bangku.",
+            1
+          ],
+          "Accessory 1": [
+            "Gelang Persahabatan Pudar",
+            "Gelang tali berwarna-warni yang dianyam tangan, diikat longgar dengan hujung berbulu.",
+            1
+          ],
+          "Accessory 2": [
+            "Fon Telinga Retro & Pemain MP3",
+            "Fon telinga putih bertali klasik yang digandingkan dengan pemain muzik vintaj padat.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Dachowy marzyciel",
+        "description": "Wyluzowany myśliciel i filozofujący obserwator znający każdy cichy zakątek i każdy powiew wiatru na dachu.",
+        "starter_gear": {
+          "Top": [
+            "Luźne szkolne polo",
+            "Wygodna, przewiewna koszulka polo noszona swobodnie na wierzchu.",
+            1
+          ],
+          "Bottom": [
+            "Luźna spódnica szkolna / Casualowe chinosy",
+            "Wygodny, luźny dół szkolnego mundurka idealny do leniuchowania.",
+            1
+          ],
+          "Shoes": [
+            "Wsuwane buty żeglarskie",
+            "Płócienne buty łatwe do zakładania i zdejmowania, idealne do drzemki na trawie lub ławce.",
+            1
+          ],
+          "Accessory 1": [
+            "Wyblakła bransoletka przyjaźni",
+            "Ręcznie pleciona kolorowa bransoletka ze sznurka, luźno zawiązana i postrzępiona na końcach.",
+            1
+          ],
+          "Accessory 2": [
+            "Słuchawki retro z odtwarzaczem MP3",
+            "Klasyczne przewodowe białe słuchawki w zestawie z małym zabytkowym odtwarzaczem muzycznym.",
+            1
+          ]
+        }
+      }
+    }
+  }
+}

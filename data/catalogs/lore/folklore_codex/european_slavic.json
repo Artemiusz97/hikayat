@@ -1,0 +1,1101 @@
+[
+  {
+    "codex_id": "folk_boggart",
+    "canonical_name": "Boggart",
+    "subtitle": "The Hearth-Cabinet Spite Sprite",
+    "tradition_key": "european_slavic",
+    "tradition": "European, Celtic & Slavic Myth",
+    "type": "entity",
+    "form": "porcelain_automaton",
+    "form_label": "Porcelain / Ball-Jointed Automaton",
+    "physicality": "corporeal",
+    "sapience": "sapient",
+    "disposition": "passive",
+    "non_hostile_temperament": "mischievous",
+    "uniqueness": "species",
+    "cooldown_days": 4,
+    "min_tier": 1,
+    "max_tier": 3,
+    "biomes": [
+      "urban",
+      "commercial",
+      "industrial"
+    ],
+    "times": [
+      "night",
+      "any"
+    ],
+    "primary_element": "earth",
+    "offensive_element": null,
+    "weaknesses": [
+      "wind",
+      "water"
+    ],
+    "resistances": [
+      "earth",
+      "physical"
+    ],
+    "immunities": [],
+    "combat_profile": {
+      "archetype": "Stalker",
+      "hp_scale": 0.9,
+      "stat_weights": {
+        "STR": 1.0,
+        "AGI": 1.3,
+        "INT": 1.0,
+        "PER": 1.0,
+        "CHA": 1.0,
+        "END": 1.0,
+        "LUK": 1.35
+      }
+    },
+    "appearance": "A bristling, soot-smudged household brownie-turned-boggart peeking out from radiator grates and key cabinets with gleaming button eyes.",
+    "furry_appearance_override": "A scruffy, whisker-twitching polecat household sprite peering out from radiator grates with stolen keys.",
+    "sensory_omen": "Keys swap pockets, milk sours on the counter, and cupboard doors rattle in a cheeky rhythm whenever someone swears aloud.",
+    "gore_omen_override": "Keys swap pockets, milk sours on the counter, and cupboard doors rattle in a cheeky rhythm whenever someone swears aloud.",
+    "lore_summary": "British household spirits that turn from helpful brownies into relentless prankster boggarts when insulted or named boastfully—following families even into moving vans unless appeased with cream and honey cake.",
+    "taboo_id": "taboo_sweet_milk_hearth",
+    "custom_taboo_rule": "Grows spiteful and destructive when insulted, scolded, or thanked directly with boastful pride; direct threats enrage its domestic claim.",
+    "custom_protocol": "Set down an unboasted saucer of sweet milk, honey cake, or clean linen beside {anchor_fixture} and look away while sealing.",
+    "is_therian_native": true,
+    "is_visceral_horror": false,
+    "disguise_profile": null,
+    "tether_profile": {
+      "vessel_name": "Claimed Hearth Key-Hook",
+      "sever_stat": "CHA",
+      "tether_hint": "It anchors stubbornly to the building's main key-rack until formally appeased!"
+    },
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "sweet_milk",
+      "iron_nail"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Toyol Dapur Perosak Almari",
+        "form_label": "Iblis Domestik / Gremlin",
+        "appearance": "Makhluk kerdil berbulu lebat pendendam di sudut dapur yang bentuk rupanya berubah menjadi ketakutan peribadi terkecil mangsa setiap kali pintu almari berkeriut terbuka.",
+        "sensory_omen": "Periuk belanga berdentang kuat di dapur kosong, susu basi dalam sekelip mata, dan kunci rumah hilang dari penggantung berkunci.",
+        "lore_summary": "Semangat penunggu rumah dalam folklor Inggeris dan Celtik yang bertukar menjadi pemusnah jahat jika dihina atau dipuji dengan riak takbur; ditenangkan hanya dengan semangkuk susu manis dan budi bahasa dapur.",
+        "furry_appearance_override": "Semangat cerpelai-beruang berbulu jelaga yang bersembunyi di dalam corong serombong asap dan ceruk pantri.",
+        "gore_omen_override": "Periuk belanga berdentang kuat di dapur kosong, susu basi dalam sekelip mata, dan kunci rumah hilang dari penggantung berkunci.",
+        "custom_taboo_rule": "Menjadi dengki dan merosakkan jika dihina, diherdik, atau diucapkan terima kasih dengan rasa riak; ugutan bersemuka membangkitkan kemarahannya ke atas wilayah rumah.",
+        "custom_protocol": "Letakkan piring berisi susu manis, kek madu, atau kain linen bersih tanpa sebarang kata megah di sisi {anchor_fixture} dan berpaling pandang semasa memeterai.",
+        "tether_vessel": "Penyangkut Kunci Perapian Rumah"
+      },
+      "pl": {
+        "subtitle": "Złośliwy Skrzat Kredensowy",
+        "form_label": "Domowy Chochlik / Gremlin",
+        "appearance": "Kudłaty, złośliwy domowy skrzat, którego postać przybiera kształt najgłębszych lęków patrzącego, ilekroć skrzypną drzwiczki kredensu.",
+        "sensory_omen": "Garnki brzęczą w pustej kuchni, mleko kwaśnieje w mgnieniu oka, a klucze znikają z zamkniętych szafek.",
+        "lore_summary": "Duch domowy z folkloru angielskiego i celtyckiego, który staje się mściwy i niszczycielski, gdy zostanie obrażony lub gdy podziękuje mu się z pychą; łagodnieje po podaniu mleka.",
+        "furry_appearance_override": "Szorstkowłosy, usmolony borsuczy chochlik czający się w przewodach kominowych i zakamarkach spiżarni.",
+        "gore_omen_override": "Garnki brzęczą w pustej kuchni, mleko kwaśnieje w mgnieniu oka, a klucze znikają z zamkniętych szafek.",
+        "custom_taboo_rule": "Wpada w gniew przy zniewagach lub zarozumiałych podziękowaniach; groźby rozjuszają jego domowe roszczenia.",
+        "custom_protocol": "Postaw spodek słodkiego mleka, miodownik lub czyste płótno obok {anchor_fixture} bez przechwałek i odwróć wzrok podczas pieczętowania.",
+        "tether_vessel": "Zagarnięty Wieszak na Klucze przy Palenisku"
+      },
+      "zh": {
+        "display_name": "博加特（炉橱怨精）",
+        "subtitle": "翻箱酸乳家宅记仇小妖",
+        "appearance": "毛发倒竖、沾满烟炱的家宅小妖（由褐衣家精黑化而成），闪着纽扣亮眼从暖气格栅与钥匙柜里偷窥。",
+        "furry_appearance_override": "胡须微颤、毛色蓬乱的臭鼬家精，攥着偷来的钥匙从暖气片后探头张望。",
+        "sensory_omen": "钥匙自己换了口袋，台面鲜奶无故发酸，只要有人开口咒骂，橱柜门便有节奏地咔咔乱响。",
+        "gore_omen_override": "钥匙自己换了口袋，台面鲜奶无故发酸，只要有人开口咒骂，橱柜门便有节奏地咔咔乱响。",
+        "lore_summary": "不列颠民间传说中的家宅精怪：原本勤快助人的褐衣小妖一旦遭人羞辱或炫耀直呼其名，便会化为纠缠不休的恶作剧博加特——甚至跟着搬家货车同行，唯有甜奶油与蜂蜜糕可平息其怨气。",
+        "custom_taboo_rule": "遭辱骂、呵斥或傲慢炫耀致谢时会愈发记仇狂躁；正面威胁只会激怒其家宅领地执念。",
+        "custom_protocol": "在{anchor_fixture}旁静静放下一碟甜牛奶、蜂蜜糕或干净亚麻布，不发一语移开视线完成封印。",
+        "tether_vessel": "被占据的壁炉钥匙挂钩",
+        "form_label": "瓷偶 / 球形关节机关人"
+      },
+      "de": {
+        "display_name": "Boggart",
+        "subtitle": "Der Herdschrank-Grollkobold",
+        "appearance": "Ein gesträubter, rußverschmierter Hausgeist mit funkelnden Knopfaugen, der aus Heizgittern und Schlüsselkästen hervorlugt.",
+        "furry_appearance_override": "Ein zerzauster, schnurrhaarzuckender Iltis-Hauskobold, der mit gestohlenen Schlüsseln hinter Heizgittern hervorspäht.",
+        "sensory_omen": "Schlüssel wechseln die Taschen, Milch gerinnt auf der Anrichte, und Schranktüren klappern schelmisch im Takt, sobald jemand laut flucht.",
+        "gore_omen_override": "Schlüssel wechseln die Taschen, Milch gerinnt auf der Anrichte, und Schranktüren klappern schelmisch im Takt, sobald jemand laut flucht.",
+        "lore_summary": "Britische Hausgeister, die sich von hilfreichen Brownies in unerbittliche Polter-Boggarts verwandeln, wenn man sie beleidigt oder prahlerisch beim Namen nennt – und Familien selbst in den Umzugswagen folgen, bis Rahm und Honigkuchen sie besänftigen.",
+        "custom_taboo_rule": "Wird boshaft und zerstörerisch, wenn er beleidigt, gescholten oder prahlerisch bedankt wird; offene Drohungen stacheln seinen Hausanspruch an.",
+        "custom_protocol": "Stelle wortlos ein Schälchen süße Milch, Honigkuchen oder sauberes Leinen neben {anchor_fixture} und wende beim Versiegeln den Blick ab.",
+        "tether_vessel": "Beanspruchter Herd-Schlüsselhaken",
+        "form_label": "Porzellan- / Kugelgelenk-Automat"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_dullahan",
+    "canonical_name": "The Dullahan",
+    "subtitle": "The Headless Black-Coach Rider",
+    "tradition_key": "european_slavic",
+    "tradition": "European, Celtic & Slavic Myth",
+    "type": "entity",
+    "form": "threshold_warden",
+    "form_label": "Liminal Threshold Warden",
+    "physicality": "corporeal",
+    "sapience": "sapient",
+    "disposition": "hostile",
+    "non_hostile_temperament": "",
+    "uniqueness": "singular",
+    "cooldown_days": 4,
+    "min_tier": 3,
+    "max_tier": 5,
+    "biomes": [
+      "transit",
+      "urban",
+      "nature"
+    ],
+    "times": [
+      "night"
+    ],
+    "primary_element": "aether",
+    "offensive_element": "aether",
+    "weaknesses": [
+      "electric",
+      "fire"
+    ],
+    "resistances": [
+      "aether",
+      "physical",
+      "ice"
+    ],
+    "immunities": [],
+    "combat_profile": {
+      "archetype": "Brute",
+      "hp_scale": 1.35,
+      "stat_weights": {
+        "STR": 1.4,
+        "AGI": 1.0,
+        "INT": 1.0,
+        "PER": 1.25,
+        "CHA": 1.0,
+        "END": 1.35,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "A headless rider in black highway leather cradling a grinning, candle-bright head under one arm as locks burst open along his path.",
+    "furry_appearance_override": "A headless, black-armored destrier-knight cradling a glowing spectral hound-helm under one arm as every gate unlatches.",
+    "sensory_omen": "Every padlock on the block clicks open simultaneously while hoofbeats strike sparks without a horse in sight.",
+    "gore_omen_override": "A severed, grinning head glowing like stale phosphorescent cheese stares from the crook of a spine-whip-wielding rider's elbow.",
+    "lore_summary": "The unstoppable Irish herald of mortality who cannot be barred by any locked gate, hates being spied upon from behind curtains, yet recoils inexplicably from even the smallest flash of pure gold.",
+    "taboo_id": "taboo_unpaid_toll",
+    "custom_taboo_rule": "No lock holds him and spying from cover draws blind-lash; only presenting a glint of gold coin halts his advance.",
+    "custom_protocol": "Drop or hold aloft a genuine gold piece in plain sight without peeking furtively to force the Dullahan to wheel away.",
+    "is_therian_native": false,
+    "is_visceral_horror": true,
+    "disguise_profile": null,
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "silver_reed"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Penunggang Kereta Kuda Hitam Tanpa Kepala",
+        "form_label": "Pengawal Ambang Ghaib",
+        "appearance": "Penunggang tanpa kepala berpakaian kulit hitam merangkul kepala bercahaya lilin yang tersengih di bawah lengannya tatkala semua mangga kunci terbuka sendiri di laluannya.",
+        "sensory_omen": "Setiap mangga kunci di sepanjang blok bangunan berdetik terbuka serentak tatkala derap kuku kuda memercikkan api tanpa kelibat seekor kuda pun kelihatan.",
+        "lore_summary": "Petanda maut Ireland yang tidak dapat disekat oleh sebarang pintu berkunci, membenci diintai dari sebalik langsir, namun berundur ketakutan terhadap walau secebis kilauan emas tulen.",
+        "furry_appearance_override": "Ksatria perisai hitam tanpa kepala menunggang kuda perang, merangkul topi keledar serigala bercahaya ketika setiap pagar pintu terbuka kunci.",
+        "gore_omen_override": "Kepala terputus yang tersengih bercahaya seperti keju fosforus basi merenung tajam dari celah ketiak penunggang bersenjatakan cemeti tulang belakang.",
+        "custom_taboo_rule": "Tiada kunci mampu menahannya dan mengintipnya dari balik perlindungan mengundang libasan buta; hanya menunjukkan kilauan syiling emas dapat menghentikan maranya.",
+        "custom_protocol": "Jatuhkan atau angkat kepingan emas tulen ke udara secara terbuka tanpa mengintai untuk memaksa Dullahan membelok pergi."
+      },
+      "pl": {
+        "subtitle": "Jeździec Czarnego Powozu bez Głowy",
+        "form_label": "Strażnik Progu Rzeczywistości",
+        "appearance": "Bezgłowy jeździec w czarnych skórach tulący pod pachą wyszczerzoną, jarzącą się głowę, podczas gdy zamki i rygle same pękają na jego drodze.",
+        "sensory_omen": "Wszystkie kłódki na ulicy trzaskają jednocześnie, otwierając się, a tętent kopyt krzesze iskry, choć nigdzie nie widać konia.",
+        "lore_summary": "Niepowstrzymany irlandzki zwiastun śmierci, którego nie zatrzyma żadna brama ani rygiel; nienawidzi podglądaczy, lecz ucieka w popłochu przed choćby najmniejszym błyskiem czystego złota.",
+        "furry_appearance_override": "Bezgłowy rycerz w czarnej zbroi na rumaku, tulący jarzący się hełm ogara pod pachą, gdy wszystkie bramy otwierają się same.",
+        "gore_omen_override": "Odcięta, wyszczerzona głowa jarząca się trupim fosforyzującym blaskiem łypie spod ramienia jeźdźca dzierżącego bicz z ludzkiego kręgosłupa.",
+        "custom_taboo_rule": "Żaden zamek go nie zatrzyma, a podglądanie z ukrycia ściąga bolesną chłostę; jedynie błysk złota tamuje jego marsz.",
+        "custom_protocol": "Upuść lub unieś monetę z czystego złota na widoku, nie podglądając ukradkiem, aby zmusić Dullahana do odwrotu."
+      },
+      "zh": {
+        "display_name": "杜拉汉（无头黑骑）",
+        "subtitle": "万锁齐崩无头黑车死兆骑手",
+        "appearance": "身披黑色驿道皮甲的无头骑士，单臂夹着一颗如烛火惨亮狞笑的头颅，所经之处门锁尽数崩开。",
+        "furry_appearance_override": "披黑甲的无头战马骑士，单臂夹着幽光猎犬头盔，沿途铁门自行弹开。",
+        "sensory_omen": "整条街区的挂锁在同一秒咔哒弹开，看不见马影却有铁蹄在地面踏出火星。",
+        "gore_omen_override": "手执脊骨长鞭的无头骑士肘弯里，一颗泛着腐磷冷光的狞笑断首死死盯着前方。",
+        "lore_summary": "爱尔兰传说中无可阻挡的死兆使者：世间没有任何门锁能拦住其去路，最恨旁人躲在窗帘后偷窥，却偏偏对哪怕一丁点纯金闪光畏如蛇蝎。",
+        "custom_taboo_rule": "任何门锁皆无法阻挡，暗中偷窥必招致盲鞭击；唯有亮出纯金光芒方能迫其止步。",
+        "custom_protocol": "坦荡不藏私窥，在明处高举或抛出一枚真金币，逼迫无头骑士调转马头退散。",
+        "form_label": "阈限守门灵"
+      },
+      "de": {
+        "display_name": "Der Dullahan",
+        "subtitle": "Der Kopflose Schwarzkutschen-Reiter",
+        "appearance": "Ein kopfloser Reiter in schwarzem Straßenleder, der ein grinsendes, kerzenhelles Haupt unter dem Arm trägt, während entlang seines Weges alle Schlösser aufspringen.",
+        "furry_appearance_override": "Ein kopfloser, schwarzgerüsteter Streitross-Ritter mit leuchtendem Geisterhund-Helm unter dem Arm, vor dem jedes Tor entriegelt.",
+        "sensory_omen": "Jedes Vorhängeschloss im Straßenzug klickt gleichzeitig auf, während Hufschläge Funken schlagen, ohne dass ein Pferd zu sehen ist.",
+        "gore_omen_override": "Ein abgetrenntes, grinsendes Haupt mit fahlem Phosphorleuchten starrt aus der Armbeuge eines Reiters mit Wirbelsäulenpeitsche.",
+        "lore_summary": "Der unaufhaltsame irische Todesbote, den kein verschlossenes Tor aufhält und der heimliches Spähen hinter Vorhängen hasst, jedoch selbst vor dem kleinsten Aufblitzen reinen Goldes zurückschreckt.",
+        "custom_taboo_rule": "Kein Schloss hält ihn auf und heimliches Spähen zieht Peitschenhiebe nach sich; allein das Aufblitzen einer Goldmünze stoppt seinen Ritt.",
+        "custom_protocol": "Halte oder wirf offen und ohne verstohlenes Spähen ein echtes Goldstück ins Sichtfeld, um den Dullahan zum Abdrehen zu zwingen.",
+        "form_label": "Liminaler Schwellenwächter"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_rusalka",
+    "canonical_name": "Rusalka",
+    "subtitle": "The Willow-Bank Drowned Siren",
+    "tradition_key": "european_slavic",
+    "tradition": "European, Celtic & Slavic Myth",
+    "type": "entity",
+    "form": "spectral_apparition",
+    "form_label": "Spectral Apparition",
+    "physicality": "non_corporeal",
+    "sapience": "sapient",
+    "disposition": "reactive",
+    "non_hostile_temperament": "volatile",
+    "uniqueness": "species",
+    "cooldown_days": 4,
+    "min_tier": 2,
+    "max_tier": 4,
+    "biomes": [
+      "coastal",
+      "nature"
+    ],
+    "times": [
+      "night",
+      "dusk"
+    ],
+    "primary_element": "water",
+    "offensive_element": "water",
+    "weaknesses": [
+      "fire",
+      "electric"
+    ],
+    "resistances": [
+      "water",
+      "ice",
+      "wind"
+    ],
+    "immunities": [
+      "physical",
+      "ballistic"
+    ],
+    "combat_profile": {
+      "archetype": "Caster",
+      "hp_scale": 1.05,
+      "stat_weights": {
+        "STR": 1.0,
+        "AGI": 1.2,
+        "INT": 1.25,
+        "PER": 1.0,
+        "CHA": 1.4,
+        "END": 1.0,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "A pale, river-haired maiden swinging from weeping willow boughs with wet comb in hand, singing hypnotic lullabies that induce breathless laughter.",
+    "furry_appearance_override": "A pale, silver-maned river-otter maiden combing wet tresses beneath weeping willow branches.",
+    "sensory_omen": "Water drips upward from overhanging tree limbs accompanied by silvery laughter and the bitter ward-scent of wild wormwood.",
+    "gore_omen_override": "Water drips upward from overhanging tree limbs accompanied by silvery laughter and the bitter ward-scent of wild wormwood.",
+    "lore_summary": "Slavic water nymphs of Rusalnaya Week who lure nocturnal walkers into delirious dances by the water, warded off by bitter wormwood herbs, iron pins, or offering a clean linen cloth.",
+    "taboo_id": "taboo_iron_lime_ward",
+    "custom_taboo_rule": "Regenerates rapidly from mundane bludgeoning and necrotic rot, recoiling only from cold wrought iron and sharp citrus/lime acidity.",
+    "custom_protocol": "Drive a cold-iron spike or anoint the seal perimeter with kaffir lime juice to lock {anchor_fixture} in corporeal stasis.",
+    "is_therian_native": false,
+    "is_visceral_horror": false,
+    "disguise_profile": {
+      "disguise_alias": "Barefoot Singer by the Embankment",
+      "cover_desc": "A damp-haired figure humming softly on the canal railing."
+    },
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "silver_reed",
+      "iron_nail"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Siren Lemas Tebing Dedalu",
+        "form_label": "Penampakan Roh Ghaib",
+        "appearance": "Gadis pucat berambut hijau lumut berayun di dahan pohon dedalu dengan sikat basah di tangan, mendendangkan dodoi pukauan yang mengundang tawa sesak nafas.",
+        "sensory_omen": "Titisan air menitis ke atas dari dahan pokok bersama hilai tawa gemersik dan bau herba pahit daun lempoyang liar.",
+        "lore_summary": "Nimfa air Slavik pada Minggu Rusalnaya yang memikat pejalan malam ke dalam tarian ghairah di gigi air sehingga lemas; ditolak dengan herba pahit wormwood, jarum besi, atau pemberian kain linen bersih.",
+        "furry_appearance_override": "Gadis memerang sungai bersurai perak menyikat rambut basah di bawah dahan dedalu yang menjuntai ke air.",
+        "gore_omen_override": "Titisan air menitis ke atas dari dahan pokok bersama hilai tawa gemersik dan bau herba pahit daun lempoyang liar.",
+        "custom_taboo_rule": "Pulih pantas daripada hentaman biasa dan reputan nekrotik; hanya berundur apabila terkena besi tempa sejuk dan keasidan tajam limau purut.",
+        "custom_protocol": "Tancapkan paku besi sejuk atau sapukan perahan air limau purut pada garisan meterai untuk mengunci {anchor_fixture} dalam pegun jasadiah.",
+        "disguise_alias": "Penyanyi Berkaki Ayam di Tebing Sungai"
+      },
+      "pl": {
+        "subtitle": "Wierzbowa Topielica z Nadrzecznych Łęgów",
+        "form_label": "Widmowa Zjawa",
+        "appearance": "Blada dziewczyna o włosach barwy rzecznego ziela kołysząca się na gałęziach płaczącej wierzby z mokrym grzebieniem w dłoni, nucąca kołysankę wywołującą śmiertelny śmiech.",
+        "sensory_omen": "Woda kapie w górę z nadrzecznych gałęzi przy wtórze srebrzystego śmiechu i cierpkiej woni dzikiego piołunu.",
+        "lore_summary": "Słowiańska nimfa wodna z Tygodnia Rusalnego wabiąca nocnych wędrowców do obłędnego tańca w odmętach; odstrasza ją gorzki piołun, żelazna szpilka lub ofiarowanie czystego płótna.",
+        "furry_appearance_override": "Blada wydrza panna o srebrzystej grzywie czesząca mokre pasma pod zwisającymi gałęziami wierzb.",
+        "gore_omen_override": "Woda kapie w górę z nadrzecznych gałęzi przy wtórze srebrzystego śmiechu i cierpkiej woni dzikiego piołunu.",
+        "custom_taboo_rule": "Błyskawicznie regeneruje się po uderzeniach obuchowych; cofa się wyłącznie przed zimnym żelazem i kwasem cytrusowym.",
+        "custom_protocol": "Wbij kolec z zimnego żelaza lub namaść obwód pieczęci sokiem z limonki kaffir, aby zablokować {anchor_fixture} w bezruchu cielesnym.",
+        "disguise_alias": "Bosa Pieśniarka z Nadrzecznego Wału"
+      },
+      "zh": {
+        "display_name": "鲁萨尔卡（柳岸水妖）",
+        "subtitle": "垂柳执梳溺水歌女",
+        "appearance": "湿发如水草的苍白少女荡在垂柳枝头，手执湿木梳吟唱催眠水谣，诱人狂笑至气绝。",
+        "furry_appearance_override": "银鬃如水的苍白河獭少女，坐在垂柳枝下梳理湿透长毛。",
+        "sensory_omen": "水珠反常地从柳枝向上倒滴，银铃般的笑声里混着野生苦艾草的清苦辟邪气息。",
+        "gore_omen_override": "水珠反常地从柳枝向上倒滴，银铃般的笑声里混着野生苦艾草的清苦辟邪气息。",
+        "lore_summary": "斯拉夫“水妖周”传说中的河畔女妖，诱惑夜行者在水边狂舞力竭，唯苦艾草、冷铁别针或赠予洁净亚麻布可化解其缠扰。",
+        "custom_taboo_rule": "能从寻常钝击与腐朽伤害中迅速复原，唯独畏惧冷锻熟铁与强烈柑橘酸液。",
+        "custom_protocol": "楔入冷铁长钉或以麻疯柑酸汁涂抹法阵边缘，将{anchor_fixture}锁定于实体停滞态。",
+        "disguise_alias": "河堤赤足吟唱的少女",
+        "form_label": "灵体幽影"
+      },
+      "de": {
+        "display_name": "Rusalka",
+        "subtitle": "Die Weidenufer-Wassersirene",
+        "appearance": "Eine blasse, flusshaarige Maid auf Trauerweidenästen mit nassem Kamm in der Hand, deren hypnotische Wiegenlieder atemloses Lachen auslösen.",
+        "furry_appearance_override": "Eine bleiche, silbermähnige Flussotter-Maid, die unter Trauerweiden nasse Strähnen kämmt.",
+        "sensory_omen": "Wassertropfen perlen von überhängenden Ästen nach oben, begleitet von silbrigem Lachen und dem bitteren Schutzduft wilden Wermuts.",
+        "gore_omen_override": "Wassertropfen perlen von überhängenden Ästen nach oben, begleitet von silbrigem Lachen und dem bitteren Schutzduft wilden Wermuts.",
+        "lore_summary": "Slawische Wassernymphen der Rusalnaja-Woche, die Nachtwanderer am Ufer in fiebrige Tänze locken und durch bitteren Wermut, Eisennadeln oder ein sauberes Leinentuch abgewehrt werden.",
+        "custom_taboo_rule": "Regeneriert rasch von stumpfer Gewalt und Fäulnis und weicht nur vor kaltem Schmiedeeisen und scharfer Zitrus-/Limettensäure zurück.",
+        "custom_protocol": "Treibe einen Kalteisendorn ein oder bestreiche den Siegelrand mit Kaffir-Limettensaft, um {anchor_fixture} in körperlicher Stasis zu binden.",
+        "disguise_alias": "Barfüßige Sängerin an der Uferböschung",
+        "form_label": "Spektrale Erscheinung"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_leshy",
+    "canonical_name": "Leshy",
+    "subtitle": "The Shifting-Height Woodland Lord",
+    "tradition_key": "european_slavic",
+    "tradition": "European, Celtic & Slavic Myth",
+    "type": "entity",
+    "form": "mimic_flora",
+    "form_label": "Carnivorous / Mimic Flora",
+    "physicality": "corporeal",
+    "sapience": "sapient",
+    "disposition": "reactive",
+    "non_hostile_temperament": "mischievous",
+    "uniqueness": "singular",
+    "cooldown_days": 4,
+    "min_tier": 2,
+    "max_tier": 5,
+    "biomes": [
+      "nature",
+      "shrine"
+    ],
+    "times": [
+      "any",
+      "dusk",
+      "night"
+    ],
+    "primary_element": "earth",
+    "offensive_element": "wind",
+    "weaknesses": [
+      "fire",
+      "ice"
+    ],
+    "resistances": [
+      "earth",
+      "bio",
+      "water"
+    ],
+    "immunities": [],
+    "combat_profile": {
+      "archetype": "Caster",
+      "hp_scale": 1.2,
+      "stat_weights": {
+        "STR": 1.2,
+        "AGI": 1.0,
+        "INT": 1.35,
+        "PER": 1.35,
+        "CHA": 1.0,
+        "END": 1.0,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "A green-bearded woodland sovereign with shoes worn backward and no cast shadow, towering as tall as pines among trees yet shrinking grass-high in clearings.",
+    "furry_appearance_override": "A moss-antlered, emerald-eyed stag lord whose height shifts seamlessly from towering pine-crown to knee-high bramble.",
+    "sensory_omen": "Birdsong stops dead as trails loop back onto themselves and a shadowless figure's shoes point left-on-right.",
+    "gore_omen_override": "Birdsong stops dead as trails loop back onto themselves and a shadowless figure's shoes point left-on-right.",
+    "lore_summary": "The Slavic master of forests who leads boastful trespassers in endless circles ('the Leshy is leading you') until they wear their coat inside-out and swap their left and right boots.",
+    "taboo_id": "taboo_name_inversion",
+    "custom_taboo_rule": "Loops paths endlessly around arrogant walkers; wearing garments inside-out or reversing left-and-right step breaks his woodland glamour.",
+    "custom_protocol": "Invert your outer jacket or reverse your left-right boot cadence while offering salted bread or courtesy to the Leshy.",
+    "is_therian_native": true,
+    "is_visceral_horror": false,
+    "disguise_profile": null,
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "coarse_salt",
+      "sweet_milk"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Raja Rimba Pengubah Ketinggian",
+        "form_label": "Flora Karnivor / Flora Penyamar",
+        "appearance": "Penjaga rimba berjanggut hijau bersarung kasut terbalik tanpa bayang-bayang tubuh, menjulang setinggi pokok pain di hutan tebal namun mengecut serendah rumput di padang lapang.",
+        "sensory_omen": "Kicauan burung terhenti serta-merta tatkala denai hutan berpusing kembali ke titik asal dan tapak kasut lembaga tanpa bayang menuding kiri-ke-kanan.",
+        "lore_summary": "Tuan rimba dalam mitos Slavik yang memperdaya penceroboh sombong dalam pusingan sesat tanpa henti ('Leshy sedang menyesatkanmu') sehinggalah mereka menterbalikkan baju dan menukar kasut kiri ke kaki kanan.",
+        "furry_appearance_override": "Raja rusa bertanduk lumut dan bermata zamrud yang ketinggiannya beralih lancar dari setinggi kanopi pain hingga separas semak di lutut.",
+        "gore_omen_override": "Kicauan burung terhenti serta-merta tatkala denai hutan berpusing kembali ke titik asal dan tapak kasut lembaga tanpa bayang menuding kiri-ke-kanan.",
+        "custom_taboo_rule": "Mengelirukan jalan dalam lingkaran abadi bagi mereka yang angkuh; memakai pakaian secara terbalik atau menukar langkah kaki memecahkan pukauan rimba.",
+        "custom_protocol": "Terbalikkan jaket luar anda atau tukar susunan kasut kiri-kanan sambil mempersembahkan roti bergaram dan tundukan hormat kepada Leshy."
+      },
+      "pl": {
+        "subtitle": "Zmiennowzrosty Władca Puszczy",
+        "form_label": "Mięsożerna / Naśladowcza Flora",
+        "appearance": "Zielonobrody pan boru w butach założonych na odwrót i bez cienia, dorównujący wzrostem sosnom w gęstwinie i malejący do poziomu mchu na polanach.",
+        "sensory_omen": "Śpiew ptaków zamiera, leśne ścieżki zapętlają się w nieskończoność, a tropy stóp bez cienia wskazują lewy but na prawej nodze.",
+        "lore_summary": "Słowiański Borowy i strażnik ostępów wodzący zuchwalców na manowce („Leszy cię wodzi”), dopóki nie wywrócą kożucha na lewą stronę i nie zamienią butów miejscami.",
+        "furry_appearance_override": "Mchem porośnięty jeleni monarcha o szmaragdowych oczach, którego wzrost płynnie zmienia się od koron sosen po wysokość kolan w poszyciu.",
+        "gore_omen_override": "Śpiew ptaków zamiera, leśne ścieżki zapętlają się w nieskończoność, a tropy stóp bez cienia wskazują lewy but na prawej nodze.",
+        "custom_taboo_rule": "Zapętla drogi pysznym wędrowcom; wywrócenie odzienia na lewą stronę i zamiana butów miejscami przełamują leśny urok.",
+        "custom_protocol": "Wywróć kurtkę na lewą stronę i zamień buty na nogach, składając Leszemu w darze chleb z solą i pełen szacunku ukłon."
+      },
+      "zh": {
+        "display_name": "列什（林中鬼主）",
+        "subtitle": "随林涨缩反履林主",
+        "appearance": "蓄着翠绿长须、鞋子左右反穿且脚下无影的森林之主，在密林中高达松冠，踏入林间空地又缩至草叶齐高。",
+        "furry_appearance_override": "角缠青苔、绿眸无影的牡鹿林主，身形在参天松冠与及膝荆丛间自如缩涨。",
+        "sensory_omen": "林鸟啼声骤停，山径鬼打墙般原地打转，无影人影脚上的靴子左脚穿在右脚上。",
+        "gore_omen_override": "林鸟啼声骤停，山径鬼打墙般原地打转，无影人影脚上的靴子左脚穿在右脚上。",
+        "lore_summary": "斯拉夫神话中的森林主宰，专让狂妄闯林者陷入“列什引路”的无限兜圈，直到旅人把外套里外反穿并将左右鞋靴互换方能破局。",
+        "custom_taboo_rule": "会让傲慢行者陷入无限绕路回环；将外衣里外反穿或左右倒换鞋靴步调即可破除其林间障眼法。",
+        "custom_protocol": "将外套翻面反穿或调换左右靴步序，同时向列什奉上蘸盐面包或恭敬致意。",
+        "form_label": "食肉 / 拟态妖植"
+      },
+      "de": {
+        "display_name": "Leshy",
+        "subtitle": "Der Größenwandelnde Waldherr",
+        "appearance": "Ein grünbärtiger Waldherrscher mit verkehrt herum getragenen Schuhen und ohne Schatten, zwischen Kiefern wipfelhoch und auf Lichtungen grashalmwinzig.",
+        "furry_appearance_override": "Ein moosgekrönter, smaragdäugiger Hirschherr, dessen Gestalt nahtlos von Kiefernhöhe auf Kniehöhe schrumpft.",
+        "sensory_omen": "Vogelgesang verstummt schlagartig, Pfade führen im Kreis zurück, und die Schuhe einer schattenlosen Gestalt sitzen links auf rechts.",
+        "gore_omen_override": "Vogelgesang verstummt schlagartig, Pfade führen im Kreis zurück, und die Schuhe einer schattenlosen Gestalt sitzen links auf rechts.",
+        "lore_summary": "Der slawische Herr des Waldes, der hochmütige Eindringlinge endlos im Kreis führt (‚der Leshy führt dich‘), bis sie ihren Mantel auf links ziehen und linken mit rechtem Stiefel tauschen.",
+        "custom_taboo_rule": "Schickt überhebliche Wanderer in endlose Wegschleifen; auf links gedrehte Kleidung oder vertauschte Stiefel brechen seinen Waldzauber.",
+        "custom_protocol": "Drehe deine Außenjacke auf links oder kehre die Links-Rechts-Schrittfolge um, während du dem Leshy gesalzenes Brot oder Ehrerbietung erweist.",
+        "form_label": "Fleischfressende / Mimik-Flora"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_banshee",
+    "canonical_name": "Bean Sídhe (Banshee)",
+    "subtitle": "The Silver-Comb Keening Herald",
+    "tradition_key": "european_slavic",
+    "tradition": "European, Celtic & Slavic Myth",
+    "type": "entity",
+    "form": "acoustic_predator",
+    "form_label": "Acoustic / Resonance Predator",
+    "physicality": "non_corporeal",
+    "sapience": "compulsive",
+    "disposition": "passive",
+    "non_hostile_temperament": "spook",
+    "uniqueness": "species",
+    "cooldown_days": 4,
+    "min_tier": 2,
+    "max_tier": 4,
+    "biomes": [
+      "shrine",
+      "hospital",
+      "coastal",
+      "urban"
+    ],
+    "times": [
+      "night"
+    ],
+    "primary_element": "wind",
+    "offensive_element": "wind",
+    "weaknesses": [
+      "earth",
+      "electric"
+    ],
+    "resistances": [
+      "wind",
+      "ice",
+      "aether"
+    ],
+    "immunities": [
+      "physical",
+      "ballistic"
+    ],
+    "combat_profile": {
+      "archetype": "Caster",
+      "hp_scale": 1.0,
+      "stat_weights": {
+        "STR": 1.0,
+        "AGI": 1.0,
+        "INT": 1.0,
+        "PER": 1.3,
+        "CHA": 1.4,
+        "END": 1.0,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "A red-eyed fairy mourner in a grey-green cloak washing stained linen or drawing a silver comb through streaming white hair.",
+    "furry_appearance_override": "A silver-plumed barn-owl mourner in a mist-grey mantle keening softly while preening frost-white feathers.",
+    "sensory_omen": "A three-layered harmonic keen vibrates windowpanes without shattering them until someone foolishly snatches at her dropped silver comb.",
+    "gore_omen_override": "A three-layered harmonic keen vibrates windowpanes without shattering them until someone foolishly snatches at her dropped silver comb.",
+    "lore_summary": "The Irish fairy herald who does not cause death, only mourns it in ritual keening—dangerous only if interrupted disrespectfully or if a thief seizes her silver comb.",
+    "taboo_id": "taboo_gift_refusal",
+    "custom_taboo_rule": "Offers phantom food, coins, or lost keepsakes to bind victims in spiritual debt; accepting or pocketing anything seals your doom.",
+    "custom_protocol": "Politely decline its proffered gift three times with open, empty palms before binding {anchor_fixture}.",
+    "is_therian_native": false,
+    "is_visceral_horror": false,
+    "disguise_profile": null,
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "silver_reed",
+      "sweet_milk"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Peratap Bercomb Sikat Perak",
+        "form_label": "Pemangsa Akustik / Resonans",
+        "appearance": "Roh peratap pari-pari bermata merah berkerudung kelabu kehijauan mencuci kain kafan berdarah atau menyisir rambut putih beralun dengan sikat perak.",
+        "sensory_omen": "Lolongan ratapan tiga nada harmoni menggetarkan cermin tingkap tanpa memecahkannya sehinggalah seseorang merampas sikat perak yang terjatuh.",
+        "lore_summary": "Utusan pari-pari Ireland (Bean Sídhe) yang tidak menyebabkan kematian tetapi meratapinya dalam upacara ratapan ghaib—berbahaya hanya jika diganggu tanpa sopan atau jika pencuri mencuri sikat peraknya.",
+        "furry_appearance_override": "Peratap burung hantu bersayap perak dalam mantel kabus melolong pilu sambil merapikan bulu pelepah putih fros.",
+        "gore_omen_override": "Lolongan ratapan tiga nada harmoni menggetarkan cermin tingkap tanpa memecahkannya sehinggalah seseorang merampas sikat perak yang terjatuh.",
+        "custom_taboo_rule": "Menghulurkan jamuan ghaib, syiling, atau barang pusaka hilang untuk mengikat mangsa dengan hutang roh; menjamah atau menyimpan pemberian akan memeterai kebinasaan anda.",
+        "custom_protocol": "Tolak pemberiannya secara sopan sebanyak tiga kali dengan tapak tangan terbuka dan kosong sebelum mengikat {anchor_fixture}."
+      },
+      "pl": {
+        "subtitle": "Zawodząca Zwiastunka ze Srebrnym Grzebieniem",
+        "form_label": "Drapieżnik Akustyczny / Rezonansowy",
+        "appearance": "Czerwonooka żeńska zjawa w szarozielonym płaszczu piorąca zakrwawione płótno w strumieniu lub przeciągająca srebrny grzebień przez białe pasma włosów.",
+        "sensory_omen": "Trójtonowy zawodzący lament wprawia szyby w wibracje bez ich rozbijania, dopóki ktoś lekkomyślnie nie sięgnie po jej upuszczony srebrny grzebień.",
+        "lore_summary": "Irlandzka zwiastunka śmierci z rodu Sídhe, która nie zabija, lecz opłakuje rychły zgon członków rodu – śmiertelnie groźna, jeśli jej rytuał zostanie zakłócony lub gdy ktoś przywłaszczy jej srebrny grzebień.",
+        "furry_appearance_override": "Płomykówkowa płaczka o srebrzystych piórach zawodząca w mglistym płaszczu i muskająca oszronione skrzydła.",
+        "gore_omen_override": "Trójtonowy zawodzący lament wprawia szyby w wibracje bez ich rozbijania, dopóki ktoś lekkomyślnie nie sięgnie po jej upuszczony srebrny grzebień.",
+        "custom_taboo_rule": "Oferuje widmowe pamiątki lub monety, by uwikłać ofiarę w dług; przywłaszczenie czegokolwiek pieczętuje twój los.",
+        "custom_protocol": "Trzykrotnie grzecznie odrzuć oferowany dar z otwartymi, pustymi dłońmi przed spętaniem {anchor_fixture}."
+      },
+      "zh": {
+        "display_name": "报丧女妖（班西）",
+        "subtitle": "执银梳泣血挽歌仙灵",
+        "appearance": "身披灰绿斗篷、双目哭至赤红的仙灵哀悼者，在水边浣洗染渍亚麻衣或用银梳梳理如瀑白发。",
+        "furry_appearance_override": "披雾灰斗篷的银羽仓鸮哀歌灵，一边轻声哀鸣一边梳理霜白翎羽。",
+        "sensory_omen": "三重泛音哀歌震得窗玻璃嗡嗡共鸣却不碎裂——直到有贪婪者伸手去捡她遗落的银梳。",
+        "gore_omen_override": "三重泛音哀歌震得窗玻璃嗡嗡共鸣却不碎裂——直到有贪婪者伸手去捡她遗落的银梳。",
+        "lore_summary": "爱尔兰传说中的仙灵报丧者，本身并不制造死亡而只是依古礼哀挽——唯有无礼打断其挽歌或贪心拾取她的银梳才会招致大祸。",
+        "custom_taboo_rule": "会奉上幻象佳肴、钱币或遗失信物以缔结灵债；一旦收受或揣入怀中便万劫不复。",
+        "custom_protocol": "摊开空无一物的双掌，礼貌婉拒其馈赠三次，随后锚定并封印{anchor_fixture}。",
+        "form_label": "声学共振捕食体"
+      },
+      "de": {
+        "display_name": "Bean Sídhe (Banshee)",
+        "subtitle": "Die Silberkamm-Totenklägerin",
+        "appearance": "Eine rotäugige Feentrauernde im graugrünen Umhang, die beflecktes Leinen wäscht oder einen Silberkamm durch wallendes weißes Haar zieht.",
+        "furry_appearance_override": "Eine silbergefiederte Schleiereulen-Klägerin im nebelgrauen Mantel, die sanft klagt und frostweiße Federn glättet.",
+        "sensory_omen": "Ein dreistimmiger Klagelaut lässt Fensterscheiben vibrieren, ohne sie zu sprengen – bis jemand töricht nach ihrem gefallenen Silberkamm greift.",
+        "gore_omen_override": "Ein dreistimmiger Klagelaut lässt Fensterscheiben vibrieren, ohne sie zu sprengen – bis jemand töricht nach ihrem gefallenen Silberkamm greift.",
+        "lore_summary": "Die irische Feenbotin, die den Tod nicht bringt, sondern rituell beklagt – gefährlich nur dann, wenn man sie respektlos stört oder ihren Silberkamm entwendet.",
+        "custom_taboo_rule": "Bietet Trugbild-Speisen, Münzen oder verlorene Andenken an, um Opfer in geistige Schuld zu binden; wer etwas annimmt oder einsteckt, besiegelt sein Schicksal.",
+        "custom_protocol": "Lehne das angebotene Geschenk dreimal höflich mit offenen, leeren Handflächen ab, bevor {anchor_fixture} gebunden wird.",
+        "form_label": "Akustischer / Resonanz-Jäger"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_nuckelavee",
+    "canonical_name": "Nuckelavee",
+    "subtitle": "The Skinless Brine Centaur",
+    "tradition_key": "european_slavic",
+    "tradition": "European, Celtic & Slavic Myth",
+    "type": "entity",
+    "form": "anatomical_amalgam",
+    "form_label": "Anatomical Amalgam",
+    "physicality": "corporeal",
+    "sapience": "instinctual",
+    "disposition": "hostile",
+    "non_hostile_temperament": "",
+    "uniqueness": "singular",
+    "cooldown_days": 4,
+    "min_tier": 4,
+    "max_tier": 5,
+    "biomes": [
+      "coastal",
+      "industrial"
+    ],
+    "times": [
+      "night",
+      "dusk"
+    ],
+    "primary_element": "bio",
+    "offensive_element": "bio",
+    "weaknesses": [
+      "water",
+      "fire"
+    ],
+    "resistances": [
+      "bio",
+      "earth",
+      "physical"
+    ],
+    "immunities": [],
+    "combat_profile": {
+      "archetype": "Brute",
+      "hp_scale": 1.4,
+      "stat_weights": {
+        "STR": 1.45,
+        "AGI": 1.15,
+        "INT": 1.0,
+        "PER": 1.0,
+        "CHA": 1.0,
+        "END": 1.4,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "A horrific Orcadian sea-fiend fusing a fin-legged equine torso with a swaying, skinless rider whose yellow veins and black blood pulse visibly—utterly unable to cross fresh running water.",
+    "furry_appearance_override": "A horrific Orcadian sea-fiend fusing a fin-legged equine torso with a swaying, skinless rider whose yellow veins and black blood pulse visibly—utterly unable to cross fresh running water.",
+    "sensory_omen": "Salt-blight withers nearby greenery in seconds and a suffocating stench of burning kelp heralds heavy, wet hoofbeats.",
+    "gore_omen_override": "Raw crimson muscle and tar-black pulsing veins glisten across a skinless horse-and-rider amalgam exhaling pestilent sea-miasma.",
+    "lore_summary": "The most dreaded demon of Orkney folklore: emerging from the sea to blight crops with its breath, yet driven into helpless fury by pure, unsalted fresh running water or burning kelp smoke.",
+    "taboo_id": "taboo_thermal_feed",
+    "custom_taboo_rule": "Spreads toxic brine-blight and shrugs off iron; cannot cross a stream of pure fresh running water and despises fresh rain.",
+    "custom_protocol": "Open a clean freshwater hydrant or leap across an unbrackish water channel to trap the Nuckelavee inside a containment lock.",
+    "is_therian_native": true,
+    "is_visceral_horror": true,
+    "disguise_profile": null,
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "fresh_cucumber"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Sentora Air Masin Tanpa Kulit",
+        "form_label": "Gumpalan Anatomi",
+        "appearance": "Syaitan laut Orkney yang mengerikan, menggabungkan tubuh kuda bersirip dengan penunggang tanpa kulit yang terhuyung-hayang, memperlihatkan urat kuning dan darah hitam berdenyut—sama sekali tidak berdaya melintasi air tawar yang mengalir.",
+        "sensory_omen": "Kepanasan garam melayukan tumbuhan hijau sekitar dalam beberapa saat tatkala bau lemas rumpai laut terbakar menandakan derap kuku basah yang berat.",
+        "lore_summary": "Iblis paling ditakuti dalam folklor kepulauan Orkney: bangkit dari laut untuk merosakkan tanaman dengan nafas berbisanya, namun menjadi lemah tidak berdaya di hadapan air tawar yang mengalir atau asap pembakaran rumpai laut.",
+        "furry_appearance_override": "Syaitan laut Orkney yang mengerikan, menggabungkan tubuh kuda bersirip dengan penunggang tanpa kulit yang terhuyung-hayang, memperlihatkan urat kuning dan darah hitam berdenyut—sama sekali tidak berdaya melintasi air tawar yang mengalir.",
+        "gore_omen_override": "Otot merah mentah dan urat berdenyut hitam tar berkilau pada cantuman kuda dan penunggang tanpa kulit yang menghembuskan miasma wabak laut.",
+        "custom_taboo_rule": "Menyebarkan hawar air masin beracun dan kebal terhadap besi; tidak mampu menyeberangi aliran air tawar tulen dan membenci titisan hujan segar.",
+        "custom_protocol": "Buka pili bomba air tawar bersih atau lompat melintasi parit air tidak masin untuk memerangkap Nuckelavee di dalam kurungan."
+      },
+      "pl": {
+        "subtitle": "Odarty ze Skóry Centaur Solankowy",
+        "form_label": "Amalgamat Anatomiczny",
+        "appearance": "Przerażający bies morski z Orkadów łączący koński tułów o płetwiastych nogach z chwiejnym, bezskórym jeźdźcem, którego żółte żyły i czarna krew pulsują na widoku – całkowicie niezdolny do przekroczenia bieżącej słodkiej wody.",
+        "sensory_omen": "Zasolenie niszczy okoliczną zieleń w kilka sekund, a dławiący swąd palonych wodorostów zwiastuje ciężki, mokry tętent kopyt.",
+        "lore_summary": "Najstraszliwszy demon orkadzkiego folkloru: wyłania się z morza, by zatruwać plony tchnieniem; wpada w bezsilny szał w obliczu czystej, niesolonej bieżącej wody lub dymu z płonącego morszczynu.",
+        "furry_appearance_override": "Przerażający bies morski z Orkadów łączący koński tułów o płetwiastych nogach z chwiejnym, bezskórym jeźdźcem, którego żółte żyły i czarna krew pulsują na widoku – całkowicie niezdolny do przekroczenia bieżącej słodkiej wody.",
+        "gore_omen_override": "Żywe, czerwone mięśnie i smoliste, pulsujące żyły lśnią na odartym ze skóry amalgamicznym ciele konia i jeźdźca wyziewającym morową morską zgniliznę.",
+        "custom_taboo_rule": "Roznosi toksyczną solankę i kpi z żelaza; nie potrafi przekroczyć strumienia słodkiej wody i nienawidzi świeżego deszczu.",
+        "custom_protocol": "Otwórz hydrant ze słodką wodą lub przeskocz czysty ciek wodny, aby zamknąć Nuckelavee w pułapce izolacyjnej."
+      },
+      "zh": {
+        "display_name": "纳克拉维（无皮海人马）",
+        "subtitle": "畏淡水无皮盐疫海魔",
+        "appearance": "奥克尼群岛最骇人的海魔：生鳍马躯与摇晃的无皮骑手融为一体，黄脉黑血清晰搏动——却丝毫无法跨越流动的清澈淡水。",
+        "furry_appearance_override": "奥克尼群岛最骇人的海魔：生鳍马躯与摇晃的无皮骑手融为一体，黄脉黑血清晰搏动——却丝毫无法跨越流动的清澈淡水。",
+        "sensory_omen": "苦咸盐疫在数秒内令路边草木枯萎，焦海带般的窒息恶臭伴随沉重湿蹄声逼近。",
+        "gore_omen_override": "鲜红裸露肌理与焦油般搏动的黑脉遍布无皮人马合体怪身，每一次吐息都喷出瘟疫海瘴。",
+        "lore_summary": "苏格兰奥克尼民俗中最令人生畏的海渊恶魔：登陆吐息即令庄稼枯死，唯独面对无盐流动淡水或天降清雨时寸步难行、狂怒无策。",
+        "custom_taboo_rule": "散布剧毒盐枯疫瘴且无视铁器；绝对无法跨越清澈流动的淡水溪流，极度厌恶淡水雨淋。",
+        "custom_protocol": "打开洁净淡水消防栓或跃过非咸水沟渠，以活水屏障将纳克拉维困入收容锁内。",
+        "form_label": "解剖拼合体"
+      },
+      "de": {
+        "display_name": "Nuckelavee",
+        "subtitle": "Der Hautlose Salzwasser-Zentaur",
+        "appearance": "Ein grauenvoller Meeresunhold der Orkney-Inseln, der einen flossigen Pferderumpf mit einem schwankenden hautlosen Reiter vereint, dessen gelbe Adern und schwarzes Blut sichtbar pulsieren – unfähig, fließendes Süßwasser zu überqueren.",
+        "furry_appearance_override": "Ein grauenvoller Meeresunhold der Orkney-Inseln, der einen flossigen Pferderumpf mit einem schwankenden hautlosen Reiter vereint, dessen gelbe Adern und schwarzes Blut sichtbar pulsieren – unfähig, fließendes Süßwasser zu überqueren.",
+        "sensory_omen": "Salzfäule lässt nahes Grün binnen Sekunden verdorren, und erstickender Gestank nach brennendem Seetang kündigt schwere, nasse Hufschläge an.",
+        "gore_omen_override": "Rohes rotes Muskelgewebe und teerschwarze pulsierende Adern glänzen über einem hautlosen Ross-Reiter-Amalgam, das pestilentes Meeresmiasma aushaucht.",
+        "lore_summary": "Der gefürchtetste Dämon der Orkney-Folklore: Er steigt aus dem Meer, um Felder mit seinem Atem zu verderben, gerät jedoch vor reinem, ungesalzenem Fließwasser in ohnmächtige Wut.",
+        "custom_taboo_rule": "Verbreitet giftige Salzfäule und trotzt Eisen; kann keinen Strom reinen fließenden Süßwassers überqueren und verabscheut frischen Regen.",
+        "custom_protocol": "Öffne einen Frischwasserhydranten oder überspringe eine süße Wasserrinne, um den Nuckelavee in einer Eindämmungsschleuse festzusetzen.",
+        "form_label": "Anatomisches Amalgam"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_changeling",
+    "canonical_name": "Changeling Stock",
+    "subtitle": "The Alder-Wood Cradle Double",
+    "tradition_key": "european_slavic",
+    "tradition": "European, Celtic & Slavic Myth",
+    "type": "entity",
+    "form": "porcelain_automaton",
+    "form_label": "Porcelain / Ball-Jointed Automaton",
+    "physicality": "corporeal",
+    "sapience": "sapient",
+    "disposition": "passive",
+    "non_hostile_temperament": "mischievous",
+    "uniqueness": "species",
+    "cooldown_days": 4,
+    "min_tier": 1,
+    "max_tier": 3,
+    "biomes": [
+      "urban",
+      "hospital",
+      "nature"
+    ],
+    "times": [
+      "any",
+      "night"
+    ],
+    "primary_element": "earth",
+    "offensive_element": null,
+    "weaknesses": [
+      "fire",
+      "aether"
+    ],
+    "resistances": [
+      "earth",
+      "bio"
+    ],
+    "immunities": [],
+    "combat_profile": {
+      "archetype": "Caster",
+      "hp_scale": 0.85,
+      "stat_weights": {
+        "STR": 1.0,
+        "AGI": 1.0,
+        "INT": 1.4,
+        "PER": 1.0,
+        "CHA": 1.3,
+        "END": 1.0,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "An uncanny, ancient-eyed double crafted from enchanted alder wood that acts mute until surprised into exclaiming its true thousand-year age.",
+    "furry_appearance_override": "An ancient-eyed leveret double carved from enchanted alder wood that feigns youth until tricked into speaking.",
+    "sensory_omen": "Faint woodland fiddle music plays whenever no one looks directly at the unnaturally watchful youth in the corner.",
+    "gore_omen_override": "Faint woodland fiddle music plays whenever no one looks directly at the unnaturally watchful youth in the corner.",
+    "lore_summary": "In Celtic and European fairy lore, a fairy substitute unmasked not by violence, but by cold iron or performing an absurd task—like brewing tea in half an eggshell—until it laughs and blurts out 'I have seen the acorn before the oak, yet never saw an eggshell brewery!'",
+    "taboo_id": "taboo_trickster_wager",
+    "custom_taboo_rule": "Delights in illusion swaps and playful wagers; swinging wildly with brute force causes it to swap places with a decoy.",
+    "custom_protocol": "Spot the counterfeit leaf-seam or humor its playful riddle wager to trick it into stepping inside the containment circle.",
+    "is_therian_native": false,
+    "is_visceral_horror": false,
+    "disguise_profile": {
+      "disguise_alias": "Unblinking Quiet Waif",
+      "cover_desc": "A preternaturally still youth watching the room with centuries-old eyes."
+    },
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "iron_nail",
+      "sweet_milk"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Anak Ganti Buaian Kayu Alder",
+        "form_label": "Automaton Porselin / Sendi Bebola",
+        "appearance": "Anak ganti ganjil bermata tua yang diukir daripada kayu alder berpenunggu, berlagak bisu sehinggalah terperanjat lalu mendedahkan umur sebenarnya yang mencecah seribu tahun.",
+        "sensory_omen": "Gesekan biola hutan sayup-sayup kedengaran setiap kali tiada sesiapa memandang terus kepada kanak-kanak yang terlampau peka di sudut bilik.",
+        "lore_summary": "Dalam folklor pari-pari Eropah dan Celtik, anak tukaran pari-pari yang didedahkan bukan dengan kekerasan, tetapi dengan besi sejuk atau helah mustahil—seperti membancuh teh di dalam kulit telur—sehingga ia ketawa lalu terlepas cakap: 'Aku sudah melihat biji oak sebelum pokoknya tumbuh, tetapi belum pernah melihat teh dibancuh dalam kulit telur!'",
+        "furry_appearance_override": "Anak arnab berwajah tua berukir kayu alder sakti yang berpura-pura muda sehinggalah terpedaya untuk bersuara.",
+        "gore_omen_override": "Gesekan biola hutan sayup-sayup kedengaran setiap kali tiada sesiapa memandang terus kepada kanak-kanak yang terlampau peka di sudut bilik.",
+        "custom_taboo_rule": "Gemar bertukar tempat melalui ilusi dan taruhan nakal; menghayun senjata secara membuta tuli menyebabkannya bertukar tempat dengan umpan.",
+        "custom_protocol": "Cari kelim daun tiruan atau layan teka-teki taruhannya untuk memperdayanya melangkah ke dalam bulatan kurungan.",
+        "disguise_alias": "Kanak-Kanak Pendiam Tanpa Berkelip"
+      },
+      "pl": {
+        "subtitle": "Kolebkowy Podrzutek z Olchowego Drewna",
+        "form_label": "Porcelanowy / Przegubowy Automat",
+        "appearance": "Niesamowity sobowtór o starczych oczach wyrzeźbiony z zaklętego olchowego pnia, udający niemowę, dopóki zaskoczenie nie zmusi go do zdradzenia swego tysiącletniego wieku.",
+        "sensory_omen": "Cicha leśna muzyka skrzypcowa rozbrzmiewa, ilekroć nikt nie patrzy bezpośrednio na nienaturalnie czujnego malca w kącie izby.",
+        "lore_summary": "W celtyckich i europejskich baśniach to podrzutek elfów demaskowany nie siłą, lecz zimnym żelazem lub niedorzecznym czynem – jak parzenie piwa w skorupce jajka – aż wykrzyknie: „Widziałem dąb przed żołędziem, lecz nigdy nie widziałem browaru w skorupce!”.",
+        "furry_appearance_override": "Młody zając o starczym spojrzeniu wystrugany z zaklętego drewna olchy, udający młodzika, póki podstęp nie skłoni go do przemówienia.",
+        "gore_omen_override": "Cicha leśna muzyka skrzypcowa rozbrzmiewa, ilekroć nikt nie patrzy bezpośrednio na nienaturalnie czujnego malca w kącie izby.",
+        "custom_taboo_rule": "Rozkoszuje się zamianą iluzji i zakładami; brutalny atak sprawia, że zamienia się miejscami z kukłą.",
+        "custom_protocol": "Dostrzeż fałszywą krawędź liścia lub podejmij żartobliwy zakład na zagadki, aby skłonić go do wejścia w krąg uwięzienia.",
+        "disguise_alias": "Milczący Niemrugający Przybłęda"
+      },
+      "zh": {
+        "display_name": "换子木偶（桤木替身童）",
+        "subtitle": "千岁老眼桤木摇篮替身",
+        "appearance": "由附魔桤木雕成的诡异替身，眼神苍老深沉，平日装哑不语，直到被荒诞奇景逗得脱口说出自己真正的千岁高龄。",
+        "furry_appearance_override": "附魔桤木雕成的苍老眼神幼兔替身，佯装懵懂幼童，直至被奇计引诱开口。",
+        "sensory_omen": "每当无人直视角落里那名眼神异常老成的少年，空气中便飘起若有若无的林间小提琴曲。",
+        "gore_omen_override": "每当无人直视角落里那名眼神异常老成的少年，空气中便飘起若有若无的林间小提琴曲。",
+        "lore_summary": "凯尔特与欧洲仙灵传说中的掉包替身：揭穿它并非靠暴力，而是靠冷铁或当众表演荒唐举动——比如在半只蛋壳里煮茶——逼它失笑喊出：“我见过橡果长成橡树，却从没见过拿蛋壳酿茶！”",
+        "custom_taboo_rule": "热衷幻象替身与戏谑赌约；鲁莽挥击只会令其与草木替身瞬间换位。",
+        "custom_protocol": "识破树叶伪装接缝或顺着它的谜语赌局周旋，诱使其主动踏入收容法阵。",
+        "disguise_alias": "目不转睛的沉默少年",
+        "form_label": "瓷偶 / 球形关节机关人"
+      },
+      "de": {
+        "display_name": "Wechselbalg-Holzstock",
+        "subtitle": "Der Erlenholz-Wiegendoppelgänger",
+        "appearance": "Ein unheimlicher Doppelgänger mit uraltem Blick aus verzaubertem Erlenholz, der sich stumm stellt, bis ihn eine Überraschung sein wahres tausendjähriges Alter ausrufen lässt.",
+        "furry_appearance_override": "Ein uralt blickender Feldhasen-Doppelgänger aus verzaubertem Erlenholz, der Jugend vortäuscht, bis man ihn zum Sprechen überlistet.",
+        "sensory_omen": "Leise Waldfiedelmusik erklingt immer dann, wenn niemand direkt auf das unnatürlich wachsame Kind in der Ecke schaut.",
+        "gore_omen_override": "Leise Waldfiedelmusik erklingt immer dann, wenn niemand direkt auf das unnatürlich wachsame Kind in der Ecke schaut.",
+        "lore_summary": "In der keltischen und europäischen Feensage wird ein Wechselbalg nicht durch Gewalt enttarnt, sondern durch kaltes Eisen oder eine absurde Handlung – etwa Tee in einer halben Eierschale zu brauen –, bis er lacht und sein wahres Alter verrät.",
+        "custom_taboo_rule": "Liebt Illusionswechsel und spielerische Wetten; rohe Gewalt lässt ihn sofort den Platz mit einem Köder tauschen.",
+        "custom_protocol": "Entdecke die falsche Blattnaht oder gehe auf seine Rätselwette ein, um ihn in den Eindämmungskreis zu locken.",
+        "disguise_alias": "Reglos blickendes stilles Findelkind",
+        "form_label": "Porzellan- / Kugelgelenk-Automat"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_hand_of_glory",
+    "canonical_name": "Hand of Glory",
+    "subtitle": "The Tallow-Wick Stasis Candelabra",
+    "tradition_key": "european_slavic",
+    "tradition": "European, Celtic & Slavic Myth",
+    "type": "object",
+    "form": "sealed_apothecary_vessel",
+    "form_label": "Sealed Apothecary Jar / Spirit Vessel",
+    "physicality": "corporeal",
+    "sapience": "non_sapient",
+    "disposition": "reactive",
+    "non_hostile_temperament": "volatile",
+    "uniqueness": "singular",
+    "cooldown_days": 4,
+    "min_tier": 2,
+    "max_tier": 4,
+    "biomes": [
+      "commercial",
+      "urban",
+      "shrine"
+    ],
+    "times": [
+      "night"
+    ],
+    "primary_element": "fire",
+    "offensive_element": "aether",
+    "weaknesses": [
+      "water",
+      "earth"
+    ],
+    "resistances": [
+      "fire",
+      "electric"
+    ],
+    "immunities": [],
+    "combat_profile": {
+      "archetype": "Caster",
+      "hp_scale": 0.95,
+      "stat_weights": {
+        "STR": 1.0,
+        "AGI": 1.0,
+        "INT": 1.35,
+        "PER": 1.3,
+        "CHA": 1.0,
+        "END": 1.0,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "An antique pickled-wax candelabra shaped like an outstretched hand burning with five motionless blue-green flames that freeze bystanders in waking sleep.",
+    "furry_appearance_override": "An antique pickled-wax candelabra shaped like an outstretched hand burning with five motionless blue-green flames that freeze bystanders in waking sleep.",
+    "sensory_omen": "Every security guard and clock within twenty paces freezes mid-breath under a cold green candle-glow that water fails to douse.",
+    "gore_omen_override": "Every security guard and clock within twenty paces freezes mid-breath under a cold green candle-glow that water fails to douse.",
+    "lore_summary": "The infamous occult burglar's relic of European grimoire lore: its wicked flames paralyze all onlookers and cannot be blown out with breath or water—only milk or blood extinguishes them.",
+    "taboo_id": "taboo_sweet_milk_hearth",
+    "custom_taboo_rule": "Water and wind cannot extinguish its stasis-flames; blowing on it flares the paralysis aura—douse strictly with milk.",
+    "custom_protocol": "Pour sweet milk over the tallow wicks to snuff all five stasis-flames simultaneously and seal the relic.",
+    "is_therian_native": false,
+    "is_visceral_horror": true,
+    "disguise_profile": null,
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "sweet_milk"
+    ],
+    "relic_gear_profile": {
+      "slot": "Accessory 1",
+      "element": "fire",
+      "display_name": "Snuffed Hand of Glory"
+    },
+    "locales": {
+      "ms": {
+        "subtitle": "Kaki Lilin Kaku Lemak Mayat",
+        "form_label": "Balang Rawatan Bertutup / Bekas Roh",
+        "appearance": "Kaki lilin antik daripada lilin mayat berbentuk tangan terhulur dengan lima nyalaan api biru kehijauan tanpa gerak yang membekukan pemerhati dalam tidur sedar.",
+        "sensory_omen": "Semua pengawal keselamatan dan jarum jam dalam jarak dua puluh langkah kaku tidak bernafas di bawah cahaya lilin hijau dingin yang enggan padam disimbah air.",
+        "lore_summary": "Relik pencuri sihir legenda dalam grimoire Eropah: nyalaan sumbu lemaknya melumpuhkan semua orang yang melihat dan tidak boleh ditiup atau dipadamkan dengan air—hanya susu manis atau darah dapat memadamkannya.",
+        "furry_appearance_override": "Kaki lilin antik daripada lilin mayat berbentuk tangan terhulur dengan lima nyalaan api biru kehijauan tanpa gerak yang membekukan pemerhati dalam tidur sedar.",
+        "gore_omen_override": "Semua pengawal keselamatan dan jarum jam dalam jarak dua puluh langkah kaku tidak bernafas di bawah cahaya lilin hijau dingin yang enggan padam disimbah air.",
+        "custom_taboo_rule": "Air dan tiupan angin tidak mampu memadamkan api pegun ini; meniupnya hanya memperluas aura kelumpuhan—padamkan hanya dengan susu.",
+        "custom_protocol": "Curahkan susu manis ke atas sumbu lemak untuk memadamkan kelima-lima nyalaan pegun serentak lalu memeterai relik.",
+        "relic_gear_name": "Tangan Kemuliaan Terpadam"
+      },
+      "pl": {
+        "subtitle": "Świecznik Paraliżu ze Szponu Chwały",
+        "form_label": "Zapieczętowany Słój Apteczny / Naczynie Ducha",
+        "appearance": "Makabryczny świecznik z zakonserwowanej tłuszczem wisielca dłoni płonący pięcioma nieruchomymi niebiesko-zielonymi płomieniami, wprawiający świadków w stan paraliżu na jawie.",
+        "sensory_omen": "Wszyscy strażnicy i zegary w promieniu dwudziestu kroków zamierają w bezdechu pod zimnym zielonym blaskiem świec, którego nie gasi woda.",
+        "lore_summary": "Słynny relikt czarnoksięskich włamywaczy z europejskich grymuarów: jego płomienie paraliżują patrzących i nie dają się zgasić tchem ani wodą – dusi je wyłącznie mleko lub krew.",
+        "furry_appearance_override": "Makabryczny świecznik z zakonserwowanej tłuszczem wisielca dłoni płonący pięcioma nieruchomymi niebiesko-zielonymi płomieniami, wprawiający świadków w stan paraliżu na jawie.",
+        "gore_omen_override": "Wszyscy strażnicy i zegary w promieniu dwudziestu kroków zamierają w bezdechu pod zimnym zielonym blaskiem świec, którego nie gasi woda.",
+        "custom_taboo_rule": "Woda i wiatr nie gaszą płomieni stazy; dmuchnięcie rozszerza aurę paraliżu – gaś wyłącznie mlekiem.",
+        "custom_protocol": "Wylej słodkie mleko na knoty z łoju, aby zgasić wszystkie pięć płomieni stazy jednocześnie i zapieczętować relikt.",
+        "relic_gear_name": "Wygaszona Ręka Chwały"
+      },
+      "zh": {
+        "display_name": "荣耀之手烛台",
+        "subtitle": "定身脂芯五指秘仪烛",
+        "appearance": "形如伸展五指的古旧浸蜡烛台，五指尖燃烧着纹丝不动的蓝绿冷焰，令周遭旁观者陷入睁眼僵眠。",
+        "furry_appearance_override": "形如伸展五指的古旧浸蜡烛台，五指尖燃烧着纹丝不动的蓝绿冷焰，令周遭旁观者陷入睁眼僵眠。",
+        "sensory_omen": "二十步内的保安与挂钟在幽绿烛光下同时定格在半口气间，泼水亦无法浇灭烛火。",
+        "gore_omen_override": "二十步内的保安与挂钟在幽绿烛光下同时定格在半口气间，泼水亦无法浇灭烛火。",
+        "lore_summary": "欧洲秘术典籍中臭名昭著的夜盗遗物：其邪异烛火能麻痹所有目击者，用口气吹拂或清水泼洒皆无法熄灭——唯鲜奶可将其彻底浇熄。",
+        "custom_taboo_rule": "清水与狂风皆无法扑灭其定身冷焰；用嘴吹气反而会令麻痹光环暴涨——必须仅用鲜奶浇熄。",
+        "custom_protocol": "将甜鲜奶淋在脂蜡灯芯上，同时熄灭全部五簇定身冷焰并封存遗物。",
+        "relic_gear_name": "熄焰荣耀之手",
+        "form_label": "封缄药瓮 / 灵壶"
+      },
+      "de": {
+        "display_name": "Ruhmeshand (Hand of Glory)",
+        "subtitle": "Der Talgdocht-Stasiskandelaber",
+        "appearance": "Ein antiker, in Wachs eingelegter Kandelaber in Form einer ausgestreckten Hand, auf deren fünf Fingern reglose blaugrüne Flammen brennen und Umstehende in Wachschlaf versetzen.",
+        "furry_appearance_override": "Ein antiker, in Wachs eingelegter Kandelaber in Form einer ausgestreckten Hand, auf deren fünf Fingern reglose blaugrüne Flammen brennen und Umstehende in Wachschlaf versetzen.",
+        "sensory_omen": "Jeder Wachmann und jede Uhr im Umkreis von zwanzig Schritten erstarrt mitten im Atemzug unter kaltem grünem Kerzenschein, den kein Wasser löscht.",
+        "gore_omen_override": "Jeder Wachmann und jede Uhr im Umkreis von zwanzig Schritten erstarrt mitten im Atemzug unter kaltem grünem Kerzenschein, den kein Wasser löscht.",
+        "lore_summary": "Das berüchtigte okkulte Einbrecherrelikt europäischer Grimoire-Überlieferung: Seine Flammen lähmen alle Zeugen und lassen sich weder ausblasen noch mit Wasser löschen – allein Milch erstickt sie.",
+        "custom_taboo_rule": "Wasser und Wind können seine Stasisflammen nicht löschen; Anpusten lässt die Lähmungsaura aufflammen – ausschließlich mit Milch ablöschen.",
+        "custom_protocol": "Gieße süße Milch über die Talgdochte, um alle fünf Stasisflammen zugleich zu ersticken und das Relikt zu versiegeln.",
+        "relic_gear_name": "Gelöschte Ruhmeshand",
+        "form_label": "Versiegeltes Apothekergefäß / Geisterurne"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_will_o_wisp",
+    "canonical_name": "Ignis Fatuus (Will-o-the-Wisp)",
+    "subtitle": "The Marsh-Lantern Pathbender",
+    "tradition_key": "european_slavic",
+    "tradition": "European, Celtic & Slavic Myth",
+    "type": "phenomenon",
+    "form": "phantom_procession",
+    "form_label": "Spectral Night Procession",
+    "physicality": "non_corporeal",
+    "sapience": "compulsive",
+    "disposition": "passive",
+    "non_hostile_temperament": "mischievous",
+    "uniqueness": "species",
+    "cooldown_days": 4,
+    "min_tier": 1,
+    "max_tier": 3,
+    "biomes": [
+      "coastal",
+      "nature",
+      "industrial"
+    ],
+    "times": [
+      "night",
+      "dusk"
+    ],
+    "primary_element": "fire",
+    "offensive_element": null,
+    "weaknesses": [
+      "earth",
+      "ice"
+    ],
+    "resistances": [
+      "fire",
+      "wind",
+      "water"
+    ],
+    "immunities": [
+      "physical",
+      "ballistic"
+    ],
+    "combat_profile": {
+      "archetype": "Caster",
+      "hp_scale": 0.85,
+      "stat_weights": {
+        "STR": 1.0,
+        "AGI": 1.4,
+        "INT": 1.0,
+        "PER": 1.0,
+        "CHA": 1.0,
+        "END": 1.0,
+        "LUK": 1.3
+      }
+    },
+    "appearance": "Bobbing spheres of cold cyan marsh-flame hovering at lantern-height that retreat the exact distance you step toward them, bending footpaths toward deep water.",
+    "furry_appearance_override": "Bobbing spheres of cold cyan marsh-flame hovering at lantern-height that retreat the exact distance you step toward them, bending footpaths toward deep water.",
+    "sensory_omen": "A friendly-looking bobbing lantern hovers twenty paces ahead, keeping exact distance no matter how fast you sprint.",
+    "gore_omen_override": "A friendly-looking bobbing lantern hovers twenty paces ahead, keeping exact distance no matter how fast you sprint.",
+    "lore_summary": "Known across Europe as Will-o'-the-Wisp or Hinkypunk—chasing its light leads straight into sinkholes, while driving an iron knife into the earth makes the wisp huddle harmlessly around the hilt.",
+    "taboo_id": "taboo_iron_lime_ward",
+    "custom_taboo_rule": "Regenerates rapidly from mundane bludgeoning and necrotic rot, recoiling only from cold wrought iron and sharp citrus/lime acidity.",
+    "custom_protocol": "Drive a cold-iron spike or anoint the seal perimeter with kaffir lime juice to lock {anchor_fixture} in corporeal stasis.",
+    "is_therian_native": false,
+    "is_visceral_horror": false,
+    "disguise_profile": null,
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "iron_nail"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Pelita Paya Pemesong Jalan",
+        "form_label": "Perarakan Malam Roh Ghaib",
+        "appearance": "Bebola api paya sian dingin berayun-ayun pada paras tanglung yang berundur pada jarak tepat setiap kali anda melangkah ke hadapan, melencongkan denai ke arah paya dalam.",
+        "sensory_omen": "Tanglung mesra berayun-ayun dua puluh langkah di hadapan, mengekalkan jarak yang sama tidak kira sepantas mana anda memecut mengejarnya.",
+        "lore_summary": "Dikenali di seluruh Eropah sebagai Will-o'-the-Wisp atau api jembalang paya—mengejar cahayanya memperdaya pengembara ke dalam lumpur paya lemas, manakala menancapkan besi tempa sejuk ke dalam tanah gambut atau memalingkan pandangan memecahkan ilusinya.",
+        "furry_appearance_override": "Bebola api paya sian dingin berayun-ayun pada paras tanglung yang berundur pada jarak tepat setiap kali anda melangkah ke hadapan, melencongkan denai ke arah paya dalam.",
+        "gore_omen_override": "Tanglung mesra berayun-ayun dua puluh langkah di hadapan, mengekalkan jarak yang sama tidak kira sepantas mana anda memecut mengejarnya.",
+        "custom_taboo_rule": "Pulih pantas daripada hentaman biasa dan reputan nekrotik; hanya berundur apabila terkena besi tempa sejuk dan keasidan tajam limau purut.",
+        "custom_protocol": "Tancapkan paku besi sejuk atau sapukan perahan air limau purut pada garisan meterai untuk mengunci {anchor_fixture} dalam pegun jasadiah."
+      },
+      "pl": {
+        "subtitle": "Bagienny Ognik Zwodzący ze Ścieżki",
+        "form_label": "Widmowa Nocna Procesja",
+        "appearance": "Kołyszące się kule zimnego cyjanowego ognia bagiennego na wysokości latarni, cofające się dokładnie o tyle kroków, o ile się do nich zbliżasz, spychając ścieżkę w głąb grzęzawiska.",
+        "sensory_omen": "Przyjaźnie migocząca latarnia unosi się dwadzieścia kroków przed tobą, utrzymując stały dystans bez względu na to, jak szybko biegniesz.",
+        "lore_summary": "Znany w całej Europie jako Błędny Ognik (Ignis Fatuus) – gonitwa za jego światłem prowadzi w bezdenne bagna, podczas gdy wbicie kutego żelaza w torf lub odwrócenie wzroku rozprasza iluzję.",
+        "furry_appearance_override": "Kołyszące się kule zimnego cyjanowego ognia bagiennego na wysokości latarni, cofające się dokładnie o tyle kroków, o ile się do nich zbliżasz, spychając ścieżkę w głąb grzęzawiska.",
+        "gore_omen_override": "Przyjaźnie migocząca latarnia unosi się dwadzieścia kroków przed tobą, utrzymując stały dystans bez względu na to, jak szybko biegniesz.",
+        "custom_taboo_rule": "Błyskawicznie regeneruje się po uderzeniach obuchowych; cofa się wyłącznie przed zimnym kutym żelazem i kwasem cytrusowym.",
+        "custom_protocol": "Wbij kolec z zimnego żelaza lub namaść obwód pieczęci sokiem z limonki kaffir, aby zablokować {anchor_fixture} w bezruchu cielesnym."
+      },
+      "zh": {
+        "display_name": "鬼火（沼泽引路磷灯）",
+        "subtitle": "等距退避曲径青灯",
+        "appearance": "悬停在提灯高度的冰青色沼泽火球，你向前迈出几步它便精准后退几步，悄然将小径弯向深水泥潭。",
+        "furry_appearance_override": "悬停在提灯高度的冰青色沼泽火球，你向前迈出几步它便精准后退几步，悄然将小径弯向深水泥潭。",
+        "sensory_omen": "一盏看似友善的摇曳提灯悬在前方二十步外，无论你如何冲刺都始终保持分毫不差的距离。",
+        "gore_omen_override": "一盏看似友善的摇曳提灯悬在前方二十步外，无论你如何冲刺都始终保持分毫不差的距离。",
+        "lore_summary": "欧洲各地俗称鬼火（Ignis Fatuus）或沼灯精——追逐其微光必坠陷坑，唯有将一柄铁刀垂直插进泥土，鬼火便会温顺聚拢在刀柄旁。",
+        "custom_taboo_rule": "能从寻常钝击与腐朽伤害中迅速复原，唯独畏惧冷锻熟铁与强烈柑橘酸液。",
+        "custom_protocol": "楔入冷铁长钉或以麻疯柑酸汁涂抹法阵边缘，将{anchor_fixture}锁定于实体停滞态。",
+        "form_label": "百鬼夜行幻列"
+      },
+      "de": {
+        "display_name": "Ignis Fatuus (Irrlicht)",
+        "subtitle": "Der Sumpflaternen-Pfadbieger",
+        "appearance": "Schwebende Kugeln kalter zyanblauer Sumpfflamme auf Laternenhöhe, die exakt um die Schrittweite zurückweichen, mit der man sich nähert, und Pfade ins tiefe Wasser krümmen.",
+        "furry_appearance_override": "Schwebende Kugeln kalter zyanblauer Sumpfflamme auf Laternenhöhe, die exakt um die Schrittweite zurückweichen, mit der man sich nähert, und Pfade ins tiefe Wasser krümmen.",
+        "sensory_omen": "Eine freundlich wirkende schaukelnde Laterne schwebt zwanzig Schritte voraus und hält ungeachtet deines Sprints exakt denselben Abstand.",
+        "gore_omen_override": "Eine freundlich wirkende schaukelnde Laterne schwebt zwanzig Schritte voraus und hält ungeachtet deines Sprints exakt denselben Abstand.",
+        "lore_summary": "In ganz Europa als Irrlicht oder Will-o’-the-Wisp bekannt: Wer seinem Schein nachjagt, stürzt ins Moor; wer jedoch ein Eisenmesser in die Erde stößt, lässt das Licht zahm um das Heft kauern.",
+        "custom_taboo_rule": "Regeneriert rasch von stumpfer Gewalt und Fäulnis und weicht nur vor kaltem Schmiedeeisen und scharfer Zitrus-/Limettensäure zurück.",
+        "custom_protocol": "Treibe einen Kalteisendorn ein oder bestreiche den Siegelrand mit Kaffir-Limettensaft, um {anchor_fixture} in körperlicher Stasis zu binden.",
+        "form_label": "Geisterhafte Nachtprozession"
+      }
+    }
+  }
+]

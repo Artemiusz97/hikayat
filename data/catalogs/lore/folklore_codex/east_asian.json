@@ -1,0 +1,1000 @@
+[
+  {
+    "codex_id": "folk_jiangshi",
+    "canonical_name": "Jiangshi",
+    "subtitle": "The Cinnabar-Bound Breath Stalker",
+    "tradition_key": "east_asian",
+    "tradition": "Chinese & East Asian Folklore",
+    "type": "entity",
+    "form": "humanoid_doppelganger",
+    "form_label": "Humanoid / Doppelganger",
+    "physicality": "corporeal",
+    "sapience": "compulsive",
+    "disposition": "hostile",
+    "non_hostile_temperament": "",
+    "uniqueness": "species",
+    "cooldown_days": 4,
+    "min_tier": 2,
+    "max_tier": 4,
+    "biomes": [
+      "shrine",
+      "hospital",
+      "transit",
+      "urban"
+    ],
+    "times": [
+      "night"
+    ],
+    "primary_element": "earth",
+    "offensive_element": "ice",
+    "weaknesses": [
+      "fire",
+      "electric"
+    ],
+    "resistances": [
+      "earth",
+      "bio",
+      "physical"
+    ],
+    "immunities": [],
+    "combat_profile": {
+      "archetype": "Brute",
+      "hp_scale": 1.2,
+      "stat_weights": {
+        "STR": 1.35,
+        "AGI": 0.8,
+        "INT": 1.0,
+        "PER": 1.0,
+        "CHA": 1.0,
+        "END": 1.4,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "A rigor-stiff figure in Qing-style ceremonial robes with outstretched iron-hard fingernails and a torn yellow cinnabar talisman fluttering on its forehead.",
+    "furry_appearance_override": "A rigor-locked temple hound guardian in embroidered ceremonial robes with a torn yellow cinnabar talisman fluttering over its brow.",
+    "sensory_omen": "Rigid, rhythmic two-footed hops approach down the corridor, snapping instantly toward any warm exhaled breath.",
+    "gore_omen_override": "Rigid, rhythmic two-footed hops approach down the corridor, snapping instantly toward any warm exhaled breath.",
+    "lore_summary": "The 'stiff corpse' of Chinese folklore—blind to sight yet drawn unerringly to living qi and exhaled breath, calmed by yellow cinnabar talismans, glutinous rice (nuomi), and scattered coins.",
+    "taboo_id": "taboo_breath_hold",
+    "custom_taboo_rule": "Tracks targets strictly through warm exhaled CO2 and spoken breath; shouting or heavy sprinting draws instant homing strikes.",
+    "custom_protocol": "Hold your breath completely and mask warm exhalations behind a damp cloth or cooling mist while sealing {anchor_fixture}.",
+    "is_therian_native": false,
+    "is_visceral_horror": false,
+    "disguise_profile": null,
+    "tether_profile": {
+      "vessel_name": "Forehead Cinnabar Talisman & Corpse-Bell",
+      "sever_stat": "INT",
+      "tether_hint": "Pressing a fresh cinnabar talisman onto its brow freezes its rigor-locked limbs instantly!"
+    },
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "glutinous_rice",
+      "paper_talisman",
+      "counting_beans"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Mayat Melompat Pemburu Nafas",
+        "form_label": "Humanoid / Lembaga Kembar",
+        "appearance": "Tubuh kaku berbusana rasmi Dinasti Qing dengan kuku besi mencacak ke hadapan dan sekeping kertas azimat cinnabar kuning tergantung di dahinya.",
+        "sensory_omen": "Lompatan dua kaki yang kaku dan berirama menghampiri di sepanjang koridor, menyambar pantas ke arah sebarang hembusan nafas hangat.",
+        "lore_summary": "'Mayat kaku' dalam folklor Cina—buta penglihatan namun tertarik tanpa silap kepada qi makhluk hidup dan hembusan nafas, ditenangkan oleh azimat kuning bertulis cinnabar, beras pulut (nuomi), dan taburan syiling tembaga.",
+        "furry_appearance_override": "Penjaga anjing kuil yang kejang kaku berbusana istiadat bersulam dengan azimat kuning cinnabar koyak berkibar di atas dahinya.",
+        "gore_omen_override": "Lompatan dua kaki yang kaku dan berirama menghampiri di sepanjang koridor, menyambar pantas ke arah sebarang hembusan nafas hangat.",
+        "custom_taboo_rule": "Mengejar sasaran hanya melalui hembusan nafas hangat berkarbon dioksida dan desah kata; menjerit atau bernafas kencang semasa memecut mengundang serangan tepat serta-merta.",
+        "custom_protocol": "Tahan nafas sepenuhnya dan tutup hembusan hangat menggunakan kain basah atau kabus penyejuk semasa memeterai {anchor_fixture}.",
+        "tether_vessel": "Azimat Kuning Cinnabar Dahi & Loceng Mayat"
+      },
+      "pl": {
+        "subtitle": "Skaczący Upiór Tropiący Tchnienie",
+        "form_label": "Humanoid / Sobowtór",
+        "appearance": "Zesztywniała w pośmiertnym stężeniu postać w ceremonialnych szatach dynastii Qing z wyciągniętymi żelaznymi szponami i żółtym cynobrowym talizmanem na czole.",
+        "sensory_omen": "Sztywne, miarowe podskoki na złączonych stopach zbliżają się korytarzem, skręcając natychmiast w stronę każdego ciepłego wydechu.",
+        "lore_summary": "„Sztywny trup” z chińskiego folkloru – ślepy, lecz bezbłędnie wyczuwający życiowe qi i ciepły oddech; poskramiany żółtymi talizmanami z cynobrem, kleistym ryżem i rozsypanymi monetami.",
+        "furry_appearance_override": "Zesztywniały strażnik o cechach psa świątynnego w hafconych szatach z naddartym cynobrowym talizmanem powiewającym na czole.",
+        "gore_omen_override": "Sztywne, miarowe podskoki na złączonych stopach zbliżają się korytarzem, skręcając natychmiast w stronę każdego ciepłego wydechu.",
+        "custom_taboo_rule": "Tropi cele wyłącznie po ciepłym wydychanym CO2 i oddechu; głośny krzyk natychmiast ściąga jego ciosy.",
+        "custom_protocol": "Wstrzymaj oddech całkowicie i zamaskuj ciepłe tchnienie wilgotną tkaniną lub chłodzącą mgłą, pieczętując {anchor_fixture}.",
+        "tether_vessel": "Cynobrowy Talizman Czołowy i Dzwonek Trupobójcy"
+      },
+      "zh": {
+        "display_name": "僵尸",
+        "subtitle": "朱砂镇额寻息跳尸",
+        "appearance": "身着清代官服礼袍、关节僵直的尸变体，十指铁黑如钩向前平伸，额前破损的黄纸朱砂符随风飘动。",
+        "furry_appearance_override": "身披绣纹礼袍、四肢僵直的护庙犬尸傀，眉心飘动着残破的黄纸朱砂镇尸符。",
+        "sensory_omen": "僵硬而有节奏的双足蹦跳声沿走廊逼近，一旦察觉温热呼气便瞬间转向扑来。",
+        "gore_omen_override": "僵硬而有节奏的双足蹦跳声沿走廊逼近，一旦察觉温热呼气便瞬间转向扑来。",
+        "lore_summary": "中华志怪民俗中的“僵死之尸”——双目失明却能精准感知活人阳气与温热吐息，唯黄纸朱砂符、糯米与散落铜钱可镇伏其凶性。",
+        "custom_taboo_rule": "完全依赖温热二氧化碳吐息与说话气流追踪目标；呼喊或剧烈奔跑喘息会引来瞬发锁定扑击。",
+        "custom_protocol": "彻底闭气屏息，以湿布或冷雾掩盖温热呼气，同时贴符封印{anchor_fixture}。",
+        "tether_vessel": "额前朱砂镇尸符与引魂铜铃",
+        "form_label": "人形拟态 / 替身怪"
+      },
+      "de": {
+        "display_name": "Jiangshi",
+        "subtitle": "Der Zinnobergebundene Atemjäger",
+        "appearance": "Eine leichenstarre Gestalt in zeremoniellen Qing-Gewändern mit ausgestreckten, eisenharten Fingernägeln und einem eingerissenen gelben Zinnober-Talisman auf der Stirn.",
+        "furry_appearance_override": "Ein leichenstarrer Tempelhund-Wächter in bestickten Zeremonialgewändern mit flatterndem gelbem Zinnober-Talisman über der Stirn.",
+        "sensory_omen": "Starre, rhythmische Zweibeinsprünge nähern sich im Korridor und schnellen sofort auf jeden warmen Atemzug zu.",
+        "gore_omen_override": "Starre, rhythmische Zweibeinsprünge nähern sich im Korridor und schnellen sofort auf jeden warmen Atemzug zu.",
+        "lore_summary": "Der ‚starre Leichnam‘ der chinesischen Folklore – blind für das Auge, doch unfehlbar vom Lebens-Qi und warmem Atem angezogen; besänftigt durch gelbe Zinnober-Talismane, Klebreis (Nuomi) und verstreute Münzen.",
+        "custom_taboo_rule": "Ortet Ziele strikt über ausgeatmetes warmes CO2 und Sprechatem; Rufen oder schweres Sprinten zieht sofortige Zielschläge an.",
+        "custom_protocol": "Halte den Atem vollständig an und dämpfe warme Ausatmung hinter feuchtem Tuch oder Kühlnebel, während {anchor_fixture} versiegelt wird.",
+        "tether_vessel": "Stirn-Zinnobertalisman & Totenglocke",
+        "form_label": "Humanoider / Doppelgänger"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_huli_jing",
+    "canonical_name": "Huli Jing",
+    "subtitle": "The Scholar-Pavilions Nine-Fold Fox",
+    "tradition_key": "east_asian",
+    "tradition": "Chinese & East Asian Folklore",
+    "type": "entity",
+    "form": "cryptid_therian",
+    "form_label": "Cryptid / Therian Beast",
+    "physicality": "corporeal",
+    "sapience": "sapient",
+    "disposition": "reactive",
+    "non_hostile_temperament": "mischievous",
+    "uniqueness": "singular",
+    "cooldown_days": 4,
+    "min_tier": 2,
+    "max_tier": 4,
+    "biomes": [
+      "commercial",
+      "shrine",
+      "urban",
+      "nature"
+    ],
+    "times": [
+      "night",
+      "dusk"
+    ],
+    "primary_element": "aether",
+    "offensive_element": "fire",
+    "weaknesses": [
+      "electric",
+      "water"
+    ],
+    "resistances": [
+      "aether",
+      "fire"
+    ],
+    "immunities": [],
+    "combat_profile": {
+      "archetype": "Caster",
+      "hp_scale": 1.05,
+      "stat_weights": {
+        "STR": 1.0,
+        "AGI": 1.2,
+        "INT": 1.4,
+        "PER": 1.0,
+        "CHA": 1.45,
+        "END": 1.0,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "A refined silver-furred fox immortal draped in moonlit silk who tests scholars with classical couplets and bronze mirror illusions.",
+    "furry_appearance_override": "A refined silver-furred fox immortal draped in moonlit silk who tests scholars with classical couplets and bronze mirror illusions.",
+    "sensory_omen": "The fragrance of plum-blossom wine and antique inkstone fills an empty study room as candle flames turn silver-blue.",
+    "gore_omen_override": "The fragrance of plum-blossom wine and antique inkstone fills an empty study room as candle flames turn silver-blue.",
+    "lore_summary": "Immortal fox spirits of Strange Stories from a Chinese Studio (Liaozhai), oscillating between mischievous tutors and perilous seducers whose true form always shows in polished bronze mirrors.",
+    "taboo_id": "taboo_mirror_gaze",
+    "custom_taboo_rule": "Never meet its direct gaze or charge head-on; track its position strictly through reflections, camera feeds, or peripheral sight.",
+    "custom_protocol": "Angle a reflective surface or optical sensor to lock its parallax silhouette before activating the containment seal.",
+    "is_therian_native": true,
+    "is_visceral_horror": false,
+    "disguise_profile": {
+      "disguise_alias": "Midnight Calligraphy Scholar",
+      "cover_desc": "An elegant scholar reading a thread-bound volume beneath a single blue lantern."
+    },
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "fried_tofu",
+      "white_incense"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Rubah Sembilan Ekor Pavilion Cendekiawan",
+        "form_label": "Kriptid / Binatang Therian",
+        "appearance": "Penjelmaan rubah perak abadi yang anggun berbusana sutera bermandikan cahaya bulan, menguji para sarjana dengan bait puisi klasik dan ilusi cermin gangsa.",
+        "sensory_omen": "Bau wangi arak bunga plum dan batu dakwat antik memenuhi bilik bacaan kosong tatkala nyalaan lilin bertukar menjadi biru keperakan.",
+        "lore_summary": "Semangat rubah abadi dalam hikayat Liaozhai, bersilih ganti antara guru penguji dan penggoda berbahaya yang rupa asalnya sentiasa terdedah di dalam cermin gangsa berkilat.",
+        "furry_appearance_override": "Penjelmaan rubah perak abadi yang anggun berbusana sutera bermandikan cahaya bulan, menguji para sarjana dengan bait puisi klasik dan ilusi cermin gangsa.",
+        "gore_omen_override": "Bau wangi arak bunga plum dan batu dakwat antik memenuhi bilik bacaan kosong tatkala nyalaan lilin bertukar menjadi biru keperakan.",
+        "custom_taboo_rule": "Jangan sesekali bertentang mata secara langsung atau meluru bersemuka; jejak kedudukannya hanya melalui pantulan cermin, suapan kamera, atau ekor mata.",
+        "custom_protocol": "Sendengkan permukaan cermin atau penderia optik untuk mengunci siluet paralaksnya sebelum mengaktifkan meterai kurungan.",
+        "disguise_alias": "Sarjana Kaligrafi Tengah Malam"
+      },
+      "pl": {
+        "subtitle": "Dziewięcioogoniasta Lisica z Pawilonu Uczonych",
+        "form_label": "Kryptyd / Zwierz Terian",
+        "appearance": "Dostojna nieśmiertelna srebrnofutra lisica w jedwabiach lśniących w blasku księżyca, sprawdzająca uczonych znajomością klasycznych dwuwierszy i ułudą brązowych zwierciadeł.",
+        "sensory_omen": "Zapach wina śliwkowego i zabytkowego kamienia szlifierskiego do tuszu wypełnia pusty gabinet, gdy płomień świecy błękitnieje.",
+        "lore_summary": "Nieśmiertelne duchy lisie z Opowieści zebranych w pracowni Liaozhai Pu Songlinga, balansujące między figlarnymi nauczycielkami a niebezpiecznymi kusicielkami, których prawdziwe oblicze obnaża wypolerowane brązowe lustro.",
+        "furry_appearance_override": "Dostojna nieśmiertelna srebrnofutra lisica w jedwabiach lśniących w blasku księżyca, sprawdzająca uczonych znajomością klasycznych dwuwierszy i ułudą brązowych zwierciadeł.",
+        "gore_omen_override": "Zapach wina śliwkowego i zabytkowego kamienia szlifierskiego do tuszu wypełnia pusty gabinet, gdy płomień świecy błękitnieje.",
+        "custom_taboo_rule": "Nigdy nie patrz jej w oczy ani nie atakuj frontalnie; śledź jej pozycję przez odbicia, obiektyw kamery lub kątem oka.",
+        "custom_protocol": "Ustaw lustro lub sensor pod kątem, aby uchwycić jej sylwetkę paralaktyczną przed aktywacją pieczęci uwięzienia.",
+        "disguise_alias": "Nocna Mistrzyni Kaligrafii"
+      },
+      "zh": {
+        "display_name": "狐狸精（聊斋九尾狐仙）",
+        "subtitle": "书斋对句照镜九尾狐仙",
+        "appearance": "身披月白丝绸的银毛狐仙，常以古典楹联与铜镜幻象考校夜读书生。",
+        "furry_appearance_override": "身披月白丝绸的银毛狐仙，常以古典楹联与铜镜幻象考校夜读书生。",
+        "sensory_omen": "空寂书斋里飘满青梅酒香与古砚墨气，烛火无风自化银蓝。",
+        "gore_omen_override": "空寂书斋里飘满青梅酒香与古砚墨气，烛火无风自化银蓝。",
+        "lore_summary": "《聊斋志异》中的千年狐仙，亦师亦魅，纵使幻术通神，在抛光古铜镜中也必定映出狐尾真形。",
+        "custom_taboo_rule": "切勿与其正面凝视对视或贸然直冲；必须仅凭镜面反射、监控画面或余光追踪其方位。",
+        "custom_protocol": "调整反光镜面或光学传感器锁定其视差真形轮廓，随后启动收容封印。",
+        "disguise_alias": "子夜挥毫的书斋文士",
+        "form_label": "神秘生物 / 兽化异兽"
+      },
+      "de": {
+        "display_name": "Huli Jing",
+        "subtitle": "Der Neunschwänzige Gelehrtenpavillon-Fuchs",
+        "appearance": "Ein kultivierter silberfelliger Fuchsunsterblicher in mondbeschienener Seide, der Gelehrte mit klassischen Verspaaren und Bronzespiegel-Illusionen prüft.",
+        "furry_appearance_override": "Ein kultivierter silberfelliger Fuchsunsterblicher in mondbeschienener Seide, der Gelehrte mit klassischen Verspaaren und Bronzespiegel-Illusionen prüft.",
+        "sensory_omen": "Der Duft von Pflaumenblütenwein und altem Reibstein erfüllt ein leeres Studierzimmer, während Kerzenflammen silberblau werden.",
+        "gore_omen_override": "Der Duft von Pflaumenblütenwein und altem Reibstein erfüllt ein leeres Studierzimmer, während Kerzenflammen silberblau werden.",
+        "lore_summary": "Unsterbliche Fuchsgeister aus Pu Songlings ‚Liaozhai Zhiyi‘, zwischen schelmischen Lehrmeistern und gefährlichen Verführern, deren wahre Gestalt sich stets in polierten Bronzespiegeln zeigt.",
+        "custom_taboo_rule": "Begegne niemals direkt seinem Blick und stürme nicht frontal vor; verfolge seine Position nur über Spiegelungen, Kamerabilder oder aus dem Augenwinkel.",
+        "custom_protocol": "Richte eine spiegelnde Fläche oder einen optischen Sensor aus, um seine Parallaxen-Silhouette zu fixieren, ehe das Eindämmungssiegel aktiviert wird.",
+        "disguise_alias": "Mitternächtlicher Kalligrafie-Gelehrter",
+        "form_label": "Kryptid / Therian-Bestie"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_huapi",
+    "canonical_name": "Huapi (Painted Skin)",
+    "subtitle": "The Silk-Brush Visage Weaver",
+    "tradition_key": "east_asian",
+    "tradition": "Chinese & East Asian Folklore",
+    "type": "entity",
+    "form": "humanoid_doppelganger",
+    "form_label": "Humanoid / Doppelganger",
+    "physicality": "corporeal",
+    "sapience": "sapient",
+    "disposition": "hostile",
+    "non_hostile_temperament": "",
+    "uniqueness": "singular",
+    "cooldown_days": 4,
+    "min_tier": 3,
+    "max_tier": 5,
+    "biomes": [
+      "urban",
+      "commercial",
+      "shrine"
+    ],
+    "times": [
+      "night"
+    ],
+    "primary_element": "bio",
+    "offensive_element": "aether",
+    "weaknesses": [
+      "fire",
+      "aether"
+    ],
+    "resistances": [
+      "bio",
+      "water"
+    ],
+    "immunities": [],
+    "combat_profile": {
+      "archetype": "Stalker",
+      "hp_scale": 1.15,
+      "stat_weights": {
+        "STR": 1.0,
+        "AGI": 1.3,
+        "INT": 1.25,
+        "PER": 1.0,
+        "CHA": 1.4,
+        "END": 1.0,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "An azure-skinned fiend hunched over an ink-brush, meticulously painting lifelike beauty onto a spread silk-parchment mantle before draping it on.",
+    "furry_appearance_override": "An emerald-scaled fiend painting a lifelike silver-furred mask onto a spread silk mantle with a fine horsehair brush.",
+    "sensory_omen": "The faint scratch of a fine sable ink-brush on taut parchment whispers from behind a locked screen alongside cinnabar pigment scent.",
+    "gore_omen_override": "A green-skinned fiend unzips a seamless human-parchment cloak from collar to heel, touching up crimson blush with an ink-brush.",
+    "lore_summary": "From Pu Songling's Liaozhai Zhiyi: a demon wearing a hand-painted skin mantle to blend seamlessly into city nightlife, vulnerable when its painted cloak or fly-whisk ward is struck.",
+    "taboo_id": "taboo_true_reflection_shatter",
+    "custom_taboo_rule": "Its visible body in open air is an invulnerable mirage while its true core hides inside a nearby reflection or portrait.",
+    "custom_protocol": "Pinpoint the slightly out-of-sync reflection in nearby glass or water and apply the containment seal directly to {anchor_fixture}'s mirrored core.",
+    "is_therian_native": false,
+    "is_visceral_horror": true,
+    "disguise_profile": {
+      "disguise_alias": "Portrait-Still Silk Stranger",
+      "cover_desc": "A strikingly composed stranger whose skin has the faint satin sheen of dry watercolor ink."
+    },
+    "tether_profile": {
+      "vessel_name": "Painted Silk Visage Mantle",
+      "sever_stat": "PER",
+      "tether_hint": "Searing or sealing its painted silk mantle strips away its anchor!"
+    },
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "paper_talisman",
+      "coarse_salt"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Penyamar Topeng Sutera Berlukis",
+        "form_label": "Humanoid / Lembaga Kembar",
+        "appearance": "Iblis berkulit biru muram membongkok memegang berus dakwat, melukis rupa paras jelita dengan teliti pada hamparan kulit sutera sebelum menyarungnya ke tubuh.",
+        "sensory_omen": "Geseran halus berus bulu musang pada kertas tegang berbisik dari balik tabir berpagar bersama bau pigmen cinnabar.",
+        "lore_summary": "Daripada Liaozhai Zhiyi karya Pu Songling: syaitan yang memakai jubah kulit lukisan tangan untuk menyusup ke tengah keramaian malam kota, tumpas apabila jubah berlukis atau azimat pemukul lalatnya dimusnahkan.",
+        "furry_appearance_override": "Iblis bersisik zamrud melukis topeng berbulu perak yang hidup pada selendang sutera menggunakan berus bulu kuda halus.",
+        "gore_omen_override": "Iblis berkulit hijau membuka zip jubah kulit manusia tanpa kelim dari kolar hingga tumit, menyapu pemerah pipi merah dengan berus dakwat.",
+        "custom_taboo_rule": "Jasadnya yang kelihatan di ruang nyata hanyalah fatamorgana kebal, manakala teras asalnya bersembunyi di dalam pantulan kaca atau lukisan potret berdekatan.",
+        "custom_protocol": "Kesan pantulan yang sedikit janggal dalam kaca atau air berdekatan dan lekatkan meterai kurungan terus pada teras cermin {anchor_fixture}.",
+        "disguise_alias": "Orang Asing Anggun Seumpama Lukisan",
+        "tether_vessel": "Jubah Kulit Sutera Berlukis"
+      },
+      "pl": {
+        "subtitle": "Tkaczka Lica o Jedwabnym Pędzlu",
+        "form_label": "Humanoid / Sobowtór",
+        "appearance": "Błękitnoskóry bies pochylony nad pędzlem z tuszem, skrupulatnie malujący żywe piękno na rozpostartej jedwabnej płachcie, nim zarzuci ją na siebie.",
+        "sensory_omen": "Cichy chrzęst sobolego pędzelka na napiętym pergaminie dochodzi zza zamkniętego parawanu wraz z zapachem cynobrowego pigmentu.",
+        "lore_summary": "Z Dziwnych opowieści zebranych w pracowni Liaozhai: demon przywdziewający ręcznie malowaną skórę, by wtopić się w nocne życie miasta, podatny na zniszczenie pędzla lub samej malowanej powłoki.",
+        "furry_appearance_override": "Szmaragdowoskóry potwór malujący realistyczną srebrnofutrą maskę na jedwabnym płaszczu cienkim pędzelkiem z końskiego włosia.",
+        "gore_omen_override": "Zielonoskóry bies rozpina bezszwowy całun z ludzkiej skóry od kołnierza po pięty, poprawiając szkarłatny rumieniec pędzlem umoczonym w tuszu.",
+        "custom_taboo_rule": "Jego widzialne ciało to nietykalny miraż, podczas gdy prawdziwy rdzeń kryje się w pobliskim odbiciu lub malowidle.",
+        "custom_protocol": "Wypatrz lekko asynchroniczne odbicie w pobliskim szkle lub wodzie i nałóż pieczęć uwięzienia bezpośrednio na lustrzany rdzeń {anchor_fixture}.",
+        "disguise_alias": "Portretowo Nieruchomy Gość w Jedwabiach",
+        "tether_vessel": "Malowany Płaszcz z Jedwabnej Skóry"
+      },
+      "zh": {
+        "display_name": "画皮",
+        "subtitle": "执笔描容锦皮恶鬼",
+        "appearance": "青面獠牙的邪鬼弓身伏案，执细毫画笔在摊开的绢革人皮披风上精描绝美眉目，随后披上化作佳人。",
+        "furry_appearance_override": "翠鳞恶鬼手执马尾细笔，在摊开的丝绢披风上精心描绘栩栩如生的银毛兽面。",
+        "sensory_omen": "紧锁屏风后传来紫毫细笔摩挲绷紧皮绢的沙沙声，夹杂朱砂颜料腥气。",
+        "gore_omen_override": "翠肤恶鬼自领口至脚跟拉开无缝人皮外衣，执画笔蘸血红胭脂细细补妆。",
+        "lore_summary": "出自蒲松龄《聊斋志异·画皮》：披戴手绘美貌皮囊混入都市夜色中的厉鬼，唯有损毁其画皮披风或以道家拂尘护符克之方显原形。",
+        "custom_taboo_rule": "暴露在空气中的躯体只是刀枪不入的幻影，真正灵核隐藏在附近镜面或画卷倒影之中。",
+        "custom_protocol": "找出周边玻璃或水面中慢半拍的异常倒影，直接对{anchor_fixture}的镜像核心施放收容印。",
+        "disguise_alias": "静若画中人的丝衣陌客",
+        "tether_vessel": "手绘彩绢画皮披风",
+        "form_label": "人形拟态 / 替身怪"
+      },
+      "de": {
+        "display_name": "Huapi (Gemalte Haut)",
+        "subtitle": "Der Seidenpinsel-Antlitzweber",
+        "appearance": "Ein azurhäutiger Unhold über einem Tuschepinsel, der lebensnahe Schönheit auf einen ausgebreiteten Seidenpergamentmantel malt, bevor er ihn überstreift.",
+        "furry_appearance_override": "Ein smaragdschuppiger Dämon, der mit feinem Rosshaarpinsel eine lebensechte silberfellige Maske auf einen Seidenmantel malt.",
+        "sensory_omen": "Das leise Kratzen eines feinen Zobelpinsels auf gespanntem Pergament wispert hinter einem verschlossenen Wandschirm, begleitet von Zinnoberpigment.",
+        "gore_omen_override": "Ein grünhäutiger Unhold öffnet einen nahtlosen Hautpergamentmantel vom Kragen bis zur Ferse und tupft mit dem Pinsel karminrotes Rouge nach.",
+        "lore_summary": "Aus Pu Songlings ‚Liaozhai Zhiyi‘: ein Dämon im handgemalten Hautmantel mitten im Stadtleben, verwundbar erst dann, wenn sein bemalter Umhang oder ein Fliegenwedel-Bann getroffen wird.",
+        "custom_taboo_rule": "Sein sichtbarer Körper im offenen Raum ist ein unverwundbares Trugbild, während sein wahrer Kern in einer nahen Spiegelung oder einem Porträt ruht.",
+        "custom_protocol": "Finde das leicht verzögerte Spiegelbild in nahem Glas oder Wasser und setze das Eindämmungssiegel direkt auf den gespiegelten Kern von {anchor_fixture}.",
+        "disguise_alias": "Porträtstiller Fremder in Seide",
+        "tether_vessel": "Bemalter Seidenantlitz-Mantel",
+        "form_label": "Humanoider / Doppelgänger"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_gumiho",
+    "canonical_name": "Gumiho",
+    "subtitle": "The Marble-Fox of Misty Ridge",
+    "tradition_key": "east_asian",
+    "tradition": "Chinese & East Asian Folklore",
+    "type": "entity",
+    "form": "cryptid_therian",
+    "form_label": "Cryptid / Therian Beast",
+    "physicality": "corporeal",
+    "sapience": "sapient",
+    "disposition": "hostile",
+    "non_hostile_temperament": "",
+    "uniqueness": "singular",
+    "cooldown_days": 4,
+    "min_tier": 3,
+    "max_tier": 5,
+    "biomes": [
+      "nature",
+      "urban",
+      "shrine"
+    ],
+    "times": [
+      "night"
+    ],
+    "primary_element": "ice",
+    "offensive_element": "aether",
+    "weaknesses": [
+      "fire",
+      "electric"
+    ],
+    "resistances": [
+      "ice",
+      "aether"
+    ],
+    "immunities": [],
+    "combat_profile": {
+      "archetype": "Stalker",
+      "hp_scale": 1.2,
+      "stat_weights": {
+        "STR": 1.0,
+        "AGI": 1.4,
+        "INT": 1.3,
+        "PER": 1.0,
+        "CHA": 1.35,
+        "END": 1.0,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "A nine-tailed white fox spirit holding a glowing sky-blue Yeowu Guisul knowledge-marble under its tongue amidst swirling mountain mist.",
+    "furry_appearance_override": "A nine-tailed white fox spirit holding a glowing sky-blue Yeowu Guisul knowledge-marble under its tongue amidst swirling mountain mist.",
+    "sensory_omen": "Nine overlapping shadows fan across the mist-wet pavement as a luminous blue bead gleams behind a polite smile.",
+    "gore_omen_override": "Nine overlapping shadows fan across the mist-wet pavement as a luminous blue bead gleams behind a polite smile.",
+    "lore_summary": "The ancient nine-tailed fox of Korean folklore who carries a mystical bead (Yeowu Guisul) containing deep cosmic knowledge and mortal vitality.",
+    "taboo_id": "taboo_mirror_gaze",
+    "custom_taboo_rule": "Never meet its direct gaze or charge head-on; track its position strictly through reflections, camera feeds, or peripheral sight.",
+    "custom_protocol": "Angle a reflective surface or optical sensor to lock its parallax silhouette before activating the containment seal.",
+    "is_therian_native": true,
+    "is_visceral_horror": false,
+    "disguise_profile": {
+      "disguise_alias": "White-Coat Mist Walker",
+      "cover_desc": "A pale coat-clad walker accompanied by a sudden bank of cold mountain fog."
+    },
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "fried_tofu",
+      "silver_reed"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Rubah Permata Pergunungan Berkabus",
+        "form_label": "Kriptid / Binatang Therian",
+        "appearance": "Roh musang putih berekor sembilan yang menyimpan bebola hikmat Yeowu Guisul biru langit bercahaya di bawah lidahnya di tengah kepulan kabus pergunungan.",
+        "sensory_omen": "Sembilan bayang bertindih terbentang di atas turapan jalan yang basah berkabus tatkala permata biru bercahaya menyinar di sebalik senyuman sopan.",
+        "lore_summary": "Musang sembilan ekor purba dalam cerita rakyat Korea yang membawa manik mistik (Yeowu Guisul) mengandungi ilmu kosmik mendalam dan daya hidup manusia.",
+        "furry_appearance_override": "Roh musang putih berekor sembilan yang menyimpan bebola hikmat Yeowu Guisul biru langit bercahaya di bawah lidahnya di tengah kepulan kabus pergunungan.",
+        "gore_omen_override": "Sembilan bayang bertindih terbentang di atas turapan jalan yang basah berkabus tatkala permata biru bercahaya menyinar di sebalik senyuman sopan.",
+        "custom_taboo_rule": "Jangan sesekali bertentang mata secara langsung atau meluru bersemuka; jejak kedudukannya hanya melalui pantulan cermin, suapan kamera, atau ekor mata.",
+        "custom_protocol": "Sendengkan permukaan cermin atau penderia optik untuk mengunci siluet paralaksnya sebelum mengaktifkan meterai kurungan.",
+        "disguise_alias": "Pengembara Kabus Berjubah Putih"
+      },
+      "pl": {
+        "subtitle": "Koralowa Lisica ze Zamglonej Grani",
+        "form_label": "Kryptyd / Zwierz Terian",
+        "appearance": "Biała dziewięcioogoniasta lisica trzymająca pod językiem jarzącą się błękitną perłę wiedzy Yeowu Guisul pośród kłębiących się mgieł górskich.",
+        "sensory_omen": "Dziewięć nakładających się cieni wachlarzowato kładzie się na mokrym bruku, gdy lśniący błękitny paciorek błyska za uprzejmym uśmiechem.",
+        "lore_summary": "Starożytna dziewięcioogoniasta lisica z koreańskiego folkloru, nosząca mistyczny koralik Yeowu Guisul gromadzący kosmiczną mądrość i esencję życiową.",
+        "furry_appearance_override": "Biała dziewięcioogoniasta lisica trzymająca pod językiem jarzącą się błękitną perłę wiedzy Yeowu Guisul pośród kłębiących się mgieł górskich.",
+        "gore_omen_override": "Dziewięć nakładających się cieni wachlarzowato kładzie się na mokrym bruku, gdy lśniący błękitny paciorek błyska za uprzejmym uśmiechem.",
+        "custom_taboo_rule": "Nigdy nie patrz jej prosto w oczy ani nie atakuj na wprost; śledź jej ruchy w lustrze, na ekranach kamer lub peryferyjnie.",
+        "custom_protocol": "Ustaw lustro lub sensor pod kątem, aby uchwycić jej sylwetkę paralaktyczną przed aktywacją pieczęci uwięzienia.",
+        "disguise_alias": "Wędrowniczka w Bieli z Oparów Mgieł"
+      },
+      "zh": {
+        "display_name": "九尾狐（雾岭狐珠灵）",
+        "subtitle": "含珠雾岭九尾白狐",
+        "appearance": "云雾缭绕的山岭间，舌下含着幽蓝发光“狐珠（Yeowu Guisul）”的九尾白狐灵。",
+        "furry_appearance_override": "云雾缭绕的山岭间，舌下含着幽蓝发光“狐珠（Yeowu Guisul）”的九尾白狐灵。",
+        "sensory_omen": "雾湿路面上如折扇般展开九重交叠狐影，温雅微笑唇间闪过一抹天蓝宝珠微光。",
+        "gore_omen_override": "雾湿路面上如折扇般展开九重交叠狐影，温雅微笑唇间闪过一抹天蓝宝珠微光。",
+        "lore_summary": "朝鲜半岛古老传说中的九尾白狐，口含凝聚天地渊识与凡人精气的神秘狐珠。",
+        "custom_taboo_rule": "切勿与其正面凝视对视或贸然直冲；必须仅凭镜面反射、监控画面或余光追踪其方位。",
+        "custom_protocol": "调整反光镜面或光学传感器锁定其视差真形轮廓，随后启动收容封印。",
+        "disguise_alias": "白大衣雾夜行者",
+        "form_label": "神秘生物 / 兽化异兽"
+      },
+      "de": {
+        "display_name": "Gumiho",
+        "subtitle": "Der Perlenfuchs vom Nebelkamm",
+        "appearance": "Ein neunschwänziger weißer Fuchsgeist mit einer leuchtend himmelblauen Yeowu-Guisul-Wissensperle unter der Zunge inmitten wallenden Bergnebels.",
+        "furry_appearance_override": "Ein neunschwänziger weißer Fuchsgeist mit einer leuchtend himmelblauen Yeowu-Guisul-Wissensperle unter der Zunge inmitten wallenden Bergnebels.",
+        "sensory_omen": "Neun überlappende Schatten fächern sich über das nebelnasse Pflaster, während hinter einem höflichen Lächeln eine blaue Perle aufblitzt.",
+        "gore_omen_override": "Neun überlappende Schatten fächern sich über das nebelnasse Pflaster, während hinter einem höflichen Lächeln eine blaue Perle aufblitzt.",
+        "lore_summary": "Der uralte neunschwänzige Fuchs der koreanischen Folklore, Träger einer mystischen Perle (Yeowu Guisul) voller kosmischem Wissen und Lebenskraft.",
+        "custom_taboo_rule": "Begegne niemals direkt seinem Blick und stürme nicht frontal vor; verfolge seine Position nur über Spiegelungen, Kamerabilder oder aus dem Augenwinkel.",
+        "custom_protocol": "Richte eine spiegelnde Fläche oder einen optischen Sensor aus, um seine Parallaxen-Silhouette zu fixieren, ehe das Eindämmungssiegel aktiviert wird.",
+        "disguise_alias": "Nebelwanderer im weißen Mantel",
+        "form_label": "Kryptid / Therian-Bestie"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_heibai_watch",
+    "canonical_name": "Heibai Wuchang Echo",
+    "subtitle": "The Tall-and-Short Ledger Wardens",
+    "tradition_key": "east_asian",
+    "tradition": "Chinese & East Asian Folklore",
+    "type": "entity",
+    "form": "threshold_warden",
+    "form_label": "Liminal Threshold Warden",
+    "physicality": "non_corporeal",
+    "sapience": "compulsive",
+    "disposition": "reactive",
+    "non_hostile_temperament": "volatile",
+    "uniqueness": "singular",
+    "cooldown_days": 4,
+    "min_tier": 3,
+    "max_tier": 5,
+    "biomes": [
+      "shrine",
+      "hospital",
+      "transit",
+      "urban"
+    ],
+    "times": [
+      "night"
+    ],
+    "primary_element": "aether",
+    "offensive_element": "aether",
+    "weaknesses": [
+      "electric",
+      "fire"
+    ],
+    "resistances": [
+      "aether",
+      "earth",
+      "ice"
+    ],
+    "immunities": [
+      "physical",
+      "ballistic"
+    ],
+    "combat_profile": {
+      "archetype": "Caster",
+      "hp_scale": 1.25,
+      "stat_weights": {
+        "STR": 1.0,
+        "AGI": 1.0,
+        "INT": 1.35,
+        "PER": 1.0,
+        "CHA": 1.25,
+        "END": 1.35,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "Twin tall-white and short-black tall-hatted spectral bailiffs rattling iron chains and checking names in an ink ledger at midnight crossroads.",
+    "furry_appearance_override": "Twin tall white-crane and stout black-bear spectral bailiffs in tall inscribed hats rattling iron chains over an open ledger.",
+    "sensory_omen": "Heavy iron chains drag in slow, judicial rhythm as tall inscribed miters ('Peace Upon Sight') emerge from incense smoke.",
+    "gore_omen_override": "Heavy iron chains drag in slow, judicial rhythm as tall inscribed miters ('Peace Upon Sight') emerge from incense smoke.",
+    "lore_summary": "Manifestation of the Black and White Impermanence wardens who patrol crossroads by strict karmic ledger; respectful stillness and incense satisfy their inspection, while fleeing convicts the runner.",
+    "taboo_id": "taboo_unflinching_courtesy",
+    "custom_taboo_rule": "Feeds strictly on startled gasps, flinching, and panicked flight; sprinting or shouting empowers its scare-aura.",
+    "custom_protocol": "Maintain an unflinching deadpan expression, step politely aside, and recite a calm threshold courtesy ('After you') before closing the seal.",
+    "is_therian_native": false,
+    "is_visceral_horror": false,
+    "disguise_profile": null,
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "white_incense",
+      "paper_talisman"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Duo Pegawai Neraka Berbuku Catatan",
+        "form_label": "Pengawal Ambang Ghaib",
+        "appearance": "Sepasang bailif roh berketinggian kontras—seorang tinggi putih dan seorang rendah hitam—memakai topi tinggi, menggoncang rantai besi dan memeriksa nama dalam lejar dakwat di persimpangan tengah malam.",
+        "sensory_omen": "Rantai besi berat diseret dalam irama hukuman yang perlahan ketika serban tinggi bertulis ('Damai Sebaik Memandang') muncul dari kepulan asap kemenyan.",
+        "lore_summary": "Manifestasi penjaga Ketidakkekalan Hitam dan Putih (Heibai Wuchang) yang meronda di persimpangan mengikut lejar karma yang ketat; berdiri tenang dan sajian kemenyan memuaskan pemeriksaan mereka, manakala melarikan diri mengesahkan kesalahan pelarian.",
+        "furry_appearance_override": "Duo pegawai roh jelmaan bangau putih tinggi dan beruang hitam sasa bertopi bertulis menggoncang rantai besi di atas lejar terbuka.",
+        "gore_omen_override": "Rantai besi berat diseret dalam irama hukuman yang perlahan ketika serban tinggi bertulis ('Damai Sebaik Memandang') muncul dari kepulan asap kemenyan.",
+        "custom_taboo_rule": "Menyerap tenaga daripada jeritan terkejut, kegerunan, dan larian panik; memecut atau memekik hanya akan memperkasa aura ketakutannya.",
+        "custom_protocol": "Kekalkan wajah tenang tanpa riak, beri laluan dengan sopan ke tepi, dan lafazkan adat laluan dengan tenang ('Sila lalu') sebelum menutup meterai."
+      },
+      "pl": {
+        "subtitle": "Strażnicy Zaświatowej Księgi Żywych i Umarłych",
+        "form_label": "Strażnik Progu Rzeczywistości",
+        "appearance": "Bliźniaczy widmowi woźni sądu podziemnego – wysoki biały i niski czarny w wysokich mitrach – brzęczący żelaznymi łańcuchami i sprawdzający nazwiska w księdze dusz na rozstajach.",
+        "sensory_omen": "Ciężkie żelazne łańcuchy suną po ziemi w surowym rytmie, a z dymu kadzidła wyłaniają się wysokie czapy z inskrypcją („Pokój Przy Spotkaniu”).",
+        "lore_summary": "Ucieleśnienie Czarno-Białej Nietrwałości (Heibai Wuchang), którzy patrolują rozdroża z karmicznym rejestrem; spokojny bezruch i kadzidło zaspokajają ich ciekawość, ucieczka zaś oznacza winę.",
+        "furry_appearance_override": "Bliźniaczy widmowi stróże pod postacią wyniosłego białego żurawia i krępego czarnego niedźwiedzia w mitrach, brzęczący łańcuchami nad otwartym rejestrem.",
+        "gore_omen_override": "Ciężkie żelazne łańcuchy suną po ziemi w surowym rytmie, a z dymu kadzidła wyłaniają się wysokie czapy z inskrypcją („Pokój Przy Spotkaniu”).",
+        "custom_taboo_rule": "Żywi się przerażeniem, drżeniem i paniczną ucieczką; bieg lub krzyk wzmacniają jego aurę grozy.",
+        "custom_protocol": "Zachowaj kamienną twarz, ustąp grzecznie miejsca i wypowiedz spokojną formułę grzecznościową („Przodem”), zanim domkniesz pieczęć."
+      },
+      "zh": {
+        "display_name": "黑白无常残响",
+        "subtitle": "高白矮黑勾魂簿巡差",
+        "appearance": "一高白一矮黑、头戴高帽的阴司双生巡差，在子夜十字路口拖曳铁链、翻阅生死善恶簿。",
+        "furry_appearance_override": "高挑白鹤与敦实黑熊化相的阴司双差，头戴题字高帽，在翻开的善恶簿前哗啦摇动铁索。",
+        "sensory_omen": "沉重铁链以庄严审度之拍缓缓拖响，香烟缭绕中浮现写着“一见生财/天下太平”的高冠。",
+        "gore_omen_override": "沉重铁链以庄严审度之拍缓缓拖响，香烟缭绕中浮现写着“一见生财/天下太平”的高冠。",
+        "lore_summary": "依严格因果账簿巡视十字路口的黑白无常显化残响；肃立敬香即可安然通过盘查，做贼心虚拔腿奔逃者反而自证其罪。",
+        "custom_taboo_rule": "专以受惊喘息、瑟缩与恐慌奔逃为食；狂奔或惊叫都会强化其惊吓气场。",
+        "custom_protocol": "保持面无表情与镇定，礼貌侧身让道并轻念过路客套话（“请先过”），随后闭合封印。",
+        "form_label": "阈限守门灵"
+      },
+      "de": {
+        "display_name": "Heibai-Wuchang-Echo",
+        "subtitle": "Die Groß-und-Klein-Registerwächter",
+        "appearance": "Zwei spektrale Büttel – groß in Weiß und klein in Schwarz mit hohen Hüten –, die an Mitternachtskreuzungen Eisenketten rasseln lassen und Namen im Tintenregister prüfen.",
+        "furry_appearance_override": "Ein großer Weißkranich- und ein stämmiger Schwarzbär-Geisterbüttel mit beschrifteten hohen Hüten, die über einem offenen Register Eisenketten schütteln.",
+        "sensory_omen": "Schwere Eisenketten schleifen in gemessenem Richtertakt, während hohe beschriftete Hüte (‚Friede beim Anblick‘) aus Weihrauchschwaden treten.",
+        "gore_omen_override": "Schwere Eisenketten schleifen in gemessenem Richtertakt, während hohe beschriftete Hüte (‚Friede beim Anblick‘) aus Weihrauchschwaden treten.",
+        "lore_summary": "Manifestation der Wächter der Schwarzen und Weißen Unbeständigkeit, die Kreuzungen nach strengem Karmaregister prüfen; ruhige Ehrerbietung und Räucherwerk genügen ihrer Kontrolle, Flucht hingegen überführt den Fliehenden.",
+        "custom_taboo_rule": "Nährt sich ausschließlich von erschrockenem Keuchen, Zusammenzucken und panischer Flucht; Rennen oder Schreien stärkt seine Schreckensaura.",
+        "custom_protocol": "Bewahre eine reglose Miene, tritt höflich zur Seite und sprich einen ruhigen Schwellengruß (‚Nach Ihnen‘), bevor das Siegel geschlossen wird.",
+        "form_label": "Liminaler Schwellenwächter"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_shui_gui",
+    "canonical_name": "Shui Gui",
+    "subtitle": "The Replacement Water-Puller",
+    "tradition_key": "east_asian",
+    "tradition": "Chinese & East Asian Folklore",
+    "type": "entity",
+    "form": "shadow_silhouette",
+    "form_label": "Two-Dimensional Shadow Silhouette",
+    "physicality": "non_corporeal",
+    "sapience": "compulsive",
+    "disposition": "hostile",
+    "non_hostile_temperament": "",
+    "uniqueness": "species",
+    "cooldown_days": 4,
+    "min_tier": 1,
+    "max_tier": 4,
+    "biomes": [
+      "coastal",
+      "industrial",
+      "nature"
+    ],
+    "times": [
+      "night",
+      "dusk"
+    ],
+    "primary_element": "water",
+    "offensive_element": "water",
+    "weaknesses": [
+      "electric",
+      "earth"
+    ],
+    "resistances": [
+      "water",
+      "ice"
+    ],
+    "immunities": [
+      "physical",
+      "ballistic"
+    ],
+    "combat_profile": {
+      "archetype": "Stalker",
+      "hp_scale": 1.0,
+      "stat_weights": {
+        "STR": 1.25,
+        "AGI": 1.0,
+        "INT": 1.0,
+        "PER": 1.25,
+        "CHA": 1.0,
+        "END": 1.0,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "A sodden, dark-haired shadow rippling just beneath shallow water surfaces, extending cold hands to pull a 'substitute' (tishen) into its place.",
+    "furry_appearance_override": "A waterlogged river-hound shadow rippling beneath shallow puddles, reaching upward for a substitute.",
+    "sensory_omen": "A clear cry for help echoes from waist-deep water that suddenly looks bottomless when peered into.",
+    "gore_omen_override": "A clear cry for help echoes from waist-deep water that suddenly looks bottomless when peered into.",
+    "lore_summary": "Drowned spirits bound to the exact spot of their demise until they lure a living 'substitute' into the water—or are released through paper offerings and dry drainage.",
+    "taboo_id": "taboo_hydro_conductor",
+    "custom_taboo_rule": "Propagates through standing water and high humidity; never douse it with water or aqueous solutions.",
+    "custom_protocol": "Drain surrounding conduits and calcify the damp floor with geomantic earth or high-voltage arcs.",
+    "is_therian_native": false,
+    "is_visceral_horror": false,
+    "disguise_profile": null,
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "white_incense",
+      "paper_talisman"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Hantu Air Pencari Jiwa Ganti",
+        "form_label": "Penampakan Roh Ghaib",
+        "appearance": "Bayang basah kuyup yang bersembunyi di bawah tiang jeti dan kolam renang gelap, menghulurkan rumpai dan jari beku untuk menyambar pergelangan kaki demi menuntut jiwa pengganti.",
+        "sensory_omen": "Riak air kolam yang sejuk mencurah pada pergelangan kaki di atas konkrit kering kontang bersama bunyi desiran kayuhan dayung sayup-sayup.",
+        "lore_summary": "Roh mangsa lemas yang teraniaya dalam mitos Cina yang ditakdirkan terperangkap di perairan gelap sehingga mereka dapat melemaskan mangsa pengganti (tìsǐguǐ) untuk memperoleh kelahiran semula.",
+        "furry_appearance_override": "Bayang memerang basah kuyup berlingkar di celah tiang terusan, menghulurkan sulur lumut untuk melepaskan sumpahan mati lemasnya.",
+        "gore_omen_override": "Riak air kolam yang sejuk mencurah pada pergelangan kaki di atas konkrit kering kontang bersama bunyi desiran kayuhan dayung sayup-sayup.",
+        "custom_taboo_rule": "Merayap dan membiak melalui air bertakung dan kelembapan tinggi; jangan sesekali menyimbahnya dengan air atau larutan cecair.",
+        "custom_protocol": "Keringkan saluran di sekeliling dan keraskan lantai lembap menggunakan tanah geomantik atau arka voltan tinggi."
+      },
+      "pl": {
+        "subtitle": "Topielec Szukający Duszy na Wymianę",
+        "form_label": "Widmowa Zjawa",
+        "appearance": "Ociekający wodą cień czyhający pod palami pomostów i w mętnych basenach, wyciągający wodorosty i lodowate palce, by chwycić za kostki i uwięzić duszę w zamian za swoją.",
+        "sensory_omen": "Chłodna woda marszczy się wokół kostek na suchym jak pieprz betonie, czemu towarzyszy cichy plusk wioseł.",
+        "lore_summary": "Tragiczny duch topielca z chińskich wierzeń, skazany na wegetację w mętnej toni, dopóki nie wciągnie w głębinę zastępczej ofiary (tìsǐguǐ), by móc narodzić się na nowo.",
+        "furry_appearance_override": "Lśniący, przemoczony cień wydry wijący się między palami kanału, ciągnący pętle wodorostów, by przekazać klątwę utonięcia.",
+        "gore_omen_override": "Chłodna woda marszczy się wokół kostek na suchym jak pieprz betonie, czemu towarzyszy cichy plusk wioseł.",
+        "custom_taboo_rule": "Rozprzestrzenia się poprzez stojącą wodę i wysoką wilgotność; nigdy nie polewaj go wodą ani roztworami wodnymi.",
+        "custom_protocol": "Opróżnij okoliczne przewody i osusz wilgotną posadzkę ziemią geomantyczną lub łukami wysokiego napięcia."
+      },
+      "zh": {
+        "display_name": "水鬼（抓替身）",
+        "subtitle": "浅滩拽足寻替溺影",
+        "appearance": "潜伏在浅浅水面之下荡漾的湿黑长发暗影，伸出冰冷双手只为将活人拖下水充当“替身”。",
+        "furry_appearance_override": "在浅水洼下扭曲荡漾的溺水河犬暗影，向上探爪搜寻替死猎物。",
+        "sensory_omen": "原本只及腰深的浅水传来清晰呼救声，低头凝望时水底却陡然化作无底深渊。",
+        "gore_omen_override": "原本只及腰深的浅水传来清晰呼救声，低头凝望时水底却陡然化作无底深渊。",
+        "lore_summary": "被困于溺毙原地的怨魂，除非拉一名活人下水充当“替身”——或经纸钱超度与彻底排干积水，否则永难脱身。",
+        "custom_taboo_rule": "借积水与高湿环境蔓延增殖；切勿对其泼洒清水或任何水剂。",
+        "custom_protocol": "排干周边积水管道，以地脉干土或高压电弧令潮湿地面钙化封固。",
+        "form_label": "二维暗影剪影"
+      },
+      "de": {
+        "display_name": "Shui Gui",
+        "subtitle": "Der Ersatzsuchende Wasserzieher",
+        "appearance": "Ein durchnässter, dunkelhaariger Schatten dicht unter flachen Wasseroberflächen, der kalte Hände ausstreckt, um einen ‚Ersatz‘ (Tishen) an seine Stelle zu ziehen.",
+        "furry_appearance_override": "Ein wassergetränkter Flusshund-Schatten unter flachen Pfützen, der nach einem Stellvertreter hinaufgreift.",
+        "sensory_omen": "Ein deutlicher Hilferuf hallt aus hüfttiefem Wasser, das beim Hineinblicken plötzlich bodenlos wirkt.",
+        "gore_omen_override": "Ein deutlicher Hilferuf hallt aus hüfttiefem Wasser, das beim Hineinblicken plötzlich bodenlos wirkt.",
+        "lore_summary": "Ertrunkene Geister, gebunden an den genauen Ort ihres Todes, bis sie einen lebenden ‚Ersatz‘ ins Wasser locken – oder durch Papieropfer und Trockenlegung erlöst werden.",
+        "custom_taboo_rule": "Breitet sich über stehendes Wasser und hohe Luftfeuchte aus; niemals mit Wasser oder wässrigen Lösungen übergießen.",
+        "custom_protocol": "Leite umliegende Rinnen trocken und kalzifiziere den feuchten Boden mit geomantischer Erde oder Hochspannungsbögen.",
+        "form_label": "Zweidimensionale Schattensilhouette"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_crimson_palanquin",
+    "canonical_name": "Hong Jiazi (Bridal Palanquin)",
+    "subtitle": "The Footless Midnight Sedan Chair",
+    "tradition_key": "east_asian",
+    "tradition": "Chinese & East Asian Folklore",
+    "type": "object",
+    "form": "cursed_vehicle",
+    "form_label": "Cursed Transit / Vehicle",
+    "physicality": "corporeal",
+    "sapience": "compulsive",
+    "disposition": "reactive",
+    "non_hostile_temperament": "spook",
+    "uniqueness": "singular",
+    "cooldown_days": 4,
+    "min_tier": 2,
+    "max_tier": 4,
+    "biomes": [
+      "transit",
+      "shrine",
+      "urban"
+    ],
+    "times": [
+      "night"
+    ],
+    "primary_element": "fire",
+    "offensive_element": "aether",
+    "weaknesses": [
+      "water",
+      "electric"
+    ],
+    "resistances": [
+      "fire",
+      "earth"
+    ],
+    "immunities": [],
+    "combat_profile": {
+      "archetype": "Brute",
+      "hp_scale": 1.1,
+      "stat_weights": {
+        "STR": 1.0,
+        "AGI": 1.2,
+        "INT": 1.0,
+        "PER": 1.0,
+        "CHA": 1.0,
+        "END": 1.35,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "An ornate crimson-and-gold wedding sedan chair carried briskly down empty streets by four paper-thin silhouettes whose feet never touch the asphalt.",
+    "furry_appearance_override": "An ornate crimson-and-gold wedding sedan chair carried briskly down empty streets by four paper-thin silhouettes whose feet never touch the asphalt.",
+    "sensory_omen": "Muffled suona wedding horns play in a haunting minor key as red silk curtains part by themselves beside the curb.",
+    "gore_omen_override": "Muffled suona wedding horns play in a haunting minor key as red silk curtains part by themselves beside the curb.",
+    "lore_summary": "A spectral ghost-marriage palanquin from traditional East Asian ghost tales; peeking behind the red curtain invites yourself aboard, whereas stepping aside with lowered eyes and paper coin lets the procession pass.",
+    "taboo_id": "taboo_unpaid_toll",
+    "custom_taboo_rule": "Bound by archaic threshold and toll laws; attacking or seizing it without offering a symbolic fare or bow invokes a crushing curse.",
+    "custom_protocol": "Present a symbolic coin, paper talisman, or formal declaration of passage before sealing its vessel.",
+    "is_therian_native": false,
+    "is_visceral_horror": false,
+    "disguise_profile": null,
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "white_incense",
+      "paper_talisman"
+    ],
+    "relic_gear_profile": {
+      "slot": "Shoes",
+      "element": "fire",
+      "display_name": "Crimson Sedan Silk Striders"
+    },
+    "locales": {
+      "ms": {
+        "subtitle": "Usungan Pengantin Merah Tanpa Kaki",
+        "form_label": "Pengangkutan Berpuaka / Kenderaan",
+        "appearance": "Tandu perkahwinan merah bersulam emas yang megah diusung laju di jalan raya kosong oleh empat lembaga nipis seumpama kertas yang kakinya tidak pernah mencecah tar jalan.",
+        "sensory_omen": "Tiupan serunai suona pengantin bermain dalam nada minor yang sayu tatkala langsir sutera merah tersingkap sendiri di tepi bendul jalan.",
+        "lore_summary": "Tandu perkahwinan hantu daripada kisah seram tradisional Asia Timur; mengintai ke sebalik tirai merah mengundang diri terperangkap ke dalam usungan, manakala memberi laluan dengan menundukkan pandangan dan menghulurkan syiling kertas membolehkan perarakan berlalu aman.",
+        "furry_appearance_override": "Tandu perkahwinan merah bersulam emas yang megah diusung laju di jalan raya kosong oleh empat lembaga nipis seumpama kertas yang kakinya tidak pernah mencecah tar jalan.",
+        "gore_omen_override": "Tiupan serunai suona pengantin bermain dalam nada minor yang sayu tatkala langsir sutera merah tersingkap sendiri di tepi bendul jalan.",
+        "custom_taboo_rule": "Terikat dengan hukum batas sempadan dan tol purba; menyerang atau menangkapnya tanpa menghulurkan tambang simbolik atau tundukan hormat mengundang sumpahan yang membinasakan.",
+        "custom_protocol": "Hulurkan syiling simbolik, kertas azimat, atau ikrar laluan rasmi sebelum memeterai bekasnya.",
+        "relic_gear_name": "Kasut Sutera Tandu Merah"
+      },
+      "pl": {
+        "subtitle": "Północna Karmazynowa Lektyka Ślubna",
+        "form_label": "Przeklęty Pojazd",
+        "appearance": "Wyszukana karmazynowo-złota lektyka ślubna niesiona rączo przez puste ulice przez cztery cienkie jak papier sylwetki, których stopy nigdy nie dotykają asfaltu.",
+        "sensory_omen": "Stłumione weselne rogi suona wygrywają przejmującą melodię w tonacji molowej, gdy czerwone jedwabne zasłony same rozchylają się przy krawężniku.",
+        "lore_summary": "Widmowa lektyka zaślubin duchów z tradycyjnych wschodnioazjatyckich baśni: zajrzenie za czerwoną zasłonę porywa patrzącego do środka, zaś ustąpienie z opuszczonym wzrokiem i papierową monetą pozwala orszakowi przejść w pokoju.",
+        "furry_appearance_override": "Wyszukana karmazynowo-złota lektyka ślubna niesiona rączo przez puste ulice przez cztery cienkie jak papier sylwetki, których stopy nigdy nie dotykają asfaltu.",
+        "gore_omen_override": "Stłumione weselne rogi suona wygrywają przejmującą melodię w tonacji molowej, gdy czerwone jedwabne zasłony same rozchylają się przy krawężniku.",
+        "custom_taboo_rule": "Związany archaicznym prawem rogatkowego; napaść bez złożenia symbolicznego myta lub ukłonu sprowadza miażdżącą klątwę.",
+        "custom_protocol": "Złóż symboliczną monetę, papierowy talizman lub formalną deklarację przejścia przed zapieczętowaniem jego naczynia.",
+        "relic_gear_name": "Jedwabne Trzewiki Karmazynowej Lektyki"
+      },
+      "zh": {
+        "display_name": "红轿子（冥婚喜轿）",
+        "subtitle": "足不沾地子夜无脚花轿",
+        "appearance": "华丽朱漆描金的迎亲花轿，由四个薄如剪纸、双脚始终悬离柏油路面的轿夫飞快抬过空街。",
+        "furry_appearance_override": "华丽朱漆描金的迎亲花轿，由四个薄如剪纸、双脚始终悬离柏油路面的轿夫飞快抬过空街。",
+        "sensory_omen": "幽咽小调的迎亲唢呐声由远及近，大红绸轿帘在路边无风自启。",
+        "gore_omen_override": "幽咽小调的迎亲唢呐声由远及近，大红绸轿帘在路边无风自启。",
+        "lore_summary": "东亚传统志怪中的冥婚鬼轿：好奇掀帘窥看等同自愿登轿成亲，唯垂目侧身让路并奉上买路纸钱方能送走迎亲队列。",
+        "custom_taboo_rule": "受古老买路钱与门槛礼法支配；未奉象征性路资或行礼便强行拦截攻击必招重咒。",
+        "custom_protocol": "先奉上一枚象征性钱币、纸符或正式借道辞令，再对花轿本体施放封印。",
+        "relic_gear_name": "朱红喜轿轻云履",
+        "form_label": "受咒载具 / 幽灵列车"
+      },
+      "de": {
+        "display_name": "Hong Jiazi (rote Brautsänfte)",
+        "subtitle": "Die Fußlose Mitternachtssänfte",
+        "appearance": "Eine prunkvolle rot-goldene Hochzeitssänfte, flink durch leere Straßen getragen von vier papierdünnen Silhouetten, deren Füße nie den Asphalt berühren.",
+        "furry_appearance_override": "Eine prunkvolle rot-goldene Hochzeitssänfte, flink durch leere Straßen getragen von vier papierdünnen Silhouetten, deren Füße nie den Asphalt berühren.",
+        "sensory_omen": "Gedämpfte Suona-Hochzeitshörner spielen in klagendem Moll, während rote Seidenvorhänge sich am Bordstein von selbst teilen.",
+        "gore_omen_override": "Gedämpfte Suona-Hochzeitshörner spielen in klagendem Moll, während rote Seidenvorhänge sich am Bordstein von selbst teilen.",
+        "lore_summary": "Eine Geisterhochzeitssänfte ostasiatischer Gespenstergeschichten: Wer hinter den roten Vorhang späht, lädt sich selbst ein; wer mit gesenktem Blick beiseitetritt und Papiergeld opfert, lässt den Zug passieren.",
+        "custom_taboo_rule": "An archaische Schwellen- und Wegezollgesetze gebunden; Angriffe ohne symbolischen Fahrpreis oder Verbeugung rufen einen erdrückenden Fluch herbei.",
+        "custom_protocol": "Überreiche eine symbolische Münze, einen Papiertalisman oder eine formelle Durchgangsbitte, ehe das Gefährt versiegelt wird.",
+        "relic_gear_name": "Purpursänften-Seidenschreiter",
+        "form_label": "Verfluchtes Transitfahrzeug"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_ghost_market",
+    "canonical_name": "Guishi (Ghost Market)",
+    "subtitle": "The Dawn-Vanishing Lantern Bazaar",
+    "tradition_key": "east_asian",
+    "tradition": "Chinese & East Asian Folklore",
+    "type": "phenomenon",
+    "form": "illusory_market_mirage",
+    "form_label": "Illusory Bazaar / Mirage Zone",
+    "physicality": "non_corporeal",
+    "sapience": "sapient",
+    "disposition": "passive",
+    "non_hostile_temperament": "mischievous",
+    "uniqueness": "species",
+    "cooldown_days": 4,
+    "min_tier": 2,
+    "max_tier": 4,
+    "biomes": [
+      "commercial",
+      "urban",
+      "shrine"
+    ],
+    "times": [
+      "night"
+    ],
+    "primary_element": "aether",
+    "offensive_element": null,
+    "weaknesses": [
+      "fire",
+      "electric"
+    ],
+    "resistances": [
+      "aether",
+      "water"
+    ],
+    "immunities": [
+      "physical",
+      "ballistic"
+    ],
+    "combat_profile": {
+      "archetype": "Caster",
+      "hp_scale": 1.0,
+      "stat_weights": {
+        "STR": 1.0,
+        "AGI": 1.0,
+        "INT": 1.35,
+        "PER": 1.0,
+        "CHA": 1.35,
+        "END": 1.0,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "Rows of silent, green-lantern stalls filling a dead-end alley between 02:00 and 04:00 where silent vendors trade curios that turn to dry leaves or antiquities at rooster-crow.",
+    "furry_appearance_override": "Rows of silent, green-lantern stalls filling a dead-end alley between 02:00 and 04:00 where silent vendors trade curios that turn to dry leaves or antiquities at rooster-crow.",
+    "sensory_omen": "Hundreds of Silent bargains take place by green paper lantern-light without a single whispered word or footstep.",
+    "gore_omen_override": "Hundreds of Silent bargains take place by green paper lantern-light without a single whispered word or footstep.",
+    "lore_summary": "Traditional nocturnal 'Ghost Markets' where speaking aloud or shining bright flashlights onto a vendor's face breaks the truce of the market instantly.",
+    "taboo_id": "taboo_lantern_snuff",
+    "custom_taboo_rule": "Feeds on artificial floodlights and high-lumen beams to solidify its projections; shining direct spotlights doubles its reach.",
+    "custom_protocol": "Kill harsh overhead lights and navigate by low infrared or shuttered candlelight to collapse {anchor_fixture}.",
+    "is_therian_native": false,
+    "is_visceral_horror": false,
+    "disguise_profile": null,
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "white_incense",
+      "counting_beans"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Pasar Hantu Pudar Waktu Subuh",
+        "form_label": "Bazar Ilusi / Zon Khayalan",
+        "appearance": "Bazar malam bawah tanah yang meriah diterangi tanglung kertas merah di mana saudagar bayang berniaga barangan purba dan azimat ganjil dengan wang kertas neraka, lenyap sebaik sahaja kokokan ayam pertama kedengaran.",
+        "sensory_omen": "Suara riuh tawar-menawar dan bau wangi makanan jalanan bergoreng menerpa dari stesen bawah tanah terbiar yang sepatutnya bergelap gelita.",
+        "lore_summary": "Pasar Hantu Guishi tradisional Cina yang beroperasi antara tengah malam hingga matahari terbit, tempat di mana roh, makhluk abadi, dan manusia berniaga barang ghaib di bawah cahaya tanglung malap.",
+        "furry_appearance_override": "Bazar malam bawah tanah yang meriah diterangi tanglung kertas merah di mana saudagar bayang berniaga barangan purba dan azimat ganjil dengan wang kertas neraka, lenyap sebaik sahaja kokokan ayam pertama kedengaran.",
+        "gore_omen_override": "Suara riuh tawar-menawar dan bau wangi makanan jalanan bergoreng menerpa dari stesen bawah tanah terbiar yang sepatutnya bergelap gelita.",
+        "custom_taboo_rule": "Menyerap cahaya lampu limpah buatan dan pancaran lumen tinggi untuk memadatkan unjurannya; menyuluh lampu sorot terus menggandakan jangkauannya.",
+        "custom_protocol": "Padamkan lampu siling yang terang-benderang dan bergerak menggunakan inframerah malap atau lilin bertutup untuk melemahkan {anchor_fixture}."
+      },
+      "pl": {
+        "subtitle": "Bazar Widm Znikający o Świcie",
+        "form_label": "Iluzoryczny Bazar / Strefa Mirażu",
+        "appearance": "Tętniący życiem podziemny nocny targ rozświetlony czerwonymi lampionami, gdzie cieniste postacie handlują reliktami za papierowe pieniądze zmarłych, znikając z pianiem kura.",
+        "sensory_omen": "Gwar rozmów targowych i zapach smażonych potraw dobiega z opuszczonego peronu metra, gdzie panować powinna głucha ciemność.",
+        "lore_summary": "Tradycyjny chiński Guishi (Targ Duchów) działający między północą a świtem, na którym zjawy, nieśmiertelni i ludzie wymieniają osobliwości w przyćmionym świetle lampionów.",
+        "furry_appearance_override": "Tętniący życiem podziemny nocny targ rozświetlony czerwonymi lampionami, gdzie cieniste postacie handlują reliktami za papierowe pieniądze zmarłych, znikając z pianiem kura.",
+        "gore_omen_override": "Gwar rozmów targowych i zapach smażonych potraw dobiega z opuszczonego peronu metra, gdzie panować powinna głucha ciemność.",
+        "custom_taboo_rule": "Żywi się sztucznym światłem reflektorów, wzmacniając swe projekcje; skierowanie ostrego snopa światła podwaja jego siłę.",
+        "custom_protocol": "Wyłącz ostre górne światła i nawiguj w podczerwieni lub przy osłoniętym świetle świecy, aby rozbić {anchor_fixture}."
+      },
+      "zh": {
+        "display_name": "鬼市（五更灯笼墟）",
+        "subtitle": "鸡鸣即散幽绿灯笼鬼集",
+        "appearance": "凌晨两点至四点在死胡同里凭空铺开的成排绿纸灯笼摊位，沉默摊主售卖的古玩在鸡鸣破晓时或化枯叶、或成真宝。",
+        "furry_appearance_override": "凌晨两点至四点在死胡同里凭空铺开的成排绿纸灯笼摊位，沉默摊主售卖的古玩在鸡鸣破晓时或化枯叶、或成真宝。",
+        "sensory_omen": "数百桩无声交易在碧绿纸灯笼微光下悄然成交，整条街听不见半句低语或脚步声。",
+        "gore_omen_override": "数百桩无声交易在碧绿纸灯笼微光下悄然成交，整条街听不见半句低语或脚步声。",
+        "lore_summary": "传统民俗中的半夜“鬼市”：一旦开口喧哗或用强光手电直射摊主面孔，鬼市休战规矩便会瞬间破裂。",
+        "custom_taboo_rule": "吞吸人造探照灯与高流明强光以凝实幻影；直射聚光灯会令其领域翻倍扩张。",
+        "custom_protocol": "关闭刺眼顶灯与强光手电，改用微光红外或遮罩烛光穿行以坍缩{anchor_fixture}。",
+        "form_label": "幻市 / 蜃景领域"
+      },
+      "de": {
+        "display_name": "Guishi (Geistermarkt)",
+        "subtitle": "Der Morgendämmerungs-Laternenbasar",
+        "appearance": "Reihen stummer Stände unter grünen Papierlaternen in einer Sackgasse zwischen zwei und vier Uhr nachts, deren Kuriositäten beim Hahnenschrei zu trockenem Laub oder echten Antiquitäten werden.",
+        "furry_appearance_override": "Reihen stummer Stände unter grünen Papierlaternen in einer Sackgasse zwischen zwei und vier Uhr nachts, deren Kuriositäten beim Hahnenschrei zu trockenem Laub oder echten Antiquitäten werden.",
+        "sensory_omen": "Hunderte lautlose Geschäfte werden im grünen Laternenlicht abgewickelt, ohne ein einziges Flüstern oder Schrittgeräusch.",
+        "gore_omen_override": "Hunderte lautlose Geschäfte werden im grünen Laternenlicht abgewickelt, ohne ein einziges Flüstern oder Schrittgeräusch.",
+        "lore_summary": "Traditionelle nächtliche ‚Geistermärkte‘, auf denen lautes Sprechen oder grelles Taschenlampenlicht ins Gesicht eines Händlers den Marktfrieden augenblicklich bricht.",
+        "custom_taboo_rule": "Speist sich aus Flutlichtern und starken Lichtkegeln, um Projektionen zu verdichten; direktes Scheinwerferlicht verdoppelt seine Reichweite.",
+        "custom_protocol": "Schalte grelle Deckenlampen ab und navigiere mit schwachem Infrarot oder abgeschirmtem Kerzenlicht, um {anchor_fixture} kollabieren zu lassen.",
+        "form_label": "Illusorischer Basar / Trugbildzone"
+      }
+    }
+  }
+]

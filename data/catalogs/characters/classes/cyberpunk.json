@@ -1,0 +1,770 @@
+{
+  "Street Samurai": {
+    "description": "Lethal front-line mercenary equipped with chrome augmentations and reflex boosters.",
+    "starting_items": [
+      [
+        "Subdermal Armor",
+        "Armor",
+        "Subterranean cybernetic skin weave.",
+        3
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Carbon-Fiber Tactical Half-Mask",
+        "Ballistic lower faceplate with air filter.",
+        1
+      ],
+      "Weapon": [
+        "Thermal Katana",
+        "High-frequency monomolecular blade.",
+        2
+      ],
+      "Armor": [
+        "Leather Duster",
+        "Reinforced Kevlar trench coat with neon accents.",
+        3
+      ],
+      "Top": [
+        "Synthetic T-Shirt",
+        "Breathable urban wear.",
+        1
+      ],
+      "Bottom": [
+        "Combat Leather Pants",
+        "Armored pants with holsters.",
+        2
+      ],
+      "Gloves": [
+        "Chrome Knuckle Gloves",
+        "Augmented grip gloves with reinforced knuckles.",
+        1
+      ],
+      "Shoes": [
+        "Combat High-Tops",
+        "Shock-absorbing urban boots.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Samurai Jalanan",
+        "description": "Tentera upahan barisan hadapan maut yang dilengkapi augmentasi krom dan penggalak refleks.",
+        "starter_gear": {
+          "Head": [
+            "Topeng Separuh Taktikal Serat Karbon",
+            "Pelindung muka bawah balistik dengan penapis udara.",
+            1
+          ],
+          "Weapon": [
+            "Katana Terma",
+            "Bilah monomolekul berfrekuensi tinggi.",
+            2
+          ],
+          "Armor": [
+            "Kot Labuh Kulit",
+            "Kot parit Kevlar bertetulang dengan kemasan neon.",
+            3
+          ],
+          "Top": [
+            "Kemeja-T Sintetik",
+            "Pakaian bandar beraliran udara selesa.",
+            1
+          ],
+          "Bottom": [
+            "Seluar Kulit Tempur",
+            "Seluar berperisai dengan sarung senjata sisi.",
+            2
+          ],
+          "Gloves": [
+            "Sarung Tangan Buku Lima Krom",
+            "Sarung tangan cengkaman tambahan dengan buku lima krom berkembar.",
+            1
+          ],
+          "Shoes": [
+            "Kasut Tinggi Tempur",
+            "But bandar penyerap hentakan.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Uliczny samuraj",
+        "description": "Śmiercionośny najemnik pierwszej linii wyposażony w chromowane wszczepy i wzmacniacze refleksu.",
+        "starter_gear": {
+          "Head": [
+            "Półmaska Taktyczna z Włókna Węglowego",
+            "Balistyczna dolna osłona twarzy z filtrem powietrza.",
+            1
+          ],
+          "Weapon": [
+            "Katana Termiczna",
+            "Monomolekularne ostrze o wysokiej częstotliwości drgań.",
+            2
+          ],
+          "Armor": [
+            "Skórzany Prochowiec",
+            "Wzmocniony płaszcz kevlarowy z neonowymi akcentami.",
+            3
+          ],
+          "Top": [
+            "Syntetyczny T-shirt",
+            "Oddychająca odzież miejska.",
+            1
+          ],
+          "Bottom": [
+            "Skórzane Spodnie Bojowe",
+            "Opancerzone spodnie z kaburami.",
+            2
+          ],
+          "Gloves": [
+            "Rękawice z Chromowanymi Kostkami",
+            "Wzmocnione rękawice bojowe z chromowanymi ochraniaczami na kostki.",
+            1
+          ],
+          "Shoes": [
+            "Wysokie Buty Bojowe",
+            "Amortyzujące miejskie trzewiki bojowe.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Netrunner": {
+    "description": "Master hacker who dives into neural net space to breach ICE and override enemy implants.",
+    "starting_items": [
+      [
+        "Cyberdeck",
+        "Quest",
+        "Military-grade neural interface computer.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Kiroshi Neural HUD Visor",
+        "High-spec ocular visor with real-time ICE tracking.",
+        2
+      ],
+      "Weapon": [
+        "Smart Pistol",
+        "Target-seeking auto-aim pistol.",
+        1
+      ],
+      "Top": [
+        "Cyberware Jacket",
+        "Cooling-lined jacket designed for netdecking.",
+        1
+      ],
+      "Bottom": [
+        "Tech Pants",
+        "Utility pants loaded with cable ports.",
+        1
+      ],
+      "Gloves": [
+        "Interface Gloves",
+        "Neural wire interface gloves.",
+        1
+      ],
+      "Shoes": [
+        "Stealth Runners",
+        "Noise-canceling athletic shoes.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Netrunner",
+        "description": "Penggodam pakar yang menyelam ke ruang jaring saraf untuk merempuh ICE dan memintas implan musuh.",
+        "starter_gear": {
+          "Head": [
+            "Pemidang HUD Saraf Kiroshi",
+            "Pemidang optik spesifikasi tinggi dengan penjejakan ICE masa nyata.",
+            2
+          ],
+          "Weapon": [
+            "Pistol Pintar",
+            "Pistol penjejak sasaran dengan bidikan automatik.",
+            1
+          ],
+          "Top": [
+            "Jaket Perkakasan Siber",
+            "Jaket berlapik penyejuk yang direka khas untuk operasi siber.",
+            1
+          ],
+          "Bottom": [
+            "Seluar Teknologi",
+            "Seluar utiliti sarat dengan port sambungan kabel.",
+            1
+          ],
+          "Gloves": [
+            "Sarung Tangan Antaramuka",
+            "Sarung tangan antaramuka dawai saraf.",
+            1
+          ],
+          "Shoes": [
+            "Kasut Lari Senyap",
+            "Kasut sukan pembatal bunyi.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Netrunner",
+        "description": "Mistrz hakerski nurkujący w cyberprzestrzeni, by łamać lody (ICE) i przejmować wrogie implanty.",
+        "starter_gear": {
+          "Head": [
+            "Wizjer Neuronowy HUD Kiroshi",
+            "Wysokiej klasy wizjer oczny z analizą lodu (ICE) w czasie rzeczywistym.",
+            2
+          ],
+          "Weapon": [
+            "Pistolet Inteligentny",
+            "Samonamierzający pistolet z systemem automatycznego celowania.",
+            1
+          ],
+          "Top": [
+            "Kurtka Cybernetyczna",
+            "Kurtka z systemem chłodzenia stworzona do nurkowania w sieci.",
+            1
+          ],
+          "Bottom": [
+            "Spodnie Techniczne",
+            "Spodnie użytkowe naszpikowane portami kablowymi.",
+            1
+          ],
+          "Gloves": [
+            "Rękawice Interfejsowe",
+            "Rękawice z przewodami neuronowymi do łączenia z siecią.",
+            1
+          ],
+          "Shoes": [
+            "Cichobiegi do Skradania",
+            "Tłumiące hałas sportowe buty do operacji z ukrycia.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Techie": {
+    "description": "Hardware wizard and combat engineer specializing in drones and cyberware maintenance.",
+    "starting_items": [
+      [
+        "Drone Control Rig",
+        "Quest",
+        "Handheld controller for combat drones.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Magnifying Tech Goggles",
+        "Articulated multi-lens work spectacles.",
+        1
+      ],
+      "Weapon": [
+        "Shock Baton",
+        "High-voltage melee weapon.",
+        1
+      ],
+      "Armor": [
+        "Workshop Overalls",
+        "Grease-stained heavy utility vest.",
+        2
+      ],
+      "Top": [
+        "Synthetic T-Shirt",
+        "Breathable urban wear.",
+        1
+      ],
+      "Bottom": [
+        "Reinforced Cargo Pants",
+        "Multi-pocket work trousers.",
+        1
+      ],
+      "Gloves": [
+        "Insulated Tech Gloves",
+        "Electrical hazard protection gloves.",
+        1
+      ],
+      "Shoes": [
+        "Steel-Cap Boots",
+        "Heavy industrial safety footwear.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Pakar Teknologi",
+        "description": "Pakar perkakasan dan jurutera tempur yang mahir dalam dron tempur dan penyelenggaraan perkakasan siber.",
+        "starter_gear": {
+          "Head": [
+            "Gogal Teknologi Pembesar",
+            "Kaca mata kerja berlensa pelbagai sendi artikulasi.",
+            1
+          ],
+          "Weapon": [
+            "Belantan Renjatan",
+            "Senjata tempur jarak dekat bervoltan tinggi.",
+            1
+          ],
+          "Armor": [
+            "Overall Bengkel",
+            "Ves utiliti berat berlumuran minyak enjin.",
+            2
+          ],
+          "Top": [
+            "Kemeja-T Sintetik",
+            "Pakaian bandar beraliran udara selesa.",
+            1
+          ],
+          "Bottom": [
+            "Seluar Kargo Bertetulang",
+            "Seluar kerja berbilang saku bertetulang.",
+            1
+          ],
+          "Gloves": [
+            "Sarung Tangan Teknologi Berpenebat",
+            "Sarung tangan perlindungan bahaya kejutan elektrik.",
+            1
+          ],
+          "Shoes": [
+            "But Penutup Keluli",
+            "Alas kaki keselamatan industri berat.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Technik",
+        "description": "Magik sprzętowy i inżynier polowy specjalizujący się w dronach i konserwacji wszczepów.",
+        "starter_gear": {
+          "Head": [
+            "Powiększające Gogle Techniczne",
+            "Wielosoczewkowe regulowane okulary warsztatowe.",
+            1
+          ],
+          "Weapon": [
+            "Pałka Ogłuszająca",
+            "Wysokonapięciowa broń obuchowa do walki w zwarciu.",
+            1
+          ],
+          "Armor": [
+            "Kombinezon Warsztatowy",
+            "Poplamiona smarem ciężka kamizelka robocza.",
+            2
+          ],
+          "Top": [
+            "Syntetyczny T-shirt",
+            "Oddychająca odzież miejska.",
+            1
+          ],
+          "Bottom": [
+            "Wzmocnione Spodnie Bojówki",
+            "Wielokieszeniowe spodnie robocze z dodatkowymi przeszyciami.",
+            1
+          ],
+          "Gloves": [
+            "Izolowane Rękawice Techniczne",
+            "Rękawice chroniące przed zagrożeniami elektrycznymi.",
+            1
+          ],
+          "Shoes": [
+            "Trzewiki z Blachą",
+            "Ciężkie przemysłowe obuwie ochronne.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Fixer": {
+    "description": "Underground broker with street influence, corporate contacts, and black-market gear.",
+    "starting_items": [
+      [
+        "Encrypted Commlink",
+        "Quest",
+        "Secure phone connecting to underworld brokers.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "High-Roller Trilby",
+        "Bespoke designer hat with subtle neon piping.",
+        1
+      ],
+      "Weapon": [
+        "Heavy Handgun",
+        "High-calibre sidearm for self-defense.",
+        2
+      ],
+      "Top": [
+        "Tailored Suit Jacket",
+        "Silk-lined bulletproof suit jacket.",
+        2
+      ],
+      "Bottom": [
+        "Tailored Trousers",
+        "Sleek corporate trousers.",
+        1
+      ],
+      "Gloves": [
+        "Leather Driving Gloves",
+        "Custom driving gloves.",
+        1
+      ],
+      "Shoes": [
+        "Polished Oxford Shoes",
+        "Sleek footwear with hidden lockpicks.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Perantara Bawah Tanah",
+        "description": "Broker dunia gelap dengan pengaruh jalanan, kenalan korporat, dan akses peralatan pasaran gelap.",
+        "starter_gear": {
+          "Head": [
+            "Topi Trilby Pertaruhan Tinggi",
+            "Topi pereka khas dengan perpaipan neon halus.",
+            1
+          ],
+          "Weapon": [
+            "Pistol Berat",
+            "Senjata sisi berkaliber tinggi untuk mempertahankan diri.",
+            2
+          ],
+          "Top": [
+            "Jaket Sut Tempah Khas",
+            "Jaket sut kalis peluru beralaskan sutera berkualiti.",
+            2
+          ],
+          "Bottom": [
+            "Seluar Tempah Kemas",
+            "Seluar korporat anggun potongan kemas.",
+            1
+          ],
+          "Gloves": [
+            "Sarung Tangan Pemandu Kulit",
+            "Sarung tangan pemanduan kulit buatan khas.",
+            1
+          ],
+          "Shoes": [
+            "Kasut Oxford Berkilat",
+            "Alas kaki anggun dengan pencungkil kunci tersembunyi.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Fixer",
+        "description": "Pośrednik półświatka dysponujący wpływami na ulicy, kontaktami w korporacjach i towarem z czarnego rynku.",
+        "starter_gear": {
+          "Head": [
+            "Kapelusz Grubego Ryby",
+            "Szyty na zamówienie kapelusz z dyskretną neonową lamówką.",
+            1
+          ],
+          "Weapon": [
+            "Ciężki Pistolet",
+            "Wielkokalibrowa broń boczna do samoobrony.",
+            2
+          ],
+          "Top": [
+            "Marynarka Szyta na Miarę",
+            "Kuloodporna marynarka garniturowa z jedwabną podszewką.",
+            2
+          ],
+          "Bottom": [
+            "Spodnie Szyte na Miarę",
+            "Eleganckie spodnie korporacyjne.",
+            1
+          ],
+          "Gloves": [
+            "Skórzane Rękawiczki do Jazdy",
+            "Niestandardowe rękawiczki dla kierowców.",
+            1
+          ],
+          "Shoes": [
+            "Lśniące Półbuty Oksfordzkie",
+            "Eleganckie pantofle z ukrytymi wytrychami.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Ripperdoc": {
+    "description": "Underground cyber-surgeon specializing in black-market bioware, combat stims, and emergency trauma care.",
+    "starting_items": [
+      [
+        "Trauma Care Med-Rig",
+        "Quest",
+        "Compact kit with synthetic blood, trauma clamps, and coagulants.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Surgical Optical Rig",
+        "Multi-spectrum surgical loupe and headlamp.",
+        1
+      ],
+      "Weapon": [
+        "Hydraulic Bone Saw",
+        "High-torque surgical saw adapted for lethal self-defense.",
+        2
+      ],
+      "Armor": [
+        "Antiseptic Kevlar Labcoat",
+        "Stain-resistant armored trench coat with medical pouches.",
+        2
+      ],
+      "Top": [
+        "Synthetic T-Shirt",
+        "Breathable urban wear.",
+        1
+      ],
+      "Bottom": [
+        "Reinforced Scrubs",
+        "Tough, sterile combat cargo pants.",
+        1
+      ],
+      "Gloves": [
+        "Precision Surgical Gauntlets",
+        "Micro-motorized gloves for delicate neural repairs.",
+        1
+      ],
+      "Shoes": [
+        "Sanitized Steel-Toes",
+        "Slip-resistant urban boots.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Pakar Bedah Siber",
+        "description": "Pakar bedah jalanan haram yang mengkhusus dalam bioperkakasan gelap, perangsang tempur, dan rawatan trauma kecemasan.",
+        "starter_gear": {
+          "Head": [
+            "Rig Optik Pembedahan",
+            "Kanta pembesar pembedahan pelbagai spektrum berserta lampu kepala.",
+            1
+          ],
+          "Weapon": [
+            "Gergaji Tulang Hidraulik",
+            "Gergaji pembedahan tork tinggi yang diubah suai untuk pertahanan maut.",
+            2
+          ],
+          "Armor": [
+            "Kot Makmal Kevlar Antiseptik",
+            "Kot parit berperisai kalis kotoran dilengkapi kantung perubatan.",
+            2
+          ],
+          "Top": [
+            "Kemeja-T Sintetik",
+            "Pakaian bandar beraliran udara selesa.",
+            1
+          ],
+          "Bottom": [
+            "Pakaian Pembedahan Bertetulang",
+            "Seluar kargo tempur steril dan tahan lasak.",
+            1
+          ],
+          "Gloves": [
+            "Sarung Tangan Pembedahan Jitu",
+            "Sarung tangan bermotor mikro untuk pembaikan saraf halus.",
+            1
+          ],
+          "Shoes": [
+            "But Hujung Keluli Steril",
+            "But bandar kalis gelincir dengan penutup keluli.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Ripperdoc",
+        "description": "Podziemny cyberchirurg specjalizujący się w czarnorynkowym biosprzęcie, bojowych stymulantach i medycynie ratunkowej.",
+        "starter_gear": {
+          "Head": [
+            "Chirurgiczny Zestaw Optyczny",
+            "Wielospektralna lupa chirurgiczna ze zintegrowaną czołówką.",
+            1
+          ],
+          "Weapon": [
+            "Hydrauliczna Piła do Kości",
+            "Chirurgiczna piła o wysokim momencie obrotowym dostosowana do śmiertelnej samoobrony.",
+            2
+          ],
+          "Armor": [
+            "Antyseptyczny Fartuch Kevlarowy",
+            "Odporny na plamy opancerzony płaszcz laboratoryjny z kieszeniami medycznymi.",
+            2
+          ],
+          "Top": [
+            "Syntetyczny T-shirt",
+            "Oddychająca odzież miejska.",
+            1
+          ],
+          "Bottom": [
+            "Wzmocniony Strój Medyczny",
+            "Wytrzymałe, sterylne spodnie bojówki medyka polowego.",
+            1
+          ],
+          "Gloves": [
+            "Precyzyjne Rękawice Chirurgiczne",
+            "Mikrosilnikowe rękawice stworzone do precyzyjnych zabiegów neurochirurgicznych.",
+            1
+          ],
+          "Shoes": [
+            "Zdezynfekowane Trzewiki z Blachą",
+            "Antypoślizgowe miejskie buty ochronne.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Nomad Outrider": {
+    "description": "Hardened badlands driver and scout skilled in vehicular combat, survival, and scavenging.",
+    "starting_items": [
+      [
+        "Vehicle Diagnostic Comm",
+        "Quest",
+        "Tuner console for overclocking vehicle engines and drones.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Sandstorm Biker Goggles",
+        "Tinted dust-resistant goggles with leather strap.",
+        1
+      ],
+      "Weapon": [
+        "Sawed-Off Street Shotgun",
+        "High-spread heavy kinetic firearm.",
+        2
+      ],
+      "Armor": [
+        "Dust-Worn Biker Leathers",
+        "Heavy road leathers studded with scrap plating.",
+        3
+      ],
+      "Top": [
+        "Synthetic T-Shirt",
+        "Breathable urban wear.",
+        1
+      ],
+      "Bottom": [
+        "Chaps & Armored Denim",
+        "Rugged wasteland motorcycle pants.",
+        2
+      ],
+      "Gloves": [
+        "Heavy Padded Biker Gloves",
+        "Reinforced gloves protecting hands from road rash and recoil.",
+        1
+      ],
+      "Shoes": [
+        "Steel-Heel Riding Boots",
+        "Heavy leather boots with reinforced ankle support.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Peninjau Nomad",
+        "description": "Pemandu dan peninjau tanah tandus yang kental, mahir dalam pertempuran kenderaan, ikhtiar hidup, dan mengutip sisa.",
+        "starter_gear": {
+          "Head": [
+            "Gogal Penunggang Ribut Pasir",
+            "Gogal gelap kalis debu dengan tali pengikat kulit.",
+            1
+          ],
+          "Weapon": [
+            "Senapang Patah Laras Pendek Jalanan",
+            "Senjata api kinetik berat dengan sebaran tembakan luas.",
+            2
+          ],
+          "Armor": [
+            "Pakaian Kulit Penunggang Berdebu",
+            "Pakaian kulit jalanan tebal bertatahkan plat logam sisa.",
+            3
+          ],
+          "Top": [
+            "Kemeja-T Sintetik",
+            "Pakaian bandar beraliran udara selesa.",
+            1
+          ],
+          "Bottom": [
+            "Pelindung Kaki & Denim Berperisai",
+            "Seluar motosikal tahan lasak untuk meredah padang tandus.",
+            2
+          ],
+          "Gloves": [
+            "Sarung Tangan Penunggang Berpad Tebal",
+            "Sarung tangan bertetulang melindungi tangan daripada calar jalanan dan sentakan.",
+            1
+          ],
+          "Shoes": [
+            "But Tunggangan Tumit Keluli",
+            "But kulit tebal dengan sokongan pergelangan kaki bertetulang.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Zwiadowca nomadów",
+        "description": "Zahartowany kierowca pustkowi i zwiadowca biegły w walce kołowej, przetrwaniu i zbieractwie.",
+        "starter_gear": {
+          "Head": [
+            "Gogle Motocyklowe na Burzę Piaskową",
+            "Przyciemniane, pyłoszczelne gogle ze skórzanym paskiem.",
+            1
+          ],
+          "Weapon": [
+            "Uliczny Obrzyn",
+            "Ciężka broń palna o szerokim rozrzucie śrucin.",
+            2
+          ],
+          "Armor": [
+            "Znoszone Motocyklowe Skóry",
+            "Ciężkie kombinezony skórzane nabijane złomowymi płytkami.",
+            3
+          ],
+          "Top": [
+            "Syntetyczny T-shirt",
+            "Oddychająca odzież miejska.",
+            1
+          ],
+          "Bottom": [
+            "Czapsy i Opancerzony Dżins",
+            "Wytrzymałe pustynne spodnie motocyklowe.",
+            2
+          ],
+          "Gloves": [
+            "Grubo Wyściełane Rękawice Motocyklowe",
+            "Wzmocnione rękawice chroniące dłonie przed otarciami na asfalcie i odrzutem.",
+            1
+          ],
+          "Shoes": [
+            "Buty do Jazdy ze Stalowym Obcasem",
+            "Ciężkie skórzane buty ze wzmocnionym usztywnieniem kostki.",
+            1
+          ]
+        }
+      }
+    }
+  }
+}

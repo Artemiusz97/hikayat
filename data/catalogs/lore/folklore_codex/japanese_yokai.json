@@ -1,0 +1,1545 @@
+[
+  {
+    "codex_id": "folk_kuchisake_onna",
+    "canonical_name": "Kuchisake-onna",
+    "subtitle": "The Slit-Mouthed Interrogator",
+    "tradition_key": "japanese_yokai",
+    "tradition": "Japanese Yokai & Urban Legends",
+    "type": "entity",
+    "form": "humanoid_doppelganger",
+    "form_label": "Humanoid / Doppelganger",
+    "physicality": "corporeal",
+    "sapience": "sapient",
+    "disposition": "reactive",
+    "non_hostile_temperament": "volatile",
+    "uniqueness": "singular",
+    "cooldown_days": 4,
+    "min_tier": 2,
+    "max_tier": 5,
+    "biomes": [
+      "transit",
+      "urban",
+      "commercial"
+    ],
+    "times": [
+      "night",
+      "dusk"
+    ],
+    "primary_element": "wind",
+    "offensive_element": "physical",
+    "weaknesses": [
+      "earth",
+      "electric"
+    ],
+    "resistances": [
+      "wind",
+      "aether"
+    ],
+    "immunities": [],
+    "combat_profile": {
+      "archetype": "Stalker",
+      "hp_scale": 1.15,
+      "stat_weights": {
+        "STR": 1.15,
+        "AGI": 1.4,
+        "INT": 1.0,
+        "PER": 1.0,
+        "CHA": 1.2,
+        "END": 1.0,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "A tall woman in a high-collared trenchcoat and white surgical mask clutching tailor's shears behind her back beneath flickering streetlights.",
+    "furry_appearance_override": "A tall, trenchcoat-clad vixen in a white surgical mask hiding gleaming tailor's shears behind her back.",
+    "sensory_omen": "Measured heels click to a stop beside you under a buzzing streetlamp as a muffled voice asks softly, 'Watashi, kirei?' ('Am I pretty?').",
+    "gore_omen_override": "Blood-rusted upholstery shears click open as she pulls away a soaked mask to bare a jagged grin slit from ear to ear.",
+    "lore_summary": "Japan's iconic urban legend: answering 'No' provokes immediate violence, while answering 'Yes' makes her unmask and ask 'Even like this?'. Only an ambiguous reply ('You look average / so-so') or scattering hard candies confounds her.",
+    "taboo_id": "taboo_ambiguous_reply",
+    "custom_taboo_rule": "Traps victims in an absolute 'Yes-or-No' / 'Red-or-Blue' binary choice; giving either direct answer fulfills its curse contract.",
+    "custom_protocol": "Deliver a non-committal, ambiguous third answer ('So-so', 'Neither', 'I am late') to stall its contract loop and seal {anchor_fixture}.",
+    "is_therian_native": false,
+    "is_visceral_horror": true,
+    "disguise_profile": {
+      "disguise_alias": "Masked Woman in Trenchcoat",
+      "cover_desc": "A solitary commuter in a beige coat and white flu mask standing by the crosswalk."
+    },
+    "tether_profile": null,
+    "dialogue_trap": {
+      "prompt_question": "'Tell me... am I pretty?'",
+      "trap_yes_label": "Answer 'Yes, you are pretty'",
+      "trap_no_label": "Answer 'No, get back!'",
+      "evasive_label": "Answer neutrally: 'You look average—so-so. Excuse me, I have an appointment.'",
+      "evasive_keywords": [
+        "so-so",
+        "average",
+        "normal",
+        "ordinary",
+        "appointment",
+        "busy",
+        "hard to say"
+      ],
+      "trap_keywords": [
+        "yes",
+        "pretty",
+        "no",
+        "ugly"
+      ],
+      "success_note": "Kuchisake-onna pauses in confusion at your 'so-so' answer, breaking her interrogation script!",
+      "fail_note": "Giving a direct Yes/No answer triggered Kuchisake-onna's shear lunge!"
+    },
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "sweet_milk",
+      "counting_beans"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Penyoal Mulut Robek",
+        "form_label": "Humanoid / Lembaga Kembar",
+        "appearance": "Seorang wanita tinggi berbaju kot labuh berkolar tinggi dan bertopeng pembedahan putih menyembunyikan gunting tukang jahit di belakang badannya di bawah kerlipan lampu jalan.",
+        "sensory_omen": "Derapan kasut tumit tinggi yang teratur berhenti di sisi anda di bawah lampu jalan yang berdengung tatkala suara berbisik bertanya lembut: 'Watashi, kirei?' ('Adakah aku cantik?').",
+        "lore_summary": "Legenda bandar Jepun yang terkemuka: menjawab 'Tidak' mencetuskan tikaman maut serta-merta, manakala menjawab 'Ya' menyebabkannya membuka topeng lalu bertanya 'Walaupun begini?'. Hanya jawapan samar ('Rupa awak biasa-biasa saja') atau menaburkan gula-gula keras dapat mengelirukannya.",
+        "furry_appearance_override": "Musang rubah betina tinggi berkot labuh bertopeng pembedahan putih yang menyembunyikan gunting jahit berkilau di belakangnya.",
+        "gore_omen_override": "Gunting pemotong kain berkarat darah ternganga terbuka ketika dia menanggalkan topeng basahnya untuk mendedahkan sengihan bergerigi yang robek dari telinga ke telinga.",
+        "custom_taboo_rule": "Memerangkap mangsa dalam pilihan mutlak 'Ya-atau-Tidak' / 'Merah-atau-Biru'; memberi jawapan terus mengesahkan ikatan sumpahan.",
+        "custom_protocol": "Berikan jawapan ketiga yang tergantung dan samar ('Biasa-biasa saja', 'Bukan kedua-duanya', 'Aku sudah lewat') untuk merencatkan kitaran kontrak lalu memeterai {anchor_fixture}.",
+        "disguise_alias": "Wanita Bertopeng Berkot Labuh"
+      },
+      "pl": {
+        "subtitle": "Kobieta o Rozciętych Ustach",
+        "form_label": "Humanoid / Sobowtór",
+        "appearance": "Wysoka kobieta w prochowcu z postawionym kołnierzem i białej masce chirurgicznej, trzymająca za plecami wielkie nożyce krawieckie pod migoczącą latarnią uliczną.",
+        "sensory_omen": "Miarowy stukot obcasów cichnie tuż obok ciebie pod brzęczącą latarnią, gdy stłumiony głos pyta cicho: „Watashi, kirei?” („Czy jestem piękna?”).",
+        "lore_summary": "Kultowa japońska legenda miejska: odpowiedź „Nie” prowokuje natychmiastowy atak nożycami, a „Tak” sprawia, że odsłania usta i pyta „Nawet teraz?”. Jedynie wymijająca odpowiedź („Wyglądasz przeciętnie”) lub rozsypanie twardych cukierków pozwala zyskać czas na ucieczkę.",
+        "furry_appearance_override": "Wysoka lisica w prochowcu i masce chirurgicznej, chowająca za plecami lśniące nożyce krawieckie.",
+        "gore_omen_override": "Zardzewiałe od krwi nożyce krawieckie rozwierają się ze szczękiem, gdy kobieta zrywa przemoczoną maskę, obnażając poszarpany uśmiech rozcięty od ucha do ucha.",
+        "custom_taboo_rule": "Więzi ofiarę w bezwzględnym binarnym wyborze „Tak-czy-Nie”; jednoznaczna odpowiedź dopełnia paktu klątwy.",
+        "custom_protocol": "Udziel wymijającej, niejednoznacznej trzeciej odpowiedzi („Średnio”, „Żadne z nich”, „Spieszę się”), aby zawiesić pętlę paktu i zapieczętować {anchor_fixture}.",
+        "disguise_alias": "Zamaskowana Kobieta w Prochowcu"
+      },
+      "zh": {
+        "display_name": "裂口女",
+        "subtitle": "执剪口罩诘问怪",
+        "appearance": "身穿高领风衣、戴白色外科口罩的高挑女子，在闪烁路灯下将裁缝大剪藏于身后。",
+        "furry_appearance_override": "身穿高领风衣、戴白色外科口罩的高挑赤狐妖女，背后暗藏寒光闪闪的裁缝大剪。",
+        "sensory_omen": "规律的高跟鞋声在嗡鸣路灯下戛然停在你身侧，隔着口罩传来轻柔低问：“我漂亮吗？”",
+        "gore_omen_override": "锈血斑驳的裁衣铁剪咔嚓张开，她扯下湿透口罩，露出自双耳裂开的狰狞血口。",
+        "lore_summary": "日本最具代表性的都市传说：回答“不漂亮”会当场招来利剪袭击，回答“漂亮”她便摘下口罩逼问“这样也漂亮吗？”。唯有模棱两可的回答（“普通吧/还好”）或撒出硬糖方能令她困惑驻足。",
+        "custom_taboo_rule": "以绝对二选一（“是或否”/“红或蓝”）设下契约陷阱；正面回答任意一项都会触发诅咒。",
+        "custom_protocol": "给出不置可否的模糊第三答案（“马马虎虎”、“都不要”、“我赶时间”）卡住契约回路，趁隙封印{anchor_fixture}。",
+        "disguise_alias": "戴口罩的风衣女子",
+        "form_label": "人形拟态 / 替身怪"
+      },
+      "de": {
+        "display_name": "Kuchisake-onna",
+        "subtitle": "Die Schlitzmäulige Fragestellerin",
+        "appearance": "Eine hochgewachsene Frau im hochgeschlossenen Trenchcoat mit weißer OP-Maske, die unter flackernden Straßenlaternen eine Schneiderschere hinter dem Rücken hält.",
+        "furry_appearance_override": "Eine große Füchsin im Trenchcoat mit weißer OP-Maske, die glänzende Schneiderscheren hinter dem Rücken verbirgt.",
+        "sensory_omen": "Abgemessene Absätze halten neben dir unter einer surrenden Laterne inne, während eine gedämpfte Stimme sanft fragt: ‚Watashi, kirei?‘ (‚Bin ich schön?‘).",
+        "gore_omen_override": "Blutrostige Polsterscheren schnappen auf, als sie die durchtränkte Maske abreißt und ein von Ohr zu Ohr aufgeschlitztes Grinsen entblößt.",
+        "lore_summary": "Japans berühmte Großstadtsage: Ein ‚Nein‘ provoziert sofortige Gewalt, bei ‚Ja‘ nimmt sie die Maske ab und fragt ‚Auch so noch?‘. Nur eine ausweichende Antwort (‚Durchschnittlich / So lala‘) oder verstreute Hartbonbons verwirren sie.",
+        "custom_taboo_rule": "Fängt Opfer in einer absoluten ‚Ja-oder-Nein‘- / ‚Rot-oder-Blau‘-Entscheidung; jede direkte Antwort erfüllt ihren Fluchvertrag.",
+        "custom_protocol": "Gib eine unverbindliche, mehrdeutige dritte Antwort (‚So lala‘, ‚Keines davon‘, ‚Ich bin spät dran‘), um die Vertragsschleife zu blockieren und {anchor_fixture} zu versiegeln.",
+        "disguise_alias": "Maskierte Frau im Trenchcoat",
+        "form_label": "Humanoider / Doppelgänger"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_noppera_bo",
+    "canonical_name": "Noppera-bō",
+    "subtitle": "The Faceless Streetlamp Spook",
+    "tradition_key": "japanese_yokai",
+    "tradition": "Japanese Yokai & Urban Legends",
+    "type": "entity",
+    "form": "humanoid_doppelganger",
+    "form_label": "Humanoid / Doppelganger",
+    "physicality": "non_corporeal",
+    "sapience": "sapient",
+    "disposition": "passive",
+    "non_hostile_temperament": "spook",
+    "uniqueness": "species",
+    "cooldown_days": 4,
+    "min_tier": 1,
+    "max_tier": 3,
+    "biomes": [
+      "transit",
+      "urban",
+      "commercial",
+      "hospital"
+    ],
+    "times": [
+      "night",
+      "dusk"
+    ],
+    "primary_element": "aether",
+    "offensive_element": null,
+    "weaknesses": [
+      "electric",
+      "fire"
+    ],
+    "resistances": [
+      "aether",
+      "ice"
+    ],
+    "immunities": [
+      "physical",
+      "ballistic"
+    ],
+    "combat_profile": {
+      "archetype": "Caster",
+      "hp_scale": 0.85,
+      "stat_weights": {
+        "STR": 1.0,
+        "AGI": 1.2,
+        "INT": 1.0,
+        "PER": 1.0,
+        "CHA": 1.3,
+        "END": 1.0,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "An ordinary-looking night pedestrian whose face, when wiped with a sleeve, is as smooth and featureless as a peeled egg.",
+    "furry_appearance_override": "A rain-coat-clad badger-therian bystander who lowers its scarf to expose a completely smooth, blank muzzle devoid of eyes or mouth.",
+    "sensory_omen": "Quiet, muffled sobbing echoes beneath a lone streetlamp from a bystander standing with their back turned.",
+    "gore_omen_override": "Quiet, muffled sobbing echoes beneath a lone streetlamp from a bystander standing with their back turned.",
+    "lore_summary": "Classic Mujina/Noppera-bō odokashi yokai who exist purely for the theatrical delight of startling night walkers—often working in pairs so the person you flee to wipes off their own face too!",
+    "taboo_id": "taboo_unflinching_courtesy",
+    "custom_taboo_rule": "Feeds strictly on startled gasps, flinching, and panicked flight; sprinting or shouting empowers its scare-aura.",
+    "custom_protocol": "Maintain an unflinching deadpan expression, step politely aside, and recite a calm threshold courtesy ('After you') before closing the seal.",
+    "is_therian_native": false,
+    "is_visceral_horror": false,
+    "disguise_profile": {
+      "disguise_alias": "Sobbing Turned-Away Pedestrian",
+      "cover_desc": "A hunched figure in an overcoat crying quietly beneath the lamp with their face hidden."
+    },
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "fried_tofu",
+      "white_incense"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Hantu Jalanan Wajah Rata",
+        "form_label": "Humanoid / Lembaga Kembar",
+        "appearance": "Pejalan kaki malam yang kelihatan biasa tetapi apabila wajahnya disapu dengan lengan baju, kulit mukanya licin dan kosong seumpama telur yang dikupas.",
+        "sensory_omen": "Esakan perlahan dan tertahan bergema di bawah lampu jalan terpencil daripada orang yang berdiri membelakangkan anda.",
+        "lore_summary": "Yōkai pengusik Mujina/Noppera-bō klasik yang wujud semata-mata demi keseronokan memeranjatkan pejalan kaki malam—sering berpakat berpasangan sehingga orang yang anda cari untuk meminta pertolongan turut menyapu wajahnya menjadi rata!",
+        "furry_appearance_override": "Pemerhati musang-luwak berkot hujan yang melorotkan selendangnya untuk mendedahkan muncung licin tanpa mata mahupun mulut.",
+        "gore_omen_override": "Esakan perlahan dan tertahan bergema di bawah lampu jalan terpencil daripada orang yang berdiri membelakangkan anda.",
+        "custom_taboo_rule": "Menyerap tenaga daripada jeritan terkejut, kegerunan, dan larian panik; memecut atau memekik hanya akan memperkasa aura ketakutannya.",
+        "custom_protocol": "Kekalkan wajah tenang tanpa riak, beri laluan dengan sopan ke tepi, dan lafazkan adat laluan dengan tenang ('Sila lalu') sebelum menutup meterai.",
+        "disguise_alias": "Orang Menangis yang Berpaling Belakang"
+      },
+      "pl": {
+        "subtitle": "Widmo z Latarni o Bezliciej Twarzy",
+        "form_label": "Humanoid / Sobowtór",
+        "appearance": "Pozornie zwyczajny nocny przechodzień, którego twarz po przetarciu rękawem okazuje się gładka i pozbawiona rysów niczym obrane jajko.",
+        "sensory_omen": "Cichy, stłumiony szloch niesie się spod samotnej latarni od odwróconego plecami przechodnia.",
+        "lore_summary": "Klasyczny japoński psotny yōkai odokashi (Mujina/Noppera-bō), którego celem jest wywołanie przerażenia u nocnych wędrowców – często działający w parach, tak że rzekomy wybawca, do którego uciekasz, również ściera sobie twarz!",
+        "furry_appearance_override": "Przechodzień o cechach borsuka w płaszczu przeciwdeszczowym, który opuszcza szal, odsłaniając całkowicie gładki pysk bez oczu i ust.",
+        "gore_omen_override": "Cichy, stłumiony szloch niesie się spod samotnej latarni od odwróconego plecami przechodnia.",
+        "custom_taboo_rule": "Żywi się исключительно westchnieniami grozy, drżeniem i ucieczką; bieg lub krzyk potęgują jego aurę zastraszenia.",
+        "custom_protocol": "Zachowaj kamienną twarz, ustąp grzecznie miejsca i wypowiedz spokojną formułę grzecznościową („Przodem”), zanim domkniesz pieczęć.",
+        "disguise_alias": "Szlochający Odwrócony Przechodzień"
+      },
+      "zh": {
+        "display_name": "无面妖（野篦坊）",
+        "subtitle": "街灯拭袖无五官惊吓妖",
+        "appearance": "看似寻常的夜行路人，抬袖拭脸的刹那，整张面孔光洁如剥壳鸡蛋般毫无五官。",
+        "furry_appearance_override": "披雨衣的獾兽人路人拉下围巾，露出连眼鼻口都彻底消失的光滑空白吻部。",
+        "sensory_omen": "孤零零的路灯下，背身而立的路人传出压抑低微的啜泣声。",
+        "gore_omen_override": "孤零零的路灯下，背身而立的路人传出压抑低微的啜泣声。",
+        "lore_summary": "经典的貉/野篦坊（Noppera-bō）惊吓系妖怪，纯粹以吓唬夜行人为乐——常成对设局，等你惊慌向另一名路人求助时，对方也会抹去五官问一句“是像这样吗？”。",
+        "custom_taboo_rule": "专以受惊喘息、瑟缩与恐慌奔逃为食；狂奔或惊叫都会强化其惊吓气场。",
+        "custom_protocol": "保持面无表情与镇定，礼貌侧身让道并轻念过路客套话（“请先过”），随后闭合封印。",
+        "disguise_alias": "背身啜泣的夜路行人",
+        "form_label": "人形拟态 / 替身怪"
+      },
+      "de": {
+        "display_name": "Noppera-bō",
+        "subtitle": "Der Gesichtslose Straßenlaternen-Schreck",
+        "appearance": "Ein scheinbar gewöhnlicher Nachtpassant, dessen Gesicht nach einem Wischen mit dem Ärmel glatt und merkmallos wie ein geschältes Ei ist.",
+        "furry_appearance_override": "Ein regenmanteltragender Dachs-Therian, der seinen Schal senkt und eine völlig glatte, augen- und mundlose Schnauze zeigt.",
+        "sensory_omen": "Leises, gedämpftes Schluchzen dringt unter einer einsamen Straßenlaterne von einer abgewandt stehenden Gestalt herüber.",
+        "gore_omen_override": "Leises, gedämpftes Schluchzen dringt unter einer einsamen Straßenlaterne von einer abgewandt stehenden Gestalt herüber.",
+        "lore_summary": "Klassische Mujina-/Noppera-bō-Schreck-Yōkai, die allein für das theatralische Vergnügen leben, Nachtwanderer zu erschrecken – oft zu zweit, sodass auch der Helfer, zu dem man flieht, sich das Gesicht abwischt.",
+        "custom_taboo_rule": "Nährt sich ausschließlich von erschrockenem Keuchen, Zusammenzucken und panischer Flucht; Rennen oder Schreien stärkt seine Schreckensaura.",
+        "custom_protocol": "Bewahre eine reglose Miene, tritt höflich zur Seite und sprich einen ruhigen Schwellengruß (‚Nach Ihnen‘), bevor das Siegel geschlossen wird.",
+        "disguise_alias": "Abgewandt schluchzender Passant",
+        "form_label": "Humanoider / Doppelgänger"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_kappa",
+    "canonical_name": "Kappa",
+    "subtitle": "The Dish-Crowned River Wrestler",
+    "tradition_key": "japanese_yokai",
+    "tradition": "Japanese Yokai & Urban Legends",
+    "type": "entity",
+    "form": "folklore_chimera",
+    "form_label": "Folklore Chimera",
+    "physicality": "corporeal",
+    "sapience": "sapient",
+    "disposition": "reactive",
+    "non_hostile_temperament": "mischievous",
+    "uniqueness": "species",
+    "cooldown_days": 4,
+    "min_tier": 1,
+    "max_tier": 4,
+    "biomes": [
+      "coastal",
+      "nature",
+      "urban"
+    ],
+    "times": [
+      "dusk",
+      "night",
+      "any"
+    ],
+    "primary_element": "water",
+    "offensive_element": "water",
+    "weaknesses": [
+      "electric",
+      "earth"
+    ],
+    "resistances": [
+      "water",
+      "physical"
+    ],
+    "immunities": [],
+    "combat_profile": {
+      "archetype": "Brute",
+      "hp_scale": 1.1,
+      "stat_weights": {
+        "STR": 1.35,
+        "AGI": 1.0,
+        "INT": 1.0,
+        "PER": 1.0,
+        "CHA": 1.1,
+        "END": 1.2,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "A webbed, tortoise-shelled amphibious yokai with a water-filled depression (sara) gleaming atop its crown, eager for sumo challenges and cucumbers.",
+    "furry_appearance_override": "A webbed, tortoise-shelled amphibious yokai with a water-filled depression (sara) gleaming atop its crown, eager for sumo challenges and cucumbers.",
+    "sensory_omen": "River-water footprints slap along the embankment alongside the crisp smell of fresh sliced cucumber and wet reed-moss.",
+    "gore_omen_override": "River-water footprints slap along the embankment alongside the crisp smell of fresh sliced cucumber and wet reed-moss.",
+    "lore_summary": "Notorious Japanese water yokai of immense wrestling strength whose entire power resides in the sacred water held in its head-dish. Bound by strict etiquette, bowing deeply compels the Kappa to bow back and spill its dish.",
+    "taboo_id": "taboo_cucumber_courtesy",
+    "custom_taboo_rule": "Draws immense aquatic strength from the water pooled in its cranial dish or basin; grappling it head-on is suicidal.",
+    "custom_protocol": "Offer a carved cucumber or bow deeply so it politely returns the bow—spilling its cranial water—before sealing {anchor_fixture}.",
+    "is_therian_native": true,
+    "is_visceral_horror": false,
+    "disguise_profile": null,
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "fresh_cucumber"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Gusti Sungai Berkepala Mangkuk",
+        "form_label": "Kamera Folklor",
+        "appearance": "Yōkai amfibia berkaki renang dan bercengkerang penyu dengan takungan air (sara) berkilau di atas ubun-ubunnya, gemar mencabar gusti sumo dan memakan timun.",
+        "sensory_omen": "Kesan tapak kaki basah berdepek di sepanjang tebing sungai bersama bau rangup hirisan timun segar dan lumut lembap.",
+        "lore_summary": "Yōkai air Jepun yang terkenal dengan kekuatan gusti yang amat dahsyat, di mana seluruh tenaganya tersimpan di dalam air suci pada lekuk kepalanya. Terikat dengan adat sopan santun yang ketat, tunduk hormat kepadanya memaksanya membalas tunduk lalu menumpahkan air tersebut.",
+        "furry_appearance_override": "Yōkai amfibia berkaki renang dan bercengkerang penyu dengan takungan air (sara) berkilau di atas ubun-ubunnya, gemar mencabar gusti sumo dan memakan timun.",
+        "gore_omen_override": "Kesan tapak kaki basah berdepek di sepanjang tebing sungai bersama bau rangup hirisan timun segar dan lumut lembap.",
+        "custom_taboo_rule": "Meraih kekuatan akuatik luar biasa daripada air yang bertakung di lekuk kepalanya; bergusti dengannya secara bersemuka adalah maut semata-mata.",
+        "custom_protocol": "Hulurkan timun yang diukir atau tunduk hormat sedalam-dalamnya agar ia membalas tunduk—menumpahkan air di kepalanya—sebelum memeterai {anchor_fixture}."
+      },
+      "pl": {
+        "subtitle": "Rzeczny Zapaśnik o Misyjnej Koronie",
+        "form_label": "Chimera Folklorystyczna",
+        "appearance": "Płazowaty yōkai o błoniastych palcach i żółwiej skorupie, z lśniącym zagłębieniem wypełnionym wodą (sara) na czubku głowy, żądny wyzwań sumo i ogórków.",
+        "sensory_omen": "Mokre ślady stóp plaskają wzdłuż nabrzeża, a w powietrzu unosi się rześki zapach świeżo krojonego ogórka i wilgotnego mchu.",
+        "lore_summary": "Słynny japoński potwór wodny o niezwykłej sile zapaśniczej, której źródło tkwi w świętej wodzie w czaszkowej miseczce. Przestrzegając surowej etykiety, zmuszony jest odwzajemnić głęboki ukłon, wylewając przy tym zawartość misy.",
+        "furry_appearance_override": "Płazowaty yōkai o błoniastych palcach i żółwiej skorupie, z lśniącym zagłębieniem wypełnionym wodą (sara) na czubku głowy, żądny wyzwań sumo i ogórków.",
+        "gore_omen_override": "Mokre ślady stóp plaskają wzdłuż nabrzeża, a w powietrzu unosi się rześki zapach świeżo krojonego ogórka i wilgotnego mchu.",
+        "custom_taboo_rule": "Czerpie potężną wodną siłę z wody zebranej w zagłębieniu głowy; walka wręcz jest śmiertelnie niebezpieczna.",
+        "custom_protocol": "Zaoferuj rzeźbionego ogórka lub złóż głęboki ukłon, by odwzajemnił gest i wylał wodę z głowy, nim zapieczętujesz {anchor_fixture}."
+      },
+      "zh": {
+        "display_name": "河童",
+        "subtitle": "顶皿盛水好礼相扑妖",
+        "appearance": "手足生蹼、背负龟甲的两栖妖怪，头顶凹皿（皿水）水光盈盈，酷爱相扑较量与清脆黄瓜。",
+        "furry_appearance_override": "手足生蹼、背负龟甲的两栖妖怪，头顶凹皿（皿水）水光盈盈，酷爱相扑较量与清脆黄瓜。",
+        "sensory_omen": "湿漉漉的蹼足水印拍打河堤，空气里飘着现切黄瓜的清香与水苔腥气。",
+        "gore_omen_override": "湿漉漉的蹼足水印拍打河堤，空气里飘着现切黄瓜的清香与水苔腥气。",
+        "lore_summary": "日本家喻户晓的怪力水妖，一身神力尽数源自头顶凹皿中的圣水。因恪守礼节，只要向河童深深鞠躬，它便会依礼回拜，令顶皿之水倾洒而力气尽失。",
+        "custom_taboo_rule": "神力源自头顶水皿中盛满的河水；正面硬拼角力无异于自寻死路。",
+        "custom_protocol": "奉上刻名黄瓜或向其深深鞠躬，诱使其回礼洒空顶皿之水，趁机封印{anchor_fixture}。",
+        "form_label": "民俗奇美拉"
+      },
+      "de": {
+        "display_name": "Kappa",
+        "subtitle": "Der Schalenbekrönte Flussringer",
+        "appearance": "Ein schwimmhäutiger, schildkrötengepanzerter Amphibien-Yōkai mit wassergefüllter Scheitelschale (Sara), stets begierig auf Sumo-Ringen und Gurken.",
+        "furry_appearance_override": "Ein schwimmhäutiger, schildkrötengepanzerter Amphibien-Yōkai mit wassergefüllter Scheitelschale (Sara), stets begierig auf Sumo-Ringen und Gurken.",
+        "sensory_omen": "Nasse Fußabdrücke patschen am Uferdamm entlang, begleitet vom frischen Duft geschnittener Gurken und feuchtem Schilfmoos.",
+        "gore_omen_override": "Nasse Fußabdrücke patschen am Uferdamm entlang, begleitet vom frischen Duft geschnittener Gurken und feuchtem Schilfmoos.",
+        "lore_summary": "Berüchtigter japanischer Wasser-Yōkai von gewaltiger Ringkraft, dessen gesamte Macht im heiligen Wasser seiner Kopfschale ruht. Da er strenger Etikette folgt, zwingt eine tiefe Verbeugung ihn zum Gegengruß, wodurch seine Schale ausläuft.",
+        "custom_taboo_rule": "Schöpft enorme Wasserkraft aus der Flüssigkeit in seiner Scheitelschale; ein frontaler Ringkampf ist lebensmüde.",
+        "custom_protocol": "Reiche eine geritzte Gurke oder verbeuge dich tief, damit er höflich zurückgrüßt und sein Scheitelwasser verschüttet, ehe {anchor_fixture} versiegelt wird.",
+        "form_label": "Folklore-Chimäre"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_yuki_onna",
+    "canonical_name": "Yuki-onna",
+    "subtitle": "The Zero-Kelvin Blizzard Bride",
+    "tradition_key": "japanese_yokai",
+    "tradition": "Japanese Yokai & Urban Legends",
+    "type": "entity",
+    "form": "spectral_apparition",
+    "form_label": "Spectral Apparition",
+    "physicality": "non_corporeal",
+    "sapience": "sapient",
+    "disposition": "hostile",
+    "non_hostile_temperament": "",
+    "uniqueness": "singular",
+    "cooldown_days": 4,
+    "min_tier": 3,
+    "max_tier": 5,
+    "biomes": [
+      "nature",
+      "shrine",
+      "urban",
+      "coastal"
+    ],
+    "times": [
+      "night"
+    ],
+    "primary_element": "ice",
+    "offensive_element": "ice",
+    "weaknesses": [
+      "fire",
+      "electric"
+    ],
+    "resistances": [
+      "ice",
+      "wind",
+      "water"
+    ],
+    "immunities": [
+      "physical",
+      "ballistic"
+    ],
+    "combat_profile": {
+      "archetype": "Caster",
+      "hp_scale": 1.2,
+      "stat_weights": {
+        "STR": 1.0,
+        "AGI": 1.2,
+        "INT": 1.4,
+        "PER": 1.0,
+        "CHA": 1.3,
+        "END": 1.0,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "A serene, snow-pale woman in an uncreased white kimono gliding over frost without leaving a single footprint.",
+    "furry_appearance_override": "A luminous snow-leopard spirit in a frost-woven white kimono gliding inches above the ice without leaving a pawprint.",
+    "sensory_omen": "Ambient temperature plummets below freezing in seconds as silent diamond-dust snow swirls indoors.",
+    "gore_omen_override": "Ambient temperature plummets below freezing in seconds as silent diamond-dust snow swirls indoors.",
+    "lore_summary": "The lethal Snow Woman of Japanese folklore who freezes stranded travelers with a single sigh, bound by oath-keeping taboos and aversion to hearth-fire.",
+    "taboo_id": "taboo_breath_hold",
+    "custom_taboo_rule": "Locks onto warm spoken breath and broken oaths to exhale lethal frost; kindling dry hearth-heat while masking your breath wards her off.",
+    "custom_protocol": "Ignite a steady thermal ward while holding your breath silent to collapse her localized whiteout.",
+    "is_therian_native": false,
+    "is_visceral_horror": false,
+    "disguise_profile": {
+      "disguise_alias": "Shoeless Woman in White Coat",
+      "cover_desc": "A pale traveler standing calmly in the cold without visible breath condensation."
+    },
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "white_incense"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Pengantin Ribut Salji Sifar Kelvin",
+        "form_label": "Penampakan Roh Ghaib",
+        "appearance": "Seorang wanita tenang berkulit putih salji berkimono putih tanpa sebarang kedutan, meluncur di atas fros tanpa meninggalkan walau secebis kesan tapak kaki.",
+        "sensory_omen": "Suhu persekitaran merudum ke takat beku dalam beberapa saat tatkala debu salji halus berpusing senyap di dalam bilik.",
+        "lore_summary": "Wanita Salji yang mematikan dalam cerita rakyat Jepun yang membekukan pengembara terdampar dengan satu hembusan nafas, terikat dengan pantang larang sumpah janji dan alahan terhadap haba perapian.",
+        "furry_appearance_override": "Roh harimau salji bercahaya dalam kimono putih bersulam fros melayang beberapa inci di atas ais tanpa meninggalkan bekas tapak kaki.",
+        "gore_omen_override": "Suhu persekitaran merudum ke takat beku dalam beberapa saat tatkala debu salji halus berpusing senyap di dalam bilik.",
+        "custom_taboo_rule": "Mengunci sasaran melalui hembusan nafas hangat yang dituturkan dan sumpah yang dimungkiri untuk melepaskan fros maut; menyalakan haba perapian sambil menutup nafas akan menolaknya.",
+        "custom_protocol": "Nyalakan benteng haba yang stabil sambil menahan nafas senyap untuk meleraikan ribut salji tempatannya.",
+        "disguise_alias": "Pengembara Salji Terperangkap"
+      },
+      "pl": {
+        "subtitle": "Śnieżna Panna Bezwzględnego Mrozu",
+        "form_label": "Widmowa Zjawa",
+        "appearance": "Posągowa, biała jak śnieg kobieta w nieskazitelnym białym kimonie, sunąca ponad szronem bez pozostawiania śladów stóp.",
+        "sensory_omen": "Temperatura otoczenia spada w ułamku sekundy poniżej zera, a wewnątrz pomieszczenia wiruje cichy diamentowy pył śnieżny.",
+        "lore_summary": "Zabójcza Kobieta Śniegu z japońskich legend, zamrażająca zbłąkanych wędrowców jednym tchnieniem, związana tabu dotrzymywania obietnic i niechęcią do ciepła ogniska.",
+        "furry_appearance_override": "Świetlisty duch irbisa śnieżnego w utkanym ze szronu kimonie, sunący tuż nad lodem bez zostawiania tropu łap.",
+        "gore_omen_override": "Temperatura otoczenia spada w ułamku sekundy poniżej zera, a wewnątrz pomieszczenia wiruje cichy diamentowy pył śnieżny.",
+        "custom_taboo_rule": "Namierza cel po ciepłym oddechu i złamanych przysięgach, by uderzyć mrozem; ciepło paleniska i powstrzymanie tchu odpierają jej atak.",
+        "custom_protocol": "Rozpal stabilną barierę termiczną, wstrzymując w milczeniu oddech, aby zwinąć jej lokalną zamieć.",
+        "disguise_alias": "Zbłąkana Pątniczka w Zamieci"
+      },
+      "zh": {
+        "display_name": "雪女",
+        "subtitle": "绝对零度吹雪新娘",
+        "appearance": "身披素白无褶和服、神色清冷的雪肤女子，踏霜滑行却在雪地上不留半点足迹。",
+        "furry_appearance_override": "身披霜织素白和服的莹白雪豹灵体，贴冰无声滑行而不留一枚爪印。",
+        "sensory_omen": "室温在数秒内骤降至冰点以下，无声钻石星尘般的冰晶在室内凭空旋舞。",
+        "gore_omen_override": "室温在数秒内骤降至冰点以下，无声钻石星尘般的冰晶在室内凭空旋舞。",
+        "lore_summary": "日本民间传说中一息便可冰封迷途旅人的寒雪幽魂，受誓约禁忌约束，唯独厌惧炉火暖焰。",
+        "custom_taboo_rule": "借温热吐息与违誓之言锁定猎物并吐出致命寒霜；点燃干燥炉火并屏住呼吸可抵御其寒威。",
+        "custom_protocol": "点燃稳定热源护阵并屏息静气，瓦解其局部白毛风领域。",
+        "disguise_alias": "赤足白大衣女子",
+        "form_label": "灵体幽影"
+      },
+      "de": {
+        "display_name": "Yuki-onna",
+        "subtitle": "Die Null-Kelvin-Schneesturmbraut",
+        "appearance": "Eine gelassene, schneeblasse Frau in faltenlosem weißem Kimono, die über den Frost gleitet, ohne einen einzigen Fußabdruck zu hinterlassen.",
+        "furry_appearance_override": "Ein leuchtender Schneeleoparden-Geist im frostgewebten weißen Kimono, der spurlos dicht über das Eis schwebt.",
+        "sensory_omen": "Die Raumtemperatur stürzt binnen Sekunden unter den Gefrierpunkt, während lautloser Diamantstaubschnee im Inneren wirbelt.",
+        "gore_omen_override": "Die Raumtemperatur stürzt binnen Sekunden unter den Gefrierpunkt, während lautloser Diamantstaubschnee im Inneren wirbelt.",
+        "lore_summary": "Die tödliche Schneefrau der japanischen Folklore, die gestrandete Wanderer mit einem Hauch einfriert, gebunden an Eid-Tabus und voller Abscheu gegen Herdfeuer.",
+        "custom_taboo_rule": "Peilt warmen Sprechatem und gebrochene Eide an, um tödlichen Frost auszuhauchen; trockene Herdwärme und verdeckter Atem halten sie fern.",
+        "custom_protocol": "Entzünde einen beständigen Wärmebann und halte lautlos den Atem an, um ihren lokalen Schneesturm kollabieren zu lassen.",
+        "disguise_alias": "Barfüßige Frau im weißen Mantel",
+        "form_label": "Spektrale Erscheinung"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_rokurokubi",
+    "canonical_name": "Rokurokubi",
+    "subtitle": "The Lamp-Oil Long-Necked Sleeper",
+    "tradition_key": "japanese_yokai",
+    "tradition": "Japanese Yokai & Urban Legends",
+    "type": "entity",
+    "form": "humanoid_doppelganger",
+    "form_label": "Humanoid / Doppelganger",
+    "physicality": "corporeal",
+    "sapience": "compulsive",
+    "disposition": "passive",
+    "non_hostile_temperament": "spook",
+    "uniqueness": "species",
+    "cooldown_days": 4,
+    "min_tier": 1,
+    "max_tier": 3,
+    "biomes": [
+      "commercial",
+      "urban",
+      "hospital",
+      "shrine"
+    ],
+    "times": [
+      "night"
+    ],
+    "primary_element": "wind",
+    "offensive_element": null,
+    "weaknesses": [
+      "earth",
+      "electric"
+    ],
+    "resistances": [
+      "wind",
+      "aether"
+    ],
+    "immunities": [],
+    "combat_profile": {
+      "archetype": "Stalker",
+      "hp_scale": 0.9,
+      "stat_weights": {
+        "STR": 1.0,
+        "AGI": 1.25,
+        "INT": 1.0,
+        "PER": 1.35,
+        "CHA": 1.0,
+        "END": 1.0,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "A seemingly ordinary sleeper whose neck stretches like a serpentine silk ribbon around corners at midnight to lap up lamp-oil and spy on passersby.",
+    "furry_appearance_override": "A kimono-clad crane-spirit whose neck elongates impossibly down corridors past midnight to peer around doorframes.",
+    "sensory_omen": "Paper screens rustle softly overhead as oil lamps dim and a floating shadow snakes three rooms away from a sleeping silhouette.",
+    "gore_omen_override": "Paper screens rustle softly overhead as oil lamps dim and a floating shadow snakes three rooms away from a sleeping silhouette.",
+    "lore_summary": "A compulsive nocturnal yokai often unaware of its own condition by daylight, stretching its neck while its body slumbers to drink lamp oil and startle night owls.",
+    "taboo_id": "taboo_unflinching_courtesy",
+    "custom_taboo_rule": "Feeds strictly on startled gasps, flinching, and panicked flight; sprinting or shouting empowers its scare-aura.",
+    "custom_protocol": "Maintain an unflinching deadpan expression, step politely aside, and recite a calm threshold courtesy ('After you') before closing the seal.",
+    "is_therian_native": false,
+    "is_visceral_horror": false,
+    "disguise_profile": {
+      "disguise_alias": "Dozing Night-Shift Clerk",
+      "cover_desc": "A drowsy figure resting with folded arms behind a dim screen."
+    },
+    "tether_profile": {
+      "vessel_name": "Slumbering Torso Anchor",
+      "sever_stat": "PER",
+      "tether_hint": "Shifting its sleeping body a foot to the side prevents the stretched neck from snapping back freely!"
+    },
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "white_incense",
+      "fried_tofu"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Penyedut Minyak Pelita Berleher Panjang",
+        "form_label": "Humanoid / Lembaga Kembar",
+        "appearance": "Seorang yang kelihatan biasa sedang tidur lena di mana lehernya meregang seperti reben sutera berliku melepasi sudut bilik pada tengah malam untuk menjilat minyak pelita dan mengintip pejalan malam.",
+        "sensory_omen": "Pintu tabir kertas berdesir perlahan di atas kepala tatkala pelita minyak malap dan bayang terapung menjalar tiga bilik jauhnya dari siluet tidur.",
+        "lore_summary": "Yōkai malam kompulsif yang sering tidak menyedari keadaannya sendiri pada waktu siang, meregangkan lehernya semasa tubuhnya lena untuk meminum minyak pelita dan memeranjatkan mereka yang berjaga.",
+        "furry_appearance_override": "Semangat bangau berkimono yang lehernya memanjang luar biasa di sepanjang koridor melepasi tengah malam untuk mengintai di celah bingkai pintu.",
+        "gore_omen_override": "Pintu tabir kertas berdesir perlahan di atas kepala tatkala pelita minyak malap dan bayang terapung menjalar tiga bilik jauhnya dari siluet tidur.",
+        "custom_taboo_rule": "Menyerap tenaga daripada jeritan terkejut, kegerunan, dan larian panik; memecut atau memekik hanya akan memperkasa aura ketakutannya.",
+        "custom_protocol": "Kekalkan wajah tenang tanpa riak, beri laluan dengan sopan ke tepi, dan lafazkan adat laluan dengan tenang ('Sila lalu') sebelum menutup meterai.",
+        "disguise_alias": "Kerani Giliran Malam yang Terlelap",
+        "tether_vessel": "Sauh Batang Tubuh yang Lena"
+      },
+      "pl": {
+        "subtitle": "Długoszyi Śpioch Spijający Olej z Lamp",
+        "form_label": "Humanoid / Sobowtór",
+        "appearance": "Pozornie zwyczajny śpioch, którego szyja rozciąga się o północy niczym wężowa jedwabna wstęga wokół narożników, zlizując olej z lamp i szpiegując przechodniów.",
+        "sensory_omen": "Papierowe parawany szeleszczą cicho pod sufitem, lampy oliwne przygasają, a płynący cień wije się trzy pokoje dalej od śpiącej sylwetki.",
+        "lore_summary": "Nocny yōkai często nieświadomy swej natury za dnia, wyciągający szyję we śnie, by pić olej z lamp i straszyć nocne marki.",
+        "furry_appearance_override": "Żurawi duch w kimonie, którego szyja wydłuża się nieprawdopodobnie wzdłuż korytarzy po północy, zaglądając przez framugi drzwi.",
+        "gore_omen_override": "Papierowe parawany szeleszczą cicho pod sufitem, lampy oliwne przygasają, a płynący cień wije się trzy pokoje dalej od śpiącej sylwetki.",
+        "custom_taboo_rule": "Żywi się исключительно westchnieniami grozy, drżeniem i ucieczką; bieg lub krzyk potęgują jego aurę zastraszenia.",
+        "custom_protocol": "Zachowaj kamienną twarz, ustąp grzecznie miejsca i wypowiedz spokojną formułę grzecznościową („Przodem”), zanim domkniesz pieczęć.",
+        "disguise_alias": "Drzemiący Pracownik Nocnej Zmiany",
+        "tether_vessel": "Kotwica Uśpionego Ciała"
+      },
+      "zh": {
+        "display_name": "辘轳首（飞头长颈妖）",
+        "subtitle": "午夜舔油蛇颈眠客",
+        "appearance": "白昼看似常人的熟睡者，午夜时脖颈如柔滑丝带般蜿蜒探过墙角，偷舐灯油并窥视夜行客。",
+        "furry_appearance_override": "身着和服的鹤灵，午夜过后修长脖颈不可思议地穿过长廊拐角窥探门扉。",
+        "sensory_omen": "头顶障子纸门沙沙轻响，油灯无故黯淡，一道悬空脖影自三间房外的熟睡躯体蜿蜒伸来。",
+        "gore_omen_override": "头顶障子纸门沙沙轻响，油灯无故黯淡，一道悬空脖影自三间房外的熟睡躯体蜿蜒伸来。",
+        "lore_summary": "白昼往往不自知异状的夜行妖怪，躯体酣眠时脖颈自动伸长啜饮灯油、惊吓夜猫子。",
+        "custom_taboo_rule": "专以受惊喘息、瑟缩与恐慌奔逃为食；狂奔或惊叫都会强化其惊吓气场。",
+        "custom_protocol": "保持面无表情与镇定，礼貌侧身让道并轻念过路客套话（“请先过”），随后闭合封印。",
+        "disguise_alias": "打盹的值夜班店员",
+        "tether_vessel": "酣眠躯干本源锚体",
+        "form_label": "人形拟态 / 替身怪"
+      },
+      "de": {
+        "display_name": "Rokurokubi",
+        "subtitle": "Der Lampenöl-Langhalsschläfer",
+        "appearance": "Ein scheinbar gewöhnlicher Schläfer, dessen Hals sich um Mitternacht wie ein seidiges Schlangenband um Ecken windet, um Lampenöl zu schlürfen und Passanten zu beobachten.",
+        "furry_appearance_override": "Ein kimonotragender Kranichgeist, dessen Hals sich nach Mitternacht unmöglich weit durch Korridore streckt, um um Türrahmen zu spähen.",
+        "sensory_omen": "Papierschiebetüren rascheln leise in der Höhe, Öllampen flackern dunkel, und ein schwebender Schatten schlängelt sich drei Zimmer weit von einem schlafenden Körper her.",
+        "gore_omen_override": "Papierschiebetüren rascheln leise in der Höhe, Öllampen flackern dunkel, und ein schwebender Schatten schlängelt sich drei Zimmer weit von einem schlafenden Körper her.",
+        "lore_summary": "Ein zwanghafter Nacht-Yōkai, der tagsüber oft nichts von seiner Natur ahnt und im Schlaf seinen Hals reckt, um Lampenöl zu trinken und Nachtschwärmer zu erschrecken.",
+        "custom_taboo_rule": "Nährt sich ausschließlich von erschrockenem Keuchen, Zusammenzucken und panischer Flucht; Rennen oder Schreien stärkt seine Schreckensaura.",
+        "custom_protocol": "Bewahre eine reglose Miene, tritt höflich zur Seite und sprich einen ruhigen Schwellengruß (‚Nach Ihnen‘), bevor das Siegel geschlossen wird.",
+        "disguise_alias": "Dösender Nachtschicht-Angestellter",
+        "tether_vessel": "Schlummernder Rumpfanker",
+        "form_label": "Humanoider / Doppelgänger"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_karakasa_kozo",
+    "canonical_name": "Karakasa-kozō",
+    "subtitle": "The One-Eyed Hopping Umbrella",
+    "tradition_key": "japanese_yokai",
+    "tradition": "Japanese Yokai & Urban Legends",
+    "type": "entity",
+    "form": "origami_effigy",
+    "form_label": "Paper / Shikigami Effigy",
+    "physicality": "corporeal",
+    "sapience": "compulsive",
+    "disposition": "passive",
+    "non_hostile_temperament": "spook",
+    "uniqueness": "species",
+    "cooldown_days": 4,
+    "min_tier": 1,
+    "max_tier": 2,
+    "biomes": [
+      "shrine",
+      "urban",
+      "commercial",
+      "transit"
+    ],
+    "times": [
+      "night",
+      "dusk"
+    ],
+    "primary_element": "wind",
+    "offensive_element": null,
+    "weaknesses": [
+      "fire",
+      "earth"
+    ],
+    "resistances": [
+      "wind",
+      "water"
+    ],
+    "immunities": [],
+    "combat_profile": {
+      "archetype": "Stalker",
+      "hp_scale": 0.8,
+      "stat_weights": {
+        "STR": 1.0,
+        "AGI": 1.35,
+        "INT": 1.0,
+        "PER": 1.0,
+        "CHA": 1.0,
+        "END": 1.0,
+        "LUK": 1.25
+      }
+    },
+    "appearance": "A hundred-year-old oiled-paper umbrella hopping merrily on a single wooden geta-clog leg with one huge blinking eye and a long playful tongue.",
+    "furry_appearance_override": "A hundred-year-old oiled-paper umbrella hopping merrily on a single wooden geta-clog leg with one huge blinking eye and a long playful tongue.",
+    "sensory_omen": "A cheerful *karan-koron* single-clog hop echoes down the rain-slick alley right before an umbrella snaps open in your face.",
+    "gore_omen_override": "A cheerful *karan-koron* single-clog hop echoes down the rain-slick alley right before an umbrella snaps open in your face.",
+    "lore_summary": "A beloved tsukumogami spook-spirit with zero malice whose entire purpose in life is popping out on rainy nights to deliver a harmless damp lick and win a startled gasp.",
+    "taboo_id": "taboo_unflinching_courtesy",
+    "custom_taboo_rule": "Feeds strictly on startled gasps, flinching, and panicked flight; sprinting or shouting empowers its scare-aura.",
+    "custom_protocol": "Maintain an unflinching deadpan expression, step politely aside, and recite a calm threshold courtesy ('After you') before closing the seal.",
+    "is_therian_native": false,
+    "is_visceral_horror": false,
+    "disguise_profile": {
+      "disguise_alias": "Forgotten Oiled-Paper Umbrella",
+      "cover_desc": "An old bamboo-ribbed umbrella leaning suspiciously upright in an empty rack."
+    },
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "white_incense",
+      "sweet_milk"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Payung Melompat Bermata Satu",
+        "form_label": "Patung Kertas / Shikigami",
+        "appearance": "Payung kertas minyak berusia seratus tahun yang melompat riang di atas sebelah kaki terompah geta kayu dengan satu mata besar berkelip dan lidah merah panjang yang nakal.",
+        "sensory_omen": "Bunyi ketukan riang 'karan-koron' terompah tunggal bergema di lorong basah hujan sejurus sebelum payung terbuka mengejut di hadapan wajah anda.",
+        "lore_summary": "Semangat tsukumogami yang disayangi tanpa niat jahat, di mana seluruh tujuan hidupnya adalah melompat keluar pada malam hujan untuk menjilat basah tanpa bahaya dan memenangi jeritan terkejut.",
+        "furry_appearance_override": "Payung kertas minyak berusia seratus tahun yang melompat riang di atas sebelah kaki terompah geta kayu dengan satu mata besar berkelip dan lidah merah panjang yang nakal.",
+        "gore_omen_override": "Bunyi ketukan riang 'karan-koron' terompah tunggal bergema di lorong basah hujan sejurus sebelum payung terbuka mengejut di hadapan wajah anda.",
+        "custom_taboo_rule": "Menyerap tenaga daripada jeritan terkejut, kegerunan, dan larian panik; memecut atau memekik hanya akan memperkasa aura ketakutannya.",
+        "custom_protocol": "Kekalkan wajah tenang tanpa riak, beri laluan dengan sopan ke tepi, dan lafazkan adat laluan dengan tenang ('Sila lalu') sebelum menutup meterai.",
+        "disguise_alias": "Payung Kertas Minyak Terbiar"
+      },
+      "pl": {
+        "subtitle": "Jednooki Skaczący Parasol",
+        "form_label": "Kukła z Papieru / Shikigami",
+        "appearance": "Stuletni parasol z olejowanego papieru skaczący wesoło na nodze w pojedynczym drewnianym chodaku geta, z wielkim mrugającym okiem i długim, swawolnym językiem.",
+        "sensory_omen": "Radosny stukot pojedynczego chodaka „karan-koron” niesie się po deszczowej alejce tuż przed tym, jak parasol otwiera się gwałtownie przed twoją twarzą.",
+        "lore_summary": "Powszechnie lubiany duch tsukumogami pozbawiony złośliwości, którego jedynym celem jest wyskakiwanie w deszczowe noce, by nieszkodliwie liznąć wędrowca i wywołać okrzyk zaskoczenia.",
+        "furry_appearance_override": "Stuletni parasol z olejowanego papieru skaczący wesoło na nodze w pojedynczym drewnianym chodaku geta, z wielkim mrugającym okiem i długim, swawolnym językiem.",
+        "gore_omen_override": "Radosny stukot pojedynczego chodaka „karan-koron” niesie się po deszczowej alejce tuż przed tym, jak parasol otwiera się gwałtownie przed twoją twarzą.",
+        "custom_taboo_rule": "Żywi się исключительно westchnieniami grozy, drżeniem i ucieczką; bieg lub krzyk potęgują jego aurę zastraszenia.",
+        "custom_protocol": "Zachowaj kamienną twarz, ustąp grzecznie miejsca i wypowiedz spokojną formułę grzecznościową („Przodem”), zanim domkniesz pieczęć.",
+        "disguise_alias": "Zapomniany Parasol z Olejowanego Papieru"
+      },
+      "zh": {
+        "display_name": "唐伞小僧",
+        "subtitle": "独眼单屐跳跳古纸伞",
+        "appearance": "历经百年的油纸老伞，踩着单只木屐欢快蹦跳，伞面睁着一只骨碌大眼并吐出长舌。",
+        "furry_appearance_override": "历经百年的油纸老伞，踩着单只木屐欢快蹦跳，伞面睁着一只骨碌大眼并吐出长舌。",
+        "sensory_omen": "雨夜湿巷里传来欢快的“咔啦哐啷”单屐跳跃声，冷不防一把古纸伞贴脸弹开。",
+        "gore_omen_override": "雨夜湿巷里传来欢快的“咔啦哐啷”单屐跳跃声，冷不防一把古纸伞贴脸弹开。",
+        "lore_summary": "深受喜爱的百年付丧神惊吓妖怪，毫无杀意，毕生乐趣就是在雨夜突然蹦出来湿漉漉舔人一下、讨一声惊呼。",
+        "custom_taboo_rule": "专以受惊喘息、瑟缩与恐慌奔逃为食；狂奔或惊叫都会强化其惊吓气场。",
+        "custom_protocol": "保持面无表情与镇定，礼貌侧身让道并轻念过路客套话（“请先过”），随后闭合封印。",
+        "disguise_alias": "被遗忘的陈旧油纸伞",
+        "form_label": "纸人 / 式神偶"
+      },
+      "de": {
+        "display_name": "Karakasa-kozō",
+        "subtitle": "Der Einäugige Hüpfende Papierschirm",
+        "appearance": "Ein hundertjähriger Ölpapierschirm, der fröhlich auf einem einzelnen Holz-Geta-Bein hüpft, mit einem riesigen blinzelnden Auge und langer verspielter Zunge.",
+        "furry_appearance_override": "Ein hundertjähriger Ölpapierschirm, der fröhlich auf einem einzelnen Holz-Geta-Bein hüpft, mit einem riesigen blinzelnden Auge und langer verspielter Zunge.",
+        "sensory_omen": "Ein vergnügtes *Karan-koron*-Einbeinhüpfen hallt durch die regennasse Gasse, kurz bevor ein Schirm direkt vor deinem Gesicht aufspringt.",
+        "gore_omen_override": "Ein vergnügtes *Karan-koron*-Einbeinhüpfen hallt durch die regennasse Gasse, kurz bevor ein Schirm direkt vor deinem Gesicht aufspringt.",
+        "lore_summary": "Ein beliebter Tsukumogami-Schreckgeist ohne jede Bosheit, dessen ganzer Lebenssinn darin besteht, in Regennächten hervorzuspringen, harmlos zuzulecken und ein erschrockenes Keuchen zu ernten.",
+        "custom_taboo_rule": "Nährt sich ausschließlich von erschrockenem Keuchen, Zusammenzucken und panischer Flucht; Rennen oder Schreien stärkt seine Schreckensaura.",
+        "custom_protocol": "Bewahre eine reglose Miene, tritt höflich zur Seite und sprich einen ruhigen Schwellengruß (‚Nach Ihnen‘), bevor das Siegel geschlossen wird.",
+        "disguise_alias": "Vergessener Ölpapierschirm",
+        "form_label": "Papier- / Shikigami-Bildnis"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_azukiarai",
+    "canonical_name": "Azukiarai",
+    "subtitle": "The Culvert Bean-Washing Spirit",
+    "tradition_key": "japanese_yokai",
+    "tradition": "Japanese Yokai & Urban Legends",
+    "type": "entity",
+    "form": "acoustic_predator",
+    "form_label": "Acoustic / Resonance Predator",
+    "physicality": "non_corporeal",
+    "sapience": "compulsive",
+    "disposition": "passive",
+    "non_hostile_temperament": "timid",
+    "uniqueness": "species",
+    "cooldown_days": 4,
+    "min_tier": 1,
+    "max_tier": 3,
+    "biomes": [
+      "coastal",
+      "nature",
+      "industrial",
+      "shrine"
+    ],
+    "times": [
+      "dusk",
+      "night"
+    ],
+    "primary_element": "water",
+    "offensive_element": null,
+    "weaknesses": [
+      "electric",
+      "earth"
+    ],
+    "resistances": [
+      "water",
+      "wind"
+    ],
+    "immunities": [
+      "physical",
+      "ballistic"
+    ],
+    "combat_profile": {
+      "archetype": "Caster",
+      "hp_scale": 0.85,
+      "stat_weights": {
+        "STR": 1.0,
+        "AGI": 1.25,
+        "INT": 1.0,
+        "PER": 1.3,
+        "CHA": 1.0,
+        "END": 1.0,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "A diminutive, round-eyed river spirit crouched over a bamboo sieve, obsessively rinsing red adzuki beans while singing a rhythmic two-line chant.",
+    "furry_appearance_override": "A damp-furred river-otter yokai hunched over a bamboo sieve, obsessively washing crimson beans in 4/4 time.",
+    "sensory_omen": "A rhythmic *shoki-shoki* bean-washing rasp echoes from the stream bank, tricking careless listeners into slipping over the edge.",
+    "gore_omen_override": "A rhythmic *shoki-shoki* bean-washing rasp echoes from the stream bank, tricking careless listeners into slipping over the edge.",
+    "lore_summary": "A shy, pattern-bound Japanese sound-yokai compelled to wash red beans by water's edge; rarely seen directly, scattering extra beans resets its counting cadence.",
+    "taboo_id": "taboo_counting_compulsion",
+    "custom_taboo_rule": "Bound by obsessive counting and sorting laws; physically blocking its route triggers violent kinetic backlash.",
+    "custom_protocol": "Scatter small coins, beads, or dried grains across the floor to force an obsessive counting reset while sealing its anchor.",
+    "is_therian_native": true,
+    "is_visceral_horror": false,
+    "disguise_profile": null,
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "counting_beans",
+      "fresh_cucumber"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Semangat Pembasuh Kacang Parit",
+        "form_label": "Humanoid / Lembaga Kembar",
+        "appearance": "Seorang tua kerdil yang membongkok di atas ayakan buluh di tepi parit jalan, mencuci kacang merah azuki dengan geseran berirama yang memukau.",
+        "sensory_omen": "Bunyi geseran berirama 'shoki-shoki' kacang kering di dalam ayakan buluh bergema dari air gelap bersama dendangan menyeramkan: 'Haruskah aku basuh kacangku, atau tangkap manusia untuk dimakan?'",
+        "lore_summary": "Yōkai tepi air Jepun yang tidak berniat jahat di mana nyanyian pembasuh kacangnya menakutkan orang ramai hingga terjatuh ke dalam parit—namun membalas nyanyiannya dengan riang membuatnya hilang menjadi kabus.",
+        "furry_appearance_override": "Orang tua rakun-anjing gempal mencuci kacang merah di dalam besen kayu di tepi anak sungai yang mengalir.",
+        "gore_omen_override": "Bunyi geseran berirama 'shoki-shoki' kacang kering di dalam ayakan buluh bergema dari air gelap bersama dendangan menyeramkan: 'Haruskah aku basuh kacangku, atau tangkap manusia untuk dimakan?'",
+        "custom_taboo_rule": "Terikat dengan dorongan obsesif mengira dan menyusun benda; menyekat laluannya secara fizikal mencetuskan tindak balas kinetik yang ganas.",
+        "custom_protocol": "Taburkan syiling kecil, manik, atau bijirin kering di atas lantai untuk memaksanya terperangkap dalam kiraan obsesif sambil memeterai sauhnya."
+      },
+      "pl": {
+        "subtitle": "Duch Płuczący Fasolę w Rynsztoku",
+        "form_label": "Humanoid / Sobowtór",
+        "appearance": "Zgarbiony staruszek kucający nad bambusowym sitem na brzegu rynsztoka, płuczący czerwone ziarna fasoli azuki w hipnotyzującym, szorującym rytmie.",
+        "sensory_omen": "Miarowe szuranie „shoki-shoki” suchych ziaren w bambusowym sicie dobiega z mętnej wody wraz z upiornym śpiewem: „Płukać fasolę azuki, czy porwać człowieka i go zjeść?”.",
+        "lore_summary": "Niegroźny japoński duch nadrzeczny, którego upiorna pieśń straszy przechodniów tak, że wpadają do wody – wesołe odpowiedzenie na jego śpiew sprawia jednak, że rozpływa się we mgle.",
+        "furry_appearance_override": "Tęgi jenotowaty starzec płuczący czerwoną fasolę w drewnianej balii nad szemrzącym kanałem.",
+        "gore_omen_override": "Miarowe szuranie „shoki-shoki” suchych ziaren w bambusowym sicie dobiega z mętnej wody wraz z upiornym śpiewem: „Płukać fasolę azuki, czy porwać człowieka i go zjeść?”.",
+        "custom_taboo_rule": "Spętany przymusem liczenia i segregowania; zablokowanie jego drogi wywołuje gwałtowny odwet kinetyczny.",
+        "custom_protocol": "Rozsyp drobne monety, paciorki lub suszone ziarna po podłodze, aby wymusić reset liczenia podczas pieczętowania kotwicy."
+      },
+      "zh": {
+        "display_name": "小豆洗",
+        "subtitle": "暗渠淘豆韵律水怪",
+        "appearance": "蹲在竹筛上方、圆眼矮小的溪畔妖怪，一边强迫症般反复淘洗红小豆，一边哼唱双句拍子歌。",
+        "furry_appearance_override": "毛发湿润的水獭妖怪弓身捧着竹筛，按四四拍节奏不知疲倦地淘洗赤小豆。",
+        "sensory_omen": "河岸边传来极富节奏的“唰啦唰啦”淘豆声，稍不留神便会被声源误导滑落岸下。",
+        "gore_omen_override": "河岸边传来极富节奏的“唰啦唰啦”淘豆声，稍不留神便会被声源误导滑落岸下。",
+        "lore_summary": "胆怯且受节律法则束缚的日本音响妖怪，执着于在水边淘洗红豆；极少正面现身，向地上撒出额外豆粒即可打断重设其计数节拍。",
+        "custom_taboo_rule": "受强迫性计数与分拣法则支配；强行阻拦其去路会引发剧烈动能反冲。",
+        "custom_protocol": "在地面撒下硬币、珠粒或干谷豆，迫使其陷入重新计数的强迫循环，趁机封印锚点。",
+        "form_label": "声学共振捕食体"
+      },
+      "de": {
+        "display_name": "Azukiarai",
+        "subtitle": "Der Durchlass-Bohnenwäscher",
+        "appearance": "Ein kleiner, rundäugiger Flussgeist über einem Bambussieb, der zwanghaft rote Adzukibohnen wäscht und dazu einen zweizeiligen Rhythmus singt.",
+        "furry_appearance_override": "Ein nassfelliger Flussotter-Yōkai über einem Bambussieb, der im 4/4-Takt rote Bohnen spült.",
+        "sensory_omen": "Ein rhythmisches *Shoki-shoki*-Bohnenwaschen schallt vom Bachufer herauf und verleitet unachtsame Lauscher zum Abrutschen über die Böschung.",
+        "gore_omen_override": "Ein rhythmisches *Shoki-shoki*-Bohnenwaschen schallt vom Bachufer herauf und verleitet unachtsame Lauscher zum Abrutschen über die Böschung.",
+        "lore_summary": "Ein scheuer, mustergebundener japanischer Klang-Yōkai am Wasser; selten direkt zu sehen, doch verstreute Bohnen setzen seinen Zählrhythmus sofort zurück.",
+        "custom_taboo_rule": "An zwanghafte Zähl- und Sortiergesetze gebunden; physisches Blockieren seines Weges löst heftigen kinetischen Rückstoß aus.",
+        "custom_protocol": "Verstreue kleine Münzen, Perlen oder trockene Körner auf dem Boden, um einen zwanghaften Zähl-Reset zu erzwingen, während der Anker versiegelt wird.",
+        "form_label": "Akustischer / Resonanz-Jäger"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_kitsune",
+    "canonical_name": "Kitsune",
+    "subtitle": "The Star-Pearl Fox Illusionist",
+    "tradition_key": "japanese_yokai",
+    "tradition": "Japanese Yokai & Urban Legends",
+    "type": "entity",
+    "form": "cryptid_therian",
+    "form_label": "Cryptid / Therian Beast",
+    "physicality": "corporeal",
+    "sapience": "sapient",
+    "disposition": "reactive",
+    "non_hostile_temperament": "mischievous",
+    "uniqueness": "species",
+    "cooldown_days": 4,
+    "min_tier": 2,
+    "max_tier": 4,
+    "biomes": [
+      "shrine",
+      "nature",
+      "commercial",
+      "urban"
+    ],
+    "times": [
+      "dusk",
+      "night"
+    ],
+    "primary_element": "fire",
+    "offensive_element": "fire",
+    "weaknesses": [
+      "water",
+      "ice"
+    ],
+    "resistances": [
+      "fire",
+      "aether"
+    ],
+    "immunities": [],
+    "combat_profile": {
+      "archetype": "Caster",
+      "hp_scale": 1.05,
+      "stat_weights": {
+        "STR": 1.0,
+        "AGI": 1.25,
+        "INT": 1.35,
+        "PER": 1.0,
+        "CHA": 1.4,
+        "END": 1.0,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "A multi-tailed russet-and-gold fox spirit crowned with floating blue kitsunebi fox-fire and guarding a luminous Hoshi-no-tama star pearl.",
+    "furry_appearance_override": "A multi-tailed russet-and-gold fox spirit crowned with floating blue kitsunebi fox-fire and guarding a luminous Hoshi-no-tama star pearl.",
+    "sensory_omen": "Blue-white fox-fire wisps dance between red torii gates alongside the warm aroma of sweet soy-glazed fried tofu.",
+    "gore_omen_override": "Blue-white fox-fire wisps dance between red torii gates alongside the warm aroma of sweet soy-glazed fried tofu.",
+    "lore_summary": "Clever shape-shifting fox spirits of Inari tradition who weave elaborate illusions to test sincerity, fiercely protective of their Hoshi-no-tama star-ball and famously fond of abura-age (fried tofu).",
+    "taboo_id": "taboo_trickster_wager",
+    "custom_taboo_rule": "Delights in illusion swaps and playful wagers; swinging wildly with brute force causes it to swap places with a decoy.",
+    "custom_protocol": "Spot the counterfeit leaf-seam or humor its playful riddle wager to trick it into stepping inside the containment circle.",
+    "is_therian_native": true,
+    "is_visceral_horror": false,
+    "disguise_profile": {
+      "disguise_alias": "Fox-Mask Umbrella Traveler",
+      "cover_desc": "A graceful traveler whose cast shadow flickers with multiple brush-like tails."
+    },
+    "tether_profile": {
+      "vessel_name": "Hoshi-no-tama Star Pearl",
+      "sever_stat": "CHA",
+      "tether_hint": "Its illusions anchor to the glowing Hoshi-no-tama pearl orbiting its tail!"
+    },
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "fried_tofu"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Ilusionis Rubah Mutiara Bintang",
+        "form_label": "Kriptid / Binatang Therian",
+        "appearance": "Musang rubah emas berekor banyak diselubungi api musang (kitsunebi) memegang bebola hoshi-no-tama (mutiara bintang) bercahaya yang menyimpan kuasa rohaninya.",
+        "sensory_omen": "Obor-obor kelihatan berarak terapung menembusi kabus ketika ilusi alunan muzik perarakan pengantin melayang dari rumpun buluh yang sunyi.",
+        "lore_summary": "Musang berekor sembilan ikonik Jepun: pakar penjelmaan rupa, ilusi perkahwinan musang, dan api ajaib kitsunebi yang hayat rohaninya terikat pada mutiara bintang (hoshi-no-tama).",
+        "furry_appearance_override": "Musang rubah emas berekor banyak diselubungi api musang (kitsunebi) memegang bebola hoshi-no-tama (mutiara bintang) bercahaya yang menyimpan kuasa rohaninya.",
+        "gore_omen_override": "Obor-obor kelihatan berarak terapung menembusi kabus ketika ilusi alunan muzik perarakan pengantin melayang dari rumpun buluh yang sunyi.",
+        "custom_taboo_rule": "Gemar bertukar tempat melalui ilusi dan taruhan nakal; menghayun senjata secara membuta tuli menyebabkannya bertukar tempat dengan umpan.",
+        "custom_protocol": "Cari kelim daun tiruan atau layan teka-teki taruhannya untuk memperdayanya melangkah ke dalam bulatan kurungan.",
+        "disguise_alias": "Gadis Kuil Berkimono Anggun",
+        "tether_vessel": "Hoshi-no-Tama (Mutiara Bintang)"
+      },
+      "pl": {
+        "subtitle": "Lisica Iluzjonistka z Gwiezdną Perłą",
+        "form_label": "Kryptyd / Zwierz Terian",
+        "appearance": "Wieloogoniasty złoty lis spowity lisim ogniem (kitsunebi), dzierżący jarzącą się perłę gwiezdną (hoshi-no-tama), w której spoczywa jego duchowa moc.",
+        "sensory_omen": "Widmowe ognie suną procesją przez mgłę, gdy echo weselnej muzyki dobiega z pustego bambusowego gaju.",
+        "lore_summary": "Mistyczny lis z japońskich wierzeń: mistrz przemian, iluzji i lisich wesel, którego dusza spoczywa w klejnocie hoshi-no-tama.",
+        "furry_appearance_override": "Wieloogoniasty złoty lis spowity lisim ogniem (kitsunebi), dzierżący jarzącą się perłę gwiezdną (hoshi-no-tama), w której spoczywa jego duchowa moc.",
+        "gore_omen_override": "Widmowe ognie suną procesją przez mgłę, gdy echo weselnej muzyki dobiega z pustego bambusowego gaju.",
+        "custom_taboo_rule": "Uwielbia zamiany iluzji i żartobliwe zakłady; brutalny atak sprawia, że zamienia się miejscami z podstawioną kukłą.",
+        "custom_protocol": "Dostrzeż fałszywą krawędź liścia lub podejmij żartobliwy zakład na zagadki, aby skłonić go do wejścia w krąg uwięzienia.",
+        "disguise_alias": "Kapłanka Shinto w Kimonie",
+        "tether_vessel": "Hoshi-no-Tama (Gwiezdna Perła)"
+      },
+      "zh": {
+        "display_name": "妖狐（稻荷狐灵）",
+        "subtitle": "星玉苍火幻术灵狐",
+        "appearance": "头顶幽蓝狐火、守护发光“星之玉”宝珠的红金多尾灵狐。",
+        "furry_appearance_override": "头顶幽蓝狐火、守护发光“星之玉”宝珠的红金多尾灵狐。",
+        "sensory_omen": "蓝白狐火在朱红鸟居间跃动，空气中飘来甜酱油炸豆皮（油扬）的温热香气。",
+        "gore_omen_override": "蓝白狐火在朱红鸟居间跃动，空气中飘来甜酱油炸豆皮（油扬）的温热香气。",
+        "lore_summary": "稻荷信仰传统中善变机敏的狐灵，常编织精妙幻境试探人心诚伪，誓死守护本命“星之玉”，并极爱甜香油炸豆皮。",
+        "custom_taboo_rule": "热衷幻象替身与戏谑赌约；鲁莽挥击只会令其与草木替身瞬间换位。",
+        "custom_protocol": "识破树叶伪装接缝或顺着它的谜语赌局周旋，诱使其主动踏入收容法阵。",
+        "disguise_alias": "戴狐面撑伞的旅人",
+        "tether_vessel": "星之玉本命灵珠",
+        "form_label": "神秘生物 / 兽化异兽"
+      },
+      "de": {
+        "display_name": "Kitsune",
+        "subtitle": "Die Sternperlen-Fuchsillusionistin",
+        "appearance": "Ein mehrschwänziger rotgoldener Fuchsgeist, gekrönt von schwebendem blauem Kitsunebi-Fuchsfeuer und Wächter einer leuchtenden Hoshi-no-tama-Sternperle.",
+        "furry_appearance_override": "Ein mehrschwänziger rotgoldener Fuchsgeist, gekrönt von schwebendem blauem Kitsunebi-Fuchsfeuer und Wächter einer leuchtenden Hoshi-no-tama-Sternperle.",
+        "sensory_omen": "Blauweiße Fuchsfeuer-Irrlichter tanzen zwischen roten Torii-Toren, begleitet vom warmen Duft süß glasierter Abura-age-Tofutaschen.",
+        "gore_omen_override": "Blauweiße Fuchsfeuer-Irrlichter tanzen zwischen roten Torii-Toren, begleitet vom warmen Duft süß glasierter Abura-age-Tofutaschen.",
+        "lore_summary": "Kluge Gestaltwandler-Füchse der Inari-Tradition, die kunstvolle Illusionen weben, um Aufrichtigkeit zu prüfen, ihre Hoshi-no-tama-Sternkugel hüten und gebratenen Tofu lieben.",
+        "custom_taboo_rule": "Liebt Illusionswechsel und spielerische Wetten; rohe Gewalt lässt sie sofort den Platz mit einem Köder tauschen.",
+        "custom_protocol": "Entdecke die falsche Blattnaht oder gehe auf ihre Rätselwette ein, um sie in den Eindämmungskreis zu locken.",
+        "disguise_alias": "Reisende mit Fuchsmaske und Schirm",
+        "tether_vessel": "Hoshi-no-tama-Sternperle",
+        "form_label": "Kryptid / Therian-Bestie"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_bake_danuki",
+    "canonical_name": "Bake-danuki",
+    "subtitle": "The Leaf-Money Kettle Trickster",
+    "tradition_key": "japanese_yokai",
+    "tradition": "Japanese Yokai & Urban Legends",
+    "type": "entity",
+    "form": "cryptid_therian",
+    "form_label": "Cryptid / Therian Beast",
+    "physicality": "corporeal",
+    "sapience": "sapient",
+    "disposition": "passive",
+    "non_hostile_temperament": "mischievous",
+    "uniqueness": "species",
+    "cooldown_days": 4,
+    "min_tier": 1,
+    "max_tier": 3,
+    "biomes": [
+      "commercial",
+      "shrine",
+      "nature",
+      "urban"
+    ],
+    "times": [
+      "dusk",
+      "night"
+    ],
+    "primary_element": "earth",
+    "offensive_element": null,
+    "weaknesses": [
+      "wind",
+      "water"
+    ],
+    "resistances": [
+      "earth",
+      "aether"
+    ],
+    "immunities": [],
+    "combat_profile": {
+      "archetype": "Caster",
+      "hp_scale": 0.95,
+      "stat_weights": {
+        "STR": 1.0,
+        "AGI": 1.0,
+        "INT": 1.2,
+        "PER": 1.0,
+        "CHA": 1.35,
+        "END": 1.0,
+        "LUK": 1.4
+      }
+    },
+    "appearance": "A jovial straw-hatted raccoon-dog spirit drumming its belly like a taiko drum while disguising fallen leaves as crisp banknotes.",
+    "furry_appearance_override": "A jovial straw-hatted raccoon-dog spirit drumming its belly like a taiko drum while disguising fallen leaves as crisp banknotes.",
+    "sensory_omen": "A hollow *pon-poko* belly-drum beat echoes from behind a mirage food-stall as camellia leaves flutter out of your wallet.",
+    "gore_omen_override": "A hollow *pon-poko* belly-drum beat echoes from behind a mirage food-stall as camellia leaves flutter out of your wallet.",
+    "lore_summary": "Playful Japanese tanuki shapeshifters who disguise themselves as tea-kettles (Bunbuku Chagama) or street vendors, paying with leaf-money and delighting in harmless pranks.",
+    "taboo_id": "taboo_trickster_wager",
+    "custom_taboo_rule": "Delights in illusion swaps and playful wagers; swinging wildly with brute force causes it to swap places with a decoy.",
+    "custom_protocol": "Spot the counterfeit leaf-seam or humor its playful riddle wager to trick it into stepping inside the containment circle.",
+    "is_therian_native": true,
+    "is_visceral_horror": false,
+    "disguise_profile": null,
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "fried_tofu",
+      "sweet_milk"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Pelesit Cerek Wang Daun Kering",
+        "form_label": "Kriptid / Binatang Therian",
+        "appearance": "Tanuki berperut buncit yang periang bertopi jerami memegang kelalang sake dan surat hutang, menukarkan daun kering menjadi wang kertas palsu.",
+        "sensory_omen": "Tanglung kedai arak menyala kehijauan ketika wang kertas baru bertukar menjadi daun oak kering sebaik sahaja diselitkan ke dalam dompet.",
+        "lore_summary": "Anjing rakun penukar rupa yang tersohor dalam cerita rakyat Jepun, terkenal dengan pukulan gendang perut (tanuki-bayashi), menjelma menjadi cerek teh, dan membelanjakan wang daun ilusi.",
+        "furry_appearance_override": "Tanuki berperut buncit yang periang bertopi jerami memegang kelalang sake dan surat hutang, menukarkan daun kering menjadi wang kertas palsu.",
+        "gore_omen_override": "Tanglung kedai arak menyala kehijauan ketika wang kertas baru bertukar menjadi daun oak kering sebaik sahaja diselitkan ke dalam dompet.",
+        "custom_taboo_rule": "Gemar bertukar tempat melalui ilusi dan taruhan nakal; menghayun senjata secara membuta tuli menyebabkannya bertukar tempat dengan umpan.",
+        "custom_protocol": "Cari kelim daun tiruan atau layan teka-teki taruhannya untuk memperdayanya melangkah ke dalam bulatan kurungan."
+      },
+      "pl": {
+        "subtitle": "Kuglarz Czajnikowy Płacący Liśćmi",
+        "form_label": "Kryptyd / Zwierz Terian",
+        "appearance": "Jowialny tanuki o okrągłym brzuchu w słomkowym kapeluszu, trzymający butelkę sake i weksel, zamieniający liście w fałszywe banknoty.",
+        "sensory_omen": "Lampiony w szynku rozbłyskują zielenią, gdy nowe banknoty zamieniają się w suche dębowe liście w chwili włożenia do portfela.",
+        "lore_summary": "Zmiennokształtny jenot z japońskich legend, słynący z bębnienia na brzuchu (tanuki-bayashi), zamieniania się w czajnik na herbatę i płacenia liśćmi imitującymi złoto.",
+        "furry_appearance_override": "Jowialny tanuki o okrągłym brzuchu w słomkowym kapeluszu, trzymający butelkę sake i weksel, zamieniający liście w fałszywe banknoty.",
+        "gore_omen_override": "Lampiony w szynku rozbłyskują zielenią, gdy nowe banknoty zamieniają się w suche dębowe liście w chwili włożenia do portfela.",
+        "custom_taboo_rule": "Uwielbia zamiany iluzji i żartobliwe zakłady; brutalny atak sprawia, że zamienia się miejscami z podstawioną kukłą.",
+        "custom_protocol": "Wypatrz fałszywy brzeg liścia lub podejmij zakład na zagadki, by zwabić go w obręb kręgu uwięzienia."
+      },
+      "zh": {
+        "display_name": "化狸（叶钱狸猫）",
+        "subtitle": "鼓腹茶釜幻钞戏狸",
+        "appearance": "头戴草笠、欢快拍打肚皮如敲太阁鼓的狸猫精，把落叶幻化成崭新钞票。",
+        "furry_appearance_override": "头戴草笠、欢快拍打肚皮如敲太阁鼓的狸猫精，把落叶幻化成崭新钞票。",
+        "sensory_omen": "幻象夜宵摊后传出“砰咚砰咚”的肚皮鼓声，你钱包里的钞票簌簌飘出山茶树叶。",
+        "gore_omen_override": "幻象夜宵摊后传出“砰咚砰咚”的肚皮鼓声，你钱包里的钞票簌簌飘出山茶树叶。",
+        "lore_summary": "爱恶作剧的日本化狸变形妖怪，常变成茶釜（分福茶釜）或街头摊贩，用树叶假钞付账，乐于施展无伤大雅的捉弄。",
+        "custom_taboo_rule": "热衷幻象替身与戏谑赌约；鲁莽挥击只会令其与草木替身瞬间换位。",
+        "custom_protocol": "识破树叶伪装接缝或顺着它的谜语赌局周旋，诱使其主动踏入收容法阵。",
+        "form_label": "神秘生物 / 兽化异兽"
+      },
+      "de": {
+        "display_name": "Bake-danuki",
+        "subtitle": "Der Blattgeld-Teekessel-Schelm",
+        "appearance": "Ein fröhlicher Marderhund-Geist mit Strohhut, der seinen Bauch wie eine Taiko-Trommel schlägt und Herbstlaub als druckfrische Banknoten tarnt.",
+        "furry_appearance_override": "Ein fröhlicher Marderhund-Geist mit Strohhut, der seinen Bauch wie eine Taiko-Trommel schlägt und Herbstlaub als druckfrische Banknoten tarnt.",
+        "sensory_omen": "Ein hohles *Pon-poko*-Bauchtrommeln hallt hinter einem Trugbild-Imbissstand hervor, während Kamelienblätter aus deiner Brieftasche flattern.",
+        "gore_omen_override": "Ein hohles *Pon-poko*-Bauchtrommeln hallt hinter einem Trugbild-Imbissstand hervor, während Kamelienblätter aus deiner Brieftasche flattern.",
+        "lore_summary": "Verspielte japanische Tanuki-Formwandler, die sich als Teekessel (Bunbuku Chagama) oder Straßenhändler tarnen, mit Blattgeld zahlen und harmlose Streiche lieben.",
+        "custom_taboo_rule": "Liebt Illusionswechsel und spielerische Wetten; rohe Gewalt lässt ihn sofort den Platz mit einem Köder tauschen.",
+        "custom_protocol": "Entdecke die falsche Blattnaht oder gehe auf seine Rätselwette ein, um ihn in den Eindämmungskreis zu locken.",
+        "form_label": "Kryptid / Therian-Bestie"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_aka_manto",
+    "canonical_name": "Aka Manto",
+    "subtitle": "The Red-or-Blue Stall Arbiter",
+    "tradition_key": "japanese_yokai",
+    "tradition": "Japanese Yokai & Urban Legends",
+    "type": "entity",
+    "form": "threshold_warden",
+    "form_label": "Liminal Threshold Warden",
+    "physicality": "non_corporeal",
+    "sapience": "compulsive",
+    "disposition": "reactive",
+    "non_hostile_temperament": "volatile",
+    "uniqueness": "singular",
+    "cooldown_days": 4,
+    "min_tier": 2,
+    "max_tier": 4,
+    "biomes": [
+      "commercial",
+      "hospital",
+      "transit",
+      "urban"
+    ],
+    "times": [
+      "night",
+      "any"
+    ],
+    "primary_element": "aether",
+    "offensive_element": "aether",
+    "weaknesses": [
+      "electric",
+      "fire"
+    ],
+    "resistances": [
+      "aether",
+      "water"
+    ],
+    "immunities": [
+      "physical",
+      "ballistic"
+    ],
+    "combat_profile": {
+      "archetype": "Stalker",
+      "hp_scale": 1.1,
+      "stat_weights": {
+        "STR": 1.0,
+        "AGI": 1.25,
+        "INT": 1.3,
+        "PER": 1.0,
+        "CHA": 1.25,
+        "END": 1.0,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "A masked figure in a flowing crimson cloak manifesting in the last cubicle of empty washrooms and tiled corridors.",
+    "furry_appearance_override": "A white-masked jackal apparition draped in a heavy crimson mantle standing outside the final tiled doorway.",
+    "sensory_omen": "Fluorescent tubes buzz faintly in an empty washroom as a velvet voice asks from overhead: 'Do you want the red paper, or the blue paper?'",
+    "gore_omen_override": "Crimson cloak-hems trail across cracked porcelain tile as a masked voice whispers a lethal choice between red laceration or blue asphyxiation.",
+    "lore_summary": "A notorious Japanese school & station urban legend: choosing Red brings crimson slashes, choosing Blue brings suffocation, and choosing another color drags you below—only refusing both ('No paper needed') breaks the curse.",
+    "taboo_id": "taboo_ambiguous_reply",
+    "custom_taboo_rule": "Traps victims in an absolute 'Yes-or-No' / 'Red-or-Blue' binary choice; giving either direct answer fulfills its curse contract.",
+    "custom_protocol": "Deliver a non-committal, ambiguous third answer ('So-so', 'Neither', 'I am late') to stall its contract loop and seal {anchor_fixture}.",
+    "is_therian_native": false,
+    "is_visceral_horror": true,
+    "disguise_profile": null,
+    "tether_profile": null,
+    "dialogue_trap": {
+      "prompt_question": "'Choose now—do you want the Red Paper, or the Blue Paper?'",
+      "trap_yes_label": "Choose the Red Paper",
+      "trap_no_label": "Choose the Blue Paper",
+      "evasive_label": "Refuse calmly: 'Neither, thank you—I don't need any paper'",
+      "evasive_keywords": [
+        "neither",
+        "no paper",
+        "don't need",
+        "none",
+        "no thank you",
+        "refuse"
+      ],
+      "trap_keywords": [
+        "red paper",
+        "blue paper",
+        "choose red",
+        "choose blue",
+        "yellow"
+      ],
+      "success_note": "Refusing both colored papers nullified Aka Manto's binary clause, forcing him to fade back!",
+      "fail_note": "Accepting a color choice triggered Aka Manto's crimson-and-blue curse!"
+    },
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "paper_talisman",
+      "coarse_salt"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Hakim Jubah Merah atau Biru",
+        "form_label": "Humanoid / Lembaga Kembar",
+        "appearance": "Lembaga bangsawan bertopeng teater putih bersih dan berjubah merah tebal berdiri di luar pintu tandas paling hujung.",
+        "sensory_omen": "Lampu kalimantang berdengung malap di dalam bilik air kosong ketika suara garau bertanya dari atas: 'Kamu mahu kertas merah, atau kertas biru?'",
+        "lore_summary": "Legenda bandar tandas sekolah dan stesen Jepun yang menggerunkan: memilih Merah membawa tikaman berdarah, memilih Biru membawa lemas tercekik, dan memilih warna lain mengheret mangsa ke neraka—hanya menolak kedua-duanya ('Tidak perlu kertas') mematahkan sumpahan.",
+        "furry_appearance_override": "Lembaga serigala bangsawan bertopeng memakai mantel merah marun, berdiri bersilang lengan di luar pintu tandas paling hujung.",
+        "gore_omen_override": "Hujung jubah merah meleret di atas jubin porselin retak ketika suara bertopeng membisikkan pilihan maut antara hirisan darah merah atau lemasan biru.",
+        "custom_taboo_rule": "Memerangkap mangsa dalam pilihan mutlak 'Ya-atau-Tidak' / 'Merah-atau-Biru'; memberikan jawapan terus mengesahkan kontrak sumpahan.",
+        "custom_protocol": "Berikan jawapan ketiga yang tergantung dan samar ('Biasa-biasa saja', 'Bukan kedua-duanya', 'Aku sudah lewat') untuk merencatkan kitaran kontrak lalu memeterai {anchor_fixture}."
+      },
+      "pl": {
+        "subtitle": "Sędzia z Kabiny w Czerwonym Płaszczu",
+        "form_label": "Humanoid / Sobowtór",
+        "appearance": "Arystokratyczny zamaskowany upiór w białej teatralnej masce i ciężkim karmazynowym płaszczu, stojący przed ostatnią kabiną toalety.",
+        "sensory_omen": "Jarzeniówki brzęczą w pustej toalecie, gdy aksamitny głos pyta z góry: „Wolisz papier czerwony, czy niebieski?”.",
+        "lore_summary": "Mroczna miejska legenda ze szkół i stacji kolejowych Japonii: wybór czerwonego oznacza śmierć od ostrza, niebieskiego – uduszenie, innego koloru – wciągnięcie w otchłań. Odmowa przyjęcia papieru przerywa klątwę.",
+        "furry_appearance_override": "Zamaskowany arystokratyczny upiór wilczy w szkarłatnej pelerynie, stojący ze skrzyżowanymi ramionami przed kabiną.",
+        "gore_omen_override": "Krawędzie karmazynowego płaszcza suną po pękniętych kafelkach, gdy głos zza maski szepcze o śmiertelnym wyborze między wykrwawieniem a uduszeniem.",
+        "custom_taboo_rule": "Więzi ofiarę w binarnym wyborze „Czerwony-czy-Niebieski”; bezpośrednia odpowiedź dopełnia paktu.",
+        "custom_protocol": "Udziel wymijającej, niejednoznacznej trzeciej odpowiedzi („Średnio”, „Żadne z nich”, „Spieszę się”), aby zawiesić pętlę paktu i zapieczętować {anchor_fixture}."
+      },
+      "zh": {
+        "display_name": "赤披风（红斗篷）",
+        "subtitle": "末间红蓝裁决怪谈",
+        "appearance": "身披垂地深红斗篷的假面怪人，专在空荡洗手间与瓷砖走廊的最末隔间显形。",
+        "furry_appearance_override": "戴白面具、披厚重深红斗篷的胡狼幽影，静立在最末一扇瓷砖隔间门外。",
+        "sensory_omen": "空无一人的洗手间荧光灯嗡嗡闪烁，头顶传来天鹅绒般低沉的嗓音：“你要红纸，还是蓝纸？”",
+        "gore_omen_override": "深红斗篷下摆拖过碎裂瓷砖，假面后低语逼迫你在猩红裂斩与幽蓝窒息之间二选一。",
+        "lore_summary": "日本臭名昭著的校园与车站怪谈：选红纸招致血腥劈斩，选蓝纸陷入窒息，选其他颜色则被拖入地底——唯有断然拒绝对方（“不用纸”）方能破除诅咒。",
+        "custom_taboo_rule": "以绝对二选一（“是或否”/“红或蓝”）设下契约陷阱；正面回答任意一项都会触发诅咒。",
+        "custom_protocol": "给出不置可否的模糊第三答案（“马马虎虎”、“都不要”、“我赶时间”）卡住契约回路，趁隙封印{anchor_fixture}。",
+        "form_label": "阈限守门灵"
+      },
+      "de": {
+        "display_name": "Aka Manto",
+        "subtitle": "Der Rot-oder-Blau-Kabinenrichter",
+        "appearance": "Eine maskierte Gestalt im wallenden purpurroten Mantel, die in der letzten Kabine leerer Waschräume und gekachelter Gänge erscheint.",
+        "furry_appearance_override": "Eine weißmaskierte Schakal-Erscheinung im schweren karminroten Umhang vor der letzten gekachelten Kabinentür.",
+        "sensory_omen": "Leuchtstoffröhren summen schwach im leeren Waschraum, als eine samtene Stimme von oben fragt: ‚Willst du das rote Papier oder das blaue Papier?‘",
+        "gore_omen_override": "Blutrote Mantelsäume schleifen über gesprungene Fliesen, während eine maskierte Stimme die tödliche Wahl zwischen rotem Schnitt oder blauem Ersticken flüstert.",
+        "lore_summary": "Berüchtigte japanische Schul- und Bahnhofssage: Rot bringt blutige Schnitte, Blau Erstickung, jede andere Farbe zieht dich hinab – nur beides abzulehnen (‚Kein Papier nötig‘) bricht den Fluch.",
+        "custom_taboo_rule": "Fängt Opfer in einer absoluten ‚Ja-oder-Nein‘- / ‚Rot-oder-Blau‘-Entscheidung; jede direkte Antwort erfüllt ihren Fluchvertrag.",
+        "custom_protocol": "Gib eine unverbindliche, mehrdeutige dritte Antwort (‚So lala‘, ‚Keines davon‘, ‚Ich bin spät dran‘), um die Vertragsschleife zu blockieren und {anchor_fixture} zu versiegeln.",
+        "form_label": "Liminaler Schwellenwächter"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_ungaikyo",
+    "canonical_name": "Ungaikyō",
+    "subtitle": "The Truth-Warping Bronze Mirror",
+    "tradition_key": "japanese_yokai",
+    "tradition": "Japanese Yokai & Urban Legends",
+    "type": "object",
+    "form": "haunted_furniture",
+    "form_label": "Haunted Heirloom / Furniture",
+    "physicality": "corporeal",
+    "sapience": "sapient",
+    "disposition": "reactive",
+    "non_hostile_temperament": "mischievous",
+    "uniqueness": "singular",
+    "cooldown_days": 4,
+    "min_tier": 2,
+    "max_tier": 4,
+    "biomes": [
+      "shrine",
+      "commercial",
+      "urban"
+    ],
+    "times": [
+      "night",
+      "any"
+    ],
+    "primary_element": "aether",
+    "offensive_element": "aether",
+    "weaknesses": [
+      "electric",
+      "earth"
+    ],
+    "resistances": [
+      "aether",
+      "fire"
+    ],
+    "immunities": [],
+    "combat_profile": {
+      "archetype": "Caster",
+      "hp_scale": 1.0,
+      "stat_weights": {
+        "STR": 1.0,
+        "AGI": 1.0,
+        "INT": 1.35,
+        "PER": 1.35,
+        "CHA": 1.0,
+        "END": 1.0,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "An antique Meiji bronze mirror that projects monstrous puppet-reflections out of its glass while hiding its true core beneath cloudy patina.",
+    "furry_appearance_override": "An antique Meiji bronze mirror that projects monstrous puppet-reflections out of its glass while hiding its true core beneath cloudy patina.",
+    "sensory_omen": "Your reflection inside the tarnished glass blinks two seconds late and smiles on its own.",
+    "gore_omen_override": "Your reflection inside the tarnished glass blinks two seconds late and smiles on its own.",
+    "lore_summary": "A century-old mirror tsukumogami infused with nocturnal energy on the fifteenth night of the eighth month, trapping viewers inside distorted reflections unless shrouded in dark silk.",
+    "taboo_id": "taboo_mirror_shroud",
+    "custom_taboo_rule": "Multiplies and leaps between uncovered mirrors, puddles, and polished glass; never ignite bright flash-flares near reflective panes.",
+    "custom_protocol": "Drape dark cloth or matte spray over nearby glass and puddles to sever its reflection network around {anchor_fixture}.",
+    "is_therian_native": false,
+    "is_visceral_horror": false,
+    "disguise_profile": null,
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "paper_talisman",
+      "white_incense"
+    ],
+    "relic_gear_profile": {
+      "slot": "Shield",
+      "element": "aether",
+      "display_name": "Ungaikyō Parallax Mirror"
+    },
+    "locales": {
+      "ms": {
+        "subtitle": "Cermin Gangsa Pemutar Kebenaran",
+        "form_label": "Harta Berpuaka / Perabot Antik",
+        "appearance": "Cermin gangsa antik zaman Meiji yang memancarkan pantulan patung raksasa dari kacanya sambil menyembunyikan teras asalnya di sebalik patina kelabu.",
+        "sensory_omen": "Pantulan anda di dalam kaca kusam berkelip lambat dua saat dan tersenyum dengan sendirinya.",
+        "lore_summary": "Tsukumogami cermin berusia seabad yang menyerap tenaga malam pada malam ke-15 bulan kelapan, memerangkap pemerhati di dalam pantulan herot melainkan diselubungi sutera gelap.",
+        "furry_appearance_override": "Cermin gangsa antik zaman Meiji yang memancarkan pantulan patung raksasa dari kacanya sambil menyembunyikan teras asalnya di sebalik patina kelabu.",
+        "gore_omen_override": "Pantulan anda di dalam kaca kusam berkelip lambat dua saat dan tersenyum dengan sendirinya.",
+        "custom_taboo_rule": "Membiak dan melompat di antara cermin terbuka, lopak air, dan kaca berkilat; jangan nyalakan suar cahaya terang berhampiran permukaan berkaca.",
+        "custom_protocol": "Tutup cermin dan lopak berdekatan dengan kain gelap atau semburan kusam untuk memutuskan rangkaian pantulannya di sekeliling {anchor_fixture}.",
+        "relic_gear_name": "Cermin Paralaks Ungaikyō"
+      },
+      "pl": {
+        "subtitle": "Brązowe Lustro Wypaczające Prawdę",
+        "form_label": "Nawiedzona Pamiątka / Mebel",
+        "appearance": "Zabytkowe brązowe lustro z epoki Meiji, które wyświetla w tafli potworne kukiełkowe odbicia, skrywając prawdziwy rdzeń pod matową patyną.",
+        "sensory_omen": "Twoje odbicie w zaśniedziałym szkle mruga z dwusekundowym opóźnieniem i uśmiecha się samo z siebie.",
+        "lore_summary": "Stuletnie lustro tsukumogami napełnione nocną energią podczas pełni ósmego miesiąca, więżące patrzących w zniekształconych odbiciach, o ile nie zostanie zasłonięte ciemnym jedwabiem.",
+        "furry_appearance_override": "Zabytkowe brązowe lustro z epoki Meiji, które wyświetla w tafli potworne kukiełkowe odbicia, skrywając prawdziwy rdzeń pod matową patyną.",
+        "gore_omen_override": "Twoje odbicie w zaśniedziałym szkle mruga z dwusekundowym opóźnieniem i uśmiecha się samo z siebie.",
+        "custom_taboo_rule": "Mnoży się i skacze po odkrytych lustrach, kałużach i szkle; nie zapalaj jasnych flar przy odbijających powierzchniach.",
+        "custom_protocol": "Zarzuć ciemne płótno lub nałóż matowy spray na pobliskie szkło i kałuże, aby przerwać sieć odbić wokół {anchor_fixture}.",
+        "relic_gear_name": "Paralaktyczne Lustro Ungaikyō"
+      },
+      "zh": {
+        "display_name": "云外镜",
+        "subtitle": "照妖扭真古铜镜付丧神",
+        "appearance": "表面覆着斑驳铜绿的明治古铜镜，能从镜面投射出妖魔傀儡倒影，真核深藏于云雾镜锈之下。",
+        "furry_appearance_override": "表面覆着斑驳铜绿的明治古铜镜，能从镜面投射出妖魔傀儡倒影，真核深藏于云雾镜锈之下。",
+        "sensory_omen": "暗淡镜面里的倒影比你慢两秒眨眼，并自顾自勾起嘴角微笑。",
+        "gore_omen_override": "暗淡镜面里的倒影比你慢两秒眨眼，并自顾自勾起嘴角微笑。",
+        "lore_summary": "百年古镜吸收八月十五月华而成的付丧神，会将凝视者困入扭曲镜像之中，唯有以黑绸遮蔽镜面方能隔断其妖力。",
+        "custom_taboo_rule": "能在未遮蔽的镜面、积水与抛光玻璃间倍增跃迁；切勿在反光表面旁点燃强光闪光弹。",
+        "custom_protocol": "用深色黑布或哑光喷雾遮盖周边玻璃与水洼，切断环绕{anchor_fixture}的反射网络。",
+        "relic_gear_name": "云外镜视差古镜",
+        "form_label": "附灵古物 / 器物"
+      },
+      "de": {
+        "display_name": "Ungaikyō",
+        "subtitle": "Der Wahrheitsverzerrende Bronzespiegel",
+        "appearance": "Ein antiker Meiji-Bronzespiegel, der monströse Marionetten-Spiegelbilder aus seinem Glas projiziert und seinen wahren Kern unter trüber Patina verbirgt.",
+        "furry_appearance_override": "Ein antiker Meiji-Bronzespiegel, der monströse Marionetten-Spiegelbilder aus seinem Glas projiziert und seinen wahren Kern unter trüber Patina verbirgt.",
+        "sensory_omen": "Dein Spiegelbild im angelaufenen Glas blinzelt zwei Sekunden zu spät und lächelt von ganz allein.",
+        "gore_omen_override": "Dein Spiegelbild im angelaufenen Glas blinzelt zwei Sekunden zu spät und lächelt von ganz allein.",
+        "lore_summary": "Ein hundertjähriger Spiegel-Tsukumogami, aufgeladen in der Vollmondnacht des achten Monats, der Betrachter in verzerrten Reflexionen fängt, bis er in dunkle Seide gehüllt wird.",
+        "custom_taboo_rule": "Vervielfacht sich und springt zwischen offenen Spiegeln, Pfützen und poliertem Glas; niemals grelle Leuchtfackeln nahe spiegelnden Flächen zünden.",
+        "custom_protocol": "Decke umliegendes Glas und Pfützen mit dunklem Tuch oder Mattspray ab, um das Reflexionsnetz um {anchor_fixture} zu kappen.",
+        "relic_gear_name": "Ungaikyō-Parallaxenspiegel",
+        "form_label": "Spuk-Erbstück / Mobiliar"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_kisaragi_platform",
+    "canonical_name": "Kisaragi Platform",
+    "subtitle": "The Unlisted Midnight Stop",
+    "tradition_key": "japanese_yokai",
+    "tradition": "Japanese Yokai & Urban Legends",
+    "type": "phenomenon",
+    "form": "spatial_geometry_loop",
+    "form_label": "Non-Euclidean Spatial Loop",
+    "physicality": "non_corporeal",
+    "sapience": "compulsive",
+    "disposition": "passive",
+    "non_hostile_temperament": "timid",
+    "uniqueness": "singular",
+    "cooldown_days": 4,
+    "min_tier": 2,
+    "max_tier": 5,
+    "biomes": [
+      "transit"
+    ],
+    "times": [
+      "night"
+    ],
+    "primary_element": "aether",
+    "offensive_element": null,
+    "weaknesses": [
+      "electric",
+      "fire"
+    ],
+    "resistances": [
+      "aether",
+      "wind"
+    ],
+    "immunities": [
+      "physical",
+      "ballistic"
+    ],
+    "combat_profile": {
+      "archetype": "Caster",
+      "hp_scale": 1.1,
+      "stat_weights": {
+        "STR": 1.0,
+        "AGI": 1.0,
+        "INT": 1.4,
+        "PER": 1.3,
+        "CHA": 1.0,
+        "END": 1.0,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "A desolate, unstaffed train platform bearing the weathered sign 'KISARAGI' under a starless violet sky where cell clocks drift out of sync and distant festival taiko drums echo down a one-way tunnel.",
+    "furry_appearance_override": "A desolate, unstaffed train platform bearing the weathered sign 'KISARAGI' under a starless violet sky where cell clocks drift out of sync and distant festival taiko drums echo down a one-way tunnel.",
+    "sensory_omen": "Twenty minutes pass without a station stop before the doors hiss open onto an unlisted concrete platform echoing with a distant one-legged drumbeat.",
+    "gore_omen_override": "Twenty minutes pass without a station stop before the doors hiss open onto an unlisted concrete platform echoing with a distant one-legged drumbeat.",
+    "lore_summary": "Inspired by the famous 2004 2channel urban legend of Kisaragi Station—a spirited-away (kamikakushi) rail pocket where following tunnel drums or boarding strangers' cars traps commuters deeper in non-Euclidean space.",
+    "taboo_id": "taboo_gift_refusal",
+    "custom_taboo_rule": "Never follow the distant festival drum into the dark tunnel or accept rides from faceless drivers; trace the rail line opposite the drumbeat.",
+    "custom_protocol": "Decline all phantom rides and anchor a calibrated Hume beacon onto the platform signboard to collapse the unlisted stop.",
+    "is_therian_native": false,
+    "is_visceral_horror": false,
+    "disguise_profile": null,
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "paper_talisman",
+      "coarse_salt"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Hentian Kereta Api Tengah Malam Hilang",
+        "form_label": "Gelung Ruang Bukan-Euclidean",
+        "appearance": "Platform stesen kereta api sunyi tanpa kakitangan bertanda nama usang 'KISARAGI' di bawah langit ungu tanpa bintang di mana jam telefon tidak segerak dan paluan gendang taiko bergema dari terowong sehala.",
+        "sensory_omen": "Dua puluh minit berlalu tanpa berhenti di mana-mana stesen sebelum pintu mendesis terbuka ke arah platform konkrit ghaib yang bergema dengan paluan dram bertongkat satu di kejauhan.",
+        "lore_summary": "Diilhamkan daripada legenda bandar 2channel 2004 mengenai Stesen Kisaragi—dimensi kereta api ghaib (kamikakushi) di mana mengikut bunyi gendang terowong atau menaiki kereta orang asing memerangkap penumpang lebih jauh ke dalam ruang bukan-Euclidean.",
+        "furry_appearance_override": "Platform stesen kereta api sunyi tanpa kakitangan bertanda nama usang 'KISARAGI' di bawah langit ungu tanpa bintang di mana jam telefon tidak segerak dan paluan gendang taiko bergema dari terowong sehala.",
+        "gore_omen_override": "Dua puluh minit berlalu tanpa berhenti di mana-mana stesen sebelum pintu mendesis terbuka ke arah platform konkrit ghaib yang bergema dengan paluan dram bertongkat satu di kejauhan.",
+        "custom_taboo_rule": "Jangan sesekali mengikut paluan gendang perayaan ke dalam terowong gelap atau menaiki tumpangan pemandu tanpa muka; jejak rel ke arah bertentangan paluan dram.",
+        "custom_protocol": "Tolak semua pelawaan tumpangan ghaib dan pasakkan suar Hume tertentukur pada papan tanda platform untuk meruntuhkan hentian tidak tersenarai ini."
+      },
+      "pl": {
+        "subtitle": "Północny Peron Widmo",
+        "form_label": "Nieeuklidesowa Pętla Przestrzenna",
+        "appearance": "Opuszczony, bezludny peron kolejowy ze spękaną tablicą „KISARAGI” pod bezgwiezdnym fioletowym niebem, gdzie zegarki tracą synchronizację, a z tunelu dobiega daleki łomot bębnów taiko.",
+        "sensory_omen": "Pociąg jedzie dwadzieścia minut bez postoju, po czym drzwi z sykiem otwierają się na nieistniejący w rozkładzie peron, skąd dobiega miarowy odgłos bębna jednonogiego dobosza.",
+        "lore_summary": "Zainspirowane słynną legendą miejską z forum 2channel (2004) o Stacji Kisaragi – anomalnej kieszeni kamikakushi, gdzie pójście za dźwiękiem bębnów w tunel lub skorzystanie z podwózki obcego więzi pasażera w nieeuklidesowym wymiarze.",
+        "furry_appearance_override": "Opuszczony, bezludny peron kolejowy ze spękaną tablicą „KISARAGI” pod bezgwiezdnym fioletowym niebem, gdzie zegarki tracą synchronizację, a z tunelu dobiega daleki łomot bębnów taiko.",
+        "gore_omen_override": "Pociąg jedzie dwadzieścia minut bez postoju, po czym drzwi z sykiem otwierają się na nieistniejący w rozkładzie peron, skąd dobiega miarowy odgłos bębna jednonogiego dobosza.",
+        "custom_taboo_rule": "Nigdy nie idź w głąb tunelu za dźwiękiem bębna ani nie wsiadaj do aut nieznajomych; podążaj wzdłuż torów w przeciwnym kierunku.",
+        "custom_protocol": "Odrzuć widmowe podwózki i zamocuj skalibrowany emiter Hume'a na tablicy stacyjnej, aby zwinąć anomalny peron."
+      },
+      "zh": {
+        "display_name": "如月站台（鬼隐月台）",
+        "subtitle": "时刻表外的午夜异界站",
+        "appearance": "无星紫夜下荒凉无人的水泥月台，斑驳站牌写着“如月（KISARAGI）”，手机时间彻底错乱，单向隧道深处回荡着遥远祭典太阁鼓声。",
+        "furry_appearance_override": "无星紫夜下荒凉无人的水泥月台，斑驳站牌写着“如月（KISARAGI）”，手机时间彻底错乱，单向隧道深处回荡着遥远祭典太阁鼓声。",
+        "sensory_omen": "列车连续行驶二十分钟未停靠，车门嘶声滑开在未载入线路图的荒寂站台，远方传来独腿踏拍般的鼓点。",
+        "gore_omen_override": "列车连续行驶二十分钟未停靠，车门嘶声滑开在未载入线路图的荒寂站台，远方传来独腿踏拍般的鼓点。",
+        "lore_summary": "源自2004年日本2ch著名都市传说“如月车站”——误入神隐铁道夹缝的乘客若顺着鼓声走入隧道或搭上陌生人的便车，只会一步步深陷非欧几何异空间。",
+        "custom_taboo_rule": "切勿循着祭典鼓声踏入漆黑隧道，亦不可搭乘无面司机的便车；须沿与鼓声相反的铁轨方向撤离。",
+        "custom_protocol": "拒绝一切幽灵便车，将校准后的休谟现实信标锚定在站牌之上以坍缩异界站台。",
+        "form_label": "非欧几何回廊"
+      },
+      "de": {
+        "display_name": "Kisaragi-Bahnsteig",
+        "subtitle": "Der Unverzeichnete Mitternachtshalt",
+        "appearance": "Ein verlassener, unbesetzter Bahnsteig mit dem verwitterten Schild ‚KISARAGI‘ unter sternlosem violettem Himmel, wo Handyuhren driften und ferne Festtags-Taikos aus einem Einbahntunnel hallen.",
+        "furry_appearance_override": "Ein verlassener, unbesetzter Bahnsteig mit dem verwitterten Schild ‚KISARAGI‘ unter sternlosem violettem Himmel, wo Handyuhren driften und ferne Festtags-Taikos aus einem Einbahntunnel hallen.",
+        "sensory_omen": "Zwanzig Minuten vergehen ohne Halt, ehe die Türen zischend auf einen unverzeichneten Betonbahnsteig öffnen, über dem ein ferner Trommelschlag schwebt.",
+        "gore_omen_override": "Zwanzig Minuten vergehen ohne Halt, ehe die Türen zischend auf einen unverzeichneten Betonbahnsteig öffnen, über dem ein ferner Trommelschlag schwebt.",
+        "lore_summary": "Inspiriert von der berühmten 2channel-Legende der Kisaragi-Station von 2004 – einer entrückten (Kamikakushi) Bahntasche, in der Tunneltrommeln oder Mitfahrgelegenheiten Fremder Pendler tiefer in nichteuklidischen Raum ziehen.",
+        "custom_taboo_rule": "Folge niemals der fernen Festtrommel in den dunklen Tunnel und steig in kein Auto gesichtsloser Fahrer; folge den Gleisen entgegen dem Trommelschlag.",
+        "custom_protocol": "Lehne alle Geisterfahrten ab und verankere eine kalibrierte Hume-Bake am Stationsschild, um den unverzeichneten Halt aufzulösen.",
+        "form_label": "Nichteuklidische Raumschleife"
+      }
+    }
+  }
+]

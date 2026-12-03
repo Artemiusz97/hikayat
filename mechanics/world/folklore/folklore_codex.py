@@ -3,7 +3,7 @@ from __future__ import annotations
 Canonical Global Folklore Encyclopedia & Procedural Pool Loader (`mechanics/world/folklore/folklore_codex.py`).
 
 Manages:
-- Layer-1 catalog loading & caching (`data/catalogs/lore/folklore_codex.json`, `data/catalogs/lore/anomaly_procedural_pools.json`)
+- Layer-1 catalog loading & caching (`data/catalogs/lore/folklore_codex/`, `data/catalogs/lore/anomaly_procedural_pools.json`)
 - Track B (~40%) Canonical Folklore selection with strict non-mutating filtering (Type, Disposition,
   Temperament, Sapience, Threat Tier Band, Biome/Time, Active Breach Deduplication, Singular Retirement,
   Species Multi-Day Cooldown, Unseen 3.5x Priority, and Gore/Furry Variant Weighting)
@@ -19,7 +19,8 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 from catalogs.data_paths import (
     ANOMALY_PROCEDURAL_POOLS_PATH as _PROCEDURAL_POOLS_PATH,
-    FOLKLORE_CODEX_PATH as _FOLKLORE_CODEX_PATH,
+    FOLKLORE_CODEX_DIR as _FOLKLORE_CODEX_DIR,
+    load_folklore_codex_catalog,
 )
 import db
 from catalogs import scenario_data
@@ -40,11 +41,16 @@ def load_procedural_pools(reload: bool = False) -> Dict[str, Any]:
 
 
 def load_folklore_codex_data(reload: bool = False) -> Dict[str, Any]:
-    """Loads and caches `data/catalogs/lore/folklore_codex.json`."""
+    """Loads and caches `data/catalogs/lore/folklore_codex/`."""
     global _CODEX_CACHE
-    if _CODEX_CACHE is None or reload:
-        with _FOLKLORE_CODEX_PATH.open("r", encoding="utf-8") as fh:
-            _CODEX_CACHE = json.load(fh)
+    if reload:
+        load_folklore_codex_catalog.cache_clear()
+        _CODEX_CACHE = None
+    if _CODEX_CACHE is None:
+        if not _FOLKLORE_CODEX_DIR.is_dir():
+            _log.warning("Folklore codex directory not found at %s", _FOLKLORE_CODEX_DIR)
+            return {}
+        _CODEX_CACHE = load_folklore_codex_catalog()
     return _CODEX_CACHE
 
 

@@ -1,0 +1,649 @@
+[
+  {
+    "codex_id": "folk_ghul",
+    "canonical_name": "Al-Ghūl",
+    "subtitle": "The Crossroads Mirage Voice-Shifter",
+    "tradition_key": "mena_south_asian",
+    "tradition": "MENA & South Asian Folklore",
+    "type": "entity",
+    "form": "humanoid_doppelganger",
+    "form_label": "Humanoid / Doppelganger",
+    "physicality": "corporeal",
+    "sapience": "sapient",
+    "disposition": "hostile",
+    "non_hostile_temperament": "",
+    "uniqueness": "species",
+    "cooldown_days": 4,
+    "min_tier": 2,
+    "max_tier": 4,
+    "biomes": [
+      "transit",
+      "nature",
+      "industrial",
+      "urban"
+    ],
+    "times": [
+      "night"
+    ],
+    "primary_element": "earth",
+    "offensive_element": "fire",
+    "weaknesses": [
+      "water",
+      "aether"
+    ],
+    "resistances": [
+      "earth",
+      "bio"
+    ],
+    "immunities": [],
+    "combat_profile": {
+      "archetype": "Stalker",
+      "hp_scale": 1.15,
+      "stat_weights": {
+        "STR": 1.25,
+        "AGI": 1.25,
+        "INT": 1.0,
+        "PER": 1.0,
+        "CHA": 1.2,
+        "END": 1.0,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "A desert-mirage shapeshifter kindling false campfire lights along dark highways, able to mimic any traveler's face except for its unalterable cloven hooves.",
+    "furry_appearance_override": "A hyena-hooved mirage shapeshifter kindling false signal fires along deserted highways.",
+    "sensory_omen": "A welcoming roadside fire flickers where none existed moments ago, though the stranger tending it hides cloven tracks in the dust.",
+    "gore_omen_override": "A welcoming roadside fire flickers where none existed moments ago, though the stranger tending it hides cloven tracks in the dust.",
+    "lore_summary": "In classical Arabian lore, the Ghūl lures solitary travelers off safe roads with illusory fires and familiar names; in legend, striking a Ghūl once fells it, whereas striking it a second time restores it to full vigor!",
+    "taboo_id": "taboo_kinetic_rebound",
+    "custom_taboo_rule": "Always check the feet to pierce its disguise, and beware wild double-strikes—repeating raw kinetic blows reknits its desert hide.",
+    "custom_protocol": "Inspect its cloven tracks to break its mirage and lock it in a single decisive aether-seal rather than frantic blows.",
+    "is_therian_native": true,
+    "is_visceral_horror": false,
+    "disguise_profile": {
+      "disguise_alias": "Stranded Motorist by Signal Flare",
+      "cover_desc": "A friendly traveler waving beside a warm orange flare at the road shoulder."
+    },
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "iron_nail",
+      "coarse_salt"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Pelesit Padang Pasir Peniru Suara",
+        "form_label": "Humanoid / Lembaga Kembar",
+        "appearance": "Bangkai pemakan bangkai berjubah meronda runtuhan padang pasir purba dan persimpangan jalan sunyi, menyembunyikan kaki berkuku dubuk yang senget di bawah jubah lusuh pengembara.",
+        "sensory_omen": "Suara rakan sepasukan yang amat dikenali meminta tolong dari dalam longkang lebuh raya bersama deraian serpihan tulang kering.",
+        "lore_summary": "Ghul padang pasir purba Arab: penukar rupa yang mendiami kubur dan jalan tandus, memikat pengembara keluar dari laluan dengan meniru suara orang dikenali, terbongkar hanya oleh kuku dubuk atau kuku belah di kakinya.",
+        "furry_appearance_override": "Penyelongkar berkepala dubuk berselubung kain kafan padang pasir yang pudar, meniru suara rakan dari pembetung lebuh raya.",
+        "gore_omen_override": "Suara rakan sepasukan yang amat dikenali meminta tolong dari dalam longkang lebuh raya bersama deraian serpihan tulang kering.",
+        "custom_taboo_rule": "Sentiasa periksa kakinya untuk membongkar penyamarannya, dan awasi pukulan berganda melulu—mengulangi hentaman kinetik kasar hanya mencantumkan semula kulit padang pasirnya.",
+        "custom_protocol": "Periksa kesan tapak kakinya yang berbelah untuk memecahkan mirajnya dan kuncikannya dalam satu meterai aether mutlak berbanding pukulan bertalu-talu.",
+        "disguise_alias": "Penumpang Tumpangan Padang Pasir Terkandas"
+      },
+      "pl": {
+        "subtitle": "Pustynny Głos z Bezdroży",
+        "form_label": "Humanoid / Sobowtór",
+        "appearance": "Spowity w płaszcz padlinożerca krążący wokół pustynnych ruin i opuszczonych szos, skrywający niesymetryczne hienie szpony pod znoszonymi szatami podróżnymi.",
+        "sensory_omen": "Znajomy głos towarzysza woła o pomoc z przydrożnego rowu wraz z chrzęstem potrącanych odłamków kości.",
+        "lore_summary": "Starożytny arabski ghul: zmiennokształtny demon cmentarny i pustynny wabiący podróżnych na manowce głosami bliskich; zdradzają go racice lub hienie łapy. Drugi cios przywraca go do życia.",
+        "furry_appearance_override": "Hieniogłowy cmentarny padlinożerca spowity w wypłowiałe płótna pustynne, naśladujący głosy zagubionych z przydrożnych przepustów.",
+        "gore_omen_override": "Znajomy głos towarzysza woła o pomoc z przydrożnego rowu wraz z chrzęstem potrącanych odłamków kości.",
+        "custom_taboo_rule": "Zawsze sprawdzaj stopy, by przejrzeć jego przebranie, i unikaj ponawiania ciosów – chaotyczne powtarzanie uderzeń kinetycznych leczy jego pustynną skórę.",
+        "custom_protocol": "Zbadaj jego rozdwojone ślady, aby rozbić miraż i spętaj go pojedynczą decydującą pieczęcią eteryczną zamiast chaotycznych ciosów.",
+        "disguise_alias": "Zagubiony Autostopowicz z Bezdroży"
+      },
+      "zh": {
+        "display_name": "食尸鬼（阿尔古尔蜃影）",
+        "subtitle": "荒路篝火偶蹄拟声魔",
+        "appearance": "在漆黑公路旁点燃虚假篝火的荒漠蜃景变形魔，能模仿任何旅人容貌，唯独双足无法掩盖分叉偶蹄。",
+        "furry_appearance_override": "长着分叉偶蹄的鬣狗蜃景变形怪，在荒僻公路边点燃虚假求救信号火。",
+        "sensory_omen": "原本荒无人烟的路边凭空燃起温暖营火，守火陌客却将分叉蹄印悄悄藏在尘土里。",
+        "gore_omen_override": "原本荒无人烟的路边凭空燃起温暖营火，守火陌客却将分叉蹄印悄悄藏在尘土里。",
+        "lore_summary": "阿拉伯古典传说中的荒野古尔魔：以幻象营火与熟人呼名诱人偏离正道；古传重击一记即可将其击倒，但若补上第二击反而会令它伤势尽复、满血重起！",
+        "custom_taboo_rule": "务必查验双足以识破伪装，且严禁盲目连击——重复施加物理重击反而会令其荒漠魔躯重新愈合。",
+        "custom_protocol": "查验分叉偶蹄印破除蜃景，以单次果断以太封印一举锁死，切忌乱拳连击。",
+        "disguise_alias": "信号火旁受困的抛锚司机",
+        "form_label": "人形拟态 / 替身怪"
+      },
+      "de": {
+        "display_name": "Al-Ghūl",
+        "subtitle": "Der Kreuzungstrugbild-Stimmenwandler",
+        "appearance": "Ein Wüstentrugbild-Gestaltwandler, der falsche Lagerfeuer an dunklen Landstraßen entzündet und jedes Gesicht nachahmen kann – bis auf seine unveränderlichen gespaltenen Hufe.",
+        "furry_appearance_override": "Ein hyänenhufiger Trugbild-Gestaltwandler, der an verlassenen Fernstraßen falsche Signalfeuer entzündet.",
+        "sensory_omen": "Ein einladendes Straßenrandfeuer flackert dort, wo eben noch nichts war, doch der Fremde am Feuer verbirgt gespaltene Hufspuren im Staub.",
+        "gore_omen_override": "Ein einladendes Straßenrandfeuer flackert dort, wo eben noch nichts war, doch der Fremde am Feuer verbirgt gespaltene Hufspuren im Staub.",
+        "lore_summary": "In der klassischen arabischen Überlieferung lockt der Ghūl einsame Reisende mit Trugfeuern und vertrauten Namen vom Weg; der Sage nach fällt ihn ein einziger Hieb, während ein zweiter Schlag ihn vollständig heilt!",
+        "custom_taboo_rule": "Prüfe stets die Füße, um seine Tarnung zu durchschauen, und hüte dich vor Doppelschlägen – wiederholte kinetische Treffer heilen seine Wüstenhaut.",
+        "custom_protocol": "Untersuche seine gespaltenen Hufspuren, um das Trugbild zu brechen, und banne ihn mit einem einzigen entschlossenen Äthersiegel statt hastiger Schläge.",
+        "disguise_alias": "Gestrandeter Autofahrer an einer Signalfackel",
+        "form_label": "Humanoider / Doppelgänger"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_vetala",
+    "canonical_name": "Vetāla",
+    "subtitle": "The Riddle-Bound Hanging Arbiter",
+    "tradition_key": "mena_south_asian",
+    "tradition": "MENA & South Asian Folklore",
+    "type": "entity",
+    "form": "humanoid_doppelganger",
+    "form_label": "Humanoid / Doppelganger",
+    "physicality": "corporeal",
+    "sapience": "sapient",
+    "disposition": "reactive",
+    "non_hostile_temperament": "mischievous",
+    "uniqueness": "singular",
+    "cooldown_days": 4,
+    "min_tier": 2,
+    "max_tier": 5,
+    "biomes": [
+      "shrine",
+      "hospital",
+      "nature"
+    ],
+    "times": [
+      "night"
+    ],
+    "primary_element": "aether",
+    "offensive_element": "aether",
+    "weaknesses": [
+      "electric",
+      "fire"
+    ],
+    "resistances": [
+      "aether",
+      "bio"
+    ],
+    "immunities": [],
+    "combat_profile": {
+      "archetype": "Caster",
+      "hp_scale": 1.15,
+      "stat_weights": {
+        "STR": 1.0,
+        "AGI": 1.0,
+        "INT": 1.5,
+        "PER": 1.3,
+        "CHA": 1.4,
+        "END": 1.0,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "An upside-down, ash-pale philosophical spirit roosting in banyan rafters who poses moral paradoxes and flies back to its tree the instant its captor speaks out of turn.",
+    "furry_appearance_override": "An upside-down, ash-silver fruit-bat philosopher roosting in the rafters, posing razor-sharp moral riddles.",
+    "sensory_omen": "Dry banyan leaves rustle upside-down as a cultured voice offers a moral riddle—warning that knowing the answer yet staying silent shatters the mind, while speaking breaks your carry-seal.",
+    "gore_omen_override": "Dry banyan leaves rustle upside-down as a cultured voice offers a moral riddle—warning that knowing the answer yet staying silent shatters the mind, while speaking breaks your carry-seal.",
+    "lore_summary": "Immortalized in the Sanskrit Vetala Panchavimshati (Vikram and the Vampire): a brilliant spirit bound by strict riddle etiquette between silence and truth.",
+    "taboo_id": "taboo_ambiguous_reply",
+    "custom_taboo_rule": "Traps victims in an absolute 'Yes-or-No' / 'Red-or-Blue' binary choice; giving either direct answer fulfills its curse contract.",
+    "custom_protocol": "Deliver a non-committal, ambiguous third answer ('So-so', 'Neither', 'I am late') to stall its contract loop and seal {anchor_fixture}.",
+    "is_therian_native": true,
+    "is_visceral_horror": false,
+    "disguise_profile": null,
+    "tether_profile": null,
+    "dialogue_trap": {
+      "prompt_question": "'Hunter: if you know justice and stay mute you forfeit honor, yet if you break silence you forfeit your bind—how do you answer my riddle?'",
+      "trap_yes_label": "Argue the riddle aloud at length",
+      "trap_no_label": "Refuse stubbornly out of pride",
+      "evasive_label": "Write the verdict in ash upon the seal without breaking vocal silence",
+      "evasive_keywords": [
+        "write",
+        "gesture",
+        "inscribe",
+        "ash",
+        "silent",
+        "nod",
+        "without speaking"
+      ],
+      "trap_keywords": [
+        "argue aloud",
+        "shout",
+        "refuse stubbornly"
+      ],
+      "success_note": "Inscribing the answer without breaking vocal silence impressed the Vetāla, winning its voluntary compliance!",
+      "fail_note": "Breaking vocal discipline let the Vetāla slip free back to its roost with a wry laugh!"
+    },
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "white_incense",
+      "sweet_milk"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Hakim Mayat Tergantung Penguji Teka-Teki",
+        "form_label": "Automaton Porselin / Sendi Bebola",
+        "appearance": "Mayat terbalik tergantung songsang pada dahan pokok tanah perkuburan, berbicara dengan kebijaksanaan ensiklopedia purba dan menguji pejalan kaki dengan paradoks falsafah.",
+        "sensory_omen": "Sayap kelawar berkepak malas di atas kepala tatkala suara parau lagi berilmu mengajukan dilema moral yang melumpuhkan sesiapa yang menjawab dengan angkuh atau dusta.",
+        "lore_summary": "Roh legenda India yang mendiami mayat tergantung daripada kisah Baital Pachisi (Dua Puluh Lima Kisah Vetala): penilai budi pekerti yang menghukum jawapan sombong namun membimbing pendengar yang merendah diri.",
+        "furry_appearance_override": "Pendeta keluang berbulu perak tergantung songsang dengan kuku tajam pada dahan beringin perkuburan, menguji pengembara dengan paradoks Veda.",
+        "gore_omen_override": "Sayap kelawar berkepak malas di atas kepala tatkala suara parau lagi berilmu mengajukan dilema moral yang melumpuhkan sesiapa yang menjawab dengan angkuh atau dusta.",
+        "custom_taboo_rule": "Memerangkap mangsa dalam pilihan mutlak 'Ya-atau-Tidak' / 'Merah-atau-Biru'; memberi jawapan terus mengesahkan kontrak sumpahan.",
+        "custom_protocol": "Berikan jawapan ketiga yang tergantung dan samar ('Biasa-biasa saja', 'Bukan kedua-duanya', 'Aku sudah lewat') untuk merencatkan kitaran kontrak lalu memeterai {anchor_fixture}."
+      },
+      "pl": {
+        "subtitle": "Wiszący na Drzewie Sędzia Zagadek",
+        "form_label": "Porcelanowy / Przegubowy Automat",
+        "appearance": "Odwrócony trup wiszący głową w dół na cmentarnym konarze, przemawiający ze starożytną erudycją i wystawiający przechodniów na próbę paradoksami filozoficznymi.",
+        "sensory_omen": "Skrzydła nietoperza łopoczą leniwie nad głową, gdy chrapliwy, uczony głos stawia dylemat moralny paraliżujący każdego, kto odpowie chełpliwie.",
+        "lore_summary": "Słynny indyjski duch zamieszkujący wiszące trupy z Baital Pachisi (Dwadzieścia pięć opowieści Wetali): wnikliwy sędzia charakterów karzący za pychę, lecz sprzyjający pokornym.",
+        "furry_appearance_override": "Srebrnofutry mędrzec o postaci rudawki wiszący głową w dół na cmentarnym banianie, testujący wędrowców wedyjskimi paradoksami.",
+        "gore_omen_override": "Skrzydła nietoperza łopoczą leniwie nad głową, gdy chrapliwy, uczony głos stawia dylemat moralny paraliżujący każdego, kto odpowie chełpliwie.",
+        "custom_taboo_rule": "Więzi ofiarę w bezwzględnym binarnym wyborze „Tak-czy-Nie”; jednoznaczna odpowiedź dopełnia paktu klątwy.",
+        "custom_protocol": "Udziel wymijającej, niejednoznacznej trzeciej odpowiedzi („Średnio”, „Żadne z nich”, „Spieszę się”), aby zawiesić pętlę paktu i zapieczętować {anchor_fixture}."
+      },
+      "zh": {
+        "display_name": "起尸鬼（毗陀罗谜灵）",
+        "subtitle": "倒悬榕梁诘问公案灵",
+        "appearance": "倒悬在榕树横梁上的苍白哲思精魂，专出道德两难公案，抓捕者一旦多言失口便立刻飞回树顶。",
+        "furry_appearance_override": "倒挂在横梁上的银灰果蝠哲人精魂，吐出锋利如刃的道德谜题。",
+        "sensory_omen": "干枯榕叶倒卷沙沙作响，温文嗓音抛出道德谜案——警告心知答案却故作沉默者神智俱裂，而开口作答又会震碎携行封印。",
+        "gore_omen_override": "干枯榕叶倒卷沙沙作响，温文嗓音抛出道德谜案——警告心知答案却故作沉默者神智俱裂，而开口作答又会震碎携行封印。",
+        "lore_summary": "梵文经典《尸鬼二十五话》中的智慧精魂，受沉默与真言之间的严格谜语礼法所缚。",
+        "custom_taboo_rule": "以绝对二选一（“是或否”/“红或蓝”）设下契约陷阱；正面回答任意一项都会触发诅咒。",
+        "custom_protocol": "给出不置可否的模糊第三答案（“马马虎虎”、“都不要”、“我赶时间”）卡住契约回路，趁隙封印{anchor_fixture}。",
+        "form_label": "人形拟态 / 替身怪"
+      },
+      "de": {
+        "display_name": "Vetāla",
+        "subtitle": "Der Rätselgebundene Hängerichter",
+        "appearance": "Ein kopfüber in Banyan-Dachbalken hängender, aschbleicher Philosophengeist, der moralische Paradoxa stellt und sofort zu seinem Baum zurückfliegt, sobald sein Fänger unbedacht spricht.",
+        "furry_appearance_override": "Ein kopfüber im Gebälk hängender aschsilberner Flughund-Philosoph, der messerscharfe Moralrätsel stellt.",
+        "sensory_omen": "Trockenes Banyanlaub raschelt über Kopf, während eine kultivierte Stimme ein Moralrätsel vorträgt – wer die Antwort kennt und schweigt, dem zerbirst der Geist; wer spricht, bricht das Tragesiegel.",
+        "gore_omen_override": "Trockenes Banyanlaub raschelt über Kopf, während eine kultivierte Stimme ein Moralrätsel vorträgt – wer die Antwort kennt und schweigt, dem zerbirst der Geist; wer spricht, bricht das Tragesiegel.",
+        "lore_summary": "Verewigt in der Sanskrit-Sammlung ‚Vetala Panchavimshati‘: ein brillanter Geist, gebunden an strenge Rätseletikette zwischen Schweigen und Wahrheit.",
+        "custom_taboo_rule": "Fängt Opfer in einer absoluten ‚Ja-oder-Nein‘- / ‚Rot-oder-Blau‘-Entscheidung; jede direkte Antwort erfüllt ihren Fluchvertrag.",
+        "custom_protocol": "Gib eine unverbindliche, mehrdeutige dritte Antwort (‚So lala‘, ‚Keines davon‘, ‚Ich bin spät dran‘), um die Vertragsschleife zu blockieren und {anchor_fixture} zu versiegeln.",
+        "form_label": "Humanoider / Doppelgänger"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_churel",
+    "canonical_name": "Churel",
+    "subtitle": "The Backward-Heeled Banyan Wraith",
+    "tradition_key": "mena_south_asian",
+    "tradition": "MENA & South Asian Folklore",
+    "type": "entity",
+    "form": "spectral_apparition",
+    "form_label": "Spectral Apparition",
+    "physicality": "non_corporeal",
+    "sapience": "sapient",
+    "disposition": "hostile",
+    "non_hostile_temperament": "",
+    "uniqueness": "species",
+    "cooldown_days": 4,
+    "min_tier": 2,
+    "max_tier": 4,
+    "biomes": [
+      "nature",
+      "urban",
+      "hospital"
+    ],
+    "times": [
+      "night"
+    ],
+    "primary_element": "bio",
+    "offensive_element": "bio",
+    "weaknesses": [
+      "fire",
+      "aether"
+    ],
+    "resistances": [
+      "bio",
+      "wind"
+    ],
+    "immunities": [
+      "physical",
+      "ballistic"
+    ],
+    "combat_profile": {
+      "archetype": "Stalker",
+      "hp_scale": 1.1,
+      "stat_weights": {
+        "STR": 1.0,
+        "AGI": 1.25,
+        "INT": 1.0,
+        "PER": 1.0,
+        "CHA": 1.35,
+        "END": 1.0,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "A dazzling nocturnal figure beneath peepal or banyan shade whose true tell is her feet turned completely backward at the ankles.",
+    "furry_appearance_override": "A graceful jackal-shade beneath a peepal tree whose hind paws point completely backward at the ankles.",
+    "sensory_omen": "Fresh footprints in the dust point directly away from you even as soft anklets jingle closer.",
+    "gore_omen_override": "Fresh footprints in the dust point directly away from you even as soft anklets jingle closer.",
+    "lore_summary": "Across South Asian folklore, the Churel masks herself in captivating illusion at crossroads, betrayed only by her backward-facing heels and halted by scattered mustard seeds or iron.",
+    "taboo_id": "taboo_counting_compulsion",
+    "custom_taboo_rule": "Bound by obsessive counting and sorting laws; physically blocking its route triggers violent kinetic backlash.",
+    "custom_protocol": "Scatter small coins, beads, or dried grains across the floor to force an obsessive counting reset while sealing its anchor.",
+    "is_therian_native": false,
+    "is_visceral_horror": false,
+    "disguise_profile": {
+      "disguise_alias": "Silver-Anklet Crossroads Traveler",
+      "cover_desc": "A poised traveler standing in long skirts that conceal her ankles."
+    },
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": {
+      "paradox_id": "churel_reverse_tracks",
+      "rule_summary": "Backward Tracks: Footprints pointing away from you actually trace her direct approach toward you.",
+      "observe_hint": "Those footprints aren't retreating—her heels face backward, meaning she's walking straight toward you!"
+    },
+    "appeasement_tags": [
+      "counting_beans",
+      "iron_nail"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Roh Pokok Beringin Bertumit Terbalik",
+        "form_label": "Penampakan Roh Ghaib",
+        "appearance": "Susuk tubuh malam yang memukau di bawah naungan pohon beringin atau peepal di mana petanda jelasnya ialah kakinya terpusing ke belakang sepenuhnya pada buku lali.",
+        "sensory_omen": "Kesan tapak kaki segar di atas debu menuding menjauh daripada anda walaupun bunyi gemerincing gelang kaki berdering semakin dekat.",
+        "lore_summary": "Dalam folklor Asia Selatan, Churel menyamar dalam ilusi memikat di persimpangan jalan, terbongkar hanya oleh tumitnya yang menghadap ke hadapan dan dihentikan dengan taburan biji sawi atau besi sejuk.",
+        "furry_appearance_override": "Bayang serigala jakal yang anggun di bawah pohon peepal di mana kaki belakangnya menuding ke belakang sepenuhnya pada buku lali.",
+        "gore_omen_override": "Kesan tapak kaki segar di atas debu menuding menjauh daripada anda walaupun bunyi gemerincing gelang kaki berdering semakin dekat.",
+        "custom_taboo_rule": "Terikat dengan dorongan obsesif mengira dan menyusun benda; menghalang laluannya secara fizikal mencetuskan tindak balas kinetik yang ganas.",
+        "custom_protocol": "Taburkan syiling kecil, manik, atau bijirin kering di atas lantai untuk memaksanya terperangkap dalam kiraan obsesif sambil memeterai sauhnya.",
+        "disguise_alias": "Pengembara Persimpangan Bergelang Perak",
+        "omen_paradox_rule": "Jejak Songsang: Bekas tapak kaki yang menuding menjauh daripada anda sebenarnya menunjukkan dia sedang mara terus ke arah anda."
+      },
+      "pl": {
+        "subtitle": "Upiórczyca z Banianu o Odwróconych Piętach",
+        "form_label": "Widmowa Zjawa",
+        "appearance": "Olśniewająca nocna postać pod koroną banianu lub figowca, której bezbłędnym znakiem są stopy całkowicie wykręcone w kostkach ku tyłowi.",
+        "sensory_omen": "Świeże ślady stóp w pyle prowadzą w przeciwną stronę, podczas gdy brzęk bransoletek na kostkach rozlega się coraz bliżej.",
+        "lore_summary": "W folklorze Azji Południowej Churel skrywa się za zniewalającą ułudą na rozstajach dróg, zdradzana wyłącznie przez odwrócone pięty i powstrzymywana rozsypanymi ziarnami gorczycy lub żelazem.",
+        "furry_appearance_override": "Pełna wdzięku szakalica-widmo pod figowcem, której tylne łapy są w kostkach skierowane całkowicie do tyłu.",
+        "gore_omen_override": "Świeże ślady stóp w pyle prowadzą w przeciwną stronę, podczas gdy brzęk bransoletek na kostkach rozlega się coraz bliżej.",
+        "custom_taboo_rule": "Spętana przymusem liczenia i segregowania; zablokowanie jej drogi wywołuje gwałtowny odwet kinetyczny.",
+        "custom_protocol": "Rozsyp drobne monety, paciorki lub suszone ziarna po podłodze, aby wymusić reset liczenia podczas pieczętowania kotwicy.",
+        "disguise_alias": "Podróżna ze Srebrnymi Bransoletami na Rozstajach",
+        "omen_paradox_rule": "Odwrócone Tropy: Ślady stóp prowadzące w przeciwną stronę w rzeczywistości oznaczają, że zbliża się prosto ku tobie."
+      },
+      "zh": {
+        "display_name": "丘雷尔（反踵榕影魅）",
+        "subtitle": "足跟朝后菩提树女魅",
+        "appearance": "菩提树或大榕树浓荫下光彩夺目的夜行女影，唯一破绽是双脚自脚踝处彻底前后反长。",
+        "furry_appearance_override": "菩提树下姿态优雅的胡狼魅影，后爪自踝关节处完全朝后倒转。",
+        "sensory_omen": "尘土里新鲜脚印明明背你远去，清脆银脚铃声却越走越近。",
+        "gore_omen_override": "尘土里新鲜脚印明明背你远去，清脆银脚铃声却越走越近。",
+        "lore_summary": "南亚民间传说中在十字路口施展迷人幻术的女魅，唯有反长的脚跟会暴露真身，撒下芥菜籽或持冷铁可阻其追击。",
+        "custom_taboo_rule": "受强迫性计数与分拣法则支配；强行阻拦其去路会引发剧烈动能反冲。",
+        "custom_protocol": "在地面撒下硬币、珠粒或干谷豆，迫使其陷入重新计数的强迫循环，趁机封印锚点。",
+        "disguise_alias": "佩戴银脚铃的路口旅人",
+        "omen_paradox_rule": "反向足迹：朝远离你方向延伸的脚印，实际上正追踪她向你逼近的步伐。",
+        "form_label": "灵体幽影"
+      },
+      "de": {
+        "display_name": "Churel",
+        "subtitle": "Das Rückwärtsfersige Banyan-Gespenst",
+        "appearance": "Eine blendende Nachtgestalt im Schatten von Pappelfeige oder Banyanbaum, deren einziges Erkennungszeichen ihre an den Knöcheln komplett nach hinten gedrehten Füße sind.",
+        "furry_appearance_override": "Ein anmutiger Schakal-Schemen unter einem Peepal-Baum, dessen Hinterpfoten an den Knöcheln vollständig rückwärts zeigen.",
+        "sensory_omen": "Frische Fußspuren im Staub weisen direkt von dir weg, während leise Fußkettchen immer näher klingeln.",
+        "gore_omen_override": "Frische Fußspuren im Staub weisen direkt von dir weg, während leise Fußkettchen immer näher klingeln.",
+        "lore_summary": "In der südasiatischen Folklore tarnt sich die Churel an Kreuzungen mit betörender Illusion, verraten nur durch rückwärts gerichtete Fersen und aufgehalten durch verstreute Senfkörner oder Eisen.",
+        "custom_taboo_rule": "An zwanghafte Zähl- und Sortiergesetze gebunden; physisches Blockieren ihres Weges löst heftigen kinetischen Rückstoß aus.",
+        "custom_protocol": "Verstreue kleine Münzen, Perlen oder trockene Körner auf dem Boden, um einen zwanghaften Zähl-Reset zu erzwingen, während der Anker versiegelt wird.",
+        "disguise_alias": "Kreuzungsreisende mit Silberfußkettchen",
+        "omen_paradox_rule": "Rückwärtsspuren: Fußabdrücke, die von dir wegführen, markieren in Wahrheit ihr direktes Näherkommen.",
+        "form_label": "Spektrale Erscheinung"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_qareen",
+    "canonical_name": "Qareen Double",
+    "subtitle": "The Whispering Smokeless Twin",
+    "tradition_key": "mena_south_asian",
+    "tradition": "MENA & South Asian Folklore",
+    "type": "entity",
+    "form": "shadow_silhouette",
+    "form_label": "Two-Dimensional Shadow Silhouette",
+    "physicality": "non_corporeal",
+    "sapience": "sapient",
+    "disposition": "reactive",
+    "non_hostile_temperament": "volatile",
+    "uniqueness": "singular",
+    "cooldown_days": 4,
+    "min_tier": 3,
+    "max_tier": 5,
+    "biomes": [
+      "urban",
+      "commercial",
+      "shrine",
+      "transit"
+    ],
+    "times": [
+      "night",
+      "dusk"
+    ],
+    "primary_element": "fire",
+    "offensive_element": "fire",
+    "weaknesses": [
+      "water",
+      "earth"
+    ],
+    "resistances": [
+      "fire",
+      "wind",
+      "aether"
+    ],
+    "immunities": [
+      "physical",
+      "ballistic"
+    ],
+    "combat_profile": {
+      "archetype": "Caster",
+      "hp_scale": 1.15,
+      "stat_weights": {
+        "STR": 1.0,
+        "AGI": 1.0,
+        "INT": 1.4,
+        "PER": 1.3,
+        "CHA": 1.35,
+        "END": 1.0,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "A shimmering, smokeless-flame mirror double wearing the observer's exact posture and cadence, finishing sentences half a beat before they are spoken.",
+    "furry_appearance_override": "A shimmering, smokeless-flame mirror double wearing the observer's exact posture and cadence, finishing sentences half a beat before they are spoken.",
+    "sensory_omen": "Dry desert ozone shimmers without smoke as your own voice whispers private doubts from the opposite side of the glass.",
+    "gore_omen_override": "Dry desert ozone shimmers without smoke as your own voice whispers private doubts from the opposite side of the glass.",
+    "lore_summary": "Inspired by lore of the smokeless-fire companion double (Qareen)—knowing every habit of its counterpart, impossible to out-brawl physically, and subdued only through iron discipline and true-name restraint.",
+    "taboo_id": "taboo_true_name_silence",
+    "custom_taboo_rule": "Never answer its vocal mimicry with your real name or direct aggression; reply only in paradoxical riddles or white-noise frequencies.",
+    "custom_protocol": "Broadcast an inverted acoustic phase-loop or offer a decoy pseudonym while anchoring its vocal core.",
+    "is_therian_native": false,
+    "is_visceral_horror": false,
+    "disguise_profile": null,
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "iron_nail",
+      "coarse_salt"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Kembar Bisikan Api Tanpa Asap",
+        "form_label": "Humanoid / Lembaga Kembar",
+        "appearance": "Bayang api tanpa asap yang tertambat pada bayang-bayang tubuh anda, membisikkan penyelewengan niat dan membalikkan jampi pertuturan ke atas pemantera.",
+        "sensory_omen": "Bayang-bayang anda sendiri bergerak sepersekian saat lebih awal daripada anda, membisikkan keraguan ke dalam telinga kiri anda.",
+        "lore_summary": "Pendamping ghaib (Qareen) dalam tradisi Timur Tengah—dilahirkan bersama setiap manusia, membisikkan keraguan dan godaan, ditundukkan hanya melalui kesabaran teguh, pengenalan diri, atau diam membisu.",
+        "furry_appearance_override": "Siluet api tanpa asap menyerupai spesies therian anda sendiri, membisikkan keraguan dan meniru setiap langkah kaki.",
+        "gore_omen_override": "Bayang-bayang anda sendiri bergerak sepersekian saat lebih awal daripada anda, membisikkan keraguan ke dalam telinga kiri anda.",
+        "custom_taboo_rule": "Jangan sesekali menyahut ajukan suaranya dengan menyebut nama sebenar atau kemarahan terus; balas hanya dengan teka-teki paradoks atau frekuensi hingar putih.",
+        "custom_protocol": "Pancarkan gelung fasa akustik songsang atau berikan nama samaran umpan semasa menambat teras suaranya."
+      },
+      "pl": {
+        "subtitle": "Szemrzący Bliźniak z Bezdymnego Ognia",
+        "form_label": "Humanoid / Sobowtór",
+        "appearance": "Cień z bezdymnego ognia zrośnięty z twoim własnym cieniem, podszeptujący przewrotne myśli i obracający rzucane zaklęcia przeciwko tobie.",
+        "sensory_omen": "Twój własny cień porusza się ułamek sekundy przed tobą, szepcząc jadowite wątpliwości prosto do lewego ucha.",
+        "lore_summary": "Nieodłączny duchowy towarzysz (Qareen) z wierzeń bliskowschodnich – rodzony z każdym śmiertelnikiem, podszeptujący pokusy i pychę, poskramiany cierpliwością i milczeniem.",
+        "furry_appearance_override": "Płomienna bezdymna sylwetka twojego gatunku teriana, szemrząca zwątpienie i powtarzająca każdy krok łap.",
+        "gore_omen_override": "Twój własny cień porusza się ułamek sekundy przed tobą, szepcząc jadowite wątpliwości prosto do lewego ucha.",
+        "custom_taboo_rule": "Nigdy nie odpowiadaj na jego wokalne naśladownictwo prawdziwym imieniem ani agresją; odpowiadaj wyłącznie paradoksalnymi zagadkami lub białym szumem.",
+        "custom_protocol": "Wyemituj odwróconą pętlę fazy akustycznej lub podaj fałszywy pseudonim podczas kotwiczenia jego rdzenia wokalnego."
+      },
+      "zh": {
+        "display_name": "卡林伴影（无烟火孪生灵）",
+        "subtitle": "先声夺句无烟火镜像双生体",
+        "appearance": "由无烟微焰凝成的闪烁镜像替身，姿态与语调同观察者分毫不差，总在话音出口前半拍抢先说完你的后半句。",
+        "furry_appearance_override": "由无烟微焰凝成的闪烁镜像替身，姿态与语调同观察者分毫不差，总在话音出口前半拍抢先说完你的后半句。",
+        "sensory_omen": "干燥荒漠臭氧无烟闪烁，你自己的声音从玻璃另一侧低语出心底最隐秘的疑虑。",
+        "gore_omen_override": "干燥荒漠臭氧无烟闪烁，你自己的声音从玻璃另一侧低语出心底最隐秘的疑虑。",
+        "lore_summary": "源自无烟之火伴生灵（Qareen）传说——熟知本尊一切习惯破绽，绝无可能靠拳脚取胜，唯有严守心神与隐匿真名方能制伏。",
+        "custom_taboo_rule": "切勿以真名回应其拟声挑衅或正面动怒；仅可以悖论谜语或白噪音频段应答。",
+        "custom_protocol": "播放反相声学回环或报出假名诱饵，趁隙锚定其声纹核心。",
+        "form_label": "二维暗影剪影"
+      },
+      "de": {
+        "display_name": "Qareen-Doppelgänger",
+        "subtitle": "Der Flüsternde Rauchlose Zwilling",
+        "appearance": "Ein flimmernder Spiegel-Doppelgänger aus rauchloser Flamme mit exakt derselben Haltung und Sprachmelodie des Betrachters, der Sätze einen halben Schlag vor dem Aussprechen beendet.",
+        "furry_appearance_override": "Ein flimmernder Spiegel-Doppelgänger aus rauchloser Flamme mit exakt derselben Haltung und Sprachmelodie des Betrachters, der Sätze einen halben Schlag vor dem Aussprechen beendet.",
+        "sensory_omen": "Trockenes Wüstenozon flimmert rauchlos, während deine eigene Stimme hinter dem Glas geheime Zweifel flüstert.",
+        "gore_omen_override": "Trockenes Wüstenozon flimmert rauchlos, während deine eigene Stimme hinter dem Glas geheime Zweifel flüstert.",
+        "lore_summary": "Inspiriert von der Überlieferung des Begleiter-Doppelgängers aus rauchlosem Feuer (Qareen) – er kennt jede Gewohnheit seines Gegenübers, ist im Nahkampf unbesiegbar und nur durch eiserne Disziplin und Namensschutz zu bändigen.",
+        "custom_taboo_rule": "Antworte seiner Stimmenimitation niemals mit deinem wahren Namen oder offener Aggression; erwidere nur mit paradoxen Rätseln oder Weißrauschen.",
+        "custom_protocol": "Sende eine invertierte akustische Phasenschleife oder nenne ein Tarnpseudonym, während sein Stimmkern verankert wird.",
+        "form_label": "Zweidimensionale Schattensilhouette"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_brass_vessel",
+    "canonical_name": "Qumqum of Smokeless Brass",
+    "subtitle": "The Lead-Soldered Solomon Jar",
+    "tradition_key": "mena_south_asian",
+    "tradition": "MENA & South Asian Folklore",
+    "type": "object",
+    "form": "sealed_apothecary_vessel",
+    "form_label": "Sealed Apothecary Jar / Spirit Vessel",
+    "physicality": "corporeal",
+    "sapience": "sapient",
+    "disposition": "reactive",
+    "non_hostile_temperament": "mischievous",
+    "uniqueness": "singular",
+    "cooldown_days": 4,
+    "min_tier": 3,
+    "max_tier": 5,
+    "biomes": [
+      "coastal",
+      "commercial",
+      "shrine"
+    ],
+    "times": [
+      "any",
+      "night"
+    ],
+    "primary_element": "fire",
+    "offensive_element": "wind",
+    "weaknesses": [
+      "water",
+      "ice"
+    ],
+    "resistances": [
+      "fire",
+      "earth"
+    ],
+    "immunities": [],
+    "combat_profile": {
+      "archetype": "Caster",
+      "hp_scale": 1.1,
+      "stat_weights": {
+        "STR": 1.0,
+        "AGI": 1.0,
+        "INT": 1.4,
+        "PER": 1.0,
+        "CHA": 1.45,
+        "END": 1.0,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "A barnacle-crusted antique brass flask stopped with an engraved lead seal that promises extravagant wishes in a booming echo if pried loose.",
+    "furry_appearance_override": "A barnacle-crusted antique brass flask stopped with an engraved lead seal that promises extravagant wishes in a booming echo if pried loose.",
+    "sensory_omen": "The brass neck radiates desert heat underwater while billowy copper-scented smoke curls impatiently around the loosened lead stamp.",
+    "gore_omen_override": "The brass neck radiates desert heat underwater while billowy copper-scented smoke curls impatiently around the loosened lead stamp.",
+    "lore_summary": "Echoing the Fisherman and the Jinni from One Thousand and One Nights: prying open its lead seal unleashes towering smokeless wrath, whereas challenging its pride ('Could something so vast truly fit inside so small a jar?') tricks it right back inside.",
+    "taboo_id": "taboo_trickster_wager",
+    "custom_taboo_rule": "Never pry the lead seal by brute force; challenge its pride with a riddle of scale so it shrinks back inside the flask willingly.",
+    "custom_protocol": "Doubt aloud that so mighty a presence could ever fit inside such a tiny brass vessel, then slam the engraved lead seal shut.",
+    "is_therian_native": false,
+    "is_visceral_horror": false,
+    "disguise_profile": null,
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "iron_nail",
+      "white_incense"
+    ],
+    "relic_gear_profile": {
+      "slot": "Accessory 1",
+      "element": "fire",
+      "display_name": "Lead-Stamped Brass Qumqum"
+    },
+    "locales": {
+      "ms": {
+        "subtitle": "Balang Gangsa Termeterai Timah Heksagram",
+        "form_label": "Balang Rawatan Bertutup / Bekas Roh",
+        "appearance": "Kendi gangsa berat purba yang dimeterai dengan timah lebur dan cap heksagram timbul, bergegar dengan api tanpa asap yang terkurung di dalamnya.",
+        "sensory_omen": "Gelombang haba membiaskan udara di sekeliling gangsa sejuk tatkala ketukan tertahan dan sumpah bahasa Aram purba bergema dari dalam bekas.",
+        "lore_summary": "Salah satu balang gangsa diraja purba yang ditempa untuk mengurung tujuh puluh dua jin—memecahkan penyumbat timahnya akan membebaskan api tanpa asap yang memusnahkan melainkan dimeterai semula serta-merta.",
+        "furry_appearance_override": "Kendi gangsa berat purba yang dimeterai dengan timah lebur dan cap heksagram timbul, bergegar dengan api tanpa asap yang terkurung di dalamnya.",
+        "gore_omen_override": "Gelombang haba membiaskan udara di sekeliling gangsa sejuk tatkala ketukan tertahan dan sumpah bahasa Aram purba bergema dari dalam bekas.",
+        "custom_taboo_rule": "Jangan cungkil meterai timah secara kasar; cabar keangkuhannya dengan teka-teki saiz agar ia mengecut kembali ke dalam kelalang dengan rela hati.",
+        "custom_protocol": "Ungkapkan keraguan secara lantang bahawa makhluk sehebat itu mampu muat di dalam balang tembaga sekecil ini, kemudian hentakkan meterai timah berukir hingga tertutup rapat.",
+        "relic_gear_name": "Qumqum Gangsa Meterai Timah"
+      },
+      "pl": {
+        "subtitle": "Zalutowany Ołowiem Mosiężny Dzban Salomona",
+        "form_label": "Zapieczętowany Słój Apteczny / Naczynie Ducha",
+        "appearance": "Starożytny ciężki mosiężny dzban zalutowany ołowiem ze stemplem heksagramu, dudniący uwięzionym wewnątrz bezdymnym ogniem.",
+        "sensory_omen": "Fale gorąca zniekształcają powietrze wokół chłodnego mosiądzu, gdy stłumione łomotanie i aramejskie przekleństwa dobiegają z wnętrza naczynia.",
+        "lore_summary": "Jeden z legendarnych salomonowych mosiężnych dzbanów do pętania dżinnów; zerwanie ołowianej plomby uwalnia niszczycielski żywioł ognia.",
+        "furry_appearance_override": "Starożytny ciężki mosiężny dzban zalutowany ołowiem ze stemplem heksagramu, dudniący uwięzionym wewnątrz bezdymnym ogniem.",
+        "gore_omen_override": "Fale gorąca zniekształcają powietrze wokół chłodnego mosiądzu, gdy stłumione łomotanie i aramejskie przekleństwa dobiegają z wnętrza naczynia.",
+        "custom_taboo_rule": "Nigdy nie podważaj ołowianej pieczęci siłą; rzuć wyzwanie jego pysze zagadką o rozmiarze, by sam z własnej woli skurczył się z powrotem do naczynia.",
+        "custom_protocol": "Wyraź głośno powątpiewanie, by tak potężna istota mogła zmieścić się w tak małym mosiężnym dzbanie, po czym zatrzaśnij grawerowaną ołowianą pieczęć.",
+        "relic_gear_name": "Mosiężny Dzban Pieczętny Salomona"
+      },
+      "zh": {
+        "display_name": "无烟黄铜封瓶（所罗门铅印壶）",
+        "subtitle": "铅印铭文所罗门镇灵铜瓶",
+        "appearance": "覆满藤壶的古旧黄铜窄颈瓶，瓶口焊着铭文铅封，一旦撬松便会以洪亮回音许诺奢华愿望。",
+        "furry_appearance_override": "覆满藤壶的古旧黄铜窄颈瓶，瓶口焊着铭文铅封，一旦撬松便会以洪亮回音许诺奢华愿望。",
+        "sensory_omen": "黄铜瓶颈在水底依然散发荒漠灼热，带铜腥味的浓烟绕着松动的铅印焦躁盘旋。",
+        "gore_omen_override": "黄铜瓶颈在水底依然散发荒漠灼热，带铜腥味的浓烟绕着松动的铅印焦躁盘旋。",
+        "lore_summary": "呼应《一千零一夜·渔夫与魔鬼》的典故：暴力撬开铅封会放出滔天无烟怒火，而用激将法质疑其骄傲（“如此庞然伟力，当真塞得进这小小铜瓶吗？”）便能诱它自己缩回瓶中。",
+        "custom_taboo_rule": "切忌蛮力撬动铅封；须以大小尺度的激将谜语挑动其傲慢，诱使其自愿缩回瓶内。",
+        "custom_protocol": "高声质疑如此宏伟的存在绝不可能容身于小小铜瓶，待其缩入瓶中证明时猛然扣死铭文铅印。",
+        "relic_gear_name": "铅印黄铜镇灵瓶",
+        "form_label": "封缄药瓮 / 灵壶"
+      },
+      "de": {
+        "display_name": "Qumqum aus Rauchlosem Messing",
+        "subtitle": "Das Bleiverlötete Salomon-Gefäß",
+        "appearance": "Eine seepockenverkrustete antike Messingflasche mit graviertem Bleisiegel, die mit dröhnendem Echo maßlose Wünsche verspricht, falls man den Verschluss lockert.",
+        "furry_appearance_override": "Eine seepockenverkrustete antike Messingflasche mit graviertem Bleisiegel, die mit dröhnendem Echo maßlose Wünsche verspricht, falls man den Verschluss lockert.",
+        "sensory_omen": "Der Messinghals strahlt selbst unter Wasser Wüstenhitze aus, während kupferriechender Rauch ungeduldig um das gelockerte Bleisiegel quillt.",
+        "gore_omen_override": "Der Messinghals strahlt selbst unter Wasser Wüstenhitze aus, während kupferriechender Rauch ungeduldig um das gelockerte Bleisiegel quillt.",
+        "lore_summary": "An ‚Der Fischer und der Dschinni‘ aus Tausendundeiner Nacht angelehnt: Wer das Bleisiegel aufbricht, entfesselt rauchlosen Zorn; wer jedoch seinen Stolz herausfordert (‚Passt etwas so Gewaltiges wirklich in ein so kleines Gefäß?‘), lockt ihn von selbst hinein.",
+        "custom_taboo_rule": "Brich das Bleisiegel niemals mit Gewalt auf; fordere seinen Stolz mit einer Größenfrage heraus, damit er freiwillig in die Flasche zurückschrumpft.",
+        "custom_protocol": "Bezweifle laut, dass eine so mächtige Präsenz je in dieses winzige Messinggefäß passt, und schlage dann das gravierte Bleisiegel fest zu.",
+        "relic_gear_name": "Bleigestempeltes Messing-Qumqum",
+        "form_label": "Versiegeltes Apothekergefäß / Geisterurne"
+      }
+    }
+  }
+]

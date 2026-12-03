@@ -4,7 +4,10 @@ from functools import lru_cache
 import json
 from typing import Any, Iterable, Mapping, Sequence
 
-from catalogs.data_paths import ANOMALOUS_SITES_PATH as _CATALOG_PATH
+from catalogs.data_paths import (
+    ANOMALOUS_SITES_DIR as _CATALOG_DIR,
+    load_anomalous_sites_catalog as _load_anomalous_sites_catalog,
+)
 import db
 from catalogs import scenario_data
 
@@ -57,11 +60,11 @@ SAFE_EXCLUSION_SITE_IDS: frozenset[str] = frozenset({
 })
 
 
-@lru_cache(maxsize=1)
 def load_anomalous_sites_catalog() -> dict[str, Any]:
-    """Load and cache the master anomalous sites catalog JSON."""
-    raw = _CATALOG_PATH.read_text(encoding="utf-8")
-    data = json.loads(raw)
+    """Load and cache the master anomalous sites catalog from `data/catalogs/locations/anomalous_sites/`."""
+    if not _CATALOG_DIR.is_dir():
+        return {}
+    data = _load_anomalous_sites_catalog()
     return data if isinstance(data, dict) else {}
 
 

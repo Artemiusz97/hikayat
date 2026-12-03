@@ -1,0 +1,784 @@
+{
+  "Paladin": {
+    "description": "Holy warrior dedicated to protecting the innocent and vanquishing evil.",
+    "starting_items": [
+      [
+        "Holy Symbol",
+        "Quest",
+        "Focus for divine blessings.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Holy Knight's Greathelm",
+        "Steel helm inscribed with prayer runes.",
+        2
+      ],
+      "Weapon": [
+        "Radiant Longsword",
+        "Blade inscribed with holy glyphs.",
+        2
+      ],
+      "Armor": [
+        "Gilded Plate Cuirass",
+        "Shining armor imbued with holy warding.",
+        3
+      ],
+      "Top": [
+        "Linen Holy Vestment",
+        "Simple white linen robe worn under plate.",
+        1
+      ],
+      "Bottom": [
+        "Plate Legguards",
+        "Polished leg guards adorned with golden trim.",
+        2
+      ],
+      "Gloves": [
+        "Blessed Gauntlets",
+        "Finely crafted gauntlets that resist curses.",
+        1
+      ],
+      "Shoes": [
+        "Armored Sabatons",
+        "Polished steel boots.",
+        1
+      ],
+      "Shield": [
+        "Tower Shield",
+        "Large crest-bearing shield.",
+        2
+      ]
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Kesatria Suci",
+        "description": "Pahlawan suci yang berikrar melindungi yang lemah dan menumpaskan kejahatan.",
+        "starter_gear": {
+          "Head": [
+            "Ketopong Kesatria Suci",
+            "Ketopong keluli berukir tulisan mentera doa.",
+            2
+          ],
+          "Weapon": [
+            "Pedang Panjang Gemilang",
+            "Mata pedang berukir glif suci berkilau.",
+            2
+          ],
+          "Armor": [
+            "Baju Besi Sadur Emas",
+            "Baju zirah berkilau yang disemai pendinding suci.",
+            3
+          ],
+          "Top": [
+            "Jubah Suci Linen",
+            "Jubah kain linen putih ringkas dipakai di bawah baju besi.",
+            1
+          ],
+          "Bottom": [
+            "Pelindung Kaki Besi",
+            "Pelindung kaki berkilat yang dihiasi kemasan emas.",
+            2
+          ],
+          "Gloves": [
+            "Sarung Tangan Berkat",
+            "Sarung tangan besi halus yang menepis kutukan.",
+            1
+          ],
+          "Shoes": [
+            "Sabaton Berzirah",
+            "But keluli berkilat tahan impak.",
+            1
+          ],
+          "Shield": [
+            "Perisai Menara",
+            "Perisai besar berhias jata lambang kerajaan.",
+            2
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Paladyn",
+        "description": "Święty wojownik oddany ochronie niewinnych i tępieniu zła.",
+        "starter_gear": {
+          "Head": [
+            "Wielki Hełm Świętego Rycerza",
+            "Stalowy hełm z wyrytymi runami modlitewnymi.",
+            2
+          ],
+          "Weapon": [
+            "Promienisty Miecz Długi",
+            "Ostrze pokryte świętymi glifami.",
+            2
+          ],
+          "Armor": [
+            "Pozłacany Kirys Płytowy",
+            "Lśniący pancerz nasycony świętą ochroną.",
+            3
+          ],
+          "Top": [
+            "Lniana Szata Święta",
+            "Prosta biała szata lniana noszona pod pancerzem.",
+            1
+          ],
+          "Bottom": [
+            "Płytowe Nagolenniki",
+            "Wypolerowane nagolenniki zdobione złotym wykończeniem.",
+            2
+          ],
+          "Gloves": [
+            "Błogosławione Rękawice Płytowe",
+            "Kunsztownie wykonane rękawice odporne na klątwy.",
+            1
+          ],
+          "Shoes": [
+            "Opancerzone Sabatony",
+            "Wypolerowane stalowe buty bojowe.",
+            1
+          ],
+          "Shield": [
+            "Tarcza Pawężowa",
+            "Wielka tarcza z herbem.",
+            2
+          ]
+        }
+      }
+    }
+  },
+  "Archmage": {
+    "description": "Master of arcane forces, elemental destruction, and spellcraft.",
+    "starting_items": [
+      [
+        "Grimoire of Arcana",
+        "Quest",
+        "Contains ancient high-magic incantations.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Arcane Circlet",
+        "Silver circlet humming with magical focus.",
+        2
+      ],
+      "Weapon": [
+        "Arcane Staff",
+        "Focus crystal staff that amplifies spells.",
+        1
+      ],
+      "Top": [
+        "Silk Robes of Mysticism",
+        "Richly embroidered magical robes.",
+        2
+      ],
+      "Bottom": [
+        "Enchanted Robe Skirt / Enchanted Robe Trousers",
+        "Flowing lower robes woven with mana thread.",
+        1
+      ],
+      "Gloves": null,
+      "Shoes": [
+        "Rune-Stitched Boots",
+        "Light boots that hover slightly off the ground.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Mahaguru Sihir",
+        "description": "Pakar kuasa mistik, pemusnahan unsur, dan seni sihir purba.",
+        "starter_gear": {
+          "Head": [
+            "Tiara Mistik",
+            "Mahkota perak kecil yang bergetar dengan tumpuan sihir.",
+            2
+          ],
+          "Weapon": [
+            "Tongkat Mistik",
+            "Tongkat kristal tumpuan yang memperkuat jampi sihir.",
+            1
+          ],
+          "Top": [
+            "Jubah Sutera Mistisisme",
+            "Jubah sihir bersulam mewah kaya dengan mantera.",
+            2
+          ],
+          "Bottom": [
+            "Skirt Jubah Berjampi / Seluar Jubah Berjampi",
+            "Kain jubah labuh berombak yang ditenun dengan benang mana.",
+            1
+          ],
+          "Shoes": [
+            "But Jahitan Runic",
+            "But ringan yang terapung sedikit dari permukaan tanah.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Arcymag",
+        "description": "Mistrz sił tajemnych, niszczycielskich żywiołów i sztuki magicznej.",
+        "starter_gear": {
+          "Head": [
+            "Tajemny Diadem",
+            "Srebrny diadem tętniący magicznym skupieniem.",
+            2
+          ],
+          "Weapon": [
+            "Tajemny Kostur",
+            "Kryształowy kostur skupiający i wzmacniający zaklęcia.",
+            1
+          ],
+          "Top": [
+            "Jedwabne Szaty Mistycyzmu",
+            "Bogato haftowane szaty magiczne.",
+            2
+          ],
+          "Bottom": [
+            "Zaklęta Spódnica Szaty / Zaklęte Spodnie Szaty",
+            "Zwiewne dolne szaty utkane z nici many.",
+            1
+          ],
+          "Shoes": [
+            "Buty w Runiczne Ściegi",
+            "Lekkie buty, które unoszą się lekko nad ziemią.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Ranger": {
+    "description": "Master marksman and wilderness scout attuned to nature's call.",
+    "starting_items": [
+      [
+        "Quiver of Wayfinding",
+        "Quest",
+        "Contains specialized arrows.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Forester's Camo Cowl",
+        "Hood dyed in deep forest greens.",
+        1
+      ],
+      "Weapon": [
+        "Elven Recurve Bow",
+        "Finely crafted bow with exceptional range.",
+        2
+      ],
+      "Top": [
+        "Forest Linen Shirt",
+        "Simple green linen shirt.",
+        1
+      ],
+      "Bottom": [
+        "Sturdy Leather Leggings",
+        "Flexible leggings for traversing wilderness.",
+        1
+      ],
+      "Gloves": [
+        "Archer's Bracers",
+        "Provides smooth string releases.",
+        1
+      ],
+      "Shoes": [
+        "Silent Tracker Boots",
+        "Boots that leave minimal tracks.",
+        1
+      ],
+      "Shield": null,
+      "Armor": [
+        "Forest Camo Gambeson",
+        "Light green and brown armor that blends with foliage.",
+        3
+      ]
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Peninjau Rimba",
+        "description": "Penembak tepat dan peninjau belantara yang serasi dengan seruan alam.",
+        "starter_gear": {
+          "Head": [
+            "Kowl Penyamaran Rimbawan",
+            "Tudung kepala bercorak hijau rimba pekat.",
+            1
+          ],
+          "Weapon": [
+            "Busur Lengkung Bunian",
+            "Busur buatan halus dengan jarak tembakan luar biasa.",
+            2
+          ],
+          "Top": [
+            "Kemeja Linen Rimba",
+            "Kemeja linen hijau ringkas.",
+            1
+          ],
+          "Bottom": [
+            "Bingkai Kaki Kulit Kukuh",
+            "Seluar kulit fleksibel untuk meredah belantara.",
+            1
+          ],
+          "Gloves": [
+            "Pelindung Lengan Pemanah",
+            "Memastikan pelepasan tali busur lancar tanpa halangan.",
+            1
+          ],
+          "Shoes": [
+            "But Penjejak Senyap",
+            "But yang meninggalkan kesan jejak minimum.",
+            1
+          ],
+          "Armor": [
+            "Gambeson Samaran Rimba",
+            "Baju pelindung hijau perang ringan yang menyatu dengan dedaunan.",
+            3
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Tropiciel",
+        "description": "Mistrzowski strzelec i zwiadowca dziczy wsłuchany w głos natury.",
+        "starter_gear": {
+          "Head": [
+            "Kamuflażowy Kaptur Leśnika",
+            "Kaptur barwiony na głęboką leśną zieleń.",
+            1
+          ],
+          "Weapon": [
+            "Elfi Łuk Refleksyjny",
+            "Kunsztownie wykonany łuk o niezwykłym zasięgu.",
+            2
+          ],
+          "Top": [
+            "Leśna Koszula Lniana",
+            "Prosta zielona koszula lniana.",
+            1
+          ],
+          "Bottom": [
+            "Wytrzymałe Skórzane Nogawice",
+            "Elastyczne nogawice ułatwiające wędrówkę przez dzicz.",
+            1
+          ],
+          "Gloves": [
+            "Karwasze Łucznika",
+            "Zapewniają płynne zwalnianie cięciwy.",
+            1
+          ],
+          "Shoes": [
+            "Ciche Buty Tropiciela",
+            "Buty pozostawiające znikome ślady.",
+            1
+          ],
+          "Armor": [
+            "Leśny Przeszywanica Kamuflażowa",
+            "Lekki zielono-brązowy pancerz stapiający się z poszyciem.",
+            3
+          ]
+        }
+      }
+    }
+  },
+  "Bard": {
+    "description": "Charismatic performer whose tunes inspire allies and confound foes.",
+    "starting_items": [
+      [
+        "Ornate Lute",
+        "Quest",
+        "Musical instrument of fine resonance.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Plumed Cavalier Hat",
+        "Flamboyant velvet hat adorned with a peacock feather.",
+        1
+      ],
+      "Weapon": [
+        "Silver Rapier",
+        "Graceful rapier for elegant defense.",
+        1
+      ],
+      "Armor": [
+        "Feathered Vestments",
+        "Vibrant, stylish doublet with a grand cape.",
+        2
+      ],
+      "Top": [
+        "Linen Shirt",
+        "A simple comfortable shirt.",
+        1
+      ],
+      "Bottom": [
+        "Tailored Pants",
+        "Fine silk-lined trousers.",
+        1
+      ],
+      "Gloves": [
+        "Performer Gloves",
+        "Thin leather gloves allowing full dexterity.",
+        1
+      ],
+      "Shoes": [
+        "Dancing Shoes",
+        "Polished leather shoes built for agility.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Penyair Penglipur",
+        "description": "Penghibur berkarisma yang melodinya membakar semangat sekutu dan mengelirukan musuh.",
+        "starter_gear": {
+          "Head": [
+            "Topi Kesatria Berbulu",
+            "Topi baldu bergaya mewah dihiasi bulu merak.",
+            1
+          ],
+          "Weapon": [
+            "Rapier Perak",
+            "Pedang tirus anggun untuk pertahanan pantas dan bergaya.",
+            1
+          ],
+          "Armor": [
+            "Pakaian Berbulu Bergaya",
+            "Baju dublet bergaya warna terang bersama mantel megah.",
+            2
+          ],
+          "Top": [
+            "Kemeja Linen",
+            "Kemeja ringkas yang selesa.",
+            1
+          ],
+          "Bottom": [
+            "Seluar Tempah Khas",
+            "Seluar berlapik sutera halus yang kemas.",
+            1
+          ],
+          "Gloves": [
+            "Sarung Tangan Penghibur",
+            "Sarung tangan kulit nipis yang mengekalkan ketangkasan jari.",
+            1
+          ],
+          "Shoes": [
+            "Kasut Menari",
+            "Kasut kulit berkilat yang direka khas untuk ketangkasan.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Bard",
+        "description": "Charyzmatyczny artysta, którego pieśni zagrzewają sojuszników do walki i mącą w głowach wrogom.",
+        "starter_gear": {
+          "Head": [
+            "Kapelusz Kawalerski z Piórem",
+            "Efektowny aksamitny kapelusz ozdobiony pawim piórem.",
+            1
+          ],
+          "Weapon": [
+            "Srebrny Rapier",
+            "Wytworny rapier do eleganckiej obrony.",
+            1
+          ],
+          "Armor": [
+            "Pióropodobne Szaty",
+            "Wyrazisty, stylowy kaftan z powłóczystą peleryną.",
+            2
+          ],
+          "Top": [
+            "Lniana Koszula",
+            "Prosta, wygodna koszula.",
+            1
+          ],
+          "Bottom": [
+            "Szyte na Miarę Spodnie",
+            "Eleganckie spodnie podszyte jedwabiem.",
+            1
+          ],
+          "Gloves": [
+            "Rękawice Artysty",
+            "Cienkie skórzane rękawiczki zapewniające pełną zręczność.",
+            1
+          ],
+          "Shoes": [
+            "Buty do Tańca",
+            "Wypolerowane skórzane buty stworzone z myślą o zwinności.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Rogue": {
+    "description": "Stealthy infiltrator and shadow striker specializing in lockpicking, poisons, and precision criticals.",
+    "starting_items": [
+      [
+        "Thieves' Toolkit",
+        "Quest",
+        "Set of durable lockpicks and tension wrenches.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Shadow Silk Hood",
+        "Dark cowl that shrouds facial features.",
+        1
+      ],
+      "Weapon": [
+        "Twin Poisoned Daggers",
+        "Dual serrated daggers tipped with viper venom.",
+        2
+      ],
+      "Armor": [
+        "Shadow Silk Gambeson",
+        "Supple dark armor designed for silent movement.",
+        2
+      ],
+      "Top": [
+        "Dark Linen Undershirt",
+        "Simple dark undershirt.",
+        1
+      ],
+      "Bottom": [
+        "Leather Stealth Trousers",
+        "Fitted pants with sound-dampening leg wraps.",
+        1
+      ],
+      "Gloves": [
+        "Fingerless Rogue Grips",
+        "Soft gloves that preserve fine touch for lock manipulation.",
+        1
+      ],
+      "Shoes": [
+        "Muffled Stalker Boots",
+        "Soft-soled boots leaving no audible footsteps.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Penyusup Bayang",
+        "description": "Penyusup senyap dan penyerang hendap berkepakaran memetik kunci, racun maut, dan serangan kritikal jitu.",
+        "starter_gear": {
+          "Head": [
+            "Tudung Sutera Bayang",
+            "Kowl gelap yang melindungi dan menyembunyikan wajah.",
+            1
+          ],
+          "Weapon": [
+            "Belati Beracun Berkembar",
+            "Sepasang belati bergerigi yang disalut bisa ular kapak.",
+            2
+          ],
+          "Armor": [
+            "Gambeson Sutera Bayang",
+            "Baju zirah lembut gelap yang direka untuk gerakan senyap.",
+            2
+          ],
+          "Top": [
+            "Baju Dalam Linen Gelap",
+            "Baju dalam kain linen gelap yang ringkas.",
+            1
+          ],
+          "Bottom": [
+            "Seluar Senyap Kulit",
+            "Seluar padan dengan balutan kaki penyerap bunyi.",
+            1
+          ],
+          "Gloves": [
+            "Sarung Jari Terbuka Pencuri",
+            "Sarung tangan lembut yang mengekalkan sentuhan halus memetik kunci.",
+            1
+          ],
+          "Shoes": [
+            "But Penghendap Kedap Bunyi",
+            "But bertapak lembut yang tidak mengeluarkan sebarang bunyi langkah.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Łotrzyk",
+        "description": "Działający z ukrycia infiltrator i zabójca z cienia, specjalizujący się w otwieraniu zamków, truciznach i precyzyjnych ciosach krytycznych.",
+        "starter_gear": {
+          "Head": [
+            "Kaptur z Jedwabiu Cienia",
+            "Mroczny kaptur skrywający rysy twarzy.",
+            1
+          ],
+          "Weapon": [
+            "Bliźniacze Zatrute Sztylety",
+            "Dwa ząbkowane sztylety pokryte jadem żmii.",
+            2
+          ],
+          "Armor": [
+            "Przeszywanica z Jedwabiu Cienia",
+            "Elastyczny ciemny pancerz zaprojektowany do bezszelestnego poruszania się.",
+            2
+          ],
+          "Top": [
+            "Ciemny Podkoszulek Lniany",
+            "Prosty ciemny podkoszulek.",
+            1
+          ],
+          "Bottom": [
+            "Skórzane Spodnie Skradania",
+            "Dopasowane spodnie z owijkami tłumiącymi dźwięki kroków.",
+            1
+          ],
+          "Gloves": [
+            "Łotrzykowskie Mitonki",
+            "Miękkie rękawiczki bez palców ułatwiające manipulowanie wytrychami.",
+            1
+          ],
+          "Shoes": [
+            "Wyciszone Buty Prześladowcy",
+            "Buty na miękkiej podeszwie niepozostawiające słyszalnych odgłosów kroków.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Druid": {
+    "description": "Guardian of the wild who channels primal nature magic, storm energy, and animal forms.",
+    "starting_items": [
+      [
+        "Totem of the Wild",
+        "Quest",
+        "Carved wooden effigy attuned to beast spirits.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Antler Headdress",
+        "Woven crown of living oak branches and stag horns.",
+        1
+      ],
+      "Weapon": [
+        "Oak Shaman Staff",
+        "Carved staff topped with an emerald focus gem.",
+        1
+      ],
+      "Top": [
+        "Living Bark Tunic",
+        "Woven hide and hardened living briar armor.",
+        2
+      ],
+      "Bottom": [
+        "Furred Bramble Leggings",
+        "Flexible hide leggings reinforced with vine weave.",
+        1
+      ],
+      "Gloves": [
+        "Root-Weave Wraps",
+        "Supple herbalist hand wraps.",
+        1
+      ],
+      "Shoes": [
+        "Moss-Trod Moccasins",
+        "Light footwear that glides over thorns and marshland.",
+        1
+      ],
+      "Shield": [
+        "Woven Briar Buckler",
+        "Light wooden shield ringed with thorny vines.",
+        1
+      ]
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Druid",
+        "description": "Penjaga rimba yang menyalurkan sihir purba alam, tenaga ribut, dan jelmaan haiwan.",
+        "starter_gear": {
+          "Head": [
+            "Hiasan Kepala Tanduk Rusa",
+            "Mahkota anyaman dahan pokok oak hidup dan tanduk rusa jantan.",
+            1
+          ],
+          "Weapon": [
+            "Tongkat Dukun Oak",
+            "Tongkat kayu berukir dimahkotai permata zamrud pemusat tenaga.",
+            1
+          ],
+          "Top": [
+            "Tunik Kulit Kayu Hidup",
+            "Zirah anyaman kulit haiwan dan duri pagar hidup yang mengeras.",
+            2
+          ],
+          "Bottom": [
+            "Bingkai Kaki Belukar Berbulu",
+            "Bingkai kaki kulit fleksibel diperkukuh anyaman menjalar.",
+            1
+          ],
+          "Gloves": [
+            "Balutan Anyaman Akar",
+            "Balutan tangan perubatan herba yang lembut dan anjal.",
+            1
+          ],
+          "Shoes": [
+            "Mokasin Jejak Lumut",
+            "Alas kaki ringan yang meluncur di atas duri dan tanah paya.",
+            1
+          ],
+          "Shield": [
+            "Perisai Anyaman Duri",
+            "Perisai kayu ringan dilingkari pohon duri tajam.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Druid",
+        "description": "Strażnik dziczy władający pierwotną magią natury, mocą burzy i zwierzęcymi postaciami.",
+        "starter_gear": {
+          "Head": [
+            "Rogaty Czepiec Szamański",
+            "Pleciona korona z żywych gałęzi dębu i poroża jelenia.",
+            1
+          ],
+          "Weapon": [
+            "Dębowy Kostur Szamana",
+            "Rzeźbiony kostur zwieńczony szmaragdowym kryształem skupiającym.",
+            1
+          ],
+          "Top": [
+            "Tunika z Żywej Kory",
+            "Zbroja z plecionej skóry i stwardniałych pędów żywych głogów.",
+            2
+          ],
+          "Bottom": [
+            "Futrzane Nogawice z Cierni",
+            "Elastyczne skórzane nogawice wzmocnione splotem pnączy.",
+            1
+          ],
+          "Gloves": [
+            "Owijki ze Splotu Korzeni",
+            "Miękkie owijki dłoni zielarza.",
+            1
+          ],
+          "Shoes": [
+            "Mokasyny Mechowego Szlaku",
+            "Lekkie obuwie sunące gładko po cierniach i bagnach.",
+            1
+          ],
+          "Shield": [
+            "Puklerz z Plecionych Cierni",
+            "Lekka drewniana tarcza opleciona ciernistymi pnączami.",
+            1
+          ]
+        }
+      }
+    }
+  }
+}

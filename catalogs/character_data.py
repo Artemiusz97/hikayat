@@ -57,9 +57,10 @@ import json
 import logging
 
 from catalogs.data_paths import (
-    CLASS_TEMPLATES_PATH,
+    CLASS_TEMPLATES_DIR,
     CLASS_WEAPON_LOCALES_PATH,
     STARTING_WEAPONS_PATH,
+    load_class_templates_catalog,
 )
 
 log = logging.getLogger(__name__)
@@ -71,19 +72,22 @@ _class_weapon_locales_cache: dict | None = None
 
 def load_class_templates(*, reload: bool = False) -> dict[str, dict]:
     global _class_templates_cache
-    if _class_templates_cache is not None and not reload:
+    if reload:
+        load_class_templates_catalog.cache_clear()
+        _class_templates_cache = None
+    elif _class_templates_cache is not None:
         return _class_templates_cache
 
-    if not CLASS_TEMPLATES_PATH.is_file():
-        log.warning("class_templates.json not found at %s", CLASS_TEMPLATES_PATH)
+    if not CLASS_TEMPLATES_DIR.is_dir():
+        log.warning("class templates directory not found at %s", CLASS_TEMPLATES_DIR)
         return {}
 
     try:
-        data = json.loads(CLASS_TEMPLATES_PATH.read_text(encoding="utf-8"))
+        data = load_class_templates_catalog()
         _class_templates_cache = data
         return data
     except Exception as exc:
-        log.error("Failed to load class_templates.json: %s", exc)
+        log.error("Failed to load class templates from %s: %s", CLASS_TEMPLATES_DIR, exc)
         return {}
 
 

@@ -16,7 +16,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from catalogs.data_paths import (
     ENTITY_PATRONS_PATH as PATRONS_DATA_PATH,
-    FOLKLORE_CODEX_PATH,
+    FOLKLORE_CODEX_DIR,
+    load_folklore_codex_catalog,
 )
 from localization import SUPPORTED_LOCALES
 
@@ -64,14 +65,14 @@ def _load_folklore_entries_by_id() -> Dict[str, Dict[str, Any]]:
     if _FOLKLORE_BY_ID_CACHE is not None:
         return _FOLKLORE_BY_ID_CACHE
     out: Dict[str, Dict[str, Any]] = {}
-    if FOLKLORE_CODEX_PATH.is_file():
+    if FOLKLORE_CODEX_DIR.is_dir():
         try:
-            data = json.loads(FOLKLORE_CODEX_PATH.read_text(encoding="utf-8"))
+            data = load_folklore_codex_catalog()
             for entry in data.get("entries") or []:
                 if isinstance(entry, dict) and entry.get("codex_id"):
                     out[str(entry["codex_id"])] = entry
         except Exception as exc:
-            log.warning("Failed loading folklore_codex.json in pacts catalog: %s", exc)
+            log.warning("Failed loading folklore codex in pacts catalog: %s", exc)
     _FOLKLORE_BY_ID_CACHE = out
     return out
 

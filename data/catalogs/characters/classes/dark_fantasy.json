@@ -1,0 +1,798 @@
+{
+  "Blood Hunter": {
+    "description": "Relentless monster slayer using blood rites and dark martial prowess.",
+    "starting_items": [
+      [
+        "Monster Scalp",
+        "Quest",
+        "Proof of a previous grim hunt.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Crimson Stalker Hood",
+        "Dark red leather cowl stained with beast blood.",
+        1
+      ],
+      "Weapon": [
+        "Silver Cleaver",
+        "Heavy blade etched with anti-curse runes.",
+        2
+      ],
+      "Armor": [
+        "Boiled Leather Cuirass",
+        "Hardened leather marked with protective wards.",
+        3
+      ],
+      "Top": [
+        "Linen Shirt",
+        "A simple comfortable shirt.",
+        1
+      ],
+      "Bottom": [
+        "Studded Greaves",
+        "Heavy leather leg armor reinforced with iron studs.",
+        2
+      ],
+      "Gloves": [
+        "Grip Gloves",
+        "Rough leather gloves stained with dried oil.",
+        1
+      ],
+      "Shoes": [
+        "Heavy Riding Boots",
+        "Thick leather boots built for treacherous bogs.",
+        1
+      ],
+      "Shield": [
+        "Iron Buckler",
+        "Small notched iron shield.",
+        2
+      ]
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Pemburu Darah",
+        "description": "Pembunuh raksasa tanpa belas kasihan yang menguasai upacara darah dan seni tempur gelap.",
+        "starter_gear": {
+          "Head": [
+            "Kowl Pemburu Merah Darah",
+            "Kowl kulit merah gelap yang dicemari darah raksasa buruan.",
+            1
+          ],
+          "Weapon": [
+            "Kapak Daging Perak",
+            "Bilah berat berukir mantera penangkal kutukan.",
+            2
+          ],
+          "Armor": [
+            "Baju Zirah Kulit Rebus",
+            "Baju kulit mengeras bertanda pendinding pelindung purba.",
+            3
+          ],
+          "Top": [
+            "Kemeja Linen",
+            "Kemeja ringkas yang selesa.",
+            1
+          ],
+          "Bottom": [
+            "Pelindung Kaki Bertatah Besi",
+            "Pelindung kaki kulit tebal diperkukuh paku butang besi.",
+            2
+          ],
+          "Gloves": [
+            "Sarung Tangan Cengkaman",
+            "Sarung tangan kulit kasar terpercik minyak kering.",
+            1
+          ],
+          "Shoes": [
+            "But Menunggang Berat",
+            "But kulit tebal yang direka untuk meredah tanah paya berliku.",
+            1
+          ],
+          "Shield": [
+            "Perisai Genggam Besi",
+            "Perisai besi bulat kecil dengan takik pertempuran.",
+            2
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Łowca krwi",
+        "description": "Nieustraszony pogromca potworów wykorzystujący rytuały krwi i mroczne sztuki walki.",
+        "starter_gear": {
+          "Head": [
+            "Szkarłatny Kaptur Tropiciela",
+            "Ciemnoczerwony skórzany kaptur splamiony krwią bestii.",
+            1
+          ],
+          "Weapon": [
+            "Srebrny Tasak",
+            "Ciężkie ostrze z wyrytymi runami przeciw klątwom.",
+            2
+          ],
+          "Armor": [
+            "Kirys z Gotowanej Skóry",
+            "Utwardzona skóra pokryta ochronnymi znakami.",
+            3
+          ],
+          "Top": [
+            "Lniana Koszula",
+            "Prosta, wygodna koszula.",
+            1
+          ],
+          "Bottom": [
+            "Ćwiekowane Nagolenniki",
+            "Ciężkie skórzane nagolenniki wzmocnione żelaznymi ćwiekami.",
+            2
+          ],
+          "Gloves": [
+            "Rękawice Pewnego Chwytu",
+            "Szorstkie skórzane rękawice poplamione zaschniętym olejem.",
+            1
+          ],
+          "Shoes": [
+            "Ciężkie Buty Jeździeckie",
+            "Grube skórzane buty stworzone na zdradliwe bagniska.",
+            1
+          ],
+          "Shield": [
+            "Żelazny Puklerz",
+            "Niewielka żelazna tarcza ze szczerbami po uderzeniach.",
+            2
+          ]
+        }
+      }
+    }
+  },
+  "Inquisitor": {
+    "description": "Fanatical seeker of corruption wielding divine flame and holy law.",
+    "starting_items": [
+      [
+        "Witchhunter Tome",
+        "Quest",
+        "Record of forbidden rites and heresy.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Inquisitor's Wide-Brimmed Hat",
+        "Stiff leather hat casting a severe shadow.",
+        1
+      ],
+      "Weapon": [
+        "Flanged Mace",
+        "Heavy blunt weapon built to crush bone.",
+        2
+      ],
+      "Armor": [
+        "Iron Breastplate",
+        "Polished iron chestplate bearing a holy symbol.",
+        3
+      ],
+      "Top": [
+        "Linen Shirt",
+        "A simple comfortable shirt.",
+        1
+      ],
+      "Bottom": [
+        "Chainmail Coif & Leggings",
+        "Layered mail over thick padded trousers.",
+        2
+      ],
+      "Gloves": [
+        "Iron-Riveted Gauntlets",
+        "Heavy gauntlets meant for harsh interrogation.",
+        1
+      ],
+      "Shoes": [
+        "Iron Boots",
+        "Heavy boots that tread loudly.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Inkuisitor",
+        "description": "Penyelidik kefasikan fanatik yang menghunus api suci dan hukum keramat.",
+        "starter_gear": {
+          "Head": [
+            "Topi Lebar Inkuisitor",
+            "Topi kulit kaku yang melontarkan bayang gelap menakutkan.",
+            1
+          ],
+          "Weapon": [
+            "Gada Berbilah",
+            "Senjata tumpul berat berbilah sudut yang direka untuk memecahkan tulang.",
+            2
+          ],
+          "Armor": [
+            "Perisai Dada Besi",
+            "Plat dada besi berkilat yang tertera lambang suci.",
+            3
+          ],
+          "Top": [
+            "Kemeja Linen",
+            "Kemeja ringkas yang selesa.",
+            1
+          ],
+          "Bottom": [
+            "Kupiah & Seluar Zirah Rantai",
+            "Lapisan zirah rantai besi di atas seluar berlapik tebal.",
+            2
+          ],
+          "Gloves": [
+            "Sarung Tangan Berivet Besi",
+            "Sarung tangan besi berat yang direka untuk soal siasat keras.",
+            1
+          ],
+          "Shoes": [
+            "But Besi",
+            "But besi berat yang melangkah dengan derapan bergema.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Inkwizytor",
+        "description": "Fanatyczny tropiciel zepsucia władający boskim płomieniem i świętym prawem.",
+        "starter_gear": {
+          "Head": [
+            "Kapelusz Inkwizytora z Szerokim Rondem",
+            "Sztywny skórzany kapelusz rzucający surowy cień.",
+            1
+          ],
+          "Weapon": [
+            "Młot Bojowy z Piórami",
+            "Ciężka broń obuchowa ze skrzydełkami, stworzona do kruszenia kości.",
+            2
+          ],
+          "Armor": [
+            "Żelazny Napierśnik",
+            "Wypolerowany żelazny napierśnik ze świętym symbolem.",
+            3
+          ],
+          "Top": [
+            "Lniana Koszula",
+            "Prosta, wygodna koszula.",
+            1
+          ],
+          "Bottom": [
+            "Kolczy Czepiec i Nogawice",
+            "Warstwowa kolczuga noszona na grubo wyściełanych spodniach.",
+            2
+          ],
+          "Gloves": [
+            "Rękawice z Żelaznymi Nitami",
+            "Ciężkie rękawice przeznaczone do bezwzględnych przesłuchań.",
+            1
+          ],
+          "Shoes": [
+            "Żelazne Buty",
+            "Ciężkie buty dudniące głośno przy każdym kroku.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Grave Digger": {
+    "description": "Grim survivor familiar with death, crypts, and necrotic threats.",
+    "starting_items": [
+      [
+        "Lantern of Guiding",
+        "Quest",
+        "Casts a pale light that pierces supernatural darkness.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Tattered Burlap Cowl",
+        "Soil-stained hood worn in desolate crypts.",
+        1
+      ],
+      "Weapon": [
+        "Heavy Trench Shovel",
+        "Sharpened shovel useful in melee and excavation.",
+        2
+      ],
+      "Armor": [
+        "Canvas Duster",
+        "Heavy oiled coat to ward off rain and corpse damp.",
+        2
+      ],
+      "Top": [
+        "Linen Shirt",
+        "A simple comfortable shirt.",
+        1
+      ],
+      "Bottom": [
+        "Thick Trousers",
+        "Mud-caked canvas trousers.",
+        1
+      ],
+      "Gloves": [
+        "Rough Leather Gloves",
+        "Thick work gloves built for digging.",
+        1
+      ],
+      "Shoes": [
+        "Mud-Stained Sabatons",
+        "Sturdy waterproof boots.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Penggali Kubur",
+        "description": "Penyelamat kental yang akrab dengan maut, makam purba, dan ancaman nekrotik.",
+        "starter_gear": {
+          "Head": [
+            "Kowl Goni Koyak",
+            "Tudung bertanah yang dipakai di dalam makam terbiar.",
+            1
+          ],
+          "Weapon": [
+            "Penyodok Parit Berat",
+            "Penyodok tajam berguna untuk pertempuran jarak dekat dan penggalian.",
+            2
+          ],
+          "Armor": [
+            "Kot Labuh Kanvas",
+            "Kot tebal berminyak untuk menangkis hujan dan kelembapan mayat.",
+            2
+          ],
+          "Top": [
+            "Kemeja Linen",
+            "Kemeja ringkas yang selesa.",
+            1
+          ],
+          "Bottom": [
+            "Seluar Tebal",
+            "Seluar kanvas bersalut lumpur kering.",
+            1
+          ],
+          "Gloves": [
+            "Sarung Tangan Kulit Kasar",
+            "Sarung tangan kerja tebal yang dibuat untuk aktiviti menggali.",
+            1
+          ],
+          "Shoes": [
+            "Sabaton Tercemar Lumpur",
+            "But besi kalis air yang kukuh dan tahan kotor.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Grabarz",
+        "description": "Ponury wyjadacz obeznany ze śmiercią, kryptami i nekrotycznymi zagrożeniami.",
+        "starter_gear": {
+          "Head": [
+            "Postrzępiony Kaptur z Juty",
+            "Ubrudzony ziemią kaptur noszony w odludnych kryptach.",
+            1
+          ],
+          "Weapon": [
+            "Ciężka Łopata Okopowa",
+            "Zaostrzona saperka przydatna zarówno w walce wręcz, jak i do kopania.",
+            2
+          ],
+          "Armor": [
+            "Płócienny Prochowiec",
+            "Ciężki oliwiony płaszcz chroniący przed deszczem i trupią wilgocią.",
+            2
+          ],
+          "Top": [
+            "Lniana Koszula",
+            "Prosta, wygodna koszula.",
+            1
+          ],
+          "Bottom": [
+            "Grube Spodnie",
+            "Obklejone błotem spodnie płócienne.",
+            1
+          ],
+          "Gloves": [
+            "Szorstkie Rękawice Skórzane",
+            "Grube rękawice robocze stworzone do kopania w ziemi.",
+            1
+          ],
+          "Shoes": [
+            "Ubłocone Sabatony",
+            "Solidne wodoodporne trzewiki płytowe.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Cursed Knight": {
+    "description": "Fallen champion bound to a dark oath or necrotic blight.",
+    "starting_items": [
+      [
+        "Broken Crest",
+        "Quest",
+        "Relic of a forgotten noble order.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Defiled Tomb Greathelm",
+        "Weathered black iron helmet bearing abyssal etchings.",
+        2
+      ],
+      "Weapon": [
+        "Blighted Greatsword",
+        "Heavy double-edged blade weeping dark residue.",
+        3
+      ],
+      "Armor": [
+        "Tarnished Plate",
+        "Dented and blackened chest armor.",
+        3
+      ],
+      "Top": [
+        "Linen Shirt",
+        "A simple comfortable shirt.",
+        1
+      ],
+      "Bottom": [
+        "Blackened Greaves",
+        "Tarnished plate leg guards.",
+        2
+      ],
+      "Gloves": [
+        "Plated Gauntlets",
+        "Heavy metal gauntlets with rusted joints.",
+        1
+      ],
+      "Shoes": [
+        "War Boots",
+        "Heavy steel war boots.",
+        1
+      ],
+      "Shield": [
+        "Rusted Kite Shield",
+        "Tall shield with chipped paint.",
+        2
+      ]
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Kesatria Terkutuk",
+        "description": "Pendekar tersungkur yang terikat pada sumpah gelap atau wabak nekrotik maut.",
+        "starter_gear": {
+          "Head": [
+            "Ketopong Makam Dicemari",
+            "Ketopong besi hitam usang dengan ukiran jurang maut abadi.",
+            2
+          ],
+          "Weapon": [
+            "Pedang Besar Hawar",
+            "Pedang bermata dua berat yang menitiskan sisa cecair gelap kehancuran.",
+            3
+          ],
+          "Armor": [
+            "Baju Besi Kusam",
+            "Zirah dada kemik dan menghitam akibat pertempuran purba.",
+            3
+          ],
+          "Top": [
+            "Kemeja Linen",
+            "Kemeja ringkas yang selesa.",
+            1
+          ],
+          "Bottom": [
+            "Pelindung Kaki Menghitam",
+            "Pelindung kaki plat besi kusam dan legam.",
+            2
+          ],
+          "Gloves": [
+            "Sarung Tangan Berplat Besi",
+            "Sarung tangan logam berat dengan sendi berkarat.",
+            1
+          ],
+          "Shoes": [
+            "But Perang",
+            "But tempur keluli berat.",
+            1
+          ],
+          "Shield": [
+            "Perisai Layang Berkarat",
+            "Perisai tinggi berbentuk layang-layang dengan cat terkopek.",
+            2
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Przeklęty rycerz",
+        "description": "Upadły czempion spętany mroczną przysięgą lub nekrotyczną plagą.",
+        "starter_gear": {
+          "Head": [
+            "Skradziony z Grobowca Wielki Hełm",
+            "Pociemniały hełm z czarnego żelaza pokryty otchłannymi rycinami.",
+            2
+          ],
+          "Weapon": [
+            "Spaczony Miecz Dwuręczny",
+            "Ciężkie obusieczne ostrze sączące mroczną posokę.",
+            3
+          ],
+          "Armor": [
+            "Zaśniedziały Pancerz Płytowy",
+            "Powgniatana i poczerniała zbroja płytowa na pierś.",
+            3
+          ],
+          "Top": [
+            "Lniana Koszula",
+            "Prosta, wygodna koszula.",
+            1
+          ],
+          "Bottom": [
+            "Poczerniałe Nagolenniki",
+            "Zaśniedziałe płytowe osłony nóg.",
+            2
+          ],
+          "Gloves": [
+            "Płytowe Rękawice Bojowe",
+            "Ciężkie metalowe rękawice o zardzewiałych przegubach.",
+            1
+          ],
+          "Shoes": [
+            "Buty Wojenne",
+            "Ciężkie stalowe buty bojowe.",
+            1
+          ],
+          "Shield": [
+            "Zardzewiała Tarcza Migdałowa",
+            "Wysoka tarcza z odłupaną farbą.",
+            2
+          ]
+        }
+      }
+    }
+  },
+  "Plague Doctor": {
+    "description": "Grim practitioner who uses aromatic herbs, caustic vapors, and dissection tools to fight corruption.",
+    "starting_items": [
+      [
+        "Beak Mask & Vials",
+        "Quest",
+        "Aromatic mask filtering miasma alongside volatile chemical vials.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Plague Doctor's Beaked Mask",
+        "Waxed leather beaked mask packed with dried herbs.",
+        2
+      ],
+      "Weapon": [
+        "Surgical Bone Lancet",
+        "Razor-sharp elongated scalpel.",
+        1
+      ],
+      "Top": [
+        "Waxed Leather Robes",
+        "Thick oiled coat sealed against disease, bile, and gore.",
+        3
+      ],
+      "Bottom": [
+        "Heavy Treated Slacks",
+        "Waterproof leggings tucked into gaiters.",
+        1
+      ],
+      "Gloves": [
+        "Oiled Gauntlets",
+        "Thick gloves treated with caustic repellent.",
+        1
+      ],
+      "Shoes": [
+        "Plague Treader Boots",
+        "Heavy boots sealed with tar and wax.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Doktor Wabak",
+        "description": "Tabib bertopeng yang menggunakan herba wangi, wap kaustik, dan peralatan pembedahan untuk melawan wabak reput.",
+        "starter_gear": {
+          "Head": [
+            "Topeng Paruh Doktor Wabak",
+            "Topeng paruh kulit berlilin yang dipadatkan dengan herba kering wangi.",
+            2
+          ],
+          "Weapon": [
+            "Lanset Tulang Pembedahan",
+            "Skalpel panjang setajam pisau cukur.",
+            1
+          ],
+          "Top": [
+            "Jubah Kulit Berlilin",
+            "Kot tebal berminyak yang terlindung daripada penyakit, hempedu, dan darah.",
+            3
+          ],
+          "Bottom": [
+            "Seluar Rawatan Berat",
+            "Bingkai kaki kalis air yang diselitkan ke dalam pelindung gaiter.",
+            1
+          ],
+          "Gloves": [
+            "Sarung Tangan Berminyak",
+            "Sarung tangan tebal yang dirawat dengan bahan penangkis kaustik.",
+            1
+          ],
+          "Shoes": [
+            "But Peredah Wabak",
+            "But berat yang dilekatkan rapat dengan tar dan lilin.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Doktor plagi",
+        "description": "Ponury medyk stosujący aromatyczne zioła, żrące opary i narzędzia chirurgiczne w walce ze skazą.",
+        "starter_gear": {
+          "Head": [
+            "Dziobata Maska Doktora Plagi",
+            "Woskowana skórzana maska z dziobem wypełniona suszonymi ziołami.",
+            2
+          ],
+          "Weapon": [
+            "Chirurgiczny Lancet do Kości",
+            "Ostry jak brzytwa wydłużony skalpel.",
+            1
+          ],
+          "Top": [
+            "Woskowane Szaty Skórzane",
+            "Gruby oliwiony płaszcz szczelnie chroniący przed zarazą, żółcią i posoką.",
+            3
+          ],
+          "Bottom": [
+            "Ciężkie Impregnowane Spodnie",
+            "Wodoodporne spodnie wpuszczone w stuptuty.",
+            1
+          ],
+          "Gloves": [
+            "Oliwione Rękawice",
+            "Grube rękawice zaimpregnowane środkiem odpornym na żrące substancje.",
+            1
+          ],
+          "Shoes": [
+            "Buty Pogromcy Zarazy",
+            "Ciężkie buty uszczelnione smołą i woskiem.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Hex Weaver": {
+    "description": "Forsaken occultist who communes with elder spirits, binding curses and bone totems to afflict enemies.",
+    "starting_items": [
+      [
+        "Effigy of Torment",
+        "Quest",
+        "Straw and bone doll used to channel debilitating hexes.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Crown of Bone Thorns",
+        "Ritual headpiece woven from crow skulls and thorns.",
+        2
+      ],
+      "Weapon": [
+        "Bone-Carved Wand",
+        "Twisted wand carved from a cursed beast's femur.",
+        1
+      ],
+      "Top": [
+        "Tattered Shroud of Agony",
+        "Ragged dark cloak lined with bone charms.",
+        2
+      ],
+      "Bottom": [
+        "Ashen Skirt / Ashen Trousers",
+        "Threadbare lower robes woven with graveyard twine.",
+        1
+      ],
+      "Gloves": [
+        "Runic Hand Wraps",
+        "Bandages inscribed with protective blood glyphs.",
+        1
+      ],
+      "Shoes": [
+        "Wraith-Hide Boots",
+        "Quiet boots crafted from shadowed pelt.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Penenun Kutukan",
+        "description": "Ahli sihir terbuang yang berdamping dengan roh purba, menyulam kutukan dan totem tulang untuk menyeksa musuh.",
+        "starter_gear": {
+          "Head": [
+            "Mahkota Duri Tulang",
+            "Hiasan kepala ritual yang dianyam daripada tengkorak gagak dan ranting berduri.",
+            2
+          ],
+          "Weapon": [
+            "Tongkat Sakti Ukiran Tulang",
+            "Tongkat berpilin yang diukir daripada tulang paha binatang terkutuk.",
+            1
+          ],
+          "Top": [
+            "Kafan Derita Koyak",
+            "Jubah gelap compang-camping berhias tangkal tulang.",
+            2
+          ],
+          "Bottom": [
+            "Skirt Kelabu Abu / Seluar Kelabu Abu",
+            "Kain jubah labuh lusuh yang ditenun dengan tali perkuburan.",
+            1
+          ],
+          "Gloves": [
+            "Balutan Tangan Berukir Runic",
+            "Kain balutan tangan berukir glif darah pelindung.",
+            1
+          ],
+          "Shoes": [
+            "But Kulit Lembaga",
+            "But senyap yang ditempa daripada kulit haiwan bayangan.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Tkacz klątw",
+        "description": "Wzgardzony okultysta obcujący ze starożytnymi duchami, splatający klątwy i kościane totemy, by dręczyć wrogów.",
+        "starter_gear": {
+          "Head": [
+            "Korona z Kościanych Cierni",
+            "Rytualny czepiec spleciony z czaszek kruków i cierni.",
+            2
+          ],
+          "Weapon": [
+            "Różdżka Rzeźbiona w Kości",
+            "Skręcona różdżka wyrzeźbiona z kości udowej przeklętej bestii.",
+            1
+          ],
+          "Top": [
+            "Postrzępiony Całun Udręki",
+            "Poszarpany ciemny płaszcz obwieszony kościanymi amuletami.",
+            2
+          ],
+          "Bottom": [
+            "Popielata Spódnica / Popielate Spodnie",
+            "Znoszone dolne szaty splecione z cmentarnego sznura.",
+            1
+          ],
+          "Gloves": [
+            "Runiczne Owijki Dłoni",
+            "Bandaże pokryte ochronnymi glifami krwi.",
+            1
+          ],
+          "Shoes": [
+            "Buty ze Skóry Upiora",
+            "Ciche buty wykonane ze skóry cienistego zwierza.",
+            1
+          ]
+        }
+      }
+    }
+  }
+}

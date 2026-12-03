@@ -1,0 +1,614 @@
+{
+  "zones": [
+    {
+      "id": "zone_capital_city_isekai",
+      "name": "Capital City",
+      "is_hub": true,
+      "theme": "High-Medieval Walled Imperial Capital",
+      "features": "Towering white limestone ramparts, grand vaulted guild halls, mystical royal summoning chambers, and gilded imperial palace spires.",
+      "sensory": "The aroma of fresh hearth bread and roasted meats, clinking armor of passing patrols, humming arcane circle runes, and bustling market cries.",
+      "primary_locations": [
+        {
+          "id": "loc_guild_hall_isekai",
+          "name": "Adventurers' Guild Hall",
+          "sub_locations": [
+            {
+              "id": "sub_isekai_guild_lobby",
+              "name": "Main Guild Reception & Quest Hall",
+              "props": [
+                "Embossed Guild Crest Floor Tile",
+                "S-to-F Rank Quest Notice Board",
+                "Receptionist Appraisal Counter",
+                "Crystal Status-Check Orb"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_isekai_guild_tavern",
+              "name": "Guild Underground Tavern",
+              "props": [
+                "Monster-Steak & Ale Counter",
+                "Rowdy Party Banquet Tables",
+                "Bounty Celebration Bell",
+                "hearthside Bench"
+              ]
+            },
+            {
+              "id": "sub_isekai_guild_office",
+              "name": "Guildmaster's Briefing Office",
+              "props": [
+                "Guildmaster's Oak Desk",
+                "Kingdom Threat Map",
+                "Plush Leather Guest Sofas",
+                "Sealed Demon-Lord Dossiers"
+              ],
+              "access_tier": "restricted"
+            }
+          ]
+        },
+        {
+          "id": "loc_summoning_chamber",
+          "name": "Royal Summoning Cathedral",
+          "sub_locations": [
+            {
+              "id": "sub_summon_nave",
+              "name": "Marble Colonnade & Entrance",
+              "props": [
+                "Rune-Carved Marble Lintel Arch",
+                "Royal Honor-Guard Spears",
+                "Stained-Glass Hero Tapestries",
+                "Polished Sunstone Floor"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_summon_circle",
+              "name": "Hero's Astral Summoning Sanctum",
+              "props": [
+                "Glowing Runic Magic Circle",
+                "High Priestess Blessing Dais",
+                "Mana-Crystal Pillar Array",
+                "Velvet Royal Presentation Cushion"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_market_district_isekai",
+          "name": "Cobblestone Market Plaza",
+          "sub_locations": [
+            {
+              "id": "sub_isekai_bazaar",
+              "name": "Central Fountain & Street Stalls",
+              "props": [
+                "Cobblestone Welcome Pavers",
+                "Skewered Meat & Crepe Carts",
+                "Goddess Statue Fountain",
+                "Item-Bag Merchant Tent"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_isekai_forge",
+              "name": "Dwarven Weapon & Armor Shop",
+              "props": [
+                "Runic Smelting Forge",
+                "Enchanted Broadsword Racks",
+                "Mithril Mail Mannequins",
+                "Whetstone & Oil Bench"
+              ]
+            },
+            {
+              "id": "sub_isekai_alchemy",
+              "name": "Mana Potion & Scroll Boutique",
+              "props": [
+                "Glowing Blue & Red Potion Shelves",
+                "Appraisal Magnifying Loupe",
+                "Skill-Scroll Cases",
+                "Cauldron Infuser"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_woodlands_forest_isekai",
+      "name": "Woodlands & Forest",
+      "theme": "Dense Temperate Woodlands & Forester Trails",
+      "features": "Tall pine and oak canopy, winding hunter trails, logging timber yards, sunlit clearings, and roadside coaching wayposts.",
+      "sensory": "Crisp pine scent, chirping woodland birds, rustling ferns underfoot, and soft shafts of sunlight through the leafy branches.",
+      "primary_locations": [
+        {
+          "id": "loc_lumber_camp_isekai",
+          "name": "Lumbermill & Beginner Fields",
+          "sub_locations": [
+            {
+              "id": "sub_isekai_lumber_yard",
+              "name": "Timber Yard & Slime Meadows",
+              "props": [
+                "Notched Timber Boundary Post",
+                "Stacked Cedar Logs",
+                "Bouncing Blue-Slime Tall Grass",
+                "Novice Herb Patch"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_isekai_sawmill",
+              "name": "Waterwheel Sawmill & Shed",
+              "props": [
+                "Turning Creek Waterwheel",
+                "Timber Cutting Bench",
+                "Lumberjack Rest Bunk",
+                "Wood-Splitting Block"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_hunters_trail_isekai",
+          "name": "Hunter's Ranger Outpost",
+          "sub_locations": [
+            {
+              "id": "sub_isekai_ranger_camp",
+              "name": "Trailhead Clearing & Campfire",
+              "props": [
+                "Carved Monster-Warning Sign",
+                "Crackling Skewer Campfire",
+                "Horned-Rabbit Pelt Rack",
+                "Springwater Barrel"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_isekai_watchtower",
+              "name": "Treetop Monster Watchtower",
+              "props": [
+                "Rope Ladder Platform",
+                "Forest Canopy Spyglass",
+                "Goblin-Raid Warning Bell",
+                "Quiver Stash"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_ancient_woods_isekai",
+      "name": "Ancient Woods",
+      "theme": "Primeval Enchanted Old-Growth Forest",
+      "features": "Massive ironwood trees with intertwined root bridges, sacred druidic moonwells, glowing mushroom hollows, and hidden bramble pathways.",
+      "sensory": "Dappled emerald canopy light, the rustle of unseen wildlife in dense foliage, damp forest earth, and the hum of ancient leyline magic.",
+      "primary_locations": [
+        {
+          "id": "loc_elven_sanctuary_isekai",
+          "name": "Elven World-Tree Sanctuary",
+          "sub_locations": [
+            {
+              "id": "sub_isekai_elven_gate",
+              "name": "Silver-Bough Canopy Gate",
+              "props": [
+                "Carved Sentinel Boundary Runestone",
+                "Floating Wind-Spirit Wisps",
+                "Elven Sentinel Walkway",
+                "Star-Blossom Vines"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_isekai_moonwell",
+              "name": "Sacred Spirit Moonwell",
+              "props": [
+                "Luminous Spirit-Water Basin",
+                "Ancient Pact Stele",
+                "Crystalline Harp Alcove",
+                "Moonlit Moss Cushion"
+              ]
+            },
+            {
+              "id": "sub_isekai_elder_hall",
+              "name": "High-Elf Council Pavilion",
+              "props": [
+                "Woven Living-Branch Throne",
+                "Tea-Leaf & Nectar Low Table",
+                "Scrolls of Ancient Summonings",
+                "Silver-Inlaid Harp Stand"
+              ]
+            },
+            {
+              "id": "sub_isekai_elder_balcony",
+              "name": "Sun-Dappled Canopy Balcony",
+              "privacy_level": "semi_private",
+              "is_discreet": true,
+              "is_enclosed": 0,
+              "parent_sub_id": "sub_isekai_elder_hall",
+              "props": [
+                "Living-Branch Carved Railing",
+                "Woven Vine Loveseat",
+                "Canopy Leaf Shade",
+                "Breeze-Chimed Crystal Pendants"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_gnarled_archway_isekai",
+          "name": "Gnarled Fey-Root Archway",
+          "sub_locations": [
+            {
+              "id": "sub_isekai_root_arch",
+              "name": "Intertwined Root Gate & Shrine",
+              "props": [
+                "Colossal Braided Tree Roots",
+                "Mossy Wayfarer Shrine",
+                "Glowing Mana-Mushrooms",
+                "Fey Boundary Stones"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_isekai_root_bridge",
+              "name": "Living Root Gorge Span",
+              "props": [
+                "Arched Root Suspension Span",
+                "Misty Waterfall Gorge View",
+                "Fluttering Mana Butterflies",
+                "Vine Railing"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_central_plains_isekai",
+      "name": "Central Farmlands & Plains",
+      "is_hub": true,
+      "theme": "Fertile Agrarian Valley & Country Roads",
+      "features": "Golden wheat fields stretching to the horizon, quaint windmills, thatched-roof farming hamlets, and busy roadside coaching inns.",
+      "sensory": "Warm golden sunlight, the scent of hay and sweet grass, the gentle clatter of horse carts, and singing field hands.",
+      "primary_locations": [
+        {
+          "id": "loc_farming_village_isekai",
+          "name": "Greenbreeze Farming Village",
+          "sub_locations": [
+            {
+              "id": "sub_isekai_village_green",
+              "name": "Village Well & Carriage Stop",
+              "props": [
+                "Timber Village Arch",
+                "Stone Wishing Well",
+                "Merchant Wagon Hitch",
+                "Quest Request Noticepost"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_isekai_inn",
+              "name": "The Golden Sheaf Country Inn",
+              "props": [
+                "Warm Bakery & Stew Counter",
+                "Cozy Down-Quilt Guest Rooms",
+                "crackling Stone Hearth",
+                "Fresh Milk & Bread Table"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_windmill_homestead_isekai",
+          "name": "Wind-Spirit Grain Mills",
+          "sub_locations": [
+            {
+              "id": "sub_isekai_mill_yard",
+              "name": "Sunlit Wheatfield & Mill Yard",
+              "props": [
+                "Stacked Grain Delivery Pallet",
+                "Spinning Wind-Rune Sails",
+                "Golden Wheat Sheaf Carts",
+                "Barn Loft Ladder"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_isekai_mill_interior",
+              "name": "Rune-Driven Grindstone Hall",
+              "props": [
+                "Wind-Crystal Gear Mechanism",
+                "Revolving Millstone",
+                "Stacked Flour Sacks",
+                "Miller's Ledger Desk"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_mountain_range_isekai",
+      "name": "High Mountain Range",
+      "is_frontier": true,
+      "hazard": "cold",
+      "theme": "Rugged Alpine Peaks & Dwarven Strongholds",
+      "features": "Sheer granite cliffs, treacherous winding mountain passes, dwarven mining fortresses carved into rock faces, and soaring stone bridges.",
+      "sensory": "Biting mountain winds, the rhythmic clanging of heavy pickaxes echoing through stone shafts, crisp thin air, and echoes of tumbling gravel.",
+      "primary_locations": [
+        {
+          "id": "loc_mountain_outpost_isekai",
+          "name": "Dwarven Mithril Stronghold",
+          "sub_locations": [
+            {
+              "id": "sub_isekai_dwarf_gate",
+              "name": "Carved Granite Bastion Gate",
+              "props": [
+                "Relief Carved Basalt Lintel",
+                "Iron Steam Pressure Gauge",
+                "Ore-Cart Rail Switch",
+                "Glowing Lava Sconces"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_isekai_magma_forge",
+              "name": "Deep Magma Master-Forge",
+              "props": [
+                "Molten Earth-Vein Crucible",
+                "Legendary Rune-Anvil",
+                "Quenching Dragon-Oil Vat",
+                "Masterwork Blade Wall"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_wyvern_eyrie_isekai",
+          "name": "Sky-Peak Wyvern Roost & Pass",
+          "sub_locations": [
+            {
+              "id": "sub_isekai_ridge_pass",
+              "name": "Cloud-Swept Suspension Pass",
+              "props": [
+                "Iron-Chain Cliff Walkway",
+                "Wind-Crystal Tether Posts",
+                "Alpine Edelweiss Ledge",
+                "Tattered Expedition Tent"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_isekai_wyvern_nest",
+              "name": "High Crag Wyvern Eyrie",
+              "props": [
+                "Shattered Spire Ledge",
+                "Warm Scaled Egg Clutch",
+                "Glinting Hoarded Trinkets",
+                "Updraft Wind Thermal"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_desert_dunes_isekai",
+      "name": "Desert Dunes & Oasis",
+      "is_frontier": true,
+      "hazard": "heat",
+      "theme": "Arid Sand Ocean & Verdant Oasis",
+      "features": "Towering shifting golden dunes, sandstone ruins half-buried in sand, and lush palm-shaded oasis pools.",
+      "sensory": "Blistering desert heat, howling sandstorms carrying dry grit, sweet scent of dates and fresh water at the oasis, and shimmering heat mirages.",
+      "primary_locations": [
+        {
+          "id": "loc_oasis_bazaar_isekai",
+          "name": "Mirage Oasis Trade Hub",
+          "sub_locations": [
+            {
+              "id": "sub_isekai_oasis_market",
+              "name": "Silk Pavilion Caravan Market",
+              "props": [
+                "Sun-Bleached Boundary Stele",
+                "Exotic Beast-Mount Stalls",
+                "Spiced Fruit & Sherbet Stand",
+                "Brocade Fabric Display"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_isekai_spring_pool",
+              "name": "Emerald Oasis Spring & Baths",
+              "props": [
+                "Clear Palm-Ringed Spring",
+                "Tiled Lounge Cushions",
+                "Cold Brass Pitcher Tray",
+                "Blooming Night-Lotus"
+              ]
+            },
+            {
+              "id": "sub_isekai_oasis_booths",
+              "name": "Silk Caravan Booths",
+              "privacy_level": "semi_private",
+              "is_discreet": true,
+              "is_enclosed": 1,
+              "props": [
+                "Low Brass Tea Table",
+                "Jeweled Silk Floor Cushions",
+                "Embroidered Velvet Privacy Curtain",
+                "Hanging Damascene Lantern"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_sand_colossus_ruins_isekai",
+          "name": "Half-Buried Precursor Ruins",
+          "sub_locations": [
+            {
+              "id": "sub_isekai_ruin_plaza",
+              "name": "Sun-Scorched Obelisk Forecourt",
+              "props": [
+                "Tilted Mana-Conduit Obelisk",
+                "Drifting Gold Sand Steps",
+                "Explorer's Sun-Canopy",
+                "Ancient Golem Husk"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_isekai_ruin_vault",
+              "name": "Subterranean Star-Map Vault",
+              "props": [
+                "Humming Levitation Core",
+                "Ancient Teleportation Slate",
+                "Gilded Treasure Sarcophagus",
+                "Glowing Glyph Walls"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_cursed_shadowlands_isekai",
+      "name": "Cursed Shadowlands",
+      "is_frontier": true,
+      "theme": "Demon Realm Border & Dark Ruins",
+      "features": "Jagged purple rock formations, red lightning in the sky, shattered demonic battlefields, and blighted fortresses.",
+      "sensory": "Smell of brimstone and dark mana, howling ominous winds, crackle of demonic energy, and oppressive supernatural pressure.",
+      "primary_locations": [
+        {
+          "id": "loc_demon_outpost",
+          "name": "Demon General's Forward Bastion",
+          "sub_locations": [
+            {
+              "id": "sub_demon_barricade",
+              "name": "Spiked Obsidian Gate & Yard",
+              "props": [
+                "Jagged Black-Iron Barricade",
+                "Hellfire Brazier Towers",
+                "Gargoyle Sentry Perch",
+                "Scorched Siege Engines"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_demon_warp_hall",
+              "name": "Dark-Mana Warp Chamber",
+              "props": [
+                "Inscribed Abyssal Focus Monolith",
+                "Blood-Crystal Conduit Pillars",
+                "Demon General's War-Map Dais",
+                "Chained Cursed Weapon Rack"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_fallen_hero_shrine",
+          "name": "Ruined Saint's Frontier Chapel",
+          "sub_locations": [
+            {
+              "id": "sub_saint_courtyard",
+              "name": "Warded Ash-Covered Courtyard",
+              "props": [
+                "Flickering Golden Barrier Dome",
+                "Cracked Hero's Statue",
+                "Purified Spring Basin",
+                "Weathered Pilgrim Bench"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_saint_sanctuary",
+              "name": "Candlelit Relic Sanctuary",
+              "props": [
+                "Faintly Glowing Goddess Altar",
+                "Safe-Rest Straw Cots",
+                "Inscribed Prayer Pew",
+                "Blessed Silver Brazier"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_ancient_dungeon_isekai",
+      "name": "Tiered Labyrinth Dungeon",
+      "is_frontier": true,
+      "theme": "Multilevel Dungeon Labyrinth with Safe Zones",
+      "features": "Carved stone floors, magical teleportation circles, monster spawn chambers, and crystal-lit safe areas.",
+      "sensory": "Humming magical circles on stone floors, smell of potions and ozone, distant echoes of clashing swords, and faint monster cries.",
+      "primary_locations": [
+        {
+          "id": "loc_dungeon_safe_zone",
+          "name": "10th-Floor Crystal Safe Zone",
+          "sub_locations": [
+            {
+              "id": "sub_safe_waypoint",
+              "name": "Teleport Waypoint & Fountain",
+              "props": [
+                "Glowing Safe-Zone Barrier Arch",
+                "Blue Warp-Waypoint Crystal",
+                "Healing Spring Fountain",
+                "Floor-Progress Stele"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_safe_camp",
+              "name": "Explorer Respite Pavilion",
+              "props": [
+                "Pitched Adventurer Tents",
+                "Monster-Drop Cooking Pot",
+                "Whetstone & Repair Bench",
+                "Charcoal Map Sketching Slate"
+              ]
+            },
+            {
+              "id": "sub_safe_respite_alcove",
+              "name": "Explorer's Respite Alcove",
+              "privacy_level": "semi_private",
+              "is_discreet": true,
+              "is_enclosed": 1,
+              "props": [
+                "Thick Woolen Bedrolls",
+                "Shielding Canvas Privacy Partition",
+                "Glow-Stone Reading Lantern",
+                "Stashed Potion Satchel"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_labyrinth_boss_isekai",
+          "name": "Floor Guardian's Labyrinth Vault",
+          "sub_locations": [
+            {
+              "id": "sub_labyrinth_corridor",
+              "name": "Mimic-Chest & Trap Hallway",
+              "props": [
+                "Carved Obsidian Floor Keystone",
+                "Suspicious Ornate Wooden Chest",
+                "Glowing Mana-Moss Torches",
+                "Cracked Stone Pillars"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_labyrinth_arena",
+              "name": "Colossal Boss Colosseum & Hoard",
+              "props": [
+                "Domed Obsidian Arena Floor",
+                "Respawn Crystal Core",
+                "Ornate Golden Boss Chest",
+                "Mithril Pillar Cover"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

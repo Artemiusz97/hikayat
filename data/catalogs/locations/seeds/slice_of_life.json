@@ -1,0 +1,507 @@
+{
+  "zones": [
+    {
+      "id": "zone_sol_shopping_arcade",
+      "name": "Downtown Shopping Arcade & Café Row",
+      "is_hub": true,
+      "theme": "Vibrant Covered Shopping Street & Third-Wave Café Quarter",
+      "features": "Glass-roofed pedestrian arcade, artisanal coffee roasteries, secondhand vinyl and book shops, ramen counters, and shared creative co-working lofts.",
+      "sensory": "Rich aroma of freshly ground espresso and simmering tonkotsu broth, warm Edison bulb lighting, indie acoustic playlists drifting from shopfronts, and the patter of city footsteps.",
+      "primary_locations": [
+        {
+          "id": "loc_sol_roastery",
+          "name": "Roastery & Artisanal Café",
+          "sub_locations": [
+            {
+              "id": "sub_sol_roastery_terrace",
+              "name": "Awning Sidewalk Terrace",
+              "props": [
+                "Artisan Ceramic Entry Planter",
+                "Wrought-Iron Sidewalk Tables",
+                "Chalkboard Single-Origin Menu",
+                "Potted Olive Tree"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_sol_roastery_lounge",
+              "name": "Main Pour-Over Bar & Lounge",
+              "props": [
+                "Espresso Pour-Over Counter",
+                "Ceramic Pour-Over Dripper Stand",
+                "Copper Coffee Roaster Drum",
+                "Warm Edison Pendant Lamps"
+              ]
+            },
+            {
+              "id": "sub_sol_roastery_booths",
+              "name": "Window Seating Booths",
+              "privacy_level": "semi_private",
+              "is_discreet": true,
+              "is_enclosed": 1,
+              "parent_sub_id": "sub_sol_roastery_lounge",
+              "props": [
+                "Tufted Velvet Banquette Bench",
+                "Polished Walnut Two-Top Table",
+                "Frosted Ribbed-Glass Partition",
+                "Sunny Street-View Window Pane"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_sol_bookstore",
+          "name": "Secondhand Bookstore & Vinyl Shop",
+          "sub_locations": [
+            {
+              "id": "sub_sol_book_front",
+              "name": "Front Rare-Book & Zine Stacks",
+              "props": [
+                "Cast-Brass Counter Service Bell",
+                "Floor-to-Ceiling Wooden Bookcases",
+                "Clerk's Counter & Sleeping Cat",
+                "Rolling Timber Ladder"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_sol_vinyl_nook",
+              "name": "Mezzanine Vinyl Listening Lounge",
+              "props": [
+                "Turntable Listening Station",
+                "Crates of Jazz & City-Pop LPs",
+                "Worn Leather Armchair",
+                "Headphone Hook"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_sol_ramen_counter",
+          "name": "Late-Night Ramen & Izakaya Counter",
+          "sub_locations": [
+            {
+              "id": "sub_sol_ramen_bar",
+              "name": "Steam-Filled Open-Kitchen Counter",
+              "props": [
+                "Cedar Menu Board Slats",
+                "Hinoki Counter Stools",
+                "Simmering Tonkotsu Broth Pots",
+                "Chilled Draft Beer Tap"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_sol_ramen_booth",
+              "name": "Curtained Back Izakaya Booths",
+              "props": [
+                "Lacquer Condiment & Chopstick Caddy",
+                "Sizzling Gyoza & Skewer Platter",
+                "Wall of Handwritten Menus",
+                "Coat Hook"
+              ],
+              "privacy_level": "semi_private",
+              "is_discreet": true,
+              "is_enclosed": 1
+            }
+          ]
+        },
+        {
+          "id": "loc_sol_cowork_loft",
+          "name": "Creative Studio & Co-Working Loft",
+          "sub_locations": [
+            {
+              "id": "sub_sol_loft_floor",
+              "name": "Sunlit Drafting & Media Floor",
+              "props": [
+                "Frosted Glass Logo Sidelight",
+                "Shared Oak Drafting Tables",
+                "Photography Softbox Backdrop",
+                "Espresso Pantry Bar"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_sol_loft_roof",
+              "name": "String-Lit Rooftop Deck",
+              "props": [
+                "Timber Rooftop Sofa Bench",
+                "Overhead Warm String Lights",
+                "Potted Herb Planters",
+                "Downtown Skyline Rail"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_sol_residential",
+      "name": "Residential Neighborhood & Apartments",
+      "is_hub": true,
+      "theme": "Lived-In City Apartment Blocks, Quiet Side Streets & Hilltop Shrine",
+      "features": "Walk-up studio apartment buildings, 24-hour corner convenience store, humming coin laundry, leafy neighborhood park, and stone steps leading to a local hilltop shrine.",
+      "sensory": "Soft hum of vending machines at dusk, warm detergent steam from the laundromat, cicadas or evening breeze in the park trees, and distant commuter train chimes.",
+      "primary_locations": [
+        {
+          "id": "loc_sol_studio_apt",
+          "name": "Walk-Up Studio Apartments",
+          "sub_locations": [
+            {
+              "id": "sub_sol_apt_walkway",
+              "name": "2nd-Floor Walkway & Mailboxes",
+              "props": [
+                "Backlit Intercom Calling Panel",
+                "Brushed-Steel Mailboxes",
+                "Exterior Iron Stairwell",
+                "Potted Hydrangeas"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_sol_player_loft",
+              "name": "Player's Studio Loft",
+              "props": [
+                "Queen Platform Bed & Linen Duvet",
+                "Compact Two-Burner Kitchenette",
+                "Mid-Century Sofa & Low Table",
+                "Frosted Glass Privacy Partition"
+              ]
+            },
+            {
+              "id": "sub_sol_player_balcony",
+              "name": "Player's Studio Balcony",
+              "privacy_level": "semi_private",
+              "is_discreet": true,
+              "is_enclosed": 0,
+              "parent_sub_id": "sub_sol_player_loft",
+              "props": [
+                "Weathered Iron Railing",
+                "Foldable Bistro Chair & Table",
+                "Potted Mint & Basil Planters",
+                "Neighborhood Rooftop Horizon View"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_sol_konbini",
+          "name": "24-Hour Corner Convenience Store",
+          "sub_locations": [
+            {
+              "id": "sub_sol_konbini_front",
+              "name": "Checkout Counter & Curbfront",
+              "props": [
+                "Welcome Mat Sensor Strip",
+                "Hot Oden & Fried-Chicken Case",
+                "Magazine & Paperback Rack",
+                "Neon Curbside Umbrella Stand"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_sol_konbini_coolers",
+              "name": "Chilled Drink & Bento Aisles",
+              "props": [
+                "Illuminated Onigiri & Bento Wall",
+                "Craft-Cider & Iced-Coffee Coolers",
+                "Window Eat-In Stools",
+                "Hot Water Kettle"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_sol_coin_laundry",
+          "name": "Neighborhood Coin Laundry",
+          "sub_locations": [
+            {
+              "id": "sub_sol_laundry_front",
+              "name": "Front Waiting Bench & Vending Nook",
+              "props": [
+                "Ribbed Rubber Entry Mat",
+                "Plastic Waiting Bench",
+                "Warm Canned-Coffee Machine",
+                "Laminate Folding Table"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_sol_laundry_dryers",
+              "name": "Spinning Washer & Dryer Row",
+              "props": [
+                "Row of Tumbling Chrome Dryers",
+                "100-Coin Change Dispenser",
+                "Wire Laundry Carts",
+                "Soap-Scented Warm Air"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_sol_hilltop_shrine",
+          "name": "Local Hilltop Shrine & Park",
+          "sub_locations": [
+            {
+              "id": "sub_sol_shrine_steps",
+              "name": "Lantern-Lit Stone Steps & Shrine",
+              "props": [
+                "Weathered Stone Torii Arch",
+                "Mossy Lantern-Lined Steps",
+                "Wooden Offertory Box",
+                "Ginkgo Canopy"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_sol_overlook_park",
+              "name": "Panoramic City Overlook Terrace",
+              "props": [
+                "Panoramic City Overlook Bench",
+                "Evening Streetlamp",
+                "Coin Telescope",
+                "Quiet Cedar Breeze"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_sol_nightlife",
+      "name": "Nightlife & Entertainment District",
+      "is_frontier": true,
+      "theme": "Neon-Lit Nightlife Alleys, Live Music Venues & Boxing Gym",
+      "features": "Velvet-curtained basement jazz bars, underground indie live houses, 24-hour retro arcade and billiards halls, gritty neon back-alleys, and a neighborhood boxing gym.",
+      "sensory": "Muffled basslines vibrating through pavement, neon reflections in rain puddles, clack of billiard balls, leather hitting heavy canvas bags, and smoky night air.",
+      "primary_locations": [
+        {
+          "id": "loc_sol_jazz_bar",
+          "name": "Basement Jazz & Cocktail Bar",
+          "sub_locations": [
+            {
+              "id": "sub_sol_jazz_entry",
+              "name": "Brick Stairwell & Velvet Vestibule",
+              "props": [
+                "Brass Street Plaque & Stairs",
+                "Framed Vintage Vinyl Poster",
+                "Coat Rack & Vinyl Poster",
+                "Candlelit Host Stand"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_sol_jazz_room",
+              "name": "Mahogany Bar & Quartet Stage",
+              "props": [
+                "Polished Mahogany Bar Counter",
+                "Low-Lit Piano & Sax Stage",
+                "Intimate Two-Top Tables",
+                "Crystal Ice-Carving Tray"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_sol_live_house",
+          "name": "Underground Indie Live House",
+          "sub_locations": [
+            {
+              "id": "sub_sol_live_floor",
+              "name": "Main Stage Floor & Drink Counter",
+              "props": [
+                "Gaffer-Taped Sound Barrier Mat",
+                "Front-Row Stage Monitor Rail",
+                "PA Mixing Booth",
+                "Plastic-Cup Drink Counter"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_sol_live_backstage",
+              "name": "Green Room & Guitar Alcove",
+              "props": [
+                "Band-Stickered Green-Room Sofa",
+                "Guitar Amp & Case Rack",
+                "Scuffed Makeup Mirror",
+                "Setlist Tape Wall"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_sol_billiards_arcade",
+          "name": "24-Hour Arcade & Billiards Hall",
+          "sub_locations": [
+            {
+              "id": "sub_sol_arcade_cabinets",
+              "name": "Neon Retro Cabinet Floor",
+              "props": [
+                "Illuminated High-Score Marquee",
+                "CRT Fighting & Rhythm Cabinets",
+                "Coin-Exchange Kiosk",
+                "Melon-Soda Vending Machine"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_sol_pool_lounge",
+              "name": "Back-Room Billiards & Darts Lounge",
+              "props": [
+                "Green-Felt Pool Tables",
+                "Chalk & Cue Wall Rack",
+                "Electronic Dartboards",
+                "High Leather Barstools"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_sol_boxing_gym",
+          "name": "Neighborhood Boxing & Martial Arts Gym",
+          "sub_locations": [
+            {
+              "id": "sub_sol_gym_floor",
+              "name": "Canvas Ring & Heavy-Bag Floor",
+              "props": [
+                "Rubberized Sparring Floor Mat",
+                "Roped Canvas Sparring Ring",
+                "Swinging Leather Heavy Bags",
+                "Round-Timer Wall Bell"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_sol_gym_lockers",
+              "name": "Bench & Locker Changing Room",
+              "props": [
+                "Dented Steel Lockers",
+                "Wooden Taping Bench",
+                "First-Aid & Ice Chest",
+                "Steamy Shower Tiles"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_sol_neon_alley",
+          "name": "Neon Back-Alley",
+          "sub_locations": [
+            {
+              "id": "sub_sol_alley_walk",
+              "name": "Rain-Slicked Lantern Passageway",
+              "props": [
+                "Glowing Bar-Sign Alley Mouth",
+                "Puddle-Reflecting Asphalt",
+                "Stacked Plastic Beer Crates",
+                "Stray Cat Feeding Bowl"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_sol_fire_escape",
+              "name": "2nd-Story Iron Fire-Escape Landing",
+              "props": [
+                "Rusted Drop-Down Iron Stairs",
+                "Breezy Brick-Wall Landing",
+                "Humming AC Units",
+                "Overlook of Neon Signs"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_sol_harbor_pier",
+      "name": "Harbor Pier & Civic Bayfront",
+      "is_frontier": true,
+      "theme": "Breezy Waterfront Boardwalk, Night Market & Industrial Container Pier",
+      "features": "Scenic bayfront promenade, open-air evening street food stalls, busy transit station plaza with buskers, and an after-hours shipping container warehouse lot.",
+      "sensory": "Briny sea breeze, sizzling street food grills, acoustic guitar chords echoing across the station plaza, and foghorns booming across the bay.",
+      "primary_locations": [
+        {
+          "id": "loc_sol_boardwalk",
+          "name": "Waterfront Boardwalk & Night Market",
+          "sub_locations": [
+            {
+              "id": "sub_sol_market_row",
+              "name": "Lantern-Lit Street Food Row",
+              "props": [
+                "String-Lit Boardwalk Arch",
+                "Sizzling Takoyaki & Crepe Stalls",
+                "Craft Jewelry Folding Tables",
+                "Acoustic Busker Spot"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_sol_bay_promenade",
+              "name": "Bayview Promenade & Railing",
+              "props": [
+                "Bayview Promenade Railing",
+                "Harbor Bridge Lights View",
+                "Couples' Timber Benches",
+                "Sea-Breeze Lamp Posts"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_sol_transit_plaza",
+          "name": "Central Transit Station Plaza",
+          "sub_locations": [
+            {
+              "id": "sub_sol_station_fountain",
+              "name": "Clocktower Fountain Forecourt",
+              "props": [
+                "Busker's Clocktower Fountain",
+                "Evening Taxi & Bus Drop-Off",
+                "Digital News Ticker",
+                "Meeting-Spot Planter Ledge"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_sol_concourse",
+              "name": "Station Turnstile Concourse",
+              "props": [
+                "Digital Fare Calculation Reader",
+                "Commuter Bakery & Florist Kiosk",
+                "Departure Board",
+                "Station Locker Wall"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_sol_warehouse_pier",
+          "name": "Container Pier & Warehouse Lot",
+          "sub_locations": [
+            {
+              "id": "sub_sol_pier_lot",
+              "name": "Floodlit Container Yard",
+              "props": [
+                "Corrugated Perimeter Bollard",
+                "Stacked Shipping Containers",
+                "Mooring Bollards & Sea Spray",
+                "Distant Ferry Horn"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_sol_pier_warehouse",
+              "name": "Converted Brick Pier Warehouse",
+              "props": [
+                "Overhead Roller Track Fitting",
+                "String-Lit Pop-Up Gallery Space",
+                "Timber Roof Trusses",
+                "Harbor Loading Bay"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

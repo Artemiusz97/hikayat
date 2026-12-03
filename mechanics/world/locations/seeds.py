@@ -4,7 +4,7 @@ import hashlib
 import json
 import re
 from typing import Dict, Any, List, Mapping, Optional, Tuple
-from catalogs.data_paths import LOCATIONS_SEED_PATH as _SEED_PATH
+from catalogs.data_paths import LOCATIONS_SEED_DIR as _SEED_PATH, load_locations_seed_catalog
 import db
 
 
@@ -13,10 +13,9 @@ _SEED_PROP_SLUG_CACHE: Dict[str, Dict[str, str]] = {}
 
 def _load_seeds() -> Dict[str, Any]:
     global _LOCATION_SEEDS_CACHE
-    if not _LOCATION_SEEDS_CACHE and _SEED_PATH.exists():
+    if not _LOCATION_SEEDS_CACHE and _SEED_PATH.is_dir():
         try:
-            with open(_SEED_PATH, "r", encoding="utf-8") as f:
-                _LOCATION_SEEDS_CACHE = json.load(f)
+            _LOCATION_SEEDS_CACHE = load_locations_seed_catalog()
         except Exception:
             _LOCATION_SEEDS_CACHE = {}
     return _LOCATION_SEEDS_CACHE
@@ -390,7 +389,7 @@ def get_scenario_seed_data(scenario_key: str) -> dict:
 def get_seed_node_metadata(node_id_or_name: str, scenario_key: str = "high_school_drama") -> Dict[str, Any]:
     """
     Returns static metadata flags (`is_discreet`, `is_private_intimate`, `gender_restriction`,
-    `grade_exclusive`, `suite_fee`, `nsfw_only`) for a facility or sub-location from `locations_seed.json`.
+    `grade_exclusive`, `suite_fee`, `nsfw_only`) for a facility or sub-location from `data/catalogs/locations/seeds/`.
     """
     target = str(node_id_or_name or "").strip().lower()
     if not target:
@@ -2379,7 +2378,7 @@ def get_node_props(
     Returns the list of interactive micro-location props for a given spatial node.
     Checks:
       1. Custom runtime state (`world_nodes.state_json["props"]`)
-      2. Authored `"props"` in `data/catalogs/locations/locations_seed.json` (with session personalization)
+      2. Authored `"props"` in `data/catalogs/locations/seeds/` (with session personalization)
       3. Deterministic archetype props via `get_room_contextual_props`
     """
     nid = str(node_id or "").strip()
