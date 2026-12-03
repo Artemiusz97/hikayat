@@ -19,7 +19,7 @@ Use this runbook when working on `services/turn_service.py`, `game_engine/`, `mo
    - **Idempotency Guard**: If `raw_pick` already carries a resolved `check` + `char`, `prepare_and_roll_action` coerces dict `check` back into `CheckResult` without double-rolling or double-charging MP.
 
 2. **Typed Execution Context & Transaction Envelopes (`game_engine/prompts/turn_context.py`, `services/turn_service.py`)**
-   - `TurnExecutionContext` (aliased as `TurnContext`) hydrates cached world/quest/contact/appointment snapshots inside `db.ReadUnitOfWork()` (`hydrate_snapshot()` / `load_snapshot()`) and carries typed sub-dataclasses (`TurnClockStage`, `CombatStageState`, `EpistemicAndWorldStage`, `TurnNotices`) across `TurnService`, `game_engine.resolve_turn()`, `game_engine.apply_outcome()`, and `game_engine/state/reducers.py` (with dict fallbacks when omitted). `TurnNotices.apply_to_outcome()` projects the 10 `_...` notice keys onto `outcome` for Discord cogs and tests.
+   - `TurnExecutionContext` (aliased as `TurnContext`) hydrates cached world/quest/contact/appointment snapshots inside `db.ReadUnitOfWork()` (`hydrate_snapshot()` / `load_snapshot()`) and carries typed sub-dataclasses (`TurnClockStage`, `CombatStageState`, `EpistemicAndWorldStage`, `TurnNotices`) across `TurnService`, `game_engine.resolve_turn()`, `game_engine.apply_outcome()`, and `game_engine/state/reducers/` (with dict fallbacks when omitted). `TurnNotices.apply_to_outcome()` projects the 10 `_...` notice keys onto `outcome` for Discord cogs and tests.
    - `_resolve_action_inner` loads party state via `db.preload_turn_party_bundle()`, batches pre-turn snapshot/events setup in one `db.UnitOfWork()`, keeps `game_engine.apply_outcome()` in its own `db.UnitOfWork()` call, and folds all post-`apply_outcome` sync hooks, single post-turn snapshot capture, choice enrichment, XP grants, history update, snapshot ring-buffer pruning, and readback into one `_post_turn_finalize_and_commit_bundle` inside `db.UnitOfWork()` (followed by `db.maybe_run_wal_maintenance()` outside commit).
 
 3. **Deterministic Phases 1–5 (`game_engine/turn/`, `game_engine/npcs/`, `game_engine/state/`)**
@@ -29,9 +29,9 @@ Use this runbook when working on `services/turn_service.py`, `game_engine/`, `mo
      - Python owns `present_npcs`, `dialogue_partners`, `bystander_npcs`, and `departing_npcs`. Never resurrect departed NPCs via prose quotation scraping; `dialogue_exit` closes active loops immediately.
    - **Phase 2 — Social, Intimacy & Physical State**:
      - Pre-turn disclosures and witness checks (`resolve_pre_turn_social_and_disclosures`, `evaluate_pre_turn_witness_detection`).
-     - Post-turn reductions in `game_engine/state/social/` and `reducers.py` (`_reduce_social_and_milestones`, `_evaluate_npc_milestones`).
+     - Post-turn reductions in `game_engine/state/social/` and `game_engine/state/reducers/` (`_reduce_social_and_milestones`, `_evaluate_npc_milestones`).
    - **Phase 3 — Vitals, Economy, Combat & Inventory**:
-     - State reducers in `game_engine/state/reducers.py` + `mechanics/combat/` (`core.py`, `formulas.py`, `enemies.py`) + `mechanics/economy/merchant/`.
+     - State reducers in `game_engine/state/reducers/` + `mechanics/combat/` (`core.py`, `formulas.py`, `enemies.py`) + `mechanics/economy/merchant/`.
      - Emits domain events on `mechanics/narrative/scene/events.py` (`bus`: `LocationChangedEvent`, `NPCSpawnedEvent`, `ItemGainedEvent`, `QuestCompletedEvent`, etc.).
    - **Phase 4 — Spatial Movement & Access Gating**:
      - Dijkstra/BFS graph routing and gate validation in `mechanics/world/locations/` (`movement.py`, `pathfinding.py`, `access_gate.py`, `hierarchy.py`).

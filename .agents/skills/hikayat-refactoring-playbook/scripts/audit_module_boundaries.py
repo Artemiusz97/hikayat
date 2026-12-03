@@ -3,7 +3,7 @@
 
 Usage:
   python .agents/skills/hikayat-refactoring-playbook/scripts/audit_module_boundaries.py
-  python .agents/skills/hikayat-refactoring-playbook/scripts/audit_module_boundaries.py game_engine/state/reducers.py
+  python .agents/skills/hikayat-refactoring-playbook/scripts/audit_module_boundaries.py game_engine/state/reducers/
 """
 from __future__ import annotations
 
