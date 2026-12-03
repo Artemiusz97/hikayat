@@ -9,7 +9,7 @@ precedence, and intent-fair etiquette classification with zero DB mutations and 
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import re
 
-from mechanics.social.factions.factions_engine import is_school_club_faction
+from mechanics.social.factions.factions_access import is_school_club_faction
 from mechanics.social.factions.hierarchy.catalog import (
     DEMOTED_TIER2_PATTERNS,
     DISRESPECT_ACT_RE,
