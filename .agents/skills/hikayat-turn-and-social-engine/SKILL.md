@@ -29,7 +29,7 @@ Use this runbook when working on `services/turn_service.py`, `game_engine/`, `mo
      - Python owns `present_npcs`, `dialogue_partners`, `bystander_npcs`, and `departing_npcs`. Never resurrect departed NPCs via prose quotation scraping; `dialogue_exit` closes active loops immediately.
    - **Phase 2 — Social, Intimacy & Physical State**:
      - Pre-turn disclosures and witness checks (`resolve_pre_turn_social_and_disclosures`, `evaluate_pre_turn_witness_detection`).
-     - Post-turn reductions in `game_engine/state/social.py` and `reducers.py` (`_reduce_social_and_milestones`, `_evaluate_npc_milestones`).
+     - Post-turn reductions in `game_engine/state/social/` and `reducers.py` (`_reduce_social_and_milestones`, `_evaluate_npc_milestones`).
    - **Phase 3 — Vitals, Economy, Combat & Inventory**:
      - State reducers in `game_engine/state/reducers.py` + `mechanics/combat/` (`core.py`, `formulas.py`, `enemies.py`) + `mechanics/economy/merchant/`.
      - Emits domain events on `mechanics/narrative/scene/events.py` (`bus`: `LocationChangedEvent`, `NPCSpawnedEvent`, `ItemGainedEvent`, `QuestCompletedEvent`, etc.).
