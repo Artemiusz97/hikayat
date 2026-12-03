@@ -9,8 +9,8 @@ import heapq
 from collections import defaultdict
 from contextlib import nullcontext
 from typing import Any
-from .core import *
-from .core import _to_str, _find_anomalous_agent_entry
+from ..core import *
+from ..core import _to_str, _find_anomalous_agent_entry
 
 log = logging.getLogger(__name__)
 

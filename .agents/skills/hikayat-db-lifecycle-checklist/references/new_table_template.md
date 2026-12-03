@@ -48,7 +48,7 @@ Append the next integer migration tuple to `SCHEMA_MIGRATIONS` using the **exact
 
 ---
 
-## 3. Declarative Registry (`db/registry.py` -> `SESSION_TABLE_REGISTRY`)
+## 3. Declarative Registry (`db/core/registry.py` -> `SESSION_TABLE_REGISTRY`)
 
 ### Option A — Simple Turn-Indexed Table (`rollback_mode="delete_gt_turn"`)
 
@@ -75,8 +75,8 @@ SessionTableSpec(
     orig_id_alias="_orig_<entity>_id",
     char_id_policy="none",   # or: "always_host", "if_host_or_empty", "if_host_exact", "dossier_zero_default"
     session_key_cols=("<key_col>",),
-    row_transform_hook=None, # optional key in db/saves.py _ROW_TRANSFORM_HOOKS
-    post_load_hook=None,     # optional key in db/saves.py _POST_LOAD_HOOKS
+    row_transform_hook=None, # optional key in db/sessions/saves.py _ROW_TRANSFORM_HOOKS
+    post_load_hook=None,     # optional key in db/sessions/saves.py _POST_LOAD_HOOKS
     rollback_mode="handler",
     rollback_handler="db.sessions.rollback_session_normalized_state_after_turn",
 ),

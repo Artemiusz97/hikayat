@@ -277,12 +277,12 @@ def upsert_quest(
 
 def _preload_waypoint_schedule_ctx(session_id: int) -> dict[str, Any]:
     """Preloads session, schedule, roster, world graph, events, commitments, and primary property once per call."""
-    from ..properties import get_primary_property
-    from ..roster import get_world_roster
-    from ..sessions import get_session, get_session_time
+    from ..world.properties import get_primary_property
+    from ..social.roster import get_world_roster
+    from ..sessions.sessions_repo import get_session, get_session_time
     from ..social import get_contacts
-    from ..world import get_session_world_nodes
-    from ..world_events import get_world_events
+    from ..world.world_repo import get_session_world_nodes
+    from ..world.world_events import get_world_events
 
     sched_sess = get_session(session_id)
     sched_time = get_session_time(session_id)

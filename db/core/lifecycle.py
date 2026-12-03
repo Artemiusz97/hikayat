@@ -8,7 +8,7 @@ import sqlite3
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from ..registry import get_purge_specs, get_snapshot_prune_specs
+from .registry import get_purge_specs, get_snapshot_prune_specs
 from .module_proxy import unwrap_callable_target
 from .connection import (
     ReadUnitOfWork,
@@ -19,7 +19,6 @@ from .connection import (
     get_conn,
     set_db_path,
 )
-from .migrations import init_db
 from .schema import (
     DEFAULT_SNAPSHOT_KEEP_LAST,
     DISCORD_SNOWFLAKE_MIN,
@@ -625,6 +624,8 @@ def isolate_simulation_db(explicit_path: str | None = None, prefix: str = "hikay
 
     if is_temp and prev_path and prev_path != target_path:
         _ISOLATED_PREV_DB_PATHS[target_path] = prev_path
+
+    from .migrations import init_db
 
     set_db_path(target_path)
     init_db()

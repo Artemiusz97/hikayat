@@ -53,7 +53,8 @@ from .core import (
     use_temporary_db,
     vacuum_database,
 )
-from .registry import (
+from .core import registry
+from .core.registry import (
     FTS5_VIRTUAL_TABLES,
     GLOBAL_TABLES,
     SESSION_TABLE_MAP,
@@ -66,7 +67,7 @@ from .registry import (
     get_simple_rollback_specs,
     get_snapshot_prune_specs,
 )
-from .characters import (
+from .characters.characters_repo import (
     _apply_debug_stat_override,
     add_status_effect,
     add_xp,
@@ -105,7 +106,7 @@ from .characters import (
     update_character_fields,
     update_character_stats,
 )
-from .inventory import (
+from .characters.inventory import (
     STACKABLE_CONSUMABLE_TYPES,
     add_item,
     atomic_merchant_purchase,
@@ -135,14 +136,14 @@ from .inventory import (
     update_inventory_item_effect,
     used_slots,
 )
-from .settings import (
+from .sessions.settings import (
     get_settings,
     get_user_settings,
     save_user_settings,
     sync_user_settings_to_session,
     update_settings,
 )
-from .sessions import (
+from .sessions.sessions_repo import (
     add_session_member,
     add_session_party_npc,
     add_temporary_companion,
@@ -197,7 +198,7 @@ from .sessions import (
     update_session_physical_state,
     update_session_time,
 )
-from .saves import (
+from .sessions.saves import (
     MAX_SAVE_SLOTS_PER_CHAR,
     count_character_adventure_saves,
     delete_adventure_save,
@@ -339,7 +340,7 @@ from .social import (
     upsert_contact,
     upsert_faction,
 )
-from .social_pacing import (
+from .social.social_pacing import (
     backfill_exempt_and_legacy_contact_discoveries,
     canon_social_npc_id,
     clear_clear_the_air_gate,
@@ -361,7 +362,7 @@ from .social_pacing import (
     upsert_social_topic_state,
     upsert_wardrobe_preset_discoveries_batch,
 )
-from .world import (
+from .world.world_repo import (
     delete_realm_nodes_and_edges,
     delete_world_edges_by_node_type,
     find_shortest_graph_path_minutes,
@@ -402,7 +403,7 @@ from .world import (
     upsert_world_edge_tx,
     upsert_world_node_tx,
 )
-from .memory import (
+from .sessions.memory import (
     MAX_DIGEST_BULLETS,
     MAX_ROLLING_DIGEST_BULLETS,
     VALID_COMMITMENT_TYPES,
@@ -428,7 +429,7 @@ from .memory import (
     run_deterministic_tier3_compaction,
     search_chapter_digests,
 )
-from .world_events import (
+from .world.world_events import (
     apply_contact_loyalty_bonus,
     claim_minor_event_bounty,
     claim_rumor_investigation,
@@ -450,7 +451,7 @@ from .world_events import (
     rollback_world_events_after_turn,
     update_session_world_pity_state,
 )
-from .properties import (
+from .world.properties import (
     atomic_purchase_property,
     get_character_inventory_capacity,
     get_player_properties,
@@ -462,7 +463,7 @@ from .properties import (
     rollback_player_properties_after_turn,
     set_primary_property,
 )
-from .contracts import (
+from .characters.contracts import (
     ENTITY_CONTRACTS_V52_DDL,
     apply_contract_breach_strike,
     build_contract_key,
@@ -486,7 +487,7 @@ from .contracts import (
     upgrade_entity_contract_tier,
     upsert_user_patron_compendium,
 )
-from .roster import (
+from .social.roster import (
     MAX_TURN_SNAPSHOTS,
     WORLD_ROSTER_V54_DDL,
     apply_world_roster_autonomy_mutations,
@@ -505,7 +506,7 @@ from .roster import (
     set_world_roster_residence_unlocked,
     upsert_world_roster_npc,
 )
-from .roster_adapters import (
+from .social.roster_adapters import (
     ALLOWED_ROSTER_ORIGINS,
     ALLOWED_ROSTER_TIERS,
     ALLOWED_SHIFT_PROFILES,
@@ -520,7 +521,7 @@ from .roster_adapters import (
     pick_non_empty,
     slugify_npc_id,
 )
-from .epistemic import (
+from .social.epistemic import (
     ALLOWED_CONFIDENCES,
     ALLOWED_CONTAINMENT_STATES,
     ALLOWED_FACT_CATEGORIES,
@@ -898,6 +899,7 @@ __all__ = [
     "record_session_anomaly_field_log",
     "record_world_roster_interaction",
     "register_session_rollback_hook",
+    "registry",
     "release_distributed_lock",
     "remove_item",
     "remove_item_by_name",

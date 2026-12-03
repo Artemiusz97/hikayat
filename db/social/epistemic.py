@@ -20,7 +20,7 @@ import sqlite3
 import time
 from typing import Any, Literal, Mapping, Sequence
 
-from .core import _conn_ctx, _opt_int
+from ..core import _conn_ctx, _opt_int
 
 MAX_TURN_SNAPSHOTS = 10
 
@@ -96,7 +96,7 @@ def _ensure_epistemic_tables(conn: sqlite3.Connection) -> None:
         for sql in EPISTEMIC_V55_DDL:
             c.execute(sql)
 
-    from .core import ensure_table_group_once
+    from ..core import ensure_table_group_once
     ensure_table_group_once(conn, "epistemic_v55", _check)
 
 

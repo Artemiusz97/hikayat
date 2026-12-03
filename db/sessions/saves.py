@@ -6,9 +6,9 @@ import logging
 import time
 import re
 import sqlite3
-from .core import *
-from .core import _json_dataclass_default
-from .registry import SessionTableSpec, get_load_specs, get_save_specs
+from ..core import *
+from ..core import _json_dataclass_default
+from ..core.registry import SessionTableSpec, get_load_specs, get_save_specs
 
 _log = logging.getLogger(__name__)
 MAX_SAVE_SLOTS_PER_CHAR = 6
@@ -386,7 +386,7 @@ def _post_sync_loaded_player_properties(load_ctx: dict[str, Any]) -> None:
     child_data = load_ctx["child_data"]
     try:
         from mechanics.world.locations.realty_catalog import is_anomalous_realty_scenario
-        from .properties import grant_or_relocate_starter_quarters, _set_facility_unlock_state
+        from ..world.properties import grant_or_relocate_starter_quarters, _set_facility_unlock_state
         conn.execute(
             "UPDATE player_properties SET buyer_character_id = ? WHERE session_id = ? AND buyer_character_id IS NOT NULL",
             (int(load_ctx["char_id"]), new_sid),
@@ -565,7 +565,7 @@ def _post_rematerialize_contacts_relations(load_ctx: dict[str, Any]) -> None:
     try:
         import mechanics.social.relationships.relationship_graph as rg
         import mechanics.characters.genealogy as gen
-        from .social import _parse_household_row
+        from ..social import _parse_household_row
         scen_key = str(sess_dict.get("scenario") or "fantasy")
         hh_by_id: dict[int, dict[str, Any]] = {}
         try:
@@ -1008,7 +1008,7 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
             pass
 
         # Preserve origin session provenance for folklore codex turn-gating and strip legacy anomaly JSON keys
-        from .dossiers import SESSION_ANOMALY_KEY_TO_RECORD_TYPE, sync_session_anomaly_records_from_extra
+        from ..dossiers import SESSION_ANOMALY_KEY_TO_RECORD_TYPE, sync_session_anomaly_records_from_extra
 
         old_session_id = sess_dict.get("id")
         has_rel_anom = bool(child_data.get("session_anomaly_records"))
@@ -1200,7 +1200,7 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
 
         # Backfill Migration 50 contact dossier discoveries on pre-v50 save slots & sync kin/companion/romance exemptions
         try:
-            from .social_pacing import backfill_exempt_and_legacy_contact_discoveries
+            from ..social.social_pacing import backfill_exempt_and_legacy_contact_discoveries
             _is_pre_v50_save = "contact_dossier_discoveries" not in child_data
             backfill_exempt_and_legacy_contact_discoveries(
                 conn,
@@ -1238,7 +1238,7 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
                 for e in edge_dicts
             )
             if is_pre_v65_edges or has_missing_or_empty_edge_prop:
-                from .core.migrations_backfills import _migrate_world_edges_propagation_v65
+                from ..core.migrations_backfills import _migrate_world_edges_propagation_v65
                 _migrate_world_edges_propagation_v65(
                     conn,
                     session_id=new_session_id,

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from ..registry import get_session_child_table_names
+from .registry import get_session_child_table_names
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS characters (

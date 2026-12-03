@@ -5,7 +5,7 @@ import sqlite3
 import time
 from typing import Any, Optional
 
-from .core import UnitOfWork, get_conn
+from ..core import UnitOfWork, get_conn
 
 
 def infer_session_turn(session: Optional[dict[str, Any]]) -> int:
@@ -596,7 +596,7 @@ def resolve_world_event(
                         party_uids = [int(r["user_id"]) for r in c_rows if r["user_id"]] or [1]
 
         if active_linked_qid:
-            from .quests import claim_quest_reward
+            from ..quests import claim_quest_reward
 
             claim_quest_reward(session_id, active_linked_qid, party_user_ids=party_uids)
 

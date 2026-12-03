@@ -16,7 +16,7 @@ import time
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 import db
-from .core import UnitOfWork, _restore_session_table_rows, get_conn
+from ..core import UnitOfWork, _restore_session_table_rows, get_conn
 
 log = logging.getLogger(__name__)
 
@@ -124,7 +124,7 @@ def _ensure_contracts_v52_tables(conn: sqlite3.Connection) -> None:
                 if "duplicate column name" not in str(exc).lower():
                     raise
 
-    from .core import ensure_table_group_once
+    from ..core import ensure_table_group_once
     ensure_table_group_once(conn, "contracts_v52", _check)
 
 

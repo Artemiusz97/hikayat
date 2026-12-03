@@ -1162,7 +1162,12 @@ def analyze_unregistered_session_tables(
     else:
         core_p = ROOT / "db" / "core.py"
         inspect_extra_db_files = False
-    reg_p = registry_path or (ROOT / "db" / "registry.py")
+    if registry_path is not None:
+        reg_p = registry_path
+    elif (ROOT / "db" / "core" / "registry.py").exists():
+        reg_p = ROOT / "db" / "core" / "registry.py"
+    else:
+        reg_p = ROOT / "db" / "registry.py"
     if not core_p.exists() or not reg_p.exists():
         return []
     try:
@@ -1250,7 +1255,7 @@ def analyze_unregistered_session_tables(
                     lineno,
                     "unregistered-session-table",
                     ctx_label,
-                    f"table '{tname}' has a `session_id` column in {ctx_label} but is missing from db/registry.py (SESSION_TABLE_REGISTRY)",
+                    f"table '{tname}' has a `session_id` column in {ctx_label} but is missing from db/core/registry.py (SESSION_TABLE_REGISTRY)",
                 ))
     return findings
 

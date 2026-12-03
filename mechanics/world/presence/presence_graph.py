@@ -10,7 +10,7 @@ import json
 import re
 from typing import Any, Mapping
 
-from db.world import _LEGACY_NODE_ID_ALIASES
+from db.world.world_constants import _LEGACY_NODE_ID_ALIASES
 from mechanics.world.locations.residence_fog import SHARED_ABSTRACT_RESIDENCE_NODE
 from mechanics.world.venues.venue_templates import (
     HOSPITALITY_OUTPOST_OVERRIDE_KEYWORDS,

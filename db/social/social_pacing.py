@@ -5,7 +5,7 @@ import sqlite3
 import time
 from typing import Any, Callable, Iterable
 
-from .core import _restore_session_table_rows, get_conn
+from ..core import _restore_session_table_rows, get_conn
 
 SOCIAL_V50_DDL_STATEMENTS: tuple[str, ...] = (
     """CREATE TABLE IF NOT EXISTS npc_social_composure (
@@ -139,7 +139,7 @@ def _ensure_social_v50_tables(conn: sqlite3.Connection) -> None:
         for sql in SOCIAL_V50_DDL_STATEMENTS:
             c.execute(sql)
 
-    from .core import ensure_table_group_once
+    from ..core import ensure_table_group_once
     ensure_table_group_once(conn, "social_v50", _check)
 
 

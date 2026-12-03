@@ -5,7 +5,7 @@ import logging
 import math
 import time
 from catalogs import character_data as cd
-from .core import UnitOfWork, get_conn, is_in_readonly_uow
+from ..core import UnitOfWork, get_conn, is_in_readonly_uow
 
 log = logging.getLogger(__name__)
 

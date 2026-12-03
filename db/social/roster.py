@@ -5,7 +5,7 @@ Normalized SQLite Persistence for Closed-World NPC Roster (`world_roster` table)
 
 Provides unified storage, turn-indexed snapshots, schedule/residence/staff-status
 tracking, promotion to `contacts`, and atomic turn rollback parity. Legacy roster
-adaptation is delegated to `db.roster_adapters`.
+adaptation is delegated to `db.social.roster_adapters`.
 """
 
 import json
@@ -14,7 +14,7 @@ import time
 from typing import Any, Callable, Mapping, Sequence
 
 import db
-from .core import UnitOfWork, _conn_ctx, _opt_int, ensure_table_group_once
+from ..core import UnitOfWork, _conn_ctx, _opt_int, ensure_table_group_once
 from .roster_adapters import (
     ALLOWED_ROSTER_ORIGINS,
     ALLOWED_ROSTER_TIERS,
@@ -1257,9 +1257,9 @@ def batch_commit_opening_npcs(
     """Atomically persists Turn-0 opening scene NPCs to world_roster, lorebook, and contacts."""
     if not session_id or not npcs_arg:
         return 0
-    from .sessions import get_session_party_npcs
-    from .social import get_contact
-    from .world import upsert_lorebook_entity
+    from ..sessions import get_session_party_npcs
+    from ..social import get_contact
+    from ..world import upsert_lorebook_entity
     from mechanics.social.relationships.relationships_engine import (
         is_contact_eligible,
         should_promote_roster_npc_to_contact,
@@ -1382,7 +1382,7 @@ def batch_commit_opening_npcs(
         return committed
 
     if conn is not None:
-        from .core.connection import _resolve_db_path, _uow_conn_var, _uow_db_path_var, is_in_readonly_uow
+        from ..core.connection import _resolve_db_path, _uow_conn_var, _uow_db_path_var, is_in_readonly_uow
 
         if is_in_readonly_uow():
             raise RuntimeError("Cannot call batch_commit_opening_npcs inside ReadUnitOfWork")

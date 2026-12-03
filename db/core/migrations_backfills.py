@@ -57,7 +57,7 @@ def _migrate_folklore_spirit_realm_v64(conn: sqlite3.Connection) -> int:
 
 def _migrate_dynamic_social_overhaul_v50(conn: sqlite3.Connection) -> int:
     """Idempotently backfills contact_dossier_discoveries for kin, companions, romantic partners, and pre-v50 saves."""
-    from ..social_pacing import backfill_exempt_and_legacy_contact_discoveries
+    from ..social.social_pacing import backfill_exempt_and_legacy_contact_discoveries
     return backfill_exempt_and_legacy_contact_discoveries(conn, is_legacy_migration=True)
 
 def _migrate_main_quest_bounty_overhaul_v51(conn: sqlite3.Connection) -> int:

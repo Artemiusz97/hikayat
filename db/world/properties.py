@@ -23,7 +23,7 @@ from mechanics.world.locations.realty_catalog import (
     resolve_starter_quarters_spec,
 )
 
-from .core import UnitOfWork, _conn_ctx
+from ..core import UnitOfWork, _conn_ctx
 
 
 def _uow_ctx(conn: sqlite3.Connection | None):
@@ -119,7 +119,7 @@ def _session_dict_from_conn(conn: sqlite3.Connection, session_id: int) -> dict[s
     except Exception:
         pass
     try:
-        from .dossiers import hydrate_session_anomaly_records
+        from ..dossiers import hydrate_session_anomaly_records
         hydrate_session_anomaly_records(int(session_id), d, conn=conn)
     except Exception:
         pass

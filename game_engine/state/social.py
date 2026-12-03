@@ -235,7 +235,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
         staged_cm_ops = _pre_social.get("staged_commitment_ops") or []
         if staged_cm_ops:
             try:
-                from db.memory import add_commitment
+                from db.sessions.memory import add_commitment
                 from mechanics.system.commitments_engine import fulfill_commitment, flake_commitment, create_rendezvous
                 for cm_op in staged_cm_ops:
                     if not isinstance(cm_op, dict):
@@ -2957,7 +2957,7 @@ def resolve_pre_turn_social_and_disclosures(
     if session_id and combined_act_low:
         try:
             import json as _json
-            from db.memory import get_active_commitments, add_commitment
+            from db.sessions.memory import get_active_commitments, add_commitment
             from mechanics.system.commitments_engine import fulfill_commitment, flake_commitment, create_rendezvous
             active_commits = get_active_commitments(session_id) or []
             _fulfill_kws = ("fulfill", "keep promise", "kept promise", "repay", "pay back", "deliver", "hand over", "return the", "honor pact")

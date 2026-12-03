@@ -1109,7 +1109,7 @@ def resolve_discreet_couple_action(
             except Exception:
                 pass
             try:
-                from db.memory import add_commitment
+                from db.sessions.memory import add_commitment
                 curr_day, curr_min, _ = db.get_session_time(sess_id)
                 add_commitment(
                     session_id=sess_id,

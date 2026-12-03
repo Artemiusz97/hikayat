@@ -2,7 +2,7 @@
 Lazy Seed-Deterministic Venue Seeder, Roaming Merchants & Staff-Bound Shop Availability.
 
 Pure closed-world authority backed by SQLite `world_nodes`, `world_roster`, and `world_events`.
-Enforces Ruling 5 (canonical enums in `db/roster_adapters.py`) and Ruling 6 (`include_legacy_rosters=False`).
+Enforces Ruling 5 (canonical enums in `db/social/roster_adapters.py`) and Ruling 6 (`include_legacy_rosters=False`).
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from typing import Any, Mapping
 import db
 from catalogs import namegen
 from catalogs import scenario_data
-from db.roster_adapters import slugify_npc_id
+from db.social.roster_adapters import slugify_npc_id
 from mechanics.world.presence.anchor_schedule import is_npc_on_active_shift
 from mechanics.social.relationships.relationships_engine import safe_get_contacts
 from mechanics.world.locations import (

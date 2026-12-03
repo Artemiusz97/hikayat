@@ -1,6 +1,6 @@
 from __future__ import annotations
 """
-db/memory.py — Long-Term Memory CRUD Layer
+db/sessions/memory.py — Long-Term Memory CRUD Layer
 ==========================================
 Provides persistence for the Hierarchical Memory Engine:
   - commitments_ledger: active promises, pacts, secrets, debts between player and NPCs.
@@ -10,7 +10,7 @@ import json
 import time
 import logging
 
-from .core import UnitOfWork, get_conn
+from ..core import UnitOfWork, get_conn
 
 log = logging.getLogger("hikayat.db.memory")
 
@@ -342,7 +342,7 @@ def run_deterministic_tier3_compaction(session_id: int) -> bool:
     import os
     import uuid
     from mechanics.system.memory.compaction import build_deterministic_chronicle
-    from .core import acquire_distributed_lock, release_distributed_lock
+    from ..core import acquire_distributed_lock, release_distributed_lock
 
     if not session_id or session_id in _active_tier3_compactions:
         return False

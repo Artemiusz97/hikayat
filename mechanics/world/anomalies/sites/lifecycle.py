@@ -680,7 +680,7 @@ def backfill_outlaw_faction_hqs_and_residences_v60(conn: Any, session_id: int | 
                 (sid, expected_res_fid),
             ).fetchone()
             if not has_prop:
-                from db.properties import grant_or_relocate_starter_quarters
+                from db.world.properties import grant_or_relocate_starter_quarters
                 grant_or_relocate_starter_quarters(sid, f_arch, conn=conn)
                 updated += 1
 

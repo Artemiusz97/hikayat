@@ -965,7 +965,7 @@ def extract_deterministic_recall_query(action_text: str, session_id: int | None 
     if session_id:
         act_low = act_str.lower()
         try:
-            from db.memory import get_active_commitments
+            from db.sessions.memory import get_active_commitments
             for comm in (get_active_commitments(session_id) or []):
                 if not isinstance(comm, dict):
                     continue
@@ -1048,7 +1048,7 @@ def _extract_deterministic_action_primitives(action_text: str, session: dict | N
         primitives["recall_query"] = recall_q
         if sess_id_val:
             try:
-                from db.memory import active_recall_search
+                from db.sessions.memory import active_recall_search
                 recall_hits = active_recall_search(sess_id_val, recall_q)
                 if recall_hits:
                     primitives["_active_recall"] = recall_hits
@@ -1735,7 +1735,7 @@ async def classify_custom_action(session: dict, char: dict, inventory: list, act
     if primitives.get("_active_recall") and not res_dict.get("_active_recall"):
         res_dict["_active_recall"] = primitives["_active_recall"]
     elif res_dict.get("is_memory_recall") and res_dict.get("recall_query"):
-        from db.memory import active_recall_search
+        from db.sessions.memory import active_recall_search
         recall_results = await adb(active_recall_search, session["id"], res_dict["recall_query"])
         if recall_results:
             res_dict["_active_recall"] = recall_results

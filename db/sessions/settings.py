@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import db
 import sqlite3
-from .core import *
+from ..core import *
 
 def get_settings(user_id: int) -> dict:
     with get_conn() as conn:

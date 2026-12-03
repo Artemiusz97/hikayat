@@ -833,7 +833,7 @@ SCHEMA_MIGRATIONS.append(
     )
 )
 
-from ..social_pacing import SOCIAL_V50_DDL_STATEMENTS as _SOCIAL_V50_DDL
+from ..social.social_pacing import SOCIAL_V50_DDL_STATEMENTS as _SOCIAL_V50_DDL
 
 SCHEMA_MIGRATIONS.append(
     (
@@ -855,7 +855,7 @@ SCHEMA_MIGRATIONS.append(
     )
 )
 
-from ..contracts import ENTITY_CONTRACTS_V52_DDL as _ENTITY_CONTRACTS_V52_DDL
+from ..characters.contracts import ENTITY_CONTRACTS_V52_DDL as _ENTITY_CONTRACTS_V52_DDL
 
 SCHEMA_MIGRATIONS.append(
     (
@@ -876,7 +876,7 @@ SCHEMA_MIGRATIONS.append(
     )
 )
 
-from ..roster import WORLD_ROSTER_V54_DDL as _WORLD_ROSTER_V54_DDL
+from ..social.roster import WORLD_ROSTER_V54_DDL as _WORLD_ROSTER_V54_DDL
 
 SCHEMA_MIGRATIONS.append(
     (
@@ -886,7 +886,7 @@ SCHEMA_MIGRATIONS.append(
     )
 )
 
-from ..epistemic import EPISTEMIC_V55_DDL as _EPISTEMIC_V55_DDL
+from ..social.epistemic import EPISTEMIC_V55_DDL as _EPISTEMIC_V55_DDL
 
 _LIVING_WORLD_V55_DDL: tuple[str, ...] = (
     "CREATE INDEX IF NOT EXISTS idx_world_roster_sess_nodes ON world_roster(session_id, staff_status, home_node_id, workplace_node_id, hangout_node_id)",
@@ -1034,7 +1034,7 @@ def run_schema_migrations(conn: sqlite3.Connection) -> list[int]:
         if version == 62:
             _migrate_folklore_spirit_realm_v52(conn)
         if version == 63:
-            from ..saves import _compute_save_realm_meta_from_snapshot
+            from ..sessions.saves import _compute_save_realm_meta_from_snapshot
             import json as _m63_json
 
             legacy_rows = conn.execute(
@@ -1116,7 +1116,7 @@ def run_schema_migrations(conn: sqlite3.Connection) -> list[int]:
                         tokenize='unicode61 remove_diacritics 2'
                     )"""
                 )
-                from ..memory import rebuild_session_digests_fts
+                from ..sessions.memory import rebuild_session_digests_fts
                 rebuild_session_digests_fts(conn)
         except Exception as e:
             log.warning("[migration 37] Warning: multilingual FTS5 migration encountered: %s", e)

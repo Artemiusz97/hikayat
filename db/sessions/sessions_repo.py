@@ -9,9 +9,9 @@ import time
 log = logging.getLogger(__name__)
 import sqlite3
 from catalogs import character_data as cd
-from .core import *
-from .core import _delete_session_records, _to_str, _sanitize_npcs_list, _json_dataclass_default
-from .registry import get_purge_specs, get_simple_rollback_specs
+from ..core import *
+from ..core import _delete_session_records, _to_str, _sanitize_npcs_list, _json_dataclass_default
+from ..core.registry import get_purge_specs, get_simple_rollback_specs
 
 def create_session(host_user_id: int, mode: str, capacity: int, verbosity: str,
                     dialogue_mode: str, image_gen_enabled: int | bool = 0, choices_style: str = "dropdown",
@@ -156,7 +156,7 @@ def _hydrate_session_row(row: Any, conn: sqlite3.Connection, *, include_heavy_st
     # Enrich with Spatial Graph Node data
     node_id = d.get("current_node_id")
     if node_id:
-        from .world import format_node_tiered_location, get_world_node
+        from ..world import format_node_tiered_location, get_world_node
 
         node = get_world_node(sid, node_id, conn=conn)
         if node:
@@ -173,7 +173,7 @@ def _hydrate_session_row(row: Any, conn: sqlite3.Connection, *, include_heavy_st
         except Exception:
             pass
     if include_heavy_state:
-        from .dossiers import hydrate_session_anomaly_records
+        from ..dossiers import hydrate_session_anomaly_records
         hydrate_session_anomaly_records(sid, d, conn=conn)
     if "daily_incursions" in d and "daily_breaches" not in d:
         d["daily_breaches"] = d["daily_incursions"]
@@ -285,7 +285,7 @@ def save_session_scene(session_id: int, scene_title: str, narrative: str, choice
         if current_node_id:
             fields["current_node_id"] = current_node_id
             if location is None:
-                from .world import format_node_tiered_location, get_world_node
+                from ..world import format_node_tiered_location, get_world_node
 
                 node = get_world_node(session_id, current_node_id)
                 if node:
@@ -386,7 +386,7 @@ def save_session_scene(session_id: int, scene_title: str, narrative: str, choice
         conn.execute(f"UPDATE sessions SET {cols} WHERE id=?", (*fields.values(), session_id))
         if is_fresh_opening_scene:
             try:
-                from .social import snapshot_session_physical_state_for_turn
+                from ..social import snapshot_session_physical_state_for_turn
                 snapshot_session_physical_state_for_turn(session_id, 0, conn=conn)
             except Exception:
                 pass
@@ -426,7 +426,7 @@ def update_session(session_id: int, **kwargs):
     with UnitOfWork() as conn:
         if extra_update and isinstance(extra_update, dict):
             try:
-                from .dossiers import SESSION_ANOMALY_KEY_TO_RECORD_TYPE, sync_session_anomaly_records_from_extra
+                from ..dossiers import SESSION_ANOMALY_KEY_TO_RECORD_TYPE, sync_session_anomaly_records_from_extra
                 synced_anom = sync_session_anomaly_records_from_extra(session_id, extra_update, conn=conn)
                 row = conn.execute("SELECT extra_json FROM sessions WHERE id=?", (session_id,)).fetchone()
                 existing_extra = {}
@@ -500,7 +500,7 @@ def update_session(session_id: int, **kwargs):
             err_msg = str(e).lower()
             if "no such column: extra_json" in err_msg:
                 try:
-                    from .core import run_schema_migrations
+                    from ..core import run_schema_migrations
                     run_schema_migrations(conn)
                     conn.execute(f"UPDATE sessions SET {cols} WHERE id=?", (*fields.values(), session_id))
                 except Exception:
@@ -1204,7 +1204,7 @@ def reset_session_for_opening_retry(session_id: int, user_id: int = 0) -> None:
     """Purges Turn 0 child rows and any previously granted opening starting_prop before regenerating Turn 0."""
     if not session_id:
         return
-    from .core import _delete_session_child_records_only
+    from ..core import _delete_session_child_records_only
     with UnitOfWork() as conn:
         sess_row = conn.execute(
             "SELECT extra_json, host_user_id, character_id FROM sessions WHERE id=?",
@@ -1340,15 +1340,15 @@ def rollback_session_normalized_state_after_turn(
         }
     import mechanics.social.relationships.relationship_graph as rg
     from mechanics.intimacy.ledger import delete_intimate_events_after_turn
-    from .world_events import rollback_world_events_after_turn
-    from .dossiers import rollback_quest_dossiers_after_turn, rollback_session_anomaly_logs_after_turn
+    from ..world.world_events import rollback_world_events_after_turn
+    from ..dossiers import rollback_quest_dossiers_after_turn, rollback_session_anomaly_logs_after_turn
     from .memory import MAX_ROLLING_DIGEST_BULLETS, rebuild_session_digests_fts
-    from .social import rollback_actor_physical_state_after_turn
-    from .social_pacing import rollback_social_pacing_state_after_turn
-    from .properties import rollback_player_properties_after_turn, grant_or_relocate_starter_quarters
-    from .contracts import rollback_entity_contracts_after_turn
-    from .roster import rollback_world_roster_after_turn
-    from .epistemic import rollback_epistemic_state_after_turn
+    from ..social import rollback_actor_physical_state_after_turn
+    from ..social.social_pacing import rollback_social_pacing_state_after_turn
+    from ..world.properties import rollback_player_properties_after_turn, grant_or_relocate_starter_quarters
+    from ..characters.contracts import rollback_entity_contracts_after_turn
+    from ..social.roster import rollback_world_roster_after_turn
+    from ..social.epistemic import rollback_epistemic_state_after_turn
 
     t_num = int(turn_number)
     restore_quarters_arch: str | None = None
@@ -1623,7 +1623,7 @@ def rollback_session_normalized_state_after_turn(
                                 ),
                             )
                         elif pre_nid:
-                            from .world import (
+                            from ..world import (
                                 fix_dangling_session_node_after_collapse,
                                 format_node_tiered_location,
                                 resolve_node_id_from_location,
@@ -1918,7 +1918,7 @@ def get_session_characters(session_id: int | dict) -> list[dict]:
         session_id = session_id.get("id")
     if not session_id:
         return []
-    from .characters import _apply_debug_stat_override
+    from ..characters import _apply_debug_stat_override
     with get_conn() as conn:
         rows = conn.execute(
             """SELECT c.*
@@ -1967,7 +1967,7 @@ def get_session_characters(session_id: int | dict) -> list[dict]:
                 (json.dumps(r_uids),),
             ).fetchall()
             settings_by_uid = {int(sr["user_id"]): dict(sr) for sr in s_rows if sr and sr["user_id"] is not None}
-        from .contracts import get_session_active_grudges, get_session_pacts_batch
+        from ..characters.contracts import get_session_active_grudges, get_session_pacts_batch
         pacts_by_uid = get_session_pacts_batch(int(session_id), holder_type="player", conn=conn)
         grudges_by_uid: dict[str, list[dict]] = {}
         for gr in get_session_active_grudges(int(session_id), conn=conn):
@@ -2239,7 +2239,7 @@ def restore_opening_retry_state(snapshot: dict[str, Any] | None) -> None:
     sess_dict = dict(snapshot["session"])
     if not sid:
         return
-    from .core import _delete_session_child_records_only
+    from ..core import _delete_session_child_records_only
 
     with UnitOfWork() as conn:
         _delete_session_child_records_only(conn, sid, preserve_members=True)

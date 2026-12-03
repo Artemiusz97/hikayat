@@ -19,7 +19,7 @@ import sqlite3
 from typing import Any, Mapping
 
 import db
-from db.roster_adapters import parse_json_dict, slugify_npc_id
+from db.social.roster_adapters import parse_json_dict, slugify_npc_id
 from catalogs import namegen
 from catalogs import scenario_data
 from mechanics.characters.rosters.population_catalog import (

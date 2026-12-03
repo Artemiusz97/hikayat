@@ -6,8 +6,8 @@ import sqlite3
 import time
 from typing import Any, Callable, Optional
 from catalogs import character_data as cd
-from .core import *
-from .core import _delete_session_records
+from ..core import *
+from ..core import _delete_session_records
 log = logging.getLogger(__name__)
 
 def create_character(user_id: int, name: str, char_class: str = "Adventurer", class_description: str = "",

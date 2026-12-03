@@ -2770,7 +2770,7 @@ async def prepare_and_roll_action(
         action["_etiquette_eval"] = dict(_etiquette_eval)
     if not action.get("active_recall") and isinstance(session, dict) and session.get("id") and label_text:
         from game_engine.turn.generation import extract_deterministic_recall_query
-        from db.memory import active_recall_search
+        from db.sessions.memory import active_recall_search
         _rc_sid = session["id"]
 
         def _run_direct_choice_recall():
