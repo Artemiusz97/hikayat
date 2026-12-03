@@ -198,12 +198,44 @@ def _build_locations_payload(session_id: int, scen_key: str, current_loc: str, c
     nodes_by_id = {str(n["node_id"]): n for n in all_nodes if isinstance(n, dict) and n.get("node_id")}
     all_edges = db.get_session_world_edges(session_id) if session_id else []
 
+    curr_nid_str = str(curr_node_id or "").strip()
+    curr_nid_valid = bool(curr_nid_str and curr_nid_str in nodes_by_id)
+    curr_realm_hint = get_node_realm_id_in_memory(curr_nid_str, nodes_by_id) if curr_nid_valid else ""
     resolved_loc_nid = (
-        db.resolve_node_id_from_location(session_id, current_loc, prefer_facility=False)
-        if (session_id and current_loc and not curr_node_id)
+        db.resolve_node_id_from_location(
+            session_id,
+            current_loc,
+            prefer_facility=False,
+            preferred_realm_id=curr_realm_hint or None,
+        )
+        if (session_id and current_loc)
         else None
     )
-    eff_curr_node_id = curr_node_id or resolved_loc_nid
+
+    def _is_ancestor_node(ancestor_id: str, descendant_id: str) -> bool:
+        cur = str(descendant_id or "")
+        seen: set[str] = set()
+        while cur and cur not in seen:
+            seen.add(cur)
+            node_d = nodes_by_id.get(cur)
+            if not node_d:
+                return False
+            parent_d = str(node_d.get("parent_id") or "")
+            if parent_d == ancestor_id:
+                return True
+            cur = parent_d
+        return False
+
+    eff_curr_node_id = curr_node_id
+    if resolved_loc_nid:
+        res_nid_str = str(resolved_loc_nid).strip()
+        if not curr_nid_valid:
+            eff_curr_node_id = res_nid_str
+        elif res_nid_str != curr_nid_str:
+            res_realm_id = get_node_realm_id_in_memory(res_nid_str, nodes_by_id)
+            same_realm = (not curr_realm_hint) or (not res_realm_id) or (res_realm_id == curr_realm_hint)
+            if same_realm and not _is_ancestor_node(res_nid_str, curr_nid_str):
+                eff_curr_node_id = res_nid_str
     realm_summary = build_session_realm_summary(
         session_id, eff_curr_node_id, nodes=all_nodes, edges=all_edges
     )
