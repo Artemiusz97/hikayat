@@ -616,7 +616,7 @@ def is_exempt_free_action(choice: dict, in_dialogue_mode: bool = False, context=
     raw_label = str(choice.get("label") or choice.get("text") or choice.get("action") or "").strip()
     lbl = raw_label.lower()
 
-    from mechanics.narrative.intent import (
+    from mechanics.narrative.scene.intent import (
         IntentCategory,
         classify_action_intent,
         is_conversational_exit,

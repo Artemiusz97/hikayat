@@ -13,7 +13,7 @@ import time
 from typing import Any, Dict, List, Optional
 
 import db
-from mechanics.world.locations.folklore_veil import (
+from mechanics.world.locations.spirit_realm.folklore_veil import (
     get_village_veil_status,
     load_folklore_villages_catalog,
 )
@@ -173,7 +173,7 @@ def hydrate_folklore_villager_on_encounter(
                 else ("sub_bunian_inner_plaza" if village_key == "bunian" else "sub_ghoul_inner_plaza")
             )
         )
-        from mechanics.world.locations.folklore_spirit_naming import (
+        from mechanics.world.locations.spirit_realm.folklore_spirit_naming import (
             get_spirit_court_procedural_name,
             get_spirit_enclave_zone_title,
         )
@@ -408,7 +408,7 @@ def befriend_folklore_villager(
                 break
         db.update_session(session_id, extra={"folklore_villager_roster": roster})
         if v_key_grant in ("kitsune", "bunian", "ghoul"):
-            from mechanics.world.locations.folklore_spirit_realm import maybe_grant_spirit_guest_cottage
+            from mechanics.world.locations.spirit_realm.folklore_spirit_realm import maybe_grant_spirit_guest_cottage
             maybe_grant_spirit_guest_cottage(session_id, v_key_grant, turn_number=eff_turn, conn=conn)
     return db.get_contact(session_id, ct["name"])
 

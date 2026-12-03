@@ -6,7 +6,7 @@ Wearable Gift Routing & Persona-Gated Outfit Request Evaluation (Specs #6, #11, 
 import re
 from typing import Any, Mapping
 
-from mechanics.world.world_schedule import is_weekend
+from mechanics.world.presence.world_schedule import is_weekend
 
 from .catalog import build_npc_wardrobe_presets
 from .constants import (

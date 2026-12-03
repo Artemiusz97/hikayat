@@ -2362,7 +2362,7 @@ def evaluate_anomalous_companion_recruitment(
     # Schedule-Aware Companion Gate for Anomalous High School (Weekdays 08:00-15:00)
     if scenario_data.is_anomalous_high_school_scenario(scen_key):
         from mechanics.characters.rosters.origin_mode import is_school_hours, is_student_operative
-        from mechanics.world.world_schedule import is_campus_node_or_location
+        from mechanics.world.presence.world_schedule import is_campus_node_or_location
         curr_day = int(session.get("current_day") or 1)
         curr_min = int(session.get("current_minute") or 480)
         if sess_id and ("current_day" not in session or "current_minute" not in session):
@@ -2378,7 +2378,7 @@ def evaluate_anomalous_companion_recruitment(
             )
             active_campus_rift = None
             try:
-                from mechanics.world.anomalous_events import get_active_incursion_at_location
+                from mechanics.world.events.anomalous import get_active_incursion_at_location
                 active_campus_rift = get_active_incursion_at_location(sess_id, loc_str or "zone_school_campus")
             except Exception:
                 active_campus_rift = None
@@ -2676,7 +2676,7 @@ def get_anomalous_facility_ambient_agents(
     if not roster:
         return []
 
-    from mechanics.world.schedules import (
+    from mechanics.world.presence.schedules import (
         get_detailed_npc_time_phase,
         is_schedule_transition_imminent,
         get_npc_scheduled_node_id,
@@ -2725,7 +2725,7 @@ def get_anomalous_facility_ambient_agents(
     # Check if there is an active Daily Anomaly Breach here for field responder convergence
     active_inc = None
     try:
-        from mechanics.world.anomalous_events import get_active_incursion_at_location
+        from mechanics.world.events.anomalous import get_active_incursion_at_location
         active_inc = get_active_incursion_at_location(session_id, current_location)
     except Exception:
         active_inc = None

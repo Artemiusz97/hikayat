@@ -397,7 +397,7 @@ def _post_sync_loaded_player_properties(load_ctx: dict[str, Any]) -> None:
             if not child_data.get("player_properties"):
                 grant_or_relocate_starter_quarters(new_sid, conn=conn)
             else:
-                from mechanics.world.locations.folklore_spirit_courts import SPIRIT_GUEST_COTTAGE_SPEC
+                from mechanics.world.locations.spirit_realm.folklore_spirit_courts import SPIRIT_GUEST_COTTAGE_SPEC
                 cottage_by_pid = {str(v.get("property_id") or ""): v for v in SPIRIT_GUEST_COTTAGE_SPEC.values()}
                 for pr in conn.execute(
                     "SELECT property_id, facility_node_id, is_starter FROM player_properties WHERE session_id = ?",
@@ -1193,7 +1193,7 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
                     (new_session_id,),
                 ).fetchone()
                 if not _has_sanc:
-                    from mechanics.world.locations.folklore_veil_lifecycle import backfill_zone_split_and_hidden_villages_v49
+                    from mechanics.world.locations.spirit_realm.folklore_veil_lifecycle import backfill_zone_split_and_hidden_villages_v49
                     backfill_zone_split_and_hidden_villages_v49(conn, session_id=new_session_id)
         except (sqlite3.Error, TypeError, ValueError) as exc:
             _log.warning("Post-load v49 folklore zone backfill skipped for session %s: %s", new_session_id, exc)
@@ -1212,7 +1212,7 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
 
         # Backfill Migration 57 anomalous locations integrity on save load
         try:
-            from mechanics.world.anomalous_sites.lifecycle import (
+            from mechanics.world.anomalies.sites.lifecycle import (
                 backfill_anomalous_locations_integrity_v57,
                 backfill_outlaw_faction_hqs_and_residences_v60,
             )
@@ -1391,7 +1391,7 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
             _log.warning("Post-load realm wrapper failed for session %s: %s", new_session_id, exc)
         try:
             with savepoint(conn, "sp_load_spirit_realm_v64"):
-                from mechanics.world.locations.folklore_spirit_realm_lifecycle import backfill_folklore_spirit_realm_v64
+                from mechanics.world.locations.spirit_realm.folklore_spirit_realm_lifecycle import backfill_folklore_spirit_realm_v64
                 origin_ids = (ex_obj.get("_origin_session_ids") if isinstance(ex_obj, dict) else None) or []
                 naming_seed_sid = int(origin_ids[0]) if origin_ids else (int(old_session_id) if old_session_id else None)
                 backfill_folklore_spirit_realm_v64(

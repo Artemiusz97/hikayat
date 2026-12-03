@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any, Optional, Set
 
 import db
-from mechanics.narrative.intent import classify_action_intent
+from mechanics.narrative.scene.intent import classify_action_intent
 
 
 @dataclass

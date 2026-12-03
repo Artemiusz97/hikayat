@@ -13,7 +13,7 @@ import game_engine
 import llm_client
 from catalogs import scenario_data
 from mechanics.economy.merchant import apply_merchant_encounter_result
-from mechanics.narrative.intent import is_movement_intent
+from mechanics.narrative.scene.intent import is_movement_intent
 from services import crash_capture
 from typing import Any, Dict, List, Optional, Tuple
 from .models import TurnResponse, _BACKGROUND_TASKS, _callable_accepts_kwarg, _get_turn_service, _is_llm_unavailable_exception, log
@@ -842,7 +842,7 @@ async def _resolve_action_inner(
         })
     new_hist_ref: List[List[Any]] = [list(raw_hist_pre)]
 
-    from mechanics.world.world_events import build_client_world_pulse_payload as _build_wp_payload
+    from mechanics.world.events import build_client_world_pulse_payload as _build_wp_payload
 
     def _post_turn_finalize_and_commit_bundle() -> Tuple[
         Optional[Dict[str, Any]],
@@ -859,7 +859,7 @@ async def _resolve_action_inner(
             # Post-turn World Event & Rumor Resolution + Mid-Rumor Companion/Romance Loyalty Promotion
             if isinstance(outcome, dict):
                 try:
-                    from mechanics.world.world_events import handle_mid_rumor_npc_promotion, on_quest_or_bounty_completed
+                    from mechanics.world.events import handle_mid_rumor_npc_promotion, on_quest_or_bounty_completed
                     _completed_qids = set()
                     for _qu in (outcome.get("quest_updates") or []):
                         if isinstance(_qu, dict) and str(_qu.get("status") or "").strip().lower() == "completed" and _qu.get("quest_id"):
@@ -1099,7 +1099,7 @@ async def _resolve_action_inner(
                                 max_total=8,
                             )
                         else:
-                            from mechanics.narrative.intent import is_conversational_exit
+                            from mechanics.narrative.scene.intent import is_conversational_exit
                             filler_budget = 3
                             filler_used = 0
                             final_c = []
@@ -1614,7 +1614,7 @@ async def retry_narration(session_id: int, user_id: int, stream_callback=None) -
                 s_row = db.get_session(session_id)
                 ch_row = db.get_character(user_id, session_id=session_id)
                 if isinstance(s_row, dict):
-                    from mechanics.world.world_events.engine import build_client_world_pulse_payload as _build_wp_retry
+                    from mechanics.world.events.engine import build_client_world_pulse_payload as _build_wp_retry
                     s_row["world_pulse"] = _build_wp_retry(session_id)
                 return s_row, ch_row
 

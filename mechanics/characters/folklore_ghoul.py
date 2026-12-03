@@ -14,7 +14,7 @@ import time
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 import db
-from mechanics.world.locations.folklore_spirit_courts import (
+from mechanics.world.locations.spirit_realm.folklore_spirit_courts import (
     SPIRIT_FRONTIER_ZONE_IDS,
     adjust_spirit_court_reputation,
     ensure_spirit_court_faction_discovered,
@@ -167,7 +167,7 @@ def shift_ghoul_form(
         hydrate_folklore_villager_on_encounter,
     )
     from .rosters.folklore_roster import ensure_folklore_villager_roster
-    from mechanics.world.locations.folklore_veil import load_folklore_villages_catalog
+    from mechanics.world.locations.spirit_realm.folklore_veil import load_folklore_villages_catalog
 
     norm_target = str(target_form or "").strip().lower()
     if norm_target not in ("ghoul:humanoid", "ghoul:canid"):
@@ -363,7 +363,7 @@ def evaluate_ghoul_sentinel_gate(
             "has_day_pass": has_day_pass,
             "message": "Pale Ossuary sentinels bar inner private chambers until the Court no longer views you as Distrusted (standing 0+).",
         }
-    from mechanics.world.world_events.spirit_realm_events import is_ghoul_entry_toll_waived
+    from mechanics.world.events.spirit_realm_events import is_ghoul_entry_toll_waived
 
     if is_ghoul_entry_toll_waived(int(session_id)):
         return {
@@ -415,7 +415,7 @@ def resolve_ghoul_sentinel_clearance(
     if not session_id:
         return {"ok": False, "reason": "invalid_session"}
 
-    from mechanics.world.world_events.spirit_realm_events import is_ghoul_entry_toll_waived
+    from mechanics.world.events.spirit_realm_events import is_ghoul_entry_toll_waived
 
     clean_m = str(method or "toll").strip().lower()
     stat_u = str(stat or "CHA").strip().upper()
@@ -506,7 +506,7 @@ def build_rival_companion_enclave_banter(
     (`kitsune`, `bunian`, or `ghoul`), builds reactive suspicion/banter prompt cues
     (softening into grudging respect when both courts stand >= 40).
     """
-    from mechanics.world.locations.folklore_spirit_realm import (
+    from mechanics.world.locations.spirit_realm.folklore_spirit_realm import (
         get_effective_village_standing,
         infer_spirit_village_for_node,
     )

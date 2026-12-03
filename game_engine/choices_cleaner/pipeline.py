@@ -10,7 +10,7 @@ import game_engine
 from catalogs import namegen
 from catalogs import scenario_data
 from game_engine.matching import matches_keyword_boundary
-from mechanics.world.mobility import is_dialogue_partner as _is_dialogue_partner
+from mechanics.world.venues.mobility import is_dialogue_partner as _is_dialogue_partner
 from .dialogue_stage import _filter_and_enrich_dialogue_choices, _hydrate_intimate_scene_state
 from .inventory_rules import (
     _extract_offered_item_and_target,
@@ -113,13 +113,13 @@ def _parse_and_normalize_raw_choices(
     is_non_combat: bool,
 ) -> tuple[list[dict], List[str]]:
     """Stage 1: Parse dialogue partners, normalize raw choice entries, and apply appointment embargo."""
-    from mechanics.narrative.intent import IntentContext, resolve_action_intent
+    from mechanics.narrative.scene.intent import IntentContext, resolve_action_intent
     from mechanics.characters.rosters.anomalous_npc_tags import TAG_CIVILIAN, classify_anomalous_npc_tag
     from mechanics.intimacy.intimate_excitement import is_intimate_action_label
     from mechanics.characters.physical_state import is_erotic_intimate_contact
     from mechanics.social.relationships.relationships_engine import normalize_recruitment_choice_label
-    from mechanics.world.locations.core import get_primary_location_name
-    from mechanics.world.mobility import get_session_dialogue_partners
+    from mechanics.world.locations import get_primary_location_name
+    from mechanics.world.venues.mobility import get_session_dialogue_partners
     from mechanics.world.waypoints import check_location_matches_waypoint
 
     partners_list: List[str] = []
@@ -510,7 +510,7 @@ def _normalize_and_inject_open_hub_choices(
     session_id: int | None,
 ) -> list[dict]:
     """Open Hub Free-Action Normalizer + present-NPC Speak auto-injector."""
-    from mechanics.narrative.intent import IntentContext
+    from mechanics.narrative.scene.intent import IntentContext
     from mechanics.world.waypoints.matching import get_story_quest_climax_location
 
     npc_names = [game_engine._get_npc_name(n) for n in (current_npcs or []) if n]
@@ -1270,11 +1270,11 @@ def _finalize_post_enrichment_filters(
     session: dict | None = None,
 ) -> list[dict]:
     """Sleep gating, quest waypoint tagging, universal intent stamping, replenishment, and stealth pruning."""
-    from mechanics.narrative.choice_generator import (
+    from mechanics.narrative.scene.choice_generator import (
         generate_procedural_scene_choices,
         get_scenario_dialogue_fallbacks,
     )
-    from mechanics.narrative.intent import IntentContext, resolve_action_intent
+    from mechanics.narrative.scene.intent import IntentContext, resolve_action_intent
     from mechanics.characters.rosters.anomalous_npc_tags import (
         TAG_FOLKLORE_VILLAGER,
         TAG_SPECIAL_AGENT,
@@ -1298,7 +1298,7 @@ def _finalize_post_enrichment_filters(
         is_sleep_time,
     )
     from mechanics.world.waypoints import tag_and_enrich_quest_choices
-    from mechanics.world.world_schedule import get_scenario_wake_minute
+    from mechanics.world.presence.world_schedule import get_scenario_wake_minute
 
     is_active_intimate = bool(intimate_ctx["is_active_intimate"])
     bp = intimate_ctx["bp"]

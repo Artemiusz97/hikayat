@@ -13,16 +13,16 @@ from game_engine.quest_lifecycle import (
     resolve_chapter_transition,
     sanitize_dossier_prose,
 )
-from mechanics.narrative.campaign_spine import update_campaign_ending_axes
-from mechanics.narrative.clues import evaluate_clue_deduction
-from mechanics.narrative.dossier_compiler import format_venue_display
-from mechanics.narrative.quest_engines import get_masked_climax_teaser, render_world_scar_spec
-from mechanics.narrative.threat_clock import (
+from mechanics.narrative.quests.campaign_spine import update_campaign_ending_axes
+from mechanics.narrative.quests.clues import evaluate_clue_deduction
+from mechanics.narrative.scene.dossier_compiler import format_venue_display
+from mechanics.narrative.quests.quest_engines import get_masked_climax_teaser, render_world_scar_spec
+from mechanics.narrative.quests.threat_clock import (
     get_threat_clock_view,
     get_threat_threshold_text,
 )
 from mechanics.world.locations.access_gate import get_node_effective_access_info
-from mechanics.world.world_events.engine import spawn_quest_world_scar
+from mechanics.world.events.engine import spawn_quest_world_scar
 
 
 def _safe_int_eq(val_a: Any, val_b: Any) -> bool:
@@ -75,8 +75,8 @@ def resolve_caseboard_deduction(
         q_rec = db.get_quest_by_id(session_id, qid_rec) if qid_rec else None
         if q_rec and ("anomaly_bp:" in str(q_rec.get("quest_notes") or "") or "anomaly_blueprint:" in str(q_rec.get("quest_notes") or "")):
             try:
-                from mechanics.world.anomaly_engine import parse_blueprint_from_notes
-                from mechanics.world.anomalous_events import reveal_anomaly_dossier
+                from mechanics.world.anomalies.anomaly_engine import parse_blueprint_from_notes
+                from mechanics.world.events.anomalous import reveal_anomaly_dossier
                 bp_rec = parse_blueprint_from_notes(str(q_rec.get("quest_notes") or ""))
                 uids_rec = db.get_session_participant_user_ids(session_id) or ([int(user_id)] if user_id else [])
                 if bp_rec and bp_rec.get("codex_id") and db.user_has_folklore_recognition(
@@ -286,7 +286,7 @@ def resolve_caseboard_deduction(
                     cli_flip = str((cb_flip.get("client") or {}).get("name") or "").strip() if isinstance(cb_flip.get("client"), dict) else ""
                     if cli_flip and cli_flip.lower() != str(climax.get("true_culprit") or "").strip().lower():
                         try:
-                            from mechanics.narrative.chapter_plan import (
+                            from mechanics.narrative.quests.chapter_plan import (
                                 apply_deterministic_downstream_restitch,
                                 schedule_restitch_downstream_quest_stages,
                             )
@@ -316,7 +316,7 @@ def resolve_caseboard_deduction(
                 q_chk_anom = db.get_quest_by_id(session_id, qid) or {}
                 if "anomaly_bp:" in str(q_chk_anom.get("quest_notes") or "") or "anomaly_blueprint:" in str(q_chk_anom.get("quest_notes") or ""):
                     try:
-                        from mechanics.world.anomalous_events import reveal_anomaly_dossier
+                        from mechanics.world.events.anomalous import reveal_anomaly_dossier
                         reveal_anomaly_dossier(session_id, quest_id=qid)
                     except Exception:
                         pass

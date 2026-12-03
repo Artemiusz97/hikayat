@@ -1016,7 +1016,7 @@ async def get_merchant_shop(
                 "emoji": s.get("emoji", "🛍️"),
                 "description": s.get("intro_template", "")
             })
-        from mechanics.world.locations.folklore_spirit_realm import is_node_in_spirit_realm
+        from mechanics.world.locations.spirit_realm.folklore_spirit_realm import is_node_in_spirit_realm
         in_spirit_realm_loc = await adb(is_node_in_spirit_realm, session_id, loc_node_id) if loc_node_id else False
         is_spirit_market_loc = bool(
             in_spirit_realm_loc
@@ -1068,7 +1068,7 @@ async def get_merchant_shop(
 
     arch_info = MERCHANT_ARCHETYPES.get(m_type, {})
     if is_phone_shop:
-        from mechanics.system.phone import get_phone_branding
+        from mechanics.phone import get_phone_branding
 
         m_set_uid = int(char.get("user_id") or user_id)
         m_u_set = (await adb(db.get_settings, m_set_uid) or {}) if m_set_uid else {}
@@ -1111,7 +1111,7 @@ async def get_merchant_shop(
         else ""
     )
 
-    from mechanics.world.world_events.spirit_realm_events import get_active_spirit_events
+    from mechanics.world.events.spirit_realm_events import get_active_spirit_events
     active_spirit_evts = await adb(get_active_spirit_events, session_id)
     active_evt_keys = {str(e.get("template_key") or "") for e in (active_spirit_evts or []) if isinstance(e, dict)}
     fair_active = "evt_spirit_twin_moon_fair" in active_evt_keys

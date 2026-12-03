@@ -587,7 +587,7 @@ def sanitize_absent_npc_hallucinations(
             _add_allowed_person(c["name"])
 
     try:
-        from mechanics.world.mobility import get_session_dialogue_partners
+        from mechanics.world.venues.mobility import get_session_dialogue_partners
         for dp in get_session_dialogue_partners(session):
             _add_allowed_person(dp)
     except Exception:
@@ -642,7 +642,7 @@ def sanitize_absent_npc_hallucinations(
     if not absent_contacts:
         return text
 
-    from mechanics.world.mobility import is_mentioned_only_in_dialogue
+    from mechanics.world.venues.mobility import is_mentioned_only_in_dialogue
     from game_engine.npcs.presence import is_mentioned_only_in_absence_or_memory
 
     paragraphs = text.split("\n\n")

@@ -15,8 +15,8 @@ import game_engine
 
 def _compute_dialogue_intent(session: dict, actions: list) -> tuple[list[str], bool]:
     """Extracted Phase 2A Builder for Dialogue Partner Intents."""
-    from mechanics.world.mobility import get_session_dialogue_partners
-    from mechanics.world.locations.core import extract_movement_destination, get_primary_location_name, get_zone_location_name
+    from mechanics.world.venues.mobility import get_session_dialogue_partners
+    from mechanics.world.locations import extract_movement_destination, get_primary_location_name, get_zone_location_name
 
     current_partners = get_session_dialogue_partners(session)
 
@@ -26,7 +26,7 @@ def _compute_dialogue_intent(session: dict, actions: list) -> tuple[list[str], b
 
 
 
-    from mechanics.narrative.intent import classify_action_intent, IntentCategory, IntentContext
+    from mechanics.narrative.scene.intent import classify_action_intent, IntentCategory, IntentContext
 
     for a in actions:
 
@@ -63,7 +63,7 @@ def _compute_dialogue_intent(session: dict, actions: list) -> tuple[list[str], b
 
         is_departing_venue = False
         is_acc = bool(parsed_action.metadata.get("is_accompanied")) if parsed_action and parsed_action.metadata else False
-        from mechanics.world.mobility import ACCOMPANIED_TRAVEL_PHRASES, is_solo_travel_intent
+        from mechanics.world.venues.mobility import ACCOMPANIED_TRAVEL_PHRASES, is_solo_travel_intent
         if not is_acc:
             if any(term in label_low for term in ACCOMPANIED_TRAVEL_PHRASES) or any(k in label_low for k in ("propose moving", "suggest moving", "quieter spot", "secluded spot", "private meeting", "speak in private", "talk in private")):
                 is_acc = True
@@ -240,7 +240,7 @@ def _compute_dialogue_intent(session: dict, actions: list) -> tuple[list[str], b
                 db.clear_temporary_companions(session["id"])
             # Check if this departure action was taken specifically to meet a new NPC at the destination
             # e.g. "Travel to the Gym & Fieldhouse to meet Sofia Anderson"
-            from mechanics.world.mobility import is_rendezvous_target
+            from mechanics.world.venues.mobility import is_rendezvous_target
             if session.get("id") and not departure_dest_loc and label_low:
                 try:
                     w_nodes = db.get_session_world_nodes(session["id"]) or []
@@ -496,7 +496,7 @@ def _compute_dialogue_intent(session: dict, actions: list) -> tuple[list[str], b
 
 def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: list, actions: list) -> str:
     """Extracted Phase 2A Builder for Dialogue Partner Prompts."""
-    from mechanics.world.locations.core import extract_movement_destination, get_zone_location_name, get_primary_location_name
+    from mechanics.world.locations import extract_movement_destination, get_zone_location_name, get_primary_location_name
     from mechanics.combat import is_in_combat
     scen_key = session.get('scenario', 'fantasy')
     dialogue_prompt_block = ""
@@ -520,7 +520,7 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
     pl_target_attraction = "a GIRL / WOMAN / FEMALE PARTNER" if is_pl_male else "a GUY / MAN / MALE PARTNER"
 
     # 0a. Check active rendezvous agreement and departure in player actions
-    from mechanics.narrative.intent import RENDEZVOUS_PROPOSAL_RE
+    from mechanics.narrative.scene.intent import RENDEZVOUS_PROPOSAL_RE
     for a in (actions or []):
         lbl = (a.get("label", "") if isinstance(a, dict) else str(a)).lower()
         if RENDEZVOUS_PROPOSAL_RE.search(lbl):
@@ -671,7 +671,7 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
                     recruitment_prompt += f"  * Note: {partner} declined a team-up / recruitment invitation earlier and cannot be invited again today (on cooldown until next day/tomorrow). NEVER offer a recruitment choice for {partner}.\n"
 
         contact_exchange_prompt = ""
-        from mechanics.system.phone import scenario_has_smartphone
+        from mechanics.phone import scenario_has_smartphone
         if scenario_has_smartphone(_scen_name) and not _in_active_erotic_dlg:
             from mechanics.social.relationships.relationships_engine import can_player_dm_contact, is_contact_eligible, calculate_contact_exchange_dc
             from mechanics.characters.rosters.roster_tags import resolve_record_age_group as _dlg_resolve_rec_ag
@@ -1198,7 +1198,7 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
         if not _partner_stage_npc:
             _partner_stage_npc = {"name": partner_str}
 
-        from mechanics.world.schedules import get_time_block_key
+        from mechanics.world.presence.schedules import get_time_block_key
         _dlg_cur_loc = session.get("current_location", "")
         _dlg_cur_min = int(session.get("current_minute", 480) or 480)
         _dlg_scen_key = session.get("scenario", "fantasy")

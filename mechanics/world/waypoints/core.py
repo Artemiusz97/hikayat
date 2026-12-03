@@ -196,7 +196,7 @@ def build_waypoint_prompt_block(session_id: int, current_location: str, destinat
                         sess_chk = db.get_session(session_id) if session_id else None
                         scen_chk = str((sess_chk or {}).get("scenario") or "fantasy")
                         if scenario_data.is_anomalous_incursions_scenario(scen_chk):
-                            from mechanics.world.anomalous_events import (
+                            from mechanics.world.events.anomalous import (
                                 is_non_hostile_entity_containment_waypoint,
                                 extract_non_hostile_entity_name,
                                 get_non_hostile_entity_temperament,

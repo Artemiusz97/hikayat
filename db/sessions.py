@@ -1363,11 +1363,11 @@ def rollback_session_normalized_state_after_turn(
         pact_res = rollback_entity_contracts_after_turn(session_id, t_num, conn=conn)
         roster_res = rollback_world_roster_after_turn(session_id, t_num, conn=conn)
         ep_res = rollback_epistemic_state_after_turn(session_id, t_num, conn=conn)
-        from mechanics.world.locations.folklore_veil import rollback_folklore_veil_state_after_turn
+        from mechanics.world.locations.spirit_realm.folklore_veil import rollback_folklore_veil_state_after_turn
         veil_res = rollback_folklore_veil_state_after_turn(session_id, t_num, conn=conn)
         from mechanics.world.locations import rollback_hidden_club_discoveries_after_turn
         hidden_clubs_reverted = rollback_hidden_club_discoveries_after_turn(session_id, t_num, conn=conn)
-        from mechanics.world.anomalous_sites.lifecycle import rollback_anomalous_sites_after_turn
+        from mechanics.world.anomalies.sites.lifecycle import rollback_anomalous_sites_after_turn
         anomalous_sites_reverted = rollback_anomalous_sites_after_turn(session_id, t_num, conn=conn)
         from mechanics.world.locations.realms import rollback_realm_state_after_turn
         realm_rb = rollback_realm_state_after_turn(session_id, t_num, conn=conn)

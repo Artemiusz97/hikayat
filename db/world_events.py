@@ -407,7 +407,7 @@ def _persist_event_bounty_claim(
         ),
     )
     try:
-        from mechanics.narrative.dossier_compiler import compile_micro_dossier
+        from mechanics.narrative.scene.dossier_compiler import compile_micro_dossier
         compile_micro_dossier(
             session_id=session_id,
             quest_id=quest_id,

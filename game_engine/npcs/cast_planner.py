@@ -19,12 +19,12 @@ import db
 import game_engine
 from catalogs import namegen
 from catalogs import scenario_data
-from mechanics.narrative.intent import (
+from mechanics.narrative.scene.intent import (
     is_dialogue_exit_action,
     is_movement_intent,
     get_resolved_intent,
 )
-from mechanics.world.mobility import (
+from mechanics.world.venues.mobility import (
     get_session_dialogue_partners,
 )
 from mechanics.social.relationships.relationships_engine import safe_get_contacts
@@ -256,7 +256,7 @@ def plan_pre_turn(
             try:
                 node_obj = db.get_world_node(sess_id, effective_node_id)
                 if node_obj and str(node_obj.get("privacy_level") or "").lower() in ("private", "restricted", "discreet"):
-                    from mechanics.world.npc_schedule import is_npc_eligible_for_private_room
+                    from mechanics.world.presence.npc_schedule import is_npc_eligible_for_private_room
                     shielded_npcs = []
                     for n in current_npcs:
                         n_nm = game_engine._get_npc_name(n)
@@ -277,7 +277,7 @@ def plan_pre_turn(
     # 2b. Sync active Non-Hostile Anomaly presence into current_npcs in Anomalous Incursions
     try:
         if scenario_data.is_anomalous_incursions_scenario(str(session.get("scenario") or "")):
-            from mechanics.world.anomalous_events import sync_non_hostile_anomaly_scene_presence
+            from mechanics.world.events.anomalous import sync_non_hostile_anomaly_scene_presence
             temp_sess_for_anom = dict(session, current_npcs=current_npcs)
             current_npcs = sync_non_hostile_anomaly_scene_presence(
                 session.get("id") or session.get("session_id"),
@@ -992,9 +992,9 @@ def apply_cast_events(
     updated_partners = list(plan.dialogue_partners)
     updated_departures = list(plan.departing_npcs)
 
-    from mechanics.world.npc_schedule import get_npc_scheduled_location
+    from mechanics.world.presence.npc_schedule import get_npc_scheduled_location
     from mechanics.world import resolve_anchor_schedule_nodes, is_npc_on_active_shift
-    from mechanics.world.schedule_blocks import get_time_block_key
+    from mechanics.world.presence.schedule_blocks import get_time_block_key
 
     curr_block = get_time_block_key(eff_min)
 

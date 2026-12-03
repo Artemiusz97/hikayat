@@ -14,7 +14,7 @@ import re
 from typing import Any
 
 import db
-from mechanics.narrative.intent import is_movement_intent
+from mechanics.narrative.scene.intent import is_movement_intent
 from mechanics.social.conversation import locales, pacing
 from mechanics.social.factions.hierarchy.resolver import clear_npc_etiquette_strikes
 from mechanics.social.relationships.relationships_engine import safe_get_contacts
@@ -1232,7 +1232,7 @@ def apply_v50_social_turn_for_npc(
     cur_loc = str(outcome.get("location") or sess.get("current_location") or "")
     venue_leaf = cur_loc.split("➔")[-1].strip() if "➔" in cur_loc else cur_loc.strip()
 
-    from mechanics.narrative.intent import is_dialogue_exit_action
+    from mechanics.narrative.scene.intent import is_dialogue_exit_action
 
     if action and is_dialogue_exit_action(action):
         return {"delta": int(raw_delta or 0), "pills": [], "mood_payload": None}

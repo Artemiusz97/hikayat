@@ -228,7 +228,7 @@ def add_item(
             return None
     if not is_quest_locked:
         try:
-            from mechanics.world.locations.folklore_veil import is_folklore_permission_token_name
+            from mechanics.world.locations.spirit_realm.folklore_veil import is_folklore_permission_token_name
             if is_folklore_permission_token_name(name):
                 is_quest_locked = 1
         except Exception:

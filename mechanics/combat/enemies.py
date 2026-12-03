@@ -512,7 +512,7 @@ def generate_scenario_enemy(scenario: str, location: str, chapter: int, custom_n
             or (arch_name in ("Corporate Operative",) and "aberration" not in (category or []))
         )
         if is_human_op:
-            from mechanics.world.anomaly_engine import ANOMALOUS_ELEMENTS
+            from mechanics.world.anomalies.anomaly_engine import ANOMALOUS_ELEMENTS
             elem_pick = random.choice(list(ANOMALOUS_ELEMENTS))
             enemy_dict["is_human_operative"] = True
             enemy_dict["physicality"] = "corporeal"
@@ -521,7 +521,7 @@ def generate_scenario_enemy(scenario: str, location: str, chapter: int, custom_n
             enemy_dict["element"] = elem_pick
         else:
             try:
-                from mechanics.world.anomaly_engine import (
+                from mechanics.world.anomalies.anomaly_engine import (
                     generate_anomaly_blueprint,
                     instantiate_enemy_from_blueprint,
                 )

@@ -23,13 +23,13 @@ from mechanics.characters.physical_state import (
     is_shower_or_locker_location,
     stage_shower_room_actors,
 )
-from mechanics.system.phone.gossip_feed import queue_witness_gossip_post
+from mechanics.phone.gossip_feed import queue_witness_gossip_post
 from mechanics.world.locations.seeds import (
     get_session_athletics_complex_name,
     get_session_school_name,
     is_school_scenario,
 )
-from mechanics.world.world_schedule import is_weekend
+from mechanics.world.presence.world_schedule import is_weekend
 
 log = logging.getLogger("hikayat.social.discreet_encounters")
 
@@ -227,7 +227,7 @@ def evaluate_classroom_lecture_intrusion(
     teacher_name = "Ms. Vance"
     teacher_role = "Subject Teacher"
     try:
-        from mechanics.world.npc_schedule import get_rotating_classroom_for_teacher
+        from mechanics.world.presence.npc_schedule import get_rotating_classroom_for_teacher
         lec_phase = "morning" if safe_min < 720 else "class_afternoon"
         roster = db.get_school_roster(session_id) or []
         for r in roster:

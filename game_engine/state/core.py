@@ -207,8 +207,8 @@ def resolve_pre_turn_vitals_and_resources(
     stage_directives: list[str] = []
 
     from mechanics.intimacy.intimate_excitement import is_intimate_action_label
-    from mechanics.narrative.intent import classify_action_intent, IntentCategory, IntentContext
-    from mechanics.system.phone import scenario_has_smartphone
+    from mechanics.narrative.scene.intent import classify_action_intent, IntentCategory, IntentContext
+    from mechanics.phone import scenario_has_smartphone
 
     for act in actions:
         if not isinstance(act, dict):
@@ -299,7 +299,7 @@ def resolve_pre_turn_vitals_and_resources(
             confiscate_loot_roll = False
             try:
                 if scenario_data.is_anomalous_incursions_scenario(scen_key):
-                    from mechanics.narrative.bounty import should_confiscate_anomalous_combat_loot
+                    from mechanics.narrative.quests.bounty import should_confiscate_anomalous_combat_loot
                     confiscate_loot_roll = should_confiscate_anomalous_combat_loot(
                         int(session_id or 0),
                         session=session,
@@ -1197,7 +1197,7 @@ def apply_outcome(
                         if ctx is not None:
                             ctx.invalidate("spatial_graph")
                     if isinstance(_pc_ops.get("collapse_anomalous_site"), dict):
-                        from mechanics.world.anomalous_sites import collapse_anomalous_site_on_extraction
+                        from mechanics.world.anomalies.sites import collapse_anomalous_site_on_extraction
                         _cas = _pc_ops["collapse_anomalous_site"]
                         collapse_anomalous_site_on_extraction(
                             int(session_id),
@@ -1249,7 +1249,7 @@ def apply_outcome(
                 with db.savepoint(uow_conn, "sp_apply_roster_ops"):
                     _r_ops = outcome["_staged_roster_ops"]
                     from mechanics.world import ensure_roaming_merchants_seeded, ensure_venue_staff_seeded, slot_fill_custom_action_role
-                    from mechanics.world.venue_templates import is_node_staffable
+                    from mechanics.world.venues.venue_templates import is_node_staffable
                     from mechanics.characters.rosters.population_seeder import ensure_world_population_seeded
 
                     for _ps in (_r_ops.get("population_seed") or []):
@@ -1422,7 +1422,7 @@ def apply_outcome(
                         if int((_load_recovery_char(u) or {}).get("hp", 1) or 0) <= 0
                     ]
                     if downed_uids:
-                        from mechanics.world.anomalous_events import resolve_anomalous_emergency_extraction
+                        from mechanics.world.events.anomalous import resolve_anomalous_emergency_extraction
                         primary_downed_uid = downed_uids[0]
                         ext_res = resolve_anomalous_emergency_extraction(session_id, primary_downed_uid)
                         for extra_uid in downed_uids[1:]:

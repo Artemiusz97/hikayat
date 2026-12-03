@@ -10,8 +10,8 @@ from typing import Any
 from db import adb
 from catalogs.scenario_data import get_scenario_display_name
 from mechanics.combat.loadouts import ensure_combatant_loadout
-from mechanics.narrative.campaign_spine import PLACEHOLDER_ACTOR_RE
-from mechanics.narrative.dossier_compiler import resolve_quest_npc_fallback_gender
+from mechanics.narrative.quests.campaign_spine import PLACEHOLDER_ACTOR_RE
+from mechanics.narrative.scene.dossier_compiler import resolve_quest_npc_fallback_gender
 from mechanics.characters.races import roll_scenario_npc_race
 from mechanics.world import resolve_scene_merchant_ui_state
 from ..deps import (
@@ -103,8 +103,8 @@ def heal_session_before_projection(
         pass
     try:
         from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
-        from mechanics.narrative.bounty import cleanup_stale_adult_school_bounties
-        from mechanics.system.phone.gossip_feed import cleanup_stale_campus_gossip_for_adult
+        from mechanics.narrative.quests.bounty import cleanup_stale_adult_school_bounties
+        from mechanics.phone.gossip_feed import cleanup_stale_campus_gossip_for_adult
 
         if not resolve_player_age_profile(session).get("is_student"):
             cleanup_stale_adult_school_bounties(sid_val, session=session)
@@ -282,7 +282,7 @@ def _enrich_session_for_client_body(
 
     scen_key_check = scenario_data.resolve_scenario_key(session.get("scenario"))
     from catalogs.scenario_data import is_nsfw_scenario, get_scenario_tags
-    from mechanics.system.phone import get_phone_branding, scenario_has_smartphone
+    from mechanics.phone import get_phone_branding, scenario_has_smartphone
     session["is_nsfw"] = is_nsfw_scenario(scen_key_check)
     session["scenario_tags"] = get_scenario_tags(scen_key_check)
     session["scenario_display_name"] = get_scenario_display_name(scen_key_check)
@@ -342,7 +342,7 @@ def _enrich_session_for_client_body(
         minute = 480
     try:
         from mechanics.system.time_engine import get_day_of_week, get_time_of_day_phase
-        from mechanics.world.world_schedule import is_weekend
+        from mechanics.world.presence.world_schedule import is_weekend
         day_name = get_day_of_week(day)
         phase_name, _, _ = get_time_of_day_phase(minute)
         weekend_flag = bool(is_weekend(day))
@@ -497,7 +497,7 @@ def _enrich_session_for_client_body(
             e_view["display_weaknesses"] = disp_weak
             e_view["is_breached"] = bool(e_view.get("is_breached"))
             e_view["breached_turns_left"] = int(e_view.get("breached_turns_left", 0) or 0)
-            from mechanics.world.folklore_mechanics import get_enemy_tether_state
+            from mechanics.world.folklore.folklore_mechanics import get_enemy_tether_state
             ts = get_enemy_tether_state(e_view)
             if ts:
                 is_sealed = bool(ts.get("sealed") or e_view.get("tether_sealed"))
@@ -558,7 +558,7 @@ def _enrich_session_for_client_body(
         session["combat_boss_telegraph"] = scrubbed_bt
 
     if in_combat and uid:
-        from mechanics.narrative.choice_generator import generate_categorized_combat_actions
+        from mechanics.narrative.scene.choice_generator import generate_categorized_combat_actions
         from mechanics.magic.spells import get_spell
         from mechanics.magic.spells.awakened_kits import get_actor_spell
 
@@ -1334,7 +1334,7 @@ def _enrich_session_for_client_body(
 
     if session.get("id"):
         try:
-            from mechanics.world.world_events.engine import build_client_world_pulse_payload
+            from mechanics.world.events.engine import build_client_world_pulse_payload
             session["world_pulse"] = build_client_world_pulse_payload(int(session["id"]))
         except Exception as e_wp:
             logger.debug(f"Could not enrich world_pulse for session: {e_wp}")

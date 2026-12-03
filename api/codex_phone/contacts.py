@@ -324,7 +324,7 @@ def _enrich_contact_record(
 ) -> dict:
     from mechanics.social.relationships.relationships_engine import enrich_contact_dossier
     from mechanics.characters.rosters.roster_tags import resolve_character_badges
-    from mechanics.world.routine_disclosure import (
+    from mechanics.world.presence.routine_disclosure import (
         apply_known_routine_to_contact,
         build_known_routine_payload,
     )

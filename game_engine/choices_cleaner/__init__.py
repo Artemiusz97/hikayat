@@ -4,7 +4,7 @@ from __future__ import annotations
 import db
 import game_engine
 from db.core.module_proxy import install_submodule_proxy as _install_submodule_proxy
-from mechanics.world.mobility import is_dialogue_partner as _is_dialogue_partner
+from mechanics.world.venues.mobility import is_dialogue_partner as _is_dialogue_partner
 from . import (
     dialogue_stage as _mod_dialogue_stage,
     hybrid as _mod_hybrid,

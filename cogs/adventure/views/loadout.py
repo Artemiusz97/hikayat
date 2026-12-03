@@ -1117,7 +1117,7 @@ class LoadoutEquipmentPreviewView(discord.ui.View):
         from catalogs import scenario_data
         if scenario_data.is_anomalous_incursions_scenario(cfg.get("scenario", "")):
             try:
-                from mechanics.world.anomalous_events import bootstrap_anomalous_session
+                from mechanics.world.events.anomalous import bootstrap_anomalous_session
                 char_row = (await adb(db.get_character, self.user_id)) or {}
                 await adb(
                     bootstrap_anomalous_session,

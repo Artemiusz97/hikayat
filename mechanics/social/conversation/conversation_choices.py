@@ -162,7 +162,7 @@ def get_partner_conversation_budget_state(
     sess = session if isinstance(session, dict) else {}
     curr_day = int(sess.get("current_day") or 1)
     curr_min = int(sess.get("current_minute") if sess.get("current_minute") is not None else 480)
-    from mechanics.world.schedules import get_time_block_key
+    from mechanics.world.presence.schedules import get_time_block_key
 
     curr_blk = get_time_block_key(curr_min)
     partner_name = str(profile.get("name") or "").strip()
@@ -227,7 +227,7 @@ def is_non_quest_social_turn_action(
     # containment, walk-along, privacy nudges) are not small talk and never spend budget.
     if _is_pre_exit_utility_choice(action_dict):
         return False
-    from mechanics.narrative.intent import is_contact_exchange_action, is_conversational_exit
+    from mechanics.narrative.scene.intent import is_contact_exchange_action, is_conversational_exit
 
     if is_conversational_exit(lbl) or is_contact_exchange_action(lbl):
         return False
@@ -303,7 +303,7 @@ def record_partner_conversation_turn(
     if not isinstance(session, dict) or not partner_name:
         return {}
     try:
-        from mechanics.world.anomalous_events import is_anomalous_scene_entity
+        from mechanics.world.events.anomalous import is_anomalous_scene_entity
         if is_anomalous_scene_entity(partner_name, session=session, current_npcs=current_npcs):
             return {}
     except Exception:
@@ -311,7 +311,7 @@ def record_partner_conversation_turn(
     profile = resolve_partner_conversation_profile(session, partner_name, party=party, current_npcs=current_npcs)
     curr_day = int(session.get("current_day") or 1)
     curr_min = int(session.get("current_minute") if session.get("current_minute") is not None else 480)
-    from mechanics.world.schedules import get_time_block_key
+    from mechanics.world.presence.schedules import get_time_block_key
 
     curr_blk = get_time_block_key(curr_min)
     l_key = f"{curr_day}:{_canon_npc_key(partner_name)}"
@@ -554,7 +554,7 @@ def resolve_partner_conversation_profile(
                 break
     if not is_npc_home_or_office and session_id:
         try:
-            from mechanics.world.npc_schedule import get_npc_schedule
+            from mechanics.world.presence.npc_schedule import get_npc_schedule
             npc_ref = contact or npc_scene_obj or {"name": partner_name, "role": role}
             sched_map = get_npc_schedule(npc_ref, scen_key=scen_key, session_id=session_id, current_day=curr_day, current_minute=curr_min)
             night_home = str((sched_map or {}).get("night") or "").strip()
@@ -1171,7 +1171,7 @@ def enforce_conversation_choice_bands(
         lead_char = party[0][0] if isinstance(party[0], (tuple, list)) else party[0]
 
     if scenario_data.is_anomalous_incursions_scenario(str(sess.get("scenario") or "")):
-        from mechanics.world.anomalous_events import (
+        from mechanics.world.events.anomalous import (
             build_sapient_anomaly_dialogue_choices,
             is_anomalous_scene_entity,
         )
@@ -1210,7 +1210,7 @@ def enforce_conversation_choice_bands(
 
     curr_day = int(sess.get("current_day") or 1)
     curr_min = int(sess.get("current_minute") if sess.get("current_minute") is not None else 480)
-    from mechanics.world.schedules import get_time_block_key
+    from mechanics.world.presence.schedules import get_time_block_key
     curr_blk = get_time_block_key(curr_min)
 
     # ── STAGE 2 ULTIMATUM OVERRIDE: Strictly 2 Choices ──────────────────────
@@ -1277,7 +1277,7 @@ def enforce_conversation_choice_bands(
 
     combined_raw: List[Dict[str, Any]] = []
     seen_lbls: Set[str] = set()
-    from mechanics.narrative.intent import is_conversational_exit
+    from mechanics.narrative.scene.intent import is_conversational_exit
     for src in list(priority_buttons or []) + list(cleaned_choices or []):
         if not isinstance(src, dict):
             continue
@@ -1642,7 +1642,7 @@ def pin_dialogue_exit_last(
     body: List[Dict[str, Any]] = []
     utilities: List[Dict[str, Any]] = []
     exit_choice: Optional[Dict[str, Any]] = None
-    from mechanics.narrative.intent import is_conversational_exit
+    from mechanics.narrative.scene.intent import is_conversational_exit
 
     for c in (choices or []):
         if not isinstance(c, dict):
@@ -1681,7 +1681,7 @@ def has_dialogue_exit_choice(choices: Optional[List[Any]]) -> bool:
     """Returns True if any dict choice in `choices` represents an active-dialogue exit option."""
     if not choices:
         return False
-    from mechanics.narrative.intent import is_conversational_exit
+    from mechanics.narrative.scene.intent import is_conversational_exit
 
     for c in choices:
         if not isinstance(c, dict) or c.get("_quest_dialogue_handoff"):
@@ -1728,7 +1728,7 @@ def ensure_active_dialogue_exit_choice(
         else:
             clean_partners = []
     elif isinstance(session, dict):
-        from mechanics.world.mobility import get_session_dialogue_partners
+        from mechanics.world.venues.mobility import get_session_dialogue_partners
         clean_partners = [str(p).strip() for p in (get_session_dialogue_partners(session) or []) if str(p).strip()]
     else:
         clean_partners = []
@@ -1818,7 +1818,7 @@ def build_conversation_prompt_directive(
         return ""
     prof = resolve_partner_conversation_profile(session, clean_partners[0], party=party)
     if isinstance(session, dict) and scenario_data.is_anomalous_incursions_scenario(str(session.get("scenario") or "")):
-        from mechanics.world.anomalous_events import is_anomalous_scene_entity
+        from mechanics.world.events.anomalous import is_anomalous_scene_entity
         if is_anomalous_scene_entity(clean_partners[0], session=session):
             return (
                 f"\n[SAPIENT ANOMALY DIALOGUE DIRECTIVE — {clean_partners[0]}]:\n"

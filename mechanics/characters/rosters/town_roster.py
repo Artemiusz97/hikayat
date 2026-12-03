@@ -1965,7 +1965,7 @@ def get_active_shop_clerk_for_location(
                 }
 
     # 3. Resolve on-shift Town Commercial Clerk / Owner
-    from mechanics.world.npc_schedule import get_npc_scheduled_node_id
+    from mechanics.world.presence.npc_schedule import get_npc_scheduled_node_id
     candidates: List[Dict[str, Any]] = []
     for entry in roster:
         if entry.get("grade") not in ("Citizen", "Youth Peer"):
@@ -2005,7 +2005,7 @@ def get_active_shop_clerk_for_location(
         }
 
     # 4. Fallback to expanded `world_roster` district merchants / civic clerks on active shift
-    from mechanics.world.anchor_schedule import is_npc_on_active_shift
+    from mechanics.world.presence.anchor_schedule import is_npc_on_active_shift
     for wr in world_roster_rows:
         if str(wr.get("origin") or "").strip().lower() not in ("district_merchant", "venue_seed"):
             continue

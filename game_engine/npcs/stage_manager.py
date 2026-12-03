@@ -23,12 +23,12 @@ from mechanics.world.locations import (
     parse_tiered_location,
     resolve_player_actor_key,
 )
-from mechanics.world.mobility import (
+from mechanics.world.venues.mobility import (
     get_session_dialogue_partners,
 )
 from mechanics.characters.persona.actor_card import derive_initial_micro_blocking
 from mechanics.social.relationships.relationships_engine import safe_get_contacts
-from mechanics.world.schedules import get_time_block_key
+from mechanics.world.presence.schedules import get_time_block_key
 
 log = logging.getLogger(__name__)
 
@@ -344,7 +344,7 @@ def _ensure_parent_facility_seeded(
         if not isinstance(parent_node, dict):
             return
         from mechanics.world.locations import location_has_merchant_shop
-        from mechanics.world.venue_templates import (
+        from mechanics.world.venues.venue_templates import (
             is_civic_or_multi_wing_hub_node,
             is_node_staffable,
             parse_node_state,
@@ -584,7 +584,7 @@ def _spawn_canonical_role_npc_pre_turn(
     if sess_id and fac_nid:
         try:
             from mechanics.world import ensure_venue_staff_seeded, slot_fill_custom_action_role
-            from mechanics.world.venue_templates import is_node_staffable
+            from mechanics.world.venues.venue_templates import is_node_staffable
 
             ctx_mgr = db.UnitOfWork() if not persist_db else nullcontext(None)
             with ctx_mgr as uow_conn:
@@ -1421,7 +1421,7 @@ def compute_pre_turn_stage(
                                         break
                             if not target_nid:
                                 try:
-                                    from mechanics.world.npc_schedule import get_npc_scheduled_node_id
+                                    from mechanics.world.presence.npc_schedule import get_npc_scheduled_node_id
                                     s_nid = get_npc_scheduled_node_id(
                                         {"name": cand_npc},
                                         current_minute=int(session.get("current_minute") or 480),
@@ -1639,7 +1639,7 @@ def compute_pre_turn_stage(
             and move_sub_intent == "unseal_chinatown_shortcut"
             and sess_id
         ):
-            from mechanics.world.locations.folklore_spirit_realm import (
+            from mechanics.world.locations.spirit_realm.folklore_spirit_realm import (
                 can_unseal_chinatown_shortcut,
                 unseal_chinatown_shortcut,
             )
@@ -1849,7 +1849,7 @@ def compute_pre_turn_stage(
                     else (get_node_realm_id_in_memory(str(effective_node_id or ""), _nodes_map_r) if effective_node_id else "")
                 )
                 if not route_res.get("gated"):
-                    from mechanics.world.locations.folklore_spirit_realm import (
+                    from mechanics.world.locations.spirit_realm.folklore_spirit_realm import (
                         SPIRIT_REALM_ID as _FK_SPIRIT_REALM_ID,
                         SPIRIT_ZONE_BY_VILLAGE as _FK_ZONE_BY_V,
                         infer_spirit_village_for_node as _infer_vk,
@@ -1912,7 +1912,7 @@ def compute_pre_turn_stage(
 
                 if sess_id and curr_nid and effective_node_id:
                     try:
-                        from mechanics.world.anomalous_sites.domain_rules import evaluate_spatial_loop_travel
+                        from mechanics.world.anomalies.sites.domain_rules import evaluate_spatial_loop_travel
                         _sl_res = evaluate_spatial_loop_travel(
                             sess_id,
                             session,
@@ -2596,7 +2596,7 @@ def compute_pre_turn_stage(
 
             if not _session_has_world_nodes(sess_id):
                 try:
-                    from mechanics.world.npc_schedule import dispatch_micro_social_npcs
+                    from mechanics.world.presence.npc_schedule import dispatch_micro_social_npcs
                     for micro_npc in dispatch_micro_social_npcs(sess_id, effective_node_id, session):
                         if isinstance(micro_npc, dict):
                             _add_stage_npc(micro_npc)
@@ -2663,7 +2663,7 @@ def compute_pre_turn_stage(
         bound_info = {"crossed": False}
 
         if prev_min is not None and (prev_min != curr_min or (prev_day is not None and prev_day != curr_day)):
-            from mechanics.world.schedules import detect_schedule_boundary_crossed
+            from mechanics.world.presence.schedules import detect_schedule_boundary_crossed
             bound_info = detect_schedule_boundary_crossed(prev_day or curr_day, prev_min, curr_day, curr_min, scen_key=scen_key)
             if bound_info.get("crossed"):
                 trans_lbl = bound_info.get("transition_label") or "Schedule Transition"
@@ -2676,7 +2676,7 @@ def compute_pre_turn_stage(
                     n_nm = _get_npc_name(n)
                     if not n_nm or n_nm.strip().lower() in partner_names_lower:
                         continue
-                    from mechanics.world.npc_schedule import get_npc_scheduled_node_id
+                    from mechanics.world.presence.npc_schedule import get_npc_scheduled_node_id
                     n_target_nid = get_npc_scheduled_node_id(n, current_minute=curr_min, current_day=curr_day, scen_key=scen_key, session_id=sess_id)
                     if n_target_nid and curr_node_id_val:
                         is_co_located = (
@@ -3027,7 +3027,7 @@ def compute_pre_turn_stage(
                 hydrate_village_cast_for_node,
                 resolve_glamour_wanderer_interaction,
             )
-            from mechanics.world.locations.folklore_spirit_realm import (
+            from mechanics.world.locations.spirit_realm.folklore_spirit_realm import (
                 SPIRIT_SPARRING_ROOMS,
                 is_node_in_crossroads_truce,
                 is_node_in_sanctuary_pact_zone,
@@ -3035,7 +3035,7 @@ def compute_pre_turn_stage(
                 resolve_crossroads_neutral_truce_ejection,
                 resolve_spirit_sparring_drill,
             )
-            from mechanics.world.locations.folklore_veil import (
+            from mechanics.world.locations.spirit_realm.folklore_veil import (
                 VEILED_INNER_ROOM_IDS,
                 apply_sanctuary_treaty_violation,
                 maybe_evaluate_leyline_passage,
@@ -4461,7 +4461,7 @@ def resolve_post_turn_stage_delta(
                 pass
 
     from game_engine.npcs.presence import is_mentioned_only_in_absence_or_memory
-    from mechanics.world.mobility import (
+    from mechanics.world.venues.mobility import (
         is_character_mobile,
     )
 
@@ -4633,7 +4633,7 @@ def resolve_post_turn_stage_delta(
             )
             if not is_allowed_closed and actions and session and (matched_contact is not None or c_low in pre_move_names_lower):
                 try:
-                    from mechanics.world.mobility import has_narrative_continuity_bridge
+                    from mechanics.world.venues.mobility import has_narrative_continuity_bridge
                     if has_narrative_continuity_bridge(cand_name, session=session, actions=actions, new_loc=new_loc):
                         is_allowed_closed = True
                 except Exception:

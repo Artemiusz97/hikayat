@@ -6,7 +6,7 @@ from typing import Any, Optional
 
 from catalogs.character_data import STAT_EMOJI
 from localization import ALL_MOVEMENT_PREFIXES
-from mechanics.narrative.intent import is_conversational_exit
+from mechanics.narrative.scene.intent import is_conversational_exit
 from mechanics.intimacy.intimate_excitement import is_intimate_action_label
 
 

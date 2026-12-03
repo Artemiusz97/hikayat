@@ -17,7 +17,7 @@ from .encounter_narrative import _get_enemy_base_name, _infer_incursion_action_f
 from .generation import log
 from .phase_state import PreTurnState
 from .prompts import _build_history_context, _build_player_actions_text, _build_quest_and_bounty_directives
-from mechanics.narrative.intent import is_movement_intent
+from mechanics.narrative.scene.intent import is_movement_intent
 from mechanics.world.locations import extract_movement_destination, get_clean_leaf_location, get_primary_location_name, get_zone_location_name, is_hub_location, parse_tiered_location
 
 
@@ -63,7 +63,7 @@ async def run_pre_turn_phase(
 ) -> PreTurnState:
     from mechanics.combat import is_in_combat
     from mechanics.system.time_engine import calculate_action_time_cost, format_llm_time_context, is_sleep_action
-    from mechanics.world.mobility import get_session_dialogue_partners
+    from mechanics.world.venues.mobility import get_session_dialogue_partners
     session_id_val = session.get('id')
     if ctx is None:
         if session_id_val:
@@ -130,7 +130,7 @@ async def run_pre_turn_phase(
                 format_clock,
                 get_day_of_week,
             )
-            from mechanics.world.world_schedule import get_scenario_wake_minute
+            from mechanics.world.presence.world_schedule import get_scenario_wake_minute
 
             first_act = actions[0] if actions else {}
             first_lbl = str(first_act.get("label") or "") if isinstance(first_act, dict) else str(first_act)
@@ -616,8 +616,8 @@ async def run_pre_turn_phase(
                 ).strip()
                 if _cand_freeform:
                     try:
-                        from mechanics.world.anomalous_events import _resolve_active_non_hostile_anomaly_context
-                        from mechanics.world.folklore_mechanics import has_active_dialogue_trap, evaluate_dialogue_trap_response
+                        from mechanics.world.events.anomalous import _resolve_active_non_hostile_anomaly_context
+                        from mechanics.world.folklore.folklore_mechanics import has_active_dialogue_trap, evaluate_dialogue_trap_response
                         _dp_ctx = _resolve_active_non_hostile_anomaly_context(
                             int(session["id"]),
                             session=session,
@@ -631,7 +631,7 @@ async def run_pre_turn_phase(
         site_action_key = str(first_inc_act.get("site_action") or "").strip().lower()
         if first_inc_act.get("intent") == "anomalous_site_action" and site_action_key in ("puzzle_step", "harvest", "overdraw"):
             try:
-                from mechanics.world.anomalous_sites import (
+                from mechanics.world.anomalies.sites import (
                     resolve_anomalous_site_puzzle_step,
                     resolve_site_harvest_action,
                 )
@@ -692,7 +692,7 @@ async def run_pre_turn_phase(
                 log.warning("Failed pre-turn anomalous site action: %s", _site_err)
         elif inc_action_key:
             try:
-                from mechanics.world.anomalous_events import (
+                from mechanics.world.events.anomalous import (
                     resolve_non_hostile_incursion_action,
                     resolve_anomalous_combat_containment,
                     resolve_anomaly_dialogue_inquiry,
@@ -992,7 +992,7 @@ async def run_pre_turn_phase(
     _anom_domain_res: dict = {}
     _staged_domain_vitals: dict | None = None
     try:
-        from mechanics.world.anomalous_sites.domain_rules import evaluate_turn_domain_effects
+        from mechanics.world.anomalies.sites.domain_rules import evaluate_turn_domain_effects
 
         def _eval_domain_effects_bundle() -> dict:
             _dom_node = None
@@ -1108,7 +1108,7 @@ async def run_pre_turn_phase(
     _has_active_incursion_here = False
     if scenario_data.is_anomalous_incursions_scenario(scen_key) and session.get("id"):
         try:
-            from mechanics.world.anomalous_events import (
+            from mechanics.world.events.anomalous import (
                 get_active_incursion_at_location,
                 is_non_hostile_entity_containment_waypoint,
             )
@@ -1119,7 +1119,7 @@ async def run_pre_turn_phase(
                 _has_active_incursion_here = any(is_non_hostile_entity_containment_waypoint(w) for w in _local_q_hooks)
             if scenario_data.is_anomalous_high_school_scenario(scen_key) and not _has_active_incursion_here:
                 try:
-                    from mechanics.world.anomalous_events import check_or_roll_school_hours_anomalous_incident, get_dormant_after_hours_incursion_at_location
+                    from mechanics.world.events.anomalous import check_or_roll_school_hours_anomalous_incident, get_dormant_after_hours_incursion_at_location
                     _day_inc = await db.adb(
                         check_or_roll_school_hours_anomalous_incident,
                         int(session["id"]),
@@ -1179,7 +1179,7 @@ async def run_pre_turn_phase(
     )
     _quest_spawn_on_cooldown = _same_room_as_last_combat and _turns_since_combat <= 1 and not _explicit_quest_action
     try:
-        from mechanics.narrative.dossier_compiler import is_safe_sanctuary_location as _is_sanctuary
+        from mechanics.narrative.scene.dossier_compiler import is_safe_sanctuary_location as _is_sanctuary
         _in_safe_sanctuary = _is_sanctuary(_enc_loc)
     except Exception:
         _in_safe_sanctuary = False
@@ -1261,7 +1261,7 @@ async def run_pre_turn_phase(
                                     log.warning("Climax rush evaluation failed for %s: %s", _qid, _rush_exc, exc_info=True)
                             _boss_unit = dict(_climax["boss_sheet"])
                             try:
-                                from mechanics.narrative.dossier_compiler import hydrate_boss_sheet_from_quest_blueprint
+                                from mechanics.narrative.scene.dossier_compiler import hydrate_boss_sheet_from_quest_blueprint
                                 _boss_unit = hydrate_boss_sheet_from_quest_blueprint(_boss_unit, _q_row)
                             except Exception:
                                 pass

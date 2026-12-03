@@ -377,7 +377,7 @@ class FactionsCog(commands.Cog):
             if not scenario_data.is_anomalous_incursions_scenario(scen_key):
                 effective_sid = None
 
-        from mechanics.world.folklore_codex import build_encyclopedia_payload
+        from mechanics.world.folklore.folklore_codex import build_encyclopedia_payload
 
         payload = await adb(build_encyclopedia_payload, effective_sid, interaction.user.id)
         view = EncyclopediaView(payload=payload, user_id=interaction.user.id)

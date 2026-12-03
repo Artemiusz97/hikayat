@@ -22,7 +22,7 @@ from mechanics.magic.traits.core import is_gift_item
 from mechanics.social.conversation import pacing
 from mechanics.characters.physical_state import is_session_in_erotic_dialogue
 from mechanics.social.relationships.relationships_engine import is_contact_eligible
-from mechanics.world.world_events.social_hooks import (
+from mechanics.world.events.social_hooks import (
     is_npc_aware_of_event,
     is_npc_aware_of_minor_event,
 )
@@ -536,7 +536,7 @@ def deal_social_deck_seeds(
     if sid and clean_partners:
         try:
             from mechanics.social.relationships import relationship_graph as _deck_rg
-            from mechanics.world.npc_autonomy import is_npc_romance_shielded as _deck_is_shielded
+            from mechanics.world.presence.npc_autonomy import is_npc_romance_shielded as _deck_is_shielded
         except Exception:
             _deck_rg = None
             _deck_is_shielded = None

@@ -28,7 +28,7 @@ def _check_feral_hunt(
     dead_enemies: List[Any],
 ) -> tuple[Dict[str, Any], ...]:
     """Returns `(feral_mod,)` when Feral Al-Ghul Pack Hunt is active and feral enemies fell in Barrowlands/Mire."""
-    from mechanics.world.world_events.spirit_realm_events import (
+    from mechanics.world.events.spirit_realm_events import (
         get_feral_ghul_hunt_modifiers,
         is_feral_spirit_pack_enemy,
     )
@@ -85,7 +85,7 @@ def award_post_combat_auto_loot(
         cull_rep = int(feral_mod.get("cull_rep_bonus") or 0)
         if cull_rep > 0 and persist_db:
             try:
-                from mechanics.world.locations.folklore_spirit_courts import (
+                from mechanics.world.locations.spirit_realm.folklore_spirit_courts import (
                     SPIRIT_COURT_FACTIONS,
                     adjust_spirit_court_reputation,
                 )
@@ -190,7 +190,7 @@ def _enemy_has_unsealed_tether(enemy: dict) -> bool:
     if not isinstance(enemy, dict) or enemy.get("tether_sealed") or enemy.get("taboo_exploited"):
         return False
     try:
-        from mechanics.world.folklore_mechanics import get_enemy_tether_state
+        from mechanics.world.folklore.folklore_mechanics import get_enemy_tether_state
         ts = get_enemy_tether_state(enemy)
     except Exception:
         return False
@@ -342,7 +342,7 @@ def reconcile_combat_results(
             suppress_non_hostile_loot = True
         if isinstance(session, dict) and session.get("id"):
             try:
-                from mechanics.world.anomalous_events import handle_killed_non_hostile_entity
+                from mechanics.world.events.anomalous import handle_killed_non_hostile_entity
                 for nh_dead in killed_non_hostiles:
                     nh_res = handle_killed_non_hostile_entity(
                         session_id=int(session["id"]),
@@ -363,7 +363,7 @@ def reconcile_combat_results(
     if parley_contained and isinstance(session, dict) and session.get("id"):
         suppress_non_hostile_loot = True
         try:
-            from mechanics.world.anomalous_events import (
+            from mechanics.world.events.anomalous import (
                 _complete_or_advance_linked_quest_containment,
                 record_contained_anomaly_to_vault_log,
                 _roll_optional_incursion_gear_drop,
@@ -421,7 +421,7 @@ def reconcile_combat_results(
                         f"🗣️ Contained **{p_name}** alive via combat de-escalation and logged to {v_fac}!"
                     )
                 elif p_ent.get("is_anomalous_manifestation"):
-                    from mechanics.world.anomalous_events import resolve_anomalous_combat_containment
+                    from mechanics.world.events.anomalous import resolve_anomalous_combat_containment
                     c_res = resolve_anomalous_combat_containment(
                         session_id=sess_id_int,
                         target_enemy=p_ent,
@@ -437,7 +437,7 @@ def reconcile_combat_results(
     if isinstance(session, dict):
         if scenario_data.is_anomalous_incursions_scenario(session.get("scenario", "")):
             try:
-                from mechanics.narrative.bounty import should_confiscate_anomalous_combat_loot
+                from mechanics.narrative.quests.bounty import should_confiscate_anomalous_combat_loot
                 confiscate_anomalous_loot = should_confiscate_anomalous_combat_loot(
                     int(session.get("id") or 0),
                     session=session,
@@ -506,7 +506,7 @@ def reconcile_combat_results(
                     iid = str(d.get("incursion_id") or d.get("breach_id"))
                     inc_map[iid] = bool(d.get("prevent_vault_capture") or d.get("tether_dispersed_unsealed"))
             if inc_map and isinstance(session, dict) and session.get("id"):
-                from mechanics.world.anomalous_events import mark_hostile_incursion_resolved_on_victory
+                from mechanics.world.events.anomalous import mark_hostile_incursion_resolved_on_victory
                 lead_uid_inc = party[0][0].get("user_id") if (party and party[0] and isinstance(party[0][0], dict)) else session.get("host_user_id")
                 for inc_id_done, skip_vault in inc_map.items():
                     inc_done_res = mark_hostile_incursion_resolved_on_victory(
@@ -518,7 +518,7 @@ def reconcile_combat_results(
                     if inc_done_res and inc_done_res.get("message"):
                         llm_outcome["_combat_resolved_notice"] += f"\n{inc_done_res['message']}"
             if isinstance(session, dict) and session.get("id"):
-                from mechanics.world.anomalous_sites import complete_site_pacification
+                from mechanics.world.anomalies.sites import complete_site_pacification
                 _lead_uid_sb = party[0][0].get("user_id") if (party and party[0] and isinstance(party[0][0], dict)) else session.get("host_user_id")
                 _party_uids_sb = [p[0].get("user_id") for p in (party or []) if isinstance(p, (tuple, list)) and isinstance(p[0], dict) and p[0].get("user_id")]
                 _scen_sb = str(session.get("scenario") or "anomalous_incursions")
@@ -564,7 +564,7 @@ def reconcile_combat_results(
                         )
                         llm_outcome["_combat_resolved_notice"] += f"\n🎡 **Witching Peak Relic Salvage:** Recovered **`{_wp_eq['name']}`**!"
             if isinstance(session, dict) and session.get("id"):
-                from mechanics.world.anomalous_events import handle_secured_object_anomaly_conversion
+                from mechanics.world.events.anomalous import handle_secured_object_anomaly_conversion
                 lead_uid_obj = party[0][0].get("user_id") if (party and party[0] and isinstance(party[0][0], dict)) else session.get("host_user_id")
                 scen_obj = str(session.get("scenario") or "anomalous_incursions")
                 for d_obj in dead_dicts:
@@ -671,7 +671,7 @@ def reconcile_combat_results(
                         })
                 # Inject Folklore Vessel/Master Tether Seal & Offering Counter-Rite when applicable
                 try:
-                    from mechanics.world.folklore_mechanics import (
+                    from mechanics.world.folklore.folklore_mechanics import (
                         find_matching_offering_in_inventory,
                         get_enemy_tether_state,
                     )
@@ -745,7 +745,7 @@ def reconcile_combat_results(
 
         # 2. If LLM returned fewer than 3 valid contextual choices, supplement with procedural scene choices
         if len(contextual_choices) < 3:
-            from mechanics.narrative.choice_generator import generate_procedural_scene_choices
+            from mechanics.narrative.scene.choice_generator import generate_procedural_scene_choices
             scen_key = session.get("scenario", "fantasy")
             supplements = generate_procedural_scene_choices(scenario=scen_key, location=loc, char=precomputed.get("player_stats"))
             for s in supplements:

@@ -30,29 +30,29 @@ def _ensure_living_world_indexes_v55(conn: sqlite3.Connection) -> None:
 
 def _migrate_zone_split_and_hidden_villages_v49(conn: sqlite3.Connection) -> int:
     """Idempotently splits `zone_eastern_sanctuary` from `zone_woods_reserve` and seeds hidden folklore villages on existing saves."""
-    from mechanics.world.locations.folklore_veil import backfill_zone_split_and_hidden_villages_v49
+    from mechanics.world.locations.spirit_realm.folklore_veil import backfill_zone_split_and_hidden_villages_v49
     return backfill_zone_split_and_hidden_villages_v49(conn)
 
 def _migrate_anomalous_locations_integrity_v57(conn: sqlite3.Connection) -> int:
     """Idempotently repairs misparented nodes, edges, renamed rooms, and access drift."""
-    from mechanics.world.anomalous_sites.lifecycle import backfill_anomalous_locations_integrity_v57
+    from mechanics.world.anomalies.sites.lifecycle import backfill_anomalous_locations_integrity_v57
     return backfill_anomalous_locations_integrity_v57(conn)
 
 def _migrate_outlaw_factions_v60(conn: sqlite3.Connection) -> int:
     """Idempotently backfills 10-wing Occult Cult & Clandestine Syndicate HQs and starter safehouses."""
-    from mechanics.world.anomalous_sites.lifecycle import backfill_outlaw_faction_hqs_and_residences_v60
+    from mechanics.world.anomalies.sites.lifecycle import backfill_outlaw_faction_hqs_and_residences_v60
     return backfill_outlaw_faction_hqs_and_residences_v60(conn)
 
 
 def _migrate_folklore_spirit_realm_v52(conn: sqlite3.Connection) -> int:
     """Idempotently backfills The Veiled Spirit Realm (`realm_veiled_spirit_world`), 4 Spirit zones, and portals."""
-    from mechanics.world.locations.folklore_spirit_realm_lifecycle import backfill_folklore_spirit_realm_v52
+    from mechanics.world.locations.spirit_realm.folklore_spirit_realm_lifecycle import backfill_folklore_spirit_realm_v52
     return backfill_folklore_spirit_realm_v52(conn)
 
 
 def _migrate_folklore_spirit_realm_v64(conn: sqlite3.Connection) -> int:
     """Idempotently backfills Spirit Realm v2 (Ghoul enclave, 3 frontiers, 4-Wing Night Market, procedural names, court rosters)."""
-    from mechanics.world.locations.folklore_spirit_realm_lifecycle import backfill_folklore_spirit_realm_v64
+    from mechanics.world.locations.spirit_realm.folklore_spirit_realm_lifecycle import backfill_folklore_spirit_realm_v64
     return backfill_folklore_spirit_realm_v64(conn)
 
 def _migrate_dynamic_social_overhaul_v50(conn: sqlite3.Connection) -> int:
@@ -313,7 +313,7 @@ def _backfill_session_anomaly_records_v45(conn: sqlite3.Connection) -> None:
             )
 
     try:
-        from mechanics.world.anomaly_engine import parse_blueprint_from_notes
+        from mechanics.world.anomalies.anomaly_engine import parse_blueprint_from_notes
     except Exception:
         parse_blueprint_from_notes = None
 

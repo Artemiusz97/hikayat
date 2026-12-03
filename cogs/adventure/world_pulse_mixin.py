@@ -4,7 +4,7 @@ import discord
 
 import db
 from db import adb
-from mechanics.world.world_events.engine import build_client_world_pulse_payload
+from mechanics.world.events.engine import build_client_world_pulse_payload
 from .views.world_pulse import WorldPulseView, build_world_pulse_embed
 
 

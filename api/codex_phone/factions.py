@@ -142,7 +142,7 @@ def _enrich_factions_list(session_id: int, user_id: int | None = None, *, allow_
             roster = f_dict.get("leadership_roster") or []
             if is_spirit_court:
                 from mechanics.magic.spells.spirit_court_perks import resolve_village_key_for_spirit_faction
-                from mechanics.world.locations.folklore_spirit_courts import sync_spirit_court_leadership_and_diplomacy
+                from mechanics.world.locations.spirit_realm.folklore_spirit_courts import sync_spirit_court_leadership_and_diplomacy
 
                 sc_vk = resolve_village_key_for_spirit_faction(f_dict)
                 if allow_seed and sc_vk and (
@@ -185,7 +185,7 @@ def _enrich_factions_list(session_id: int, user_id: int | None = None, *, allow_
                     SPIRIT_COURT_SWORN_ALLY_THRESHOLD,
                     resolve_village_key_for_spirit_faction,
                 )
-                from mechanics.narrative.spirit_court_bounties import is_spirit_court_bounty_board_eligible
+                from mechanics.narrative.quests.spirit_court_bounties import is_spirit_court_bounty_board_eligible
 
                 sc_vk = resolve_village_key_for_spirit_faction(f_dict)
                 f_dict["joinable"] = False

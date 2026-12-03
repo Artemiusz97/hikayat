@@ -8,7 +8,7 @@ import game_engine
 from catalogs import namegen
 from catalogs import scenario_data
 from game_engine.matching import matches_keyword_boundary
-from mechanics.world.mobility import is_dialogue_partner as _is_dialogue_partner
+from mechanics.world.venues.mobility import is_dialogue_partner as _is_dialogue_partner
 from .inventory_rules import infer_choice_stat_and_dc, is_exempt_free_action
 from .stems import _RECRUIT_CHOICE_KEYWORDS
 
@@ -27,7 +27,7 @@ def _hydrate_intimate_scene_state(
         is_in_refractory_cooldown,
     )
     from mechanics.characters.physical_state import _match_actor_key, is_erotic_intimate_contact
-    from mechanics.world.mobility import get_session_dialogue_partners
+    from mechanics.world.venues.mobility import get_session_dialogue_partners
 
     is_active_intimate = False
     bp = None
@@ -351,8 +351,8 @@ def _filter_and_enrich_dialogue_choices(
     raw_choices_empty: bool,
 ) -> list[dict]:
     """Enforce strict conversation lock, intimate safety net, companion recruitment, confession milestones, and dialogue check rules."""
-    from mechanics.narrative.choice_generator import get_scenario_dialogue_fallbacks
-    from mechanics.narrative.intent import (
+    from mechanics.narrative.scene.choice_generator import get_scenario_dialogue_fallbacks
+    from mechanics.narrative.scene.intent import (
         IntentCategory,
         classify_action_intent,
         is_conversational_exit,

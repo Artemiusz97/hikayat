@@ -17,12 +17,12 @@ from mechanics.system.concurrency import distributed_adventure_lock, distributed
 from mechanics.characters.rosters.folklore_roster import has_spirit_relay_contact
 from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
 from mechanics.characters.rosters.roster_tags import is_child_age_group, is_child_record, resolve_record_age_group
-from mechanics.system.phone.dm_grounding import is_child_dm_intent_blocked, is_child_dm_text_blocked
-from mechanics.world.world_events.spirit_realm_events import (
+from mechanics.phone.dm_grounding import is_child_dm_intent_blocked, is_child_dm_text_blocked
+from mechanics.world.events.spirit_realm_events import (
     get_spirit_relay_static_note,
     is_spirit_relay_static_active,
 )
-from mechanics.system.phone import (
+from mechanics.phone import (
     cleanup_stale_campus_gossip_for_adult,
     detect_custom_message_intent,
     discover_suggested_peer,
@@ -41,7 +41,7 @@ from mechanics.system.phone import (
     scour_feed_for_rumor,
     spawn_phone_media_image_task,
 )
-from mechanics.world.world_events.engine import build_client_world_pulse_payload
+from mechanics.world.events.engine import build_client_world_pulse_payload
 from services.examine_service import invalidate_examine_cache
 from ..deps import (
     PeerPulseDiscoverRequest,

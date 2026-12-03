@@ -5,7 +5,7 @@ import discord
 
 import db
 import game_engine
-from mechanics.narrative.bounty import get_quest_type_icon as _quest_type_icon
+from mechanics.narrative.quests.bounty import get_quest_type_icon as _quest_type_icon
 from mechanics.world.locations import clean_narrative_location_arrows, format_clean_location_badge
 from .quests import (
     _build_campaign_goals_embed,
@@ -385,7 +385,7 @@ def _build_quest_log_embed(session_id: int, tab: str = "Main Quest", selected_qu
 
 
 def _build_bounty_board_embed(session: dict, bounties: list[dict]) -> discord.Embed:
-    from mechanics.narrative.bounty import get_bounty_board_title_name
+    from mechanics.narrative.quests.bounty import get_bounty_board_title_name
     from mechanics.world.locations import get_zone_location_name
     scen_key = session.get("scenario", "fantasy") if session else "fantasy"
     raw_loc = session.get("current_location", "Local Region") if session else "Local Region"

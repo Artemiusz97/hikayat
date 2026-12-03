@@ -254,7 +254,7 @@ async def _execute_manage_party_companion(req: CompanionPartyRequest):
     from ..adventure import enrich_session_for_client
 
     try:
-        from mechanics.world.world_events.social_hooks import handle_mid_rumor_npc_promotion
+        from mechanics.world.events.social_hooks import handle_mid_rumor_npc_promotion
 
         await adb(handle_mid_rumor_npc_promotion, req.session_id, npc_name=npc_payload["name"])
     except Exception:

@@ -599,7 +599,7 @@ def scene_embed(session: dict, actor_char: dict, scene_title: str, narrative: st
     combat_enabled = is_mechanic_enabled(scen_key, "tactical_combat")
 
     if npcs:
-        from mechanics.world.mobility import get_session_dialogue_partners
+        from mechanics.world.venues.mobility import get_session_dialogue_partners
         dialogue_partners = get_session_dialogue_partners(session)
         _safe_add_field(dash_embed, name=_tracker_header("🧑‍🤝‍🧑", "Character", "Characters", len(npcs)) + _crowd_density_badge(session),
                          value=_tracker_group_text(npcs, dialogue_partners=dialogue_partners, show_vitals=combat_enabled), inline=False)
@@ -686,7 +686,7 @@ def sync_scene_embed(session: dict, party: list, scene_title: str, narrative: st
     combat_enabled = is_mechanic_enabled(scen_key, "tactical_combat")
 
     if npcs:
-        from mechanics.world.mobility import get_session_dialogue_partners
+        from mechanics.world.venues.mobility import get_session_dialogue_partners
         dialogue_partners = get_session_dialogue_partners(session)
         _safe_add_field(dash_embed, name=_tracker_header("🧑‍🤝‍🧑", "Character", "Characters", len(npcs)) + _crowd_density_badge(session),
                          value=_tracker_group_text(npcs, dialogue_partners=dialogue_partners, show_vitals=combat_enabled), inline=False)

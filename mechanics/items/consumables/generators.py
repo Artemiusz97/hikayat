@@ -992,7 +992,7 @@ def classify_and_enrich_ad_hoc_item(item_name: str, scenario_key: str = "fantasy
         tier = 2
 
     # Check Digital Media Collectible
-    from mechanics.system.phone import scenario_has_smartphone
+    from mechanics.phone import scenario_has_smartphone
     if scenario_has_smartphone(scenario_key) and any(k in name_low for k in ("photo", "selfie", "video", "snapshot", "recording", "clip")):
         return {
             "name": raw_name,

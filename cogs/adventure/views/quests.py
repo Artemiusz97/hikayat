@@ -5,7 +5,7 @@ import discord
 import db
 from db import adb
 import game_engine
-from mechanics.narrative.bounty import get_quest_type_icon as _quest_type_icon
+from mechanics.narrative.quests.bounty import get_quest_type_icon as _quest_type_icon
 from mechanics.system.concurrency import distributed_session_lock
 from ..embeds import _get_quest_scenario_labels, _build_chronicle_tapestry_embed, _build_quest_log_embed, _build_bounty_board_embed
 
@@ -711,7 +711,7 @@ class QuestLogView(SessionRestrictedView):
 
     async def _open_world_pulse(self, interaction: discord.Interaction):
         from .world_pulse import WorldPulseView, build_world_pulse_embed
-        from mechanics.world.world_events.engine import build_client_world_pulse_payload
+        from mechanics.world.events.engine import build_client_world_pulse_payload
         payload = await adb(build_client_world_pulse_payload, self.session_id)
         embed = build_world_pulse_embed(self.session_id, "all", payload=payload)
         uid = interaction.user.id if getattr(interaction, "user", None) else 0
@@ -1017,7 +1017,7 @@ class BountySelect(discord.ui.Select):
 
         from catalogs import scenario_data
         if scenario_data.is_anomalous_incursions_scenario(session.get("scenario", "")):
-            from mechanics.narrative.bounty import evaluate_anomalous_bounty_eligibility
+            from mechanics.narrative.quests.bounty import evaluate_anomalous_bounty_eligibility
             elig = await adb(evaluate_anomalous_bounty_eligibility, self.session_id, interaction.user.id, quest)
             if not elig.get("allowed", True):
                 await interaction.response.send_message(

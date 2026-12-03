@@ -17,7 +17,7 @@ import time
 from typing import Any, Mapping, Sequence
 
 import db
-from mechanics.world.world_events.social_hooks import _KIN_AND_PARTNER_TOKENS, _WATCH_ROLE_TOKENS
+from mechanics.world.events.social_hooks import _KIN_AND_PARTNER_TOKENS, _WATCH_ROLE_TOKENS
 
 _CONCEALING_GARMENT_TOKENS: tuple[str, ...] = (
     "mask",

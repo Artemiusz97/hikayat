@@ -179,7 +179,7 @@ def _resolve_npc_scheduled_or_pinned_node(
 
     if session_id and not nodes:
         try:
-            from mechanics.world.npc_schedule import get_npc_scheduled_node_id
+            from mechanics.world.presence.npc_schedule import get_npc_scheduled_node_id
 
             sched_nid = str(
                 get_npc_scheduled_node_id(

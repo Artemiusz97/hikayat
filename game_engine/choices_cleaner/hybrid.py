@@ -44,7 +44,7 @@ def _build_active_combat_override(
     eff_departed: list,
 ) -> list[dict] | None:
     """Generate 100% Python tactical combat buttons when hostile monsters are active."""
-    from mechanics.narrative.choice_generator import generate_categorized_combat_actions
+    from mechanics.narrative.scene.choice_generator import generate_categorized_combat_actions
 
     cat = generate_categorized_combat_actions(
         party=party or ([(lead_char, [])] if isinstance(lead_char, dict) else []),
@@ -118,13 +118,13 @@ def _collect_priority_engine_buttons(
     party: list | None,
 ) -> tuple[list[dict], list[dict], bool]:
     """Assemble priority buttons (Access Gate, Schedule, Privacy Nudge, Caseboard Deduce, Smartphone Contact)."""
-    from mechanics.narrative.clues import evaluate_clue_deduction
+    from mechanics.narrative.quests.clues import evaluate_clue_deduction
     from mechanics.social.relationships.relationships_engine import (
         calculate_contact_exchange_dc,
         can_player_dm_contact,
         is_contact_eligible,
     )
-    from mechanics.system.phone import scenario_has_smartphone
+    from mechanics.phone import scenario_has_smartphone
     from mechanics.world.locations.access_gate import get_privacy_nudge_choice
 
     priority_buttons: list[dict] = []

@@ -7,7 +7,7 @@ predicates for Hikayat's Dynamic NPC Wardrobe System.
 import json
 from typing import Any
 
-from mechanics.world.world_schedule import is_weekend
+from mechanics.world.presence.world_schedule import is_weekend
 
 # ---------------------------------------------------------------------------
 # Core Personal Presets & Contextual Activity Kits / Outerwear Overlays

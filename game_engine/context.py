@@ -837,7 +837,7 @@ def _world_canon_text(session_id: int, world: dict | None = None,
     scen_key = world["scen_key"]
     lines: list[str] = []
 
-    # World Forge macro-tension (1 concise line - set at adventure start by world_forge/seeder.py)
+    # World Forge macro-tension (1 concise line - set at adventure start by venues/world_forge_seeder.py)
     macro_entry = next(
         (e for e in (lore.get("world_lore") or []) if e.get("name") == "_macro_world_state"),
         None
@@ -1237,8 +1237,8 @@ def _scene_context_text(session_id: int, current_location: str,
                 curr_mod_min = int(session.get("current_minute", 480) if isinstance(session, dict) else 480) % 1440
                 loc_str_now = str(current_location or "")
                 curr_nid_now = str(session.get("current_node_id") or "") if isinstance(session, dict) else ""
-                from mechanics.world.locations.folklore_spirit_realm import is_node_in_spirit_realm
-                from mechanics.world.locations.folklore_veil import VEILED_INNER_ROOM_IDS
+                from mechanics.world.locations.spirit_realm.folklore_spirit_realm import is_node_in_spirit_realm
+                from mechanics.world.locations.spirit_realm.folklore_veil import VEILED_INNER_ROOM_IDS
                 in_inner_enclave = bool(
                     (curr_nid_now and is_node_in_spirit_realm(session_id, curr_nid_now))
                     or curr_nid_now in (
@@ -1445,7 +1445,7 @@ def _scene_context_text(session_id: int, current_location: str,
                     lines.append("CASTING DIRECTIVE: These relations are off-screen background connections only. NEVER depict them physically entering, standing in, or speaking in the current room or emit direct dialogue choices unless they are explicitly listed in PRESENT CHARACTERS IN IMMEDIATE SCENE.")
 
     # Inject campus facility directory characters for high school / academy scenarios
-    from mechanics.world.mobility import is_campus_scenario
+    from mechanics.world.venues.mobility import is_campus_scenario
     if is_campus_scenario(scen_key):
         try:
             from mechanics.characters.rosters.school_roster import ensure_school_directory_exists, get_facility_ambient_characters
@@ -1693,7 +1693,7 @@ def _quest_board_parts(session_id: int, current_location: str,
     cut them off in combat / dialogue scenes.
     """
     from mechanics.world.waypoints import build_waypoint_prompt_block
-    from mechanics.narrative.clues import format_caseboard_prompt_context
+    from mechanics.narrative.quests.clues import format_caseboard_prompt_context
     wp_block = build_waypoint_prompt_block(session_id, current_location or "", destination_location=destination_location, session=session) or ""
     caseboard_ctx = format_caseboard_prompt_context(session_id) or ""
     return wp_block, caseboard_ctx

@@ -14,7 +14,7 @@ Manages:
 from typing import Any
 
 import db
-from mechanics.world.schedules import (
+from mechanics.world.presence.schedules import (
     BLOCK_BOUNDARIES,
     get_detailed_npc_time_phase,
     get_time_block_key,

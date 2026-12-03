@@ -14,7 +14,7 @@ Use this runbook when working on `services/turn_service.py`, `game_engine/`, `mo
 1. **Pre-Turn Preparation (`services/turn_service.py` -> `TurnService.prepare_and_roll_action`)**
    - Hydrates session, character, settings, world-events snapshot, and inventory in one read envelope via `db.preload_prepare_action_bundle()` (reusing preloaded inventory across downstream item/stealth checks).
    - Normalizes inputs across Web and Discord (`choice_index`, `direct_choice`, `custom_action_text`, `combat_target`, `intent`, `skip_minutes`, `sleep_mode`, `is_stealth` / `stance == "stealth"`, `is_item_action` / `stat == "ITEM"`).
-   - Classifies custom text via `mechanics/narrative/intent.py` (`classify_action_intent`) into canonical `_VALID_INTENTS` and `_VALID_SUB_INTENTS` (`models/llm_schemas.py`).
+   - Classifies custom text via `mechanics/narrative/scene/intent.py` (`classify_action_intent`) into canonical `_VALID_INTENTS` and `_VALID_SUB_INTENTS` (`models/llm_schemas.py`).
    - Applies trait DC modifiers (`mechanics/magic/traits`) and persona/intimacy DC modifiers (`mechanics/characters/persona/`, `mechanics/intimacy/`), deducts MP/consumables/currency, and rolls `mechanics.system.skill_check.CheckResult`.
    - **Idempotency Guard**: If `raw_pick` already carries a resolved `check` + `char`, `prepare_and_roll_action` coerces dict `check` back into `CheckResult` without double-rolling or double-charging MP.
 
@@ -32,7 +32,7 @@ Use this runbook when working on `services/turn_service.py`, `game_engine/`, `mo
      - Post-turn reductions in `game_engine/state/social.py` and `reducers.py` (`_reduce_social_and_milestones`, `_evaluate_npc_milestones`).
    - **Phase 3 — Vitals, Economy, Combat & Inventory**:
      - State reducers in `game_engine/state/reducers.py` + `mechanics/combat/` (`core.py`, `formulas.py`, `enemies.py`) + `mechanics/economy/merchant.py`.
-     - Emits domain events on `mechanics/narrative/events.py` (`bus`: `LocationChangedEvent`, `NPCSpawnedEvent`, `ItemGainedEvent`, `QuestCompletedEvent`, etc.).
+     - Emits domain events on `mechanics/narrative/scene/events.py` (`bus`: `LocationChangedEvent`, `NPCSpawnedEvent`, `ItemGainedEvent`, `QuestCompletedEvent`, etc.).
    - **Phase 4 — Spatial Movement & Access Gating**:
      - Dijkstra/BFS graph routing and gate validation in `mechanics/world/locations/` (`movement.py`, `pathfinding.py`, `access_gate.py`, `hierarchy.py`).
      - Stealth state updates (`UNAWARE`, `SUSPICIOUS`, `SEARCHING`, `DETECTED`) in `mechanics/stealth/`.
@@ -51,8 +51,8 @@ Hikayat persists complex social/world state in normalized SQLite tables rather t
 2. **Normalized Intimacy Ledger & Excitement Model** (`mechanics/intimacy/ledger.py`, `mechanics/intimacy/intimate_excitement.py`)
    - Records structured intimate events (`record_intimate_event`, `get_intimate_events`), experience transitions, and immutable appearance profiles (`mechanics/intimacy/appearance.py`).
 3. **Normalized Social Graph & Relationship Network** (`mechanics/social/relationships/relationship_graph.py`, `relationships_engine.py`, `affinity_engine.py`)
-   - Tracks multi-axis NPC-to-player and NPC-to-NPC ties, mutual friends (`mechanics/system/phone/social_graph.py`), and romance tracks.
-4. **Unified Commitments & Circadian Schedule Engine** (`mechanics/system/commitments_engine.py`, `mechanics/world/npc_schedule.py`, `time_engine.py`)
+   - Tracks multi-axis NPC-to-player and NPC-to-NPC ties, mutual friends (`mechanics/phone/social_graph.py`), and romance tracks.
+4. **Unified Commitments & Circadian Schedule Engine** (`mechanics/system/commitments_engine.py`, `mechanics/world/presence/npc_schedule.py`, `time_engine.py`)
    - Commitments track promises, dates, and rendezvous windows (`add_commitment`, `get_commitment`, `cancel_commitment`).
    - `npc_schedule.py` uses **5 daily minute blocks** (`0..1439`): `morning` (360–719), `lunch` (720–779), `afternoon` (780–1019), `evening` (1020–1199), `night` (1200–1439 & 0–359), with `BLOCK_BOUNDARIES` (`commute` 420, `extracurricular` 900) and weekday vs. weekend station rules.
 5. **Normalized Actor Physical State & Garment Layer Model** (`mechanics/characters/physical_state.py`)

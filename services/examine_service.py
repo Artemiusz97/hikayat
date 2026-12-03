@@ -12,7 +12,7 @@ import db
 from db import adb
 import llm_client
 from catalogs import scenario_data
-from mechanics.narrative.examine import build_examine_snapshot, scrub_examine_prose
+from mechanics.narrative.scene.examine import build_examine_snapshot, scrub_examine_prose
 from mechanics.world.locations.seeds import get_player_anchor_record
 
 log = logging.getLogger(__name__)

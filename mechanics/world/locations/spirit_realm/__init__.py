@@ -1,0 +1,1 @@
+"""Spirit realm location submodules."""

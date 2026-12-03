@@ -265,7 +265,7 @@ def _is_social_or_non_combat_action(a: dict, session: dict | None = None) -> boo
         if is_erotic_intimate_contact(str(phys.get("intimate_contact", ""))):
             return True
 
-    from mechanics.world.mobility import get_session_dialogue_partners
+    from mechanics.world.venues.mobility import get_session_dialogue_partners
     dp = get_session_dialogue_partners(session) if isinstance(session, dict) else []
     if dp and matches_boundary(lbl, ("talk", "speak", "ask", "tell", "say", "flirt", "tease", "confess", "whisper", "joke", "challenge", "inquire", "chat", "greet")):
         return True

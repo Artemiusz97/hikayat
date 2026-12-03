@@ -8,7 +8,7 @@ from typing import Any, Optional
 from contextlib import nullcontext
 from db import adb
 from mechanics.combat import is_in_combat
-from mechanics.narrative.intent import is_movement_intent
+from mechanics.narrative.scene.intent import is_movement_intent
 from mechanics.social.relationships.relationships_engine import safe_get_contacts
 from mechanics.system.time_engine import calculate_action_time_cost, is_sleep_action
 from mechanics.world.locations import humanize_focal_point, resolve_player_actor_key
@@ -174,7 +174,7 @@ async def run_post_turn_phase(
                     # DoT kills must honour the 2-Stage Vessel Tether exactly like direct damage:
                     # Stage 1 reforms at 25% HP; Stage 2 unsealed dispersal blocks Vault capture (60% rewards).
                     try:
-                        from mechanics.world.folklore_mechanics import get_enemy_tether_state, try_resolve_zero_hp_tether
+                        from mechanics.world.folklore.folklore_mechanics import get_enemy_tether_state, try_resolve_zero_hp_tether
                         if get_enemy_tether_state(monster):
                             _dot_teth = try_resolve_zero_hp_tether(monster)
                             if _dot_teth.get("outcome") == "unsealed_dispersion":
@@ -227,7 +227,7 @@ async def run_post_turn_phase(
                 local_confiscated = False
                 if dot_killed_non_hostile and session.get("id"):
                     try:
-                        from mechanics.world.anomalous_events import handle_killed_non_hostile_entity
+                        from mechanics.world.events.anomalous import handle_killed_non_hostile_entity
                         party_uids_dot = [
                             p[0].get("user_id")
                             for p in (party or [])
@@ -250,7 +250,7 @@ async def run_post_turn_phase(
 
                 if scenario_data.is_anomalous_incursions_scenario(scen_key):
                     try:
-                        from mechanics.narrative.bounty import should_confiscate_anomalous_combat_loot
+                        from mechanics.narrative.quests.bounty import should_confiscate_anomalous_combat_loot
                         lead_dot_uid = party[0][0].get("user_id") if (party and party[0] and isinstance(party[0][0], dict)) else session.get("host_user_id")
                         local_confiscated = should_confiscate_anomalous_combat_loot(
                             int(session.get("id") or 0),
@@ -328,7 +328,7 @@ async def run_post_turn_phase(
                     with db.UnitOfWork() as dot_uow_conn:
                         try:
                             if dot_inc_flags and session.get("id"):
-                                from mechanics.world.anomalous_events import mark_hostile_incursion_resolved_on_victory
+                                from mechanics.world.events.anomalous import mark_hostile_incursion_resolved_on_victory
                                 lead_dot_uid = party[0][0].get("user_id") if (party and party[0] and isinstance(party[0][0], dict)) else session.get("host_user_id")
                                 for d_inc_id, d_prevent in dot_inc_flags.items():
                                     inc_done_res = mark_hostile_incursion_resolved_on_victory(
@@ -337,7 +337,7 @@ async def run_post_turn_phase(
                                     if inc_done_res and inc_done_res.get("message"):
                                         extra_msgs.append(inc_done_res["message"])
                             if dot_locus_bosses and session.get("id"):
-                                from mechanics.world.anomalous_sites import complete_site_pacification
+                                from mechanics.world.anomalies.sites import complete_site_pacification
                                 lead_dot_uid_sb = party[0][0].get("user_id") if (party and party[0] and isinstance(party[0][0], dict)) else session.get("host_user_id")
                                 seen_dot_sites: set[str] = set()
                                 for d_sb in dot_locus_bosses:
@@ -641,7 +641,7 @@ async def run_post_turn_phase(
 
             # Enforce that failed checks in social/non-combat scenes impact relationship affinity rather than physical HP
             if (is_non_combat_scen or is_social_turn) and has_failed_check:
-                from mechanics.world.mobility import get_session_dialogue_partners
+                from mechanics.world.venues.mobility import get_session_dialogue_partners
                 from game_engine.matching import matches_keyword_boundary
                 dp_list = get_session_dialogue_partners(session) if isinstance(session, dict) else []
                 target_npc = None
@@ -668,7 +668,7 @@ async def run_post_turn_phase(
                 _is_anom_rel_skip = False
                 if target_npc:
                     try:
-                        from mechanics.world.anomalous_events import is_anomalous_scene_entity
+                        from mechanics.world.events.anomalous import is_anomalous_scene_entity
                         _is_anom_rel_skip = bool(is_anomalous_scene_entity(target_npc, session=session))
                     except Exception:
                         pass
@@ -1114,7 +1114,7 @@ async def run_post_turn_phase(
 
         if session.get("id") and scenario_data.is_anomalous_incursions_scenario(scen_key):
             try:
-                from mechanics.world.anomalous_events import sync_non_hostile_anomaly_scene_presence as _sync_nh_pre_cast
+                from mechanics.world.events.anomalous import sync_non_hostile_anomaly_scene_presence as _sync_nh_pre_cast
                 _tmp_anom_sess = dict(session, current_npcs=list(result.get("npcs_present") or []))
                 result["npcs_present"] = await adb(
                     _sync_nh_pre_cast,
@@ -1132,7 +1132,7 @@ async def run_post_turn_phase(
             # If the player explicitly traveled to meet / speak with a named NPC and that NPC is present on arrival,
             # deterministically engage them in dialogue (unless stealth is active or player exited conversation)
             if not has_exited_convo and not cast_plan.has_exited_convo and not cast_plan.stealth_active:
-                from mechanics.world.mobility import is_action_targeting_present_npc_meetup
+                from mechanics.world.venues.mobility import is_action_targeting_present_npc_meetup
                 for _pn_obj in cast_plan.present_npcs:
                     _pn_nm = game_engine._get_npc_name(_pn_obj).strip()
                     if _pn_nm and _pn_nm not in new_partners:
@@ -1515,7 +1515,7 @@ async def run_post_turn_phase(
             # Daily Anomalous Incursions & Quest Non-Hostile Containment Choices
             dp_end = ""
             try:
-                from mechanics.world.anomalous_events import (
+                from mechanics.world.events.anomalous import (
                     get_active_incursion_at_location,
                     is_non_hostile_entity_containment_waypoint,
                     extract_non_hostile_entity_name,
@@ -1770,7 +1770,7 @@ async def run_post_turn_phase(
                     and not game_engine.get_active_enemies(session)
                     and not dp_end
                 ):
-                    from mechanics.world.anomalous_sites import (
+                    from mechanics.world.anomalies.sites import (
                         build_site_harvest_choices,
                         build_site_puzzle_choices,
                         has_quest_or_breach_priority_at_node,

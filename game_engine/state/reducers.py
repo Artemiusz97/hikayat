@@ -7,7 +7,7 @@ from game_engine.turn_context import (
     resolve_pre_turn_quest_res,
     resolve_target_turn,
 )
-from mechanics.narrative.events import bus, LocationChangedEvent, NPCStatusChangedEvent, ItemGiftedEvent, QuestCompletedEvent
+from mechanics.narrative.scene.events import bus, LocationChangedEvent, NPCStatusChangedEvent, ItemGiftedEvent, QuestCompletedEvent
 import json
 from mechanics.social.factions.factions_engine import (
     guess_hierarchy_template,
@@ -77,7 +77,7 @@ def _evaluate_npc_milestones(
         format_milestone_memory,
         VALID_MILESTONE_EVENTS,
     )
-    from mechanics.world.mobility import get_session_dialogue_partners
+    from mechanics.world.venues.mobility import get_session_dialogue_partners
     from game_engine.matching import matches_keyword_boundary
 
     current_intercourse = intercourse_exp or app_dict.get("intercourse_experience") or "virgin"
@@ -159,7 +159,7 @@ def _evaluate_npc_milestones(
     # Deterministic player-action intent classification (never scrapes LLM prose; resolves custom freeform actions
     # and isolates per-partner clauses in multi-partner scenes)
     if not sub_intent and actions:
-        from mechanics.narrative.intent import classify_action_intent, IntentCategory
+        from mechanics.narrative.scene.intent import classify_action_intent, IntentCategory
         _sess_dps = get_session_dialogue_partners(session) if isinstance(session, dict) else []
         _cand_actions = ([action] if isinstance(action, dict) and action else []) + [
             _ca for _ca in (actions or []) if isinstance(_ca, dict) and _ca is not action
@@ -581,7 +581,7 @@ def _reduce_quests_and_waypoints(
 
 def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, outcome: dict, mp_already_spent: dict, scen_key: str, is_combat: bool, items_gained_by_user: dict, actions: list | None = None):
     """Deterministic Reducer for Character HP/MP, Gold Closed-Loop, Consumables, Status Effects, and Loot."""
-    from mechanics.system.phone import scenario_has_smartphone
+    from mechanics.phone import scenario_has_smartphone
     from mechanics.intimacy.intimate_excitement import is_intimate_action_label
 
     if isinstance(mp_already_spent, bool) or mp_already_spent is None:
@@ -1343,7 +1343,7 @@ def _reduce_factions(session_id: int, session: dict, outcome: dict, party: list,
                     _fu_row = db.get_faction(int(session_id), _fu_nm)
                     _fu_id = str((_fu_row or {}).get("faction_id") or "").strip().lower()
             if _fu_id in ("faction_spirit_kitsune", "faction_spirit_bunian", "faction_spirit_ghoul"):
-                from mechanics.world.locations.folklore_spirit_realm import maybe_grant_spirit_guest_cottage
+                from mechanics.world.locations.spirit_realm.folklore_spirit_realm import maybe_grant_spirit_guest_cottage
                 _fu_vk = (
                     "kitsune"
                     if _fu_id == "faction_spirit_kitsune"
@@ -1563,7 +1563,7 @@ def _reduce_deterministic_waypoints(
             for a in actions if isinstance(a, dict)
         )
   
-        from mechanics.world.mobility import get_session_dialogue_partners
+        from mechanics.world.venues.mobility import get_session_dialogue_partners
         active_dp_names = [p.lower() for p in get_session_dialogue_partners(session)]
         in_active_dialogue = bool(active_dp_names)
   
@@ -1875,7 +1875,7 @@ def _reduce_physical_state_and_memories(
     _wardrobe_session["_active_commitments"] = _active_commitments
     if _wardrobe_session.get("active_incursion") is None and session_id and scenario_data.is_anomalous_incursions_scenario(scen_key):
         try:
-            from mechanics.world.anomalous_events import get_active_incursion_at_location
+            from mechanics.world.events.anomalous import get_active_incursion_at_location
             _wardrobe_session["active_incursion"] = get_active_incursion_at_location(
                 session_id,
                 location_str=new_loc,
@@ -1886,7 +1886,7 @@ def _reduce_physical_state_and_memories(
             _wardrobe_session["active_incursion"] = None
 
     if new_loc != old_loc:
-        from mechanics.world.mobility import get_session_dialogue_partners
+        from mechanics.world.venues.mobility import get_session_dialogue_partners
         retained = set(get_session_dialogue_partners(session))
         for p_npc in ((session.get("party_npcs") or []) if session else []):
             if isinstance(p_npc, dict) and p_npc.get("name"):
@@ -2038,7 +2038,7 @@ def _reduce_physical_state_and_memories(
             detect_intimate_disengagement,
             match_actor_key,
         )
-        from mechanics.world.mobility import get_session_dialogue_partners
+        from mechanics.world.venues.mobility import get_session_dialogue_partners
         dps = get_session_dialogue_partners(session)
         if not dps and outcome.get("dialogue_partners"):
             dps = [p for p in outcome["dialogue_partners"] if p]
@@ -4100,7 +4100,7 @@ def _reduce_physical_state_and_memories(
     # ── Resolve NPC Episodic Memory from Slim Narrator Schema ────────────────
     episodic_mem = outcome.get("episodic_memory")
     if episodic_mem and isinstance(episodic_mem, str) and episodic_mem.strip():
-        from mechanics.world.mobility import get_session_dialogue_partners
+        from mechanics.world.venues.mobility import get_session_dialogue_partners
         current_turn = _resolve_current_turn_1based(session, outcome, ctx=ctx)
         mem_targets = list(outcome.get("dialogue_partners") or (get_session_dialogue_partners(session) if isinstance(session, dict) else []) or [])
         if not mem_targets and outcome.get("dialogue_partner"):
@@ -4165,7 +4165,7 @@ def _reduce_entities_and_gifts(session_id: int, session: dict, outcome: dict, pa
                 ))
     elif actions:
         # Legacy fallback when called outside pre-turn pipeline
-        from mechanics.narrative.intent import classify_action_intent, IntentCategory
+        from mechanics.narrative.scene.intent import classify_action_intent, IntentCategory
         for act in actions:
             if not isinstance(act, dict):
                 continue
@@ -4217,7 +4217,7 @@ def _reduce_entities_and_gifts(session_id: int, session: dict, outcome: dict, pa
             ent_type = "anomaly"
         elif scenario_data.is_anomalous_incursions_scenario(scen_key):
             try:
-                from mechanics.world.anomalous_events import is_anomalous_scene_entity
+                from mechanics.world.events.anomalous import is_anomalous_scene_entity
                 if is_anomalous_scene_entity(ent_name, session=session, current_npcs=outcome.get("npcs_present") if isinstance(outcome, dict) else None):
                     ent_type = "anomaly"
             except Exception:
@@ -4308,8 +4308,8 @@ def _reduce_entities_and_gifts(session_id: int, session: dict, outcome: dict, pa
 
 def _reduce_media_capture(session_id: int, session: dict, party: list, outcome: dict, actions: list, scen_key: str, items_gained_by_user: dict):
     """Extracted Phase 2B Reducer for Smartphone Media Capture."""
-    from mechanics.system.phone import scenario_has_smartphone
-    from mechanics.narrative.intent import classify_action_intent, IntentCategory, IntentContext
+    from mechanics.phone import scenario_has_smartphone
+    from mechanics.narrative.scene.intent import classify_action_intent, IntentCategory, IntentContext
     from mechanics.items import create_digital_media_item
     if not scenario_has_smartphone(scen_key):
         return

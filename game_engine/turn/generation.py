@@ -10,7 +10,7 @@ from mechanics.world.locations import *
 from mechanics.characters.persona import *
 from mechanics.characters.persona.actor_card import *
 from mechanics.intimacy import *
-from mechanics.narrative.intent import *
+from mechanics.narrative.scene.intent import *
 from game_engine.core import VALID_STATS, is_nsfw_scenario
 from game_engine.schemas import CLASSIFY_SCHEMA
 from config import LLM_OPENING_TIMEOUT, LLM_PASS1_TIMEOUT, LLM_REQUEST_TIMEOUT
@@ -251,7 +251,7 @@ async def generate_opening_scene(session: dict, party: list) -> OpeningScene:
     from mechanics.characters.physical_state import build_physical_prompt_block, init_default_physical_state
 
     from mechanics.system.time_engine import format_llm_time_context
-    from mechanics.world.schedules import get_time_block_key
+    from mechanics.world.presence.schedules import get_time_block_key
 
     def _prepare_opening_scene_db_bundle(
         init_suggested_loc: str,
@@ -352,7 +352,7 @@ async def generate_opening_scene(session: dict, party: list) -> OpeningScene:
             if session.get("id") and arch_key != "in_media_res":
                 try:
                     from mechanics.characters.rosters.population_seeder import is_population_seeding_supported
-                    from mechanics.world.presence_resolver import resolve_node_presence
+                    from mechanics.world.presence.presence_resolver import resolve_node_presence
                     open_nid = str(session.get("current_node_id") or locked_nid or "").strip()
                     if open_nid and is_population_seeding_supported(scen_key):
                         open_loc = str(session.get("current_location") or sug_loc or "")
@@ -904,7 +904,7 @@ async def generate_opening_scene(session: dict, party: list) -> OpeningScene:
 
         if active_enemies:
 
-            from mechanics.narrative.choice_generator import generate_categorized_combat_actions
+            from mechanics.narrative.scene.choice_generator import generate_categorized_combat_actions
 
             cat = generate_categorized_combat_actions(
 
@@ -1075,7 +1075,7 @@ def _fast_path_classify_ambient_action(action_text: str, ctx: Any = None, parsed
     combat attacks, and clear single-verb general actions).
     Returns structured action dict if eligible, or None if routing to LLM is required.
     """
-    from mechanics.narrative.intent import classify_action_intent, IntentCategory
+    from mechanics.narrative.scene.intent import classify_action_intent, IntentCategory
 
     words = action_text.strip().split()
     act_low = action_text.lower()
@@ -1490,12 +1490,12 @@ def _collect_local_quest_beats_for_classifier(
 
 async def classify_custom_action(session: dict, char: dict, inventory: list, action_text: str) -> dict:
 
-    from mechanics.narrative.intent import classify_action_intent, IntentCategory, IntentContext
+    from mechanics.narrative.scene.intent import classify_action_intent, IntentCategory, IntentContext
     from mechanics.system.input_sanitizer import fence_player_action
 
     cur_npcs = [game_engine._get_npc_name(n) for n in (session.get("current_npcs") or []) if n]
 
-    from mechanics.world.mobility import get_session_dialogue_partners
+    from mechanics.world.venues.mobility import get_session_dialogue_partners
 
     dp_list = get_session_dialogue_partners(session)
 

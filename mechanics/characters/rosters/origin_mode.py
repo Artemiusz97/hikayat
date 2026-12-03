@@ -255,7 +255,7 @@ def resolve_starting_faction_for_origin(origin_mode: Any, requested_faction: Any
 
 
 def is_weekday(current_day: int) -> bool:
-    from mechanics.world.world_schedule import is_weekend
+    from mechanics.world.presence.world_schedule import is_weekend
     return not is_weekend(int(current_day or 1))
 
 

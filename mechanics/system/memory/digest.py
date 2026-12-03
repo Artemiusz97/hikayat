@@ -72,8 +72,8 @@ _DIALOGUE_EXIT_KEYWORDS = frozenset({
 
 def is_arc_boundary_event(session: dict, actions: list, outcome: dict) -> bool:
     """Return True strictly when a narrative arc boundary (travel, dialogue exit, or sub-quest completion) occurred."""
-    from mechanics.narrative.intent import is_conversational_exit
-    from mechanics.world.mobility import get_session_dialogue_partners
+    from mechanics.narrative.scene.intent import is_conversational_exit
+    from mechanics.world.venues.mobility import get_session_dialogue_partners
 
     for a in (actions or []):
         label_lower = str(a.get("label", "")).lower()

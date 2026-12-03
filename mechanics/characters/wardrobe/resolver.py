@@ -10,7 +10,7 @@ player cosmetic sync.
 
 from typing import Any, Iterable, Mapping
 
-from mechanics.world.world_schedule import is_weekend
+from mechanics.world.presence.world_schedule import is_weekend
 
 from .catalog import build_npc_wardrobe_presets
 from .constants import (

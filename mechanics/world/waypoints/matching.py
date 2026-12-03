@@ -104,12 +104,12 @@ def _minutes_until_next_shift_open(
     npc_record: Optional[dict] = None,
     current_day: int = 1,
 ) -> int:
-    from mechanics.world.anchor_schedule import (
+    from mechanics.world.presence.anchor_schedule import (
         SHIFT_PROFILES,
         _effective_shift_windows,
         _normalize_shift_profile,
     )
-    from mechanics.world.world_schedule import is_weekend
+    from mechanics.world.presence.world_schedule import is_weekend
 
     eff_rec = npc_record if isinstance(npc_record, dict) else {}
     rec_basic = eff_rec.get("basic_info") if isinstance(eff_rec.get("basic_info"), dict) else {}
@@ -174,7 +174,7 @@ def _resolve_sanctuary_node_in_memory(nodes_by_id: dict) -> str:
         _SANCTUARY_EXCLUDED_KEYWORDS,
         _SANCTUARY_PREFERRED_KEYWORDS,
     )
-    from mechanics.world.venue_templates import parse_node_state
+    from mechanics.world.venues.venue_templates import parse_node_state
 
     nodes = [n for n in nodes_by_id.values() if isinstance(n, dict)]
     if not nodes:
@@ -207,7 +207,7 @@ def _apply_in_memory_commitment_override(
     current_minute: int,
     nodes_by_id: dict,
 ) -> tuple[str, str]:
-    from mechanics.world.presence_graph import format_node_display_label, slugify_key
+    from mechanics.world.presence.presence_graph import format_node_display_label, slugify_key
 
     tokens: set[str] = set()
     for raw in (npc_dict.get("npc_id"), npc_dict.get("npc_key"), npc_dict.get("name"), target_npc):
@@ -304,13 +304,13 @@ def _resolve_waypoint_scheduled_location_in_memory(
     from mechanics.world.locations.realty_catalog import is_anomalous_realty_scenario
     from mechanics.world.locations.residence_fog import SHARED_ABSTRACT_RESIDENCE_NODE
     from mechanics.world.locations.residences import resolve_spare_key_evening_visit_node
-    from mechanics.world.npc_schedule import (
+    from mechanics.world.presence.npc_schedule import (
         get_detailed_npc_time_phase,
         get_npc_schedule,
         get_npc_schedule_node_ids,
     )
-    from mechanics.world.presence_graph import format_node_display_label, resolve_node_id_in_memory
-    from mechanics.world.schedule_blocks import get_time_block_key
+    from mechanics.world.presence.presence_graph import format_node_display_label, resolve_node_id_in_memory
+    from mechanics.world.presence.schedule_blocks import get_time_block_key
 
     if active_commitments is not None:
         ov_loc, ov_nid = _apply_in_memory_commitment_override(
@@ -401,7 +401,7 @@ def _resolve_waypoint_scheduled_location_in_memory(
         role = str(npc_dict.get("role") or basic.get("role") or npc_dict.get("occupation") or "").lower()
         if crisis_events and not any(w in role for w in ("inquisitor", "enforcer", "warden", "sentinel", "occupier")):
             try:
-                from mechanics.world.world_events.modifiers import is_node_locked_by_event
+                from mechanics.world.events.modifiers import is_node_locked_by_event
                 sanctuary_nid = _resolve_sanctuary_node_in_memory(nodes_by_id)
                 sanc_target_nid = sanctuary_nid
                 open_rooms = [
@@ -523,10 +523,10 @@ def get_waypoint_npc_schedule_info(
         if session is None:
             session = db.get_session(session_id) or {}
         scen_key = str(session.get("scenario") or "fantasy")
-        from mechanics.world.world_schedule import get_scenario_wake_minute
-        from mechanics.world.npc_schedule import get_npc_scheduled_location, get_detailed_npc_time_phase
-        from mechanics.world.anchor_schedule import is_npc_on_active_shift, resolve_anchor_schedule_nodes
-        from mechanics.world.schedule_blocks import get_time_block_key
+        from mechanics.world.presence.world_schedule import get_scenario_wake_minute
+        from mechanics.world.presence.npc_schedule import get_npc_scheduled_location, get_detailed_npc_time_phase
+        from mechanics.world.presence.anchor_schedule import is_npc_on_active_shift, resolve_anchor_schedule_nodes
+        from mechanics.world.presence.schedule_blocks import get_time_block_key
         wake_min = int(get_scenario_wake_minute(scen_key) or 420)
         safe_min = int(curr_min or 0) % 1440
         phase_key = get_detailed_npc_time_phase(safe_min, current_day=curr_day, scen_key=scen_key)
@@ -637,7 +637,7 @@ def get_waypoint_npc_schedule_info(
         v_phases = [str(p).lower() for p in (wp.get("valid_time_phases") or [])]
         night_allowed = any(p in ("night", "midnight") for p in v_phases)
         if not night_allowed and npc_record:
-            from mechanics.world.schedules import is_npc_nocturnal_or_night_shift
+            from mechanics.world.presence.schedules import is_npc_nocturnal_or_night_shift
             night_allowed = is_npc_nocturnal_or_night_shift(
                 npc_record, scen_key=scen_key, current_day=curr_day, session_id=None
             )
@@ -667,15 +667,15 @@ def get_waypoint_npc_schedule_info(
                 wp_node_id = str(wp.get("target_node_id") or "").strip()
                 if not wp_node_id and static_loc:
                     if nodes_by_id is not None:
-                        from mechanics.world.presence_graph import resolve_node_id_in_memory
+                        from mechanics.world.presence.presence_graph import resolve_node_id_in_memory
                         wp_node_id = resolve_node_id_in_memory(static_loc, nodes_by_id, prefer_facility=True)
                     else:
                         wp_node_id = str(db.resolve_node_id_from_location(session_id, static_loc, prefer_facility=True) or "").strip()
                 work_nid = str(npc_record.get("workplace_node_id") or "").strip()
                 at_pinned_venue = bool(wp_node_id and sched_nid_now and sched_nid_now == wp_node_id)
 
-                from mechanics.world.anchor_schedule import _parse_roaming_route
-                from mechanics.world.presence_doorbell import resolve_sleep_windows
+                from mechanics.world.presence.anchor_schedule import _parse_roaming_route
+                from mechanics.world.presence.presence_doorbell import resolve_sleep_windows
                 sleep_wins = resolve_sleep_windows(npc_record, scen_key)
                 in_shift_sleep = any(s <= safe_min < e for s, e in sleep_wins)
                 is_nocturnal_vendor = (
@@ -875,7 +875,7 @@ def resolve_waypoint_target_npc(session_id: int, wp: dict) -> str:
 
         stage_low = stage_label.lower()
 
-        from mechanics.world.mobility import get_session_dialogue_partners
+        from mechanics.world.venues.mobility import get_session_dialogue_partners
         dps = get_session_dialogue_partners(session) or []
         for dp in dps:
             dp_clean = str(dp).strip()
@@ -997,7 +997,7 @@ def is_waypoint_npc_present_in_scene(
                 return True
             return False
 
-        from mechanics.world.mobility import get_session_dialogue_partners
+        from mechanics.world.venues.mobility import get_session_dialogue_partners
         dps = get_session_dialogue_partners(session) or []
         for dp in dps:
             if _matches_npc(str(dp)):
@@ -1151,7 +1151,7 @@ def try_advance_on_arrival(session_id: int, quest_id: str, sub_obj_id: Optional[
             at_stage1 = bool(ci.get("matching_open_sources"))
         if at_stage1:
             try:
-                from mechanics.narrative.threat_clock import mark_chapter_clock_engaged
+                from mechanics.narrative.quests.threat_clock import mark_chapter_clock_engaged
                 mark_chapter_clock_engaged(session_id, quest_id)
             except Exception:
                 pass
@@ -1160,7 +1160,7 @@ def try_advance_on_arrival(session_id: int, quest_id: str, sub_obj_id: Optional[
     # Spatial Graph & Hierarchy Matching
     session = db.get_session(session_id)
     curr_min = session.get("current_minute", 480) if session else 480
-    from mechanics.narrative.blueprints import evaluate_waypoint_time_window
+    from mechanics.narrative.quests.blueprints import evaluate_waypoint_time_window
     time_eval = evaluate_waypoint_time_window(curr_min, waypoint.get("valid_time_phases"))
     if not time_eval.get("is_valid", True):
         return None
@@ -1309,7 +1309,7 @@ def check_action_matches_waypoint(
     act_lower = str(action_text or "").lower()
 
     # Movement and travel actions must NOT complete interaction/skill check waypoints
-    from mechanics.narrative.intent import is_travel_action, is_conversational_action
+    from mechanics.narrative.scene.intent import is_travel_action, is_conversational_action
     if is_travel_action(action_text):
         return False
 
@@ -1381,7 +1381,7 @@ def does_action_target_waypoint(
     if _act_int in ("movement", "travel", "fast_travel", "move") or _act_ctype == "travel":
         return None
     if action_text and str(waypoint.get("completion_trigger") or "").lower() != "arrival":
-        from mechanics.narrative.intent import is_travel_action
+        from mechanics.narrative.scene.intent import is_travel_action
         if is_travel_action(action_text):
             return None
     is_rumor_inq_act = (

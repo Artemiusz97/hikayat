@@ -104,7 +104,7 @@ def _preload_choice_view_data(
     if not in_combat:
         from catalogs.scenario_data import is_mechanic_enabled
         if is_mechanic_enabled(scen_key, "contact_list") or is_mechanic_enabled(scen_key, "relationship_meter"):
-            from mechanics.world.mobility import get_session_dialogue_partners
+            from mechanics.world.venues.mobility import get_session_dialogue_partners
             dialogue_partners = get_session_dialogue_partners(sess)
             if dialogue_partners:
                 if is_sync:
@@ -514,7 +514,7 @@ class ChoiceView(SessionRestrictedView):
         self.in_combat = is_in_combat(session)
 
         if self.in_combat:
-            from mechanics.narrative.choice_generator import generate_categorized_combat_actions
+            from mechanics.narrative.scene.choice_generator import generate_categorized_combat_actions
             from mechanics.stealth import is_actor_combat_vanished
             inv = actor_inv if actor_inv is not None else (db.get_inventory(turn_user_id) if turn_user_id else [])
             self._actor_inv = inv
@@ -612,7 +612,7 @@ class ChoiceView(SessionRestrictedView):
         if len(self.children) < 25:
             self.add_item(examine_btn)
 
-        from mechanics.system.phone import scenario_has_smartphone, get_phone_branding
+        from mechanics.phone import scenario_has_smartphone, get_phone_branding
         if scenario_has_smartphone(scen_key) and not self.in_combat:
             phone_lang = str(
                 (self._actor_settings.get("ui_language") if isinstance(self._actor_settings, dict) else "")
@@ -672,7 +672,7 @@ class ChoiceView(SessionRestrictedView):
         # Dynamic Conversant Profile Shortcut Button
         from catalogs.scenario_data import is_mechanic_enabled
         if not self.in_combat and (is_mechanic_enabled(scen_key, "contact_list") or is_mechanic_enabled(scen_key, "relationship_meter")):
-            from mechanics.world.mobility import get_session_dialogue_partners
+            from mechanics.world.venues.mobility import get_session_dialogue_partners
             dialogue_partners = get_session_dialogue_partners(session)
             if dialogue_partners:
                 char_id = actor_char.get("id", 0) if actor_char else 0
@@ -931,7 +931,7 @@ class ChoiceView(SessionRestrictedView):
             party_loadout = [(self.actor_char, inv)]
             current_loc = self.session.get("current_location", "area") if self.session else "area"
             scen_key = self.session.get("scenario", "fantasy")
-            from mechanics.narrative.choice_generator import generate_categorized_combat_actions
+            from mechanics.narrative.scene.choice_generator import generate_categorized_combat_actions
             self.categorized = generate_categorized_combat_actions(party_loadout, monster, current_loc, scen_key, session=self.session)
 
             actor_settings = (await adb(db.get_settings, self.turn_user_id)) if self.turn_user_id else {}
@@ -1168,7 +1168,7 @@ class ChoiceView(SessionRestrictedView):
                 raise
 
     async def _phone_callback(self, interaction: discord.Interaction):
-        from mechanics.system.phone import build_phone_home_embed, PhoneMainView
+        from mechanics.phone import build_phone_home_embed, PhoneMainView
         embed = await adb(build_phone_home_embed, self.session_id, interaction.user.id)
         view = PhoneMainView(self.cog, self.session_id, interaction.user.id)
         try:
@@ -1359,7 +1359,7 @@ class SyncChoiceView(SessionRestrictedView):
         from mechanics.combat import is_in_combat
         self._is_combat = is_in_combat(session)
         if self._is_combat:
-            from mechanics.narrative.choice_generator import generate_categorized_combat_actions
+            from mechanics.narrative.scene.choice_generator import generate_categorized_combat_actions
             hostiles = session.get("nearby_enemies", [])
             living_hostiles = [m for m in hostiles if isinstance(m, dict) and m.get("hp", 1) > 0]
             target_enemy = living_hostiles[0] if living_hostiles else (hostiles[0] if hostiles else {"name": "Enemy", "stats": {}})
@@ -1434,7 +1434,7 @@ class SyncChoiceView(SessionRestrictedView):
         scen_key = session.get("scenario", "fantasy")
         in_combat = self._is_combat
 
-        from mechanics.system.phone import scenario_has_smartphone, get_phone_branding
+        from mechanics.phone import scenario_has_smartphone, get_phone_branding
         if scenario_has_smartphone(scen_key) and not in_combat:
             sync_phone_lang = str(
                 (self._actor_settings.get("ui_language") if isinstance(self._actor_settings, dict) else "")
@@ -1496,7 +1496,7 @@ class SyncChoiceView(SessionRestrictedView):
         # Dynamic Conversant Profile Shortcut Button
         from catalogs.scenario_data import is_mechanic_enabled
         if not in_combat and (is_mechanic_enabled(scen_key, "contact_list") or is_mechanic_enabled(scen_key, "relationship_meter")):
-            from mechanics.world.mobility import get_session_dialogue_partners
+            from mechanics.world.venues.mobility import get_session_dialogue_partners
             dialogue_partners = get_session_dialogue_partners(session)
             if dialogue_partners:
                 contacts = preloaded_contacts if preloaded_contacts is not None else db.get_contacts(session_id)
@@ -1529,7 +1529,7 @@ class SyncChoiceView(SessionRestrictedView):
             else:
                 await interaction.response.send_message(msg, ephemeral=True)
             return
-        from mechanics.system.phone import build_phone_home_embed, PhoneMainView
+        from mechanics.phone import build_phone_home_embed, PhoneMainView
         embed = await adb(build_phone_home_embed, self.session_id, interaction.user.id)
         view = PhoneMainView(self.cog, self.session_id, interaction.user.id)
         try:

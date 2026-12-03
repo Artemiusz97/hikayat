@@ -11,24 +11,24 @@ from db import adb
 from catalogs import namegen
 from catalogs import scenario_data
 from mechanics.system import skill_check
-from mechanics.narrative.blueprints import get_max_campaign_chapters
-from mechanics.narrative.bounty import evaluate_anomalous_bounty_eligibility
-from mechanics.narrative.campaign_spine import (
+from mechanics.narrative.quests.blueprints import get_max_campaign_chapters
+from mechanics.narrative.quests.bounty import evaluate_anomalous_bounty_eligibility
+from mechanics.narrative.quests.campaign_spine import (
     compile_chronicle_tapestry,
     compile_or_get_campaign_spine,
     select_chapter_storylet,
     update_campaign_ending_axes,
 )
-from mechanics.narrative.dossier_compiler import (
+from mechanics.narrative.scene.dossier_compiler import (
     compile_quest_dossier,
     infer_quest_family_tier,
 )
-from mechanics.narrative.quest_engines import (
+from mechanics.narrative.quests.quest_engines import (
     build_turn_in_rules,
     normalize_quest_locale,
     render_world_scar_spec,
 )
-from mechanics.world.world_events.engine import (
+from mechanics.world.events.engine import (
     resolve_world_scar_via_bounty,
     spawn_endless_mode_contracts,
     spawn_quest_world_scar,
@@ -185,7 +185,7 @@ def sync_waypoints_from_dossier(
         return db.get_quest_waypoints(session_id, quest_id, sub_obj_id=None) or []
 
     existing_wps = db.get_quest_waypoints(session_id, quest_id, sub_obj_id=None) or []
-    from mechanics.narrative.dossier_compiler import is_safe_sanctuary_location
+    from mechanics.narrative.scene.dossier_compiler import is_safe_sanctuary_location
     has_sanctuary_wp = any(is_safe_sanctuary_location(w.get("target_location", "")) for w in existing_wps)
     if existing_wps and not force_replace and len(existing_wps) >= 2 and not has_sanctuary_wp:
         return existing_wps
@@ -330,7 +330,7 @@ def sync_dossier_main_stage_advance(
         )
         if newly_completed and completed_stage_idx >= 1:
             try:
-                from mechanics.narrative.threat_clock import decrement_threat_clock
+                from mechanics.narrative.quests.threat_clock import decrement_threat_clock
                 decrement_threat_clock(session_id, quest_id, delta=1, turn_number=eff_t, conn=c)
                 saved = db.get_quest_dossier(session_id, quest_id, conn=c) or saved
             except Exception:
@@ -364,14 +364,14 @@ def heal_session_quests_on_load(session_id: int) -> bool:
     without DDL changes or N+1 query storms."""
     if not session_id:
         return False
-    from mechanics.narrative.campaign_spine import heal_campaign_spine_if_stale, _PLACEHOLDER_ACTOR_RE
-    from mechanics.narrative.chapter_plan import build_chapter_plan_candidates, is_clue_based_quest
-    from mechanics.narrative.dossier_compiler import (
+    from mechanics.narrative.quests.campaign_spine import heal_campaign_spine_if_stale, _PLACEHOLDER_ACTOR_RE
+    from mechanics.narrative.quests.chapter_plan import build_chapter_plan_candidates, is_clue_based_quest
+    from mechanics.narrative.scene.dossier_compiler import (
         format_short_venue_display,
         get_protected_quest_cast_names,
         populate_stage_clue_sources,
     )
-    from mechanics.narrative.threat_clock import build_initial_threat_clock
+    from mechanics.narrative.quests.threat_clock import build_initial_threat_clock
 
     spine = db.get_campaign_spine(session_id)
     active_dossiers = db.get_session_quest_dossiers(session_id, status_stage="compiled") or []
@@ -530,12 +530,12 @@ def heal_session_quests_on_load(session_id: int) -> bool:
 
 
 def _heal_story_dossier_atomic(session_id: int, dos: dict, spine: dict, rename_map: dict, needs_splice: bool, conn=None):
-    from mechanics.narrative.dossier_compiler import (
+    from mechanics.narrative.scene.dossier_compiler import (
         build_spliced_mid_stage,
         format_short_venue_display,
         get_protected_quest_cast_names,
     )
-    from mechanics.narrative.campaign_spine import _PLACEHOLDER_ACTOR_RE
+    from mechanics.narrative.quests.campaign_spine import _PLACEHOLDER_ACTOR_RE
     qid = str(dos["quest_id"])
     climax = dict(dos.get("climax_spec") or {})
     leads = [dict(l) for l in (dos.get("leads_graph") or [])]
@@ -685,7 +685,7 @@ def accept_bounty_contract(
             }
 
     from game_engine.quests import can_accept_side_bounty
-    from mechanics.narrative.spirit_court_bounties import (
+    from mechanics.narrative.quests.spirit_court_bounties import (
         can_accept_spirit_court_commission,
         is_spirit_court_quest,
     )
@@ -709,9 +709,9 @@ def accept_bounty_contract(
 
     q_notes = str(quest.get("quest_notes") or "")
     if "dossier_revealed:0" in q_notes:
-        from mechanics.narrative.bounty import parse_anomalous_quest_board_source
+        from mechanics.narrative.quests.bounty import parse_anomalous_quest_board_source
         from mechanics.social.factions.factions_engine import get_anomalous_faction_state
-        from mechanics.world.anomalous_events import reveal_anomaly_dossier
+        from mechanics.world.events.anomalous import reveal_anomaly_dossier
 
         board_src = str(parse_anomalous_quest_board_source(quest, session_id=session_id) or "").strip().lower()
         fac_st = get_anomalous_faction_state(session_id, user_id=eff_uid)
@@ -794,7 +794,7 @@ def accept_bounty_contract(
 
     if is_spirit_court_quest(quest):
         try:
-            from mechanics.narrative.spirit_court_bounties import record_spirit_court_commission_accepted
+            from mechanics.narrative.quests.spirit_court_bounties import record_spirit_court_commission_accepted
             record_spirit_court_commission_accepted(session_id, quest_id, turn_number=eff_turn)
         except Exception as _spc_exc:
             logger.warning("Failed to record accepted spirit commission %s for session %s: %s", quest_id, session_id, _spc_exc)
@@ -831,7 +831,7 @@ async def accept_bounty_contract_async(
         )
     if res.get("success"):
         dos_b = res.get("dossier") or {}
-        from mechanics.narrative.chapter_plan import (
+        from mechanics.narrative.quests.chapter_plan import (
             apply_chapter_plan_to_dossier,
             compile_or_apply_eager_quest_plan,
             is_full_arc_blueprint_eligible,
@@ -1281,7 +1281,7 @@ async def prewarm_chapter_ahead(
         eff_turn = db.infer_session_turn(sess)
 
         spine = await adb(compile_or_get_campaign_spine, session_id, scen_key=scen_key, lang=lang)
-        from mechanics.narrative.dossier_compiler import select_deconflicted_climax_location
+        from mechanics.narrative.scene.dossier_compiler import select_deconflicted_climax_location
         cand_venue, _ = await adb(
             select_deconflicted_climax_location,
             session_id,
@@ -1336,7 +1336,7 @@ async def prewarm_chapter_ahead(
 
         # Write strict validated AI ChapterPlan with 30s timeout & 1 repair retry (unlocked during LLM call)
         try:
-            from mechanics.narrative.chapter_plan import (
+            from mechanics.narrative.quests.chapter_plan import (
                 apply_chapter_plan_to_dossier,
                 generate_chapter_plan_with_resilience,
             )
@@ -1611,7 +1611,7 @@ def resolve_chapter_transition(
                 dossier_stage="compiled",
             )
             db.sync_quest_projection_from_dossier(session_id, next_sq_id, dossier=patched_dossier)
-            from mechanics.narrative.chapter_plan import (
+            from mechanics.narrative.quests.chapter_plan import (
                 is_full_arc_blueprint_eligible,
                 schedule_background_chapter_plan,
             )
@@ -1621,7 +1621,7 @@ def resolve_chapter_transition(
             refreshed_next_quest = db.get_quest_by_id(session_id, next_sq_id) or next_quest
         else:
             spine_for_next = db.get_campaign_spine(session_id) or spine
-            from mechanics.narrative.dossier_compiler import select_deconflicted_climax_location
+            from mechanics.narrative.scene.dossier_compiler import select_deconflicted_climax_location
             cand_venue, _ = select_deconflicted_climax_location(
                 session_id, "", family_tier="story", objective_hint=f"Chapter {next_ch}", scen_key=scen_key
             )
@@ -1674,7 +1674,7 @@ def resolve_chapter_transition(
                 scen_key=scen_key,
                 lang=lang,
             )
-            from mechanics.narrative.chapter_plan import (
+            from mechanics.narrative.quests.chapter_plan import (
                 is_full_arc_blueprint_eligible,
                 schedule_background_chapter_plan,
             )

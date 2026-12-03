@@ -23,7 +23,7 @@ from mechanics.social.relationships.relationships_engine import (
     is_unlocked_contact,
     safe_get_contacts,
 )
-from mechanics.world.routine_disclosure import (
+from mechanics.world.presence.routine_disclosure import (
     ROUTINE_BLOCKS,
     apply_known_routine_to_contact,
     build_known_routine_payload,

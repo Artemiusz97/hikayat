@@ -49,11 +49,11 @@ def create_contextual_story_quest_data(
         format_clean_location_prose,
         clean_narrative_location_arrows,
     )
-    from mechanics.narrative.quest_engines import (
+    from mechanics.narrative.quests.quest_engines import (
         normalize_quest_locale,
         render_optional_objective_template,
     )
-    from mechanics.narrative.campaign_spine import (
+    from mechanics.narrative.quests.campaign_spine import (
         PEAK_CHAPTERS,
         _build_universal_chapters_blueprint,
         _default_ending_axes,
@@ -61,7 +61,7 @@ def create_contextual_story_quest_data(
         compile_or_get_campaign_spine,
         select_chapter_storylet,
     )
-    from mechanics.narrative.blueprints import get_blueprint_for_archetype
+    from mechanics.narrative.quests.blueprints import get_blueprint_for_archetype
 
     eff_lang = normalize_quest_locale(raw_lang)
 
@@ -76,7 +76,7 @@ def create_contextual_story_quest_data(
             p_res = resolve_session_location_tokens(session_id, p, scen_key)
             avail_locs_list.append(f"{z_res} ➔ {p_res}")
 
-    from mechanics.narrative.dossier_compiler import is_safe_sanctuary_location
+    from mechanics.narrative.scene.dossier_compiler import is_safe_sanctuary_location
     danger_locs = [l for l in avail_locs_list if not is_safe_sanctuary_location(l)]
     field_locs = danger_locs if danger_locs else avail_locs_list
 
@@ -206,7 +206,7 @@ def create_contextual_story_quest_data(
 
     if scenario_data.is_anomalous_incursions_scenario(scen_key):
         try:
-            from mechanics.narrative.blueprints import generate_anomalous_campaign_blueprint
+            from mechanics.narrative.quests.blueprints import generate_anomalous_campaign_blueprint
             bp = generate_anomalous_campaign_blueprint(session_id, sess_dict)
             anomaly = bp.get("world_ending_anomaly") or {}
             ent_name = str(anomaly.get("name") or "")
@@ -493,7 +493,7 @@ async def generate_story_quest(session_id: int, session: dict, chapter_num: int,
             avail_locs_list.append(f"{z} -> {p}")
     avail_locs_text = ", ".join(avail_locs_list[:12]) if avail_locs_list else loc
 
-    from mechanics.narrative.blueprints import get_max_campaign_chapters, generate_anomalous_campaign_blueprint
+    from mechanics.narrative.quests.blueprints import get_max_campaign_chapters, generate_anomalous_campaign_blueprint
     max_chapters = get_max_campaign_chapters(scen_key)
     is_anom_story = scenario_data.is_anomalous_incursions_scenario(scen_key)
 
@@ -916,7 +916,7 @@ def apply_quest_update(session_id: int, quest_update: dict, party_user_ids: list
                 if new_added >= 1:
                     newly_discovered_clue = c
                     try:
-                        from mechanics.narrative.clues import categorize_clue
+                        from mechanics.narrative.quests.clues import categorize_clue
                         cur_loc = session.get("current_location", "") if session else ""
                         db.add_session_clue(
                             session_id=session_id,
@@ -1028,7 +1028,7 @@ def apply_quest_update(session_id: int, quest_update: dict, party_user_ids: list
                 if not newly_discovered_clue:
                     newly_discovered_clue = clue_cand
                 try:
-                    from mechanics.narrative.clues import categorize_clue
+                    from mechanics.narrative.quests.clues import categorize_clue
                     cur_loc = session.get("current_location", "") if session else ""
                     db.add_session_clue(
                         session_id=session_id,
@@ -1262,7 +1262,7 @@ def evaluate_quest_state_predicates(
     - NEUTRALIZATION / ESCORT quests: handles NPCStatusChangedEvent to advance waypoints if target NPC status changed.
     Returns list of notification/update dicts.
     """
-    from mechanics.narrative.blueprints import (
+    from mechanics.narrative.quests.blueprints import (
         get_blueprint_for_archetype,
         infer_required_item_and_count_from_text,
         find_matching_inventory_items_for_quest,
@@ -1464,7 +1464,7 @@ def grant_stage_acquisition_item_if_needed(
     if completed_stage_index >= total_stages:
         return None
 
-    from mechanics.narrative.blueprints import (
+    from mechanics.narrative.quests.blueprints import (
         get_blueprint_for_archetype,
         infer_required_item_and_count_from_text,
         find_matching_inventory_items_for_quest,
@@ -1543,7 +1543,7 @@ def consume_quest_delivery_item_if_needed(
     if not sub_obj and q_full and q_full.get("delivery_consumed"):
         return None
 
-    from mechanics.narrative.blueprints import (
+    from mechanics.narrative.quests.blueprints import (
         get_blueprint_for_archetype,
         infer_required_item_and_count_from_text,
         find_matching_inventory_items_for_quest,
@@ -1626,7 +1626,7 @@ def send_quest_comms_message(
     Sends a scenario-appropriate Phone DM / Guild Courier message, persists it to phone_messages,
     and returns the narrator directive string (truthy on success, None on failure).
     """
-    from mechanics.narrative.blueprints import format_quest_comms_message
+    from mechanics.narrative.quests.blueprints import format_quest_comms_message
     if not session_id or not sender_npc_id:
         return None
     try:
@@ -1658,7 +1658,7 @@ def trigger_stage2_midquest_comms_if_eligible(
     Checks if a quest has advanced to Stage >= 2 and dispatches the mid-quest tactical intel or plea DM.
     Returns the narrator directive string when sent (truthy), or None if not eligible.
     """
-    from mechanics.narrative.blueprints import has_quest_note_flag
+    from mechanics.narrative.quests.blueprints import has_quest_note_flag
     from db.quests import append_quest_note_flag_in_db
     qid = quest.get("quest_id", "")
     if not qid:
@@ -1718,7 +1718,7 @@ def apply_quest_approach_effects(
     Spare/Fake-Death contact & lorebook updates, or Counter-Offer Betrayal).
     Returns dict with optional 'directive', 'terminated_by_betrayal', etc.
     """
-    from mechanics.narrative.blueprints import calculate_quest_buyout_cost
+    from mechanics.narrative.quests.blueprints import calculate_quest_buyout_cost
     app = (approach or "").lower()
     qid = quest.get("quest_id", "")
     lead_uid = party_user_ids[0] if party_user_ids else 1
@@ -1828,7 +1828,7 @@ def apply_quest_approach_effects(
         sess_chk = session if isinstance(session, dict) else (db.get_session(session_id) or {})
         scen_chk = str(sess_chk.get("scenario") or "fantasy")
         if scenario_data.is_anomalous_incursions_scenario(scen_chk):
-            from mechanics.world.anomalous_events import (
+            from mechanics.world.events.anomalous import (
                 is_non_hostile_entity_containment_waypoint,
                 extract_non_hostile_entity_name,
                 record_contained_anomaly_to_vault_log,
@@ -1836,7 +1836,7 @@ def apply_quest_approach_effects(
                 reveal_anomaly_dossier,
                 handle_secured_object_anomaly_conversion,
             )
-            from mechanics.world.anomaly_engine import parse_blueprint_from_notes
+            from mechanics.world.anomalies.anomaly_engine import parse_blueprint_from_notes
             so_id_val = waypoint.get("sub_obj_id") if isinstance(waypoint, dict) and waypoint.get("sub_obj_id") is not None else (sub_obj.get("id") if isinstance(sub_obj, dict) else None)
             all_wps_chk = db.get_quest_waypoints(session_id, qid, so_id_val) or []
             wp_stage_idx = int((waypoint or {}).get("stage_index", 1) or 1)
@@ -1846,7 +1846,7 @@ def apply_quest_approach_effects(
 
             if app in ("nh_persuade", "nh_calm", "nh_outwit", "nh_environment", "folklore_offering_rite") or is_non_hostile_entity_containment_waypoint(waypoint, all_wps=all_wps_chk, sub_obj=sub_obj, quest=quest):
                 from db.quests import append_quest_note_flag_in_db
-                from mechanics.world.folklore_mechanics import consume_folklore_offering_item, find_matching_offering_in_inventory
+                from mechanics.world.folklore.folklore_mechanics import consume_folklore_offering_item, find_matching_offering_in_inventory
                 ent_nm = extract_non_hostile_entity_name(quest, sub_obj)
                 method_map = {
                     "nh_persuade": "Persuaded & Contained Willingly",
@@ -1948,12 +1948,12 @@ def apply_quest_failure_consequences(
             pass
     if reason in ("entity_escaped", "killed_non_hostile_target"):
         try:
-            from mechanics.world.anomalous_events import (
+            from mechanics.world.events.anomalous import (
                 _prune_anomaly_from_scene_npcs,
                 extract_non_hostile_entity_name,
                 get_blueprint_alias_names,
             )
-            from mechanics.world.anomaly_engine import parse_blueprint_from_notes
+            from mechanics.world.anomalies.anomaly_engine import parse_blueprint_from_notes
             _fail_bp = parse_blueprint_from_notes(str(quest.get("quest_notes") or "")) or {}
             _fail_names = get_blueprint_alias_names(_fail_bp, extract_non_hostile_entity_name(quest))
             _prune_anomaly_from_scene_npcs(
@@ -2271,7 +2271,7 @@ def check_and_expire_overdue_quests(
                             (new_prog, time.time(), session_id, qid)
                         )
                 # Phase 4 Comms: Send 24h deadline reminder warning DM
-                from mechanics.narrative.blueprints import has_quest_note_flag
+                from mechanics.narrative.quests.blueprints import has_quest_note_flag
                 from db.quests import append_quest_note_flag_in_db
                 q_notes = str(q.get("quest_notes") or "")
                 if not has_quest_note_flag(q_notes, "deadline_dm_sent"):
@@ -2361,7 +2361,7 @@ def _resolve_pre_turn_quests_impl(
         does_action_target_waypoint,
         get_story_quest_climax_location,
     )
-    from mechanics.narrative.blueprints import classify_choice_approach
+    from mechanics.narrative.quests.blueprints import classify_choice_approach
     from mechanics.system.skill_check import is_check_success
 
     session_id = session.get("id") or 0
@@ -2516,7 +2516,7 @@ def _resolve_pre_turn_quests_impl(
                     if not res_adv.get("all_stages_complete"):
                         if ("anomaly_bp:" in str(q.get("quest_notes") or "") or "anomaly_blueprint:" in str(q.get("quest_notes") or "")) and "dossier_revealed:1" not in str(q.get("quest_notes") or ""):
                             try:
-                                from mechanics.world.anomalous_events import reveal_anomaly_dossier
+                                from mechanics.world.events.anomalous import reveal_anomaly_dossier
                                 reveal_anomaly_dossier(session_id, quest_id=qid)
                             except Exception:
                                 pass
@@ -2552,7 +2552,7 @@ def _resolve_pre_turn_quests_impl(
                         continue
                     if act_approach.startswith(("anomaly_inquiry", "anomaly_pattern", "question_trap")) or bool(fa.get("is_anomaly_inquiry")):
                         try:
-                            from mechanics.world.anomalous_events import resolve_anomaly_dialogue_inquiry
+                            from mechanics.world.events.anomalous import resolve_anomaly_dialogue_inquiry
                             _fa_freeform = str(
                                 fa.get("raw_text")
                                 or ("" if fa.get("_server_stamped") else (fa.get("text") or fa.get("label") or ""))
@@ -2634,7 +2634,7 @@ def _resolve_pre_turn_quests_impl(
                                     logger.debug("Key clue claim sync failed: %s", _kc_err)
                             elif persist_db and session_id and q.get("is_story_quest"):
                                 try:
-                                    from mechanics.narrative.threat_clock import mark_chapter_clock_engaged
+                                    from mechanics.narrative.quests.threat_clock import mark_chapter_clock_engaged
                                     mark_chapter_clock_engaged(session_id, qid)
                                 except Exception:
                                     pass
@@ -2732,7 +2732,7 @@ def _resolve_pre_turn_quests_impl(
                             if not res_so.get("all_stages_complete"):
                                 if ("anomaly_bp:" in str(q.get("quest_notes") or "") or "anomaly_blueprint:" in str(q.get("quest_notes") or "")) and "dossier_revealed:1" not in str(q.get("quest_notes") or ""):
                                     try:
-                                        from mechanics.world.anomalous_events import reveal_anomaly_dossier
+                                        from mechanics.world.events.anomalous import reveal_anomaly_dossier
                                         reveal_anomaly_dossier(session_id, quest_id=qid)
                                     except Exception:
                                         pass
@@ -2776,7 +2776,7 @@ def _resolve_pre_turn_quests_impl(
                                 break
                             if act_approach.startswith(("anomaly_inquiry", "anomaly_pattern", "question_trap")) or bool(fa.get("is_anomaly_inquiry")):
                                 try:
-                                    from mechanics.world.anomalous_events import resolve_anomaly_dialogue_inquiry
+                                    from mechanics.world.events.anomalous import resolve_anomaly_dialogue_inquiry
                                     _fa_so_freeform = str(
                                         fa.get("raw_text")
                                         or ("" if fa.get("_server_stamped") else (fa.get("text") or fa.get("label") or ""))
@@ -2862,7 +2862,7 @@ def _resolve_pre_turn_quests_impl(
                                             logger.debug("Sub-obj key clue claim sync failed: %s", _kc_so_err)
                                     elif persist_db and session_id and q.get("is_story_quest"):
                                         try:
-                                            from mechanics.narrative.threat_clock import mark_chapter_clock_engaged
+                                            from mechanics.narrative.quests.threat_clock import mark_chapter_clock_engaged
                                             mark_chapter_clock_engaged(session_id, qid)
                                         except Exception:
                                             pass
@@ -2919,7 +2919,7 @@ def _resolve_pre_turn_quests_impl(
                                                     logger.debug("Intermediate stage dossier sync failed: %s", _sync_mid_err)
                                             elif so_id != 0 and ("investigat" in stg_arch or "clue" in stg_arch) and comp_st >= 1:
                                                 try:
-                                                    from mechanics.narrative.clues import categorize_clue
+                                                    from mechanics.narrative.quests.clues import categorize_clue
                                                     c_lead = f"Evidence fragment uncovered during '{so.get('text', '')}'"
                                                     db.add_session_clue(
                                                         session_id=session_id,
@@ -3054,7 +3054,7 @@ def _resolve_pre_turn_quests_impl(
                             c_lead = f"Discovered lead: {t_text}"
                     if c_lead and session_id:
                         try:
-                            from mechanics.narrative.clues import categorize_clue
+                            from mechanics.narrative.quests.clues import categorize_clue
                             cur_ch = int(session.get("current_chapter") or session.get("chapter") or 1) if session else 1
                             cid = db.add_session_clue(
                                 session_id=session_id,
@@ -3205,7 +3205,7 @@ def _resolve_pre_turn_quests_impl(
         }
         reward_notices.append(notice)
         try:
-            from mechanics.world.world_events import on_quest_or_bounty_completed
+            from mechanics.world.events import on_quest_or_bounty_completed
             c_day, c_min, _ = db.get_session_time(session_id)
             sess_snap = db.get_session(session_id) or {}
             on_quest_or_bounty_completed(
@@ -3233,7 +3233,7 @@ def _resolve_pre_turn_quests_impl(
     if session_id and is_deduce_action:
         if is_success:
             try:
-                from mechanics.narrative.clues import evaluate_clue_deduction
+                from mechanics.narrative.quests.clues import evaluate_clue_deduction
                 scen_k = session.get("scenario", "fantasy") if session else "fantasy"
                 matched_deduction = None
                 explicit_pair = fa.get("clue_pair_ids")
@@ -3391,7 +3391,7 @@ def forfeit_side_bounty(
 
 def can_accept_side_bounty(session_id: int, quest: dict | None = None) -> bool:
     """Checks if session is below the max active side bounties concurrency cap of 3 (exempting mandatory dispatches, rumor leads, loyalty quests, and Spirit Court commissions)."""
-    from mechanics.narrative.spirit_court_bounties import (
+    from mechanics.narrative.quests.spirit_court_bounties import (
         can_accept_spirit_court_commission,
         is_spirit_court_quest,
     )

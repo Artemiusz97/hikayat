@@ -19,7 +19,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import db
 from catalogs import scenario_data
-from mechanics.world.locations.folklore_veil import (
+from mechanics.world.locations.spirit_realm.folklore_veil import (
     get_village_veil_status,
     load_folklore_villages_catalog,
 )

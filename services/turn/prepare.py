@@ -343,7 +343,7 @@ async def _reconcile_client_direct_choice(
     active_enemies = [e for e in enemies if isinstance(e, dict) and int(e.get("hp", 1) or 0) > 0]
     if active_enemies:
         try:
-            from mechanics.narrative.choice_generator import generate_categorized_combat_actions
+            from mechanics.narrative.scene.choice_generator import generate_categorized_combat_actions
             target_e = None
             if combat_target:
                 target_e = next(
@@ -619,7 +619,7 @@ async def _reconcile_client_direct_choice(
         )
     ):
         from mechanics.social.conversation.conversation_choices import build_pinned_leave_choice
-        from mechanics.world.mobility import get_session_dialogue_partners
+        from mechanics.world.venues.mobility import get_session_dialogue_partners
         active_dps = get_session_dialogue_partners(session)
         if active_dps:
             exit_card = build_pinned_leave_choice(active_dps)
@@ -803,7 +803,7 @@ async def _reconcile_client_direct_choice(
         and cleaned.get("site_id")
     ):
         try:
-            from mechanics.world.anomalous_sites import build_site_harvest_choices, build_site_puzzle_choices
+            from mechanics.world.anomalies.sites import build_site_harvest_choices, build_site_puzzle_choices
             _cur_day_s = int((session or {}).get("current_day", 1) or 1)
             _cur_min_s = _safe_minute((session or {}).get("current_minute"), 720)
             _cur_loc_s = str((session or {}).get("current_location") or "")
@@ -858,7 +858,7 @@ async def _reconcile_client_direct_choice(
         matched_pickup_raw = None
         matched_pickup_display = None
         try:
-            from mechanics.narrative.examine import _PICKABLE_PROP_KEYWORDS, _strip_item_tags
+            from mechanics.narrative.scene.examine import _PICKABLE_PROP_KEYWORDS, _strip_item_tags
 
             phys_pick = (
                 (session.get("physical_state") if isinstance(session, dict) else None)
@@ -940,7 +940,7 @@ async def _reconcile_client_direct_choice(
 
     inferred_stat = ""
     try:
-        from mechanics.narrative.intent import IntentCategory, classify_action_intent
+        from mechanics.narrative.scene.intent import IntentCategory, classify_action_intent
         parsed_intent = classify_action_intent(raw_lbl or "Act")
         p_cat = getattr(parsed_intent, "category", None)
         if p_cat in (
@@ -995,8 +995,8 @@ async def prepare_and_roll_action(
     NPC trait & intimate DC modifiers, and deterministic skill check rolling across Web and Discord.
     """
     from mechanics.system import skill_check
-    from mechanics.narrative.intent import classify_action_intent
-    from mechanics.world.mobility import get_session_dialogue_partners
+    from mechanics.narrative.scene.intent import classify_action_intent
+    from mechanics.world.venues.mobility import get_session_dialogue_partners
     from mechanics.magic.traits import get_combined_dc_modifiers
     from mechanics.intimacy import calculate_intimate_action_dc_modifier
 
@@ -1511,7 +1511,7 @@ async def prepare_and_roll_action(
                 and not game_engine.get_active_enemies(session)
             ):
                 try:
-                    from mechanics.world.anomalous_sites import match_freeform_puzzle_action
+                    from mechanics.world.anomalies.sites import match_freeform_puzzle_action
                     _matched_site_free = await adb(
                         match_freeform_puzzle_action,
                         int(session["id"]),
@@ -1651,7 +1651,7 @@ async def prepare_and_roll_action(
     _sleep_mode_chk = str(req_sleep_mode or chosen.get("sleep_mode") or "").strip().lower()
     _sleep_int_chk = str(chosen.get("intent") or req_intent or "").strip().lower()
     if _sleep_mode_chk in ("sleep", "nap") or _sleep_int_chk == "rest_sleep":
-        from mechanics.world.anomalous_sites.domain_rules import is_sleep_blocked_in_anomalous_zone
+        from mechanics.world.anomalies.sites.domain_rules import is_sleep_blocked_in_anomalous_zone
         _blocked_slp, _slp_reason = is_sleep_blocked_in_anomalous_zone(
             session_id=int(session_id or 0),
             location_name=str(session.get("current_location") or "") if isinstance(session, dict) else "",
@@ -2134,7 +2134,7 @@ async def prepare_and_roll_action(
     _domain_stat_bonus = 0
     if isinstance(session, dict) and session.get("id") and stat not in ("NONE", "FREE", "ITEM") and req_val > 0:
         try:
-            from mechanics.world.world_events.modifiers import (
+            from mechanics.world.events.modifiers import (
                 compute_event_dc_modifier,
                 compute_rumor_defensive_dc,
             )
@@ -2173,7 +2173,7 @@ async def prepare_and_roll_action(
         try:
             from catalogs import scenario_data as _ts_dom_sd
             if _ts_dom_sd.is_anomalous_incursions_scenario(session.get("scenario", "")):
-                from mechanics.world.anomalous_sites import compute_domain_skill_check_modifiers
+                from mechanics.world.anomalies.sites import compute_domain_skill_check_modifiers
                 _dom_chk = await adb(
                     compute_domain_skill_check_modifiers,
                     int(session["id"]),
@@ -2190,7 +2190,7 @@ async def prepare_and_roll_action(
 
     if isinstance(chosen, dict) and (chosen.get("intent") == "break_the_news" or chosen.get("_is_break_the_news")):
         try:
-            from mechanics.world.world_events.social_hooks import record_break_the_news_gossip
+            from mechanics.world.events.social_hooks import record_break_the_news_gossip
             _btn_npc = str(explicit_target or (target_candidates[0] if target_candidates else "")).strip()
             if _btn_npc and isinstance(session, dict) and session.get("id"):
                 await adb(
@@ -2306,7 +2306,7 @@ async def prepare_and_roll_action(
     stage2_custom_auto_fail = False
     if target_candidates and isinstance(session, dict):
         from mechanics.social.conversation.conversation_choices import get_npc_departure_states, is_convince_stay_action
-        from mechanics.narrative.intent import is_conversational_exit
+        from mechanics.narrative.scene.intent import is_conversational_exit
         dep_states = get_npc_departure_states(session)
         if dep_states:
             for dp_name in target_candidates:

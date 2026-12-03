@@ -169,7 +169,7 @@ def resolve_player_spell_action(
         elem_mult = get_elemental_multiplier({sp_dmg_t: 1.0}, m_armor, m_attrs)
         if is_anom_combat and isinstance(session, dict):
             try:
-                from mechanics.world.anomalous_sites.domain_rules import (
+                from mechanics.world.anomalies.sites.domain_rules import (
                     apply_domain_modifiers_to_combat_attrs,
                     evaluate_turn_domain_effects,
                 )

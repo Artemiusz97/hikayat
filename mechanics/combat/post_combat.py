@@ -511,7 +511,7 @@ def finalize_post_combat_state(
                         staged_pc_ops["collapse_realm_id"] = _anom_rid
                 if persist_db:
                     try:
-                        from mechanics.world.anomalous_sites import collapse_anomalous_site_on_extraction
+                        from mechanics.world.anomalies.sites import collapse_anomalous_site_on_extraction
                         collapse_anomalous_site_on_extraction(
                             int(session_id or 0),
                             str(session.get("current_node_id") or ""),
@@ -528,7 +528,7 @@ def finalize_post_combat_state(
                         "day": int(session.get("current_day", 1) or 1),
                         "turn": len(session.get("history") or []) + 1,
                     }
-                from mechanics.world.anomalous_events import resolve_anomalous_emergency_extraction
+                from mechanics.world.events.anomalous import resolve_anomalous_emergency_extraction
                 ext = resolve_anomalous_emergency_extraction(int(session_id or 0), int(lead_uid or 0), apply_vitals_to_db=False)
                 session["current_location"] = ext["destination_location"]
                 session["current_node_id"] = ext["destination_node_id"]

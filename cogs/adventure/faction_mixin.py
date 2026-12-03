@@ -279,7 +279,7 @@ class FactionMixin:
         if not hq_ok:
             await interaction.followup.send(hq_err, ephemeral=True)
             return
-        from mechanics.narrative.bounty import generate_faction_bounty_board, get_faction_rep_reward_from_quest
+        from mechanics.narrative.quests.bounty import generate_faction_bounty_board, get_faction_rep_reward_from_quest
         from cogs.adventure.views.quests import BountyBoardView
         bounties = await generate_faction_bounty_board(session, faction, force_refresh=False)
         

@@ -477,7 +477,7 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
         (isinstance(session, dict) and session.get("non_lethal_mode"))
         or any(isinstance(a, dict) and a.get("is_non_lethal") for a in (actions or []))
     )
-    from mechanics.world.folklore_mechanics import get_enemy_tether_state, try_resolve_zero_hp_tether
+    from mechanics.world.folklore.folklore_mechanics import get_enemy_tether_state, try_resolve_zero_hp_tether
 
     def _register_kill(m: Dict[str, Any]) -> None:
         if m.get("hp", 0) <= 0 and m["name"] not in dead_enemies and m["name"] not in yielded_enemies and m["name"] not in fled_enemies:

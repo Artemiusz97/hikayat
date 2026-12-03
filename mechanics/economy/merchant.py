@@ -412,7 +412,7 @@ def _build_folklore_catalog_shop_stock(
     scen_key: str,
 ) -> tuple[list[dict], str, list[str]]:
     """Builds deterministic standing-tiered shop stock, clerk name, and rumors for folklore enclave, 4-wing bazaar, & ranger shops."""
-    from mechanics.world.locations.folklore_veil import (
+    from mechanics.world.locations.spirit_realm.folklore_veil import (
         is_folklore_permission_token_name,
         load_folklore_villages_catalog,
     )
@@ -431,7 +431,7 @@ def _build_folklore_catalog_shop_stock(
     home_court = str(SPIRIT_COURT_MERCHANT_HOME_COURT.get(merchant_type) or m_cat.get("home_court") or "").strip().lower()
 
     if home_court in ("kitsune", "bunian", "ghoul"):
-        from mechanics.world.locations.folklore_spirit_realm import (
+        from mechanics.world.locations.spirit_realm.folklore_spirit_realm import (
             get_effective_village_standing,
             get_spirit_court_discount_multiplier,
         )
@@ -473,7 +473,7 @@ def _build_folklore_catalog_shop_stock(
         if sid:
             price_mult = get_spirit_court_discount_multiplier(sid, home_court)
     elif merchant_type == "crossroads_bazaar_merchant":
-        from mechanics.world.locations.folklore_spirit_realm import (
+        from mechanics.world.locations.spirit_realm.folklore_spirit_realm import (
             get_effective_village_standing,
             get_spirit_court_discount_multiplier,
         )
@@ -497,7 +497,7 @@ def _build_folklore_catalog_shop_stock(
             raw_items.append(lt_copy)
 
     if sid:
-        from mechanics.world.world_events.spirit_realm_events import has_active_spirit_event
+        from mechanics.world.events.spirit_realm_events import has_active_spirit_event
 
         is_nm_stall = bool(MERCHANT_ARCHETYPES.get(merchant_type, {}).get("is_night_market_stall") or merchant_type == "crossroads_bazaar_merchant")
         if is_nm_stall and has_active_spirit_event(sid, "evt_spirit_twin_moon_fair"):
@@ -627,7 +627,7 @@ def _inject_folklore_permission_tokens_into_shop_stock(
     if not scenario_data.is_anomalous_incursions_scenario(scen_key) and "urban_anomalies" not in scen_key.lower():
         return
 
-    from mechanics.world.locations.folklore_veil import load_folklore_villages_catalog
+    from mechanics.world.locations.spirit_realm.folklore_veil import load_folklore_villages_catalog
     cat = load_folklore_villages_catalog()
     tokens_meta = cat.get("permission_tokens") or {}
 
@@ -772,7 +772,7 @@ def _apply_world_event_shop_multiplier(ctx: dict, session: dict | None, is_phone
     if is_phone_shop or not isinstance(session, dict) or not session.get("id"):
         return ctx
     try:
-        from mechanics.world.world_events.modifiers import compute_merchant_event_multiplier
+        from mechanics.world.events.modifiers import compute_merchant_event_multiplier
         snap = session.get("_world_events_snapshot") or db.get_world_events_snapshot(int(session["id"]))
         loc_nid = str(session.get("current_node_id") or session.get("current_location_id") or "")
         ev_mult = compute_merchant_event_multiplier(snap, location_node_id=loc_nid)
@@ -933,7 +933,7 @@ def get_anomalous_shop_faction_context(
         except Exception:
             pass
 
-    from mechanics.world.anomalous_sites import is_outlaw_hq_subnode
+    from mechanics.world.anomalies.sites import is_outlaw_hq_subnode
 
     if shop_arch:
         pass
@@ -1462,7 +1462,7 @@ def _apply_anomalous_shop_overlays(
                     )
 
     if scenario_data.is_anomalous_incursions_scenario(scen_key):
-        from mechanics.world.folklore_mechanics import build_folklore_shop_stock_items
+        from mechanics.world.folklore.folklore_mechanics import build_folklore_shop_stock_items
 
         loc_low = str((session or {}).get("current_location") or "").lower()
         node_low = str((session or {}).get("current_node_id") or "").lower()
@@ -1659,7 +1659,7 @@ async def generate_merchant_shop(
                 active_hs_clerk = None
 
     if is_phone_shop or merchant_type == "online_merchant":
-        from mechanics.system.phone import get_phone_branding
+        from mechanics.phone import get_phone_branding
         branding = get_phone_branding(scen_key)
         shop_title = branding["shop_app_name"]
         system_prompt = (
@@ -2429,7 +2429,7 @@ def apply_merchant_encounter_result(session_id: int, encounter: dict | list | No
     present = bool(encounter.get("present"))
     scen_key = session.get("scenario", "") if session else ""
     from mechanics.world.locations import is_school_scenario, location_has_merchant_shop
-    from mechanics.world.venue_seeder import evaluate_shop_staff_availability, heal_stale_civic_hq_staff
+    from mechanics.world.venues.venue_seeder import evaluate_shop_staff_availability, heal_stale_civic_hq_staff
 
     if session_id and session:
         heal_stale_civic_hq_staff(session_id, scen_key=scen_key)
@@ -2496,7 +2496,7 @@ def compute_effective_shop_item_price(
     ctx = shop_ctx or {}
     base_price = int(item.get("price", 15) or 15) if isinstance(item, dict) else 15
     if isinstance(item, dict):
-        from mechanics.world.locations.folklore_veil import is_folklore_permission_token_name
+        from mechanics.world.locations.spirit_realm.folklore_veil import is_folklore_permission_token_name
         if item.get("is_permission_token") or is_folklore_permission_token_name(str(item.get("name") or "")):
             return discounted_price(base_price, int(discount_pct or 0))
     if ctx.get("is_monastic_free_shop"):

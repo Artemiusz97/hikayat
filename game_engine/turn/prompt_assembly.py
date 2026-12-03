@@ -205,7 +205,7 @@ async def assemble_and_call_turn_llm(
     zone_1b = prompt_layout.build_world_canon_zone(session, world=world_bundle)
     _we_nsfw = False if _has_child_romance_block else uses_nsfw_model(session.get("scenario"))
     _we_lang = str(session.get("narration_language") or session.get("language") or "en")
-    from mechanics.world.world_events.formatting import format_macro_events_for_z2, format_rumors_for_z3
+    from mechanics.world.events.formatting import format_macro_events_for_z2, format_rumors_for_z3
     _pa_realm_id = ""
     if session.get("id") and session.get("current_node_id"):
         try:

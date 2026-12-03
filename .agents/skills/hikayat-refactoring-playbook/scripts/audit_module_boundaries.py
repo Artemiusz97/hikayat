@@ -38,8 +38,8 @@ MECH_LEGACY_ALLOWLIST: Set[str] = {
     "mechanics/economy/merchant.py",
     "mechanics/social/factions/factions_engine.py",
     "mechanics/system/concurrency.py",
-    "mechanics/system/phone/embeds.py",
-    "mechanics/system/phone/views.py",
+    "mechanics/phone/embeds.py",
+    "mechanics/phone/views.py",
     "mechanics/system/save_system.py",
 }
 

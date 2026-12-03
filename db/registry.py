@@ -106,12 +106,12 @@ SESSION_TABLE_REGISTRY: tuple[SessionTableSpec, ...] = (
     SessionTableSpec(
         name="world_nodes",
         rollback_mode="handler",
-        rollback_handler="mechanics.world.locations.folklore_veil.rollback_folklore_veil_state_after_turn",
+        rollback_handler="mechanics.world.locations.spirit_realm.folklore_veil.rollback_folklore_veil_state_after_turn",
     ),
     SessionTableSpec(
         name="world_edges",
         rollback_mode="handler",
-        rollback_handler="mechanics.world.locations.folklore_veil.rollback_folklore_veil_state_after_turn",
+        rollback_handler="mechanics.world.locations.spirit_realm.folklore_veil.rollback_folklore_veil_state_after_turn",
     ),
     SessionTableSpec(
         name="lorebook",

@@ -125,7 +125,7 @@ def is_contact_eligible(
             if isinstance(sess_chk, dict):
                 eff_scen = str(sess_chk.get("scenario") or scenario or "fantasy")
                 if scenario_data.is_anomalous_incursions_scenario(eff_scen):
-                    from mechanics.world.anomalous_events import (
+                    from mechanics.world.events.anomalous import (
                         is_anomalous_scene_entity,
                         _resolve_active_non_hostile_anomaly_context,
                     )
@@ -715,7 +715,7 @@ def format_llm_relationship_context(contacts: List[Dict[str, Any]], scenario: st
 # 3-LAYER ROMANTIC INTENT ENGINE & CONFESSION ELIGIBILITY
 # ==============================================================================
 
-from mechanics.narrative.intent import (
+from mechanics.narrative.scene.intent import (
     is_romantic_confession_intent as _is_romantic_confession_intent,
 )
 
@@ -723,7 +723,7 @@ from mechanics.narrative.intent import (
 def is_romantic_confession_intent(text: str) -> bool:
     """
     Evaluates whether an action text or narrative represents a romantic confession / relationship agreement.
-    Delegates to the centralized mechanics.narrative.intent engine.
+    Delegates to the centralized mechanics.narrative.scene.intent engine.
     """
     return _is_romantic_confession_intent(text)
 

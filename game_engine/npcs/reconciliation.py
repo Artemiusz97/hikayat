@@ -150,7 +150,7 @@ def process_scene_npcs(result: dict, session: dict, new_loc: str, old_loc: str, 
 
 
 
-    from mechanics.world.mobility import (
+    from mechanics.world.venues.mobility import (
         is_campus_co_located,
         is_character_mobile,
         is_rendezvous_target,
@@ -268,8 +268,8 @@ def process_scene_npcs(result: dict, session: dict, new_loc: str, old_loc: str, 
         if closed_world_active and world_roster_list:
             try:
                 from mechanics.world import is_npc_on_active_shift, resolve_anchor_schedule_nodes
-                from mechanics.world.npc_autonomy import resolve_autonomy_node_override
-                from mechanics.world.schedule_blocks import get_detailed_npc_time_phase, get_time_block_key
+                from mechanics.world.presence.npc_autonomy import resolve_autonomy_node_override
+                from mechanics.world.presence.schedule_blocks import get_detailed_npc_time_phase, get_time_block_key
 
                 nodes_by_id_rec = {
                     str(n["node_id"]): n
@@ -402,7 +402,7 @@ def process_scene_npcs(result: dict, session: dict, new_loc: str, old_loc: str, 
                             action_departures.append(on_nm)
 
     validated_departures = [d for d in (cast_ev_departures + action_departures) if d]
-    from mechanics.world.mobility import has_active_physical_presence
+    from mechanics.world.venues.mobility import has_active_physical_presence
     for raw_d in list(llm_departures) + list(audit_departures):
         d_cand_name = str(raw_d.get("name") if isinstance(raw_d, dict) else (raw_d or "")).strip()
         d_cand_low = d_cand_name.lower()

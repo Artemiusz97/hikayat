@@ -15,15 +15,15 @@ from game_engine.quest_lifecycle import (
     seed_or_discover_dossier_clue,
     sync_dossier_main_stage_advance,
 )
-from mechanics.narrative.blueprints import has_quest_note_flag
-from mechanics.narrative.campaign_spine import (
+from mechanics.narrative.quests.blueprints import has_quest_note_flag
+from mechanics.narrative.quests.campaign_spine import (
     mutate_spine_on_lieutenant_fate,
     promote_escaped_boss_to_nemesis,
     update_campaign_ending_axes,
 )
-from mechanics.narrative.quest_engines import render_world_scar_spec
+from mechanics.narrative.quests.quest_engines import render_world_scar_spec
 from mechanics.world.waypoints.choices import get_active_companion_for_waypoint
-from mechanics.world.world_events.engine import spawn_quest_world_scar
+from mechanics.world.events.engine import spawn_quest_world_scar
 
 
 def _normalize_target_key(waypoint_or_lead: Dict[str, Any]) -> str:
@@ -270,7 +270,7 @@ def resolve_clue_source_claim(
     db.append_dossier_state_event(session_id, quest_id, eff_turn, "clue_graph", prev_cg, clue_graph, conn=conn)
     db.upsert_quest_dossier(session_id, quest_id, climax_spec=climax, clue_graph=clue_graph, engaged_flag=1, conn=conn)
     try:
-        from mechanics.narrative.threat_clock import mark_chapter_clock_engaged
+        from mechanics.narrative.quests.threat_clock import mark_chapter_clock_engaged
         mark_chapter_clock_engaged(session_id, quest_id, eff_turn=eff_turn, conn=conn)
     except Exception:
         pass
@@ -445,7 +445,7 @@ def resolve_quest_approach_failure(
 
     scen_chk = str(sess_eff.get("scenario") or "fantasy")
     if scenario_data.is_anomalous_incursions_scenario(scen_chk):
-        from mechanics.world.anomalous_events import (
+        from mechanics.world.events.anomalous import (
             apply_non_hostile_strike_side_effects,
             extract_non_hostile_entity_name,
             get_non_hostile_entity_temperament,
@@ -455,7 +455,7 @@ def resolve_quest_approach_failure(
         )
 
         if is_non_hostile_entity_containment_waypoint(waypoint, all_wps=all_wps, sub_obj=sub_obj, quest=q_fresh):
-            from mechanics.world.anomaly_engine import evaluate_taboo_interaction, parse_blueprint_from_notes
+            from mechanics.world.anomalies.anomaly_engine import evaluate_taboo_interaction, parse_blueprint_from_notes
 
             ent_nm = extract_non_hostile_entity_name(q_fresh, sub_obj)
             temp = get_non_hostile_entity_temperament(seed_key=qid, quest_notes=q_notes)
@@ -463,7 +463,7 @@ def resolve_quest_approach_failure(
             lead_uid = party_user_ids[0] if party_user_ids else sess_eff.get("host_user_id")
             if str(approach or "").strip().lower() == "folklore_offering_rite" and lead_uid:
                 try:
-                    from mechanics.world.folklore_mechanics import consume_folklore_offering_item, find_matching_offering_in_inventory
+                    from mechanics.world.folklore.folklore_mechanics import consume_folklore_offering_item, find_matching_offering_in_inventory
                     off_fail_m = find_matching_offering_in_inventory(int(lead_uid), q_bp)
                     if off_fail_m:
                         consume_folklore_offering_item(int(lead_uid), off_fail_m["item_name"])
@@ -872,7 +872,7 @@ def resolve_quest_approach_failure(
                 if saved_burn:
                     db.sync_quest_projection_from_dossier(session_id, qid, dossier=saved_burn)
                 try:
-                    from mechanics.narrative.threat_clock import mark_chapter_clock_engaged
+                    from mechanics.narrative.quests.threat_clock import mark_chapter_clock_engaged
                     mark_chapter_clock_engaged(session_id, qid, eff_turn=eff_turn_q3)
                 except Exception:
                     pass
@@ -1322,7 +1322,7 @@ def resolve_quest_optional_objective(
     q_notes_rec = str(q_row.get("quest_notes") or "")
     if "anomaly_bp:" in q_notes_rec or "anomaly_blueprint:" in q_notes_rec:
         try:
-            from mechanics.world.anomalous_events import reveal_anomaly_dossier
+            from mechanics.world.events.anomalous import reveal_anomaly_dossier
             reveal_anomaly_dossier(session_id, quest_id=quest_id)
         except Exception:
             pass
@@ -1342,7 +1342,7 @@ def resolve_quest_optional_objective(
     pushback_info: Dict[str, Any] = {}
 
     if role == "aid":
-        from mechanics.narrative.threat_clock import (
+        from mechanics.narrative.quests.threat_clock import (
             apply_optional_pushback_to_climax,
             is_threat_clock_eligible,
         )
@@ -1363,7 +1363,7 @@ def resolve_quest_optional_objective(
         climax["claimed_aid_factions"] = claimed_factions
 
     elif role == "bypass":
-        from mechanics.narrative.threat_clock import (
+        from mechanics.narrative.quests.threat_clock import (
             apply_optional_pushback_to_climax,
             is_threat_clock_eligible,
         )
@@ -1605,7 +1605,7 @@ def resolve_quest_optional_objective(
     db.sync_quest_projection_from_dossier(session_id, quest_id, dossier=updated)
     if role == "aid" and not climax.get("completed"):
         try:
-            from mechanics.narrative.chapter_plan import (
+            from mechanics.narrative.quests.chapter_plan import (
                 apply_deterministic_downstream_restitch,
                 schedule_restitch_downstream_quest_stages,
             )
@@ -1845,8 +1845,8 @@ def evaluate_nonlinear_leads_and_climax_gate(
         q_notes_rec = str(q_row_rec.get("quest_notes") or "")
         if "anomaly_bp:" in q_notes_rec or "anomaly_blueprint:" in q_notes_rec:
             try:
-                from mechanics.world.anomalous_events import reveal_anomaly_dossier
-                from mechanics.world.anomaly_engine import parse_blueprint_from_notes
+                from mechanics.world.events.anomalous import reveal_anomaly_dossier
+                from mechanics.world.anomalies.anomaly_engine import parse_blueprint_from_notes
                 bp_lead = parse_blueprint_from_notes(q_notes_rec)
                 if bp_lead and bp_lead.get("codex_id"):
                     has_folklore_rec = db.user_has_folklore_recognition(
@@ -1976,8 +1976,8 @@ def resolve_quest_combat_outcome(
             has_folklore_rec_cbt = False
             if "anomaly_bp:" in str(q.get("quest_notes") or "") or "anomaly_blueprint:" in str(q.get("quest_notes") or ""):
                 try:
-                    from mechanics.world.anomalous_events import reveal_anomaly_dossier
-                    from mechanics.world.anomaly_engine import parse_blueprint_from_notes
+                    from mechanics.world.events.anomalous import reveal_anomaly_dossier
+                    from mechanics.world.anomalies.anomaly_engine import parse_blueprint_from_notes
                     bp_cbt_l = parse_blueprint_from_notes(str(q.get("quest_notes") or ""))
                     if bp_cbt_l and bp_cbt_l.get("codex_id"):
                         has_folklore_rec_cbt = db.user_has_folklore_recognition(
@@ -2474,11 +2474,11 @@ def handle_npc_death_or_recruitment_fallout(
                     continue
                 open_rem = [s for s in srcs_e4 if str(s.get("status") or "open").lower() == "open"]
                 if not open_rem:
-                    from mechanics.narrative.chapter_plan import (
+                    from mechanics.narrative.quests.chapter_plan import (
                         build_chapter_plan_candidates,
                         build_clue_source_prose,
                     )
-                    from mechanics.narrative.quest_engines import build_engine_lead_approaches, normalize_quest_locale
+                    from mechanics.narrative.quests.quest_engines import build_engine_lead_approaches, normalize_quest_locale
 
                     lang_e4 = normalize_quest_locale(sess.get("narration_language") or sess.get("language") or "en")
                     cands_e4 = build_chapter_plan_candidates(
@@ -2549,7 +2549,7 @@ def handle_npc_death_or_recruitment_fallout(
             ):
                 mut_reason = "npc_recruited" if event_kind == "recruited" else "npc_dead"
                 try:
-                    from mechanics.narrative.chapter_plan import apply_deterministic_downstream_restitch
+                    from mechanics.narrative.quests.chapter_plan import apply_deterministic_downstream_restitch
 
                     apply_deterministic_downstream_restitch(
                         session_id,
@@ -2562,7 +2562,7 @@ def handle_npc_death_or_recruitment_fallout(
                     pass
             if stage_mutated or any(a.get("quest_id") == qid for a in affected):
                 try:
-                    from mechanics.narrative.chapter_plan import schedule_restitch_downstream_quest_stages
+                    from mechanics.narrative.quests.chapter_plan import schedule_restitch_downstream_quest_stages
                     schedule_restitch_downstream_quest_stages(
                         session_id,
                         qid,

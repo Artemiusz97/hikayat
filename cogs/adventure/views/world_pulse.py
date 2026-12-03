@@ -9,7 +9,7 @@ import db
 from db import adb
 from .base import SessionRestrictedView
 from mechanics.system.concurrency import distributed_session_lock
-from mechanics.world.world_events import build_client_world_pulse_payload
+from mechanics.world.events import build_client_world_pulse_payload
 
 
 def _format_remaining_time(item: dict, current_day: int, current_minute: int) -> str:

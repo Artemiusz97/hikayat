@@ -296,7 +296,7 @@ def get_session_nsfw_club_name(session_id: int, scen_key: str = "high_school_dra
 
 def is_nsfw_faction_gathering_time(current_day: int, current_minute: int) -> bool:
     """Returns True during Velvet Basement Salon gathering windows (Weekdays 16:00-20:00, Weekends 15:00-21:00)."""
-    from mechanics.world.schedules import is_weekend
+    from mechanics.world.presence.schedules import is_weekend
     safe_min = int(current_minute or 0) % 1440
     if is_weekend(current_day):
         return 900 <= safe_min < 1260
@@ -1250,7 +1250,7 @@ def _matches_student_facility_schedule(
         loc_nid = resolve_canonical_hs_node_id(loc_clean, session_id=session_id, scen_key=scen_key)
         if not loc_nid:
             return False
-        from mechanics.world.npc_schedule import get_npc_scheduled_node_id
+        from mechanics.world.presence.npc_schedule import get_npc_scheduled_node_id
         sched_nid = get_npc_scheduled_node_id(
             student,
             current_minute=current_minute,
@@ -1280,7 +1280,7 @@ def _matches_student_facility_schedule(
         loc_nid = resolve_canonical_hs_node_id(loc_clean, session_id=session_id, scen_key=scen_key)
         if not loc_nid:
             return False
-        from mechanics.world.npc_schedule import get_npc_scheduled_node_id
+        from mechanics.world.presence.npc_schedule import get_npc_scheduled_node_id
         sched_nid = get_npc_scheduled_node_id(
             student,
             current_minute=current_minute,
@@ -1290,7 +1290,7 @@ def _matches_student_facility_schedule(
         )
         return bool(sched_nid and sched_nid == loc_nid)
 
-    from mechanics.world.schedules import is_weekend, is_nsfw_faction_hq_node
+    from mechanics.world.presence.schedules import is_weekend, is_nsfw_faction_hq_node
     weekend = is_weekend(current_day)
     student_gender = str(student.get("gender") or "").strip().lower()
     is_velvet_salon = is_nsfw_faction_hq_node(location_str=loc_clean) or "velvet basement salon" in loc_low
@@ -1419,7 +1419,7 @@ def _matches_student_facility_schedule(
         # Exclusive Grade Classrooms + Rotating Subject Teachers
         if any(k in loc_low for k in ("classroom", "homeroom")) and "empty" not in loc_low:
             if is_faculty:
-                from mechanics.world.npc_schedule import get_rotating_classroom_for_teacher
+                from mechanics.world.presence.npc_schedule import get_rotating_classroom_for_teacher
                 target_cls = (
                     "loc_freshman_class" if "freshman classroom" in loc_low else (
                         "loc_sophomore_class" if "sophomore classroom" in loc_low else (
@@ -1882,7 +1882,7 @@ def generate_student_schedule_activity(
         return "Washing hands at the porcelain sink counter and checking uniform collar in the mirror"
 
     try:
-        from mechanics.world.schedules import is_abandoned_school_node
+        from mechanics.world.presence.schedules import is_abandoned_school_node
         if is_abandoned_school_node(location_str=location_str) or "storage" in loc_low:
             return "Arranging dusty occult books and tracing symbols on the creaky floorboards"
     except Exception:
@@ -1956,7 +1956,7 @@ def get_facility_ambient_characters(
     sess = db.get_session(session_id)
     scen_key = sess.get("scenario", "high_school_drama") if sess else "high_school_drama"
 
-    from mechanics.world.mobility import is_campus_scenario
+    from mechanics.world.venues.mobility import is_campus_scenario
     if not is_campus_scenario(scen_key):
         return []
 
@@ -1977,7 +1977,7 @@ def get_facility_ambient_characters(
     if not roster:
         return []
 
-    from mechanics.world.schedules import (
+    from mechanics.world.presence.schedules import (
         get_detailed_npc_time_phase,
         is_schedule_transition_imminent,
         is_weekend,

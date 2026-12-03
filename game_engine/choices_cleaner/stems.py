@@ -417,7 +417,7 @@ def are_choices_semantically_redundant(
         return True
 
     # 1. Never merge exit vs non-exit
-    from mechanics.narrative.intent import is_conversational_exit
+    from mechanics.narrative.scene.intent import is_conversational_exit
 
     exit1 = bool(
         not c1.get("_quest_dialogue_handoff")

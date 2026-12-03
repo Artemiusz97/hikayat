@@ -204,7 +204,7 @@ def format_organic_npc_initiative_directive(
     sched_hint = ""
     if isinstance(npc, dict):
         try:
-            from mechanics.world.schedules import get_npc_scheduled_location
+            from mechanics.world.presence.schedules import get_npc_scheduled_location
             sl = get_npc_scheduled_location(npc, current_minute=current_minute, scen_key=scen_key, time_slot=time_slot)
             if sl and str(sl).strip().lower() != str(current_location or "").strip().lower():
                 sched_hint = f" or invites walking toward {sl}"
@@ -291,7 +291,7 @@ def evaluate_and_tick_scene_tension_timer(
         return {"timer": 0, "expired": False, "spawned_patrol_npc": None, "spawned_hostile_enemy": None, "stage_direction": ""}
 
     # Do not tick or spawn tension-timer enemies inside safe Hub locations or during peaceful 1-on-1 NPC dialogue
-    from mechanics.world.mobility import get_session_dialogue_partners
+    from mechanics.world.venues.mobility import get_session_dialogue_partners
     curr_loc_str = str(session.get("current_location") or "")
     if not access_gated and (is_hub_location(curr_loc_str) or bool(get_session_dialogue_partners(session))):
         session["scene_tension_timer"] = 0
@@ -846,13 +846,13 @@ def build_scene_escalation_and_consequence_directives(
 
 def get_session_dialogue_partners(session: dict | None) -> list[str]:
     """Returns canonical list of active dialogue partners from session."""
-    from mechanics.world.mobility import get_session_dialogue_partners as _mobility_get_dps
+    from mechanics.world.venues.mobility import get_session_dialogue_partners as _mobility_get_dps
     return _mobility_get_dps(session)
 
 
 def is_dialogue_partner(name: str, dialogue_partners: list | str = None, session: dict = None) -> bool:
     """Returns True if the entity name matches any active dialogue partner."""
-    from mechanics.world.mobility import is_dialogue_partner as _mobility_is_dialogue_partner
+    from mechanics.world.venues.mobility import is_dialogue_partner as _mobility_is_dialogue_partner
     return _mobility_is_dialogue_partner(name, dialogue_partners, session=session)
 
 
@@ -899,7 +899,7 @@ def is_npc_invited_in_action(npc_name: str, actions: list, session: dict = None)
     is_dp = False
     if session:
         try:
-            from mechanics.world.mobility import is_dialogue_partner
+            from mechanics.world.venues.mobility import is_dialogue_partner
             is_dp = is_dialogue_partner(npc_name, session=session)
         except Exception:
             is_dp = False
@@ -1056,7 +1056,7 @@ def evaluate_scene_attention_transition(
                         return True
 
                 # Rendezvous targets (always scope to resolved destination / current venue)
-                from mechanics.world.mobility import is_rendezvous_target
+                from mechanics.world.venues.mobility import is_rendezvous_target
                 dest_loc = ""
                 for a in (actions or []):
                     if isinstance(a, dict) and (a.get("target_location") or a.get("target_node_id")):

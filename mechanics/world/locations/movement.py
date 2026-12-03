@@ -839,7 +839,7 @@ def is_movement_action(action_text: str) -> bool:
         "[travel", "[move", "i travel", "i head", "i walk", "i go to", "travel to", "head to", "walk to"
     ))
     if not is_explicit_travel_cmd:
-        from mechanics.narrative.intent import RENDEZVOUS_PROPOSAL_RE, SOCIAL_INVITE_RE
+        from mechanics.narrative.scene.intent import RENDEZVOUS_PROPOSAL_RE, SOCIAL_INVITE_RE
         if RENDEZVOUS_PROPOSAL_RE.search(act_lower):
             return False
         if SOCIAL_INVITE_RE.search(act_lower) and any(act_lower.startswith(k) for k in ("ask ", "invite ", "suggest ", "propose ", "want to ", "wanna ")):
@@ -852,7 +852,7 @@ def is_movement_action(action_text: str) -> bool:
     # Intent engine check runs FIRST — before any keyword blacklists.
     # This prevents 'Head toward X to investigate rumors' being blocked by 'rumor'.
     try:
-        from mechanics.narrative.intent import classify_action_intent, IntentCategory
+        from mechanics.narrative.scene.intent import classify_action_intent, IntentCategory
         intent = classify_action_intent(action_text)
         if intent.category in (IntentCategory.MOVEMENT, IntentCategory.APPOINTMENT_MEETUP):
             return True
@@ -1262,7 +1262,7 @@ def extract_movement_destination(action_text: str, session_id: int, current_zone
 
                 sess = db.get_session(session_id)
 
-                from mechanics.world.mobility import get_session_dialogue_partners
+                from mechanics.world.venues.mobility import get_session_dialogue_partners
                 dps = get_session_dialogue_partners(sess)
                 if dps:
                     target_npc = dps[0]
@@ -1863,7 +1863,7 @@ def reconcile_movement_location(session_id: int, current_loc: str, result_loc: s
 
             target_zone = curr_z or (existing[0].get("zone_name") if existing else "")
 
-            from mechanics.world.mobility import is_campus_co_located
+            from mechanics.world.venues.mobility import is_campus_co_located
 
             if is_school_scenario(scen_key):
 
@@ -2114,7 +2114,7 @@ def reconcile_movement_location(session_id: int, current_loc: str, result_loc: s
 
                             sess = db.get_session(session_id)
 
-                            from mechanics.world.mobility import get_session_dialogue_partners
+                            from mechanics.world.venues.mobility import get_session_dialogue_partners
                             dps = get_session_dialogue_partners(sess)
                             if dps:
                                 target_npc = dps[0]

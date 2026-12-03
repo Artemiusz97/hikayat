@@ -101,7 +101,7 @@ def _serialize_quest_anomaly_blueprint_col(
         "anomaly_bp:" in str(quest_notes) or "anomaly_blueprint:" in str(quest_notes)
     ):
         try:
-            from mechanics.world.anomaly_engine import parse_blueprint_from_notes
+            from mechanics.world.anomalies.anomaly_engine import parse_blueprint_from_notes
 
             parsed = parse_blueprint_from_notes(str(quest_notes))
             if isinstance(parsed, dict) and parsed:
@@ -157,7 +157,7 @@ def upsert_quest(
     bp_col_str = _serialize_quest_anomaly_blueprint_col(anomaly_blueprint, quest_notes)
     if blueprint_id is None:
         try:
-            from mechanics.narrative.blueprints import get_blueprint_for_archetype
+            from mechanics.narrative.quests.blueprints import get_blueprint_for_archetype
 
             blueprint_id = get_blueprint_for_archetype(quest_type, objective)
         except Exception:
@@ -419,7 +419,7 @@ def _enrich_quest_dict(
     d["engine"] = str(d.get("engine") or "")
     d["dossier_stage"] = str(d.get("dossier_stage") or "legacy")
     try:
-        from mechanics.world.anomaly_engine import parse_blueprint_from_notes
+        from mechanics.world.anomalies.anomaly_engine import parse_blueprint_from_notes
 
         d["anomaly_blueprint"] = parse_blueprint_from_notes(d)
     except Exception:
@@ -839,7 +839,7 @@ def append_quest_note_flag_in_db(
     session_id: int, quest_id: str, flag_key: str, flag_val: str = "1"
 ) -> str:
     """Appends or updates a flag in the quest's quest_notes field in SQLite (and syncs `anomaly_blueprint_json` on reveal)."""
-    from mechanics.narrative.blueprints import append_quest_note_flag
+    from mechanics.narrative.quests.blueprints import append_quest_note_flag
 
     now = time.time()
     with get_conn() as conn:

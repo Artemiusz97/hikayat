@@ -11,7 +11,7 @@ from mechanics.characters.persona import *
 from mechanics.characters.persona.actor_card import *
 from mechanics.intimacy import *
 from mechanics.social.relationships.relationships_engine import safe_get_contacts
-from mechanics.narrative.intent import *
+from mechanics.narrative.scene.intent import *
 from .dialogue import _build_dialogue_prompt_block
 from .prompts import _build_quest_and_bounty_directives, _build_player_actions_text, _build_history_context
 from game_engine.turn_context import SpatialGraphView, TurnExecutionContext

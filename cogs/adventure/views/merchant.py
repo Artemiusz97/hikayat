@@ -40,7 +40,7 @@ def build_merchant_embed(
     next_day = current_day + 1
 
     if is_phone:
-        from mechanics.system.phone import get_phone_branding
+        from mechanics.phone import get_phone_branding
         lang_uid = user_id or ((session or {}).get("host_user_id") if isinstance(session, dict) else None)
         u_settings = (db.get_settings(int(lang_uid)) or {}) if lang_uid else {}
         ui_lang = str(
@@ -145,7 +145,7 @@ async def handle_talk_to_merchant(cog: "AdventureCog", session_id: int, interact
             return
 
     from mechanics.world.locations import get_available_merchant_types_for_location
-    from mechanics.world.locations.folklore_spirit_realm import is_node_in_spirit_realm
+    from mechanics.world.locations.spirit_realm.folklore_spirit_realm import is_node_in_spirit_realm
     available_stores = get_available_merchant_types_for_location(current_loc, scen_key=scen_key)
     cur_nid = str(session.get("current_node_id") or "").strip()
     is_spirit_mkt = await adb(is_node_in_spirit_realm, session_id, cur_nid) if cur_nid else False

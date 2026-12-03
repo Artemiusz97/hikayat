@@ -80,7 +80,7 @@ from cogs.contacts_routine_views import (
     format_discord_known_wardrobe_value,
     load_discord_contacts_and_acquaintances,
 )
-from mechanics.world.routine_disclosure import (
+from mechanics.world.presence.routine_disclosure import (
     apply_known_routine_to_contact,
     build_known_routine_payload,
 )
@@ -675,7 +675,7 @@ class ContactView(discord.ui.View):
                     row=phone_row
                 )
                 async def _on_text(inter: discord.Interaction):
-                    from mechanics.system.phone import DMChatView, _build_dm_chat_embed
+                    from mechanics.phone import DMChatView, _build_dm_chat_embed
                     _sess_chk = await adb(db.get_session, session_id)
                     _party_chk = await adb(db.get_session_party_npcs, session_id)
                     _p_names_chk = {str(p.get("name", "")).strip().lower() for p in (_party_chk or [])}
@@ -710,7 +710,7 @@ class ContactView(discord.ui.View):
                 row=phone_row
             )
             async def _on_home(inter: discord.Interaction):
-                from mechanics.system.phone import PhoneMainView, build_phone_home_embed
+                from mechanics.phone import PhoneMainView, build_phone_home_embed
                 home_embed = build_phone_home_embed(session_id, user_id)
                 home_view = PhoneMainView(cog, session_id, user_id)
                 await inter.response.edit_message(embed=home_embed, view=home_view)
@@ -791,7 +791,7 @@ class ContactView(discord.ui.View):
                     row=action_row,
                 )
                 async def _on_home(inter: discord.Interaction):
-                    from mechanics.system.phone import PhoneMainView, build_phone_home_embed
+                    from mechanics.phone import PhoneMainView, build_phone_home_embed
                     home_embed = build_phone_home_embed(self.session_id, self.user_id)
                     home_view = PhoneMainView(self.cog, self.session_id, self.user_id)
                     await inter.response.edit_message(embed=home_embed, view=home_view)
@@ -2114,7 +2114,7 @@ class FolkloreEncyclopediaView(discord.ui.View):
         await self._refresh(interaction, mode=next_mode, page=0)
 
     async def _on_phone_home(self, interaction: discord.Interaction):
-        from mechanics.system.phone import PhoneMainView, build_phone_home_embed
+        from mechanics.phone import PhoneMainView, build_phone_home_embed
         home_embed = await adb(build_phone_home_embed, int(self.session_id), self.user_id)
         home_view = PhoneMainView(self.cog, int(self.session_id), self.user_id)
         await interaction.response.edit_message(embed=home_embed, view=home_view)
@@ -2180,7 +2180,7 @@ class ContactsCog(commands.Cog):
     @app_commands.command(name="encyclopedia", description="Browse your progressive Folklore Codex Archive and active Session Field Log.")
     async def encyclopedia_cmd(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
-        from mechanics.world.folklore_codex import build_encyclopedia_payload
+        from mechanics.world.folklore.folklore_codex import build_encyclopedia_payload
 
         character = await adb(db.get_character, interaction.user.id)
         session_id = character.get("active_session_id") if character else None

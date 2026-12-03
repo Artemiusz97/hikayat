@@ -9,8 +9,8 @@ from pydantic import BaseModel
 import db
 from db import adb
 from mechanics.system.concurrency import distributed_session_lock
-from mechanics.world.world_events.engine import build_client_world_pulse_payload
-from mechanics.world.world_events.social_hooks import record_break_the_news_gossip
+from mechanics.world.events.engine import build_client_world_pulse_payload
+from mechanics.world.events.social_hooks import record_break_the_news_gossip
 from .deps import manager
 from .security import verify_session_participant
 

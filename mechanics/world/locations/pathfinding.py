@@ -975,7 +975,7 @@ def resolve_safe_open_eviction_destination(
             start_nid = ""
 
     safe_min = int(current_minute or 480) % 1440
-    from mechanics.world.world_schedule import (
+    from mechanics.world.presence.world_schedule import (
         is_abandoned_school_node,
         is_campus_node_or_location,
         is_high_school_setting,
@@ -1406,7 +1406,7 @@ def resolve_unmatched_movement_destination(
             return {"spawned_node_id": resolved_existing, "blocked": False, "directive": ""}
 
     from catalogs import scenario_data
-    from mechanics.world.mobility import is_campus_scenario
+    from mechanics.world.venues.mobility import is_campus_scenario
     is_closed_campus = bool(is_campus_scenario(scen_key) or scenario_data.is_non_combat_scenario(scen_key))
 
     if is_closed_campus:

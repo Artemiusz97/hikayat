@@ -379,7 +379,7 @@ def build_formal_exit_label(
 ) -> str:
     """
     Returns a domain-appropriate, localized (en/pl/ms/zh/de) conversational exit label.
-    English labels always satisfy mechanics.narrative.intent.is_conversational_exit(label);
+    English labels always satisfy mechanics.narrative.scene.intent.is_conversational_exit(label);
     pinned exits are additionally stamped with intent=dialogue_exit/ends_dialogue by callers.
     """
     lang = str(language or "en").strip().lower().split("-")[0]

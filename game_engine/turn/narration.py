@@ -336,7 +336,7 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
     sys_prompt = "\n\n".join(sys_zones)
 
     # Check for conversational exit intent in retry pass
-    from mechanics.narrative.intent import is_dialogue_exit_action
+    from mechanics.narrative.scene.intent import is_dialogue_exit_action
     has_exited_convo = any(is_dialogue_exit_action(a) for a in actions)
     departure_directive = ""
     if has_exited_convo:

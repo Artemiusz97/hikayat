@@ -2287,7 +2287,7 @@ def get_room_contextual_props(room_name: str, primary_name: str = "") -> list[st
 
 
 def _parse_seed_node_state_json(node: Mapping[str, Any] | None) -> dict[str, Any]:
-    from mechanics.world.anomalous_sites.catalog import parse_node_state
+    from mechanics.world.anomalies.sites.catalog import parse_node_state
     return parse_node_state(node)
 
 

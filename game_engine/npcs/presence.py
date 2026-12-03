@@ -350,7 +350,7 @@ def reconcile_implied_hostile_encounter(
 
     # 1. Check for an unresolved Daily Anomalous Incursion at the current location
     if scenario_data.is_anomalous_incursions_scenario(scen_key):
-        from mechanics.world.anomalous_events import (
+        from mechanics.world.events.anomalous import (
             get_active_incursion_at_location,
             spawn_agitated_non_hostile_entity,
         )
@@ -379,7 +379,7 @@ def reconcile_implied_hostile_encounter(
             if subtype == "hostile_breach" and (prose_has_attack or player_attacked or has_implied_hostile_combat_prose(combined_nar, ent_name)):
                 chap_lvl = max(1, int(session.get("current_chapter", session.get("chapter", 1)) or 1))
                 if isinstance(active_inc.get("anomaly_blueprint"), dict):
-                    from mechanics.world.anomaly_engine import instantiate_enemy_from_blueprint
+                    from mechanics.world.anomalies.anomaly_engine import instantiate_enemy_from_blueprint
                     enemy_obj = instantiate_enemy_from_blueprint(
                         active_inc["anomaly_blueprint"],
                         level=chap_lvl,
@@ -440,7 +440,7 @@ def reconcile_implied_hostile_encounter(
     if sid_int:
         try:
             from mechanics.world.waypoints.matching import check_location_matches_waypoint, is_hostile_or_lair_waypoint
-            from mechanics.world.anomalous_events import (
+            from mechanics.world.events.anomalous import (
                 is_non_hostile_entity_containment_waypoint,
                 extract_non_hostile_entity_name,
                 spawn_agitated_non_hostile_entity,
@@ -480,7 +480,7 @@ def reconcile_implied_hostile_encounter(
                         q_max_strikes = int(q.get("max_strikes", 2) or 2)
                         temp_q = "volatile"
                         try:
-                            from mechanics.world.anomalous_events import _extract_quest_anomaly_blueprint
+                            from mechanics.world.events.anomalous import _extract_quest_anomaly_blueprint
                             _bp_q_chk = _extract_quest_anomaly_blueprint(q, sub_obj=so_dict)
                             if isinstance(_bp_q_chk, dict) and _bp_q_chk.get("temperament"):
                                 temp_q = str(_bp_q_chk["temperament"]).strip().lower()
@@ -621,7 +621,7 @@ def classify_scene_npcs(
 
     # Detect "go alone" and "together" intent in the player's action text
 
-    from mechanics.world.mobility import is_solo_travel_intent, ACCOMPANIED_TRAVEL_PHRASES
+    from mechanics.world.venues.mobility import is_solo_travel_intent, ACCOMPANIED_TRAVEL_PHRASES
 
     player_wants_solo = is_solo_travel_intent(actions)
 

@@ -247,7 +247,7 @@ def _norm_name(text: str) -> str:
 
 
 def _is_dialogue_partner(name: str, dialogue_partners: list | str = None) -> bool:
-    from mechanics.world.mobility import is_dialogue_partner as _mobility_is_dp
+    from mechanics.world.venues.mobility import is_dialogue_partner as _mobility_is_dp
     return _mobility_is_dp(name, dialogue_partners)
 
 

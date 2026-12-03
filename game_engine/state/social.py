@@ -403,7 +403,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
     if session_id and actions:
         try:
             from mechanics.social.relationships import relationship_graph as _rg_sb
-            from mechanics.world.npc_autonomy import is_npc_romance_shielded as _sb_is_shielded
+            from mechanics.world.presence.npc_autonomy import is_npc_romance_shielded as _sb_is_shielded
             _sb_turn = int(
                 (outcome.get("_target_turn") if isinstance(outcome, dict) else 0)
                 or (session.get("turn_count") if isinstance(session, dict) else 0)
@@ -481,13 +481,13 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
 
     # Process Party Companion / Social Escort Recruitment & Dismissal
     from catalogs.scenario_data import is_mechanic_enabled
-    from mechanics.narrative.intent import (
+    from mechanics.narrative.scene.intent import (
         resolve_action_intent,
         IntentCategory,
         is_contact_exchange_action,
     )
     is_combat_scen = is_mechanic_enabled(scen_key, "tactical_combat")
-    from mechanics.narrative.intent import is_escort_dismissal_action
+    from mechanics.narrative.scene.intent import is_escort_dismissal_action
     
     if not is_combat_scen:
         for a in (actions or []):
@@ -519,7 +519,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
                         target_npc_name = n_name
                         break
             if not target_npc_name:
-                from mechanics.world.mobility import get_session_dialogue_partners
+                from mechanics.world.venues.mobility import get_session_dialogue_partners
                 dps = get_session_dialogue_partners(session)
                 if dps:
                     target_npc_name = dps[0]
@@ -635,7 +635,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
             if not target_npc_name and a_parsed.target_entity:
                 target_npc_name = a_parsed.target_entity
             if not target_npc_name:
-                from mechanics.world.mobility import get_session_dialogue_partners
+                from mechanics.world.venues.mobility import get_session_dialogue_partners
                 dps = get_session_dialogue_partners(session)
                 if dps:
                     target_npc_name = dps[0]
@@ -828,7 +828,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
         except Exception:
             pass
         try:
-            from mechanics.world.schedule_blocks import get_time_block_key, is_weekend
+            from mechanics.world.presence.schedule_blocks import get_time_block_key, is_weekend
             _sc_day = max(1, int((session or {}).get("current_day") or 1))
             _sc_min = int((session or {}).get("current_minute") if (session or {}).get("current_minute") is not None else 480)
             _sc_loc = str(outcome.get("location") or (session or {}).get("current_location") or "")
@@ -854,7 +854,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
             if isinstance(ent, dict) and ent.get("type", "person").lower() == "person":
                 all_scene_npcs.append(ent)
 
-        from mechanics.world.mobility import get_session_dialogue_partners
+        from mechanics.world.venues.mobility import get_session_dialogue_partners
         active_partners = get_session_dialogue_partners(outcome)
         raw_scene_narrative = get_combined_narrative(outcome)
         _sc_turn_num = _resolve_current_turn_1based(session, outcome)
@@ -1100,7 +1100,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
                     tier = str(a_check.get("tier", "success")).lower()
             overall_check_success = is_check_success(a_check, default_if_none=True)
   
-            from mechanics.narrative.intent import is_dialogue_exit_action
+            from mechanics.narrative.scene.intent import is_dialogue_exit_action
             is_exit = is_dialogue_exit_action(a)
             if is_exit:
                 continue
@@ -1318,14 +1318,14 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
     gift_item_name = None
     confession_target_npc = None
     from mechanics.social.relationships.relationships_engine import is_romantic_confession_intent
-    from mechanics.narrative.intent import IntentCategory, IntentContext
+    from mechanics.narrative.scene.intent import IntentCategory, IntentContext
     for a in actions:
         a_lbl = str(a.get("label", ""))
         a_chk = a.get("check")
         chk_ok = is_check_success(a_chk, default_if_none=True)
         
         sess = session or {}
-        from mechanics.world.mobility import get_session_dialogue_partners
+        from mechanics.world.venues.mobility import get_session_dialogue_partners
         _sess_dps = get_session_dialogue_partners(sess)
         ctx_a = IntentContext(
             dialogue_partner=_sess_dps[0] if _sess_dps else "",
@@ -1562,7 +1562,7 @@ def _reduce_social_and_milestones(session_id: int, session: dict, party: list, o
                     aff_reasons.append("Daily small-talk budget exhausted (0)")
             if session_id and delta > 0 and is_target_npc:
                 try:
-                    from mechanics.world.world_events.spirit_realm_events import get_drifting_lanterns_affinity_bonus
+                    from mechanics.world.events.spirit_realm_events import get_drifting_lanterns_affinity_bonus
                     _lantern_b = get_drifting_lanterns_affinity_bonus(
                         session_id, str((session or {}).get("current_node_id") or "")
                     )
@@ -2614,8 +2614,8 @@ def resolve_pre_turn_social_and_disclosures(
     import db
     from mechanics.social.relationships.affinity_engine import calculate_social_affinity_delta
     from mechanics.social.relationships.relationships_engine import is_romantic_confession_intent
-    from mechanics.system.phone.social_graph import evaluate_pre_turn_witness_detection
-    from mechanics.world.mobility import get_session_dialogue_partners
+    from mechanics.phone.social_graph import evaluate_pre_turn_witness_detection
+    from mechanics.world.venues.mobility import get_session_dialogue_partners
 
     session_id = session.get("id") or 0
     player_char = session.get("player_character")
@@ -2692,7 +2692,7 @@ def resolve_pre_turn_social_and_disclosures(
     for npc_name in sess_dps:
         scen_str_soc = str(session.get("scenario") or "fantasy")
         try:
-            from mechanics.narrative.intent import classify_action_intent, IntentCategory
+            from mechanics.narrative.scene.intent import classify_action_intent, IntentCategory
             from mechanics.social.relationships.relationships_engine import get_scenario_recruitment_phrasing
             for a_chk in norm_actions:
                 lbl_chk = str(a_chk.get("label") or a_chk.get("action") or "")

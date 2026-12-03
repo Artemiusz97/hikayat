@@ -714,7 +714,7 @@ async def _execute_opening_retry_locked(
         pre_retry_snap = await adb(db.snapshot_opening_retry_state, req.session_id)
         await adb(db.reset_session_for_opening_retry, req.session_id, eff_uid or 0)
         if scenario_data.is_anomalous_incursions_scenario(_retry_scen):
-            from mechanics.world.anomalous_events import bootstrap_anomalous_session
+            from mechanics.world.events.anomalous import bootstrap_anomalous_session
             await adb(
                 bootstrap_anomalous_session,
                 req.session_id,
@@ -743,7 +743,7 @@ async def _execute_opening_retry_locked(
         try:
             async def _run_eager_retry_plan(sq_qid: str) -> Any:
                 try:
-                    from mechanics.narrative.chapter_plan import compile_or_apply_eager_quest_plan
+                    from mechanics.narrative.quests.chapter_plan import compile_or_apply_eager_quest_plan
                     return await compile_or_apply_eager_quest_plan(
                         req.session_id, sq_qid, timeout_seconds=25.0, defer_apply=True
                     )
@@ -760,7 +760,7 @@ async def _execute_opening_retry_locked(
                 )
                 if eager_retry_plan:
                     try:
-                        from mechanics.narrative.chapter_plan import apply_chapter_plan_to_dossier
+                        from mechanics.narrative.quests.chapter_plan import apply_chapter_plan_to_dossier
                         await adb(apply_chapter_plan_to_dossier, req.session_id, sq_retry_id, eager_retry_plan)
                     except Exception as _apply_retry_err:
                         logger.debug("Ch.1 retry eager ChapterPlan apply skipped: %s", _apply_retry_err)

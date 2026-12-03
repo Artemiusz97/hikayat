@@ -303,7 +303,7 @@ def is_anomalous_danger_zone(
     loc_name_low = str(location_name or "").strip().lower()
     tod = int(current_minute or 0) % 1440
 
-    from mechanics.world.anomalous_sites.catalog import (
+    from mechanics.world.anomalies.sites.catalog import (
         AHS_PROTECTED_SUB_IDS,
         AHS_PROTECTED_SUB_NAME_TOKENS,
         SAFE_EXCLUSION_SITE_IDS,
@@ -321,7 +321,7 @@ def is_anomalous_danger_zone(
     if any(ex in loc_name_low for ex in _SAFE_EXCLUSION_KEYWORDS):
         return False
 
-    from mechanics.world.anomalous_sites.catalog import get_hq_membership_mode
+    from mechanics.world.anomalies.sites.catalog import get_hq_membership_mode
     if get_hq_membership_mode(session_id, node_id=location_id, location_str=location_name) in ("open_threshold", "allied_hub"):
         return False
 
@@ -398,7 +398,7 @@ def should_allow_random_encounter(
                 return False, 0.0
             if session_id:
                 try:
-                    from mechanics.world.anomalous_events import get_active_incursion_at_location
+                    from mechanics.world.events.anomalous import get_active_incursion_at_location
                     if get_active_incursion_at_location(
                         session_id,
                         location_str=location_name,

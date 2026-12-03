@@ -6,7 +6,7 @@ from fastapi import APIRouter, Query, Request
 
 import db
 from db import adb
-from mechanics.world.folklore_codex import build_encyclopedia_payload
+from mechanics.world.folklore.folklore_codex import build_encyclopedia_payload
 from .security import verify_session_participant, verify_user_access
 
 router = APIRouter()

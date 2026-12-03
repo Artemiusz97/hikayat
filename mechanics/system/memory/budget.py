@@ -199,7 +199,7 @@ _INTIMATE_KEYWORDS = frozenset({
 
 def _is_intimate_turn(actions: list | None) -> bool:
     """Check whether any action in the turn represents an intimate/NSFW act using the central intent engine."""
-    from mechanics.narrative.intent import classify_action_intent, IntentCategory
+    from mechanics.narrative.scene.intent import classify_action_intent, IntentCategory
     for a in (actions or []):
         if isinstance(a, dict) and a.get("is_nsfw"):
             return True
@@ -224,7 +224,7 @@ def _classify_scene(
     if game_engine.get_active_enemies(session):
         return SceneMode.COMBAT
 
-    from mechanics.world.mobility import get_session_dialogue_partners
+    from mechanics.world.venues.mobility import get_session_dialogue_partners
     has_dialogue_partner = bool(get_session_dialogue_partners(session))
 
     # NSFW intimate (checked before generic dialogue)

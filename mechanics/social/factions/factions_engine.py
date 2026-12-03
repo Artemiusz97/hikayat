@@ -1138,7 +1138,7 @@ def validate_faction_hq_action_access(
 
     if is_spirit_court:
         from mechanics.magic.spells.spirit_court_perks import resolve_village_key_for_spirit_faction
-        from mechanics.narrative.spirit_court_bounties import is_spirit_court_bounty_board_eligible
+        from mechanics.narrative.quests.spirit_court_bounties import is_spirit_court_bounty_board_eligible
 
         sc_vk = resolve_village_key_for_spirit_faction(faction)
         if act == "bounty":
@@ -3212,7 +3212,7 @@ def join_or_transfer_anomalous_faction(
 
     def _abandon_old_bounties(target_arch: str) -> None:
         try:
-            from mechanics.narrative.bounty import parse_anomalous_quest_board_source
+            from mechanics.narrative.quests.bounty import parse_anomalous_quest_board_source
             active_qs = db.get_session_quests(session_id, status="Active") or []
             allowed_keep = {"freelance_app", "story_quest", "spirit_court"}
             if target_arch and target_arch not in ("freelancer", "student_freelancer"):
@@ -3450,7 +3450,7 @@ def join_or_transfer_anomalous_faction(
         try:
             cur_day = int(sess.get("current_day", 1) or 1)
             if sess.get("id"):
-                from mechanics.narrative.bounty import dispatch_anomalous_mandatory_daily_bounty
+                from mechanics.narrative.quests.bounty import dispatch_anomalous_mandatory_daily_bounty
                 mand_q = dispatch_anomalous_mandatory_daily_bounty(
                     session_id=session_id,
                     current_day=cur_day,

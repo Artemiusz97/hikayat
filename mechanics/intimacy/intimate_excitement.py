@@ -2178,7 +2178,7 @@ def compute_excitement_step(
         contacts_list = [partner_contact]
 
     if session and isinstance(session, dict):
-        from mechanics.world.mobility import get_session_dialogue_partners
+        from mechanics.world.venues.mobility import get_session_dialogue_partners
         sess_dps = get_session_dialogue_partners(session)
         known_names = {str(c.get("name", "")).strip().lower() for c in contacts_list}
         for dp in sess_dps:
@@ -2453,7 +2453,7 @@ def compute_excitement_step(
     _ev_arousal_mult = 1.0
     if isinstance(session, dict) and session.get("id"):
         try:
-            from mechanics.world.world_events.modifiers import compute_arousal_event_multiplier
+            from mechanics.world.events.modifiers import compute_arousal_event_multiplier
             _snap_ev = session.get("_world_events_snapshot") or db.get_world_events_snapshot(int(session["id"]))
             _ev_arousal_mult = compute_arousal_event_multiplier(_snap_ev, location_node_id=str(session.get("current_node_id") or ""))
         except Exception:
@@ -4454,7 +4454,7 @@ def resolve_pre_turn_intimacy_and_clothing(
     elif selected_act_dict and selected_act_dict.get("success") is False:
         is_check_success = False
 
-    from mechanics.world.mobility import get_session_dialogue_partners
+    from mechanics.world.venues.mobility import get_session_dialogue_partners
     sess_dps = list(get_session_dialogue_partners(session))
     if new_partners:
         for np in new_partners:

@@ -12,7 +12,7 @@ import json
 from typing import Any, Dict, Optional
 
 import db
-from mechanics.world.locations.folklore_veil import load_folklore_villages_catalog
+from mechanics.world.locations.spirit_realm.folklore_veil import load_folklore_villages_catalog
 
 from .folklore_roster import _slugify_id, ensure_folklore_villager_roster
 
@@ -458,7 +458,7 @@ def commit_staged_folklore_ops(
         session.pop("_staged_attuned_villages", None)
     if not session_id or not isinstance(pending_ops, dict) or not pending_ops:
         return {}
-    from mechanics.world.locations.folklore_spirit_realm import (
+    from mechanics.world.locations.spirit_realm.folklore_spirit_realm import (
         on_enter_village_overland_from_spirit_realm,
         on_exit_village_to_human_threshold,
         on_visit_spirit_crossroads,
@@ -466,7 +466,7 @@ def commit_staged_folklore_ops(
         resolve_spirit_sparring_drill,
         unseal_chinatown_shortcut,
     )
-    from mechanics.world.locations.folklore_veil import (
+    from mechanics.world.locations.spirit_realm.folklore_veil import (
         apply_sanctuary_treaty_violation,
         attune_folklore_village,
         unlock_leyline_spirit_passage,

@@ -54,7 +54,7 @@ from mechanics.intimacy.logic import (
 )
 from mechanics.intimacy.appearance import clean_attribute_list_string
 from mechanics.social.relationships.relationships_engine import MAX_RELATIONSHIP, get_unlocked_info_level
-from mechanics.world.schedules import (
+from mechanics.world.presence.schedules import (
     get_time_block_key,
     is_schedule_transition_imminent,
     get_npc_scheduled_location,

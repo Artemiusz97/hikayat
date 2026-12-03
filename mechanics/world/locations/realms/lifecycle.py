@@ -147,8 +147,8 @@ def discover_realm(
         # v2 Veiled Spirit Realm fog-of-war: entering the Spirit Realm reveals Dusk Confluence
         # AND all 4 frontier biomes immediately; only the 3 enclaves remain hidden until discovered.
         if realm_id == "realm_veiled_spirit_world":
-            from ..folklore_spirit_courts import SPIRIT_CROSSROADS_ZONE_ID, SPIRIT_FRONTIER_ZONE_IDS
-            from ..folklore_spirit_realm import reveal_spirit_zone
+            from ..spirit_realm.folklore_spirit_courts import SPIRIT_CROSSROADS_ZONE_ID, SPIRIT_FRONTIER_ZONE_IDS
+            from ..spirit_realm.folklore_spirit_realm import reveal_spirit_zone
             for z_auto in (SPIRIT_CROSSROADS_ZONE_ID, *SPIRIT_FRONTIER_ZONE_IDS):
                 res_z = reveal_spirit_zone(session_id, z_auto, turn_number=int(turn_number or 1), conn=c)
                 if int((res_z or {}).get("revealed_nodes") or 0) > 0:

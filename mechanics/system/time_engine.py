@@ -93,7 +93,7 @@ def is_sleep_time(current_minute: int, scen_key: str | None = None) -> bool:
     wake_cutoff = 360
     if scen_key:
         try:
-            from mechanics.world.world_schedule import is_high_school_setting, get_scenario_wake_minute
+            from mechanics.world.presence.world_schedule import is_high_school_setting, get_scenario_wake_minute
             if is_high_school_setting(scen_key):
                 wake_cutoff = get_scenario_wake_minute(scen_key)
         except Exception:
@@ -190,7 +190,7 @@ def get_location_sleep_context(
         except Exception:
             scenario = ""
     try:
-        from mechanics.world.anomalous_sites.domain_rules import is_sleep_blocked_in_anomalous_zone
+        from mechanics.world.anomalies.sites.domain_rules import is_sleep_blocked_in_anomalous_zone
         cur_min_sleep = 720
         if session_id:
             try:
@@ -289,7 +289,7 @@ def get_location_sleep_context(
     spirit_lodging_res: dict[str, Any] | None = None
     if session_id:
         try:
-            from mechanics.world.locations.folklore_veil import get_folklore_sanctuary_rest_multiplier
+            from mechanics.world.locations.spirit_realm.folklore_veil import get_folklore_sanctuary_rest_multiplier
             sess_sanc = db.get_session(int(session_id)) or {}
             res_sanc_nid = str(node_id or "") or ((db.resolve_node_id_from_location(int(session_id), location_name) or "") if location_name else "")
             sanc_nid = res_sanc_nid or str(sess_sanc.get("current_node_id") or "")
@@ -462,7 +462,7 @@ def calculate_action_time_cost(
     # 3. Location Travel & Movement
     try:
         if old_loc and new_loc and old_loc != new_loc:
-            from mechanics.world.mobility import calculate_route_travel_time
+            from mechanics.world.venues.mobility import calculate_route_travel_time
             return _apply_pact_transit_compression(
                 calculate_route_travel_time(old_loc, new_loc, scen_key=scen_key, session_id=session_id)
             )
@@ -504,7 +504,7 @@ def run_boundary_autonomy_and_epistemic_tick(
     Executes Part A off-screen NPC autonomy (`D8–D11`) and Part B epistemic gossip/decay/alibi
     ticks (`B4, B5, B8, B11, B16`) once per crossed time-block or day boundary inside a single `UnitOfWork`.
     """
-    from mechanics.world.schedule_blocks import get_time_block_key
+    from mechanics.world.presence.schedule_blocks import get_time_block_key
 
     o_day = max(1, int(old_day or 1))
     n_day = max(1, int(new_day or o_day))
@@ -517,7 +517,7 @@ def run_boundary_autonomy_and_epistemic_tick(
 
     from mechanics.social.relationships import relationship_graph as rg
     from mechanics.social.epistemic.epistemic_engine import tick_epistemic_boundary_propagation
-    from mechanics.world.npc_autonomy import compute_boundary_autonomy_deltas
+    from mechanics.world.presence.npc_autonomy import compute_boundary_autonomy_deltas
 
     sid = int(session_id or 0)
     if not sid:
@@ -660,7 +660,7 @@ def run_boundary_autonomy_and_epistemic_tick(
 
     for ping in deltas.get("dm_pings") or []:
         try:
-            from mechanics.system.phone.messaging import enqueue_autonomy_hangout_ping
+            from mechanics.phone.messaging import enqueue_autonomy_hangout_ping
             enqueue_autonomy_hangout_ping(sid, ping)
         except Exception as _ping_err:
             log.debug("Autonomy DM ping skipped for session %s: %s", sid, _ping_err)
@@ -732,7 +732,7 @@ def advance_time(
 
         # Phase 4 Daily Board Replenishment:
         try:
-            from mechanics.narrative.bounty import replenish_daily_bounties_deterministic
+            from mechanics.narrative.quests.bounty import replenish_daily_bounties_deterministic
             existing_quests = db.get_session_quests(session_id)
             if existing_quests:
                 replenish_daily_bounties_deterministic(session_id)
@@ -741,7 +741,7 @@ def advance_time(
 
         # Anomalous Incursions Daily Rollover (Salary, Mandatory Bounty Audit & Dispatch, 2-3 Daily Incursions)
         try:
-            from mechanics.world.anomalous_events import process_anomalous_daily_rollover
+            from mechanics.world.events.anomalous import process_anomalous_daily_rollover
             process_anomalous_daily_rollover(session_id, new_day, party_uids=party_uids)
         except Exception as e:
             log.warning("Failed anomalous daily rollover for session %s: %s", session_id, e)
@@ -760,7 +760,7 @@ def advance_time(
         fatigue_notices = check_and_apply_fatigue(session_id, party_uids or [])
 
     try:
-        from mechanics.world.world_events.engine import advance_world_pulse
+        from mechanics.world.events.engine import advance_world_pulse
         advance_world_pulse(
             session_id=session_id,
             delta_minutes=delta_minutes,
@@ -773,7 +773,7 @@ def advance_time(
 
     threat_clock_tick = None
     try:
-        from mechanics.narrative.threat_clock import tick_threat_clock
+        from mechanics.narrative.quests.threat_clock import tick_threat_clock
         threat_clock_tick = tick_threat_clock(
             session_id,
             new_day,
@@ -836,7 +836,7 @@ def apply_sleep_rest(
     session = db.get_session(session_id)
     eff_scen = scen_key or (session.get("scenario", "fantasy") if isinstance(session, dict) else "fantasy")
     if wake_minute is None:
-        from mechanics.world.world_schedule import get_scenario_wake_minute
+        from mechanics.world.presence.world_schedule import get_scenario_wake_minute
         wake_minute = get_scenario_wake_minute(eff_scen)
 
     if freeze_clock:
@@ -879,19 +879,19 @@ def apply_sleep_rest(
 
     if day_rolled_over:
         try:
-            from mechanics.world.anomalous_events import process_anomalous_daily_rollover
+            from mechanics.world.events.anomalous import process_anomalous_daily_rollover
             process_anomalous_daily_rollover(session_id, new_day, party_uids=party_uids)
         except Exception as e:
             log.warning("Failed anomalous daily rollover on sleep for session %s: %s", session_id, e)
         try:
-            from mechanics.narrative.bounty import replenish_daily_bounties_deterministic
+            from mechanics.narrative.quests.bounty import replenish_daily_bounties_deterministic
             replenish_daily_bounties_deterministic(session_id)
         except Exception as e:
             log.warning("Failed daily bounty replenishment on sleep for session %s: %s", session_id, e)
 
     if clock_advanced:
         try:
-            from mechanics.world.world_events.engine import advance_world_pulse
+            from mechanics.world.events.engine import advance_world_pulse
             raw_sleep_delta = ((new_day - curr_day) * 1440) + (new_minute - curr_min)
             sleep_delta = max(1, raw_sleep_delta) if override_clock_minutes is not None else max(480, raw_sleep_delta)
             advance_world_pulse(
@@ -907,7 +907,7 @@ def apply_sleep_rest(
     sleep_clock_tick = None
     if clock_advanced:
         try:
-            from mechanics.narrative.threat_clock import tick_threat_clock
+            from mechanics.narrative.quests.threat_clock import tick_threat_clock
             sleep_clock_tick = tick_threat_clock(
                 session_id,
                 new_day,
@@ -932,7 +932,7 @@ def apply_sleep_rest(
     fatigue_effects_cleared = []
     banquet_bonus = {"active": False, "rest_multiplier": 1.0, "buff_name": ""}
     try:
-        from mechanics.world.world_events.spirit_realm_events import get_bunian_banquet_rest_bonus
+        from mechanics.world.events.spirit_realm_events import get_bunian_banquet_rest_bonus
         banquet_bonus = get_bunian_banquet_rest_bonus(session_id, str((session or {}).get("current_node_id") or ""))
     except Exception:
         pass
@@ -1039,7 +1039,7 @@ def apply_sleep_rest(
             curr_nid = str(fresh_sess.get("current_node_id") or "").strip()
             prev_npcs = list(fresh_sess.get("current_npcs") or [])
             if curr_loc:
-                from mechanics.world.npc_schedule import get_npc_scheduled_location
+                from mechanics.world.presence.npc_schedule import get_npc_scheduled_location
                 from mechanics.world.waypoints import check_location_matches_waypoint
 
                 is_private_room = any(
@@ -1330,7 +1330,7 @@ def format_llm_time_context(
         )
 
     try:
-        from mechanics.world.world_schedule import get_world_schedule_state
+        from mechanics.world.presence.world_schedule import get_world_schedule_state
         ws_state = get_world_schedule_state(
             scen_key=scen_key,
             current_day=current_day,

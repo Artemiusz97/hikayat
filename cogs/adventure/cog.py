@@ -242,7 +242,7 @@ class AdventureCog(commands.Cog, GameLoopMixin, MerchantMixin, FactionMixin, Wor
             return
 
         scen_key = session.get("scenario", "fantasy")
-        from mechanics.system.phone import scenario_has_smartphone, build_phone_home_embed, PhoneMainView
+        from mechanics.phone import scenario_has_smartphone, build_phone_home_embed, PhoneMainView
         if not scenario_has_smartphone(scen_key):
             await interaction.response.send_message(
                 "❌ Your current scenario does not feature a personal device or communication hub.",
@@ -571,12 +571,12 @@ class AdventureCog(commands.Cog, GameLoopMixin, MerchantMixin, FactionMixin, Wor
         scen_key = session.get("scenario", "fantasy")
         from mechanics.social.factions.factions_engine import ensure_session_factions_seeded
         await adb(ensure_session_factions_seeded, session["id"], scen_key)
-        from mechanics.world.world_forge.seeder import forge_world_state
+        from mechanics.world.venues.world_forge_seeder import forge_world_state
         await forge_world_state(session, party)
         try:
             async def _run_eager_disc_plan(sq_qid: str) -> Any:
                 try:
-                    from mechanics.narrative.chapter_plan import compile_or_apply_eager_quest_plan
+                    from mechanics.narrative.quests.chapter_plan import compile_or_apply_eager_quest_plan
                     return await compile_or_apply_eager_quest_plan(
                         session["id"], sq_qid, timeout_seconds=25.0, defer_apply=True
                     )
@@ -592,7 +592,7 @@ class AdventureCog(commands.Cog, GameLoopMixin, MerchantMixin, FactionMixin, Wor
                 )
                 if eager_disc_plan:
                     try:
-                        from mechanics.narrative.chapter_plan import apply_chapter_plan_to_dossier
+                        from mechanics.narrative.quests.chapter_plan import apply_chapter_plan_to_dossier
                         await adb(apply_chapter_plan_to_dossier, session["id"], sq_disc_id, eager_disc_plan)
                     except Exception:
                         pass

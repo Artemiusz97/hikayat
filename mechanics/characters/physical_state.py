@@ -644,7 +644,7 @@ def build_physical_prompt_block(session: dict, party: list, is_combat: bool = Fa
                 _cand_p_names = []
                 if isinstance(session, dict):
                     try:
-                        from mechanics.world.mobility import get_session_dialogue_partners
+                        from mechanics.world.venues.mobility import get_session_dialogue_partners
                         _cand_p_names.extend(get_session_dialogue_partners(session))
                     except Exception:
                         pass
@@ -791,7 +791,7 @@ def build_physical_prompt_block(session: dict, party: list, is_combat: bool = Fa
             partners_list = []
             if isinstance(session, dict):
                 try:
-                    from mechanics.world.mobility import get_session_dialogue_partners
+                    from mechanics.world.venues.mobility import get_session_dialogue_partners
                     partners_list = get_session_dialogue_partners(session)
                 except Exception:
                     dp_val = session.get("dialogue_partners") or session.get("dialogue_partner")

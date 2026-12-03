@@ -10,7 +10,7 @@ import game_engine
 from localization import get_quest_ui_label
 from mechanics.world.locations import clean_narrative_location_arrows, format_clean_location_badge
 try:
-    from mechanics.narrative.threat_clock import format_threat_consequence
+    from mechanics.narrative.quests.threat_clock import format_threat_consequence
 except ImportError:
     format_threat_consequence = None  # type: ignore
 
@@ -248,7 +248,7 @@ def _format_fow_dossier_embed_fields(
             or str(anom_src.get("anomaly_blueprint_json") or "").strip() not in ("", "{}")
         )
         if has_anom_bp:
-            from mechanics.world.anomaly_engine import (
+            from mechanics.world.anomalies.anomaly_engine import (
                 format_anomaly_dossier_summary,
                 parse_blueprint_from_notes,
             )
@@ -621,7 +621,7 @@ def _build_main_quest_embed(session_id: int) -> discord.Embed:
                     or climax_spec_sq.get("is_unlocked")
                     or fow_meta.get("is_unlocked")
                 )
-                from mechanics.narrative.quest_engines import get_masked_climax_teaser
+                from mechanics.narrative.quests.quest_engines import get_masked_climax_teaser
                 _, climax_loc = get_story_quest_climax_location(session_id)
                 sq_sess_em = db.get_session(session_id) or {}
                 sq_lang_em = str(sq_sess_em.get("narration_language") or sq_sess_em.get("language") or "en").strip().lower() or "en"

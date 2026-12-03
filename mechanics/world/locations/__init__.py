@@ -27,7 +27,6 @@ from .propagation import (
     evaluate_one_hop_acoustic_propagation,
     build_adjacent_acoustic_bleed_line,
 )
-from .core import *
 from .realty_catalog import (
     STARTER_QUARTERS_MAP, REALTY_CATALOG, ALL_STATIC_RESIDENTIAL_FACILITY_IDS,
     is_anomalous_realty_scenario, resolve_starter_quarters_spec,
@@ -44,7 +43,7 @@ from .residences import (
     SHARED_ABSTRACT_RESIDENCE_NODE, can_materialize_npc_residence,
     unlock_npc_residence_node,
 )
-from .folklore_veil import (
+from .spirit_realm.folklore_veil import (
     evaluate_folklore_veil_gate, attune_folklore_village, get_village_veil_status,
     is_leyline_spirit_passage_unlocked, unlock_leyline_spirit_passage,
     preview_sanctuary_treaty_violation, apply_sanctuary_treaty_violation, get_folklore_sanctuary_rest_multiplier,
@@ -63,14 +62,14 @@ from .realms import (
     pacify_dynamic_realm, collapse_dynamic_realm, build_session_realm_summary,
     rollback_realm_state_after_turn,
 )
-from .folklore_spirit_naming import (
+from .spirit_realm.folklore_spirit_naming import (
     PROCEDURAL_SPIRIT_COURT_POOLS,
     ensure_session_spirit_procedural_names,
     generate_procedural_spirit_names,
     get_spirit_court_procedural_name,
     get_spirit_enclave_zone_title,
 )
-from .folklore_spirit_realm import (
+from .spirit_realm.folklore_spirit_realm import (
     SPIRIT_REALM_ID,
     SPIRIT_ZONE_BY_VILLAGE,
     SPIRIT_VILLAGE_BY_ZONE,

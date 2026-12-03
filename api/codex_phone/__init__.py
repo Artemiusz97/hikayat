@@ -6,7 +6,7 @@ import db
 from db import adb
 from db.core.module_proxy import install_submodule_proxy as _install_submodule_proxy
 import game_engine
-import mechanics.narrative.bounty
+import mechanics.narrative.quests.bounty
 import mechanics.characters.genealogy
 import mechanics.characters.persona
 import mechanics.social.relationships.relationships_engine
@@ -15,7 +15,7 @@ from mechanics.system.concurrency import (
     distributed_session_lock,
     distributed_user_lock,
 )
-from mechanics.system.phone import (
+from mechanics.phone import (
     detect_custom_message_intent,
     discover_suggested_peer,
     generate_contact_dm_reply,

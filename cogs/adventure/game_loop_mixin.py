@@ -132,7 +132,7 @@ class GameLoopMixin:
                     if new_char["hp"] <= 0:
                         from catalogs import scenario_data
                         if scenario_data.is_anomalous_incursions_scenario(session.get("scenario", "")):
-                            from mechanics.world.anomalous_events import resolve_anomalous_emergency_extraction
+                            from mechanics.world.events.anomalous import resolve_anomalous_emergency_extraction
                             await adb(resolve_anomalous_emergency_extraction, session_id, user_id)
                             new_char = await adb(db.get_character, user_id)
                             session = await adb(db.get_session, session_id)
@@ -225,7 +225,7 @@ class GameLoopMixin:
                         )
                         await adb(db.reset_session_for_opening_retry, session_id, uid)
                         if _sd_retry.is_anomalous_incursions_scenario(_retry_scen):
-                            from mechanics.world.anomalous_events import bootstrap_anomalous_session
+                            from mechanics.world.events.anomalous import bootstrap_anomalous_session
                             await adb(
                                 bootstrap_anomalous_session,
                                 session_id,

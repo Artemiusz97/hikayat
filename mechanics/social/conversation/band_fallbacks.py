@@ -831,8 +831,8 @@ def generate_band1_quest_and_rumor_fallbacks(
 
     if sess.get("id") and isinstance(_snap_b1_local, dict):
         try:
-            from mechanics.world.world_events.modifiers import compute_rumor_defensive_dc
-            from mechanics.world.world_events.social_hooks import can_break_news_today, is_npc_aware_of_event
+            from mechanics.world.events.modifiers import compute_rumor_defensive_dc
+            from mechanics.world.events.social_hooks import can_break_news_today, is_npc_aware_of_event
             _sid_we = int(sess["id"])
             _npc_slug = str(partner or "").strip().lower().replace(" ", "_")
             _curr_d = int(sess.get("current_day") or 1)
@@ -881,7 +881,7 @@ def generate_band1_quest_and_rumor_fallbacks(
 
     if sess.get("id") and isinstance(_snap_b1_local, dict):
         try:
-            from mechanics.world.world_events import extract_minor_events, is_npc_aware_of_minor_event
+            from mechanics.world.events import extract_minor_events, is_npc_aware_of_minor_event
             _sid_mnr = int(sess["id"])
             _npc_slug_mnr = str(partner or "").strip().lower().replace(" ", "_")
             _curr_loc_mnr = str(sess.get("current_location") or "")

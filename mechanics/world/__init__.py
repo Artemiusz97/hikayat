@@ -1,4 +1,4 @@
-from .world_schedule import (
+from .presence.world_schedule import (
     SCENARIO_WORLD_SCHEDULES,
     is_weekend,
     get_day_type,
@@ -12,7 +12,7 @@ from .world_schedule import (
     get_world_schedule_state,
     evaluate_world_schedule_node_access,
 )
-from .npc_schedule import (
+from .presence.npc_schedule import (
     SHIFT_PROFILES,
     resolve_anchor_schedule_nodes,
     is_npc_on_active_shift,
@@ -24,7 +24,7 @@ from .npc_schedule import (
     get_time_block_key,
     get_detailed_npc_time_phase,
 )
-from .venue_seeder import (
+from .venues.venue_seeder import (
     ensure_venue_staff_seeded,
     ensure_roaming_merchants_seeded,
     slot_fill_custom_action_role,
@@ -33,11 +33,11 @@ from .venue_seeder import (
     resolve_scene_merchant_ui_state,
     format_venue_crowd_flavor,
 )
-from .presence_resolver import (
+from .presence.presence_resolver import (
     resolve_node_presence,
     check_doorbell_etiquette,
 )
-from .routine_disclosure import (
+from .presence.routine_disclosure import (
     build_known_routine_payload,
     format_known_routine_summary,
     get_residential_fog_label,

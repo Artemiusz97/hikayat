@@ -56,13 +56,13 @@ def claim_quest_reward(session_id: int, quest_id: str, party_user_ids: list[int]
         try:
             scen_key = str(sess_row.get("scenario") or "fantasy")
             if scenario_data.is_anomalous_incursions_scenario(scen_key):
-                from mechanics.narrative.bounty import parse_anomalous_quest_board_source
+                from mechanics.narrative.quests.bounty import parse_anomalous_quest_board_source
                 from mechanics.social.factions.factions_engine import (
                     faction_bonus_active,
                     get_anomalous_faction_state,
                     update_agent_promotion_reputation,
                 )
-                from mechanics.world.anomalous_events import (
+                from mechanics.world.events.anomalous import (
                     extract_non_hostile_entity_name,
                     record_contained_anomaly_to_vault_log,
                 )
@@ -246,7 +246,7 @@ def claim_quest_reward(session_id: int, quest_id: str, party_user_ids: list[int]
                         "faction_spirit_bunian",
                         "faction_spirit_ghoul",
                     ):
-                        from mechanics.narrative.spirit_court_bounties import (
+                        from mechanics.narrative.quests.spirit_court_bounties import (
                             resolve_spirit_court_quest_claim_effects,
                         )
 

@@ -120,7 +120,7 @@ from mechanics.characters.rosters.roster_tags import (
     get_dialogue_register,
     format_dialogue_register_directive,
 )
-from mechanics.narrative.bounty import (
+from mechanics.narrative.quests.bounty import (
     generate_bounty_board,
     generate_faction_bounty_board,
     BOUNTY_BOARD_SCHEMA,

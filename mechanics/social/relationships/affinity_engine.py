@@ -16,7 +16,7 @@ import re
 import logging
 from typing import Dict, Any, List, Tuple
 
-from mechanics.narrative.intent import (
+from mechanics.narrative.scene.intent import (
     IntentCategory,
     resolve_action_intent,
 )

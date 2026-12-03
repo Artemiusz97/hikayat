@@ -1107,7 +1107,7 @@ def audit_and_expire_commitments(
         if c_type == "rendezvous" and c_status in ("pending", "approaching") and macro_events:
             t_nid = str(c.get("target_node_id") or "").strip()
             if t_nid and int(c.get("scheduled_day") or 0) <= int(current_day):
-                from mechanics.world.world_events.modifiers import is_node_locked_by_event
+                from mechanics.world.events.modifiers import is_node_locked_by_event
                 lock_info = is_node_locked_by_event(macro_events, t_nid)
                 if lock_info and lock_info.get("is_locked"):
                     new_s_day = max(int(c.get("scheduled_day") or current_day), int(current_day)) + 1

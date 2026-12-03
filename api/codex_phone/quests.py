@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 import db
 from db import adb
 import game_engine
-from mechanics.narrative.bounty import classify_bounty_scope
+from mechanics.narrative.quests.bounty import classify_bounty_scope
 from mechanics.social.factions.factions_engine import (
     is_school_club_faction,
     resolve_board_club_faction_for_location,
@@ -66,7 +66,7 @@ def _build_quests_payload(session_id: int, user_id: Optional[int] = None) -> dic
     evaluate_anomalous_bounty_eligibility = None
     parse_anomalous_quest_board_source = None
     if is_anom_qp:
-        from mechanics.narrative.bounty import (
+        from mechanics.narrative.quests.bounty import (
             evaluate_anomalous_bounty_eligibility,
             parse_anomalous_quest_board_source,
         )
@@ -247,7 +247,7 @@ def _build_quests_payload(session_id: int, user_id: Optional[int] = None) -> dic
         b_scope = classify_bounty_scope(scope_probe, faction_map=faction_map_qp)
         q["bounty_scope"] = b_scope
         q["is_school_bounty"] = (b_scope == "school")
-        from mechanics.narrative.spirit_court_bounties import (
+        from mechanics.narrative.quests.spirit_court_bounties import (
             _parse_notes_kv,
             get_spirit_court_village_key_for_quest,
             is_spirit_court_quest,
@@ -294,11 +294,11 @@ def _build_quests_payload(session_id: int, user_id: Optional[int] = None) -> dic
         )
         if has_anom_bp:
             try:
-                from mechanics.world.anomaly_engine import (
+                from mechanics.world.anomalies.anomaly_engine import (
                     format_anomaly_dossier_summary,
                     parse_blueprint_from_notes,
                 )
-                from mechanics.world.folklore_mechanics import (
+                from mechanics.world.folklore.folklore_mechanics import (
                     get_public_anomaly_name,
                     is_blueprint_disguised,
                     unmask_blueprint_disguise,
@@ -618,7 +618,7 @@ async def bounty_contract_action(session_id: int, req: BountyActionRequest, requ
     if scenario_data.is_anomalous_incursions_scenario(scen_key):
         notes = str(quest.get("quest_notes") or "")
         if action == "accept":
-            from mechanics.narrative.bounty import evaluate_anomalous_bounty_eligibility
+            from mechanics.narrative.quests.bounty import evaluate_anomalous_bounty_eligibility
 
             elig = await adb(evaluate_anomalous_bounty_eligibility, session_id, req.user_id, quest)
             if not elig.get("allowed", True):

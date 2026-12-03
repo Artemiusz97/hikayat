@@ -436,7 +436,7 @@ def _get_session_time_block_tag(session: Optional[Dict[str, Any]]) -> str:
     day = int(session.get("current_day", 1) or 1)
     minute = int(session.get("current_minute", 480) or 480)
     try:
-        from mechanics.world.schedules import get_time_block_key
+        from mechanics.world.presence.schedules import get_time_block_key
         block = str(session.get("time_slot") or get_time_block_key(minute) or "morning")
     except Exception:
         block = str(session.get("time_slot") or "morning")
@@ -547,7 +547,7 @@ def is_stealth_context_warranted(
     # 2. Active anomaly breach at current location
     if sid and (curr_loc or curr_nid):
         try:
-            from mechanics.world.anomalous_events import get_active_incursion_at_location
+            from mechanics.world.events.anomalous import get_active_incursion_at_location
             inc = get_active_incursion_at_location(int(sid), location_str=curr_loc, node_id=curr_nid)
             if inc and not inc.get("resolved"):
                 return True
@@ -648,7 +648,7 @@ def is_stealth_context_warranted(
     # High School Night Curfew (20:00–07:00) on campus
     try:
         from mechanics.characters.rosters.origin_mode import is_adult_ahs_operative_fail_closed
-        from mechanics.world.world_schedule import (
+        from mechanics.world.presence.world_schedule import (
             is_abandoned_school_node,
             is_campus_node_or_location,
             is_high_school_setting,
@@ -685,7 +685,7 @@ def is_stealth_context_warranted(
     # In High School, Slice of Life, and Anomalous Incursions, open civilian/campus/agency rooms never warrant stealth
     try:
         from catalogs.scenario_data import is_anomalous_incursions_scenario
-        from mechanics.world.world_schedule import is_high_school_setting
+        from mechanics.world.presence.world_schedule import is_high_school_setting
         if is_high_school_setting(scen) or "slice_of_life" in scen or is_anomalous_incursions_scenario(scen):
             return False
     except Exception:
@@ -715,7 +715,7 @@ def is_strict_trespass_or_restricted_stealth_zone(
     scen = str(session.get("scenario") or "fantasy").strip().lower()
     try:
         from catalogs.scenario_data import is_anomalous_incursions_scenario, is_non_combat_scenario
-        from mechanics.world.world_schedule import is_high_school_setting
+        from mechanics.world.presence.world_schedule import is_high_school_setting
         if is_high_school_setting(scen) or is_non_combat_scenario(scen) or is_anomalous_incursions_scenario(scen) or "slice_of_life" in scen:
             return True
     except Exception:

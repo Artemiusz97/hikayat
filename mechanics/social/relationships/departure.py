@@ -141,8 +141,8 @@ def run_departure_turn_evaluation(
 ) -> Dict[str, Any]:
     """Evaluates Urgent Schedule Departure transitions & Private Meetup exit rules pre-LLM."""
     from game_engine.npcs.dialogue_tracking import compute_scene_beat_linger_turns
-    from mechanics.world.mobility import get_session_dialogue_partners
-    from mechanics.world.schedules import (
+    from mechanics.world.venues.mobility import get_session_dialogue_partners
+    from mechanics.world.presence.schedules import (
         detect_schedule_boundary_crossed,
         get_npc_scheduled_location,
         get_npc_scheduled_node_id,
@@ -438,7 +438,7 @@ def relocate_departed_npcs_impl(
     sess_id = session.get("id")
     curr_day = int(session.get("current_day") or 1)
     curr_min = int(session.get("current_minute") if session.get("current_minute") is not None else 480)
-    from mechanics.world.schedules import get_time_block_key
+    from mechanics.world.presence.schedules import get_time_block_key
 
     curr_blk = get_time_block_key(curr_min)
     history = session.get("history") or []
