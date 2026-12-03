@@ -14,7 +14,7 @@ from mechanics.narrative.quests.campaign_spine import PLACEHOLDER_ACTOR_RE
 from mechanics.narrative.scene.dossier_compiler import resolve_quest_npc_fallback_gender
 from mechanics.characters.races import roll_scenario_npc_race
 from mechanics.world import resolve_scene_merchant_ui_state
-from ..deps import (
+from ...deps import (
     enrich_choices_with_odds,
     enrich_session_party_members,
     logger,

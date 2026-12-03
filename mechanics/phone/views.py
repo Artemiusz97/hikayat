@@ -192,7 +192,7 @@ class PhoneMainView(PhoneOwnerRestrictedView):
         await interaction.response.edit_message(embed=embed, view=view)
 
     async def _open_encyclopedia(self, interaction: discord.Interaction):
-        from cogs.contacts import build_folklore_encyclopedia_embed, FolkloreEncyclopediaView
+        from cogs.contacts.contacts_cog import build_folklore_encyclopedia_embed, FolkloreEncyclopediaView
         from mechanics.world.folklore.folklore_codex import build_encyclopedia_payload
 
         settings = await db.adb(db.get_settings, self.user_id)
@@ -245,8 +245,8 @@ class PhoneMainView(PhoneOwnerRestrictedView):
         char_id = int(char.get("id", 0)) if char else 0
         char_name = char.get("name", "Hero") if char else "Player"
 
-        from cogs.contacts import build_contact_list_embed, ContactView, filter_unlocked_contacts
-        from cogs.contacts_routine_views import (
+        from cogs.contacts.contacts_cog import build_contact_list_embed, ContactView, filter_unlocked_contacts
+        from cogs.contacts.contacts_routine_views import (
             build_acquaintances_list_embed,
             load_discord_contacts_and_acquaintances,
         )

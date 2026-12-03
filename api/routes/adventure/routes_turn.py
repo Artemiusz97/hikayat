@@ -16,8 +16,8 @@ from db import adb
 from services.examine_service import invalidate_examine_cache
 from services.turn_service import TurnService
 from mechanics.system.concurrency import distributed_session_lock
-from ..security import verify_session_participant
-from ..deps import (
+from ...security import verify_session_participant
+from ...deps import (
     ActionRequest,
     CancelTurnRequest,
     RerollImageRequest,

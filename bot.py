@@ -28,7 +28,7 @@ INTENTS = discord.Intents.default()
 
 bot = commands.Bot(command_prefix="!hikayat-unused-", intents=INTENTS)
 
-COGS = ["cogs.character", "cogs.adventure", "cogs.inventory", "cogs.settings", "cogs.contacts", "cogs.factions", "cogs.debug"]
+COGS = ["cogs.character", "cogs.adventure", "cogs.inventory", "cogs.settings", "cogs.contacts.contacts_cog", "cogs.factions", "cogs.debug"]
 
 
 @bot.tree.interaction_check

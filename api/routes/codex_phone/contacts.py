@@ -10,7 +10,7 @@ from fastapi import APIRouter, Query, Request
 import db
 from db import adb
 import mechanics.social.relationships.relationships_engine
-from ..security import verify_session_participant
+from ...security import verify_session_participant
 from .common import (
     _get_contacts_ro,
     _infer_school_grade_badge,

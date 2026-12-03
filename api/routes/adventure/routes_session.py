@@ -16,11 +16,11 @@ from catalogs.scenario_data import get_scenario_display_name
 from services.examine_service import invalidate_examine_cache
 from services.turn_service import TurnService
 from mechanics.system.concurrency import distributed_adventure_lock
-from ..security import (
+from ...security import (
     verify_session_participant,
     verify_user_access,
 )
-from ..deps import (
+from ...deps import (
     EndAdventureRequest,
     JoinAdventureRequest,
     LoadSlotRequest,
@@ -204,7 +204,7 @@ async def _execute_start_adventure_locked(
     async with distributed_adventure_lock(canonical_id, lock_sids):
         for _l_sid in lock_sids:
             _cancel_unstarted_in_flight_entry_locked(_l_sid)
-        from api.auth_characters import rebuild_verified_client_starter_loadout
+        from api.routes.auth_characters import rebuild_verified_client_starter_loadout
         try:
             start_result = await TurnService.start_adventure(
                 req.user_id,

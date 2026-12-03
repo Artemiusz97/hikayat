@@ -13,8 +13,8 @@ from mechanics.combat.loadouts import (
     ensure_combatant_loadout,
 )
 from mechanics.system.concurrency import distributed_adventure_lock
-from ..deps import CompanionPartyRequest
-from ..security import verify_session_participant
+from ...deps import CompanionPartyRequest
+from ...security import verify_session_participant
 
 router = APIRouter()
 

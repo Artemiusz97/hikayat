@@ -72,7 +72,7 @@ def filter_unlocked_contacts(
     return unlocked
 
 
-from cogs.contacts_routine_views import (
+from .contacts_routine_views import (
     build_acquaintance_detail_embed,
     build_acquaintances_list_embed,
     enrich_discord_npc_with_routine,

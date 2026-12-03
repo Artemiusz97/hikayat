@@ -43,7 +43,7 @@ from mechanics.phone import (
 )
 from mechanics.world.events.engine import build_client_world_pulse_payload
 from services.examine_service import invalidate_examine_cache
-from ..deps import (
+from ...deps import (
     PeerPulseDiscoverRequest,
     PeerPulseFriendRequest,
     PhoneFeedActionRequest,
@@ -52,7 +52,7 @@ from ..deps import (
     ensure_realm_comms_available,
     manager,
 )
-from ..security import verify_session_participant
+from ...security import verify_session_participant
 from .common import (
     CancelCommitmentRequest,
     _enrich_commitments_for_ui,

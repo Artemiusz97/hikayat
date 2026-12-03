@@ -1184,7 +1184,7 @@ class ChoiceView(SessionRestrictedView):
 
     def _make_contact_profile_callback(self, contact: dict):
         async def _profile_callback(interaction: discord.Interaction):
-            from cogs.contacts import build_contact_detail_embed, ContactView
+            from cogs.contacts.contacts_cog import build_contact_detail_embed, ContactView
 
             def _load_profile_ctx(sid: int, uid: int):
                 sess_obj = db.get_session(sid) or {}
@@ -1552,7 +1552,7 @@ class SyncChoiceView(SessionRestrictedView):
                 else:
                     await interaction.response.send_message(msg, ephemeral=True)
                 return
-            from cogs.contacts import build_contact_detail_embed, ContactView
+            from cogs.contacts.contacts_cog import build_contact_detail_embed, ContactView
 
             def _load_profile_ctx(sid: int, uid: int):
                 sess_obj = db.get_session(sid) or {}

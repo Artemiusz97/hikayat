@@ -14,8 +14,8 @@ import db
 from db import adb
 from mechanics.system.concurrency import distributed_adventure_lock, distributed_session_lock
 from mechanics.world.locations.residences import build_realty_payload
-from .deps import ensure_realm_comms_available, manager, require_active_session, serializable_action
-from .security import verify_session_participant
+from ..deps import ensure_realm_comms_available, manager, require_active_session, serializable_action
+from ..security import verify_session_participant
 
 router = APIRouter()
 

@@ -4,7 +4,7 @@ import random
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Request
 from mechanics.system.concurrency import distributed_adventure_lock, distributed_user_lock
-from .security import (
+from ..security import (
     extract_actor_token,
     is_strict_auth_context,
     is_trusted_tailscale_request,
@@ -18,7 +18,7 @@ from db import adb
 from catalogs import scenario_data
 from catalogs import scenario_variants
 from catalogs import character_data as cd
-from .deps import (
+from ..deps import (
     logger,
     GuestAuthRequest,
     DiscordAuthRequest,

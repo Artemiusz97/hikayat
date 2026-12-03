@@ -8,7 +8,7 @@ from typing import Any, Awaitable, Callable
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse
 from db import adb
-from ..deps import (
+from ...deps import (
     logger,
     manager,
 )
@@ -64,7 +64,7 @@ def _get_start_job(start_id: str) -> dict[str, Any] | None:
 
 def _get_enrich_session_fn():
     """Resolve enrich_session_for_client dynamically without circular imports or losing monkeypatches."""
-    adv_mod = sys.modules.get("api.adventure")
+    adv_mod = sys.modules.get("api.routes.adventure")
     if adv_mod is not None and hasattr(adv_mod, "enrich_session_for_client"):
         return adv_mod.enrich_session_for_client
     from .enrichment import enrich_session_for_client

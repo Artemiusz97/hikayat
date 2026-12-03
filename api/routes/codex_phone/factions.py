@@ -33,8 +33,8 @@ from mechanics.social.factions.factions_engine import (
 )
 from mechanics.system.concurrency import distributed_session_lock, distributed_user_lock
 from mechanics.world.locations import reveal_hidden_club_facility
-from ..deps import FactionHQActionRequest, serializable_action
-from ..security import verify_session_participant
+from ...deps import FactionHQActionRequest, serializable_action
+from ...security import verify_session_participant
 from .common import _verify_missing_session_codex_auth
 
 router = APIRouter()

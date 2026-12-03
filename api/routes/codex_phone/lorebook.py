@@ -9,7 +9,7 @@ from fastapi import APIRouter, Query, Request
 import db
 from db import adb
 from mechanics.world.events.engine import build_client_world_pulse_payload
-from ..security import verify_session_participant
+from ...security import verify_session_participant
 from .common import (
     _enrich_commitments_for_ui,
     _get_contacts_ro,

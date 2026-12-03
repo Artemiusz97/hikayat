@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect, Query
-from .security import is_strict_auth_context, verify_session_participant, verify_user_access
+from ..security import is_strict_auth_context, verify_session_participant, verify_user_access
 from .adventure import enrich_session_for_client
 from services.examine_service import invalidate_examine_cache
 
@@ -12,7 +12,7 @@ import db
 from db import adb
 import llm_client
 from mechanics.combat.enemies import generate_scenario_enemy
-from .deps import (
+from ..deps import (
     logger,
     manager,
     SettingsUpdateRequest,

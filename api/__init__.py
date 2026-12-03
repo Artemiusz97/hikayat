@@ -1,3 +1,9 @@
+"""FastAPI delivery layer root package exposing shared dependencies, auth guards, and domain routers.
+
+Belongs here: shared request schemas/WebSocket manager (`deps.py`), auth boundary guards (`security.py`), and router re-exports from `api.routes`. Does not belong here: route handler bodies (`api/routes/`) or deterministic game logic (`services/`, `game_engine/`).
+"""
+from __future__ import annotations
+
 from .deps import (
     ConnectionManager,
     manager,
@@ -7,16 +13,18 @@ from .deps import (
 )
 
 _serializable_action = serializable_action
-from .auth_characters import router as auth_characters_router
-from .inventory_merchant import router as inventory_merchant_router
-from .adventure import router as adventure_router
-from .codex_phone import router as codex_phone_router
-from .encyclopedia import router as encyclopedia_router
-from .settings_ws import router as settings_ws_router
-from .world_events import router as world_events_router
-from .realty import router as realty_router
-from .contracts import router as contracts_router
-from .fonts import router as fonts_router
+from .routes import (
+    adventure_router,
+    auth_characters_router,
+    codex_phone_router,
+    contracts_router,
+    encyclopedia_router,
+    fonts_router,
+    inventory_merchant_router,
+    realty_router,
+    settings_ws_router,
+    world_events_router,
+)
 
 __all__ = [
     "ConnectionManager",

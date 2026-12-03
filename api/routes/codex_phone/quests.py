@@ -16,7 +16,7 @@ from mechanics.social.factions.factions_engine import (
 from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
 from mechanics.system.concurrency import distributed_session_lock
 from mechanics.world.locations import get_notice_board_label, location_has_bounty_board
-from ..deps import (
+from ...deps import (
     BountyActionRequest,
     BountyGenerateRequest,
     ClueDeductionRequest,
@@ -26,7 +26,7 @@ from ..deps import (
     ensure_realm_comms_available,
     serializable_action,
 )
-from ..security import verify_session_participant
+from ...security import verify_session_participant
 from .common import _verify_missing_session_codex_auth
 
 router = APIRouter()

@@ -311,7 +311,7 @@ class FactionMixin:
         combat_archetype: str,
         ability_medium: str,
     ):
-        from api.codex_phone import faction_hq_action
+        from api.routes.codex_phone import faction_hq_action
         from api.deps import FactionHQActionRequest
         from fastapi import HTTPException
 

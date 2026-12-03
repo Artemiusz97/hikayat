@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 from db import adb
 import mechanics.social.relationships.relationships_engine
-from ..security import (
+from ...security import (
     extract_actor_token,
     extract_verified_token_uid,
     is_strict_auth_context,

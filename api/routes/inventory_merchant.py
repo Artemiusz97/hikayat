@@ -47,7 +47,7 @@ from mechanics.items import (
 )
 from mechanics.economy.merchant import MERCHANT_ARCHETYPES
 from mechanics.system.concurrency import distributed_adventure_lock, distributed_session_lock
-from .security import verify_session_participant, verify_user_access
+from ..security import verify_session_participant, verify_user_access
 from mechanics.world import evaluate_shop_staff_availability
 from mechanics.world.locations import (
     get_available_merchant_types_for_location,
@@ -56,7 +56,7 @@ from mechanics.world.locations import (
 from mechanics.system.skill_check import resolve_check
 import game_engine
 from services.examine_service import invalidate_examine_cache
-from .deps import (
+from ..deps import (
     EquipRequest,
     UnequipRequest,
     ItemDropRequest,

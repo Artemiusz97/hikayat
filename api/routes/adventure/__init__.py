@@ -24,7 +24,7 @@ from mechanics.system.concurrency import distributed_adventure_lock, distributed
 from mechanics.world import resolve_scene_merchant_ui_state
 from services.examine_service import invalidate_examine_cache
 from services.turn_service import TurnService
-from ..deps import (
+from ...deps import (
     ActionRequest,
     CancelTurnRequest,
     EndAdventureRequest,
@@ -46,7 +46,7 @@ from ..deps import (
 
 _PLACEHOLDER_ACTOR_RE = PLACEHOLDER_ACTOR_RE
 _serializable_action = serializable_action
-from ..security import verify_session_participant, verify_user_access
+from ...security import verify_session_participant, verify_user_access
 from . import (
     enrichment as _mod_enrichment,
     in_flight as _mod_in_flight,

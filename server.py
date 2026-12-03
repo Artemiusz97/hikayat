@@ -1,6 +1,6 @@
 """
 Hikayat Web API & WebSocket Server Entrypoint.
-Routes are modularized into FastAPI APIRouter modules under `api/`.
+Routes are modularized into FastAPI APIRouter modules under `api/routes/`.
 """
 from __future__ import annotations
 
@@ -76,7 +76,7 @@ from api.deps import (
 )
 
 _serializable_action = serializable_action
-from api import (
+from api.routes import (
     auth_characters_router,
     inventory_merchant_router,
     adventure_router,

@@ -20,7 +20,7 @@ Follow this runbook whenever decomposing large logic modules (`~800–1,500+` li
 
 ## 2. Python File -> Package (`__init__.py`) Split Rules
 1. **Facade & Submodule Re-Exports**:
-   - Re-export every public symbol AND every test/caller-imported `_` private helper at the package root (`db/__init__.py`, `game_engine/__init__.py`, `llm_client/__init__.py`, or router facades like `api/codex_phone/__init__.py` exporting `codex_phone_router` for `server.py`).
+   - Re-export every public symbol AND every test/caller-imported `_` private helper at the package root (`db/__init__.py`, `game_engine/__init__.py`, `llm_client/__init__.py`, or router facades like `api/routes/codex_phone/__init__.py` exporting `router` for `api/routes/__init__.py` & `server.py`).
    - Run `python scripts/run_tests.py agent tests/test_codebase_contracts.py` right after splitting so any broken `db.*`, `game_engine.*`, `llm_client.*`, or `self.cog.*` call resolves immediately.
 2. **Live Mutable Proxy Forwarding**:
    - Whenever submodules read mutable globals (such as `llm_client._http_client`, `llm_client._embed_http_client`, `llm_client._nsfw_http_client`, or `db.DB_PATH`), install `db/core/module_proxy.py` (`install_submodule_proxy`) or accessor syncing so monkeypatching package globals in `tests/conftest.py` propagates live (`test_module_proxies_preserve_submodule_bindings_on_patch_and_delattr`).

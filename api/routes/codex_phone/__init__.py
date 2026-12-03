@@ -33,7 +33,7 @@ from mechanics.phone import (
     spawn_phone_media_image_task,
 )
 from services.examine_service import invalidate_examine_cache
-from ..deps import (
+from ...deps import (
     BountyActionRequest,
     BountyGenerateRequest,
     ClueDeductionRequest,
@@ -53,7 +53,7 @@ from ..deps import (
 
 _serializable_action = serializable_action
 from ..encyclopedia import get_codex_encyclopedia
-from ..security import (
+from ...security import (
     extract_actor_token,
     extract_verified_token_uid,
     is_strict_auth_context,

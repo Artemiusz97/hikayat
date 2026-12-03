@@ -794,7 +794,7 @@ class AdventureCog(commands.Cog, GameLoopMixin, MerchantMixin, FactionMixin, Wor
 
     @classmethod
     def _clean_choices(cls, choices: list, scenario: str = "fantasy", location: str = "", char: dict = None, dialogue_partner: str = None, current_npcs: list = None, session_id: int = None, departed_npcs: list = None) -> list:
-        from .choices_cleaner import clean_choices_impl
+        from game_engine.choices_cleaner import clean_choices_impl
         return clean_choices_impl(cls, choices, scenario, location, char, dialogue_partner, current_npcs, session_id, departed_npcs)
     def _apply_xp(self, user_id: int, check: CheckResult):
         """Awards XP for this action's outcome tier. XP-driven leveling
