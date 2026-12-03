@@ -7,7 +7,7 @@ https://imagerouter.io/models for the current catalog since slugs change as
 models are added.
 
 This is intentionally decoupled from the LLM client so you can point it at
-a totally different provider later without touching game_engine.py.
+a totally different provider later without touching game_engine/.
 """
 import asyncio
 import base64
