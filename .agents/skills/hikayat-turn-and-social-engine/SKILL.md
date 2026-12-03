@@ -55,7 +55,7 @@ Hikayat persists complex social/world state in normalized SQLite tables rather t
 4. **Unified Commitments & Circadian Schedule Engine** (`mechanics/system/commitments_engine.py`, `mechanics/world/presence/npc_schedule.py`, `mechanics/system/time_engine.py`)
    - Commitments track promises, dates, and rendezvous windows (`add_commitment`, `get_commitment`, `cancel_commitment`).
    - `npc_schedule.py` uses **5 daily minute blocks** (`0..1439`): `morning` (360–719), `lunch` (720–779), `afternoon` (780–1019), `evening` (1020–1199), `night` (1200–1439 & 0–359), with `BLOCK_BOUNDARIES` (`commute` 420, `extracurricular` 900) and weekday vs. weekend station rules.
-5. **Normalized Actor Physical State & Garment Layer Model** (`mechanics/characters/physical_state.py`)
+5. **Normalized Actor Physical State & Garment Layer Model** (`mechanics/characters/physical_state/`)
    - Tracks posture, stance, composure, wetness, held props, and layered clothing/undergarment states per actor.
 
 ### Mandatory Lifecycle Hooks When Adding Normalized Tables/Columns
