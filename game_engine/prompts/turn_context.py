@@ -623,13 +623,6 @@ class TurnExecutionContext:
         from content import scenario_data
 
         scen_key_pre = str((self.session or {}).get("scenario") or "")
-        if not scen_key_pre:
-            s_pre = db.get_session(self.session_id)
-            scen_key_pre = str((s_pre or {}).get("scenario") or "fantasy")
-        if scenario_data.is_mechanic_enabled(scen_key_pre, "faction_reputation") and not db.get_factions(self.session_id):
-            from mechanics.social.factions.factions_engine import ensure_session_factions_seeded
-            ensure_session_factions_seeded(self.session_id, scen_key_pre)
-
         lead_char_name = ""
         if self.party and isinstance(self.party[0], (tuple, list)) and self.party[0] and isinstance(self.party[0][0], dict):
             lead_char_name = str(self.party[0][0].get("name") or "")
@@ -638,42 +631,60 @@ class TurnExecutionContext:
         else:
             lead_char_name = str((self.session or {}).get("character_name") or "")
 
-        with db.ReadUnitOfWork():
-            world_bundle = game_engine._load_known_world(self.session_id, seed_factions=False)
-            self._cache["world_bundle"] = world_bundle
-            self._cache["contacts"] = world_bundle.get("contacts") or []
-            self._cache["factions"] = world_bundle.get("factions") or []
-            self._cache["party_npcs"] = world_bundle.get("party_npcs") or []
-            shared_sched_ctx: dict[str, Any] = {}
-            all_quests = db.get_session_quests(self.session_id, preloaded_sched_ctx=shared_sched_ctx)
-            self._cache["all_quests"] = all_quests
-            self._cache["story_quest"] = _derive_story_quest(all_quests)
-            active_appts = db.get_active_rendezvous_appointments(self.session_id)
-            self._cache["pending_appointments"] = [
-                a for a in active_appts
-                if str(a.get("status") or "pending").strip().lower() in ("pending", "approaching")
-            ]
-            self._cache["arrived_appointments"] = [
-                a for a in active_appts
-                if str(a.get("status") or "").strip().lower() in ("arrived", "in_progress")
-            ]
-            self._cache["active_waypoints"] = db.get_all_session_active_waypoints(
-                self.session_id, preloaded_sched_ctx=shared_sched_ctx
-            )
-            self._cache["school_directory_map"] = db.get_school_directory_batch(self.session_id)
-            self._cache["epistemic_matrix"] = db.preload_epistemic_matrix(self.session_id) or {}
-            self._cache["spatial_graph"] = SpatialGraphView.build(
-                self.session_id,
-                scenario_key=scen_key_pre,
-                char_name=lead_char_name,
-            )
+        def _hydrate_in_ro() -> bool:
+            nonlocal scen_key_pre
+            with db.ReadUnitOfWork():
+                if not scen_key_pre:
+                    s_pre = db.get_session_meta(self.session_id)
+                    scen_key_pre = str((s_pre or {}).get("scenario") or "fantasy")
+                if scenario_data.is_mechanic_enabled(scen_key_pre, "faction_reputation") and not db.get_factions(self.session_id):
+                    return False
+                _ctx_sess = self.session if isinstance(self.session, dict) and self.session.get("id") else None
+                world_bundle = game_engine._load_known_world(
+                    self.session_id,
+                    seed_factions=False,
+                    session=_ctx_sess,
+                )
+                self._cache["world_bundle"] = world_bundle
+                self._cache["contacts"] = world_bundle.get("contacts") or []
+                self._cache["factions"] = world_bundle.get("factions") or []
+                self._cache["party_npcs"] = world_bundle.get("party_npcs") or []
+                shared_sched_ctx: dict[str, Any] = {}
+                all_quests = db.get_session_quests(self.session_id, preloaded_sched_ctx=shared_sched_ctx)
+                self._cache["all_quests"] = all_quests
+                self._cache["story_quest"] = _derive_story_quest(all_quests)
+                active_appts = db.get_active_rendezvous_appointments(self.session_id)
+                self._cache["pending_appointments"] = [
+                    a for a in active_appts
+                    if str(a.get("status") or "pending").strip().lower() in ("pending", "approaching")
+                ]
+                self._cache["arrived_appointments"] = [
+                    a for a in active_appts
+                    if str(a.get("status") or "").strip().lower() in ("arrived", "in_progress")
+                ]
+                self._cache["active_waypoints"] = db.get_all_session_active_waypoints(
+                    self.session_id, preloaded_sched_ctx=shared_sched_ctx
+                )
+                self._cache["school_directory_map"] = db.get_school_directory_batch(self.session_id)
+                self._cache["epistemic_matrix"] = db.preload_epistemic_matrix(self.session_id) or {}
+                self._cache["spatial_graph"] = SpatialGraphView.build(
+                    self.session_id,
+                    scenario_key=scen_key_pre,
+                    char_name=lead_char_name,
+                )
 
-            present_names = [
-                n.get("name", "") if isinstance(n, dict) else str(n)
-                for n in ((self.session or {}).get("current_npcs") or [])
-                if n
-            ]
-            self.npc_memories_by_name(present_names, per_npc_limit=5)
+                present_names = [
+                    n.get("name", "") if isinstance(n, dict) else str(n)
+                    for n in ((self.session or {}).get("current_npcs") or [])
+                    if n
+                ]
+                self.npc_memories_by_name(present_names, per_npc_limit=5)
+                return True
+
+        if not _hydrate_in_ro():
+            from mechanics.social.factions.factions_engine import ensure_session_factions_seeded
+            ensure_session_factions_seeded(self.session_id, scen_key_pre)
+            _hydrate_in_ro()
         return self
 
     @property

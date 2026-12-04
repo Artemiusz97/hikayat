@@ -142,7 +142,7 @@ def _is_player_household_cohabitant(
         )
         char_id = int((session_row or {}).get("character_id") or 0)
         if char_id and hasattr(db, "get_character_by_id"):
-            p_char = db.get_character_by_id(char_id)
+            p_char = db.get_character_by_id(char_id, include_overrides=False)
             p_name = str((p_char or {}).get("name") or "").strip()
             p_parts = p_name.split()
             if p_parts and p_parts[-1].lower() == hh_surname:

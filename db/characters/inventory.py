@@ -5,7 +5,7 @@ import logging
 import math
 import time
 from content import character_data as cd
-from ..core import UnitOfWork, get_conn, is_in_readonly_uow
+from ..core import UnitOfWork, get_conn, is_in_readonly_uow, uow_cache_get, uow_cache_set, uow_fast_copy
 
 log = logging.getLogger(__name__)
 
@@ -17,7 +17,12 @@ def get_learned_spells(
     session_id: int | None = None,
 ) -> list[str]:
     if char is None:
-        char = _resolve_target_char(user_id, character_id=character_id, session_id=session_id)
+        char = _resolve_target_char(
+            user_id,
+            character_id=character_id,
+            session_id=session_id,
+            include_overrides=False,
+        )
     if not char:
         return []
     raw = char.get("learned_spells", "[]")
@@ -38,7 +43,13 @@ def learn_spell(
     session_id: int | None = None,
 ) -> bool:
     with UnitOfWork() as conn:
-        char = _resolve_target_char(user_id, char=char, character_id=character_id, session_id=session_id)
+        char = _resolve_target_char(
+            user_id,
+            char=char,
+            character_id=character_id,
+            session_id=session_id,
+            include_overrides=False,
+        )
         if not char:
             return False
         if spell_data and isinstance(spell_data, dict):
@@ -93,11 +104,28 @@ def set_learned_spells(
     character_id: int | None = None,
     session_id: int | None = None,
 ) -> bool:
-    char = _resolve_target_char(user_id, char=char, character_id=character_id, session_id=session_id)
+    if not (isinstance(char, dict) and char.get("id") and "learned_spells" in char):
+        char = _resolve_target_char(
+            user_id,
+            char=char,
+            character_id=character_id,
+            session_id=session_id,
+            include_overrides=False,
+        )
     if not char:
         return False
+    sp_json = json.dumps(spells)
+    cur_raw = char.get("learned_spells")
+    if isinstance(cur_raw, list):
+        if cur_raw == spells:
+            return True
+    elif cur_raw == sp_json:
+        return True
     with get_conn() as conn:
-        conn.execute("UPDATE characters SET learned_spells=? WHERE id=?", (json.dumps(spells), char["id"]))
+        conn.execute(
+            "UPDATE characters SET learned_spells=? WHERE id=? AND COALESCE(learned_spells, '') != ?",
+            (sp_json, char["id"], sp_json),
+        )
     return True
 
 def has_learned_spell(
@@ -262,7 +290,13 @@ def set_item_quest_lock(
     session_id: int | None = None,
 ) -> int:
     """Unlocks or locks inventory items bound to a specific quest_id for a target character."""
-    char = _resolve_target_char(user_id, char=char, character_id=character_id, session_id=session_id)
+    char = _resolve_target_char(
+        user_id,
+        char=char,
+        character_id=character_id,
+        session_id=session_id,
+        include_overrides=False,
+    )
     char_id = char["id"] if char else None
     if not quest_id:
         return 0
@@ -332,16 +366,17 @@ def _resolve_target_char(
     char: dict | None = None,
     character_id: int | None = None,
     session_id: int | None = None,
+    include_overrides: bool = True,
 ) -> dict | None:
     raw_cid = character_id or _extract_char_id(char)
     target_cid = int(raw_cid) if raw_cid else None
     if target_cid:
-        resolved = db.get_character_by_id(int(target_cid))
+        resolved = db.get_character_by_id(int(target_cid), include_overrides=include_overrides)
         if resolved:
             return resolved
     if session_id is not None:
-        return db.get_character(user_id, session_id=session_id)
-    return db.get_character(user_id)
+        return db.get_character(user_id, session_id=session_id, include_overrides=include_overrides)
+    return db.get_character(user_id, include_overrides=include_overrides)
 
 
 def remove_item_by_name(
@@ -358,7 +393,17 @@ def remove_item_by_name(
         return False
 
     with UnitOfWork():
-        target_char = _resolve_target_char(user_id, char=char, character_id=character_id, session_id=session_id)
+        target_char = (
+            char
+            if (isinstance(char, dict) and char.get("id"))
+            else _resolve_target_char(
+                user_id,
+                char=char,
+                character_id=character_id,
+                session_id=session_id,
+                include_overrides=False,
+            )
+        )
         if not target_char:
             return False
         char_id = target_char["id"]
@@ -431,7 +476,17 @@ def remove_item(
     session_id: int | None = None,
 ) -> bool:
     with UnitOfWork():
-        target_char = _resolve_target_char(user_id, char=char, character_id=character_id, session_id=session_id)
+        target_char = (
+            char
+            if (isinstance(char, dict) and char.get("id"))
+            else _resolve_target_char(
+                user_id,
+                char=char,
+                character_id=character_id,
+                session_id=session_id,
+                include_overrides=False,
+            )
+        )
         if not target_char:
             return False
         was_equipped = False
@@ -543,16 +598,89 @@ def sell_inventory_item(
                 raise RuntimeError(f"Failed to credit resale payout for user {user_id}")
         return True
 
+def _resolve_char_id_fast(
+    conn,
+    user_id: int,
+    *,
+    session_id: int | None = None,
+) -> int | None:
+    canon_uid = db.resolve_canonical_user_id(user_id)
+    if session_id is not None:
+        row = conn.execute(
+            """SELECT c.id FROM characters c
+               JOIN sessions s ON s.character_id = c.id
+               WHERE s.id = ? AND c.user_id = ?
+               LIMIT 1""",
+            (int(session_id), canon_uid),
+        ).fetchone()
+        if not row:
+            row = conn.execute(
+                """SELECT id FROM characters
+                   WHERE user_id = ? AND active_session_id = ?
+                   ORDER BY is_active DESC, id DESC
+                   LIMIT 1""",
+                (canon_uid, int(session_id)),
+            ).fetchone()
+        if row:
+            return int(row["id"])
+    row = conn.execute("SELECT id FROM characters WHERE user_id=? AND is_active=1 LIMIT 1", (canon_uid,)).fetchone()
+    if not row:
+        row = conn.execute("SELECT id FROM characters WHERE user_id=? ORDER BY id DESC LIMIT 1", (canon_uid,)).fetchone()
+        if row and not is_in_readonly_uow():
+            conn.execute("UPDATE characters SET is_active=1 WHERE id=?", (row["id"],))
+    return int(row["id"]) if row else None
+
+
 def get_inventory(user_id: int, char: dict | None = None, *, session_id: int | None = None) -> list[dict]:
+    char_id = _extract_char_id(char) if char is not None else None
+    sid_norm = int(session_id) if session_id is not None else None
     if char is None:
-        char = db.get_character(user_id, session_id=session_id)
-    char_id = _extract_char_id(char)
-    if char_id is None:
+        uid_int = int(user_id or 0)
+        for cand_uid in (uid_int, int(db.resolve_canonical_user_id(user_id) or 0)):
+            if not cand_uid:
+                continue
+            for ck in (
+                ("character", cand_uid, sid_norm, None),
+                ("character", cand_uid, sid_norm, "off"),
+                ("character", cand_uid, sid_norm, "max"),
+                ("character", cand_uid, sid_norm, "min"),
+            ):
+                hit_c, cached_c = uow_cache_get(ck)
+                if hit_c and isinstance(cached_c, dict) and cached_c.get("id") is not None:
+                    char_id = int(cached_c["id"])
+                    break
+            if char_id is not None:
+                break
+    if char_id is not None:
+        cache_key = ("inventory", int(user_id or 0), int(char_id))
+        hit, cached = uow_cache_get(cache_key)
+        if hit:
+            return uow_fast_copy(cached)
+        with get_conn() as conn:
+            rows = conn.execute(
+                "SELECT * FROM inventory WHERE character_id=? OR (character_id IS NULL AND user_id=?)",
+                (char_id, user_id),
+            ).fetchall()
+            res = [dict(r) for r in rows]
+            uow_cache_set(cache_key, uow_fast_copy(res), conn=conn)
+            return res
+    if char is not None:
         return []
     with get_conn() as conn:
-        rows = conn.execute("SELECT * FROM inventory WHERE character_id=? OR (character_id IS NULL AND user_id=?)",
-                            (char_id, user_id)).fetchall()
-        return [dict(r) for r in rows]
+        char_id = _resolve_char_id_fast(conn, user_id, session_id=session_id)
+        if char_id is None:
+            return []
+        cache_key = ("inventory", int(user_id or 0), int(char_id))
+        hit, cached = uow_cache_get(cache_key, conn=conn)
+        if hit:
+            return uow_fast_copy(cached)
+        rows = conn.execute(
+            "SELECT * FROM inventory WHERE character_id=? OR (character_id IS NULL AND user_id=?)",
+            (char_id, user_id),
+        ).fetchall()
+        res = [dict(r) for r in rows]
+        uow_cache_set(cache_key, uow_fast_copy(res), conn=conn)
+        return res
 
 
 def get_inventories_for_characters(chars: list[dict]) -> dict[int, list[dict]]:

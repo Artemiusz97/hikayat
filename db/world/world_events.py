@@ -5,7 +5,7 @@ import sqlite3
 import time
 from typing import Any, Optional
 
-from ..core import UnitOfWork, get_conn
+from ..core import UnitOfWork, get_conn, uow_cache_get, uow_cache_set, uow_fast_copy
 
 
 def infer_session_turn(session: Optional[dict[str, Any]]) -> int:
@@ -168,6 +168,34 @@ def get_world_event_by_key(session_id: int, event_key: str) -> dict[str, Any] | 
         return _deserialize_world_event_row(dict(row))
 
 
+def _load_raw_world_events(
+    session_id: int,
+    conn: Optional[Any] = None,
+) -> list[dict[str, Any]]:
+    """Canonical UoW-cached loader for all deserialized world_events rows in `session_id`."""
+    if not session_id:
+        return []
+    sid = int(session_id)
+    cache_key = ("raw_world_events", sid)
+    hit, cached = uow_cache_get(cache_key, conn=conn)
+    if hit:
+        return uow_fast_copy(cached)
+
+    def _run(c: Any) -> list[dict[str, Any]]:
+        rows = c.execute(
+            "SELECT * FROM world_events WHERE session_id = ? ORDER BY id ASC",
+            (sid,),
+        ).fetchall()
+        res = [_deserialize_world_event_row(dict(r)) for r in rows]
+        uow_cache_set(cache_key, uow_fast_copy(res), conn=c)
+        return res
+
+    if conn is not None:
+        return _run(conn)
+    with get_conn() as c:
+        return _run(c)
+
+
 def get_world_events(
     session_id: int,
     entity_type: Optional[str] = None,
@@ -175,26 +203,30 @@ def get_world_events(
     statuses: Optional[tuple[str, ...]] = None,
 ) -> list[dict[str, Any]]:
     """Fetches world events/rumors filtered by entity_type, visibility, and statuses."""
-    query = "SELECT * FROM world_events WHERE session_id = ?"
-    params: list[Any] = [session_id]
+    cache_key = (
+        "world_events",
+        int(session_id or 0),
+        str(entity_type or ""),
+        bool(include_hidden),
+        tuple(statuses) if statuses else (),
+    )
+    if session_id:
+        hit, cached = uow_cache_get(cache_key)
+        if hit:
+            return uow_fast_copy(cached)
 
-    if entity_type:
-        query += " AND entity_type = ?"
-        params.append(entity_type)
-
-    if not include_hidden:
-        query += " AND (is_discovered = 1 OR entity_type IN ('macro_event', 'minor_event'))"
-
-    if statuses:
-        placeholders = ",".join("?" * len(statuses))
-        query += f" AND status IN ({placeholders})"
-        params.extend(statuses)
-
-    query += " ORDER BY id ASC"
-
-    with get_conn() as conn:
-        rows = conn.execute(query, params).fetchall()
-        return [_deserialize_world_event_row(dict(r)) for r in rows]
+    all_events = _load_raw_world_events(session_id)
+    status_set = set(statuses) if statuses else None
+    res = [
+        e
+        for e in all_events
+        if (not entity_type or e.get("entity_type") == entity_type)
+        and (include_hidden or bool(e.get("is_discovered")) or e.get("entity_type") in ("macro_event", "minor_event"))
+        and (status_set is None or e.get("status") in status_set)
+    ]
+    if session_id:
+        uow_cache_set(cache_key, uow_fast_copy(res))
+    return res
 
 
 def get_world_events_snapshot(session_id: int) -> dict[str, Any]:
@@ -216,12 +248,11 @@ def get_world_events_snapshot(session_id: int) -> dict[str, Any]:
                 "npc_gossip_shared_today": {},
             },
         }
-    with get_conn() as conn:
-        rows = conn.execute(
-            "SELECT * FROM world_events WHERE session_id = ? ORDER BY id ASC",
-            (session_id,),
-        ).fetchall()
-        all_events = [_deserialize_world_event_row(dict(r)) for r in rows]
+    cache_key = ("world_events_snapshot", int(session_id))
+    hit, cached = uow_cache_get(cache_key)
+    if hit:
+        return uow_fast_copy(cached)
+    all_events = _load_raw_world_events(session_id)
 
     active_macro_events = [
         e for e in all_events
@@ -241,7 +272,7 @@ def get_world_events_snapshot(session_id: int) -> dict[str, Any]:
     ]
     pity_state = get_session_world_pity_state(session_id)
 
-    return {
+    snap = {
         "session_id": session_id,
         "active_macro_events": active_macro_events,
         "active_rumors": active_rumors,
@@ -250,6 +281,8 @@ def get_world_events_snapshot(session_id: int) -> dict[str, Any]:
         "all_events": all_events,
         "pity_state": pity_state,
     }
+    uow_cache_set(cache_key, uow_fast_copy(snap))
+    return snap
 
 
 def discover_world_event(
@@ -739,6 +772,10 @@ def convert_rumor_to_loyalty_quest(
 
 def get_session_world_pity_state(session_id: int) -> dict[str, Any]:
     """Retrieves session-scoped procedural event and rumor pity counters and scandal states."""
+    if session_id:
+        hit, cached = uow_cache_get(("session_world_pity_state", int(session_id)))
+        if hit:
+            return uow_fast_copy(cached)
     with get_conn() as conn:
         row = conn.execute(
             """SELECT event_pity_counter, rumor_pity_counter, minor_event_pity_counter,
@@ -748,7 +785,7 @@ def get_session_world_pity_state(session_id: int) -> dict[str, Any]:
             (session_id,),
         ).fetchone()
         if not row:
-            return {
+            res = {
                 "event_pity_counter": 0.0,
                 "rumor_pity_counter": 0.0,
                 "minor_event_pity_counter": 0.0,
@@ -756,6 +793,9 @@ def get_session_world_pity_state(session_id: int) -> dict[str, Any]:
                 "recent_witness_catches": [],
                 "npc_gossip_shared_today": {},
             }
+            if session_id:
+                uow_cache_set(("session_world_pity_state", int(session_id)), uow_fast_copy(res), conn=conn)
+            return res
         d = dict(row)
         catches: list[Any] = []
         if d.get("recent_witness_catches_json"):
@@ -769,7 +809,7 @@ def get_session_world_pity_state(session_id: int) -> dict[str, Any]:
                 gossip = json.loads(d["npc_gossip_shared_today_json"] or "{}")
             except (TypeError, ValueError, json.JSONDecodeError):
                 gossip = {}
-        return {
+        res = {
             "event_pity_counter": float(d.get("event_pity_counter") or 0.0),
             "rumor_pity_counter": float(d.get("rumor_pity_counter") or 0.0),
             "minor_event_pity_counter": float(d.get("minor_event_pity_counter") or 0.0),
@@ -777,6 +817,9 @@ def get_session_world_pity_state(session_id: int) -> dict[str, Any]:
             "recent_witness_catches": catches if isinstance(catches, list) else [],
             "npc_gossip_shared_today": gossip if isinstance(gossip, dict) else {},
         }
+        if session_id:
+            uow_cache_set(("session_world_pity_state", int(session_id)), uow_fast_copy(res), conn=conn)
+        return res
 
 
 _SAFE_WORLD_PITY_SET_CLAUSES: dict[str, str] = {
@@ -792,16 +835,41 @@ _SAFE_WORLD_PITY_SET_CLAUSES: dict[str, str] = {
 def update_session_world_pity_state(session_id: int, **updates: Any) -> dict[str, Any]:
     """Updates procedural event pity counters and scandal tracker columns on the sessions row."""
     col_updates: dict[str, Any] = {}
+    parsed_state_updates: dict[str, Any] = {}
     for k, v in updates.items():
         if k in ("recent_witness_catches", "recent_witness_catches_json"):
             col_updates["recent_witness_catches_json"] = json.dumps(v) if not isinstance(v, str) else v
+            if isinstance(v, list):
+                parsed_state_updates["recent_witness_catches"] = list(v)
+            else:
+                try:
+                    pv = json.loads(v or "[]")
+                    parsed_state_updates["recent_witness_catches"] = pv if isinstance(pv, list) else []
+                except Exception:
+                    parsed_state_updates["recent_witness_catches"] = []
         elif k in ("npc_gossip_shared_today", "npc_gossip_shared_today_json"):
             col_updates["npc_gossip_shared_today_json"] = json.dumps(v) if not isinstance(v, str) else v
+            if isinstance(v, dict):
+                parsed_state_updates["npc_gossip_shared_today"] = dict(v)
+            else:
+                try:
+                    pv = json.loads(v or "{}")
+                    parsed_state_updates["npc_gossip_shared_today"] = pv if isinstance(pv, dict) else {}
+                except Exception:
+                    parsed_state_updates["npc_gossip_shared_today"] = {}
         elif k in _SAFE_WORLD_PITY_SET_CLAUSES:
             col_updates[k] = v
+            if k == "player_scandal_cooldown_until_day":
+                parsed_state_updates[k] = int(v or 0)
+            else:
+                parsed_state_updates[k] = float(v or 0.0)
 
     if not col_updates:
         return get_session_world_pity_state(session_id)
+
+    prev_state = get_session_world_pity_state(session_id)
+    if all(prev_state.get(pk) == pv for pk, pv in parsed_state_updates.items()):
+        return prev_state
 
     set_clauses = [_SAFE_WORLD_PITY_SET_CLAUSES[col] for col in col_updates if col in _SAFE_WORLD_PITY_SET_CLAUSES]
     values = [col_updates[col] for col in col_updates if col in _SAFE_WORLD_PITY_SET_CLAUSES] + [time.time(), session_id]
@@ -811,7 +879,10 @@ def update_session_world_pity_state(session_id: int, **updates: Any) -> dict[str
             f"UPDATE sessions SET {', '.join(set_clauses)}, updated_at = ? WHERE id = ?",  # nosec B608
             values,
         )
-    return get_session_world_pity_state(session_id)
+        next_state = {**prev_state, **parsed_state_updates}
+        if session_id:
+            uow_cache_set(("session_world_pity_state", int(session_id)), uow_fast_copy(next_state), conn=conn)
+        return uow_fast_copy(next_state)
 
 
 def rollback_world_events_after_turn(

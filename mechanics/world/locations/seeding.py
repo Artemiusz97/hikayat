@@ -456,18 +456,19 @@ def _reconcile_faction_hq_locations(session_id: int, scenario_key: str = "high_s
             "occult & mystery club",
             "esports & gaming club",
         }
-        with db.get_conn() as conn:
-            for lname in legacy_minor_tier2_names:
-                conn.execute(
-                    "DELETE FROM session_locations WHERE session_id = ? AND lower(primary_name) = ? AND lower(sub_name) != ?",
-                    (session_id, lname, lname),
-                )
+        if any((r.get("primary_name") or "").strip().lower() in legacy_minor_tier2_names for r in existing_locs):
+            with db.get_conn() as conn:
+                for lname in legacy_minor_tier2_names:
+                    conn.execute(
+                        "DELETE FROM session_locations WHERE session_id = ? AND lower(primary_name) = ? AND lower(sub_name) != ?",
+                        (session_id, lname, lname),
+                    )
 
-        existing_locs = db.get_session_locations(session_id) or []
-        existing_primaries = (
-            {(r.get("primary_name") or "").strip().lower() for r in existing_locs}
-            | {(r.get("sub_name") or "").strip().lower() for r in existing_locs}
-        )
+            existing_locs = db.get_session_locations(session_id) or []
+            existing_primaries = (
+                {(r.get("primary_name") or "").strip().lower() for r in existing_locs}
+                | {(r.get("sub_name") or "").strip().lower() for r in existing_locs}
+            )
         existing_ids = {(r.get("location_id") or "").strip().lower() for r in existing_locs}
 
         for fac in factions:
@@ -697,7 +698,7 @@ def _heal_misplaced_school_hq_locations(session_id: int, scenario_key: str = "hi
                 )
 
     if patterns:
-        sess_cur = db.get_session(session_id)
+        sess_cur = db.get_session_meta(session_id)
         if sess_cur and sess_cur.get("current_location"):
             cur_loc = str(sess_cur["current_location"])
             new_cur_loc = cur_loc
@@ -707,136 +708,163 @@ def _heal_misplaced_school_hq_locations(session_id: int, scenario_key: str = "hi
                 db.update_session(session_id, current_location=new_cur_loc)
 
 
-def _heal_agency_residence_and_entrances(session_id: int, scenario_key: str = "anomalous_incursions") -> None:
+def _heal_agency_residence_and_entrances(
+    session_id: int,
+    scenario_key: str = "anomalous_incursions",
+    *,
+    preloaded_wnodes: list[dict] | None = None,
+    preloaded_sess: dict | None = None,
+) -> None:
     """Self-heals legacy static Public Agency Residential Hall names, bogus rooms, mixed-case IDs, and Tier 2/3 transit hub flags."""
     if not session_id:
         return
-    res_name = get_session_agency_residence_name(session_id, scenario_key or "anomalous_incursions")
-    eff_res_name = res_name or "Public Agency Residential Hall"
-    with db.get_conn() as conn:
-        # Unconditionally purge bogus 'Tavern Heavy Oak Door' leaked by old "pub" in "public" substring bug
-        conn.execute(
-            "DELETE FROM session_locations WHERE session_id = ? AND sub_name = 'Tavern Heavy Oak Door' "
-            "AND (primary_name = 'Public Agency Residential Hall' OR primary_name = ? OR lower(primary_name) LIKE '%residential hall%')",
-            (session_id, eff_res_name),
+    scen_clean = scenario_key or "anomalous_incursions"
+    sess_cur = preloaded_sess if preloaded_sess is not None else db.get_session_meta(session_id)
+    if preloaded_wnodes is not None:
+        needs_agency_heal = bool(
+            is_urban_anomalous_scenario(scen_clean)
+            or any(
+                str(n.get("node_id") or "") == "fac_agency_residence"
+                or "residential hall" in str(n.get("name") or "").lower()
+                or str(n.get("name") or "") == "Tavern Heavy Oak Door"
+                for n in preloaded_wnodes
+            )
+            or "public agency residential hall" in str((sess_cur or {}).get("current_location") or "").lower()
+            or "tavern heavy oak door" in str((sess_cur or {}).get("current_location") or "").lower()
         )
-        bogus_rows = conn.execute(
-            "SELECT wn.node_id FROM world_nodes wn "
-            "LEFT JOIN world_nodes pn ON pn.session_id = wn.session_id AND pn.node_id = wn.parent_id "
-            "WHERE wn.session_id = ? AND wn.node_type = 'ROOM' AND wn.name = 'Tavern Heavy Oak Door' "
-            "AND (wn.parent_id = 'fac_agency_residence' OR lower(wn.parent_id) LIKE '%residen%' "
-            "OR lower(COALESCE(pn.name, '')) LIKE '%residential hall%')",
-            (session_id,),
-        ).fetchall()
-        for row in bogus_rows:
-            bnid = row[0] if not isinstance(row, dict) else row.get("node_id")
-            if bnid:
+        has_old_stair = any(str(n.get("node_id") or "") == "loc_nsfw_Boiler_stair" for n in preloaded_wnodes)
+    else:
+        needs_agency_heal = True
+        has_old_stair = True
+
+    res_name = get_session_agency_residence_name(session_id, scen_clean) if needs_agency_heal else ""
+    eff_res_name = res_name or "Public Agency Residential Hall"
+    if needs_agency_heal or has_old_stair:
+        with db.get_conn() as conn:
+            if needs_agency_heal:
+                # Unconditionally purge bogus 'Tavern Heavy Oak Door' leaked by old "pub" in "public" substring bug
                 conn.execute(
-                    "DELETE FROM world_edges WHERE session_id = ? AND (from_node_id = ? OR to_node_id = ?)",
-                    (session_id, bnid, bnid),
+                    "DELETE FROM session_locations WHERE session_id = ? AND sub_name = 'Tavern Heavy Oak Door' "
+                    "AND (primary_name = 'Public Agency Residential Hall' OR primary_name = ? OR lower(primary_name) LIKE '%residential hall%')",
+                    (session_id, eff_res_name),
+                )
+                bogus_rows = conn.execute(
+                    "SELECT wn.node_id FROM world_nodes wn "
+                    "LEFT JOIN world_nodes pn ON pn.session_id = wn.session_id AND pn.node_id = wn.parent_id "
+                    "WHERE wn.session_id = ? AND wn.node_type = 'ROOM' AND wn.name = 'Tavern Heavy Oak Door' "
+                    "AND (wn.parent_id = 'fac_agency_residence' OR lower(wn.parent_id) LIKE '%residen%' "
+                    "OR lower(COALESCE(pn.name, '')) LIKE '%residential hall%')",
+                    (session_id,),
+                ).fetchall()
+                for row in bogus_rows:
+                    bnid = row[0] if not isinstance(row, dict) else row.get("node_id")
+                    if bnid:
+                        conn.execute(
+                            "DELETE FROM world_edges WHERE session_id = ? AND (from_node_id = ? OR to_node_id = ?)",
+                            (session_id, bnid, bnid),
+                        )
+                        conn.execute(
+                            "DELETE FROM world_nodes WHERE session_id = ? AND node_id = ?",
+                            (session_id, bnid),
+                        )
+
+            if has_old_stair:
+                # Normalize mixed-case legacy loc_nsfw_Boiler_stair -> loc_nsfw_boiler_stair
+                old_stair = conn.execute(
+                    "SELECT 1 FROM world_nodes WHERE session_id = ? AND node_id = 'loc_nsfw_Boiler_stair'",
+                    (session_id,),
+                ).fetchone()
+                if old_stair:
+                    new_stair = conn.execute(
+                        "SELECT 1 FROM world_nodes WHERE session_id = ? AND node_id = 'loc_nsfw_boiler_stair'",
+                        (session_id,),
+                    ).fetchone()
+                    if not new_stair:
+                        conn.execute(
+                            "UPDATE world_nodes SET node_id = 'loc_nsfw_boiler_stair' WHERE session_id = ? AND node_id = 'loc_nsfw_Boiler_stair'",
+                            (session_id,),
+                        )
+                        conn.execute(
+                            "UPDATE world_edges SET from_node_id = 'loc_nsfw_boiler_stair' WHERE session_id = ? AND from_node_id = 'loc_nsfw_Boiler_stair'",
+                            (session_id,),
+                        )
+                        conn.execute(
+                            "UPDATE world_edges SET to_node_id = 'loc_nsfw_boiler_stair' WHERE session_id = ? AND to_node_id = 'loc_nsfw_Boiler_stair'",
+                            (session_id,),
+                        )
+                    else:
+                        conn.execute(
+                            "DELETE FROM world_edges WHERE session_id = ? AND (from_node_id = 'loc_nsfw_Boiler_stair' OR to_node_id = 'loc_nsfw_Boiler_stair')",
+                            (session_id,),
+                        )
+                        conn.execute(
+                            "DELETE FROM world_nodes WHERE session_id = ? AND node_id = 'loc_nsfw_Boiler_stair'",
+                            (session_id,),
+                        )
+
+            if needs_agency_heal and res_name and res_name != "Public Agency Residential Hall":
+                conn.execute(
+                    "UPDATE session_locations SET primary_name = ? WHERE session_id = ? AND primary_name = 'Public Agency Residential Hall'",
+                    (res_name, session_id),
                 )
                 conn.execute(
-                    "DELETE FROM world_nodes WHERE session_id = ? AND node_id = ?",
-                    (session_id, bnid),
+                    "UPDATE world_nodes SET name = ? WHERE session_id = ? AND (node_id = 'fac_agency_residence' OR name = 'Public Agency Residential Hall')",
+                    (res_name, session_id),
+                )
+                wp_rows = conn.execute(
+                    "SELECT id, target_location FROM quest_waypoints WHERE session_id = ? AND target_location LIKE '%Public Agency Residential Hall%'",
+                    (session_id,),
+                ).fetchall()
+                for wrow in wp_rows:
+                    wid = wrow[0] if not isinstance(wrow, dict) else wrow.get("id")
+                    wloc = wrow[1] if not isinstance(wrow, dict) else wrow.get("target_location")
+                    if wid and wloc:
+                        updated_wloc = str(wloc).replace("Public Agency Residential Hall", res_name).replace("Tavern Heavy Oak Door", "Residential Security Lobby & Mailboxes")
+                        if updated_wloc != wloc:
+                            conn.execute("UPDATE quest_waypoints SET target_location = ? WHERE id = ? AND session_id = ?", (updated_wloc, wid, session_id))
+                # Heal real normalized & text columns across persisted session tables
+                conn.execute(
+                    "UPDATE households SET residence_location = REPLACE(residence_location, 'Public Agency Residential Hall', ?) "
+                    "WHERE session_id = ? AND residence_location LIKE '%Public Agency Residential Hall%'",
+                    (res_name, session_id),
+                )
+                conn.execute(
+                    "UPDATE contacts SET basic_info_json = REPLACE(basic_info_json, 'Public Agency Residential Hall', ?) "
+                    "WHERE session_id = ? AND basic_info_json LIKE '%Public Agency Residential Hall%'",
+                    (res_name, session_id),
+                )
+                conn.execute(
+                    "UPDATE contacts SET relations_json = REPLACE(relations_json, 'Public Agency Residential Hall', ?) "
+                    "WHERE session_id = ? AND relations_json LIKE '%Public Agency Residential Hall%'",
+                    (res_name, session_id),
+                )
+                conn.execute(
+                    "UPDATE session_clues SET source_location = REPLACE(source_location, 'Public Agency Residential Hall', ?), "
+                    "lead_text = REPLACE(lead_text, 'Public Agency Residential Hall', ?) "
+                    "WHERE session_id = ? AND (source_location LIKE '%Public Agency Residential Hall%' OR lead_text LIKE '%Public Agency Residential Hall%')",
+                    (res_name, res_name, session_id),
+                )
+                conn.execute(
+                    "UPDATE quests SET client_location = REPLACE(client_location, 'Public Agency Residential Hall', ?), "
+                    "objective = REPLACE(objective, 'Public Agency Residential Hall', ?), "
+                    "sub_objectives_json = REPLACE(sub_objectives_json, 'Public Agency Residential Hall', ?), "
+                    "quest_notes = REPLACE(quest_notes, 'Public Agency Residential Hall', ?) "
+                    "WHERE session_id = ? AND (client_location LIKE '%Public Agency Residential Hall%' OR objective LIKE '%Public Agency Residential Hall%' OR sub_objectives_json LIKE '%Public Agency Residential Hall%' OR quest_notes LIKE '%Public Agency Residential Hall%')",
+                    (res_name, res_name, res_name, res_name, session_id),
+                )
+                conn.execute(
+                    "UPDATE lorebook SET name = REPLACE(name, 'Public Agency Residential Hall', ?), "
+                    "description = REPLACE(description, 'Public Agency Residential Hall', ?) "
+                    "WHERE session_id = ? AND (name LIKE '%Public Agency Residential Hall%' OR description LIKE '%Public Agency Residential Hall%')",
+                    (res_name, res_name, session_id),
+                )
+                conn.execute(
+                    "UPDATE sessions SET extra_json = REPLACE(extra_json, 'Public Agency Residential Hall', ?) "
+                    "WHERE id = ? AND extra_json LIKE '%Public Agency Residential Hall%'",
+                    (res_name, session_id),
                 )
 
-        # Normalize mixed-case legacy loc_nsfw_Boiler_stair -> loc_nsfw_boiler_stair
-        old_stair = conn.execute(
-            "SELECT 1 FROM world_nodes WHERE session_id = ? AND node_id = 'loc_nsfw_Boiler_stair'",
-            (session_id,),
-        ).fetchone()
-        if old_stair:
-            new_stair = conn.execute(
-                "SELECT 1 FROM world_nodes WHERE session_id = ? AND node_id = 'loc_nsfw_boiler_stair'",
-                (session_id,),
-            ).fetchone()
-            if not new_stair:
-                conn.execute(
-                    "UPDATE world_nodes SET node_id = 'loc_nsfw_boiler_stair' WHERE session_id = ? AND node_id = 'loc_nsfw_Boiler_stair'",
-                    (session_id,),
-                )
-                conn.execute(
-                    "UPDATE world_edges SET from_node_id = 'loc_nsfw_boiler_stair' WHERE session_id = ? AND from_node_id = 'loc_nsfw_Boiler_stair'",
-                    (session_id,),
-                )
-                conn.execute(
-                    "UPDATE world_edges SET to_node_id = 'loc_nsfw_boiler_stair' WHERE session_id = ? AND to_node_id = 'loc_nsfw_Boiler_stair'",
-                    (session_id,),
-                )
-            else:
-                conn.execute(
-                    "DELETE FROM world_edges WHERE session_id = ? AND (from_node_id = 'loc_nsfw_Boiler_stair' OR to_node_id = 'loc_nsfw_Boiler_stair')",
-                    (session_id,),
-                )
-                conn.execute(
-                    "DELETE FROM world_nodes WHERE session_id = ? AND node_id = 'loc_nsfw_Boiler_stair'",
-                    (session_id,),
-                )
-
-        if res_name and res_name != "Public Agency Residential Hall":
-            conn.execute(
-                "UPDATE session_locations SET primary_name = ? WHERE session_id = ? AND primary_name = 'Public Agency Residential Hall'",
-                (res_name, session_id),
-            )
-            conn.execute(
-                "UPDATE world_nodes SET name = ? WHERE session_id = ? AND (node_id = 'fac_agency_residence' OR name = 'Public Agency Residential Hall')",
-                (res_name, session_id),
-            )
-            wp_rows = conn.execute(
-                "SELECT id, target_location FROM quest_waypoints WHERE session_id = ? AND target_location LIKE '%Public Agency Residential Hall%'",
-                (session_id,),
-            ).fetchall()
-            for wrow in wp_rows:
-                wid = wrow[0] if not isinstance(wrow, dict) else wrow.get("id")
-                wloc = wrow[1] if not isinstance(wrow, dict) else wrow.get("target_location")
-                if wid and wloc:
-                    updated_wloc = str(wloc).replace("Public Agency Residential Hall", res_name).replace("Tavern Heavy Oak Door", "Residential Security Lobby & Mailboxes")
-                    if updated_wloc != wloc:
-                        conn.execute("UPDATE quest_waypoints SET target_location = ? WHERE id = ? AND session_id = ?", (updated_wloc, wid, session_id))
-            # Heal real normalized & text columns across persisted session tables
-            conn.execute(
-                "UPDATE households SET residence_location = REPLACE(residence_location, 'Public Agency Residential Hall', ?) "
-                "WHERE session_id = ? AND residence_location LIKE '%Public Agency Residential Hall%'",
-                (res_name, session_id),
-            )
-            conn.execute(
-                "UPDATE contacts SET basic_info_json = REPLACE(basic_info_json, 'Public Agency Residential Hall', ?) "
-                "WHERE session_id = ? AND basic_info_json LIKE '%Public Agency Residential Hall%'",
-                (res_name, session_id),
-            )
-            conn.execute(
-                "UPDATE contacts SET relations_json = REPLACE(relations_json, 'Public Agency Residential Hall', ?) "
-                "WHERE session_id = ? AND relations_json LIKE '%Public Agency Residential Hall%'",
-                (res_name, session_id),
-            )
-            conn.execute(
-                "UPDATE session_clues SET source_location = REPLACE(source_location, 'Public Agency Residential Hall', ?), "
-                "lead_text = REPLACE(lead_text, 'Public Agency Residential Hall', ?) "
-                "WHERE session_id = ? AND (source_location LIKE '%Public Agency Residential Hall%' OR lead_text LIKE '%Public Agency Residential Hall%')",
-                (res_name, res_name, session_id),
-            )
-            conn.execute(
-                "UPDATE quests SET client_location = REPLACE(client_location, 'Public Agency Residential Hall', ?), "
-                "objective = REPLACE(objective, 'Public Agency Residential Hall', ?), "
-                "sub_objectives_json = REPLACE(sub_objectives_json, 'Public Agency Residential Hall', ?), "
-                "quest_notes = REPLACE(quest_notes, 'Public Agency Residential Hall', ?) "
-                "WHERE session_id = ? AND (client_location LIKE '%Public Agency Residential Hall%' OR objective LIKE '%Public Agency Residential Hall%' OR sub_objectives_json LIKE '%Public Agency Residential Hall%' OR quest_notes LIKE '%Public Agency Residential Hall%')",
-                (res_name, res_name, res_name, res_name, session_id),
-            )
-            conn.execute(
-                "UPDATE lorebook SET name = REPLACE(name, 'Public Agency Residential Hall', ?), "
-                "description = REPLACE(description, 'Public Agency Residential Hall', ?) "
-                "WHERE session_id = ? AND (name LIKE '%Public Agency Residential Hall%' OR description LIKE '%Public Agency Residential Hall%')",
-                (res_name, res_name, session_id),
-            )
-            conn.execute(
-                "UPDATE sessions SET extra_json = REPLACE(extra_json, 'Public Agency Residential Hall', ?) "
-                "WHERE id = ? AND extra_json LIKE '%Public Agency Residential Hall%'",
-                (res_name, session_id),
-            )
-
-    sess_cur = db.get_session(session_id)
-    if sess_cur and sess_cur.get("current_location"):
+    if needs_agency_heal and sess_cur and sess_cur.get("current_location"):
         cur_loc = str(sess_cur["current_location"])
         new_loc = cur_loc.replace("Public Agency Residential Hall", res_name) if (res_name and res_name != "Public Agency Residential Hall") else cur_loc
         if ("Residential Hall" in new_loc or (res_name and res_name in new_loc)) and "Tavern Heavy Oak Door" in new_loc:
@@ -854,44 +882,52 @@ def _heal_agency_residence_and_entrances(session_id: int, scenario_key: str = "a
         except Exception:
             return r[idx] if len(r) > idx else default
 
-    with db.get_conn() as conn:
-        wn_rows = conn.execute(
-            "SELECT node_id, parent_id, name, node_type, is_transit_hub, state_json "
-            "FROM world_nodes WHERE session_id = ? AND is_dynamic = 0 AND node_type IN ('FACILITY', 'ROOM')",
-            (session_id,),
-        ).fetchall()
-        fac_parent_map = {
-            str(_row_val(r, "node_id", 0, "")): str(_row_val(r, "parent_id", 1, "") or "")
-            for r in wn_rows
-            if _row_val(r, "node_type", 3, "") == "FACILITY"
-        }
-        hub_updates = []
-        for r in wn_rows:
-            nid = str(_row_val(r, "node_id", 0, "") or "")
-            n_low = nid.lower()
-            raw_st = _row_val(r, "state_json", 5, "") or ""
-            if "veil_village_key" in str(raw_st) or "kitsune" in n_low or "bunian" in n_low:
-                continue
-            st_meta: dict[str, Any] = {}
-            if raw_st:
-                try:
-                    st_meta = json.loads(raw_st) if isinstance(raw_st, str) else dict(raw_st)
-                except Exception:
-                    st_meta = {}
-            ntype = str(_row_val(r, "node_type", 3, "") or "")
-            pid = str(_row_val(r, "parent_id", 1, "") or "")
-            z_id = pid if ntype == "FACILITY" else fac_parent_map.get(pid, "")
-            expected_hub = infer_is_transit_hub(
-                ntype,
-                z_id,
-                nid,
-                str(_row_val(r, "name", 2, "") or ""),
-                explicit_meta=st_meta,
-            )
-            cur_hub = int(_row_val(r, "is_transit_hub", 4, 0) or 0)
-            if cur_hub != int(expected_hub):
-                hub_updates.append((int(expected_hub), session_id, nid))
-        if hub_updates:
+    if preloaded_wnodes is not None:
+        wn_rows = [
+            n for n in preloaded_wnodes
+            if int(n.get("is_dynamic") or 0) == 0 and n.get("node_type") in ("FACILITY", "ROOM")
+        ]
+    else:
+        with db.get_conn() as conn:
+            wn_rows = conn.execute(
+                "SELECT node_id, parent_id, name, node_type, is_transit_hub, state_json "
+                "FROM world_nodes WHERE session_id = ? AND is_dynamic = 0 AND node_type IN ('FACILITY', 'ROOM')",
+                (session_id,),
+            ).fetchall()
+
+    fac_parent_map = {
+        str(_row_val(r, "node_id", 0, "")): str(_row_val(r, "parent_id", 1, "") or "")
+        for r in wn_rows
+        if _row_val(r, "node_type", 3, "") == "FACILITY"
+    }
+    hub_updates = []
+    for r in wn_rows:
+        nid = str(_row_val(r, "node_id", 0, "") or "")
+        n_low = nid.lower()
+        raw_st = _row_val(r, "state_json", 5, "") or ""
+        if "veil_village_key" in str(raw_st) or "kitsune" in n_low or "bunian" in n_low:
+            continue
+        st_meta: dict[str, Any] = {}
+        if raw_st:
+            try:
+                st_meta = json.loads(raw_st) if isinstance(raw_st, str) else dict(raw_st)
+            except Exception:
+                st_meta = {}
+        ntype = str(_row_val(r, "node_type", 3, "") or "")
+        pid = str(_row_val(r, "parent_id", 1, "") or "")
+        z_id = pid if ntype == "FACILITY" else fac_parent_map.get(pid, "")
+        expected_hub = infer_is_transit_hub(
+            ntype,
+            z_id,
+            nid,
+            str(_row_val(r, "name", 2, "") or ""),
+            explicit_meta=st_meta,
+        )
+        cur_hub = int(_row_val(r, "is_transit_hub", 4, 0) or 0)
+        if cur_hub != int(expected_hub):
+            hub_updates.append((int(expected_hub), session_id, nid))
+    if hub_updates:
+        with db.get_conn() as conn:
             conn.executemany(
                 "UPDATE world_nodes SET is_transit_hub = ? WHERE session_id = ? AND node_id = ?",
                 hub_updates,
@@ -1078,6 +1114,26 @@ def ensure_session_locations_seeded(session_id: int, scenario_key: str = "high_s
 
         return
 
+    if session_id and not db.is_in_uow():
+        with db.UnitOfWork():
+            _ensure_session_locations_seeded_impl(session_id, scenario_key, char_name=char_name)
+        return
+
+    _ensure_session_locations_seeded_impl(session_id, scenario_key, char_name=char_name)
+
+
+def _ensure_session_locations_seeded_impl(session_id: int, scenario_key: str = "high_school_drama", char_name: str = ""):
+
+    if not is_location_engine_enabled(scenario_key) or db.is_in_readonly_uow():
+
+        return
+
+    _seed_cache_key = ("locations_seeded", int(session_id or 0), str(scenario_key or ""))
+    if session_id and db.is_in_uow():
+        _hit_seed, _ = db.uow_cache_get(_seed_cache_key)
+        if _hit_seed:
+            return
+
     epoch = db.get_session_schema_epoch(session_id) if session_id else 1
     if epoch >= 2 and session_id:
         from .hierarchy import resolve_session_location_tokens, resolve_default_sublocation, format_tiered_location_string
@@ -1098,7 +1154,8 @@ def ensure_session_locations_seeded(session_id: int, scenario_key: str = "high_s
                 ]
 
         ensure_session_spatial_graph_seeded(session_id, scenario_key, char_name=char_name)
-        ensure_default_realm_wrapper(session_id, scenario_key)
+        if not pre_existing_wnodes:
+            ensure_default_realm_wrapper(session_id, scenario_key)
 
         if pre_existing_sl_rows:
             with db.UnitOfWork():
@@ -1148,7 +1205,7 @@ def ensure_session_locations_seeded(session_id: int, scenario_key: str = "high_s
                                 "UPDATE world_nodes SET name=? WHERE session_id=? AND node_id=?",
                                 (fixed_nm, session_id, dn["node_id"]),
                             )
-            sess_cur = db.get_session(session_id)
+            sess_cur = db.get_session_meta(session_id)
             if sess_cur:
                 cur_loc_str = str(sess_cur.get("current_location") or "")
                 if "main area" in cur_loc_str.lower() or "{" in cur_loc_str:
@@ -1175,12 +1232,19 @@ def ensure_session_locations_seeded(session_id: int, scenario_key: str = "high_s
             school_name = get_session_school_name(session_id, scenario_key) if has_school_campus else None
             _reconcile_faction_hq_locations(session_id, scenario_key, school_name)
             _heal_misplaced_school_hq_locations(session_id, scenario_key)
-            _heal_agency_residence_and_entrances(session_id, scenario_key)
-            sess = db.get_session(session_id)
+            _heal_agency_residence_and_entrances(
+                session_id,
+                scenario_key,
+                preloaded_wnodes=wnodes,
+                preloaded_sess=db.get_session_meta(session_id) if sess_cur else None,
+            )
+            sess = db.get_session_meta(session_id)
             if sess and not sess.get("current_node_id") and sess.get("current_location"):
                 init_nid = db.resolve_node_id_from_location(session_id, sess["current_location"])
                 if init_nid:
                     db.update_session(session_id, current_node_id=init_nid)
+            if session_id and db.is_in_uow():
+                db.uow_cache_set(_seed_cache_key, True)
             return
 
     existing = db.get_session_locations(session_id)
@@ -1231,7 +1295,7 @@ def ensure_session_locations_seeded(session_id: int, scenario_key: str = "high_s
                                 "UPDATE world_nodes SET name=? WHERE session_id=? AND node_id=?",
                                 (healed_sub, session_id, dn["node_id"])
                             )
-        sess_cur = db.get_session(session_id)
+        sess_cur = db.get_session_meta(session_id)
         if sess_cur:
             cur_loc_str = str(sess_cur.get("current_location") or "")
             if "main area" in cur_loc_str.lower():
@@ -1277,6 +1341,8 @@ def ensure_session_locations_seeded(session_id: int, scenario_key: str = "high_s
                 ensure_default_realm_wrapper(session_id, scenario_key)
             except Exception:
                 pass
+            if session_id and db.is_in_uow():
+                db.uow_cache_set(_seed_cache_key, True)
             return
 
     zones = []
@@ -1692,13 +1758,15 @@ def ensure_session_locations_seeded(session_id: int, scenario_key: str = "high_s
         _reconcile_faction_hq_locations(session_id, scenario_key, school_name)
         _heal_misplaced_school_hq_locations(session_id, scenario_key)
         _heal_agency_residence_and_entrances(session_id, scenario_key)
-        sess = db.get_session(session_id)
+        sess = db.get_session_meta(session_id)
         if sess and not sess.get("current_node_id") and sess.get("current_location"):
             init_nid = db.resolve_node_id_from_location(session_id, sess["current_location"])
             if init_nid:
                 db.update_session(session_id, current_node_id=init_nid)
     except Exception:
         pass
+    if session_id and db.is_in_uow():
+        db.uow_cache_set(_seed_cache_key, True)
 
 def resolve_companion_origin_location(session_id: int, current_location: str, scen_key: str = "fantasy") -> str:
 

@@ -622,7 +622,7 @@ def _reduce_deterministic_waypoints(
                 outcome["_quests_advanced_this_turn"] = q_list
 
     # We need to check all active quests & sub-objectives against current location
-    active_quests = db.get_session_quests(session_id, status="Active")
+    active_quests = db.get_session_quests(session_id, status="Active", resolve_schedule=False)
     for q in active_quests:
         qid = q["quest_id"]
         sub_objs = q.get("sub_objectives", []) or []

@@ -1446,19 +1446,25 @@ def get_npc_scheduled_node_id(
                 if story_waypoints is not None:
                     sq_wp = story_waypoints
                 else:
-                    with db.get_conn() as conn:
-                        sq_wp = [
-                            dict(r)
-                            for r in conn.execute(
-                                """SELECT qw.target_node_id, qw.stage_label, q.objective
-                                   FROM quest_waypoints qw
-                                   JOIN quests q ON q.session_id = qw.session_id AND q.quest_id = qw.quest_id
-                                   WHERE qw.session_id = ? AND qw.status = 'active'
-                                     AND q.status = 'Active' AND q.is_story_quest = 1
-                                     AND qw.target_node_id != ''""",
-                                (session_id,),
-                            ).fetchall()
-                        ]
+                    _sw_key = ("story_active_waypoints_sched", int(session_id))
+                    _hit_sw, _cached_sw = db.uow_cache_get(_sw_key)
+                    if _hit_sw and isinstance(_cached_sw, list):
+                        sq_wp = _cached_sw
+                    else:
+                        with db.get_conn() as conn:
+                            sq_wp = [
+                                dict(r)
+                                for r in conn.execute(
+                                    """SELECT qw.target_node_id, qw.stage_label, q.objective
+                                       FROM quest_waypoints qw
+                                       JOIN quests q ON q.session_id = qw.session_id AND q.quest_id = qw.quest_id
+                                       WHERE qw.session_id = ? AND qw.status = 'active'
+                                         AND q.status = 'Active' AND q.is_story_quest = 1
+                                         AND qw.target_node_id != ''""",
+                                    (session_id,),
+                                ).fetchall()
+                            ]
+                        db.uow_cache_set(_sw_key, db.uow_fast_copy(sq_wp))
                 for r in sq_wp:
                     blob = f"{r['stage_label'] or ''} {r['objective'] or ''}".lower()
                     if npc_nm_clean in blob:

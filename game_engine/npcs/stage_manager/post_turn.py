@@ -313,6 +313,7 @@ def update_stage_blocking_and_composure_post_turn(
     anchored_actor_keys: Any = None,
     target_node_id: Optional[str] = None,
     location_changed: bool = False,
+    deferred_writes: Optional[list] = None,
 ) -> dict:
     """
     Deterministically evolves everyday micro-blocking (proximity, prop focus)
@@ -441,10 +442,19 @@ def update_stage_blocking_and_composure_post_turn(
                 state["composure_state"] = "composed"
 
     if session.get("id"):
-        try:
-            db.update_session(session["id"], extra={"scene_stage_state": scene_stage_state})
-        except Exception:
-            pass
+        _sb_sid = session["id"]
+
+        def _flush_stage_blocking(_sid: Any = _sb_sid, _state: dict = scene_stage_state) -> None:
+            try:
+                db.update_session(_sid, extra={"scene_stage_state": _state})
+            except Exception:
+                pass
+
+        if deferred_writes is not None:
+            _flush_stage_blocking._session_extra_patch = (int(_sb_sid), {"scene_stage_state": scene_stage_state})
+            deferred_writes.append(_flush_stage_blocking)
+        else:
+            _flush_stage_blocking()
 
     return scene_stage_state
 

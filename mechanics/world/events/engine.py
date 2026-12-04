@@ -392,13 +392,16 @@ def advance_world_pulse(
     include_nsfw: bool | None = None,
     language: str = "",
     seed: int | None = None,
+    defer_pity_write: dict[str, Any] | None = None,
     **kwargs: Any,
 ) -> dict[str, Any]:
     """Advances world event/rumor timers, 24h whisper failsafes, ~30% escalations, and continuous pity counters."""
     if not session_id:
         return {"spawned_events": [], "expired_keys": [], "escalated_keys": [], "auto_revealed_keys": []}
 
-    sess = db.get_session(session_id) or {}
+    sess = db.get_session_meta(session_id) or {}
+    if turn_number is None and not (isinstance(sess.get("turn_count"), int) and sess["turn_count"] > 0):
+        sess = db.get_session(session_id) or {}
     current_day, current_minute, turn_number = resolve_session_time_and_turn(
         session_id, current_day, current_minute, turn_number, sess
     )
@@ -592,12 +595,17 @@ def advance_world_pulse(
         else:
             mnr_pity = 0.0
 
-        db.update_session_world_pity_state(
-            session_id,
-            event_pity_counter=round(ev_pity, 2),
-            rumor_pity_counter=round(rm_pity, 2),
-            minor_event_pity_counter=round(mnr_pity, 2),
-        )
+        if isinstance(defer_pity_write, dict):
+            defer_pity_write["event_pity_counter"] = round(ev_pity, 2)
+            defer_pity_write["rumor_pity_counter"] = round(rm_pity, 2)
+            defer_pity_write["minor_event_pity_counter"] = round(mnr_pity, 2)
+        else:
+            db.update_session_world_pity_state(
+                session_id,
+                event_pity_counter=round(ev_pity, 2),
+                rumor_pity_counter=round(rm_pity, 2),
+                minor_event_pity_counter=round(mnr_pity, 2),
+            )
 
     return {
         "spawned_events": spawned_events,
@@ -743,7 +751,7 @@ def build_client_world_pulse_payload(
         or (snap.get("scenario") if isinstance(snap, dict) else "")
     )
     if not eff_scen:
-        sess = db.get_session(session_id) or {}
+        sess = db.get_session_meta(session_id) or {}
         eff_scen = str(sess.get("scenario") or "fantasy")
     allow_nsfw = bool(scenario_data.uses_nsfw_model(eff_scen) and llm_client.is_nsfw_configured())
 
@@ -763,7 +771,7 @@ def build_client_world_pulse_payload(
     _pulse_realm_id = ""
     try:
         from mechanics.world.locations.realms import get_node_realm_id
-        _sess_pulse = db.get_session(session_id) or {}
+        _sess_pulse = db.get_session_meta(session_id) or {}
         _pulse_nid = str(_sess_pulse.get("current_node_id") or "").strip()
         if _pulse_nid:
             _pulse_realm_id = get_node_realm_id(session_id, _pulse_nid)
@@ -775,7 +783,7 @@ def build_client_world_pulse_payload(
         discovered_rumors = [r for r in discovered_rumors if event_visible_in_realm(r, _pulse_realm_id)]
         active_minor = [m for m in active_minor if event_visible_in_realm(m, _pulse_realm_id)]
 
-    all_active_quests = db.get_session_quests(session_id, status="Active") or []
+    all_active_quests = db.get_session_quests(session_id, status="Active", resolve_schedule=False) or []
     active_rmr_quests = [
         q for q in all_active_quests
         if str(q.get("quest_id") or "").upper().startswith("RMR-")

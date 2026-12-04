@@ -3,6 +3,7 @@ import re
 from typing import List, Optional, Dict, Literal, Any, Union
 from pydantic import BaseModel, Field, ConfigDict, model_validator, field_validator
 
+_AGE_SEP_RE = re.compile(r"[\s\-]+")
 _CANONICAL_AGE_GROUPS = frozenset({"child", "teen", "young_adult", "adult", "middle_aged", "elder"})
 _AGE_GROUP_ALIASES = {
     "kid": "child",
@@ -35,7 +36,7 @@ def _coerce_optional_age_group(v: Any) -> Optional[str]:
     s = str(v).replace("\x00", "").strip()
     while len(s) >= 2 and s[0] == s[-1] and s[0] in ("'", '"'):
         s = s[1:-1].strip()
-    s = re.sub(r"[\s\-]+", "_", s.lower()).strip("_")
+    s = _AGE_SEP_RE.sub("_", s.lower()).strip("_")
     if not s or s in ("none", "null", "undefined", "unknown", "n_a", "n/a", "na"):
         return None
     if s in _CANONICAL_AGE_GROUPS:

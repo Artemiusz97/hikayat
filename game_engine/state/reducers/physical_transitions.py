@@ -71,6 +71,8 @@ class _PhysicalReductionContext:
     partner: str = ""
     player_name: str = "Hero"
     lead_char: Optional[dict[str, Any]] = None
+    defer_in_person_ts: bool = False
+    pending_in_person_ts_npcs: list[str] = field(default_factory=list)
 
 
 def _extract_char_uid(entry, fallback_sess=None):
@@ -350,7 +352,7 @@ def sync_downed_deceased_loot_redress_restraints(pctx: _PhysicalReductionContext
             matched_actor = match_actor_key(c_name, pctx.updated_phys.get("actors", {}))
             if matched_actor in pctx.updated_phys.get("actors", {}):
                 fresh_char = (
-                    (db.get_character_by_id(char["id"]) if char.get("id") else None)
+                    (db.get_character_by_id(char["id"], include_overrides=False) if char.get("id") else None)
                     or db.get_character(char.get("user_id", 0), session_id=pctx.session_id)
                 )
                 if fresh_char and fresh_char.get("hp", 1) <= 0:

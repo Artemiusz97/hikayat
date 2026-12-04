@@ -12,9 +12,10 @@ Enforces the 4-Band Conversation Choice Architecture (<= 8 options total):
   4. Band 4 — Pinned Exit (1 final slot): Standardized FREE 'Leave conversation...'.
 """
 
+from contextlib import nullcontext
 import logging
 import re
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 import db
 from content import namegen
@@ -308,7 +309,8 @@ def record_partner_conversation_turn(
             return {}
     except Exception:
         pass
-    profile = resolve_partner_conversation_profile(session, partner_name, party=party, current_npcs=current_npcs)
+    with (db.ReadUnitOfWork() if session.get("id") else nullcontext()):
+        profile = resolve_partner_conversation_profile(session, partner_name, party=party, current_npcs=current_npcs)
     curr_day = int(session.get("current_day") or 1)
     curr_min = int(session.get("current_minute") if session.get("current_minute") is not None else 480)
     from mechanics.world.presence.schedules import get_time_block_key
@@ -1797,6 +1799,7 @@ def relocate_departed_schedule_npcs(
     result: Dict[str, Any],
     departing_records: List[Dict[str, str]],
     stage_info: Optional[Dict[str, Any]] = None,
+    deferred_writes: Optional[List[Callable[[], None]]] = None,
 ) -> None:
     relocate_departed_npcs_impl(
         session=session,
@@ -1804,6 +1807,7 @@ def relocate_departed_schedule_npcs(
         departing_records=departing_records,
         find_contact_and_lore_fn=_find_contact_and_lore,
         stage_info=stage_info,
+        deferred_writes=deferred_writes,
     )
 
 
@@ -1811,20 +1815,28 @@ def build_conversation_prompt_directive(
     session: Optional[Dict[str, Any]],
     partners: List[str],
     party: Optional[List[Any]] = None,
+    *,
+    preloaded_profile: Optional[Dict[str, Any]] = None,
 ) -> str:
     """Builds the Z3 LLM prompt block instructing 4-Band choice generation & contextual seed authoring."""
     clean_partners = [str(p).strip() for p in (partners or []) if str(p).strip()]
     if not clean_partners:
         return ""
-    prof = resolve_partner_conversation_profile(session, clean_partners[0], party=party)
-    if isinstance(session, dict) and scenario_data.is_anomalous_incursions_scenario(str(session.get("scenario") or "")):
-        from mechanics.world.events.anomalous import is_anomalous_scene_entity
-        if is_anomalous_scene_entity(clean_partners[0], session=session):
-            return (
-                f"\n[SAPIENT ANOMALY DIALOGUE DIRECTIVE — {clean_partners[0]}]:\n"
-                f"- Active Anomalous Entity Partner: {clean_partners[0]}\n"
-                f"- Voice {clean_partners[0]} strictly as an eerie, otherworldly sapient anomalous manifestation answering about its origins, taboo/nature, or bargain terms—NEVER as a mundane human peer making small talk.\n"
-            )
+    sid = session.get("id") if isinstance(session, dict) else None
+    with (db.ReadUnitOfWork() if sid else nullcontext()):
+        prof = (
+            preloaded_profile
+            if preloaded_profile is not None
+            else resolve_partner_conversation_profile(session, clean_partners[0], party=party)
+        )
+        if isinstance(session, dict) and scenario_data.is_anomalous_incursions_scenario(str(session.get("scenario") or "")):
+            from mechanics.world.events.anomalous import is_anomalous_scene_entity
+            if is_anomalous_scene_entity(clean_partners[0], session=session):
+                return (
+                    f"\n[SAPIENT ANOMALY DIALOGUE DIRECTIVE — {clean_partners[0]}]:\n"
+                    f"- Active Anomalous Entity Partner: {clean_partners[0]}\n"
+                    f"- Voice {clean_partners[0]} strictly as an eerie, otherworldly sapient anomalous manifestation answering about its origins, taboo/nature, or bargain terms—NEVER as a mundane human peer making small talk.\n"
+                )
 
     partner = clean_partners[0]
     tier_name = prof["tier_name"]

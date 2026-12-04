@@ -519,16 +519,27 @@ def _resolve_intimacy_actors_and_disengagement(
     if is_disengagement and not is_aftercare_act:
         _clear_intimate_contact_with_refractory(pctx, p_char, prev_climax_on_disengage, [partner] if partner else [], clear_group_flags=True)
 
-    # Dialogue partner switch clearance: if talking to a new NPC without referencing intimate partner, clear contact
+    # Collect in-person phone acknowledgment names (flushed at end of reduce_physical_intimacy_step so UoW cache stays warm)
+    pending_in_person_ts_npcs: list[str] = []
+    seen_ts_keys: set[str] = set()
+    def _queue_in_person_ts(raw_actor: Any) -> None:
+        nm_str = str(raw_actor.get("name") or raw_actor.get("npc_id") or "").strip() if isinstance(raw_actor, dict) else str(raw_actor or "").strip()
+        if not nm_str:
+            return
+        k_low = nm_str.lower()
+        if k_low not in seen_ts_keys:
+            seen_ts_keys.add(k_low)
+            pending_in_person_ts_npcs.append(nm_str)
+
     for dp in (dps or []):
-        db.update_contact_in_person_timestamp(pctx.session_id, dp)
+        _queue_in_person_ts(dp)
     outcome_dps = pctx.outcome.get("dialogue_partners") or ([pctx.outcome["dialogue_partner"]] if pctx.outcome.get("dialogue_partner") else [])
     for odp in outcome_dps:
         if odp:
-            db.update_contact_in_person_timestamp(pctx.session_id, odp)
+            _queue_in_person_ts(odp)
     for rel in (pctx.outcome.get("relationship_updates", []) or []):
         if isinstance(rel, dict) and rel.get("npc_name"):
-            db.update_contact_in_person_timestamp(pctx.session_id, rel["npc_name"])
+            _queue_in_person_ts(rel["npc_name"])
 
     partner_switched_clear = False
     if dps and pctx.updated_phys.get("intimate_contact") not in ("none", ""):
@@ -548,7 +559,7 @@ def _resolve_intimacy_actors_and_disengagement(
                     _clear_intimate_contact_with_refractory(pctx, p_char, prev_climax_on_disengage, ic_targets, clear_group_flags=False)
                     partner_switched_clear = True
 
-    return p_char, prev_climax_on_disengage, is_disengagement, is_aftercare_act, partner_switched_clear
+    return p_char, prev_climax_on_disengage, is_disengagement, is_aftercare_act, partner_switched_clear, pending_in_person_ts_npcs
 
 
 def _resolve_active_turn_refractory_clock(pctx: _PhysicalReductionContext, sess_dict: dict[str, Any]) -> None:
@@ -929,7 +940,15 @@ def _sync_excitement_arousal_statuses(
 
         if u_id:
             try:
-                char_record = db.get_character(u_id, session_id=pctx.session_id)
+                char_record = (
+                    lead_c
+                    if (
+                        isinstance(lead_c, dict)
+                        and "status_effects" in lead_c
+                        and (not lead_c.get("user_id") or int(lead_c["user_id"]) == int(u_id))
+                    )
+                    else db.get_character(u_id, session_id=pctx.session_id, include_overrides=False)
+                )
                 c_effs = _parse_status_effects(char_record.get("status_effects") if char_record else [])
                 if in_refr_p and refr_mins_p > 0 and pl_clim_flag:
                     c_effs = _strip_status_effects(c_effs)
@@ -962,7 +981,15 @@ def _sync_excitement_arousal_statuses(
 
         if u_id:
             try:
-                char_record = db.get_character(u_id, session_id=pctx.session_id)
+                char_record = (
+                    lead_c
+                    if (
+                        isinstance(lead_c, dict)
+                        and "status_effects" in lead_c
+                        and (not lead_c.get("user_id") or int(lead_c["user_id"]) == int(u_id))
+                    )
+                    else db.get_character(u_id, session_id=pctx.session_id, include_overrides=False)
+                )
                 c_effs = _transform_aroused_list(
                     _parse_status_effects(char_record.get("status_effects") if char_record else []),
                     p_aroused_lbl, add_if_missing=False, clean_empty=True,
@@ -982,7 +1009,15 @@ def _sync_excitement_arousal_statuses(
         # Tick down lingering Aroused [N turns] when excitement engine is inactive
         if u_id:
             try:
-                char_record = db.get_character(u_id, session_id=pctx.session_id)
+                char_record = (
+                    lead_c
+                    if (
+                        isinstance(lead_c, dict)
+                        and "status_effects" in lead_c
+                        and (not lead_c.get("user_id") or int(lead_c["user_id"]) == int(u_id))
+                    )
+                    else db.get_character(u_id, session_id=pctx.session_id, include_overrides=False)
+                )
                 c_effs = _parse_status_effects(char_record.get("status_effects") if char_record else [])
                 if any("aroused" in str(s).lower() for s in c_effs):
                     new_c_effs, next_aroused_t = _tick_aroused_status_list(c_effs)
@@ -1430,8 +1465,16 @@ def reduce_physical_intimacy_step(pctx: _PhysicalReductionContext) -> None:
     if pctx.is_combat:
         return
 
-    p_char, prev_climax_on_disengage, is_disengagement, is_aftercare_act, partner_switched_clear = _resolve_intimacy_actors_and_disengagement(pctx)
-    if not is_disengagement or is_aftercare_act:
-        _resolve_active_intimacy_turn(pctx, p_char, is_aftercare_act, partner_switched_clear)
-    else:
-        _resolve_disengagement_refractory_clock(pctx, prev_climax_on_disengage)
+    p_char, prev_climax_on_disengage, is_disengagement, is_aftercare_act, partner_switched_clear, pending_in_person_ts_npcs = _resolve_intimacy_actors_and_disengagement(pctx)
+    try:
+        if not is_disengagement or is_aftercare_act:
+            _resolve_active_intimacy_turn(pctx, p_char, is_aftercare_act, partner_switched_clear)
+        else:
+            _resolve_disengagement_refractory_clock(pctx, prev_climax_on_disengage)
+    finally:
+        if pending_in_person_ts_npcs:
+            if getattr(pctx, "defer_in_person_ts", False):
+                pctx.pending_in_person_ts_npcs.extend(pending_in_person_ts_npcs)
+            else:
+                for _ts_npc in pending_in_person_ts_npcs:
+                    db.update_contact_in_person_timestamp(pctx.session_id, _ts_npc)

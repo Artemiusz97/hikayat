@@ -3,6 +3,7 @@ from __future__ import annotations
 Romance, intimacy, and oral/intercourse action keyword registries and
 deterministic comparative cliché sanitization filter for Hikayat.
 """
+import functools
 import re
 from typing import Any
 
@@ -257,6 +258,16 @@ INLINE_COMPARATIVE_CLICHE_RE = re.compile(
 SENTENCE_SPLIT_RE = re.compile(r'((?:(?<!\.)\.(?!\.)|[!?]+)["\x27]?\s+|\n+)')
 
 
+_CLICHE_DBL_QUOTE_RE = re.compile(r'""+')
+_CLICHE_SGL_QUOTE_RE = re.compile(r"''+")
+_CLICHE_SPACE_PUNCT_RE = re.compile(r'\s+([,.!?])')
+_CLICHE_PUNCT_QUOTE_PUNCT_RE = re.compile(r'([.!?])\s*"\s*([.!?])')
+_CLICHE_PUNCT_QUOTE_ALPHA_RE = re.compile(r'([.!?])"\s*([A-Za-z])')
+_CLICHE_PUNCT_SPACE_QUOTE_RE = re.compile(r'([.!?])\s+"([A-Za-z])')
+_CLICHE_EMPTY_DBL_QUOTE_RE = re.compile(r'\"\s*\"')
+_CLICHE_MULTI_WS_RE = re.compile(r'\s{2,}')
+
+
 def sanitize_comparative_cliches(text: str) -> str:
     """
     Deterministic pipeline guard that intercepts and prunes immersion-breaking comparative
@@ -306,14 +317,14 @@ def sanitize_comparative_cliches(text: str) -> str:
 
         res_para = "".join(cleaned_tokens)
         # Normalize quotes and spacing
-        res_para = re.sub(r'""+', '"', res_para)
-        res_para = re.sub(r"''+", "'", res_para)
-        res_para = re.sub(r'\s+([,.!?])', r'\1', res_para)
-        res_para = re.sub(r'([.!?])\s*"\s*([.!?])', r'\1"', res_para)
-        res_para = re.sub(r'([.!?])"\s*([A-Za-z])', r'\1" \2', res_para)
-        res_para = re.sub(r'([.!?])\s+"([A-Za-z])', r'\1 "\2', res_para)
-        res_para = re.sub(r'\"\s*\"', '', res_para)
-        res_para = re.sub(r'\s{2,}', ' ', res_para)
+        res_para = _CLICHE_DBL_QUOTE_RE.sub('"', res_para)
+        res_para = _CLICHE_SGL_QUOTE_RE.sub("'", res_para)
+        res_para = _CLICHE_SPACE_PUNCT_RE.sub(r'\1', res_para)
+        res_para = _CLICHE_PUNCT_QUOTE_PUNCT_RE.sub(r'\1"', res_para)
+        res_para = _CLICHE_PUNCT_QUOTE_ALPHA_RE.sub(r'\1" \2', res_para)
+        res_para = _CLICHE_PUNCT_SPACE_QUOTE_RE.sub(r'\1 "\2', res_para)
+        res_para = _CLICHE_EMPTY_DBL_QUOTE_RE.sub('', res_para)
+        res_para = _CLICHE_MULTI_WS_RE.sub(' ', res_para)
         cleaned_paragraphs.append(res_para.strip())
 
     return "\n".join(cleaned_paragraphs)
@@ -803,6 +814,54 @@ _OBJECT_PLURAL_ANTECEDENT_RE = re.compile(
 )
 
 
+_THEY_ANY_RE = re.compile(r"\b(?:they|them|their|theirs|themselves)\b", re.I)
+_THEY_CONTRACTIONS_RE = re.compile(r"\b(?:they(?:'re|'ve|'d|'ll|’re|’ve|’d|’ll)?|them|their|theirs|themselves)\b", re.I)
+_PLURAL_OF_THEM_RE = re.compile(r"\b(?:one|some|all|both|most|none|few|many|several|couple)\s+of\s+them\b", re.I)
+_THEIR_PLURAL_NOUN_RE = re.compile(
+    r"\b(?:their)\s+(?:voices|heads|eyes|ears|tails|faces|footsteps|whispers|murmurs|hands|fingers|clothes|uniforms|banners|flyers|activities|desks|belongings|chances|lives|bodies|minds|words|questions|answers|shoulders|backs|chests|conversations|routes|paths|tracks|steps|thoughts)\b",
+    re.I,
+)
+_GROUP_THEIR_RE = re.compile(
+    r"\b(?:a\s+group\s+of\s+students|students|people|passersby|crowd|patrons|guards|teachers|members|classmates|bystanders|others)\s+[^.!?\n]{0,80}?\b(?:their|they|them)\b",
+    re.I,
+)
+_THEY_RE_CAP_RE = re.compile(r"\bThey\'re\b")
+_THEY_RE_LOW_RE = re.compile(r"\bthey\'re\b")
+_THEY_VE_CAP_RE = re.compile(r"\bThey\'ve\b")
+_THEY_VE_LOW_RE = re.compile(r"\bthey\'ve\b")
+_THEY_D_CAP_RE = re.compile(r"\bThey\'d\b")
+_THEY_D_LOW_RE = re.compile(r"\bthey\'d\b")
+_THEY_LL_CAP_RE = re.compile(r"\bThey\'ll\b")
+_THEY_LL_LOW_RE = re.compile(r"\bthey\'ll\b")
+_THEY_VERB_RE = re.compile(r'(^|[\s"“‘\'([{\-—])(They|they)\s+([A-Za-z]+)\b')
+_THEY_CAP_RE = re.compile(r'(^|[\s"“‘\'([{\-—])They\b')
+_THEY_LOW_RE = re.compile(r'\bthey\b')
+_THEIR_CAP_RE = re.compile(r'(^|[\s"“‘\'([{\-—])Their\b')
+_THEIR_LOW_RE = re.compile(r'\btheir\b')
+_THEIRS_LOW_RE = re.compile(r'\btheirs\b')
+_THEMSELVES_CAP_RE = re.compile(r'\bThemselves\b')
+_THEMSELVES_LOW_RE = re.compile(r'\bthemselves\b')
+_SHE_START_CAP_RE = re.compile(r'(^|[.!?]\s+)She\b')
+_SHE_VERB_CAP_RE = re.compile(rf'\bShe\s+({COMMON_VERBS})\b')
+_SHE_VERB_LOW_RE = re.compile(rf'\bshe\s+({COMMON_VERBS})\b')
+_HER_START_POSS_RE = re.compile(rf'(^|[.!?]\s+)Her\s+((?:[a-z]+\s+){{0,2}})({COMMON_FEATURES_AND_TAGS})\b', re.IGNORECASE)
+_HER_MID_CAP_POSS_RE = re.compile(rf'\bHer\s+((?:[a-z]+\s+){{0,2}})({COMMON_FEATURES_AND_TAGS})\b')
+_HER_LOW_POSS_RE = re.compile(rf'\bher\s+((?:[a-z]+\s+){{0,2}})({COMMON_FEATURES_AND_TAGS})\b')
+_HERSELF_CAP_RE = re.compile(r'\b(?:Herself)\b')
+_HERSELF_LOW_RE = re.compile(r'\b(?:herself)\b')
+_PREP_THEM_HER_RE = re.compile(r'\b(behind|beside|after|with|to|for|at|from|near|toward|towards|against|around|about|over|under|before|without|by|of|into|onto|in|on)\s+(?:them|her)\b', re.IGNORECASE)
+_VERB_THEM_RE = re.compile(r'\b(gives?|gave|hands?|handed|leaves?|left|shows?|showed|tells?|told|asks?|asked|calls?|called|pushes?|pushed|pulls?|pulled|warns?|warned|stops?|stopped|catches?|caught|releases?|released)\s+them\b', re.IGNORECASE)
+_PREP_THEM_HIM_RE = re.compile(r'\b(behind|beside|after|with|to|for|at|from|near|toward|towards|against|around|about|over|under|before|without|by|of|into|onto|in|on)\s+(?:them|him)\b', re.IGNORECASE)
+_HE_START_CAP_RE = re.compile(r'(^|[.!?]\s+)He\b')
+_HE_VERB_CAP_RE = re.compile(rf'\bHe\s+({COMMON_VERBS})\b')
+_HE_VERB_LOW_RE = re.compile(rf'\bhe\s+({COMMON_VERBS})\b')
+_HIS_START_POSS_RE = re.compile(rf'(^|[.!?]\s+)His\s+((?:[a-z]+\s+){{0,2}})({COMMON_FEATURES_AND_TAGS})\b', re.IGNORECASE)
+_HIS_MID_CAP_POSS_RE = re.compile(rf'\bHis\s+((?:[a-z]+\s+){{0,2}})({COMMON_FEATURES_AND_TAGS})\b')
+_HIS_LOW_POSS_RE = re.compile(rf'\bhis\s+((?:[a-z]+\s+){{0,2}})({COMMON_FEATURES_AND_TAGS})\b')
+_HIMSELF_CAP_RE = re.compile(r'\b(?:Himself)\b')
+_HIMSELF_LOW_RE = re.compile(r'\b(?:himself)\b')
+
+
 def _rewrite_unanchored_segment(segment: str, replacer, allow_they: bool) -> str:
     """
     Applies a gender pronoun replacer to a narration segment with no named character anchor.
@@ -813,7 +872,7 @@ def _rewrite_unanchored_segment(segment: str, replacer, allow_they: bool) -> str
         return replacer(segment, convert_they=False)
     out = []
     for sent in _split_into_sentences(segment):
-        they_m = re.search(r"\b(?:they|them|their|theirs|themselves)\b", sent, re.I)
+        they_m = _THEY_ANY_RE.search(sent)
         has_object_plural = bool(they_m and _OBJECT_PLURAL_ANTECEDENT_RE.search(sent[:they_m.start()]))
         out.append(replacer(sent, convert_they=not has_object_plural))
     return "".join(out)
@@ -830,21 +889,21 @@ def _replace_pronouns_to_masculine(segment: str, convert_they: bool = True) -> s
     # When no named character anchors the segment, plural they/them/their most likely refers
     # to objects or groups (e.g. "the numbers... they are spinning"), so never singularize it.
     if not convert_they:
-        res = re.sub(r"\b(?:they(?:'re|'ve|'d|'ll|’re|’ve|’d|’ll)?|them|their|theirs|themselves)\b", _mask, res, flags=re.I)
+        res = _THEY_CONTRACTIONS_RE.sub(_mask, res)
 
     # Protect genuine plural phrases from singular masculine conversion
-    res = re.sub(r'\b(?:one|some|all|both|most|none|few|many|several|couple)\s+of\s+them\b', _mask, res, flags=re.I)
-    res = re.sub(r'\b(?:their)\s+(?:voices|heads|eyes|ears|tails|faces|footsteps|whispers|murmurs|hands|fingers|clothes|uniforms|banners|flyers|activities|desks|belongings|chances|lives|bodies|minds|words|questions|answers|shoulders|backs|chests|conversations|routes|paths|tracks|steps|thoughts)\b', _mask, res, flags=re.I)
-    res = re.sub(r'\b(?:a\s+group\s+of\s+students|students|people|passersby|crowd|patrons|guards|teachers|members|classmates|bystanders|others)\s+[^.!?\n]{0,80}?\b(?:their|they|them)\b', _mask, res, flags=re.I)
+    res = _PLURAL_OF_THEM_RE.sub(_mask, res)
+    res = _THEIR_PLURAL_NOUN_RE.sub(_mask, res)
+    res = _GROUP_THEIR_RE.sub(_mask, res)
 
-    res = re.sub(r"\bThey\'re\b", "He's", res)
-    res = re.sub(r"\bthey\'re\b", "he's", res)
-    res = re.sub(r"\bThey\'ve\b", "He has", res)
-    res = re.sub(r"\bthey\'ve\b", "he has", res)
-    res = re.sub(r"\bThey\'d\b", "He'd", res)
-    res = re.sub(r"\bthey\'d\b", "he'd", res)
-    res = re.sub(r"\bThey\'ll\b", "He'll", res)
-    res = re.sub(r"\bthey\'ll\b", "he'll", res)
+    res = _THEY_RE_CAP_RE.sub("He's", res)
+    res = _THEY_RE_LOW_RE.sub("he's", res)
+    res = _THEY_VE_CAP_RE.sub("He has", res)
+    res = _THEY_VE_LOW_RE.sub("he has", res)
+    res = _THEY_D_CAP_RE.sub("He'd", res)
+    res = _THEY_D_LOW_RE.sub("he'd", res)
+    res = _THEY_LL_CAP_RE.sub("He'll", res)
+    res = _THEY_LL_LOW_RE.sub("he'll", res)
 
     def _sub_they_verb_m(m):
         prefix = m.group(1)
@@ -854,32 +913,32 @@ def _replace_pronouns_to_masculine(segment: str, convert_they: bool = True) -> s
         target_pr = "He" if pronoun[0].isupper() else "he"
         return f"{prefix}{target_pr} {inflected}"
 
-    res = re.sub(r'(^|[\s"“‘\'([{\-—])(They|they)\s+([A-Za-z]+)\b', _sub_they_verb_m, res)
+    res = _THEY_VERB_RE.sub(_sub_they_verb_m, res)
 
-    res = re.sub(r'(^|[\s"“‘\'([{\-—])They\b', r'\1He', res)
-    res = re.sub(r'\bthey\b', 'he', res)
+    res = _THEY_CAP_RE.sub(r'\1He', res)
+    res = _THEY_LOW_RE.sub('he', res)
 
-    res = re.sub(r'(^|[\s"“‘\'([{\-—])Their\b', r'\1His', res)
-    res = re.sub(r'\btheir\b', 'his', res)
-    res = re.sub(r'\btheirs\b', 'his', res)
+    res = _THEIR_CAP_RE.sub(r'\1His', res)
+    res = _THEIR_LOW_RE.sub('his', res)
+    res = _THEIRS_LOW_RE.sub('his', res)
 
-    res = re.sub(r'\bThemselves\b', 'Himself', res)
-    res = re.sub(r'\bthemselves\b', 'himself', res)
+    res = _THEMSELVES_CAP_RE.sub('Himself', res)
+    res = _THEMSELVES_LOW_RE.sub('himself', res)
 
     # She/Her -> He/His
-    res = re.sub(rf'(^|[.!?]\s+)She\b', r'\1He', res)
-    res = re.sub(rf'\bShe\s+({COMMON_VERBS})\b', r'He \1', res)
-    res = re.sub(rf'\bshe\s+({COMMON_VERBS})\b', r'he \1', res)
+    res = _SHE_START_CAP_RE.sub(r'\1He', res)
+    res = _SHE_VERB_CAP_RE.sub(r'He \1', res)
+    res = _SHE_VERB_LOW_RE.sub(r'he \1', res)
     # Possessive Her/her before nouns/features must be converted to His/his BEFORE preposition-objective substitution
-    res = re.sub(rf'(^|[.!?]\s+)Her\s+((?:[a-z]+\s+){{0,2}})({COMMON_FEATURES_AND_TAGS})\b', r'\1His \2\3', res, flags=re.IGNORECASE)
-    res = re.sub(rf'\bHer\s+((?:[a-z]+\s+){{0,2}})({COMMON_FEATURES_AND_TAGS})\b', r'His \1\2', res)
-    res = re.sub(rf'\bher\s+((?:[a-z]+\s+){{0,2}})({COMMON_FEATURES_AND_TAGS})\b', r'his \1\2', res)
-    res = re.sub(r'\b(?:Herself)\b', 'Himself', res)
-    res = re.sub(r'\b(?:herself)\b', 'himself', res)
+    res = _HER_START_POSS_RE.sub(r'\1His \2\3', res)
+    res = _HER_MID_CAP_POSS_RE.sub(r'His \1\2', res)
+    res = _HER_LOW_POSS_RE.sub(r'his \1\2', res)
+    res = _HERSELF_CAP_RE.sub('Himself', res)
+    res = _HERSELF_LOW_RE.sub('himself', res)
 
     # Preposition + objective them/her -> him (possessives like "at her phone" were already converted to "at his phone")
-    res = re.sub(r'\b(behind|beside|after|with|to|for|at|from|near|toward|towards|against|around|about|over|under|before|without|by|of|into|onto|in|on)\s+(?:them|her)\b', r'\1 him', res, flags=re.IGNORECASE)
-    res = re.sub(r'\b(gives?|gave|hands?|handed|leaves?|left|shows?|showed|tells?|told|asks?|asked|calls?|called|pushes?|pushed|pulls?|pulled|warns?|warned|stops?|stopped|catches?|caught|releases?|released)\s+them\b', r'\1 him', res, flags=re.IGNORECASE)
+    res = _PREP_THEM_HER_RE.sub(r'\1 him', res)
+    res = _VERB_THEM_RE.sub(r'\1 him', res)
 
     for tok, orig in placeholders.items():
         res = res.replace(tok, orig)
@@ -898,21 +957,21 @@ def _replace_pronouns_to_feminine(segment: str, convert_they: bool = True) -> st
     # When no named character anchors the segment, plural they/them/their most likely refers
     # to objects or groups, so never singularize it.
     if not convert_they:
-        res = re.sub(r"\b(?:they(?:'re|'ve|'d|'ll|’re|’ve|’d|’ll)?|them|their|theirs|themselves)\b", _mask, res, flags=re.I)
+        res = _THEY_CONTRACTIONS_RE.sub(_mask, res)
 
     # Protect genuine plural phrases from singular feminine conversion
-    res = re.sub(r'\b(?:one|some|all|both|most|none|few|many|several|couple)\s+of\s+them\b', _mask, res, flags=re.I)
-    res = re.sub(r'\b(?:their)\s+(?:voices|heads|eyes|ears|tails|faces|footsteps|whispers|murmurs|hands|fingers|clothes|uniforms|banners|flyers|activities|desks|belongings|chances|lives|bodies|minds|words|questions|answers|shoulders|backs|chests|conversations|routes|paths|tracks|steps|thoughts)\b', _mask, res, flags=re.I)
-    res = re.sub(r'\b(?:a\s+group\s+of\s+students|students|people|passersby|crowd|patrons|guards|teachers|members|classmates|bystanders|others)\s+[^.!?\n]{0,80}?\b(?:their|they|them)\b', _mask, res, flags=re.I)
+    res = _PLURAL_OF_THEM_RE.sub(_mask, res)
+    res = _THEIR_PLURAL_NOUN_RE.sub(_mask, res)
+    res = _GROUP_THEIR_RE.sub(_mask, res)
 
-    res = re.sub(r"\bThey\'re\b", "She's", res)
-    res = re.sub(r"\bthey\'re\b", "she's", res)
-    res = re.sub(r"\bThey\'ve\b", "She has", res)
-    res = re.sub(r"\bthey\'ve\b", "she has", res)
-    res = re.sub(r"\bThey\'d\b", "She'd", res)
-    res = re.sub(r"\bthey\'d\b", "she'd", res)
-    res = re.sub(r"\bThey\'ll\b", "She'll", res)
-    res = re.sub(r"\bthey\'ll\b", "she'll", res)
+    res = _THEY_RE_CAP_RE.sub("She's", res)
+    res = _THEY_RE_LOW_RE.sub("she's", res)
+    res = _THEY_VE_CAP_RE.sub("She has", res)
+    res = _THEY_VE_LOW_RE.sub("she has", res)
+    res = _THEY_D_CAP_RE.sub("She'd", res)
+    res = _THEY_D_LOW_RE.sub("she'd", res)
+    res = _THEY_LL_CAP_RE.sub("She'll", res)
+    res = _THEY_LL_LOW_RE.sub("she'll", res)
 
     def _sub_they_verb_f(m):
         prefix = m.group(1)
@@ -922,35 +981,107 @@ def _replace_pronouns_to_feminine(segment: str, convert_they: bool = True) -> st
         target_pr = "She" if pronoun[0].isupper() else "she"
         return f"{prefix}{target_pr} {inflected}"
 
-    res = re.sub(r'(^|[\s"“‘\'([{\-—])(They|they)\s+([A-Za-z]+)\b', _sub_they_verb_f, res)
+    res = _THEY_VERB_RE.sub(_sub_they_verb_f, res)
 
-    res = re.sub(r'(^|[\s"“‘\'([{\-—])They\b', r'\1She', res)
-    res = re.sub(r'\bthey\b', 'she', res)
+    res = _THEY_CAP_RE.sub(r'\1She', res)
+    res = _THEY_LOW_RE.sub('she', res)
 
-    res = re.sub(r'(^|[\s"“‘\'([{\-—])Their\b', r'\1Her', res)
-    res = re.sub(r'\btheir\b', 'her', res)
-    res = re.sub(r'\btheirs\b', 'hers', res)
+    res = _THEIR_CAP_RE.sub(r'\1Her', res)
+    res = _THEIR_LOW_RE.sub('her', res)
+    res = _THEIRS_LOW_RE.sub('hers', res)
 
-    res = re.sub(r'\bThemselves\b', 'Herself', res)
-    res = re.sub(r'\bthemselves\b', 'herself', res)
+    res = _THEMSELVES_CAP_RE.sub('Herself', res)
+    res = _THEMSELVES_LOW_RE.sub('herself', res)
 
-    res = re.sub(r'\b(behind|beside|after|with|to|for|at|from|near|toward|towards|against|around|about|over|under|before|without|by|of|into|onto|in|on)\s+(?:them|him)\b', r'\1 her', res, flags=re.IGNORECASE)
-    res = re.sub(r'\b(gives?|gave|hands?|handed|leaves?|left|shows?|showed|tells?|told|asks?|asked|calls?|called|pushes?|pushed|pulls?|pulled|warns?|warned|stops?|stopped|catches?|caught|releases?|released)\s+them\b', r'\1 her', res, flags=re.IGNORECASE)
+    res = _PREP_THEM_HIM_RE.sub(r'\1 her', res)
+    res = _VERB_THEM_RE.sub(r'\1 her', res)
 
     # He/His -> She/Her
-    res = re.sub(rf'(^|[.!?]\s+)He\b', r'\1She', res)
-    res = re.sub(rf'\bHe\s+({COMMON_VERBS})\b', r'She \1', res)
-    res = re.sub(rf'\bhe\s+({COMMON_VERBS})\b', r'she \1', res)
-    res = re.sub(rf'(^|[.!?]\s+)His\s+((?:[a-z]+\s+){{0,2}})({COMMON_FEATURES_AND_TAGS})\b', r'\1Her \2\3', res, flags=re.IGNORECASE)
-    res = re.sub(rf'\bHis\s+((?:[a-z]+\s+){{0,2}})({COMMON_FEATURES_AND_TAGS})\b', r'Her \1\2', res)
-    res = re.sub(rf'\bhis\s+((?:[a-z]+\s+){{0,2}})({COMMON_FEATURES_AND_TAGS})\b', r'her \1\2', res)
-    res = re.sub(r'\b(?:Himself)\b', 'Herself', res)
-    res = re.sub(r'\b(?:himself)\b', 'herself', res)
+    res = _HE_START_CAP_RE.sub(r'\1She', res)
+    res = _HE_VERB_CAP_RE.sub(r'She \1', res)
+    res = _HE_VERB_LOW_RE.sub(r'she \1', res)
+    res = _HIS_START_POSS_RE.sub(r'\1Her \2\3', res)
+    res = _HIS_MID_CAP_POSS_RE.sub(r'Her \1\2', res)
+    res = _HIS_LOW_POSS_RE.sub(r'her \1\2', res)
+    res = _HIMSELF_CAP_RE.sub('Herself', res)
+    res = _HIMSELF_LOW_RE.sub('herself', res)
 
     for tok, orig in placeholders.items():
         res = res.replace(tok, orig)
 
     return res
+
+
+_BIO_STATIC_RULES = tuple(
+    (re.compile(pat, re.IGNORECASE), repl)
+    for pat, repl in (
+        # 1. Animal Ears on the Player
+        (r'\byour\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|animal|furry)?\s*ears?\s+twitch(?:es|ed)?\b', 'your brow furrows'),
+        (r'\byour\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|animal|furry)?\s*ears?\s+twitching\b', 'your brow furrowing'),
+        (r'\b(?:twitching|twitch)\s+your\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|animal|furry)?\s*ears?\b', 'tilting your head'),
+        (r'\btwitched\s+your\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|animal|furry)?\s*ears?\b', 'tilted your head'),
+        (r'\byour\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|animal|furry)?\s*ears?\s+perk(?:ed|s)?\s+up\b', 'you perk up'),
+        (r'\bperk(?:ing)?\s+your\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|animal|furry)?\s*ears?\b', 'raising your gaze'),
+        (r'\bflatten(?:ing)?\s+your\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|animal|furry)?\s*ears?\b', 'narrowing your eyes'),
+        (r'\bflattened\s+your\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|animal|furry)?\s*ears?\b', 'narrowed your eyes'),
+        (r'\byour\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|animal|furry)\s+ears\b', 'your ears'),
+        # 2. Tail on the Player — Wagging
+        (r'\byour\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\s+wagged(?:\s+happily|\s+excitedly|\s+eagerly)?\b', 'you smiled warmly'),
+        (r'\byour\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\s+wag(?:s)?(?:\s+happily|\s+excitedly|\s+eagerly)?\b', 'you smile warmly'),
+        (r'\byour\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\s+wagging(?:\s+happily|\s+excitedly|\s+eagerly)?\b', 'smiling warmly'),
+        (r'\bwag(?:ging)?\s+your\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\b', 'smiling warmly'),
+        (r'\bwagged\s+your\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\b', 'smiled warmly'),
+        # Swishing
+        (r'\byour\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\s+swish(?:es)?\b', 'you shift your stance'),
+        (r'\byour\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\s+swished\b', 'you shifted your stance'),
+        (r'\byour\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\s+swishing\b', 'shifting your stance'),
+        (r'\bswish(?:ing)?\s+your\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\b', 'shifting your stance'),
+        (r'\bswished\s+your\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\b', 'shifted your stance'),
+        # Flicking
+        (r'\byour\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\s+flick(?:s)?\b', 'your jaw tightens'),
+        (r'\byour\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\s+flicked\b', 'your jaw tightened'),
+        (r'\byour\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\s+flicking\b', 'your jaw tightening'),
+        (r'\bflick(?:ing)?\s+your\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\b', 'clenching your jaw'),
+        (r'\bflicked\s+your\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\b', 'clenched your jaw'),
+        # Curling / drooping
+        (r'\byour\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\s+curl(?:s)?\b', 'you tense slightly'),
+        (r'\byour\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\s+curled\b', 'you tensed slightly'),
+        (r'\byour\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\s+droop(?:s)?\b', 'your shoulders sag'),
+        (r'\byour\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\s+drooped\b', 'your shoulders sagged'),
+        (r'\bwith\s+your\s+tail\s+between\s+your\s+legs\b', 'with downcast eyes'),
+        # 3. Purring, Paws, Whiskers, Snout
+        (r'\ba\s+(?:soft|low|gentle|quiet)?\s*purr\s+rumbles?\s+(?:in|from)\s+your\s+throat\b', 'a soft chuckle rumbles in your throat'),
+        (r'\ba\s+(?:soft|low|gentle|quiet)?\s*purr\s+rumbled\s+(?:in|from)\s+your\s+throat\b', 'a soft chuckle rumbled in your throat'),
+        (r'\byou\s+purr(?:ed)?\s+softly\b', 'you chuckled softly'),
+        (r'\byour\s+paws\b', 'your hands'),
+        (r'\byour\s+claws\b', 'your fingertips'),
+        (r'\byour\s+whiskers\b', 'your cheeks'),
+        (r'\byour\s+(?:snout|muzzle)\b', 'your face'),
+    )
+)
+
+
+@functools.lru_cache(maxsize=256)
+def _player_bio_name_rules(p_name: str) -> tuple[tuple[re.Pattern[str], str], ...]:
+    esc = re.escape(p_name)
+    return (
+        (
+            re.compile(rf"\b{esc}'s\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|animal|furry)?\s*ears?\s+twitch(?:es|ed)?\b", re.IGNORECASE),
+            f"{p_name}'s brow furrowed",
+        ),
+        (
+            re.compile(rf"\b{esc}'s\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\s+wag(?:s|ged)?\b", re.IGNORECASE),
+            f"{p_name} smiled warmly",
+        ),
+        (
+            re.compile(rf"\b{esc}'s\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\s+swish(?:es|ed)?\b", re.IGNORECASE),
+            f"{p_name} shifted his stance",
+        ),
+        (
+            re.compile(rf"\b{esc}\s+wag(?:ged|s)?\s+(?:his|her|their)\s+tail\b", re.IGNORECASE),
+            f"{p_name} smiled warmly",
+        ),
+    )
 
 
 def sanitize_player_physical_biology(
@@ -1013,226 +1144,24 @@ def sanitize_player_physical_biology(
     segs = _clean_quotes_and_split(text)
     out_segs = []
 
-    def _sub_case(pattern: str, repl: str, target: str) -> str:
-        def _repl(m):
-            matched = m.group(0)
-            res = repl
-            if matched and matched[0].isupper():
-                res = res[0].upper() + res[1:]
-            return res
-        return re.sub(pattern, _repl, target, flags=re.IGNORECASE)
-
     for s, in_q in segs:
         if in_q:
             out_segs.append(s)
             continue
 
         cleaned = s
-
-        # 1. Animal Ears on the Player
-        cleaned = _sub_case(
-            r'\byour\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|animal|furry)?\s*ears?\s+twitch(?:es|ed)?\b',
-            'your brow furrows',
-            cleaned
-        )
-        cleaned = _sub_case(
-            r'\byour\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|animal|furry)?\s*ears?\s+twitching\b',
-            'your brow furrowing',
-            cleaned
-        )
-        cleaned = _sub_case(
-            r'\b(?:twitching|twitch)\s+your\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|animal|furry)?\s*ears?\b',
-            'tilting your head',
-            cleaned
-        )
-        cleaned = _sub_case(
-            r'\btwitched\s+your\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|animal|furry)?\s*ears?\b',
-            'tilted your head',
-            cleaned
-        )
-        cleaned = _sub_case(
-            r'\byour\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|animal|furry)?\s*ears?\s+perk(?:ed|s)?\s+up\b',
-            'you perk up',
-            cleaned
-        )
-        cleaned = _sub_case(
-            r'\bperk(?:ing)?\s+your\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|animal|furry)?\s*ears?\b',
-            'raising your gaze',
-            cleaned
-        )
-        cleaned = _sub_case(
-            r'\bflatten(?:ing)?\s+your\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|animal|furry)?\s*ears?\b',
-            'narrowing your eyes',
-            cleaned
-        )
-        cleaned = _sub_case(
-            r'\bflattened\s+your\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|animal|furry)?\s*ears?\b',
-            'narrowed your eyes',
-            cleaned
-        )
-        cleaned = _sub_case(
-            r'\byour\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|animal|furry)\s+ears\b',
-            'your ears',
-            cleaned
-        )
-
-        # 2. Tail on the Player
-        # Wagging
-        cleaned = _sub_case(
-            r'\byour\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\s+wagged(?:\s+happily|\s+excitedly|\s+eagerly)?\b',
-            'you smiled warmly',
-            cleaned
-        )
-        cleaned = _sub_case(
-            r'\byour\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\s+wag(?:s)?(?:\s+happily|\s+excitedly|\s+eagerly)?\b',
-            'you smile warmly',
-            cleaned
-        )
-        cleaned = _sub_case(
-            r'\byour\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\s+wagging(?:\s+happily|\s+excitedly|\s+eagerly)?\b',
-            'smiling warmly',
-            cleaned
-        )
-        cleaned = _sub_case(
-            r'\bwag(?:ging)?\s+your\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\b',
-            'smiling warmly',
-            cleaned
-        )
-        cleaned = _sub_case(
-            r'\bwagged\s+your\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\b',
-            'smiled warmly',
-            cleaned
-        )
-
-        # Swishing
-        cleaned = _sub_case(
-            r'\byour\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\s+swish(?:es)?\b',
-            'you shift your stance',
-            cleaned
-        )
-        cleaned = _sub_case(
-            r'\byour\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\s+swished\b',
-            'you shifted your stance',
-            cleaned
-        )
-        cleaned = _sub_case(
-            r'\byour\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\s+swishing\b',
-            'shifting your stance',
-            cleaned
-        )
-        cleaned = _sub_case(
-            r'\bswish(?:ing)?\s+your\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\b',
-            'shifting your stance',
-            cleaned
-        )
-        cleaned = _sub_case(
-            r'\bswished\s+your\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\b',
-            'shifted your stance',
-            cleaned
-        )
-
-        # Flicking
-        cleaned = _sub_case(
-            r'\byour\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\s+flick(?:s)?\b',
-            'your jaw tightens',
-            cleaned
-        )
-        cleaned = _sub_case(
-            r'\byour\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\s+flicked\b',
-            'your jaw tightened',
-            cleaned
-        )
-        cleaned = _sub_case(
-            r'\byour\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\s+flicking\b',
-            'your jaw tightening',
-            cleaned
-        )
-        cleaned = _sub_case(
-            r'\bflick(?:ing)?\s+your\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\b',
-            'clenching your jaw',
-            cleaned
-        )
-        cleaned = _sub_case(
-            r'\bflicked\s+your\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\b',
-            'clenched your jaw',
-            cleaned
-        )
-
-        # Curling / drooping
-        cleaned = _sub_case(
-            r'\byour\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\s+curl(?:s)?\b',
-            'you tense slightly',
-            cleaned
-        )
-        cleaned = _sub_case(
-            r'\byour\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\s+curled\b',
-            'you tensed slightly',
-            cleaned
-        )
-        cleaned = _sub_case(
-            r'\byour\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\s+droop(?:s)?\b',
-            'your shoulders sag',
-            cleaned
-        )
-        cleaned = _sub_case(
-            r'\byour\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\s+drooped\b',
-            'your shoulders sagged',
-            cleaned
-        )
-        cleaned = _sub_case(
-            r'\bwith\s+your\s+tail\s+between\s+your\s+legs\b',
-            'with downcast eyes',
-            cleaned
-        )
-
-        # 3. Purring, Paws, Whiskers, Snout
-        cleaned = _sub_case(
-            r'\ba\s+(?:soft|low|gentle|quiet)?\s*purr\s+rumbles?\s+(?:in|from)\s+your\s+throat\b',
-            'a soft chuckle rumbles in your throat',
-            cleaned
-        )
-        cleaned = _sub_case(
-            r'\ba\s+(?:soft|low|gentle|quiet)?\s*purr\s+rumbled\s+(?:in|from)\s+your\s+throat\b',
-            'a soft chuckle rumbled in your throat',
-            cleaned
-        )
-        cleaned = _sub_case(
-            r'\byou\s+purr(?:ed)?\s+softly\b',
-            'you chuckled softly',
-            cleaned
-        )
-        cleaned = _sub_case(r'\byour\s+paws\b', 'your hands', cleaned)
-        cleaned = _sub_case(r'\byour\s+claws\b', 'your fingertips', cleaned)
-        cleaned = _sub_case(r'\byour\s+whiskers\b', 'your cheeks', cleaned)
-        cleaned = _sub_case(r'\byour\s+(?:snout|muzzle)\b', 'your face', cleaned)
+        for bio_re, repl in _BIO_STATIC_RULES:
+            def _repl(m, _repl_base=repl):
+                matched = m.group(0)
+                if matched and matched[0].isupper():
+                    return _repl_base[0].upper() + _repl_base[1:]
+                return _repl_base
+            cleaned = bio_re.sub(_repl, cleaned)
 
         # 4. Third-Person Player Name matches (e.g. "Artem's fox ears twitch", "Artem's tail wagged")
         for p_name in player_names:
-            esc = re.escape(p_name)
-            cleaned = re.sub(
-                rf'\b{esc}\'s\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|animal|furry)?\s*ears?\s+twitch(?:es|ed)?\b',
-                f"{p_name}'s brow furrowed",
-                cleaned,
-                flags=re.IGNORECASE
-            )
-            cleaned = re.sub(
-                rf'\b{esc}\'s\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\s+wag(?:s|ged)?\b',
-                f"{p_name} smiled warmly",
-                cleaned,
-                flags=re.IGNORECASE
-            )
-            cleaned = re.sub(
-                rf'\b{esc}\'s\s+(?:fox|cat|wolf|rabbit|bunny|bear|tiger|lion|dog|fennec|bushy|furry)?\s*tail\s+swish(?:es|ed)?\b',
-                f"{p_name} shifted his stance",
-                cleaned,
-                flags=re.IGNORECASE
-            )
-            cleaned = re.sub(
-                rf'\b{esc}\s+wag(?:ged|s)?\s+(?:his|her|their)\s+tail\b',
-                f"{p_name} smiled warmly",
-                cleaned,
-                flags=re.IGNORECASE
-            )
+            for name_re, repl_txt in _player_bio_name_rules(p_name):
+                cleaned = name_re.sub(repl_txt, cleaned)
 
         out_segs.append(cleaned)
 
@@ -1353,23 +1282,36 @@ def sanitize_npc_pronoun_consistency(
     if session_id:
         try:
             import db
-            with db.get_conn() as _conn:
-                for row in _conn.execute("SELECT name, gender FROM contacts WHERE session_id=?", (session_id,)).fetchall():
-                    if row["name"] and row["gender"]:
-                        contacts_map[row["name"].strip().lower()] = str(row["gender"]).strip().lower()
-                for row in _conn.execute("SELECT name, gender FROM school_directory WHERE session_id=?", (session_id,)).fetchall():
-                    if row["name"] and row["gender"] and row["name"].strip().lower() not in contacts_map:
-                        contacts_map[row["name"].strip().lower()] = str(row["gender"]).strip().lower()
-                for row in _conn.execute("SELECT name, gender FROM lorebook WHERE session_id=? AND entity_type='person'", (session_id,)).fetchall():
-                    if row["name"] and row["gender"] and row["name"].strip().lower() not in contacts_map:
-                        contacts_map[row["name"].strip().lower()] = str(row["gender"]).strip().lower()
+            hit_gm, cached_gm = db.uow_cache_get(("pronoun_gender_map", int(session_id)))
+            if hit_gm and isinstance(cached_gm, dict):
+                contacts_map = dict(cached_gm)
+            else:
+                with db.get_conn() as _conn:
+                    for row in _conn.execute("SELECT name, gender FROM contacts WHERE session_id=?", (session_id,)).fetchall():
+                        if row["name"] and row["gender"]:
+                            contacts_map[row["name"].strip().lower()] = str(row["gender"]).strip().lower()
+                    for row in _conn.execute("SELECT name, gender FROM school_directory WHERE session_id=?", (session_id,)).fetchall():
+                        if row["name"] and row["gender"] and row["name"].strip().lower() not in contacts_map:
+                            contacts_map[row["name"].strip().lower()] = str(row["gender"]).strip().lower()
+                    for row in _conn.execute("SELECT name, gender FROM lorebook WHERE session_id=? AND entity_type='person'", (session_id,)).fetchall():
+                        if row["name"] and row["gender"] and row["name"].strip().lower() not in contacts_map:
+                            contacts_map[row["name"].strip().lower()] = str(row["gender"]).strip().lower()
+                db.uow_cache_set(("pronoun_gender_map", int(session_id)), dict(contacts_map))
         except Exception:
             pass
 
     # Register contacts mentioned in the text even if they were omitted from npcs_present
     text_lower = text.lower()
     for c_name, c_gen in contacts_map.items():
-        if re.search(rf"\b{re.escape(c_name)}\b", text_lower) or any(len(tok) >= 4 and re.search(rf"\b{re.escape(tok)}\b", text_lower) for tok in c_name.replace(".", " ").split()):
+        if (
+            (c_name in text_lower and re.search(rf"\b{re.escape(c_name)}\b", text_lower))
+            or any(
+                len(tok) >= 4
+                and tok in text_lower
+                and re.search(rf"\b{re.escape(tok)}\b", text_lower)
+                for tok in c_name.replace(".", " ").split()
+            )
+        ):
             _register_name_gender(char_genders, c_name, c_gen)
 
     scene_npcs = []
@@ -1572,6 +1514,60 @@ def sanitize_npc_pronoun_consistency(
     return "\n\n".join(processed_paragraphs)
 
 
+_DLG_MALE_RULES = tuple(
+    (re.compile(pat, re.IGNORECASE), repl)
+    for pat, repl in (
+        (r"\b(what (?:exactly )?(?:are you|do you|you're) looking for in a\s+)(?:guy|man|boy|dude)\b", r"\g<1>girl"),
+        (r"\b(what (?:kind|type|sort) of )(?:guy|man|boy|dude)(\s+(?:are you|do you|you're) looking for)\b", r"\g<1>girl\g<2>"),
+        (r"\b(what (?:kind|type|sort) of )(?:guys|men)(\s+(?:are you|do you|you're) (?:looking for|into|attracted to|interested in))\b", r"\g<1>girls\g<2>"),
+        (r"\b(interested in a )(?:guy|man|boy|dude)\b", r"\g<1>girl"),
+        (r"\b(looking for a )(?:guy|man|boy|dude)\b", r"\g<1>girl"),
+    )
+)
+_DLG_FEMALE_RULES = tuple(
+    (re.compile(pat, re.IGNORECASE), repl)
+    for pat, repl in (
+        (r"\b(what (?:exactly )?(?:are you|do you|you're) looking for in a\s+)(?:girl|woman|lady)\b", r"\g<1>guy"),
+        (r"\b(what (?:kind|type|sort) of )(?:girl|woman|lady)(\s+(?:are you|do you|you're) looking for)\b", r"\g<1>guy\g<2>"),
+        (r"\b(what (?:kind|type|sort) of )(?:girls|women)(\s+(?:are you|do you|you're) (?:looking for|into|attracted to|interested in))\b", r"\g<1>guys\g<2>"),
+        (r"\b(interested in a )(?:girl|woman|lady)\b", r"\g<1>guy"),
+        (r"\b(looking for a )(?:girl|woman|lady)\b", r"\g<1>guy"),
+    )
+)
+_DLG_VIRGIN_RULES = tuple(
+    (re.compile(pat, re.IGNORECASE), repl)
+    for pat, repl in (
+        (r"\b(?:I['’]ve had |I have )?plenty of practice balancing (?:them|guys|men|suitors) on my schedule(?:[—–\s-]+though most of them break under the pressure)?\.?", "I don't waste time on guys who can't keep up with me—most people break under my standards anyway."),
+        (r"\bbalancing (?:them|guys|men|suitors) on my schedule\b", "making time for people who can't meet my standards"),
+        (r"\bmost (?:guys|of them|suitors) break under the pressure\b", "most people can't keep up with my standards anyway"),
+        (r"\b(?:make(?:s)? me want to )?strangle (?:them|guys|men|suitors) for being boring\b", "actually catches my interest and can keep up with me"),
+        (r"\b(?:all )?my (?:ex-boyfriends|past boyfriends|past suitors|former suitors)\b", "people who've tried to approach me"),
+        (r"\b(?:all )?my exes\b", "anyone who's tried to pursue me"),
+        (r"\b(?:the )?guys I['’]ve dated\b", "the guys who've tried to catch my interest"),
+        (r"\bI(?:['’]ve| have) dated (?:plenty|a lot|many|dozens)\b", "I've had plenty of admirers"),
+        (r"\bI(?:['’]ve| have) had (?:plenty of|many|a lot of) (?:boyfriends|suitors|lovers)\b", "I've had plenty of people try their luck"),
+    )
+)
+_DLG_COMMANDO_RULES = tuple(
+    (re.compile(pat, re.IGNORECASE), repl)
+    for pat, repl in (
+        (r"\b(?:peel(?:ed|s|ing)?|pull(?:ed|s|ing)?|slid(?:e|ing|es)?|tug(?:ged|s|ging)?|hook(?:ed|s|ing)?)\s+(?:back\s+|aside\s+|down\s+)?(?:the\s+)?(?:damp\s+|soaked\s+|thin\s+|silk\s+|lace\s+|cotton\s+)?fabric\s+of\s+her\s+(?:soaked\s+|damp\s+|lace\s+|silk\s+)?panties(?:\s+from\s+between\s+her\s+(?:swollen\s+)?(?:lips|folds))?", "parted the hem of her skirt to reveal she was completely bare underneath, exposing her damp, swollen folds"),
+        (r"\b(?:with\s+a\s+(?:soft\s+|sharp\s+|gentle\s+)?snap(?:\s+of\s+(?:elastic|fabric))?\s+against\s+her\s+thigh)\b", "as her bare skin flushed against the cool air"),
+        (r"\b(?:peel(?:ed|s|ing)?|pull(?:ed|s|ing)?|slid(?:e|ing|es)?|tug(?:ged|s|ging)?|push(?:ed|es|ing)?)\s+(?:aside\s+|back\s+|down\s+|off\s+)(?:her|the)\s+(?:soaked\s+|damp\s+|lace\s+|silk\s+|white\s+|black\s+|pink\s+)?panties(?:\s+(?:aside|to the side))?\b", "lifted her skirt to reveal she was completely bare underneath"),
+        (r"\b(?:the\s+)?(?:damp\s+|soaked\s+|thin\s+|silk\s+|lace\s+)?fabric\s+of\s+her\s+panties\b", "her damp, bare intimacy"),
+        (r"(?<!no\s)(?<!not\s)(?<!without\s)\bher\s+(?:soaked|damp|wet|lace|pink|silk)\s+panties\b", "her bare, exposed folds"),
+        (r"(?<!no\s)(?<!not\s)(?<!without\s)\bunderneath\s+her\s+skirt(?:,\s*|\s+)her\s+panties\b", "underneath her skirt, she wore nothing at all"),
+    )
+)
+_DLG_BRALESS_RULES = tuple(
+    (re.compile(pat, re.IGNORECASE), repl)
+    for pat, repl in (
+        (r"\b(?:unhook(?:ed|s|ing)?|unfasten(?:ed|s|ing)?|unclasp(?:ed|s|ing)?)\s+(?:the\s+)?(?:clasp\s+of\s+)?her\s+bra\b", "loosened her top to reveal her bare breasts"),
+        (r"\b(?:the\s+)?fabric\s+of\s+her\s+bra\b", "the fabric of her top"),
+    )
+)
+
+
 def sanitize_dialogue_canon_and_attraction_integrity(
     text: str,
     session: dict | None = None,
@@ -1609,58 +1605,8 @@ def sanitize_dialogue_canon_and_attraction_integrity(
     pl_gen = str(lead_char.get("gender") if isinstance(lead_char, dict) else "male").strip().lower()
     is_pl_male = ("male" in pl_gen or "man" in pl_gen or "boy" in pl_gen) and "female" not in pl_gen
 
-    if is_pl_male:
-        text = re.sub(
-            r"(?i)\b(what (?:exactly )?(?:are you|do you|you're) looking for in a\s+)(?:guy|man|boy|dude)\b",
-            r"\g<1>girl",
-            text
-        )
-        text = re.sub(
-            r"(?i)\b(what (?:kind|type|sort) of )(?:guy|man|boy|dude)(\s+(?:are you|do you|you're) looking for)\b",
-            r"\g<1>girl\g<2>",
-            text
-        )
-        text = re.sub(
-            r"(?i)\b(what (?:kind|type|sort) of )(?:guys|men)(\s+(?:are you|do you|you're) (?:looking for|into|attracted to|interested in))\b",
-            r"\g<1>girls\g<2>",
-            text
-        )
-        text = re.sub(
-            r"(?i)\b(interested in a )(?:guy|man|boy|dude)\b",
-            r"\g<1>girl",
-            text
-        )
-        text = re.sub(
-            r"(?i)\b(looking for a )(?:guy|man|boy|dude)\b",
-            r"\g<1>girl",
-            text
-        )
-    else:
-        text = re.sub(
-            r"(?i)\b(what (?:exactly )?(?:are you|do you|you're) looking for in a\s+)(?:girl|woman|lady)\b",
-            r"\g<1>guy",
-            text
-        )
-        text = re.sub(
-            r"(?i)\b(what (?:kind|type|sort) of )(?:girl|woman|lady)(\s+(?:are you|do you|you're) looking for)\b",
-            r"\g<1>guy\g<2>",
-            text
-        )
-        text = re.sub(
-            r"(?i)\b(what (?:kind|type|sort) of )(?:girls|women)(\s+(?:are you|do you|you're) (?:looking for|into|attracted to|interested in))\b",
-            r"\g<1>guys\g<2>",
-            text
-        )
-        text = re.sub(
-            r"(?i)\b(interested in a )(?:girl|woman|lady)\b",
-            r"\g<1>guy",
-            text
-        )
-        text = re.sub(
-            r"(?i)\b(looking for a )(?:girl|woman|lady)\b",
-            r"\g<1>guy",
-            text
-        )
+    for attr_re, attr_repl in (_DLG_MALE_RULES if is_pl_male else _DLG_FEMALE_RULES):
+        text = attr_re.sub(attr_repl, text)
 
     # --- 2. CANON VIRGINITY & ZERO-EX DATING HISTORY INTEGRITY ---
     dialogue_partners = []
@@ -1704,56 +1650,8 @@ def sanitize_dialogue_canon_and_attraction_integrity(
                     is_virgin_no_ex = (ic_exp == "virgin" and len(ex_partners) == 0)
 
                     if is_virgin_no_ex:
-                        # 2a. Sanitize "balancing suitors/guys on schedule"
-                        text = re.sub(
-                            r"(?i)\b(?:I['’]ve had |I have )?plenty of practice balancing (?:them|guys|men|suitors) on my schedule(?:[—–\s-]+though most of them break under the pressure)?\.?",
-                            "I don't waste time on guys who can't keep up with me—most people break under my standards anyway.",
-                            text
-                        )
-                        text = re.sub(
-                            r"(?i)\bbalancing (?:them|guys|men|suitors) on my schedule\b",
-                            "making time for people who can't meet my standards",
-                            text
-                        )
-                        text = re.sub(
-                            r"(?i)\bmost (?:guys|of them|suitors) break under the pressure\b",
-                            "most people can't keep up with my standards anyway",
-                            text
-                        )
-
-                        # 2b. Sanitize aggressive caricature ("strangle them for being boring")
-                        text = re.sub(
-                            r"(?i)\b(?:make(?:s)? me want to )?strangle (?:them|guys|men|suitors) for being boring\b",
-                            "actually catches my interest and can keep up with me",
-                            text
-                        )
-
-                        # 2c. Sanitize fabricated exes / past boyfriends / suitor rosters
-                        text = re.sub(
-                            r"(?i)\b(?:all )?my (?:ex-boyfriends|past boyfriends|past suitors|former suitors)\b",
-                            "people who've tried to approach me",
-                            text
-                        )
-                        text = re.sub(
-                            r"(?i)\b(?:all )?my exes\b",
-                            "anyone who's tried to pursue me",
-                            text
-                        )
-                        text = re.sub(
-                            r"(?i)\b(?:the )?guys I['’]ve dated\b",
-                            "the guys who've tried to catch my interest",
-                            text
-                        )
-                        text = re.sub(
-                            r"(?i)\bI(?:['’]ve| have) dated (?:plenty|a lot|many|dozens)\b",
-                            "I've had plenty of admirers",
-                            text
-                        )
-                        text = re.sub(
-                            r"(?i)\bI(?:['’]ve| have) had (?:plenty of|many|a lot of) (?:boyfriends|suitors|lovers)\b",
-                            "I've had plenty of people try their luck",
-                            text
-                        )
+                        for v_re, v_repl in _DLG_VIRGIN_RULES:
+                            text = v_re.sub(v_repl, text)
 
                     # --- 3. CANON COMMANDO & BRA-LESS UNDERGARMENTS INTEGRITY ---
                     under = prof.get("undergarments", {}) if isinstance(prof.get("undergarments"), dict) else (appr.get("undergarments", {}) if isinstance(appr.get("undergarments"), dict) else {})
@@ -1763,55 +1661,12 @@ def sanitize_dialogue_canon_and_attraction_integrity(
                     is_braless = any(k in bra_str for k in ("none", "bra-less", "braless", "free"))
 
                     if is_commando:
-                        # 3a. Sanitize "peel/pull/slide back the damp fabric of her soaked panties from between her lips/folds"
-                        text = re.sub(
-                            r"(?i)\b(?:peel(?:ed|s|ing)?|pull(?:ed|s|ing)?|slid(?:e|ing|es)?|tug(?:ged|s|ging)?|hook(?:ed|s|ing)?)\s+(?:back\s+|aside\s+|down\s+)?(?:the\s+)?(?:damp\s+|soaked\s+|thin\s+|silk\s+|lace\s+|cotton\s+)?fabric\s+of\s+her\s+(?:soaked\s+|damp\s+|lace\s+|silk\s+)?panties(?:\s+from\s+between\s+her\s+(?:swollen\s+)?(?:lips|folds))?",
-                            "parted the hem of her skirt to reveal she was completely bare underneath, exposing her damp, swollen folds",
-                            text
-                        )
-                        # 3b. Sanitize "with a soft snap against her thigh"
-                        text = re.sub(
-                            r"(?i)\b(?:with\s+a\s+(?:soft\s+|sharp\s+|gentle\s+)?snap(?:\s+of\s+(?:elastic|fabric))?\s+against\s+her\s+thigh)\b",
-                            "as her bare skin flushed against the cool air",
-                            text
-                        )
-                        # 3c. Sanitize "pull/peel/slide down/aside her panties"
-                        text = re.sub(
-                            r"(?i)\b(?:peel(?:ed|s|ing)?|pull(?:ed|s|ing)?|slid(?:e|ing|es)?|tug(?:ged|s|ging)?|push(?:ed|es|ing)?)\s+(?:aside\s+|back\s+|down\s+|off\s+)(?:her|the)\s+(?:soaked\s+|damp\s+|lace\s+|silk\s+|white\s+|black\s+|pink\s+)?panties(?:\s+(?:aside|to the side))?\b",
-                            "lifted her skirt to reveal she was completely bare underneath",
-                            text
-                        )
-                        # 3d. Sanitize "the damp/soaked fabric of her panties"
-                        text = re.sub(
-                            r"(?i)\b(?:the\s+)?(?:damp\s+|soaked\s+|thin\s+|silk\s+|lace\s+)?fabric\s+of\s+her\s+panties\b",
-                            "her damp, bare intimacy",
-                            text
-                        )
-                        # 3e. Sanitize "her soaked/damp panties" (excluding negations)
-                        text = re.sub(
-                            r"(?i)(?<!no\s)(?<!not\s)(?<!without\s)\bher\s+(?:soaked|damp|wet|lace|pink|silk)\s+panties\b",
-                            "her bare, exposed folds",
-                            text
-                        )
-                        # 3f. Sanitize "underneath her skirt, her panties"
-                        text = re.sub(
-                            r"(?i)(?<!no\s)(?<!not\s)(?<!without\s)\bunderneath\s+her\s+skirt(?:,\s*|\s+)her\s+panties\b",
-                            "underneath her skirt, she wore nothing at all",
-                            text
-                        )
+                        for c_re, c_repl in _DLG_COMMANDO_RULES:
+                            text = c_re.sub(c_repl, text)
 
                     if is_braless:
-                        # 3g. Sanitize unclasping/unhooking bra
-                        text = re.sub(
-                            r"(?i)\b(?:unhook(?:ed|s|ing)?|unfasten(?:ed|s|ing)?|unclasp(?:ed|s|ing)?)\s+(?:the\s+)?(?:clasp\s+of\s+)?her\s+bra\b",
-                            "loosened her top to reveal her bare breasts",
-                            text
-                        )
-                        text = re.sub(
-                            r"(?i)\b(?:the\s+)?fabric\s+of\s+her\s+bra\b",
-                            "the fabric of her top",
-                            text
-                        )
+                        for b_re, b_repl in _DLG_BRALESS_RULES:
+                            text = b_re.sub(b_repl, text)
         except Exception:
             pass
 
@@ -1836,6 +1691,9 @@ _BRACKET_STAT_LEAK_RE = re.compile(
 )
 _UNCLOSED_DC_LEAK_RE = re.compile(r"\(\s*DC\s*:?\s*-?\d+\b", re.IGNORECASE)
 _INLINE_VITALS_LEAK_RE = re.compile(r"\b(?:HP|MP)\s*:\s*-?\d+\s*/\s*\d+\b", re.IGNORECASE)
+_STAT_SPACE_COLLAPSE_RE = re.compile(r"[ \t]{2,}")
+_STAT_PUNCT_SPACE_RE = re.compile(r"[ \t]+([.,;:!?])")
+_STAT_EOL_SPACE_RE = re.compile(r"[ \t]+(\r?\n)")
 
 
 def sanitize_internal_tags_and_raw_stats(text: str) -> str:
@@ -1848,9 +1706,9 @@ def sanitize_internal_tags_and_raw_stats(text: str) -> str:
     cleaned = _BRACKET_STAT_LEAK_RE.sub(" ", cleaned)
     cleaned = _UNCLOSED_DC_LEAK_RE.sub(" ", cleaned)
     cleaned = _INLINE_VITALS_LEAK_RE.sub(" ", cleaned)
-    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
-    cleaned = re.sub(r"[ \t]+([.,;:!?])", r"\1", cleaned)
-    cleaned = re.sub(r"[ \t]+(\r?\n)", r"\1", cleaned)
+    cleaned = _STAT_SPACE_COLLAPSE_RE.sub(" ", cleaned)
+    cleaned = _STAT_PUNCT_SPACE_RE.sub(r"\1", cleaned)
+    cleaned = _STAT_EOL_SPACE_RE.sub(r"\1", cleaned)
     return cleaned.strip()
 
 
@@ -1866,6 +1724,28 @@ def sanitize_narrator_prose(
     Applies all 7 deterministic prose sanitizers once across `outcome_narrative`,
     `next_narrative`, and `narrative` (if present).
     """
+    if not isinstance(result, dict):
+        return result
+    from contextlib import nullcontext
+    import db
+    sid = session.get("id") if isinstance(session, dict) else None
+    with (db.ReadUnitOfWork() if sid else nullcontext()):
+        return _sanitize_narrator_prose_impl(
+            result,
+            session=session,
+            party=party,
+            actions=actions,
+            present_npcs=present_npcs,
+        )
+
+
+def _sanitize_narrator_prose_impl(
+    result: dict,
+    session: dict | None = None,
+    party: list | None = None,
+    actions: list | None = None,
+    present_npcs: list | None = None,
+) -> dict:
     if not isinstance(result, dict):
         return result
 

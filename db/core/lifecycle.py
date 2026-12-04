@@ -18,6 +18,9 @@ from .connection import (
     close_all_connections,
     get_conn,
     set_db_path,
+    uow_cache_get,
+    uow_cache_set,
+    uow_fast_copy,
 )
 from .schema import (
     DEFAULT_SNAPSHOT_KEEP_LAST,
@@ -90,12 +93,18 @@ def preload_prepare_action_bundle(
             if isinstance(eff_char, dict) and eff_char.get("id") is not None
             else []
         ) if include_inventory else None
+        factions = (
+            db_mod.get_factions(int(eff_sess["id"])) or []
+            if isinstance(eff_sess, dict) and eff_sess.get("id")
+            else None
+        )
     return {
         "session": eff_sess,
         "char": eff_char,
         "settings": settings,
         "inventory": inv,
         "world_events_snapshot": we_snap,
+        "factions": factions,
     }
 
 def preload_turn_party_bundle(
@@ -329,26 +338,47 @@ def _sanitize_npcs_list(session_id: int, npcs: list) -> list:
         return []
     from content import namegen
     clean_list = []
-    fac_map = {}
-    try:
-        with get_conn() as conn:
-            fac_rows = conn.execute("SELECT leadership_roster_json FROM factions WHERE session_id=?", (session_id,)).fetchall()
-            for fr in fac_rows:
-                r_list = json.loads(fr["leadership_roster_json"] or "[]")
-                for r in r_list:
-                    if r.get("title") and r.get("name"):
-                        fac_map[r["title"].lower()] = r["name"]
-    except Exception:
-        pass
-
+    fac_map: dict[str, str] = {}
     scen = "fantasy"
-    try:
-        with get_conn() as conn:
-            s_row = conn.execute("SELECT scenario FROM sessions WHERE id=?", (session_id,)).fetchone()
-            if s_row and s_row["scenario"]:
-                scen = s_row["scenario"]
-    except Exception:
-        pass
+    _lookup_loaded = False
+
+    def _ensure_generic_lookup() -> None:
+        nonlocal _lookup_loaded, scen
+        if _lookup_loaded:
+            return
+        _lookup_loaded = True
+        try:
+            hit_fac, cached_fac = uow_cache_get(("factions", int(session_id or 0)))
+            if hit_fac and isinstance(cached_fac, list):
+                for fr in cached_fac:
+                    r_list = fr.get("leadership_roster") if isinstance(fr, dict) else None
+                    if not isinstance(r_list, list) and isinstance(fr, dict):
+                        r_list = json.loads(fr.get("leadership_roster_json") or "[]")
+                    for r in (r_list or []):
+                        if isinstance(r, dict) and r.get("title") and r.get("name"):
+                            fac_map[r["title"].lower()] = r["name"]
+            else:
+                with get_conn() as conn:
+                    fac_rows = conn.execute("SELECT leadership_roster_json FROM factions WHERE session_id=?", (session_id,)).fetchall()
+                    for fr in fac_rows:
+                        r_list = json.loads(fr["leadership_roster_json"] or "[]")
+                        for r in r_list:
+                            if r.get("title") and r.get("name"):
+                                fac_map[r["title"].lower()] = r["name"]
+        except Exception:
+            pass
+
+        try:
+            hit_sm, cached_sm = uow_cache_get(("session_meta", int(session_id or 0), False))
+            if hit_sm and isinstance(cached_sm, dict) and cached_sm.get("scenario"):
+                scen = cached_sm["scenario"]
+            else:
+                with get_conn() as conn:
+                    s_row = conn.execute("SELECT scenario FROM sessions WHERE id=?", (session_id,)).fetchone()
+                    if s_row and s_row["scenario"]:
+                        scen = s_row["scenario"]
+        except Exception:
+            pass
 
     for npc in npcs:
         if isinstance(npc, dict):
@@ -359,6 +389,7 @@ def _sanitize_npcs_list(session_id: int, npcs: list) -> list:
                 proper_name = raw_name[:60]
                 role_val = str(npc.get("role") or "Construct")[:60]
             elif namegen.is_generic_role_name(raw_name) or not namegen.is_valid_entity_name(raw_name):
+                _ensure_generic_lookup()
                 matched = fac_map.get(raw_name.lower())
                 proper_name = matched or namegen.generate_person_name(scen)
                 role_val = str(npc.get("role") or raw_name)[:60]
@@ -459,6 +490,7 @@ def _sanitize_npcs_list(session_id: int, npcs: list) -> list:
             if not raw_str or _is_suspicious_entity_text(raw_str):
                 continue
             if namegen.is_generic_role_name(raw_str) or not namegen.is_valid_entity_name(raw_str):
+                _ensure_generic_lookup()
                 matched = fac_map.get(raw_str.lower())
                 proper_name = matched or namegen.generate_person_name(scen)
                 clean_list.append({"name": proper_name, "role": raw_str[:60]})
@@ -531,16 +563,22 @@ def _find_anomalous_agent_entry(
     """Looks up an anomalous special-agent entry from `sessions.extra_json['anomalous_agent_roster']`."""
     if not session_id or (not name_low and not npc_slug):
         return None
-    s_row = conn.execute("SELECT extra_json FROM sessions WHERE id=?", (session_id,)).fetchone()
-    if not s_row or not s_row["extra_json"]:
-        return None
-    try:
-        extra_data = json.loads(s_row["extra_json"]) if isinstance(s_row["extra_json"], str) else s_row["extra_json"]
-    except Exception:
-        return None
-    if not isinstance(extra_data, dict):
-        return None
-    raw_ar = extra_data.get("anomalous_agent_roster")
+    cache_key = ("session_extra_dict", int(session_id))
+    hit_ex, cached_ex = uow_cache_get(cache_key, conn=conn)
+    if hit_ex and isinstance(cached_ex, dict):
+        extra_data = cached_ex
+    else:
+        s_row = conn.execute("SELECT extra_json FROM sessions WHERE id=?", (session_id,)).fetchone()
+        extra_data = {}
+        if s_row and s_row["extra_json"]:
+            try:
+                parsed = json.loads(s_row["extra_json"]) if isinstance(s_row["extra_json"], str) else s_row["extra_json"]
+                if isinstance(parsed, dict):
+                    extra_data = parsed
+            except Exception:
+                extra_data = {}
+        uow_cache_set(cache_key, uow_fast_copy(extra_data), conn=conn)
+    raw_ar = extra_data.get("anomalous_agent_roster") if isinstance(extra_data, dict) else None
     if not isinstance(raw_ar, list):
         return None
     for ar in raw_ar:
@@ -551,7 +589,7 @@ def _find_anomalous_agent_entry(
         if (name_low and (ar_name == name_low or ar_nid == name_low)) or (
             npc_slug and (ar_nid == npc_slug or ar_name == npc_slug)
         ):
-            return ar
+            return dict(ar)
     return None
 
 def create_database_snapshot(tag: str = "auto", max_backups: int = 5, custom_dir: str = "data/backups") -> str:

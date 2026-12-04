@@ -72,7 +72,7 @@ def _derive_seed_int(seed_material: str) -> int:
 
 
 def _get_session_seed(session: Mapping[str, Any] | None, session_id: int) -> str:
-    sess = session if isinstance(session, Mapping) else (db.get_session(session_id) if session_id > 0 else None)
+    sess = session if isinstance(session, Mapping) else (db.get_session_meta(session_id) if session_id > 0 else None)
     return str((sess or {}).get("world_seed") or (sess or {}).get("rng_seed") or session_id)
 
 
@@ -266,7 +266,7 @@ def ensure_venue_staff_seeded(
         return []
 
     node = db.get_world_node(sid, nid)
-    session = dict(session) if isinstance(session, Mapping) else (db.get_session(sid) or {})
+    session = dict(session) if isinstance(session, Mapping) else (db.get_session_meta(sid) or {})
     eff_scen = str(scen_key or session.get("scenario") or "fantasy").strip() or "fantasy"
     if not is_node_staffable(node, scen_key=eff_scen):
         return []
@@ -374,7 +374,7 @@ def ensure_roaming_merchants_seeded(
     if sid <= 0:
         return []
 
-    session = dict(session) if isinstance(session, Mapping) else (db.get_session(sid) or {})
+    session = dict(session) if isinstance(session, Mapping) else (db.get_session_meta(sid) or {})
     eff_scen = str(scen_key or session.get("scenario") or "fantasy").strip() or "fantasy"
     roster = db.get_world_roster(sid, include_legacy_rosters=False) or []
     existing_roamers = [r for r in roster if str(r.get("origin") or "").strip().lower() == "roaming_merchant"]

@@ -45,7 +45,7 @@ def track_scene_npcs_and_fallback_affinity(ctx: _SocialPostTurnContext) -> None:
     _closed_world_sess = False
     if session_id:
         try:
-            for _q in (db.get_session_quests(session_id, status="active") or []):
+            for _q in (db.get_session_quests(session_id, status="active", resolve_schedule=False) or []):
                 if not isinstance(_q, dict):
                     continue
                 for _qk in ("giver_name", "target_npc", "quest_giver"):
@@ -108,6 +108,23 @@ def track_scene_npcs_and_fallback_affinity(ctx: _SocialPostTurnContext) -> None:
         except Exception:
             _closed_world_sess = bool(_wr_by_low)
 
+        _preloaded_contacts_sc = db.get_contacts(session_id, first_char_id, ensure_scene=False) if session_id else []
+        _preloaded_c_by_low: dict[str, dict[str, Any]] = {}
+        for _pc_row in (_preloaded_contacts_sc or []):
+            if isinstance(_pc_row, dict):
+                _pc_nm = str(_pc_row.get("name") or "").strip().lower()
+                _pc_nid = str(_pc_row.get("npc_id") or "").strip().lower()
+                if _pc_nm and _pc_nm not in _preloaded_c_by_low:
+                    _preloaded_c_by_low[_pc_nm] = _pc_row
+                if _pc_nid and _pc_nid not in _preloaded_c_by_low:
+                    _preloaded_c_by_low[_pc_nid] = _pc_row
+        _dirty_contact_lows_sc: set[str] = set()
+        existing_ru_names = {
+            str(ru.get("npc_name") or ru.get("name") or "").lower().strip()
+            for ru in (outcome.get("relationship_updates") or [])
+            if isinstance(ru, dict)
+        }
+
         for npc in all_scene_npcs:
             n_name = game_engine._get_npc_name(npc)
             if not n_name or n_name.lower() == "none" or n_name.lower() in enemy_names or n_name.lower() in party_names:
@@ -121,18 +138,16 @@ def track_scene_npcs_and_fallback_affinity(ctx: _SocialPostTurnContext) -> None:
                 continue
 
             n_low_sc = n_name.lower().strip()
+            n_slug_sc = n_low_sc.replace(" ", "_")
+            if n_low_sc in _dirty_contact_lows_sc:
+                existing_c = db.get_contact(session_id, n_name, first_char_id)
+            else:
+                existing_c = _preloaded_c_by_low.get(n_low_sc) or _preloaded_c_by_low.get(n_slug_sc)
+                if existing_c is None and session_id:
+                    existing_c = db.get_contact(session_id, n_name, first_char_id)
             wr_entry = _wr_by_low.get(n_low_sc) or (
                 db.get_world_roster_npc(session_id, n_name, include_legacy_rosters=True) if session_id else None
             )
-            if wr_entry and session_id:
-                wr_entry = db.record_world_roster_interaction(
-                    session_id,
-                    wr_entry.get("npc_id") or n_name,
-                    delta_score=0,
-                    discovered_slot=_sc_slot,
-                    met_in_person=True,
-                    turn_number=_sc_turn_num,
-                ) or wr_entry
 
             n_role = (npc.get("role") if isinstance(npc, dict) else "") or (wr_entry.get("role") if wr_entry else "") or ""
             n_desc = (npc.get("description") if isinstance(npc, dict) else "") or ""
@@ -142,10 +157,11 @@ def track_scene_npcs_and_fallback_affinity(ctx: _SocialPostTurnContext) -> None:
                 try:
                     import mechanics.characters.genealogy as genealogy
                     promoted_parent = genealogy.maybe_promote_scene_parent(session_id, n_name)
+                    if promoted_parent:
+                        existing_c = db.get_contact(session_id, n_name, first_char_id) or existing_c
                 except Exception:
                     promoted_parent = None
 
-            existing_c = db.get_contact(session_id, n_name, first_char_id)
             is_promoted_parent = bool(
                 promoted_parent
                 or (existing_c and (existing_c.get("household_role") in ("father", "mother") or (existing_c.get("basic_info") or {}).get("is_adult_family")))
@@ -160,6 +176,29 @@ def track_scene_npcs_and_fallback_affinity(ctx: _SocialPostTurnContext) -> None:
                 social_role_type=n_srt,
             )
             if not is_eligible_sc:
+                if wr_entry and session_id:
+                    _wr_key_inelig = wr_entry.get("npc_id") or n_name
+                    if ctx.deferred_tail_writes is not None:
+                        ctx.deferred_tail_writes.append((
+                            "callable",
+                            lambda _sid=session_id, _wk=_wr_key_inelig, _sl=_sc_slot, _tn=_sc_turn_num: db.record_world_roster_interaction(
+                                _sid,
+                                _wk,
+                                delta_score=0,
+                                discovered_slot=_sl,
+                                met_in_person=True,
+                                turn_number=_tn,
+                            ),
+                        ))
+                    else:
+                        db.record_world_roster_interaction(
+                            session_id,
+                            _wr_key_inelig,
+                            delta_score=0,
+                            discovered_slot=_sc_slot,
+                            met_in_person=True,
+                            turn_number=_sc_turn_num,
+                        )
                 continue
 
             is_party = n_low_sc in party_names
@@ -205,6 +244,7 @@ def track_scene_npcs_and_fallback_affinity(ctx: _SocialPostTurnContext) -> None:
                 except Exception:
                     pass
 
+            _wr_promoted_sc = False
             if existing_c:
                 c_binfo_sc = existing_c.get("basic_info") if isinstance(existing_c.get("basic_info"), dict) else {}
                 c_prom_turn = existing_c.get("promoted_from_roster_turn") or c_binfo_sc.get("promoted_from_roster_turn")
@@ -214,47 +254,118 @@ def track_scene_npcs_and_fallback_affinity(ctx: _SocialPostTurnContext) -> None:
                     and should_prom_sc
                 )
                 if needs_wr_prom and wr_entry:
-                    _promote_roster_npc_to_contact(
-                        session_id,
-                        first_char_id,
-                        n_name,
-                        wr_entry,
-                        reason=promo_reason_sc or "scene",
-                        has_contact_info=bool(
-                            is_party
-                            or is_promoted_parent
-                            or c_binfo_sc.get("has_contact_info") is True
-                            or c_binfo_sc.get("exchanged_contact")
-                            or c_binfo_sc.get("added_via_peerpulse")
-                            or (wr_entry.get("basic_info") or {}).get("has_contact_info") is True
-                            or (wr_entry.get("basic_info") or {}).get("exchanged_contact")
-                            or (wr_entry.get("basic_info") or {}).get("added_via_peerpulse")
-                        ),
-                        turn_num=_sc_turn_num,
-                        rel_binfo=basic_info,
-                        traits=n_traits,
-                        prefs=n_prefs,
-                        race=n_race,
-                        gender=n_gender,
-                        appearance=n_app,
-                        narrative_text=raw_scene_narrative,
+                    _prom_has_info = bool(
+                        is_party
+                        or is_promoted_parent
+                        or c_binfo_sc.get("has_contact_info") is True
+                        or c_binfo_sc.get("exchanged_contact")
+                        or c_binfo_sc.get("added_via_peerpulse")
+                        or (wr_entry.get("basic_info") or {}).get("has_contact_info") is True
+                        or (wr_entry.get("basic_info") or {}).get("exchanged_contact")
+                        or (wr_entry.get("basic_info") or {}).get("added_via_peerpulse")
                     )
+                    if ctx.deferred_tail_writes is not None:
+                        _op_fn = (
+                            lambda _sid=session_id,
+                            _fc=first_char_id,
+                            _nn=n_name,
+                            _wr=wr_entry,
+                            _pr=promo_reason_sc or "scene",
+                            _hi=_prom_has_info,
+                            _tn=_sc_turn_num,
+                            _bi=dict(basic_info),
+                            _tr=list(n_traits),
+                            _pf=list(n_prefs),
+                            _rc=n_race,
+                            _gd=n_gender,
+                            _ap=dict(n_app) if isinstance(n_app, dict) else n_app,
+                            _nt=raw_scene_narrative,
+                            _sl=_sc_slot: _promote_roster_npc_to_contact(
+                                _sid,
+                                _fc,
+                                _nn,
+                                _wr,
+                                reason=_pr,
+                                has_contact_info=_hi,
+                                turn_num=_tn,
+                                rel_binfo=_bi,
+                                traits=_tr,
+                                prefs=_pf,
+                                race=_rc,
+                                gender=_gd,
+                                appearance=_ap,
+                                narrative_text=_nt,
+                                discovered_slot=_sl,
+                            )
+                        )
+                        ctx.pending_passive_ops.append((n_low_sc, _op_fn))
+                    else:
+                        _promote_roster_npc_to_contact(
+                            session_id,
+                            first_char_id,
+                            n_name,
+                            wr_entry,
+                            reason=promo_reason_sc or "scene",
+                            has_contact_info=_prom_has_info,
+                            turn_num=_sc_turn_num,
+                            rel_binfo=basic_info,
+                            traits=n_traits,
+                            prefs=n_prefs,
+                            race=n_race,
+                            gender=n_gender,
+                            appearance=n_app,
+                            narrative_text=raw_scene_narrative,
+                            discovered_slot=_sc_slot,
+                        )
+                        _dirty_contact_lows_sc.add(n_low_sc)
+                    _wr_promoted_sc = True
                 elif is_party or is_promoted_parent or relationships.is_unlocked_contact(existing_c, party_names):
-                    db.upsert_contact(
-                        session_id=session_id,
-                        character_id=first_char_id,
-                        npc_id=existing_c.get("npc_id") or n_name,
-                        name=existing_c.get("name") or n_name,
-                        basic_info=basic_info if basic_info else None,
-                        delta_score=0,
-                        track="platonic",
-                        new_traits=n_traits,
-                        new_preferences=n_prefs,
-                        race=n_race,
-                        gender=n_gender,
-                        appearance=n_app if n_app else None,
-                        narrative_text=raw_scene_narrative,
-                    )
+                    if ctx.deferred_tail_writes is not None:
+                        _op_fn = (
+                            lambda _sid=session_id,
+                            _fc=first_char_id,
+                            _nid=existing_c.get("npc_id") or n_name,
+                            _cn=existing_c.get("name") or n_name,
+                            _bi=dict(basic_info) if basic_info else None,
+                            _tr=list(n_traits),
+                            _pf=list(n_prefs),
+                            _rc=n_race,
+                            _gd=n_gender,
+                            _ap=dict(n_app) if isinstance(n_app, dict) and n_app else (n_app if n_app else None),
+                            _nt=raw_scene_narrative: db.upsert_contact(
+                                session_id=_sid,
+                                character_id=_fc,
+                                npc_id=_nid,
+                                name=_cn,
+                                basic_info=_bi,
+                                delta_score=0,
+                                track="platonic",
+                                new_traits=_tr,
+                                new_preferences=_pf,
+                                race=_rc,
+                                gender=_gd,
+                                appearance=_ap,
+                                narrative_text=_nt,
+                            )
+                        )
+                        ctx.pending_passive_ops.append((n_low_sc, _op_fn))
+                    else:
+                        db.upsert_contact(
+                            session_id=session_id,
+                            character_id=first_char_id,
+                            npc_id=existing_c.get("npc_id") or n_name,
+                            name=existing_c.get("name") or n_name,
+                            basic_info=basic_info if basic_info else None,
+                            delta_score=0,
+                            track="platonic",
+                            new_traits=n_traits,
+                            new_preferences=n_prefs,
+                            race=n_race,
+                            gender=n_gender,
+                            appearance=n_app if n_app else None,
+                            narrative_text=raw_scene_narrative,
+                        )
+                        _dirty_contact_lows_sc.add(n_low_sc)
             elif should_prom_sc:
                 if wr_entry:
                     _promote_roster_npc_to_contact(
@@ -278,7 +389,10 @@ def track_scene_npcs_and_fallback_affinity(ctx: _SocialPostTurnContext) -> None:
                         gender=n_gender,
                         appearance=n_app,
                         narrative_text=raw_scene_narrative,
+                        discovered_slot=_sc_slot,
                     )
+                    _dirty_contact_lows_sc.add(n_low_sc)
+                    _wr_promoted_sc = True
                 else:
                     db.upsert_contact(
                         session_id=session_id,
@@ -295,6 +409,7 @@ def track_scene_npcs_and_fallback_affinity(ctx: _SocialPostTurnContext) -> None:
                         appearance=n_app if n_app else None,
                         narrative_text=raw_scene_narrative,
                     )
+                    _dirty_contact_lows_sc.add(n_low_sc)
             elif wr_entry:
                 # Keep Step 1 world_roster NPC in Known Characters (Lorebook), NOT in contacts
                 db.upsert_lorebook_entity(
@@ -308,13 +423,31 @@ def track_scene_npcs_and_fallback_affinity(ctx: _SocialPostTurnContext) -> None:
                     appearance=n_app if n_app else {},
                     gender=n_gender,
                 )
+            if wr_entry and session_id and not _wr_promoted_sc:
+                _wr_key_end = wr_entry.get("npc_id") or n_name
+                if ctx.deferred_tail_writes is not None:
+                    ctx.deferred_tail_writes.append((
+                        "callable",
+                        lambda _sid=session_id, _wk=_wr_key_end, _sl=_sc_slot, _tn=_sc_turn_num: db.record_world_roster_interaction(
+                            _sid,
+                            _wk,
+                            delta_score=0,
+                            discovered_slot=_sl,
+                            met_in_person=True,
+                            turn_number=_tn,
+                        ),
+                    ))
+                else:
+                    db.record_world_roster_interaction(
+                        session_id,
+                        _wr_key_end,
+                        delta_score=0,
+                        discovered_slot=_sc_slot,
+                        met_in_person=True,
+                        turn_number=_sc_turn_num,
+                    )
 
         # Deterministic Social Check & Dialogue Partner Affinity Fallback:
-        existing_ru_names = {
-            str(ru.get("npc_name") or ru.get("name") or "").lower().strip()
-            for ru in (outcome.get("relationship_updates") or [])
-            if isinstance(ru, dict)
-        }
 
         for a in (actions or []):
             label = str(a.get("label", ""))
@@ -400,6 +533,24 @@ def track_scene_npcs_and_fallback_affinity(ctx: _SocialPostTurnContext) -> None:
     ctx.quest_linked_lows = _quest_linked_lows
     ctx.sc_slot = _sc_slot
     ctx.closed_world_sess = _closed_world_sess
+
+
+def flush_or_defer_passive_contact_ops(ctx: _SocialPostTurnContext) -> None:
+    """Flush passive existing-contact refreshes now only for NPCs surviving relationship filtering; defer the rest."""
+    if not ctx.pending_passive_ops:
+        return
+    surviving_ru_names = {
+        str(ru.get("npc_name") or ru.get("name") or "").lower().strip()
+        for ru in (ctx.outcome.get("relationship_updates") or [])
+        if isinstance(ru, dict)
+    }
+    ops = list(ctx.pending_passive_ops)
+    ctx.pending_passive_ops.clear()
+    for op_low, op_fn in ops:
+        if op_low in surviving_ru_names or ctx.deferred_tail_writes is None:
+            op_fn()
+        else:
+            ctx.deferred_tail_writes.append(("callable", op_fn))
 
 
 

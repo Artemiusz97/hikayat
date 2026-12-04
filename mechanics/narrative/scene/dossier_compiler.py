@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import nullcontext
 import hashlib
 import re
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -1674,42 +1675,43 @@ def validate_and_repair_dossier(session_id: int, dossier: Dict[str, Any]) -> Dic
     if not isinstance(climax.get("earned_clearance_locations"), list):
         climax["earned_clearance_locations"] = []
     if is_clue_based_quest(family_tier, eff_engine) and not climax.get("completed"):
-        cands_rep = build_chapter_plan_candidates(session_id, dos, climax_location=climax_loc)
-        used_leaves_rep: Set[str] = set()
-        used_witnesses_rep: Set[str] = set()
-        for existing_ms in main_stages:
-            for es in (existing_ms.get("clue_sources") or []):
-                if isinstance(es, dict) and str(es.get("kind") or "").lower() == "witness":
-                    wn = str(es.get("npc_name") or "").strip().lower()
-                    if wn:
-                        used_witnesses_rep.add(wn)
-        repaired_stages: List[Dict[str, Any]] = []
-        for ms in main_stages:
-            is_done = bool(ms.get("completed") or str(ms.get("status") or "").lower() in ("completed", "bypassed"))
-            if is_done or ms.get("is_climax_stage"):
-                repaired_stages.append(ms)
-                continue
-            cur_srcs = [s for s in (ms.get("clue_sources") or []) if isinstance(s, dict)]
-            if str(ms.get("completion_trigger") or "") != "key_clue" or len(cur_srcs) < 3:
-                repaired_stages.append(
-                    populate_stage_clue_sources(
-                        session_id,
-                        qid,
-                        ms,
-                        climax_loc=climax_loc,
-                        leads_graph=leads,
-                        candidate_rooms=cands_rep.get("rooms"),
-                        candidate_npcs=cands_rep.get("npcs"),
-                        used_room_leaves=used_leaves_rep,
-                        used_witness_npcs=used_witnesses_rep,
-                        danger_tier=eff_danger_rep,
-                        lang=eff_lang_rep,
-                        scen_key=eff_scen_rep,
+        with (db.UnitOfWork() if (session_id and not db.is_in_uow()) else nullcontext()):
+            cands_rep = build_chapter_plan_candidates(session_id, dos, climax_location=climax_loc)
+            used_leaves_rep: Set[str] = set()
+            used_witnesses_rep: Set[str] = set()
+            for existing_ms in main_stages:
+                for es in (existing_ms.get("clue_sources") or []):
+                    if isinstance(es, dict) and str(es.get("kind") or "").lower() == "witness":
+                        wn = str(es.get("npc_name") or "").strip().lower()
+                        if wn:
+                            used_witnesses_rep.add(wn)
+            repaired_stages: List[Dict[str, Any]] = []
+            for ms in main_stages:
+                is_done = bool(ms.get("completed") or str(ms.get("status") or "").lower() in ("completed", "bypassed"))
+                if is_done or ms.get("is_climax_stage"):
+                    repaired_stages.append(ms)
+                    continue
+                cur_srcs = [s for s in (ms.get("clue_sources") or []) if isinstance(s, dict)]
+                if str(ms.get("completion_trigger") or "") != "key_clue" or len(cur_srcs) < 3:
+                    repaired_stages.append(
+                        populate_stage_clue_sources(
+                            session_id,
+                            qid,
+                            ms,
+                            climax_loc=climax_loc,
+                            leads_graph=leads,
+                            candidate_rooms=cands_rep.get("rooms"),
+                            candidate_npcs=cands_rep.get("npcs"),
+                            used_room_leaves=used_leaves_rep,
+                            used_witness_npcs=used_witnesses_rep,
+                            danger_tier=eff_danger_rep,
+                            lang=eff_lang_rep,
+                            scen_key=eff_scen_rep,
+                        )
                     )
-                )
-            else:
-                repaired_stages.append(ms)
-        climax["main_stages"] = repaired_stages
+                else:
+                    repaired_stages.append(ms)
+            climax["main_stages"] = repaired_stages
 
     dos["cast_bindings"] = cast
     dos["climax_spec"] = climax
@@ -2269,32 +2271,33 @@ def compile_quest_dossier(
     from mechanics.narrative.quests.threat_clock import build_initial_threat_clock
 
     if is_clue_based_quest(eff_family, engine):
-        cands_comp = build_chapter_plan_candidates(
-            session_id,
-            {"climax_spec": {"location": climax_loc, "main_stages": main_stages}},
-            climax_location=climax_loc,
-        )
-        used_leaves_comp: Set[str] = set()
-        used_witnesses_comp: Set[str] = set()
-        main_stages = [
-            populate_stage_clue_sources(
+        with (db.UnitOfWork() if (session_id and not db.is_in_uow()) else nullcontext()):
+            cands_comp = build_chapter_plan_candidates(
                 session_id,
-                quest_id,
-                st,
-                climax_loc=climax_loc,
-                leads_graph=leads_graph,
-                candidate_rooms=cands_comp.get("rooms"),
-                candidate_npcs=cands_comp.get("npcs"),
-                used_room_leaves=used_leaves_comp,
-                used_witness_npcs=used_witnesses_comp,
-                danger_tier=eff_danger,
-                lang=eff_lang,
-                scen_key=eff_scen,
+                {"climax_spec": {"location": climax_loc, "main_stages": main_stages}},
+                climax_location=climax_loc,
             )
-            if not st.get("is_climax_stage")
-            else st
-            for st in main_stages
-        ]
+            used_leaves_comp: Set[str] = set()
+            used_witnesses_comp: Set[str] = set()
+            main_stages = [
+                populate_stage_clue_sources(
+                    session_id,
+                    quest_id,
+                    st,
+                    climax_loc=climax_loc,
+                    leads_graph=leads_graph,
+                    candidate_rooms=cands_comp.get("rooms"),
+                    candidate_npcs=cands_comp.get("npcs"),
+                    used_room_leaves=used_leaves_comp,
+                    used_witness_npcs=used_witnesses_comp,
+                    danger_tier=eff_danger,
+                    lang=eff_lang,
+                    scen_key=eff_scen,
+                )
+                if not st.get("is_climax_stage")
+                else st
+                for st in main_stages
+            ]
     climax_spec: Dict[str, Any] = {
         "has_structured_model": True,
         "gate_type": gate_mode,  # open | secret

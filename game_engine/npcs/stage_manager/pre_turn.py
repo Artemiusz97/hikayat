@@ -7,6 +7,7 @@ or post-turn delta reconciliation (`post_turn.py`).
 """
 from __future__ import annotations
 
+from contextlib import nullcontext
 from typing import Any, Optional
 import copy
 import logging
@@ -527,15 +528,17 @@ def compute_pre_turn_stage(
 
     # Compute dialogue intent
     from game_engine.turn.dialogue import _compute_dialogue_intent
-    sctx.new_partners, sctx.has_exited_convo = _compute_dialogue_intent(session, actions)
+    with (db.ReadUnitOfWork() if sctx.sess_id else nullcontext()):
+        sctx.new_partners, sctx.has_exited_convo = _compute_dialogue_intent(session, actions)
 
     sctx.stage_npcs = []
     sctx.seen_stage_names = set()
     sctx.access_gate_info = sctx.access_gate_info if (sctx.access_gate_info and sctx.access_gate_info.get("gated")) else {"gated": False}
 
     stage_pre_turn_presence(sctx)
-    _hydrate_stage_contacts_and_attention_rings(sctx)
-    _sync_stage_micro_blocking_and_acoustics(sctx)
+    with (db.ReadUnitOfWork() if sctx.sess_id else nullcontext()):
+        _hydrate_stage_contacts_and_attention_rings(sctx)
+        _sync_stage_micro_blocking_and_acoustics(sctx)
     resolved_node_id = resolve_pre_turn_role_spawning_and_crowd_promotion(sctx)
     apply_scene_tension_timer_and_isolation(sctx)
 

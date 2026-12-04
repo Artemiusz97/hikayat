@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Callable, Optional
 
 from .generation import log
 from .constants import *
@@ -59,6 +59,8 @@ async def resolve_turn(
     stream_callback=None,
     is_retry: bool = False,
     ctx: Optional[TurnExecutionContext] = None,
+    post_llm_hook: Optional[Callable[[Any, Any, list], Any]] = None,
+    pre_state: Optional[Any] = None,
 ) -> TurnOutcome:
     try:
         return await _resolve_turn_inner(
@@ -68,6 +70,8 @@ async def resolve_turn(
             stream_callback=stream_callback,
             is_retry=is_retry,
             ctx=ctx,
+            post_llm_hook=post_llm_hook,
+            pre_state=pre_state,
         )
     finally:
         if isinstance(session, dict):
@@ -81,14 +85,17 @@ async def _resolve_turn_inner(
     stream_callback=None,
     is_retry: bool = False,
     ctx: Optional[TurnExecutionContext] = None,
+    post_llm_hook: Optional[Callable[[Any, Any, list], Any]] = None,
+    pre_state: Optional[Any] = None,
 ) -> TurnOutcome:
-    pre_state = await run_pre_turn_phase(
-        session,
-        party,
-        actions,
-        is_retry=is_retry,
-        ctx=ctx,
-    )
+    if pre_state is None:
+        pre_state = await run_pre_turn_phase(
+            session,
+            party,
+            actions,
+            is_retry=is_retry,
+            ctx=ctx,
+        )
     ctx = pre_state.ctx
     llm_state = await assemble_and_call_turn_llm(
         session,
@@ -97,14 +104,19 @@ async def _resolve_turn_inner(
         pre_state,
         stream_callback=stream_callback,
     )
+    post_kwargs: dict[str, Any] = {
+        "stream_callback": stream_callback,
+        "is_retry": is_retry,
+    }
+    if post_llm_hook is not None:
+        post_kwargs["post_llm_hook"] = post_llm_hook
     return await run_post_turn_phase(
         session,
         party,
         actions,
         pre_state,
         llm_state,
-        stream_callback=stream_callback,
-        is_retry=is_retry,
+        **post_kwargs,
     )
 
 

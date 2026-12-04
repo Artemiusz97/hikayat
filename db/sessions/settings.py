@@ -5,6 +5,10 @@ import sqlite3
 from ..core import *
 
 def get_settings(user_id: int) -> dict:
+    cache_key = ("user_settings", int(user_id or 0))
+    hit, cached = uow_cache_get(cache_key)
+    if hit:
+        return uow_fast_copy(cached)
     with get_conn() as conn:
         row = conn.execute("SELECT * FROM user_settings WHERE user_id=?", (user_id,)).fetchone()
         if row:
@@ -30,8 +34,9 @@ def get_settings(user_id: int) -> dict:
             d.setdefault("language", "en")
             d.setdefault("ui_language", d.get("language") or "en")
             d.setdefault("narration_language", d.get("language") or "en")
+            uow_cache_set(cache_key, uow_fast_copy(d))
             return d
-        return {
+        d_default = {
             "user_id": user_id,
             "verbosity": "vivid",
             "narrative_pacing": "balanced",
@@ -47,6 +52,8 @@ def get_settings(user_id: int) -> dict:
             "ui_language": "en",
             "narration_language": "en"
         }
+        uow_cache_set(cache_key, uow_fast_copy(d_default))
+        return d_default
 
 def get_user_settings(user_id: int) -> dict:
     return db.get_settings(user_id)

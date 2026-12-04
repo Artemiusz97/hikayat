@@ -598,6 +598,12 @@ SCUNTHORPE_EXCLUSION_PATTERNS = (
     re.compile(r"\bclimax\s+of\s+the\s+(?:story|chapter|quest|battle|fight|trial|play|performance|investigation|case|arc|act)\b", re.IGNORECASE),
 )
 
+_SCUNTHORPE_COMBINED_RE = re.compile(
+    "|".join(f"(?:{p.pattern})" for p in SCUNTHORPE_EXCLUSION_PATTERNS),
+    re.IGNORECASE,
+)
+_ESC_WS_RE = re.compile(r"\\\s+")
+
 _BOUNDARY_CACHE: Dict[Tuple[str, ...], re.Pattern] = {}
 
 def get_boundary_pattern(keywords: Tuple[str, ...]) -> re.Pattern:
@@ -611,7 +617,7 @@ def get_boundary_pattern(keywords: Tuple[str, ...]) -> re.Pattern:
         if not clean_k:
             continue
         escaped = re.escape(clean_k)
-        flexible = re.sub(r"\\\s+", r"\\s+", escaped)
+        flexible = _ESC_WS_RE.sub(r"\\s+", escaped)
         patterns.append(rf"\b{flexible}\b")
     compiled = re.compile("|".join(patterns), re.IGNORECASE) if patterns else re.compile(r"$^")
     _BOUNDARY_CACHE[keywords] = compiled
@@ -627,10 +633,7 @@ def sanitize_scunthorpe_text(text: str) -> str:
     """Sanitizes benign non-intimate words and idioms before running intimate keyword detection."""
     if not text:
         return ""
-    sanitized = text
-    for pattern in SCUNTHORPE_EXCLUSION_PATTERNS:
-        sanitized = pattern.sub(" ", sanitized)
-    return sanitized
+    return _SCUNTHORPE_COMBINED_RE.sub(" ", text)
 
 
 DEMAND_BASE_RATES = {
@@ -655,3 +658,27 @@ OPENNESS_MODIFIERS = {
     "prude": -0.20,
     "modest": -0.20,
 }
+
+for _prewarm_kws in (
+    NON_GENITAL_BODY_PARTS,
+    NON_GENITAL_VERBS,
+    SENSUAL_MAINTENANCE_KEYWORDS,
+    INTIMATE_DISENGAGEMENT_KEYWORDS,
+    INTIMATE_INTENT_KEYWORDS,
+    ANAL_PENETRATIVE_KEYWORDS,
+    ANAL_RECEIVE_INDICATORS,
+    PENETRATIVE_KEYWORDS,
+    PENETRATIVE_EXCLUSIVE_VERBS,
+    ORAL_KEYWORDS,
+    EXPLICIT_GENITAL_WORDS,
+    MANUAL_KEYWORDS,
+    ALL_GENITAL_KEYWORDS,
+    ANAL_DETECTION_KEYWORDS,
+    MOUTH_KISS_KEYWORDS,
+    EXPLICIT_ORAL_TRIGGERS,
+    ORAL_RECEIVE_INDICATORS,
+    ORAL_GIVE_INDICATORS,
+    MANUAL_RECEIVE_INDICATORS,
+    MANUAL_GIVE_INDICATORS,
+):
+    get_boundary_pattern(_prewarm_kws)

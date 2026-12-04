@@ -23,7 +23,7 @@ from mechanics.world.locations.realty_catalog import (
     resolve_starter_quarters_spec,
 )
 
-from ..core import UnitOfWork, _conn_ctx
+from ..core import UnitOfWork, _conn_ctx, uow_cache_get, uow_cache_set, uow_fast_copy
 
 
 def _uow_ctx(conn: sqlite3.Connection | None):
@@ -133,6 +133,10 @@ def get_player_properties(
     """Returns all starter and purchased property records for a session, ordered primary-first then tier-desc."""
     if not session_id:
         return []
+    cache_key = ("player_properties", int(session_id))
+    hit, cached = uow_cache_get(cache_key, conn=conn)
+    if hit:
+        return uow_fast_copy(cached)
     with _conn_ctx(conn) as c:
         rows = c.execute(
             """SELECT * FROM player_properties
@@ -140,7 +144,9 @@ def get_player_properties(
                ORDER BY is_primary DESC, is_starter ASC, tier DESC, id ASC""",
             (int(session_id),),
         ).fetchall()
-    return [_parse_property_row(r) for r in rows]
+        res = [_parse_property_row(r) for r in rows]
+        uow_cache_set(cache_key, uow_fast_copy(res), conn=c)
+        return res
 
 
 def get_primary_property(

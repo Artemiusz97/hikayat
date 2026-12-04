@@ -813,6 +813,9 @@ def _reduce_social_and_milestones(
     items_gained_by_user: dict[str, Any],
     first_char_id: int,
     first_char_name: str,
+    *,
+    snapshot_db: bool = True,
+    deferred_tail_writes: list[Any] | None = None,
 ) -> None:
     """Extracted Phase 2B Reducer for Relationships, Milestones, and Escorts."""
     db.decrement_recruitment_cooldowns(session_id)
@@ -829,6 +832,7 @@ def _reduce_social_and_milestones(
         items_gained_by_user=items_gained_by_user,
         first_char_id=first_char_id,
         first_char_name=first_char_name,
+        deferred_tail_writes=deferred_tail_writes,
         narrative_text=(
             str(outcome.get("outcome_narrative", ""))
             + " "
@@ -843,6 +847,7 @@ def _reduce_social_and_milestones(
     _process_escorts_phone_and_recruitment(ctx)
     contact_updates.track_scene_npcs_and_fallback_affinity(ctx)
     _filter_and_deduplicate_relationship_updates(ctx)
+    contact_updates.flush_or_defer_passive_contact_ops(ctx)
     milestones_ripples.extract_player_social_intents(ctx)
 
     for idx, rel in enumerate(ctx.outcome.get("relationship_updates", []) or []):
@@ -852,4 +857,4 @@ def _reduce_social_and_milestones(
 
     milestones_ripples.scan_active_contacts_for_milestones(ctx)
     milestones_ripples.check_immediate_secret_affair_discovery(ctx)
-    milestones_ripples.finalize_v50_social_turn_state(ctx)
+    milestones_ripples.finalize_v50_social_turn_state(ctx, snapshot_db=snapshot_db)

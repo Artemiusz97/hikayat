@@ -9,6 +9,7 @@ from .constants import (
     SPECIES_SURFACE_PROFILES,
 )
 from .constants import *
+import functools
 import json
 import hashlib
 import random
@@ -46,6 +47,55 @@ _CHILD_STRIPPED_INTIMATE_KEYS = (
     "past_intimate_history", "past_intimate_entries",
 )
 
+_APP_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+_EYE_RE_1 = re.compile(
+    r"\b(piercing amber|smoldering amber|amber|burning gold|golden|molten gold|gold|ice blue|sapphire blue|blue|emerald green|jade green|green|hazel|chestnut|ruby red|ruby|violet|amethyst|topaz|grey|gray|dark slate|copper)\s+eyes?\b",
+    re.IGNORECASE,
+)
+_EYE_RE_2 = re.compile(
+    r"\beyes?\s+(?:were|was|of)\s+(?:a\s+|an\s+)?(piercing amber|smoldering amber|amber|burning gold|golden|molten gold|gold|ice blue|sapphire blue|blue|emerald green|jade green|green|hazel|chestnut|ruby red|ruby|violet|amethyst|topaz|grey|gray|dark slate|copper)\b",
+    re.IGNORECASE,
+)
+_STATURE_RE = re.compile(
+    r"\b(miniature|dwarf|diminutive|below[\s\-_]average|short(?!\s+(?:wait|time|while|moment|distance|walk|trip|pause|break|notice|span|list|temper|hair|skirt|dress|sleeves|cropped|crop|coat|fur|breath|[a-z\-]+\s+hair)\b)|petite|compact|average[\s\-_]height|average(?!\s+(?:day|week|score|grade|price|cost|speed|range|wait|time|person|joe|amount|rate|build|frame|physique|figure)\b)|tall|towering|gigantic|statuesque)\b",
+    re.IGNORECASE,
+)
+_PHYSIQUE_RE = re.compile(
+    r"\b(full[\s\-_]+figured|barrel[\s\-_]+chested|plus[\s\-_]+size|soft\s+curves|broad[\s\-_]+shoulders|average[\s\-_]+(?:build|frame|physique|figure)|voluptuous|curvy|hourglass|muscular|ripped|brawny|athletic|toned|stocky|burly|chubby|plump|overweight|(?:slender|slim)(?!\s+(?:tail|ears?|horns?|wings?|fingers?|wrists?|ankles?|neck|blade|sword|wand|dagger|staff|chance|margin|lead)\b)|lithe|lanky|petite|dainty)\b",
+    re.IGNORECASE,
+)
+_COAT_COL_PAT = r"((?:(?:vibrant|pastel|shimmering|glistening|sleek|velvety|dense|silky|soft|fluffy|deep|light|dark|bright|pale|iridescent|radiant|electric|neon)\s+)?(?:[a-z]+[\-_])?(?:snow[\s\-_]white|pure[\s\-_]white|white|midnight[\s\-_]black|jet[\s\-_]black|black|ash[\s\-_]gray|silver[\s\-_]white|frost[\s\-_]white|golden[\s\-_]amber|golden|gold|rust[\s\-_]red|tawny|chestnut|charcoal|fawn|cream|calico|spotted|striped|cerulean|azure|cobalt|sapphire|cyan|sky[\s\-_]blue|blue|sakura[\s\-_]pink|bubblegum|magenta|rose|pink|amethyst|lavender|violet|lilac|purple|emerald|jade|mint[\s\-_]green|mint|olive|forest[\s\-_]green|seafoam|sage|green|crimson|ruby|scarlet|copper|amber|orange|flame|red|blonde|silver|bronze|turquoise|coral|peach|caramel|cocoa)(?:[\s\-_](?!and\b|with\b|while\b|but\b|her\b|his\b|their\b|whose\b|also\b|or\b)[a-z]+)?)"
+_COAT_RE_1 = re.compile(rf"\b{_COAT_COL_PAT}\s+(fur|coat|scales?|feathers?)\b", re.IGNORECASE)
+_COAT_RE_2 = re.compile(rf"\b(fur|coat|scales?|feathers?)\s+(?:(?:was|is)\s+)?(?:of\s+|a\s+|an\s+)?{_COAT_COL_PAT}\b", re.IGNORECASE)
+_SKIN_RE_1 = re.compile(
+    r"\b((?:fair|pale|porcelain|tan|tanned|sun[\s\-_]kissed|olive|bronze|dark|deep|rich|warm\s+honey|ebony|golden)\s+(?:skin|complexion))\b",
+    re.IGNORECASE,
+)
+_SKIN_RE_2 = re.compile(
+    r"\b(?:skin|complexion)\s+(?:was|is|of)\s+(?:a\s+|an\s+)?(fair|pale|porcelain|tan|tanned|sun[\s\-_]kissed|olive|bronze|dark|deep|rich|warm\s+honey|ebony|golden)\b",
+    re.IGNORECASE,
+)
+_HAIR_COL_PAT = r"((?:(?:vibrant|pastel|electric|neon|shimmering|soft|silky|sleek|deep|light|dark|bright|pale)\s+)?(?:[a-z]+[\-_])?(?:snow[\s\-_]white|platinum|golden[\s\-_]blonde|blonde|black|dark[\s\-_]slate|auburn|chestnut|brown|silver|cerulean|azure|cyan|sky[\s\-_]blue|blue|sakura[\s\-_]pink|bubblegum|magenta|rose|pink|amethyst|lavender|violet|lilac|purple|emerald|jade|mint[\s\-_]green|mint|olive|forest[\s\-_]green|seafoam|sage|green|crimson|ruby|scarlet|copper|amber|orange|flame|red|gold)(?:[\s\-_](?!and\b|with\b|while\b|but\b|her\b|his\b|their\b|whose\b|also\b|or\b)[a-z]+)?)"
+_HAIR_RE_1 = re.compile(rf"\b{_HAIR_COL_PAT}\s+hair\b", re.IGNORECASE)
+_HAIR_RE_2 = re.compile(rf"\bhair\s+(?:(?:was|is)\s+)?(?:dyed|colored|tinted|was|is)\s+(?:a\s+|an\s+)?{_HAIR_COL_PAT}\b", re.IGNORECASE)
+
+
+@functools.lru_cache(maxsize=256)
+def _dyed_hair_re(hair_val: str) -> re.Pattern[str]:
+    return re.compile(r"\bdyed\s+(?:to\s+|a\s+|an\s+)?" + re.escape(hair_val), re.IGNORECASE)
+
+
+_INCH_EXPLICIT_RE = re.compile(r'(\d+(?:\.\d+)?)\s*(?:\"|inch)')
+_FLAT_CUP_RE = re.compile(r'\b(aa|aaa)(?:\+)?-cup\b')
+_HUGE_CUP_RE = re.compile(r'\b([e-h]+(?:\+)?-cup)\b')
+_LARGE_CUP_RE = re.compile(r'\b(d{1,3}(?:\+)?-cup)\b')
+_AVG_CUP_RE = re.compile(r'\b(c(?:\+)?-cup)\b')
+_SMALL_CUP_RE = re.compile(r'\b([ab](?:\+)?-cup)\b')
+_APP_WS_RE = re.compile(r"\s+")
+_APP_OUTER_PAREN_RE = re.compile(r"^\((.*?)\)$")
+_APP_TRAILING_PAREN_RE = re.compile(r"\s*\(([^()]+)\)\s*$")
+
+
 def extract_appearance_from_text(text: str, name: str = "") -> Dict[str, str]:
     """Extracts physical appearance traits (eyes, stature, coat/fur, hair) directly from narrative text."""
     if not text or not isinstance(text, str):
@@ -53,7 +103,7 @@ def extract_appearance_from_text(text: str, name: str = "") -> Dict[str, str]:
 
     target = text
     if name and len(name) >= 3:
-        sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', text) if s.strip()]
+        sentences = [s.strip() for s in _APP_SENTENCE_SPLIT_RE.split(text) if s.strip()]
         matching = [s for s in sentences if name.lower() in s.lower()]
         if matching:
             target = " ".join(matching)
@@ -61,53 +111,28 @@ def extract_appearance_from_text(text: str, name: str = "") -> Dict[str, str]:
     extracted = {}
 
     # 1. Eyes
-    m_eye = re.search(
-        r"\b(piercing amber|smoldering amber|amber|burning gold|golden|molten gold|gold|ice blue|sapphire blue|blue|emerald green|jade green|green|hazel|chestnut|ruby red|ruby|violet|amethyst|topaz|grey|gray|dark slate|copper)\s+eyes?\b",
-        target,
-        re.IGNORECASE
-    )
+    m_eye = _EYE_RE_1.search(target)
     if not m_eye:
-        m_eye = re.search(
-            r"\beyes?\s+(?:were|was|of)\s+(?:a\s+|an\s+)?(piercing amber|smoldering amber|amber|burning gold|golden|molten gold|gold|ice blue|sapphire blue|blue|emerald green|jade green|green|hazel|chestnut|ruby red|ruby|violet|amethyst|topaz|grey|gray|dark slate|copper)\b",
-            target,
-            re.IGNORECASE
-        )
+        m_eye = _EYE_RE_2.search(target)
     if m_eye:
         extracted["eye_color"] = m_eye.group(1).lower().replace(" ", "_")
 
     # 2. Stature
-    m_stat = re.search(
-        r"\b(miniature|dwarf|diminutive|below[\s\-_]average|short(?!\s+(?:wait|time|while|moment|distance|walk|trip|pause|break|notice|span|list|temper|hair|skirt|dress|sleeves|cropped|crop|coat|fur|breath|[a-z\-]+\s+hair)\b)|petite|compact|average[\s\-_]height|average(?!\s+(?:day|week|score|grade|price|cost|speed|range|wait|time|person|joe|amount|rate|build|frame|physique|figure)\b)|tall|towering|gigantic|statuesque)\b",
-        target,
-        re.IGNORECASE
-    )
+    m_stat = _STATURE_RE.search(target)
     if m_stat:
         extracted["stature"] = normalize_stature_tier(m_stat.group(1))
 
     # 2b. Physique
-    m_phys = re.search(
-        r"\b(full[\s\-_]+figured|barrel[\s\-_]+chested|plus[\s\-_]+size|soft\s+curves|broad[\s\-_]+shoulders|average[\s\-_]+(?:build|frame|physique|figure)|voluptuous|curvy|hourglass|muscular|ripped|brawny|athletic|toned|stocky|burly|chubby|plump|overweight|(?:slender|slim)(?!\s+(?:tail|ears?|horns?|wings?|fingers?|wrists?|ankles?|neck|blade|sword|wand|dagger|staff|chance|margin|lead)\b)|lithe|lanky|petite|dainty)\b",
-        target,
-        re.IGNORECASE
-    )
+    m_phys = _PHYSIQUE_RE.search(target)
     if m_phys:
         norm_phys = normalize_physique(m_phys.group(1))
         if norm_phys:
             extracted["physique"] = norm_phys
 
     # 3. Coat / Fur / Scales
-    _coat_col_pat = r"((?:(?:vibrant|pastel|shimmering|glistening|sleek|velvety|dense|silky|soft|fluffy|deep|light|dark|bright|pale|iridescent|radiant|electric|neon)\s+)?(?:[a-z]+[\-_])?(?:snow[\s\-_]white|pure[\s\-_]white|white|midnight[\s\-_]black|jet[\s\-_]black|black|ash[\s\-_]gray|silver[\s\-_]white|frost[\s\-_]white|golden[\s\-_]amber|golden|gold|rust[\s\-_]red|tawny|chestnut|charcoal|fawn|cream|calico|spotted|striped|cerulean|azure|cobalt|sapphire|cyan|sky[\s\-_]blue|blue|sakura[\s\-_]pink|bubblegum|magenta|rose|pink|amethyst|lavender|violet|lilac|purple|emerald|jade|mint[\s\-_]green|mint|olive|forest[\s\-_]green|seafoam|sage|green|crimson|ruby|scarlet|copper|amber|orange|flame|red|blonde|silver|bronze|turquoise|coral|peach|caramel|cocoa)(?:[\s\-_](?!and\b|with\b|while\b|but\b|her\b|his\b|their\b|whose\b|also\b|or\b)[a-z]+)?)"
-    m_coat = re.search(
-        rf"\b{_coat_col_pat}\s+(fur|coat|scales?|feathers?)\b",
-        target,
-        re.IGNORECASE
-    )
+    m_coat = _COAT_RE_1.search(target)
     if not m_coat:
-        m_coat_rev = re.search(
-            rf"\b(fur|coat|scales?|feathers?)\s+(?:(?:was|is)\s+)?(?:of\s+|a\s+|an\s+)?{_coat_col_pat}\b",
-            target,
-            re.IGNORECASE
-        )
+        m_coat_rev = _COAT_RE_2.search(target)
         if m_coat_rev:
             c_type = m_coat_rev.group(1).lower()
             c_col = m_coat_rev.group(2).lower()
@@ -128,42 +153,25 @@ def extract_appearance_from_text(text: str, name: str = "") -> Dict[str, str]:
             extracted["skin_type"] = "furry"
 
     # 4. Skin / Complexion (for Humanoids)
-    m_skin = re.search(
-        r"\b((?:fair|pale|porcelain|tan|tanned|sun[\s\-_]kissed|olive|bronze|dark|deep|rich|warm\s+honey|ebony|golden)\s+(?:skin|complexion))\b",
-        target,
-        re.IGNORECASE
-    )
+    m_skin = _SKIN_RE_1.search(target)
     if not m_skin:
-        m_skin_rev = re.search(
-            r"\b(?:skin|complexion)\s+(?:was|is|of)\s+(?:a\s+|an\s+)?(fair|pale|porcelain|tan|tanned|sun[\s\-_]kissed|olive|bronze|dark|deep|rich|warm\s+honey|ebony|golden)\b",
-            target,
-            re.IGNORECASE
-        )
+        m_skin_rev = _SKIN_RE_2.search(target)
         if m_skin_rev:
             extracted["skin_color"] = f"{m_skin_rev.group(1).lower()} skin"
     else:
         extracted["skin_color"] = m_skin.group(1).lower()
 
     # 5. Hair
-    _hair_col_pat = r"((?:(?:vibrant|pastel|electric|neon|shimmering|soft|silky|sleek|deep|light|dark|bright|pale)\s+)?(?:[a-z]+[\-_])?(?:snow[\s\-_]white|platinum|golden[\s\-_]blonde|blonde|black|dark[\s\-_]slate|auburn|chestnut|brown|silver|cerulean|azure|cyan|sky[\s\-_]blue|blue|sakura[\s\-_]pink|bubblegum|magenta|rose|pink|amethyst|lavender|violet|lilac|purple|emerald|jade|mint[\s\-_]green|mint|olive|forest[\s\-_]green|seafoam|sage|green|crimson|ruby|scarlet|copper|amber|orange|flame|red|gold)(?:[\s\-_](?!and\b|with\b|while\b|but\b|her\b|his\b|their\b|whose\b|also\b|or\b)[a-z]+)?)"
-    m_hair = re.search(
-        rf"\b{_hair_col_pat}\s+hair\b",
-        target,
-        re.IGNORECASE
-    )
+    m_hair = _HAIR_RE_1.search(target)
     if not m_hair:
-        m_hair_rev = re.search(
-            rf"\bhair\s+(?:(?:was|is)\s+)?(?:dyed|colored|tinted|was|is)\s+(?:a\s+|an\s+)?{_hair_col_pat}\b",
-            target,
-            re.IGNORECASE
-        )
+        m_hair_rev = _HAIR_RE_2.search(target)
         if m_hair_rev:
             extracted["hair_color"] = m_hair_rev.group(1).lower()
             if "dyed" in target.lower():
                 extracted["is_dyed"] = True
     else:
         extracted["hair_color"] = m_hair.group(1).lower()
-        if re.search(r"\bdyed\s+(?:to\s+|a\s+|an\s+)?" + re.escape(m_hair.group(1)), target, re.IGNORECASE):
+        if _dyed_hair_re(m_hair.group(1)).search(target):
             extracted["is_dyed"] = True
 
     return extracted
@@ -180,7 +188,7 @@ def classify_asset_size_tier(size_str: str, gender: str = "female") -> str:
     is_male = any(kw in str(gender).lower() for kw in ("male", "man", "boy")) and "female" not in str(gender).lower()
 
     if is_male:
-        inch_explicit = re.search(r'(\d+(?:\.\d+)?)\s*(?:\"|inch)', s_low)
+        inch_explicit = _INCH_EXPLICIT_RE.search(s_low)
         if inch_explicit:
             try:
                 val = float(inch_explicit.group(1))
@@ -205,15 +213,15 @@ def classify_asset_size_tier(size_str: str, gender: str = "female") -> str:
         return "average"
     else:
         # Female breasts: cup letters take absolute precedence
-        if re.search(r'\b(aa|aaa)(?:\+)?-cup\b', s_low) or any(w in s_low for w in ("almost flat", "barely there")):
+        if _FLAT_CUP_RE.search(s_low) or any(w in s_low for w in ("almost flat", "barely there")):
             return "flat"
-        if re.search(r'\b([e-h]+(?:\+)?-cup)\b', s_low) or any(w in s_low for w in ("huge", "massive", "hyper", "bountiful e", "bountiful", "gigantic")):
+        if _HUGE_CUP_RE.search(s_low) or any(w in s_low for w in ("huge", "massive", "hyper", "bountiful e", "bountiful", "gigantic")):
             return "huge"
-        if re.search(r'\b(d{1,3}(?:\+)?-cup)\b', s_low) or any(w in s_low for w in ("voluptuous d", "generous dd", "full d", "heavy d", "busty", "stacked", "voluptuous")):
+        if _LARGE_CUP_RE.search(s_low) or any(w in s_low for w in ("voluptuous d", "generous dd", "full d", "heavy d", "busty", "stacked", "voluptuous")):
             return "large"
-        if re.search(r'\b(c(?:\+)?-cup)\b', s_low) or any(w in s_low for w in ("shapely c", "full c", "toned c", "proportional", "moderate")):
+        if _AVG_CUP_RE.search(s_low) or any(w in s_low for w in ("shapely c", "full c", "toned c", "proportional", "moderate")):
             return "average"
-        if re.search(r'\b([ab](?:\+)?-cup)\b', s_low) or any(w in s_low for w in ("modest b", "perky b", "soft a")):
+        if _SMALL_CUP_RE.search(s_low) or any(w in s_low for w in ("modest b", "perky b", "soft a")):
             return "small"
         if any(w in s_low for w in ("flat", "tiny", "barely")):
             return "flat"
@@ -266,7 +274,7 @@ def normalize_asset_texture(texture_str: Any, gender: str = "female", size_tier:
     """Normalizes canonical, legacy 'X & Y', and synonym asset texture strings to canonical single-word labels."""
     if not texture_str or not isinstance(texture_str, str):
         return ""
-    s_clean = re.sub(r"\s+", " ", texture_str.strip())
+    s_clean = _APP_WS_RE.sub(" ", texture_str.strip())
     s_low = s_clean.lower()
     if s_low in ("", "unknown", "none", "null", "n/a", "auto", "__auto__"):
         return ""
@@ -361,10 +369,10 @@ def strip_asset_texture_from_size(size_str: str, gender: str = "female") -> str:
     s = str(size_str or "").strip()
     if not s:
         return ""
-    s = re.sub(r"^\((.*?)\)$", r"\1", s).strip()
+    s = _APP_OUTER_PAREN_RE.sub(r"\1", s).strip()
 
     # Strip trailing parenthetical if it contains a recognized texture
-    paren_m = re.search(r"\s*\(([^()]+)\)\s*$", s)
+    paren_m = _APP_TRAILING_PAREN_RE.search(s)
     if paren_m and normalize_asset_texture(paren_m.group(1), gender=gender):
         s = s[:paren_m.start()].strip()
 
@@ -1022,11 +1030,21 @@ def is_feral_rear_excluded(race: str = "") -> bool:
     )
 
 
+_REAR_SYNONYM_PATTERNS = tuple(
+    (re.compile(rf"\b{re.escape(syn_k)}\b"), canon_v)
+    for syn_k, canon_v in REAR_TEXTURE_SYNONYMS.items()
+)
+_REAR_CANON_PATTERNS = tuple(
+    (re.compile(rf"\b{re.escape(item.lower())}\b"), item)
+    for item in REAR_ASSET_TEXTURES
+)
+
+
 def normalize_rear_texture(texture_str: Any, size_tier: str = "") -> str:
     """Normalizes rear tactile texture strings to canonical single-word labels in REAR_ASSET_TEXTURES."""
     if not texture_str or not isinstance(texture_str, str):
         return ""
-    s_clean = re.sub(r"\s+", " ", texture_str.strip())
+    s_clean = _APP_WS_RE.sub(" ", texture_str.strip())
     s_low = s_clean.lower()
     if s_low in ("", "unknown", "none", "null", "n/a", "auto", "__auto__"):
         return ""
@@ -1038,11 +1056,11 @@ def normalize_rear_texture(texture_str: Any, size_tier: str = "") -> str:
         return REAR_TEXTURE_SYNONYMS[s_low]
 
     # Do not confuse size labels ('flat', 'compact', 'shapely', 'plump', 'bountiful') as textures unless a texture keyword appears
-    for syn_k, canon_v in REAR_TEXTURE_SYNONYMS.items():
-        if re.search(rf"\b{re.escape(syn_k)}\b", s_low):
+    for syn_re, canon_v in _REAR_SYNONYM_PATTERNS:
+        if syn_re.search(s_low):
             return canon_v
-    for tex_l, canon_v in canonical_lower.items():
-        if re.search(rf"\b{re.escape(tex_l)}\b", s_low):
+    for tex_re, canon_v in _REAR_CANON_PATTERNS:
+        if tex_re.search(s_low):
             return canon_v
     return ""
 
@@ -1052,9 +1070,9 @@ def strip_rear_texture_from_size(size_str: Any) -> str:
     s = str(size_str or "").strip()
     if not s or s.lower() in ("none", "unknown", "null", "n/a", "auto", "__auto__"):
         return ""
-    s = re.sub(r"^\((.*?)\)$", r"\1", s).strip()
+    s = _APP_OUTER_PAREN_RE.sub(r"\1", s).strip()
 
-    paren_m = re.search(r"\s*\(([^()]+)\)\s*$", s)
+    paren_m = _APP_TRAILING_PAREN_RE.search(s)
     if paren_m and normalize_rear_texture(paren_m.group(1)):
         s = s[:paren_m.start()].strip()
 
@@ -1078,8 +1096,8 @@ def classify_rear_size_tier(size_str: Any) -> str:
     if not s or s.lower() in ("none", "unknown", "null", "n/a", "auto", "__auto__"):
         return "average"
 
-    s = re.sub(r"^\((.*?)\)$", r"\1", s).strip()
-    paren_m = re.search(r"\s*\(([^()]+)\)\s*$", s)
+    s = _APP_OUTER_PAREN_RE.sub(r"\1", s).strip()
+    paren_m = _APP_TRAILING_PAREN_RE.search(s)
     if paren_m and normalize_rear_texture(paren_m.group(1)):
         s = s[:paren_m.start()].strip()
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 from .constants import *
+import functools
 import hashlib
 import json
 import re
@@ -32,9 +33,23 @@ def _load_seeds() -> Dict[str, Any]:
             _LOCATION_SEEDS_CACHE = {}
     return _LOCATION_SEEDS_CACHE
 
+_SLUG_STRIP_RE = re.compile(r"[^\w\s-]")
+_SLUG_SPACE_RE = re.compile(r"[-\s]+")
+_PROP_SPLIT_RE = re.compile(r"[\s_-]+")
+_CTRL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]+")
+_WS_COLLAPSE_RE = re.compile(r"\s+")
+
+
+@functools.lru_cache(maxsize=8192)
+def _slugify_location_cached(low_text: str) -> str:
+    cleaned = _SLUG_STRIP_RE.sub("", low_text).strip()
+    return _SLUG_SPACE_RE.sub("_", cleaned) or "loc"
+
+
 def slugify_location(text: str) -> str:
-    cleaned = re.sub(r"[^\w\s-]", "", str(text or "").lower()).strip()
-    return re.sub(r"[-\s]+", "_", cleaned) or "loc"
+    if not text:
+        return "loc"
+    return _slugify_location_cached(str(text).lower())
 
 _slugify = slugify_location
 
@@ -56,7 +71,7 @@ def _looks_like_prop_slug(text: str) -> bool:
 
 def _format_prop_slug_display(fp_clean: str) -> str:
     all_upper = fp_clean.isupper()
-    words = [w for w in re.split(r"[\s_-]+", fp_clean.strip()) if w]
+    words = [w for w in _PROP_SPLIT_RE.split(fp_clean.strip()) if w]
     out: list[str] = []
     for w in words:
         stem, sep, tail = w.partition("'")
@@ -99,7 +114,12 @@ def _get_seed_prop_slug_map(scenario_key: str = "") -> Dict[str, str]:
         scen_data = get_scenario_seed_data(scenario_key)
         _collect_props_from_seed_obj(scen_data, slug_map)
     if not slug_map:
-        _collect_props_from_seed_obj(seeds, slug_map)
+        all_cached = _SEED_PROP_SLUG_CACHE.get("__all__")
+        if all_cached is None:
+            all_cached = {}
+            _collect_props_from_seed_obj(seeds, all_cached)
+            _SEED_PROP_SLUG_CACHE["__all__"] = all_cached
+        slug_map = all_cached
     _SEED_PROP_SLUG_CACHE[cache_key] = slug_map
     return slug_map
 
@@ -114,8 +134,8 @@ def humanize_focal_point(
     char_name: str = "",
 ) -> str:
     """Resolve raw prop slugs to their canonical display labels while preserving prose focal points."""
-    raw_clean = re.sub(r"[\x00-\x1f\x7f]+", " ", str(raw_value or ""))
-    raw_clean = re.sub(r"\s+", " ", raw_clean).strip()[:100].strip()
+    raw_clean = _CTRL_CHAR_RE.sub(" ", str(raw_value or ""))
+    raw_clean = _WS_COLLAPSE_RE.sub(" ", raw_clean).strip()[:100].strip()
     if not raw_clean:
         return ""
 
@@ -1375,13 +1395,13 @@ def get_session_player_house_name(session_id: int = 0, char_name: str = "", scen
         try:
             members = db.get_session_members(session_id)
             if members:
-                char = db.get_character(members[0])
+                char = db.get_character(members[0], include_overrides=False)
                 if char and char.get("name"):
                     clean_name = char["name"].strip()
             if not clean_name:
-                sess = db.get_session(session_id)
+                sess = db.get_session_meta(session_id)
                 if sess and sess.get("host_user_id"):
-                    char = db.get_character(sess["host_user_id"])
+                    char = db.get_character(sess["host_user_id"], include_overrides=False)
                     if char and char.get("name"):
                         clean_name = char["name"].strip()
         except Exception:
@@ -1592,13 +1612,13 @@ def get_session_player_desk_name(session_id: int = 0, char_name: str = "") -> st
         try:
             members = db.get_session_members(session_id)
             if members:
-                char = db.get_character(members[0])
+                char = db.get_character(members[0], include_overrides=False)
                 if char and char.get("name"):
                     clean_name = char["name"].strip()
             if not clean_name:
-                sess = db.get_session(session_id)
+                sess = db.get_session_meta(session_id)
                 if sess and sess.get("host_user_id"):
-                    char = db.get_character(sess["host_user_id"])
+                    char = db.get_character(sess["host_user_id"], include_overrides=False)
                     if char and char.get("name"):
                         clean_name = char["name"].strip()
         except Exception:
@@ -2605,14 +2625,14 @@ def compute_node_active_quest_signature(
         pass
 
     try:
-        with db.get_conn() as conn:
-            q_rows = conn.execute(
-                "SELECT quest_id, sub_objectives_json FROM quests WHERE session_id = ? AND status = 'Active'",
-                (int(session_id),),
-            ).fetchall()
-        for qr in q_rows:
-            qid = str(qr["quest_id"] or "")
-            raw_subs = qr["sub_objectives_json"] or "[]"
+        active_quests = db.get_session_quests(int(session_id), status="Active", resolve_schedule=False) or []
+        for qr in active_quests:
+            if not isinstance(qr, Mapping):
+                continue
+            qid = str(qr.get("quest_id") or "")
+            raw_subs = qr.get("sub_objectives")
+            if raw_subs is None:
+                raw_subs = qr.get("sub_objectives_json") or "[]"
             try:
                 subs = json.loads(raw_subs) if isinstance(raw_subs, str) else list(raw_subs or [])
             except Exception:

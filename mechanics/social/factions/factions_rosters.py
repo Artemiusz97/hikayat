@@ -226,7 +226,7 @@ def sync_faction_rosters_with_contacts(session_id: int) -> list[dict]:
     if not factions:
         return []
 
-    sess = db.get_session(session_id)
+    sess = db.get_session_meta(session_id)
     scen_key = sess.get("scenario", "fantasy") if sess else "fantasy"
     from content import scenario_data as _sd_sync
     is_school = is_school_scenario(scen_key) or _sd_sync.is_anomalous_high_school_scenario(scen_key)
@@ -284,6 +284,7 @@ def sync_faction_rosters_with_contacts(session_id: int) -> list[dict]:
         fac_name = fac_name_orig.lower()
         roster_modified = False
         displaced_off_roster = set()
+        changed_member_names: set[str] = set()
 
         # 1. Self-heal student faction rosters if they contain Faculty or wrong-club entries (e.g. Martial Arts in Drama Club)
         if is_school and school_roster and is_school_club_faction(f):
@@ -317,6 +318,11 @@ def sync_faction_rosters_with_contacts(session_id: int) -> list[dict]:
                     if rebuilt and len(rebuilt) == len(roster):
                         roster = rebuilt
                         roster_modified = True
+                        changed_member_names.update(
+                            str(re_item.get("name") or "").strip().lower()
+                            for re_item in roster
+                            if re_item.get("name")
+                        )
 
         # 2. Match contacts to ranks in this faction
         contact_by_rank: dict[int, dict] = {}
@@ -392,6 +398,7 @@ def sync_faction_rosters_with_contacts(session_id: int) -> list[dict]:
                         r_entry["name"] = new_name
                         r_entry["is_vacant"] = False
                         roster_modified = True
+                        changed_member_names.add(new_low)
                     assigned_names_low.add(new_low)
                 else:
                     if carry_over_name and carry_over_name.lower() not in assigned_names_low and carry_over_name.lower() not in contact_names_low:
@@ -400,6 +407,7 @@ def sync_faction_rosters_with_contacts(session_id: int) -> list[dict]:
                             r_entry["name"] = carry_over_name
                             r_entry["is_vacant"] = False
                             roster_modified = True
+                            changed_member_names.add(carry_over_name.lower())
                         assigned_names_low.add(carry_over_name.lower())
                         carry_over_name = next_carry
                     else:
@@ -408,6 +416,23 @@ def sync_faction_rosters_with_contacts(session_id: int) -> list[dict]:
 
             if carry_over_name and carry_over_name.lower() not in assigned_names_low:
                 displaced_off_roster.add(carry_over_name.lower())
+
+        for r_entry in roster:
+            m_name = str(r_entry.get("name") or "").strip()
+            if not m_name or r_entry.get("is_vacant") or r_entry.get("is_player"):
+                continue
+            if not r_entry.get("race"):
+                m_low = m_name.lower()
+                if m_low in dir_by_name and dir_by_name[m_low].get("race"):
+                    r_entry["race"] = dir_by_name[m_low]["race"]
+                else:
+                    c_match = next((c for c in contacts if c.get("name", "").strip().lower() == m_low), None)
+                    if c_match and c_match.get("race"):
+                        r_entry["race"] = c_match["race"]
+                    else:
+                        from mechanics.characters.races import normalize_race
+                        r_entry["race"] = normalize_race("", scen_key=scen_key, seed=f"{session_id}:officer:{m_low}")
+                roster_modified = True
 
         if roster_modified:
             f["leadership_roster"] = roster
@@ -420,17 +445,6 @@ def sync_faction_rosters_with_contacts(session_id: int) -> list[dict]:
             if not m_name or r_entry.get("is_vacant") or r_entry.get("is_player"):
                 continue
             m_low = m_name.lower()
-            if not r_entry.get("race"):
-                if m_low in dir_by_name and dir_by_name[m_low].get("race"):
-                    r_entry["race"] = dir_by_name[m_low]["race"]
-                else:
-                    c_match = next((c for c in contacts if c.get("name", "").strip().lower() == m_low), None)
-                    if c_match and c_match.get("race"):
-                        r_entry["race"] = c_match["race"]
-                    else:
-                        from mechanics.characters.races import normalize_race
-                        r_entry["race"] = normalize_race("", scen_key=scen_key, seed=f"{session_id}:officer:{m_low}")
-                roster_modified = True
             r_title = r_entry.get("title", "Member")
             generic_desc = f"{r_title} of {fac_name_orig}."
 
@@ -456,7 +470,7 @@ def sync_faction_rosters_with_contacts(session_id: int) -> list[dict]:
                     desc_to_write = ""  # Preserves existing rich description via COALESCE(NULLIF(?, ''), description)
 
             matched_c = contact_by_rank.get(r_entry.get("rank", 0))
-            if roster_modified or should_update_lb:
+            if should_update_lb or m_low in changed_member_names:
                 try:
                     from mechanics.characters.persona import infer_contact_gender
                     m_gender = r_entry.get("gender") or (matched_c.get("gender") if matched_c else None) or infer_contact_gender({"name": m_name}) or "female"

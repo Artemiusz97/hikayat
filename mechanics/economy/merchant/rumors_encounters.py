@@ -199,8 +199,21 @@ _ALLOWED_MERCHANT_ENCOUNTER_REASONS: frozenset[str] = frozenset({
 
 
 def apply_merchant_encounter_result(session_id: int, encounter: dict | list | None) -> dict:
-    session = db.get_session(session_id)
-    merchant = (session.get("merchant") if session else None) or {"available": False, "flavor_name": "", "tier": 1, "inventory": []}
+    session = db.get_session_meta(session_id) if session_id else None
+    prev_merchant_raw: str | None = None
+    prev_merchant_dict: dict | None = None
+    if session_id:
+        with db.get_conn() as conn:
+            m_row = conn.execute("SELECT merchant_json FROM sessions WHERE id=?", (session_id,)).fetchone()
+            if m_row and m_row["merchant_json"]:
+                prev_merchant_raw = m_row["merchant_json"] if isinstance(m_row["merchant_json"], str) else json.dumps(m_row["merchant_json"])
+                try:
+                    parsed_m = json.loads(prev_merchant_raw)
+                    if isinstance(parsed_m, dict):
+                        prev_merchant_dict = parsed_m
+                except Exception:
+                    prev_merchant_dict = None
+    merchant = dict(prev_merchant_dict) if prev_merchant_dict else {"available": False, "flavor_name": "", "tier": 1, "inventory": []}
     if isinstance(encounter, list):
         encounter = encounter[0] if encounter and isinstance(encounter[0], dict) else {}
     elif not isinstance(encounter, dict):
@@ -259,5 +272,7 @@ def apply_merchant_encounter_result(session_id: int, encounter: dict | list | No
     merchant["is_faction_quartermaster"] = False
     merchant["flavor_name"] = encounter.get("name", "") if present else ""
     merchant["flavor_description"] = encounter.get("description", "") if present else ""
-    db.save_merchant_state(session_id, merchant)
+    new_merchant_json = json.dumps(merchant)
+    if new_merchant_json != prev_merchant_raw and (prev_merchant_dict is None or merchant != prev_merchant_dict):
+        db.save_merchant_state(session_id, merchant)
     return merchant

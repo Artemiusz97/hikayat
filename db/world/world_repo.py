@@ -166,81 +166,107 @@ def upsert_lorebook_entity(session_id: int, entity_type: str, name: str,
                 (session_id, entity_type, name, description, disposition or "neutral",
                  faction, traits_json, motivation or "", mannerisms or "", gender, race or "", app_json, status, time.time()))
 
+def _load_raw_lorebook(session_id: int, conn: Any = None) -> list[dict[str, Any]]:
+    """Canonical UoW-cached loader for all lorebook rows in `session_id` (ordered by updated_at)."""
+    if not session_id:
+        return []
+    sid = int(session_id)
+    cache_key = ("raw_lorebook", sid)
+    hit, cached = uow_cache_get(cache_key, conn=conn)
+    if hit:
+        return uow_fast_copy(cached)
+
+    def _run(c: Any) -> list[dict[str, Any]]:
+        rows = c.execute(
+            "SELECT * FROM lorebook WHERE session_id=? ORDER BY updated_at",
+            (sid,),
+        ).fetchall()
+        res = [dict(r) for r in rows]
+        uow_cache_set(cache_key, uow_fast_copy(res), conn=c)
+        return res
+
+    if conn is not None:
+        return _run(conn)
+    with get_conn() as c:
+        return _run(c)
+
+
+def _hydrate_lorebook_row(d_in: dict[str, Any]) -> dict[str, Any]:
+    d = dict(d_in)
+    traits_val = d.get("traits", "[]")
+    if isinstance(traits_val, str):
+        try:
+            d["traits"] = json.loads(traits_val)
+        except Exception:
+            d["traits"] = []
+    elif not isinstance(traits_val, list):
+        d["traits"] = []
+    try:
+        d["appearance"] = json.loads(d.get("appearance_json") or "{}")
+    except Exception:
+        d["appearance"] = {}
+    return d
+
+
 def get_lorebook(session_id: int) -> dict:
-    with get_conn() as conn:
-        rows = conn.execute("SELECT * FROM lorebook WHERE session_id=? ORDER BY updated_at",
-                             (session_id,)).fetchall()
+    if session_id:
+        hit, cached = uow_cache_get(("lorebook", int(session_id)))
+        if hit:
+            return uow_fast_copy(cached)
+    rows = _load_raw_lorebook(session_id) if session_id else []
     grouped = {"person": [], "place": [], "faction": []}
     for r in rows:
-        d = dict(r)
-        traits_val = d.get("traits", "[]")
-        if isinstance(traits_val, str):
-            try:
-                d["traits"] = json.loads(traits_val)
-            except Exception:
-                d["traits"] = []
-        elif not isinstance(traits_val, list):
-            d["traits"] = []
-        try:
-            d["appearance"] = json.loads(d.get("appearance_json") or "{}")
-        except Exception:
-            d["appearance"] = {}
-        grouped.setdefault(r["entity_type"], []).append(d)
+        d = _hydrate_lorebook_row(r)
+        grouped.setdefault(r.get("entity_type"), []).append(d)
+    if session_id:
+        uow_cache_set(("lorebook", int(session_id)), uow_fast_copy(grouped))
     return grouped
+
 
 def get_lorebook_entity(session_id: int, name: str) -> dict | None:
     """Returns a specific lorebook entity by name (case-insensitive) for a session."""
     if not name or not session_id:
         return None
     clean_name = str(name).strip().lower()
-    with get_conn() as conn:
-        r = conn.execute(
-            """SELECT * FROM lorebook WHERE session_id=? AND (
-                   lower(name)=? OR
-                   lower(name) LIKE ? OR
-                   ? LIKE (lower(name) || '%')
-               ) ORDER BY id DESC LIMIT 1""",
-            (session_id, clean_name, f"%{clean_name}%", clean_name)
-        ).fetchone()
-        if not r:
-            return None
-        d = dict(r)
-        traits_val = d.get("traits", "[]")
-        if isinstance(traits_val, str):
-            try:
-                d["traits"] = json.loads(traits_val)
-            except Exception:
-                d["traits"] = []
-        elif not isinstance(traits_val, list):
-            d["traits"] = []
-        try:
-            d["appearance"] = json.loads(d.get("appearance_json") or "{}")
-        except Exception:
-            d["appearance"] = {}
-        return d
+    cache_key = ("lorebook_entity", int(session_id), clean_name)
+    hit, cached = uow_cache_get(cache_key)
+    if hit:
+        return uow_fast_copy(cached)
+    rows = _load_raw_lorebook(session_id)
+    matched = [
+        r
+        for r in rows
+        if (nm_low := str(r.get("name") or "").lower()) == clean_name
+        or clean_name in nm_low
+        or clean_name.startswith(nm_low)
+    ]
+    if not matched:
+        uow_cache_set(cache_key, None)
+        return None
+    best = max(matched, key=lambda r: int(r.get("id") or 0))
+    d = _hydrate_lorebook_row(best)
+    uow_cache_set(cache_key, uow_fast_copy(d))
+    return d
 
 def get_known_world_data(session_id: int) -> dict:
     """Batches fetching of lorebook, contacts, and factions
     in a single database connection pass for optimal prompt building performance."""
+    from ..social import get_factions
+
     with get_conn() as conn:
-        lore_rows = conn.execute(
-            "SELECT entity_type, name, description, disposition, race, traits, motivation, mannerisms, appearance_json, embedding_json FROM lorebook WHERE session_id=? ORDER BY updated_at DESC",
-            (session_id,)
-        ).fetchall()
-        
+        lore_rows = sorted(
+            _load_raw_lorebook(session_id, conn=conn),
+            key=lambda r: float(r.get("updated_at") or 0.0),
+            reverse=True,
+        )
         contact_rows = conn.execute(
             "SELECT * FROM contacts WHERE session_id=? ORDER BY updated_at DESC",
             (session_id,)
         ).fetchall()
-        
-        faction_rows = conn.execute(
-            "SELECT * FROM factions WHERE session_id=? ORDER BY updated_at DESC",
-            (session_id,)
-        ).fetchall()
 
-    lore = {"place": [], "person": [], "faction": []}
-    for r in lore_rows:
-        d = dict(r)
+    lore = {"place": [], "person": [], "faction": [], "world_lore": []}
+    for d in lore_rows:
+        d = dict(d)
         if d.get("traits"):
             try:
                 d["traits"] = json.loads(d["traits"]) if isinstance(d["traits"], str) else d["traits"]
@@ -284,7 +310,7 @@ def get_known_world_data(session_id: int) -> dict:
             d["appearance"] = {}
         contacts.append(d)
 
-    factions = [db._parse_faction_row(dict(r)) for r in faction_rows]
+    factions = get_factions(session_id)
 
     return {
         "lore": lore,
@@ -519,12 +545,19 @@ def _synthesize_session_locations_from_world_nodes(
 
 def get_session_locations(session_id: int) -> list[dict]:
     """Retrieve all locations registered for a session (authoritative world_nodes in Epoch 2, session_locations fallback in Epoch 1)."""
+    if session_id:
+        hit, cached = uow_cache_get(("session_locations", int(session_id)))
+        if hit:
+            return [dict(loc) for loc in cached]
+    result: list[dict]
     epoch = get_session_schema_epoch(session_id)
     if epoch >= 2:
         nodes = get_session_world_nodes(session_id)
         if nodes:
             synthesized = _synthesize_session_locations_from_world_nodes(session_id, nodes)
             if synthesized:
+                if session_id:
+                    uow_cache_set(("session_locations", int(session_id)), [dict(loc) for loc in synthesized])
                 return synthesized
 
     with get_conn() as conn:
@@ -533,11 +566,17 @@ def get_session_locations(session_id: int) -> list[dict]:
             (session_id,)
         ).fetchall()
         if rows:
-            return [dict(r) for r in rows]
+            result = [dict(r) for r in rows]
+            if session_id:
+                uow_cache_set(("session_locations", int(session_id)), [dict(loc) for loc in result])
+            return result
 
     # Fallback: synthesize 3-tier location records directly from world_nodes
     nodes = get_session_world_nodes(session_id)
-    return _synthesize_session_locations_from_world_nodes(session_id, nodes)
+    result = _synthesize_session_locations_from_world_nodes(session_id, nodes)
+    if session_id:
+        uow_cache_set(("session_locations", int(session_id)), [dict(loc) for loc in result])
+    return result
 
 
 # =========================================================================
@@ -619,10 +658,31 @@ def _resolve_school_fallback_row(conn, session_id: int, node_id: str, select_col
     return None, ""
 
 
+def _lookup_world_node_in_map(nodes_by_id: dict[str, dict], node_id: str) -> dict | None:
+    hit = nodes_by_id.get(node_id)
+    if hit is not None:
+        return dict(hit)
+    alias = _LEGACY_NODE_ID_ALIASES.get(node_id)
+    if alias and alias in nodes_by_id:
+        return dict(nodes_by_id[alias])
+    for cand in _SCHOOL_CLUB_NODE_ID_FALLBACKS.get(str(node_id or "").lower(), ()):
+        if cand in nodes_by_id:
+            return dict(nodes_by_id[cand])
+    return None
+
+
 def get_world_node(session_id: int, node_id: str, conn: Any = None) -> dict | None:
     """Retrieves a single world_node row by node_id."""
     if not node_id:
         return None
+    sid = int(session_id or 0)
+    if is_in_uow() or conn is None:
+        hit, nodes_by_id = uow_cache_get(("world_nodes_by_id", sid), conn=conn)
+        if hit:
+            return _lookup_world_node_in_map(nodes_by_id, node_id)
+        if is_in_uow():
+            _nodes_ro, by_id_ro = _get_session_world_nodes_ro(sid, conn=conn)
+            return _lookup_world_node_in_map(by_id_ro, node_id)
     ctx = nullcontext(conn) if conn is not None else get_conn()
     with ctx as c:
         row = c.execute(
@@ -643,6 +703,17 @@ def get_world_node_state(session_id: int, node_id: str) -> dict:
     """Retrieves state_json for a node as a dict (default {})."""
     if not session_id or not node_id:
         return {}
+    if is_in_uow():
+        hit_map, _ = uow_cache_get(("world_nodes_by_id", int(session_id)))
+        if hit_map:
+            node = get_world_node(session_id, node_id)
+            raw_st = node.get("state_json") if node else None
+            if not raw_st:
+                return {}
+            try:
+                return json.loads(raw_st) if isinstance(raw_st, str) else uow_fast_copy(dict(raw_st))
+            except Exception:
+                return {}
     with get_conn() as conn:
         row = conn.execute(
             "SELECT state_json FROM world_nodes WHERE session_id = ? AND node_id = ?",
@@ -733,11 +804,17 @@ def get_session_schema_epoch(session_id: int) -> int:
     """
     if not session_id:
         return 2
+    sid = int(session_id)
+    hit, cached = uow_cache_get(("session_schema_epoch", sid))
+    if hit:
+        return cached
+    epoch_val = 2
     with get_conn() as conn:
         row = conn.execute("SELECT schema_epoch FROM sessions WHERE id = ?", (session_id,)).fetchone()
         if row is not None:
-            return int(row["schema_epoch"] or 1)
-    return 2
+            epoch_val = int(row["schema_epoch"] or 1)
+    uow_cache_set(("session_schema_epoch", sid), epoch_val)
+    return epoch_val
 
 
 def set_session_schema_epoch(session_id: int, epoch: int = 2) -> None:
@@ -748,15 +825,30 @@ def set_session_schema_epoch(session_id: int, epoch: int = 2) -> None:
         conn.execute("UPDATE sessions SET schema_epoch = ? WHERE id = ?", (epoch, session_id))
 
 
-def get_session_world_nodes(session_id: int, conn: Any = None) -> list[dict]:
-    """Retrieves all spatial graph nodes for a session ordered by hierarchy."""
+def _get_session_world_nodes_ro(session_id: int, conn: Any = None) -> tuple[list[dict], dict[str, dict]]:
+    """Returns cached read-only references `(nodes_list, nodes_by_id)` within active UoW. Callers MUST NOT mutate."""
+    sid = int(session_id or 0)
+    hit_n, cached_n = uow_cache_get(("world_nodes", sid), conn=conn)
+    hit_m, cached_m = uow_cache_get(("world_nodes_by_id", sid), conn=conn)
+    if hit_n and hit_m and isinstance(cached_n, list) and isinstance(cached_m, dict):
+        return cached_n, cached_m
     ctx = nullcontext(conn) if conn is not None else get_conn()
     with ctx as c:
         rows = c.execute(
             "SELECT * FROM world_nodes WHERE session_id = ? ORDER BY id ASC",
-            (session_id,)
+            (session_id,),
         ).fetchall()
-        return [dict(r) for r in rows]
+        nodes = [dict(r) for r in rows]
+        by_id = {str(n["node_id"]): n for n in nodes if n.get("node_id")}
+        uow_cache_set(("world_nodes", sid), nodes, conn=c)
+        uow_cache_set(("world_nodes_by_id", sid), by_id, conn=c)
+        return nodes, by_id
+
+
+def get_session_world_nodes(session_id: int, conn: Any = None) -> list[dict]:
+    """Retrieves all spatial graph nodes for a session ordered by hierarchy."""
+    nodes_ro, _ = _get_session_world_nodes_ro(session_id, conn=conn)
+    return [dict(n) for n in nodes_ro]
 
 
 _VALID_SOUND_TRANSMISSIONS: frozenset[str] = frozenset({"open", "muffled", "blocked"})
@@ -1093,6 +1185,10 @@ def get_outgoing_edges(session_id: int, from_node_id: str, include_parent_pathwa
 
 def get_session_world_edges(session_id: int) -> list[dict]:
     """Retrieves all edges defined for a session."""
+    if session_id:
+        hit, cached = uow_cache_get(("world_edges", int(session_id)))
+        if hit:
+            return [dict(e) for e in cached]
     with get_conn() as conn:
         rows = conn.execute(
             "SELECT * FROM world_edges WHERE session_id = ? ORDER BY id ASC",
@@ -1109,26 +1205,29 @@ def get_session_world_edges(session_id: int) -> list[dict]:
             ed["sound_transmission"] = eff_s
             ed["has_sightline"] = eff_v
             out.append(ed)
-        return out
+    if session_id:
+        uow_cache_set(("world_edges", int(session_id)), [dict(e) for e in out])
+    return out
 
 
 def get_node_ancestors(session_id: int, node_id: str) -> list[dict]:
     """Traverses parent_id pointers up to the root zone node."""
     if not session_id or not node_id:
         return []
-    with get_conn() as conn:
-        rows = conn.execute(
-            "SELECT * FROM world_nodes WHERE session_id = ?",
-            (session_id,),
-        ).fetchall()
-    by_id = {str(r["node_id"]): dict(r) for r in rows if r["node_id"]}
+    sid = int(session_id)
+    nid_str = str(node_id)
+    anc_key = ("world_node_ancestors", sid, nid_str)
+    hit, cached = uow_cache_get(anc_key)
+    if hit:
+        return [dict(a) for a in cached]
+    _nodes_ro, by_id = _get_session_world_nodes_ro(sid)
 
     def _lookup(nid: str) -> dict | None:
         if not nid:
             return None
-        hit = by_id.get(nid)
-        if hit is not None:
-            return hit
+        hit_n = by_id.get(nid)
+        if hit_n is not None:
+            return hit_n
         alias = _LEGACY_NODE_ID_ALIASES.get(nid)
         if alias and alias in by_id:
             return by_id[alias]
@@ -1138,7 +1237,7 @@ def get_node_ancestors(session_id: int, node_id: str) -> list[dict]:
         return None
 
     ancestors: list[dict] = []
-    curr = _lookup(node_id)
+    curr = _lookup(nid_str)
     visited: set[str] = set()
     while curr and curr.get("parent_id"):
         p_id = curr["parent_id"]
@@ -1151,7 +1250,8 @@ def get_node_ancestors(session_id: int, node_id: str) -> list[dict]:
             curr = p_node
         else:
             break
-    return ancestors
+    uow_cache_set(anc_key, ancestors)
+    return [dict(a) for a in ancestors]
 
 
 def is_descendant_of(session_id: int, node_id: str, ancestor_id: str) -> bool:
@@ -1181,6 +1281,11 @@ def is_node_or_parent_transit_hub(session_id: int, node_id: str) -> bool:
 from .world_constants import _LEGACY_NODE_ID_ALIASES
 
 
+_LOC_EMOJI_RE = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u2793\u2795-\u27BF\uFE0F\u200D]+")
+_LOC_WS_RE = re.compile(r"\s{2,}")
+_LOC_SPLIT_RE = re.compile(r"\s*(?:➔|->|>|/)\s*")
+
+
 def resolve_node_id_from_location(
     session_id: int,
     location_str: str,
@@ -1195,45 +1300,70 @@ def resolve_node_id_from_location(
     """
     if not session_id or not location_str:
         return None
-    loc_clean = re.sub(r"[\U0001F300-\U0001FAFF\u2600-\u2793\u2795-\u27BF\uFE0F\u200D]+", "", str(location_str or ""))
-    loc_clean = re.sub(r"\s{2,}", " ", loc_clean).strip()
+    loc_clean = _LOC_EMOJI_RE.sub("", str(location_str or ""))
+    loc_clean = _LOC_WS_RE.sub(" ", loc_clean).strip()
     if not loc_clean:
         return None
 
-    # 1. Exact node_id match
-    direct = get_world_node(session_id, loc_clean)
-    if direct:
-        return direct["node_id"]
+    cache_key = (
+        "resolve_node_id",
+        int(session_id),
+        loc_clean,
+        bool(prefer_facility),
+        str(preferred_realm_id or "").strip(),
+    )
+    hit, cached_nid = uow_cache_get(cache_key)
+    if hit:
+        return cached_nid
+
+    def _cache_and_return(nid: str | None) -> str | None:
+        uow_cache_set(cache_key, nid)
+        return nid
+
+    nodes, nodes_by_id = _get_session_world_nodes_ro(session_id)
+    if not nodes:
+        return _cache_and_return(None)
+
+    # 1. Exact node_id match (skip DB lookup when string contains tier arrows or whitespace)
+    if not any(arrow in loc_clean for arrow in ("➔", "->", ">")) and not any(ch.isspace() for ch in loc_clean):
+        if loc_clean in nodes_by_id:
+            return _cache_and_return(nodes_by_id[loc_clean]["node_id"])
+        alias_direct = _LEGACY_NODE_ID_ALIASES.get(loc_clean)
+        if alias_direct and alias_direct in nodes_by_id:
+            return _cache_and_return(nodes_by_id[alias_direct]["node_id"])
+        for cand in _SCHOOL_CLUB_NODE_ID_FALLBACKS.get(loc_clean.lower(), ()):
+            if cand in nodes_by_id:
+                return _cache_and_return(nodes_by_id[cand]["node_id"])
 
     alias_id = _LEGACY_NODE_ID_ALIASES.get(loc_clean.lower())
     if alias_id:
+        if alias_id in nodes_by_id:
+            return _cache_and_return(nodes_by_id[alias_id]["node_id"])
         aliased = get_world_node(session_id, alias_id)
         if aliased:
-            return aliased["node_id"]
+            return _cache_and_return(aliased["node_id"])
 
     fb_candidates = _SCHOOL_CLUB_NODE_ID_FALLBACKS.get(loc_clean.lower())
     if fb_candidates:
         for fb_id in fb_candidates:
+            if fb_id in nodes_by_id:
+                return _cache_and_return(nodes_by_id[fb_id]["node_id"])
             fb_node = get_world_node(session_id, fb_id)
             if fb_node:
-                return fb_node["node_id"]
-
-    nodes = get_session_world_nodes(session_id)
-    if not nodes:
-        return None
+                return _cache_and_return(fb_node["node_id"])
 
     # Check if exact node_id match exists in nodes
+    loc_clean_low = loc_clean.lower()
     for n in nodes:
-        if n["node_id"].lower() == loc_clean.lower():
-            return n["node_id"]
+        if n["node_id"].lower() == loc_clean_low:
+            return _cache_and_return(n["node_id"])
 
-    parts = [p.strip() for p in re.split(r"\s*(?:➔|->|>|/)\s*", loc_clean) if p.strip()]
+    parts = [p.strip() for p in _LOC_SPLIT_RE.split(loc_clean) if p.strip()]
     leaf_name = parts[-1].lower() if parts else ""
     prim_name = parts[1].lower() if len(parts) >= 2 else (parts[0].lower() if parts else "")
     tier0_name = parts[0].lower() if parts else ""
 
     from mechanics.world.locations.realms import get_node_realm_id_in_memory
-    nodes_by_id = {n["node_id"]: n for n in nodes if n.get("node_id")}
 
     _legacy_display_aliases = {
         "torii-crowned spirit courtyard": "sub_kitsune_inner_plaza",
@@ -1242,9 +1372,9 @@ def resolve_node_id_from_location(
         "kampung kayangan — hidden bunian village": "loc_hidden_bunian_village",
     }
     if not prefer_facility and leaf_name in _legacy_display_aliases and _legacy_display_aliases[leaf_name] in nodes_by_id:
-        return _legacy_display_aliases[leaf_name]
+        return _cache_and_return(_legacy_display_aliases[leaf_name])
     if prim_name in _legacy_display_aliases and _legacy_display_aliases[prim_name] in nodes_by_id:
-        return _legacy_display_aliases[prim_name]
+        return _cache_and_return(_legacy_display_aliases[prim_name])
 
     # If tier0 explicitly names a REALM (e.g. "The Abyssal Underworld ➔ ..."), prefer that realm if preferred_realm_id wasn't forced
     eff_pref_realm = str(preferred_realm_id or "").strip()
@@ -1329,13 +1459,13 @@ def resolve_node_id_from_location(
 
     if eff_pref_realm:
         in_realm = [n for n in nodes if get_node_realm_id_in_memory(n["node_id"], nodes_by_id) == eff_pref_realm]
-        hit = _resolve_against_pool(in_realm)
-        if hit:
-            return hit
+        hit_nid = _resolve_against_pool(in_realm)
+        if hit_nid:
+            return _cache_and_return(hit_nid)
         other_nodes = [n for n in nodes if get_node_realm_id_in_memory(n["node_id"], nodes_by_id) != eff_pref_realm]
-        return _resolve_against_pool(other_nodes)
+        return _cache_and_return(_resolve_against_pool(other_nodes))
 
-    return _resolve_against_pool(nodes)
+    return _cache_and_return(_resolve_against_pool(nodes))
 
 
 def find_shortest_graph_path_minutes(
@@ -1448,11 +1578,7 @@ def get_session_world_nodes_tx(session_id: int, conn: Any = None) -> list[dict]:
     if not session_id:
         return []
     if conn is not None:
-        rows = conn.execute(
-            "SELECT * FROM world_nodes WHERE session_id = ? ORDER BY id ASC",
-            (session_id,),
-        ).fetchall()
-        return [dict(r) for r in rows]
+        return get_session_world_nodes(session_id, conn=conn)
     return get_session_world_nodes(session_id)
 
 
@@ -1461,6 +1587,17 @@ def get_world_node_tx(session_id: int, node_id: str, conn: Any = None) -> dict |
     if not session_id or not node_id:
         return None
     if conn is not None:
+        sid = int(session_id)
+        hit, by_id = uow_cache_get(("world_nodes_by_id", sid), conn=conn)
+        if hit:
+            node = by_id.get(node_id)
+            return dict(node) if node is not None else None
+        if is_in_uow():
+            get_session_world_nodes(sid, conn=conn)
+            hit, by_id = uow_cache_get(("world_nodes_by_id", sid), conn=conn)
+            if hit:
+                node = by_id.get(node_id)
+                return dict(node) if node is not None else None
         row = conn.execute(
             "SELECT * FROM world_nodes WHERE session_id = ? AND node_id = ?",
             (session_id, node_id),

@@ -5,6 +5,7 @@ from game_engine.prompts.turn_context import (
     resolve_target_turn,
 )
 import db
+import json
 import re
 import random
 import logging
@@ -895,6 +896,8 @@ def apply_outcome(
     mp_already_spent: dict | None = None,
     actions: list | None = None,
     ctx: Optional[TurnExecutionContext] = None,
+    defer_social_snapshot: bool = False,
+    deferred_tail_writes: Optional[list] = None,
 ) -> dict:
     """Returns {user_id: [item_name, ...]} -- every item each character gained
     this turn, in the order the LLM listed them (duplicates preserved, so a
@@ -913,6 +916,27 @@ def apply_outcome(
     with db.UnitOfWork() as uow_conn:
         party_uids = [char["user_id"] for char, _ in party]
         session = db.get_session(session_id)
+        _TRACKED_SESS_KEYS = (
+            "previous_node_id",
+            "waiting_outside_companions",
+            "nearby_enemies",
+            "party_npcs",
+            "combat_threat_ledger",
+            "combat_boss_telegraph",
+            "player_resonance_pips",
+            "scene_stage_state",
+            "_active_quest_encounter",
+            "_just_advanced_quest_ids",
+        )
+        _orig_sess_vals: dict[str, Any] = dict(session) if isinstance(session, dict) else {}
+        _orig_sess_dumps: dict[str, str] = (
+            {k: json.dumps(session.get(k), sort_keys=True, default=str) for k in _TRACKED_SESS_KEYS if k in session}
+            if isinstance(session, dict)
+            else {}
+        )
+        _deferred_apply_extra: dict[str, Any] = {}
+        _deferred_apply_cols: dict[str, Any] = {}
+        _deferred_regen_targets: list[tuple[int, Any, Any]] = []
 
         # ── D3 Atomic Commit Step 1: Staged Spatial Graph Unlocks & Key Items ──
         if isinstance(outcome, dict) and isinstance(outcome.get("_staged_spatial_mutations"), dict):
@@ -966,12 +990,16 @@ def apply_outcome(
                         apply_sleep_rest,
                         advance_time,
                     )
-                    def _merge_time_fields_from_db(include_npcs: bool = False):
-                        fresh_s = db.get_session(session_id)
+                    def _merge_time_fields_from_db(include_npcs: bool = False, include_physical: bool = True):
+                        fresh_s = db.get_session_meta(session_id)
                         if isinstance(fresh_s, dict) and isinstance(session, dict):
-                            for _tk in ("current_day", "current_minute", "consecutive_days_awake", "physical_state"):
+                            for _tk in ("current_day", "current_minute", "consecutive_days_awake"):
                                 if _tk in fresh_s:
                                     session[_tk] = fresh_s[_tk]
+                            if include_physical:
+                                fresh_phys = db.get_session_physical_state(session_id)
+                                if fresh_phys is not None:
+                                    session["physical_state"] = fresh_phys
                             if include_npcs and "current_npcs" in fresh_s:
                                 session["current_npcs"] = fresh_s["current_npcs"]
 
@@ -1024,7 +1052,7 @@ def apply_outcome(
                             party_uids=t_uids,
                         )
                         outcome["_time_info"] = tm_info
-                        _merge_time_fields_from_db(include_npcs=False)
+                        _merge_time_fields_from_db(include_npcs=False, include_physical=False)
             except Exception as _tm_e:
                 log.warning("Failed committing staged time op (%s): %s", op_kind, _tm_e)
 
@@ -1070,43 +1098,79 @@ def apply_outcome(
                             db.update_phone_appointment_status(session_id, str(appt_npc_id), "completed")
                     except Exception:
                         pass
-        if isinstance(outcome, dict) and isinstance(outcome.get("_staged_cast_state"), dict) and isinstance(session, dict):
-            try:
-                with db.savepoint(uow_conn, "sp_apply_cast_state"):
-                    from game_engine.npcs.cast_planner import save_cast_state
-                    save_cast_state(session, outcome["_staged_cast_state"], persist_db=True)
-            except Exception as _cs_e:
-                log.warning("Failed committing staged cast_state: %s", _cs_e)
-        if isinstance(outcome, dict) and session_id:
-            _has_loc_stage = bool(
+        _has_loc_stage_check = bool(
+            isinstance(outcome, dict)
+            and (
                 outcome.get("location")
                 or outcome.get("current_node_id")
                 or "focal_point" in outcome
                 or "_staged_waiting_outside_companions" in outcome
                 or "_staged_previous_node_id" in outcome
             )
-            _staged_r_ops = outcome.get("_staged_realm_ops") if isinstance(outcome.get("_staged_realm_ops"), dict) else {}
-            if _has_loc_stage or _staged_r_ops:
+        )
+        _staged_r_ops_check = (
+            outcome.get("_staged_realm_ops")
+            if isinstance(outcome, dict) and isinstance(outcome.get("_staged_realm_ops"), dict)
+            else {}
+        )
+        _staged_cast_extra: dict[str, Any] = {}
+        if isinstance(outcome, dict) and isinstance(outcome.get("_staged_cast_state"), dict) and isinstance(session, dict):
+            try:
+                _prev_cs_dump = json.dumps(session.get("cast_state"), sort_keys=True, default=str)
+                with db.savepoint(uow_conn, "sp_apply_cast_state"):
+                    from game_engine.npcs.cast_planner import save_cast_state
+                    if session_id and (_has_loc_stage_check or _staged_r_ops_check):
+                        save_cast_state(session, outcome["_staged_cast_state"], persist_db=False)
+                        if "cast_state" in session and json.dumps(session.get("cast_state"), sort_keys=True, default=str) != _prev_cs_dump:
+                            _staged_cast_extra["cast_state"] = session["cast_state"]
+                    else:
+                        save_cast_state(session, outcome["_staged_cast_state"], persist_db=False)
+                        if "cast_state" in session and json.dumps(session.get("cast_state"), sort_keys=True, default=str) != _prev_cs_dump:
+                            save_cast_state(session, outcome["_staged_cast_state"], persist_db=True)
+            except Exception as _cs_e:
+                log.warning("Failed committing staged cast_state: %s", _cs_e)
+        if isinstance(outcome, dict) and session_id:
+            _has_loc_stage = _has_loc_stage_check
+            _staged_r_ops = _staged_r_ops_check
+            if _has_loc_stage or _staged_r_ops or _staged_cast_extra:
                 try:
                     with db.savepoint(uow_conn, "sp_apply_realm_ops"):
                         realm_sess_upd: dict[str, Any] = {}
                         if "focal_point" in outcome:
-                            realm_sess_upd["focal_point"] = outcome["focal_point"] or ""
-                        if outcome.get("location"):
+                            _fp_val = outcome["focal_point"] or ""
+                            if _fp_val != (session.get("focal_point") or ""):
+                                realm_sess_upd["focal_point"] = _fp_val
+                        if outcome.get("location") and outcome["location"] != session.get("current_location"):
                             realm_sess_upd["current_location"] = outcome["location"]
-                        if outcome.get("current_node_id"):
+                        if outcome.get("current_node_id") and outcome["current_node_id"] != session.get("current_node_id"):
                             realm_sess_upd["current_node_id"] = outcome["current_node_id"]
-                        _r_extra_upd: dict[str, Any] = {}
+                        _r_extra_upd: dict[str, Any] = dict(_staged_cast_extra)
                         if "_staged_previous_node_id" in outcome:
-                            _r_extra_upd["previous_node_id"] = outcome["_staged_previous_node_id"]
+                            _st_pnid = outcome["_staged_previous_node_id"]
+                            if (
+                                "previous_node_id" not in _orig_sess_dumps
+                                or _st_pnid != _orig_sess_vals.get("previous_node_id")
+                            ):
+                                _r_extra_upd["previous_node_id"] = _st_pnid
                         if "_staged_waiting_outside_companions" in outcome:
-                            _r_extra_upd["waiting_outside_companions"] = list(
-                                outcome.get("_staged_waiting_outside_companions") or []
-                            )
+                            _nxt_woc = list(outcome.get("_staged_waiting_outside_companions") or [])
+                            if json.dumps(_nxt_woc, sort_keys=True, default=str) != _orig_sess_dumps.get("waiting_outside_companions"):
+                                _r_extra_upd["waiting_outside_companions"] = _nxt_woc
                         if _r_extra_upd:
                             realm_sess_upd["extra"] = _r_extra_upd
                         if realm_sess_upd:
-                            db.update_session(int(session_id), **realm_sess_upd)
+                            if (
+                                deferred_tail_writes is not None
+                                and not _staged_r_ops
+                                and "current_location" not in realm_sess_upd
+                                and "current_node_id" not in realm_sess_upd
+                            ):
+                                _ru_extra = realm_sess_upd.pop("extra", None)
+                                if isinstance(_ru_extra, dict):
+                                    _deferred_apply_extra.update(_ru_extra)
+                                _deferred_apply_cols.update(realm_sess_upd)
+                            else:
+                                db.update_session(int(session_id), **realm_sess_upd)
 
                         if _staged_r_ops:
                             from mechanics.world.locations.realms import (
@@ -1143,9 +1207,25 @@ def apply_outcome(
                                     persist_db=True,
                                     conn=uow_conn,
                                 )
-                        session = db.get_session(session_id) or session
-                        if ctx is not None:
-                            ctx.invalidate("spatial_graph")
+                            session = db.get_session(session_id) or session
+                            if ctx is not None:
+                                ctx.invalidate("spatial_graph")
+                        elif isinstance(session, dict):
+                            if "focal_point" in outcome:
+                                session["focal_point"] = outcome["focal_point"] or ""
+                            if outcome.get("location"):
+                                session["current_location"] = outcome["location"]
+                            if outcome.get("current_node_id"):
+                                session["current_node_id"] = outcome["current_node_id"]
+                                _upd_wnode = db.get_world_node(int(session_id), str(outcome["current_node_id"]))
+                                if _upd_wnode:
+                                    session["current_world_node"] = _upd_wnode
+                            if "_staged_previous_node_id" in outcome:
+                                session["previous_node_id"] = outcome["_staged_previous_node_id"]
+                            if "_staged_waiting_outside_companions" in outcome:
+                                session["waiting_outside_companions"] = list(
+                                    outcome.get("_staged_waiting_outside_companions") or []
+                                )
                 except (NameError, UnboundLocalError, ImportError, TypeError):
                     raise
                 except Exception as _rlm_err:
@@ -1208,8 +1288,26 @@ def apply_outcome(
                         )
                         if ctx is not None:
                             ctx.invalidate("spatial_graph")
-                    for _se_uid, _se_list in (_pc_ops.get("status_effects_by_uid") or {}).items():
-                        db.set_status_effects(int(_se_uid), list(_se_list))
+                    from content import scenario_data as _pc_sd
+                    _pc_scen_key = str(session.get("scenario") or "fantasy") if isinstance(session, dict) else "fantasy"
+                    if deferred_tail_writes is not None and not _pc_sd.is_anomalous_incursions_scenario(_pc_scen_key):
+                        for _se_uid, _se_list in (_pc_ops.get("status_effects_by_uid") or {}).items():
+                            _matched_cid = None
+                            for _pm_se in (party or ()):
+                                _pc_se = _pm_se[0] if isinstance(_pm_se, (tuple, list)) and _pm_se else _pm_se
+                                if (
+                                    isinstance(_pc_se, dict)
+                                    and _pc_se.get("user_id") is not None
+                                    and int(_pc_se["user_id"]) == int(_se_uid)
+                                ):
+                                    _pc_se["status_effects"] = list(_se_list)
+                                    _matched_cid = _pc_se.get("id")
+                            deferred_tail_writes.append(
+                                ("vitals_status", (int(_se_uid), list(_se_list), session_id, _matched_cid))
+                            )
+                    else:
+                        for _se_uid, _se_list in (_pc_ops.get("status_effects_by_uid") or {}).items():
+                            db.set_status_effects(int(_se_uid), list(_se_list))
                     if "party_npcs" in _pc_ops:
                         db.set_session_party_npcs(session_id, list(_pc_ops["party_npcs"] or []))
                     if _pc_ops.get("rescue_time_delta") is not None:
@@ -1361,7 +1459,8 @@ def apply_outcome(
                 log.warning("Failed committing staged civilian permadeath: %s", _sc_err)
 
         scen_key_curr = session.get("scenario", "fantasy") if session else "fantasy"
-        game_engine._sanitize_outcome_person_names(outcome, session_id, scen_key_curr)
+        if not (isinstance(outcome, dict) and outcome.get("_person_names_sanitized")):
+            game_engine._sanitize_outcome_person_names(outcome, session_id, scen_key_curr)
 
         items_gained_by_user: dict = {}
         _reduce_quests_and_waypoints(session_id, session, party_uids, outcome, actions, items_gained_by_user, ctx=ctx)
@@ -1370,7 +1469,7 @@ def apply_outcome(
         is_combat = bool(outcome and (outcome.get("_combat_log") or outcome.get("_enemy_attack_notice") or game_engine.get_active_enemies(outcome)))
         first_char_id = party[0][0]["id"] if party else 0
         first_char_name = party[0][0].get("name", "Player") if party else "Player"
-        _reduce_vitals_and_inventory(session_id, session, party, outcome, mp_already_spent, scen_key, is_combat, items_gained_by_user, actions=actions)
+        _reduce_vitals_and_inventory(session_id, session, party, outcome, mp_already_spent, scen_key, is_combat, items_gained_by_user, actions=actions, deferred_regen_targets=_deferred_regen_targets, deferred_tail_writes=deferred_tail_writes)
         if isinstance(outcome, dict) and isinstance(outcome.get("_site_items_gained"), dict):
             for _suid, _sitems in outcome["_site_items_gained"].items():
                 if _sitems:
@@ -1412,9 +1511,17 @@ def apply_outcome(
                     scenario_data.is_anomalous_incursions_scenario(scen_key)
                     or (not is_combat and not scenario_data.is_non_combat_scenario(scen_key))
                 ):
-                    for _sc in (db.get_session_characters(session_id) or []):
-                        if isinstance(_sc, dict) and _sc.get("user_id") is not None:
-                            _recovery_chars_by_uid[int(_sc["user_id"])] = _sc
+                    if not scenario_data.is_anomalous_incursions_scenario(scen_key):
+                        for _pm_e in (party or ()):
+                            _pc_e = _pm_e[0] if isinstance(_pm_e, (tuple, list)) and _pm_e else _pm_e
+                            if isinstance(_pc_e, dict) and _pc_e.get("user_id") is not None:
+                                _recovery_chars_by_uid[int(_pc_e["user_id"])] = _pc_e
+                    if scenario_data.is_anomalous_incursions_scenario(scen_key) or any(
+                        int(_pu) not in _recovery_chars_by_uid for _pu in party_uids
+                    ):
+                        for _sc in (db.get_session_characters(session_id) or []):
+                            if isinstance(_sc, dict) and _sc.get("user_id") is not None:
+                                _recovery_chars_by_uid[int(_sc["user_id"])] = _sc
 
                 if scenario_data.is_anomalous_incursions_scenario(scen_key) and party_uids and not (isinstance(outcome, dict) and outcome.get("_anomalous_extracted")):
                     downed_uids = [
@@ -1497,8 +1604,20 @@ def apply_outcome(
             log.warning("Failed 0-HP recovery check: %s", e)
 
         _reduce_media_capture(session_id, session, party, outcome, actions, scen_key, items_gained_by_user)
-        _reduce_entities_and_gifts(session_id, session, outcome, party, actions, is_combat, scen_key)
-        _reduce_social_and_milestones(session_id, session, party, outcome, actions, scen_key, items_gained_by_user, first_char_id, first_char_name)
+        _reduce_entities_and_gifts(session_id, session, outcome, party, actions, is_combat, scen_key, deferred_regen_targets=_deferred_regen_targets)
+        _reduce_social_and_milestones(
+            session_id,
+            session,
+            party,
+            outcome,
+            actions,
+            scen_key,
+            items_gained_by_user,
+            first_char_id,
+            first_char_name,
+            snapshot_db=False,
+            deferred_tail_writes=deferred_tail_writes,
+        )
         _reduce_factions(session_id, session, outcome, party, first_char_id)
 
         _reduce_deterministic_waypoints(session_id, session, outcome, party_uids, actions, ctx=ctx)
@@ -1511,12 +1630,10 @@ def apply_outcome(
                 ctx.world_stage.just_advanced_quest_ids = list(_just_adv_qids)
             if isinstance(session, dict):
                 session["_just_advanced_quest_ids"] = _just_adv_qids
-            try:
-                with db.savepoint(uow_conn, "sp_apply_quest_adv_meta"):
-                    db.update_session(session_id, extra={"_just_advanced_quest_ids": _just_adv_qids})
-            except Exception:
-                pass
-        _reduce_physical_state_and_memories(session_id, session, outcome, party, scen_key, actions, ctx=ctx)
+            _adv_q_dump = json.dumps(_just_adv_qids, sort_keys=True, default=str)
+            if _adv_q_dump != _orig_sess_dumps.get("_just_advanced_quest_ids"):
+                _deferred_apply_extra["_just_advanced_quest_ids"] = _just_adv_qids
+        _reduce_physical_state_and_memories(session_id, session, outcome, party, scen_key, actions, ctx=ctx, deferred_tail_writes=deferred_tail_writes)
         if not outcome.get("_b17_neutralized"):
             _b17_killed = list(outcome.get("deceased_characters") or []) + list(outcome.get("dead_enemies") or [])
             _b17_ko = list(outcome.get("ko_characters") or [])
@@ -1664,8 +1781,9 @@ def apply_outcome(
                 except Exception as _sr_e:
                     log.warning("Failed recording turn scene residue: %s", _sr_e)
         # ── Nearby Enemies & Player Resonance Pips Persistence ──
+        _combined_sess_upd: dict[str, Any] = {}
         if isinstance(outcome, dict) and session_id:
-            sess_updates = {}
+            sess_updates: dict[str, Any] = {}
             if "nearby_enemies" in outcome and outcome["nearby_enemies"] is not None:
                 sess_updates["nearby_enemies"] = outcome["nearby_enemies"]
             if "party_npcs" in outcome and outcome["party_npcs"] is not None:
@@ -1698,12 +1816,72 @@ def apply_outcome(
                 sess_updates.setdefault("extra", {})["_active_quest_encounter"] = _act_q_enc
             elif _has_outcome_q_enc:
                 sess_updates.setdefault("extra", {})["_active_quest_encounter"] = None
-            if sess_updates:
+            if _deferred_apply_cols:
+                for _dc_k, _dc_v in _deferred_apply_cols.items():
+                    if _dc_k not in sess_updates:
+                        if _dc_k in _orig_sess_dumps and json.dumps(_dc_v, sort_keys=True, default=str) == _orig_sess_dumps[_dc_k]:
+                            continue
+                        sess_updates[_dc_k] = _dc_v
+            if _deferred_apply_extra:
+                sess_updates.setdefault("extra", {}).update(_deferred_apply_extra)
+            for _sk_cmp in ("nearby_enemies", "party_npcs", "combat_threat_ledger", "combat_boss_telegraph"):
+                if (
+                    _sk_cmp in sess_updates
+                    and _sk_cmp in _orig_sess_dumps
+                    and json.dumps(sess_updates[_sk_cmp], sort_keys=True, default=str) == _orig_sess_dumps[_sk_cmp]
+                ):
+                    sess_updates.pop(_sk_cmp, None)
+            if isinstance(sess_updates.get("extra"), dict):
+                for _ek_cmp, _ev_cmp in list(sess_updates["extra"].items()):
+                    if (
+                        _ek_cmp in _orig_sess_dumps
+                        and json.dumps(_ev_cmp, sort_keys=True, default=str) == _orig_sess_dumps[_ek_cmp]
+                    ):
+                        sess_updates["extra"].pop(_ek_cmp, None)
+                if not sess_updates["extra"]:
+                    sess_updates.pop("extra", None)
+            _combined_sess_upd = sess_updates
+        elif session_id and (_deferred_apply_extra or _deferred_apply_cols):
+            _combined_sess_upd = dict(_deferred_apply_cols)
+            if _deferred_apply_extra:
+                _combined_sess_upd["extra"] = dict(_deferred_apply_extra)
+
+        if _combined_sess_upd and isinstance(session, dict):
+            for _ms_k, _ms_v in _combined_sess_upd.items():
+                if _ms_k == "extra" and isinstance(_ms_v, dict):
+                    for _me_k, _me_v in _ms_v.items():
+                        if _me_v is None:
+                            session.pop(_me_k, None)
+                        else:
+                            session[_me_k] = _me_v
+                else:
+                    session[_ms_k] = _ms_v
+
+        if deferred_tail_writes is not None:
+            if _deferred_regen_targets:
+                deferred_tail_writes.append(("regen", list(_deferred_regen_targets)))
+            if _combined_sess_upd and session_id:
+                deferred_tail_writes.append(("sess_updates", (session_id, _combined_sess_upd)))
+        else:
+            for _rg_uid, _rg_sid, _rg_cid in _deferred_regen_targets:
+                if _rg_sid is not None or _rg_cid is not None:
+                    db.apply_turn_regen(_rg_uid, session_id=_rg_sid, character_id=_rg_cid)
+                else:
+                    db.apply_turn_regen(_rg_uid)
+            if _combined_sess_upd and session_id:
                 try:
                     with db.savepoint(uow_conn, "sp_apply_sess_updates"):
-                        db.update_session(session_id, **sess_updates)
+                        db.update_session(session_id, **_combined_sess_upd)
                 except Exception as _ne_e:
                     log.warning("Failed committing nearby_enemies / player_resonance_pips: %s", _ne_e)
+        if session_id and not defer_social_snapshot:
+            try:
+                with db.savepoint(uow_conn, "sp_apply_v50_social_snap"):
+                    db.snapshot_session_social_state_for_turn(
+                        session_id, _resolve_current_turn_1based(session, outcome)
+                    )
+            except Exception as _v50_snap_err:
+                log.warning("Deferred v50 social snapshot failed: %s", _v50_snap_err)
 
     if ctx is not None and isinstance(outcome, dict):
         ctx.notices.apply_to_outcome(outcome)
@@ -1712,7 +1890,7 @@ def apply_outcome(
     # turn (zone travel, dialogue exit, sub-quest completion, or history full).
     # This runs AFTER all DB writes so the digest captures a fully-committed state.
     try:
-        session_for_digest = db.get_session(session_id)
+        session_for_digest = session or db.get_session(session_id)
         if session_for_digest:
             from mechanics.system.memory.digest import fire_digest_if_needed
             fire_digest_if_needed(
@@ -1757,5 +1935,5 @@ def push_history(history: list, entry: str, limit: int | None = None) -> list:
 
 
 
-from .reducers import _reduce_quests_and_waypoints, _reduce_vitals_and_inventory, _reduce_factions, _reduce_deterministic_waypoints, _reduce_physical_state_and_memories, _reduce_entities_and_gifts, _reduce_media_capture
+from .reducers import _reduce_quests_and_waypoints, _reduce_vitals_and_inventory, _reduce_factions, _reduce_deterministic_waypoints, _reduce_physical_state_and_memories, _reduce_entities_and_gifts, _reduce_media_capture, _resolve_current_turn_1based
 from .social import _reduce_social_and_milestones

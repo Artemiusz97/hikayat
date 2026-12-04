@@ -19,6 +19,7 @@ import re
 from typing import Dict, Any, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
+_NEE_SUFFIX_RE = re.compile(r"\s*\((?:née|nee)\s+[^)]*\)", re.IGNORECASE)
 
 from content import namegen
 from mechanics.characters.persona.core import is_female_gender, is_male_gender
@@ -112,7 +113,7 @@ def _scale_sibling_age_group(
 
 def _strip_nee_suffix(name: str) -> str:
     """Strips '(née ...)' / '(nee ...)' maiden-name annotations for canonical full-name comparisons."""
-    return re.sub(r"\s*\((?:née|nee)\s+[^)]*\)", "", str(name or ""), flags=re.IGNORECASE).strip()
+    return _NEE_SUFFIX_RE.sub("", str(name or "")).strip()
 
 
 def resolve_all_player_names(session_id: int) -> set[str]:
@@ -1260,7 +1261,13 @@ def _match_parent_role(member_name: str, member_role_hint: Optional[str], father
     return None
 
 
-def _hydrate_household_entity(hh: dict, contact: dict, scenario: str, conn: Any = None) -> dict:
+def _hydrate_household_entity(
+    hh: dict,
+    contact: dict,
+    scenario: str,
+    conn: Any = None,
+    preloaded_members: list[dict] | None = None,
+) -> dict:
     import db
     household = dict(hh)
     if isinstance(household.get("father"), str):
@@ -1296,9 +1303,9 @@ def _hydrate_household_entity(hh: dict, contact: dict, scenario: str, conn: Any 
     f_name = f_info.get("name", "")
     m_name_val = m_info.get("name", "")
 
-    # Query active contact members from SQLite
+    # Query active contact members from SQLite (or reuse pre-grouped members inside UoW)
     if household.get("id"):
-        members = db.get_household_members(household["id"])
+        members = preloaded_members if preloaded_members is not None else db.get_household_members(household["id"])
         for m in members:
             m_name = m.get("name", "")
             m_first_c, _ = extract_surname_and_firstname(m_name)
@@ -1922,6 +1929,22 @@ def maybe_promote_scene_parent(session_id: int, npc_name: str) -> Optional[dict]
         return None
     try:
         import db
+        hit_hh, cached_hh = db.uow_cache_get(("session_households_by_id", int(session_id)))
+        if hit_hh and isinstance(cached_hh, dict):
+            hh_list = list(cached_hh.values())
+            for hhr in hh_list:
+                hid = hhr.get("id")
+                for r_key in ("father", "mother"):
+                    p_obj = hhr.get(r_key)
+                    if not isinstance(p_obj, dict):
+                        try:
+                            p_obj = json.loads(hhr.get(f"{r_key}_json") or "{}")
+                        except Exception:
+                            p_obj = {}
+                    p_name = p_obj.get("name", "")
+                    if p_name and (_strip_nee_suffix(p_name).lower() == clean_target or p_name.strip().lower() == npc_name.strip().lower()):
+                        return hydrate_parent_to_contact(session_id, hid, parent_role=r_key)
+            return None
         with db.get_conn() as conn:
             hh_rows = conn.execute(
                 "SELECT id, father_json, mother_json FROM households WHERE session_id = ?",

@@ -229,7 +229,7 @@ def process_llm_location_update(session_id: int, raw_location: str, scenario_key
     if not eff_pref_realm and session_id:
         try:
             from .realms import get_node_realm_id as _get_node_realm_id_cur
-            sess_cur = db.get_session(session_id)
+            sess_cur = db.get_session_meta(session_id)
             cur_nid = str((sess_cur or {}).get("current_node_id") or "").strip()
             if cur_nid:
                 eff_pref_realm = _get_node_realm_id_cur(session_id, cur_nid)
@@ -465,7 +465,7 @@ def process_llm_location_update(session_id: int, raw_location: str, scenario_key
         if not eff_pref_realm and session_id:
             try:
                 from .realms import get_node_realm_id
-                sess_cur = db.get_session(session_id)
+                sess_cur = db.get_session_meta(session_id)
                 cur_nid = str((sess_cur or {}).get("current_node_id") or "").strip()
                 if cur_nid:
                     eff_pref_realm = get_node_realm_id(session_id, cur_nid)

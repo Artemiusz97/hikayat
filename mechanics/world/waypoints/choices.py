@@ -1328,7 +1328,7 @@ def tag_and_enrich_quest_choices(
         "fuck", "fucking", "fucked", "pussy", "cock", "clit", "straddle",
     )
 
-    session_row = db.get_session(session_id) if session_id else None
+    session_row = db.get_session_meta(session_id) if session_id else None
 
     is_restrained = False
     if session_id:

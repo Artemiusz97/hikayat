@@ -11,6 +11,19 @@ from .dialogue_tracking import (
     get_session_dialogue_partners,
 )
 
+_ATTACK_VERBS = (
+    "attack",
+    "strike",
+    "slash",
+    "shoot",
+    "open fire",
+    "engage anomaly breach",
+    "engage anomalous breach",
+    "ambush",
+    "assault",
+)
+_ATTACK_VERBS_RE = re.compile(r"\b(?:" + "|".join(re.escape(av) for av in _ATTACK_VERBS) + r")\b")
+
 def sync_hostile_entities(result: dict, session: dict) -> dict:
 
     """Ensures hostile entities introduced in new_entities are tracked in nearby_enemies
@@ -278,7 +291,6 @@ def _is_explicit_player_attack_action(actions: list | None) -> bool:
         "analyze", "de-escalate", "folklore_offering_rite", "folklore counter-rite",
         "riddle trap", "folklore evasion", "sever/seal", "study ",
     )
-    attack_verbs = ("attack", "strike", "slash", "shoot", "open fire", "engage anomaly breach", "engage anomalous breach", "ambush", "assault")
     non_attack_strike_idioms = ("strike up", "strike a match", "strike a deal", "strike a pose", "strike a bargain", "strike out")
     for a in actions:
         if not isinstance(a, dict):
@@ -299,7 +311,7 @@ def _is_explicit_player_attack_action(actions: list | None) -> bool:
         for idiom in non_attack_strike_idioms:
             if idiom in lbl_eval:
                 lbl_eval = lbl_eval.replace(idiom, " ")
-        if any(re.search(rf"\b{re.escape(av)}\b", lbl_eval) for av in attack_verbs):
+        if _ATTACK_VERBS_RE.search(lbl_eval):
             return True
     return False
 

@@ -537,8 +537,62 @@ def update_character_appearance(character_id: int, appearance_dict: dict) -> dic
         )
     return get_character_by_id(character_id)
 
-def get_character(user_id: int, session_id: int | None = None, *, settings: dict | None = None):
+def _seed_character_cache_aliases(
+    res: Optional[dict[str, Any]],
+    *,
+    session_id: Optional[int] = None,
+    settings: Optional[dict[str, Any]] = None,
+    conn: Any = None,
+) -> None:
+    """Seeds canonical character UoW cache keys across `get_character` and `get_character_by_id`."""
+    if settings is not None or not isinstance(res, dict) or not res.get("id"):
+        return
+    cid = int(res["id"])
+    uid = int(res["user_id"]) if res.get("user_id") is not None else 0
+    active_sid = int(res["active_session_id"]) if res.get("active_session_id") else None
+    eff_sid = int(session_id) if session_id is not None else active_sid
+    snap = uow_fast_copy(res)
+    if session_id is None or active_sid == int(session_id):
+        uow_cache_set(("character_by_id", cid), snap, conn=conn)
+    if uid:
+        uow_cache_set(("canonical_user_id", uid), uid, conn=conn)
+        if eff_sid is not None:
+            uow_cache_set(("character", uid, eff_sid, None), snap, conn=conn)
+        if res.get("is_active"):
+            uow_cache_set(("character", uid, None, None), snap, conn=conn)
+
+
+def get_character(
+    user_id: int,
+    session_id: int | None = None,
+    *,
+    settings: dict | None = None,
+    include_overrides: bool = True,
+):
     user_id = resolve_canonical_user_id(user_id)
+    eff_mode = None if settings is None else str(settings.get("debug_stat_mode", "off"))
+    cache_key = (
+        "character",
+        int(user_id),
+        int(session_id) if session_id is not None else None,
+        eff_mode,
+    )
+    if not include_overrides and settings is None:
+        hit_full, cached_full = uow_cache_get(cache_key)
+        if hit_full:
+            return uow_fast_copy(cached_full)
+        raw_cache_key = (
+            "character_raw",
+            int(user_id),
+            int(session_id) if session_id is not None else None,
+        )
+        hit_raw, cached_raw = uow_cache_get(raw_cache_key)
+        if hit_raw:
+            return uow_fast_copy(cached_raw)
+    else:
+        hit, cached = uow_cache_get(cache_key)
+        if hit:
+            return uow_fast_copy(cached)
     with get_conn() as conn:
         row = None
         if session_id is not None:
@@ -559,13 +613,35 @@ def get_character(user_id: int, session_id: int | None = None, *, settings: dict
                     (user_id, int(session_id)),
                 ).fetchone()
             if row:
-                return _apply_debug_stat_override(dict(row), settings=settings, session_id=int(session_id))
+                if not include_overrides and settings is None:
+                    res_raw = dict(row)
+                    uow_cache_set(
+                        ("character_raw", int(user_id), int(session_id)),
+                        uow_fast_copy(res_raw),
+                        conn=conn,
+                    )
+                    return res_raw
+                res = _apply_debug_stat_override(dict(row), settings=settings, session_id=int(session_id))
+                uow_cache_set(cache_key, uow_fast_copy(res), conn=conn)
+                _seed_character_cache_aliases(res, session_id=int(session_id), settings=settings, conn=conn)
+                return res
         row = conn.execute("SELECT * FROM characters WHERE user_id=? AND is_active=1 LIMIT 1", (user_id,)).fetchone()
         if not row:
             row = conn.execute("SELECT * FROM characters WHERE user_id=? ORDER BY id DESC LIMIT 1", (user_id,)).fetchone()
             if row and not is_in_readonly_uow():
                 conn.execute("UPDATE characters SET is_active=1 WHERE id=?", (row["id"],))
-        return _apply_debug_stat_override(dict(row), settings=settings, session_id=session_id) if row else None
+        if not include_overrides and settings is None:
+            res_raw = dict(row) if row else None
+            uow_cache_set(
+                ("character_raw", int(user_id), int(session_id) if session_id is not None else None),
+                uow_fast_copy(res_raw),
+                conn=conn,
+            )
+            return res_raw
+        res = _apply_debug_stat_override(dict(row), settings=settings, session_id=session_id) if row else None
+        uow_cache_set(cache_key, uow_fast_copy(res), conn=conn)
+        _seed_character_cache_aliases(res, session_id=session_id, settings=settings, conn=conn)
+        return res
 
 def get_session_player_character(session_id_or_session: int | dict | None) -> dict | None:
     """Retrieves the active player character associated with a session."""
@@ -669,10 +745,28 @@ def get_session_player_gender(session_id_or_session: int | dict | str | None) ->
         return str(char["gender"]).strip()
     return ""
 
-def get_character_by_id(character_id: int):
+def get_character_by_id(character_id: int, *, include_overrides: bool = True):
+    cid = int(character_id or 0)
+    if cid:
+        hit, cached = uow_cache_get(("character_by_id", cid))
+        if hit:
+            return uow_fast_copy(cached)
+        if not include_overrides:
+            hit_raw, cached_raw = uow_cache_get(("character_by_id_raw", cid))
+            if hit_raw:
+                return uow_fast_copy(cached_raw)
     with get_conn() as conn:
         row = conn.execute("SELECT * FROM characters WHERE id=?", (character_id,)).fetchone()
-        return _apply_debug_stat_override(dict(row)) if row else None
+        if not include_overrides:
+            res_raw = dict(row) if row else None
+            if cid:
+                uow_cache_set(("character_by_id_raw", cid), uow_fast_copy(res_raw), conn=conn)
+            return res_raw
+        res = _apply_debug_stat_override(dict(row)) if row else None
+        if cid:
+            uow_cache_set(("character_by_id", cid), uow_fast_copy(res), conn=conn)
+            _seed_character_cache_aliases(res, conn=conn)
+        return res
 
 def get_user_characters(user_id: int) -> list[dict]:
     user_id = resolve_canonical_user_id(user_id)
@@ -968,14 +1062,19 @@ def update_character_fields(
 ):
     if not fields:
         return
-    char = get_character_by_id(character_id) if character_id else None
-    if not char:
-        char = db.get_character(user_id, session_id=session_id)
-    if not char:
-        return
+    if character_id and "name" not in fields:
+        target_char_id = int(character_id)
+    else:
+        char = get_character_by_id(character_id, include_overrides=False) if character_id else None
+        if not char:
+            char = db.get_character(user_id, session_id=session_id, include_overrides=False)
+        if not char:
+            return
+        target_char_id = int(char["id"])
+        from mechanics.system.input_sanitizer import sanitize_character_name
+        if "name" in fields and fields["name"] is not None:
+            fields["name"] = sanitize_character_name(str(fields["name"]), max_len=60, fallback=char.get("name") or "Adventurer")
     from mechanics.system.input_sanitizer import sanitize_character_name, sanitize_prompt_lore
-    if "name" in fields and fields["name"] is not None:
-        fields["name"] = sanitize_character_name(str(fields["name"]), max_len=60, fallback=char.get("name") or "Adventurer")
     if "char_class" in fields and fields["char_class"] is not None:
         fields["char_class"] = sanitize_character_name(str(fields["char_class"]), max_len=60, fallback="Adventurer")
     if "gender" in fields and fields["gender"] is not None:
@@ -989,7 +1088,7 @@ def update_character_fields(
     cols = ", ".join(f"{k}=?" for k in fields)
     with get_conn() as conn:
         conn.execute(f"UPDATE characters SET {cols} WHERE id=?",
-                     (*fields.values(), char["id"]))
+                     (*fields.values(), target_char_id))
 
 def apply_hp_mp_delta(
     user_id: int,
@@ -1000,14 +1099,22 @@ def apply_hp_mp_delta(
     *,
     character_id: int | None = None,
     session_id: int | None = None,
+    char: dict | None = None,
 ):
-    char = None
-    if character_id:
-        with get_conn() as conn:
-            row = conn.execute("SELECT * FROM characters WHERE id=?", (int(character_id),)).fetchone()
-            char = _apply_debug_stat_override(dict(row), session_id=session_id) if row else None
-    if not char:
-        char = db.get_character(user_id, session_id=session_id)
+    if not (isinstance(char, dict) and char.get("id")):
+        char = None
+        if character_id:
+            cached_c = get_character_by_id(int(character_id))
+            if isinstance(cached_c, dict) and (
+                session_id is None or cached_c.get("active_session_id") == int(session_id)
+            ):
+                char = cached_c
+            else:
+                with get_conn() as conn:
+                    row = conn.execute("SELECT * FROM characters WHERE id=?", (int(character_id),)).fetchone()
+                    char = _apply_debug_stat_override(dict(row), session_id=session_id) if row else None
+        if not char:
+            char = db.get_character(user_id, session_id=session_id)
     if not char:
         return None
     
@@ -1038,28 +1145,42 @@ def apply_hp_mp_delta(
         
     new_mp = max(0, min(char.get("max_mp", 50), char.get("mp", 0) + mp_delta))
     new_gold = max(0, char.get("gold", 0) + gold_delta)
+    if (
+        new_hp == current_hp
+        and new_temp_hp == current_temp_hp
+        and new_mp == char.get("mp", 0)
+        and new_gold == char.get("gold", 0)
+    ):
+        return dict(char)
     if character_id or session_id is not None:
         with get_conn() as conn:
             conn.execute(
                 "UPDATE characters SET hp=?, temp_hp=?, mp=?, gold=? WHERE id=?",
                 (new_hp, new_temp_hp, new_mp, new_gold, int(char["id"])),
             )
-            updated_row = conn.execute("SELECT * FROM characters WHERE id=?", (int(char["id"]),)).fetchone()
-            return _apply_debug_stat_override(dict(updated_row), session_id=session_id) if updated_row else None
+            return {**char, "hp": new_hp, "temp_hp": new_temp_hp, "mp": new_mp, "gold": new_gold}
     db.update_character_fields(user_id, hp=new_hp, temp_hp=new_temp_hp, mp=new_mp, gold=new_gold)
-    return db.get_character(user_id)
+    return {**char, "hp": new_hp, "temp_hp": new_temp_hp, "mp": new_mp, "gold": new_gold}
 
-def apply_turn_regen(user_id: int, *, session_id: int | None = None, character_id: int | None = None):
+def apply_turn_regen(
+    user_id: int,
+    *,
+    session_id: int | None = None,
+    character_id: int | None = None,
+    char: dict | None = None,
+):
     """Passive HP/MP regen tied to Endurance, applied once per resolved turn."""
-    char = (get_character_by_id(character_id) if character_id else None) or db.get_character(user_id, session_id=session_id)
+    if not (isinstance(char, dict) and char.get("id")):
+        char = (get_character_by_id(character_id) if character_id else None) or db.get_character(user_id, session_id=session_id)
     if not char or char.get("hp", 0) <= 0:
-        return
-    db.apply_hp_mp_delta(
+        return None
+    return db.apply_hp_mp_delta(
         user_id,
         hp_delta=cd.hp_regen(char["end_"]),
         mp_delta=cd.mp_regen(char["end_"]),
         character_id=char.get("id"),
         session_id=session_id,
+        char=char,
     )
 
 def set_status_effects(
@@ -1069,12 +1190,26 @@ def set_status_effects(
     session_id: int | None = None,
     character_id: int | None = None,
 ):
-    db.update_character_fields(
-        user_id,
-        session_id=session_id,
-        character_id=character_id,
-        status_effects=json.dumps(effects, default=str),
-    )
+    new_se = json.dumps(effects, default=str)
+    if character_id:
+        with get_conn() as conn:
+            conn.execute(
+                "UPDATE characters SET status_effects=? WHERE id=? AND COALESCE(NULLIF(status_effects, ''), '[]') != ?",
+                (new_se, int(character_id), new_se),
+            )
+        return
+    char = db.get_character(user_id, session_id=session_id, include_overrides=False)
+    if not char:
+        return
+    cur_raw = char.get("status_effects")
+    cur_cmp = cur_raw if isinstance(cur_raw, str) and cur_raw != "" else "[]"
+    if cur_cmp == new_se:
+        return
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE characters SET status_effects=? WHERE id=? AND COALESCE(NULLIF(status_effects, ''), '[]') != ?",
+            (new_se, int(char["id"]), new_se),
+        )
 
 def get_status_effects(
     user_id: int,
@@ -1216,16 +1351,20 @@ def add_xp(
     *,
     session_id: int | None = None,
     character_id: int | None = None,
+    char: dict | None = None,
 ):
     """Adds XP (scaled by INT) and hands out level-up stat points, capped at
     MAX_LEVEL. Returns the list of new levels reached (empty if none)."""
-    char = (get_character_by_id(character_id) if character_id else None) or db.get_character(user_id, session_id=session_id)
+    if not (isinstance(char, dict) and char.get("id")):
+        char = (get_character_by_id(character_id) if character_id else None) or db.get_character(user_id, session_id=session_id)
     if not char:
         return []
     if char["level"] >= cd.MAX_LEVEL:
         return []
 
     scaled = round(amount * cd.xp_multiplier(char["int_"]))
+    if scaled <= 0:
+        return []
     xp = char["xp"] + scaled
     level = char["level"]
     pending = char["pending_stat_points"]
@@ -1353,29 +1492,38 @@ def resolve_canonical_user_id(user_id: Any) -> int:
     except (ValueError, TypeError):
         return 0
 
+    cache_key = ("canonical_user_id", raw_id)
+    hit, cached = uow_cache_get(cache_key)
+    if hit:
+        return cached
+
+    resolved_uid = raw_id
     with get_conn() as conn:
         # 1. Exact match in characters or discord_users
         row = conn.execute("SELECT user_id FROM characters WHERE user_id = ? LIMIT 1", (raw_id,)).fetchone()
         if row:
-            return row["user_id"]
-        row_du = conn.execute("SELECT user_id FROM discord_users WHERE user_id = ? LIMIT 1", (raw_id,)).fetchone()
-        if row_du:
-            return row_du["user_id"]
-        # 2. Check if within float precision rounding window (±128 for 64-bit float around 10^17 - 10^19)
-        if raw_id > 10**16:
-            near_row = conn.execute(
-                "SELECT user_id FROM characters WHERE user_id BETWEEN ? AND ? LIMIT 1",
-                (raw_id - 128, raw_id + 128)
-            ).fetchone()
-            if near_row:
-                return near_row["user_id"]
-            near_du = conn.execute(
-                "SELECT user_id FROM discord_users WHERE user_id BETWEEN ? AND ? LIMIT 1",
-                (raw_id - 128, raw_id + 128)
-            ).fetchone()
-            if near_du:
-                return near_du["user_id"]
-    return raw_id
+            resolved_uid = row["user_id"]
+        else:
+            row_du = conn.execute("SELECT user_id FROM discord_users WHERE user_id = ? LIMIT 1", (raw_id,)).fetchone()
+            if row_du:
+                resolved_uid = row_du["user_id"]
+            elif raw_id > 10**16:
+                # 2. Check if within float precision rounding window (±128 for 64-bit float around 10^17 - 10^19)
+                near_row = conn.execute(
+                    "SELECT user_id FROM characters WHERE user_id BETWEEN ? AND ? LIMIT 1",
+                    (raw_id - 128, raw_id + 128)
+                ).fetchone()
+                if near_row:
+                    resolved_uid = near_row["user_id"]
+                else:
+                    near_du = conn.execute(
+                        "SELECT user_id FROM discord_users WHERE user_id BETWEEN ? AND ? LIMIT 1",
+                        (raw_id - 128, raw_id + 128)
+                    ).fetchone()
+                    if near_du:
+                        resolved_uid = near_du["user_id"]
+    uow_cache_set(cache_key, resolved_uid)
+    return resolved_uid
 
 
 def get_discord_user(user_id: int) -> Optional[dict]:
@@ -1614,6 +1762,7 @@ def batch_load_party_characters(
             if hydrated is not None:
                 hydrated["status_effects"] = _coerce_status_effects_list(raw_eff)
                 loaded[req_uid] = hydrated
+                uow_cache_set(("canonical_user_id", int(req_uid)), int(canon_uid))
     return loaded
 
 

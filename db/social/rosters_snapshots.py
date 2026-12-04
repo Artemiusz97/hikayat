@@ -7,7 +7,7 @@ import json
 import re
 import sqlite3
 import time
-from ..core import (_restore_session_table_rows, get_conn)
+from ..core import (_restore_session_table_rows, get_conn, uow_cache_get, uow_cache_set)
 
 def save_school_roster(session_id: int, roster: list[dict]) -> bool:
     """Saves or updates a pre-generated school directory roster for a session."""
@@ -57,12 +57,19 @@ def save_school_roster(session_id: int, roster: list[dict]) -> bool:
 
 def get_school_roster(session_id: int) -> list[dict]:
     """Returns the full school directory roster for a session."""
+    if session_id:
+        hit, cached = uow_cache_get(("school_roster", int(session_id)))
+        if hit:
+            return [dict(r) for r in cached]
     with get_conn() as conn:
         rows = conn.execute(
             "SELECT * FROM school_directory WHERE session_id=? ORDER BY id ASC",
             (session_id,)
         ).fetchall()
-        return [dict(r) for r in rows]
+        roster = [dict(r) for r in rows]
+    if session_id:
+        uow_cache_set(("school_roster", int(session_id)), [dict(r) for r in roster])
+    return roster
 
 
 def delete_school_roster_entries(
@@ -279,6 +286,10 @@ def snapshot_session_physical_state_for_turn(
     session_id: int,
     turn_number: int,
     conn: sqlite3.Connection | None = None,
+    *,
+    preloaded_states: list[dict] | None = None,
+    preloaded_garments: list[dict] | None = None,
+    preloaded_room_meta_json: str | None = None,
 ) -> None:
     """Captures an exact per-turn snapshot of actor_physical_states, actor_garments, and room_meta_json for deterministic rollback."""
     if not session_id:
@@ -287,27 +298,52 @@ def snapshot_session_physical_state_for_turn(
     t_num = int(turn_number)
 
     def _run(c: sqlite3.Connection) -> None:
-        s_rows = c.execute(
-            "SELECT * FROM actor_physical_states WHERE session_id = ? ORDER BY id ASC",
-            (sid,),
-        ).fetchall()
-        states = [{k: v for k, v in dict(r).items() if k not in ("id", "session_id")} for r in s_rows]
+        from mechanics.characters.physical_state.garments_db import (
+            _load_raw_actor_garments,
+            _load_raw_actor_physical_states,
+        )
 
-        g_rows = c.execute(
-            "SELECT * FROM actor_garments WHERE session_id = ? ORDER BY id ASC",
-            (sid,),
-        ).fetchall()
-        garments = [{k: v for k, v in dict(r).items() if k not in ("id", "session_id")} for r in g_rows]
+        s_rows = preloaded_states if preloaded_states is not None else _load_raw_actor_physical_states(sid, conn=c)
+        states = [{k: v for k, v in r.items() if k not in ("id", "session_id")} for r in s_rows]
+
+        g_rows = preloaded_garments if preloaded_garments is not None else _load_raw_actor_garments(sid, conn=c)
+        garments = [{k: v for k, v in r.items() if k not in ("id", "session_id")} for r in g_rows]
 
         room_meta: dict = {}
         try:
-            p_row = c.execute("SELECT physical_state_json FROM sessions WHERE id = ?", (sid,)).fetchone()
-            if p_row and p_row["physical_state_json"]:
-                parsed = json.loads(p_row["physical_state_json"])
+            if preloaded_room_meta_json is not None:
+                raw_phys_val = preloaded_room_meta_json or "{}"
+            else:
+                ps_key = ("session_physical_state_json", sid)
+                hit_ps, raw_phys_val = uow_cache_get(ps_key, conn=c)
+                if not hit_ps:
+                    p_row = c.execute("SELECT physical_state_json FROM sessions WHERE id = ?", (sid,)).fetchone()
+                    raw_phys_val = (p_row["physical_state_json"] if p_row else None) or "{}"
+                    uow_cache_set(ps_key, raw_phys_val, conn=c)
+            if raw_phys_val:
+                parsed = json.loads(raw_phys_val)
                 if isinstance(parsed, dict):
                     room_meta = {k: v for k, v in parsed.items() if k != "actors"}
         except Exception:
             room_meta = {}
+
+        states_json = json.dumps(states, default=str)
+        garments_json = json.dumps(garments, default=str)
+        room_meta_json = json.dumps(room_meta, default=str)
+        try:
+            ex_row = c.execute(
+                "SELECT states_json, garments_json, room_meta_json FROM actor_physical_turn_snapshots WHERE session_id = ? AND turn_number = ? LIMIT 1",
+                (sid, t_num),
+            ).fetchone()
+            if (
+                ex_row is not None
+                and ex_row["states_json"] == states_json
+                and ex_row["garments_json"] == garments_json
+                and ex_row["room_meta_json"] == room_meta_json
+            ):
+                return
+        except sqlite3.OperationalError:
+            pass
 
         now = time.time()
         sql = """INSERT INTO actor_physical_turn_snapshots
@@ -321,9 +357,9 @@ def snapshot_session_physical_state_for_turn(
         params = (
             sid,
             t_num,
-            json.dumps(states, default=str),
-            json.dumps(garments, default=str),
-            json.dumps(room_meta, default=str),
+            states_json,
+            garments_json,
+            room_meta_json,
             now,
         )
         try:

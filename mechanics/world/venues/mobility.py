@@ -764,16 +764,19 @@ _NON_SURNAME_FOLLOWERS: frozenset[str] = frozenset({
 })
 
 
+_NPC_TOK_STRIP_RE = re.compile(r"[^a-z'-]")
+
+
 def _extract_npc_match_candidates(
     npc_name: str,
     peer_pool: list | None = None,
 ) -> tuple[str, set[str], set[str]]:
     from content import namegen
     n_low = str(npc_name or "").lower().strip()
-    parts = [re.sub(r"[^a-z'-]", "", tok) for tok in n_low.split()]
+    parts = [_NPC_TOK_STRIP_RE.sub("", tok) for tok in n_low.split()]
     parts = [p for p in parts if p]
     n_first = parts[0] if parts else ""
-    n_given = re.sub(r"[^a-z'-]", "", namegen.extract_first_and_last_name(npc_name)[0].lower().strip())
+    n_given = _NPC_TOK_STRIP_RE.sub("", namegen.extract_first_and_last_name(npc_name)[0].lower().strip())
     disambig = namegen.get_unique_person_tokens(npc_name, peer_names=peer_pool, min_len=2) if peer_pool else set()
     min_len = 2 if peer_pool else 3
     first_candidates = {
@@ -860,7 +863,7 @@ def is_rendezvous_target(npc_name: str, actions: list = None, session_id: int = 
     from mechanics.world.presence.presence_graph import is_node_descendant_in_memory, resolve_node_id_in_memory
     from mechanics.world.waypoints import check_location_matches_waypoint
 
-    sess = db.get_session(session_id)
+    sess = db.get_session_meta(session_id)
     sess_node = str(sess.get("current_node_id", "") if sess else "").strip()
     sess_loc = str(sess.get("current_location", "") if sess else "").strip()
     new_loc_clean = str(new_loc or "").strip()
@@ -1164,6 +1167,14 @@ _SOLO_TRAVEL_REGEX = re.compile(
 )
 
 
+_SOLO_GUARD_WITH_RE = re.compile(r"\b(?:with|accompany|follow)\s+[a-z]+")
+_SOLO_GUARD_TOGETHER_RE = re.compile(r"\b(?:together|both of us)\b")
+_SOLO_GUARD_ESCORT_RE = re.compile(r"\b(?:carry|walk|escort|guide|lead|take|bring|help)\b.*\b(?:her|him|them)\b")
+_SOLO_GUARD_ALONE_RE = re.compile(r"\b(?:where we can be alone|be alone with|spend some time alone|speak with .* alone|talk to .* alone|confer with .* alone|time alone)\b")
+_SOLO_GUARD_LEAVE_ALONE_RE = re.compile(r"\b(?:leave\s+(?:[a-z]+|her|him|them)\s+alone)\b")
+_SOLO_GUARD_NOT_ALONE_RE = re.compile(r"\b(?:not\s+alone|don't\s+go\s+alone|won't\s+leave\s+alone|never\s+alone)\b")
+
+
 def is_solo_travel_intent(actions: list = None) -> bool:
     """Returns True if the player's action explicitly expresses intent to travel or leave alone."""
     if not actions:
@@ -1190,22 +1201,22 @@ def is_solo_travel_intent(actions: list = None) -> bool:
         # Guard 1: Accompanied Travel (Keywords or RegEx)
         if (
             any(term in lbl for term in ACCOMPANIED_TRAVEL_PHRASES)
-            or re.search(r"\b(?:with|accompany|follow)\s+[a-z]+", lbl)
-            or re.search(r"\b(?:together|both of us)\b", lbl)
-            or re.search(r"\b(?:carry|walk|escort|guide|lead|take|bring|help)\b.*\b(?:her|him|them)\b", lbl)
+            or _SOLO_GUARD_WITH_RE.search(lbl)
+            or _SOLO_GUARD_TOGETHER_RE.search(lbl)
+            or _SOLO_GUARD_ESCORT_RE.search(lbl)
         ):
             continue
             
         # Guard 2: Conversational Privacy / Intimacy
-        if re.search(r"\b(?:where we can be alone|be alone with|spend some time alone|speak with .* alone|talk to .* alone|confer with .* alone|time alone)\b", lbl):
+        if _SOLO_GUARD_ALONE_RE.search(lbl):
             continue
             
         # Guard 3: Protective / Defensive
-        if re.search(r"\b(?:leave\s+(?:[a-z]+|her|him|them)\s+alone)\b", lbl):
+        if _SOLO_GUARD_LEAVE_ALONE_RE.search(lbl):
             continue
             
         # Guard 4: Negation
-        if re.search(r"\b(?:not\s+alone|don't\s+go\s+alone|won't\s+leave\s+alone|never\s+alone)\b", lbl):
+        if _SOLO_GUARD_NOT_ALONE_RE.search(lbl):
             continue
 
         if any(p in lbl for p in SOLO_TRAVEL_PHRASES) or _SOLO_TRAVEL_REGEX.search(lbl):

@@ -11,6 +11,7 @@ import sqlite3
 import time
 from typing import Any, Dict, List, Optional
 
+import db
 from mechanics.characters.persona.core import is_male_gender
 from .defaults import (
     COMPOSURE_COMPOSED,
@@ -32,14 +33,19 @@ from .defaults import (
 )
 
 
+_ACTOR_WS_HYPHEN_RE = re.compile(r'[\s_\-]+')
+_ACTOR_NON_ALNUM_RE = re.compile(r'[^a-z0-9]')
+_ACTOR_CANON_SLUG_RE = re.compile(r"[^a-z0-9]+")
+
+
 def _match_actor_key(name: str, actors: dict) -> str:
     """Finds matching actor key in actors dict handling case, cultural given/surnames, markdown decorations, slugification, and titles."""
     n_raw = str(name).strip().strip("*_`\"' ")
     if not n_raw:
         return name
     n_clean = n_raw.lower()
-    n_norm = re.sub(r'[\s_\-]+', ' ', n_clean).strip()
-    n_alphanum = re.sub(r'[^a-z0-9]', '', n_clean)
+    n_norm = _ACTOR_WS_HYPHEN_RE.sub(' ', n_clean).strip()
+    n_alphanum = _ACTOR_NON_ALNUM_RE.sub('', n_clean)
 
     # 1. Exact case-insensitive match
     for k in actors:
@@ -49,10 +55,10 @@ def _match_actor_key(name: str, actors: dict) -> str:
     # 2. Normalized space/hyphen/underscore or alphanumeric match
     for k in actors:
         k_clean = str(k).strip().strip("*_`\"' ").lower()
-        k_norm = re.sub(r'[\s_\-]+', ' ', k_clean).strip()
+        k_norm = _ACTOR_WS_HYPHEN_RE.sub(' ', k_clean).strip()
         if k_norm == n_norm:
             return k
-        if n_alphanum and re.sub(r'[^a-z0-9]', '', k_clean) == n_alphanum:
+        if n_alphanum and _ACTOR_NON_ALNUM_RE.sub('', k_clean) == n_alphanum:
             return k
 
     # 3. Cultural person-token match (disambiguated across actor keys; never matches bare 'ms.', 'dr.', 'chef', or shared surnames)
@@ -74,7 +80,7 @@ def _match_actor_key(name: str, actors: dict) -> str:
         sub_matches = []
         for k in actors:
             k_clean = str(k).strip().strip("*_`\"' ").lower()
-            k_norm = re.sub(r'[\s_\-]+', ' ', k_clean).strip()
+            k_norm = _ACTOR_WS_HYPHEN_RE.sub(' ', k_clean).strip()
             if k_norm.rstrip(".") in namegen.NAME_PARTICLES_AND_HONORIFICS:
                 continue
             if (len(n_norm) >= 3 and re.search(rf'\b{re.escape(n_norm)}\b', k_norm)) or (
@@ -272,7 +278,7 @@ def canonical_actor_key(name: str) -> str:
     s = str(name).strip().lower()
     if s in ("player", "you", "user"):
         return "player"
-    slug = re.sub(r"[^a-z0-9]+", "_", s).strip("_")
+    slug = _ACTOR_CANON_SLUG_RE.sub("_", s).strip("_")
     return slug or "actor"
 
 
@@ -281,13 +287,20 @@ def find_player_actor_key(actors: dict, party: list = None, session_id: int = 0)
     if not actors or not isinstance(actors, dict):
         return None
 
-    # 1. Direct match on "player", "you", "user"
+    # 1a. Fast O(N) exact/normalized key match on "player", "you", "user" before full fuzzy token matching
+    exact_map: dict[str, Any] = {}
+    for k in actors:
+        k_low = str(k).strip().strip("*_`\"' ").lower()
+        if k_low not in exact_map:
+            exact_map[k_low] = k
+        k_norm = _ACTOR_WS_HYPHEN_RE.sub(" ", k_low).strip()
+        if k_norm not in exact_map:
+            exact_map[k_norm] = k
     for cand in ("player", "you", "user"):
-        matched = _match_actor_key(cand, actors)
-        if matched in actors:
-            return matched
+        if cand in exact_map:
+            return exact_map[cand]
 
-    # 2. Check party
+    # 2. Check party (exact first, then fuzzy _match_actor_key)
     if party and isinstance(party, list):
         for entry in party:
             char = entry[0] if isinstance(entry, (tuple, list)) else entry
@@ -311,6 +324,12 @@ def find_player_actor_key(actors: dict, party: list = None, session_id: int = 0)
         except Exception:
             pass
 
+    # 1b. Fuzzy fallback on "player", "you", "user" (e.g. "Player (Hero)")
+    for cand in ("player", "you", "user"):
+        matched = _match_actor_key(cand, actors)
+        if matched in actors:
+            return matched
+
     # 4. Fallback: if only one actor exists, it is the player
     if len(actors) == 1:
         return next(iter(actors))
@@ -323,6 +342,16 @@ def get_actor_physical_state(session_id: int, actor_name: str, conn: Optional[sq
     if not session_id or not actor_name:
         return None
     c_key = canonical_actor_key(actor_name)
+    a_low = str(actor_name).strip().lower()
+    if db.is_in_uow():
+        bk_key = ("actor_phys_states_by_key", int(session_id))
+        hit_bk, bk_map = db.uow_cache_get(bk_key, conn=conn)
+        if not hit_bk and conn is None:
+            get_all_actor_physical_states(session_id, conn=conn)
+            hit_bk, bk_map = db.uow_cache_get(bk_key, conn=conn)
+        if hit_bk and isinstance(bk_map, dict):
+            found = bk_map.get(c_key) or bk_map.get(c_key.lower()) or bk_map.get(a_low)
+            return db.uow_fast_copy(found) if found is not None else None
     with _get_connection(conn) as c:
         row = c.execute(
             "SELECT * FROM actor_physical_states WHERE session_id=? AND (canonical_key=? OR actor_name=? COLLATE NOCASE)",
@@ -366,31 +395,79 @@ def get_actor_physical_state(session_id: int, actor_name: str, conn: Optional[sq
         return res
 
 
+def _load_raw_actor_physical_states(
+    session_id: int, conn: Optional[sqlite3.Connection] = None
+) -> List[Dict[str, Any]]:
+    """Canonical UoW-cached loader for all actor_physical_states rows in `session_id`."""
+    if not session_id:
+        return []
+    sid = int(session_id)
+    cache_key = ("raw_actor_physical_states", sid)
+    hit, cached = db.uow_cache_get(cache_key, conn=conn)
+    if hit:
+        return db.uow_fast_copy(cached)
+    with _get_connection(conn) as c:
+        rows = c.execute(
+            "SELECT * FROM actor_physical_states WHERE session_id=? ORDER BY id ASC",
+            (sid,),
+        ).fetchall()
+        res = [dict(r) for r in rows]
+        db.uow_cache_set(cache_key, db.uow_fast_copy(res), conn=c)
+        return res
+
+
+def _load_raw_actor_garments(
+    session_id: int, conn: Optional[sqlite3.Connection] = None
+) -> List[Dict[str, Any]]:
+    """Canonical UoW-cached loader for all actor_garments rows in `session_id`."""
+    if not session_id:
+        return []
+    sid = int(session_id)
+    cache_key = ("raw_actor_garments", sid)
+    hit, cached = db.uow_cache_get(cache_key, conn=conn)
+    if hit:
+        return db.uow_fast_copy(cached)
+    with _get_connection(conn) as c:
+        rows = c.execute(
+            "SELECT * FROM actor_garments WHERE session_id=? ORDER BY id ASC",
+            (sid,),
+        ).fetchall()
+        res = [dict(r) for r in rows]
+        db.uow_cache_set(cache_key, db.uow_fast_copy(res), conn=c)
+        return res
+
+
 def get_all_actor_physical_states(session_id: int, conn: Optional[sqlite3.Connection] = None) -> List[Dict[str, Any]]:
     """Returns all normalized actor physical states for a session."""
     if not session_id:
         return []
+    cache_key = ("all_actor_phys_states", int(session_id))
+    hit, cached = db.uow_cache_get(cache_key, conn=conn)
+    if hit:
+        return db.uow_fast_copy(cached)
     with _get_connection(conn) as c:
-        rows = c.execute(
-            "SELECT * FROM actor_physical_states WHERE session_id=? ORDER BY id ASC",
-            (session_id,)
-        ).fetchall()
+        rows = _load_raw_actor_physical_states(session_id, conn=c)
 
         if not rows:
+            db.uow_cache_set(cache_key, [], conn=c)
+            db.uow_cache_set(("actor_phys_states_by_key", int(session_id)), {}, conn=c)
             return []
 
-        # Single batch query to fetch all session garments in O(1) database trips, eliminating N+1 query loop
-        all_garments = c.execute(
-            "SELECT actor_key, slot, state, item_name, layer_depth FROM actor_garments "
-            "WHERE session_id=? ORDER BY layer_depth DESC, slot ASC",
-            (session_id,)
-        ).fetchall()
+        all_garments_raw = sorted(
+            _load_raw_actor_garments(session_id, conn=c),
+            key=lambda g: (-int(g.get("layer_depth") or 0), str(g.get("slot") or "")),
+        )
 
         from collections import defaultdict
         garments_by_actor: dict[str, list[dict[str, Any]]] = defaultdict(list)
-        for g in all_garments:
-            g_dict = dict(g)
-            ak = str(g_dict.pop("actor_key") or "").strip()
+        for g in all_garments_raw:
+            ak = str(g.get("actor_key") or "").strip()
+            g_dict = {
+                "slot": g.get("slot"),
+                "state": g.get("state"),
+                "item_name": g.get("item_name"),
+                "layer_depth": g.get("layer_depth"),
+            }
             garments_by_actor[ak].append(g_dict)
             ak_lower = ak.lower()
             if ak_lower != ak:
@@ -425,6 +502,19 @@ def get_all_actor_physical_states(session_id: int, conn: Optional[sqlite3.Connec
                 res["wardrobe_meta"] = {}
             res["active_outfit_preset"] = str(res.get("active_outfit_preset") or "")
             result.append(res)
+        snap_res = db.uow_fast_copy(result)
+        snap_by_key: dict[str, Dict[str, Any]] = {}
+        for item in snap_res:
+            ck_item = str(item.get("canonical_key") or "").strip()
+            nm_item = str(item.get("actor_name") or "").strip().lower()
+            if ck_item and ck_item not in snap_by_key:
+                snap_by_key[ck_item] = item
+            if ck_item and ck_item.lower() not in snap_by_key:
+                snap_by_key[ck_item.lower()] = item
+            if nm_item and nm_item not in snap_by_key:
+                snap_by_key[nm_item] = item
+        db.uow_cache_set(cache_key, snap_res, conn=c)
+        db.uow_cache_set(("actor_phys_states_by_key", int(session_id)), snap_by_key, conn=c)
         return result
 
 
@@ -433,12 +523,19 @@ def get_actor_garments(session_id: int, actor_key: str, conn: Optional[sqlite3.C
     if not session_id or not actor_key:
         return []
     c_key = canonical_actor_key(actor_key)
-    with _get_connection(conn) as c:
-        rows = c.execute(
-            "SELECT slot, state, item_name, layer_depth FROM actor_garments WHERE session_id=? AND (actor_key=? OR actor_key=?) ORDER BY layer_depth DESC, slot ASC",
-            (session_id, actor_key, c_key)
-        ).fetchall()
-        return [dict(r) for r in rows]
+    raw_garments = _load_raw_actor_garments(session_id, conn=conn)
+    matched = [
+        {
+            "slot": g.get("slot"),
+            "state": g.get("state"),
+            "item_name": g.get("item_name"),
+            "layer_depth": g.get("layer_depth"),
+        }
+        for g in raw_garments
+        if g.get("actor_key") in (actor_key, c_key)
+    ]
+    matched.sort(key=lambda g: (-int(g.get("layer_depth") or 0), str(g.get("slot") or "")))
+    return matched
 
 
 def upsert_actor_physical_state(
@@ -447,6 +544,11 @@ def upsert_actor_physical_state(
     state_data: Dict[str, Any],
     garments: Optional[Dict[str, Any]] = None,
     conn: Optional[sqlite3.Connection] = None,
+    *,
+    preloaded_existing_row: Optional[Dict[str, Any]] = None,
+    preloaded_existing_garments: Optional[Dict[str, Dict[str, Any]]] = None,
+    existing_loaded: bool = False,
+    skip_if_unchanged: bool = False,
 ) -> None:
     """Upserts normalized actor physical state and garment layers while preserving omitted fields."""
     if not session_id or not actor_name:
@@ -456,11 +558,14 @@ def upsert_actor_physical_state(
     now = time.time()
 
     with _get_connection(conn) as c:
-        existing_row = c.execute(
-            "SELECT * FROM actor_physical_states WHERE session_id=? AND canonical_key=?",
-            (session_id, c_key),
-        ).fetchone()
-        ex = dict(existing_row) if existing_row else {}
+        if existing_loaded:
+            ex = dict(preloaded_existing_row) if isinstance(preloaded_existing_row, dict) else {}
+        else:
+            existing_row = c.execute(
+                "SELECT * FROM actor_physical_states WHERE session_id=? AND canonical_key=?",
+                (session_id, c_key),
+            ).fetchone()
+            ex = dict(existing_row) if existing_row else {}
 
         actor_type = state_data.get("actor_type") or ex.get("actor_type")
         if not actor_type:
@@ -547,11 +652,18 @@ def upsert_actor_physical_state(
         else:
             wardrobe_meta_json = ex.get("wardrobe_meta_json") or "{}"
 
-        existing_garments_rows = c.execute(
-            "SELECT slot, state, item_name, layer_depth FROM actor_garments WHERE session_id=? AND actor_key=?",
-            (session_id, c_key),
-        ).fetchall()
-        existing_garments_map = {str(r["slot"]): dict(r) for r in existing_garments_rows}
+        if existing_loaded:
+            existing_garments_map = (
+                {str(k): dict(v) for k, v in preloaded_existing_garments.items()}
+                if isinstance(preloaded_existing_garments, dict)
+                else {}
+            )
+        else:
+            existing_garments_rows = c.execute(
+                "SELECT slot, state, item_name, layer_depth FROM actor_garments WHERE session_id=? AND actor_key=?",
+                (session_id, c_key),
+            ).fetchall()
+            existing_garments_map = {str(r["slot"]): dict(r) for r in existing_garments_rows}
 
         resolved_garment_rows: list[tuple[str, str, str, int]] = []
         if garments is not None and isinstance(garments, dict):
@@ -598,42 +710,98 @@ def upsert_actor_physical_state(
             if snap_outfit:
                 canonical_outfit_json = json.dumps(snap_outfit)
 
-        c.execute("""
-            INSERT INTO actor_physical_states (
-                session_id, actor_name, canonical_key, actor_type, posture, posture_qualifier,
+        actor_unchanged = bool(
+            skip_if_unchanged
+            and ex
+            and (
+                ex.get("actor_name"),
+                ex.get("actor_type"),
+                ex.get("posture"),
+                ex.get("posture_qualifier"),
+                ex.get("relative_target"),
+                ex.get("relative_relation"),
+                ex.get("holding"),
+                ex.get("stance"),
+                ex.get("tether_type"),
+                ex.get("tether_partner"),
+                ex.get("composure"),
+                int(ex.get("is_wet") or 0),
+                int(ex.get("is_bloodied") or 0),
+                int(ex.get("climax_count") or 0),
+                int(ex.get("in_refractory") or 0),
+                ex.get("canonical_outfit_json"),
+                ex.get("active_outfit_preset"),
+                ex.get("wardrobe_meta_json"),
+            ) == (
+                actor_name,
+                actor_type,
+                posture,
+                posture_qualifier,
+                relative_target,
+                relative_relation,
+                holding,
+                stance,
+                tether_type,
+                tether_partner,
+                composure,
+                is_wet,
+                is_bloodied,
+                climax_count,
+                in_refractory,
+                canonical_outfit_json,
+                active_outfit_preset,
+                wardrobe_meta_json,
+            )
+        )
+        if not actor_unchanged:
+            c.execute("""
+                INSERT INTO actor_physical_states (
+                    session_id, actor_name, canonical_key, actor_type, posture, posture_qualifier,
+                    relative_target, relative_relation, holding, stance, tether_type, tether_partner,
+                    composure, is_wet, is_bloodied, climax_count, in_refractory, canonical_outfit_json,
+                    active_outfit_preset, wardrobe_meta_json, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(session_id, canonical_key) DO UPDATE SET
+                    actor_name=excluded.actor_name,
+                    actor_type=excluded.actor_type,
+                    posture=excluded.posture,
+                    posture_qualifier=excluded.posture_qualifier,
+                    relative_target=excluded.relative_target,
+                    relative_relation=excluded.relative_relation,
+                    holding=excluded.holding,
+                    stance=excluded.stance,
+                    tether_type=excluded.tether_type,
+                    tether_partner=excluded.tether_partner,
+                    composure=excluded.composure,
+                    is_wet=excluded.is_wet,
+                    is_bloodied=excluded.is_bloodied,
+                    climax_count=excluded.climax_count,
+                    in_refractory=excluded.in_refractory,
+                    canonical_outfit_json=excluded.canonical_outfit_json,
+                    active_outfit_preset=excluded.active_outfit_preset,
+                    wardrobe_meta_json=excluded.wardrobe_meta_json,
+                    updated_at=excluded.updated_at
+            """, (
+                session_id, actor_name, c_key, actor_type, posture, posture_qualifier,
                 relative_target, relative_relation, holding, stance, tether_type, tether_partner,
                 composure, is_wet, is_bloodied, climax_count, in_refractory, canonical_outfit_json,
-                active_outfit_preset, wardrobe_meta_json, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(session_id, canonical_key) DO UPDATE SET
-                actor_name=excluded.actor_name,
-                actor_type=excluded.actor_type,
-                posture=excluded.posture,
-                posture_qualifier=excluded.posture_qualifier,
-                relative_target=excluded.relative_target,
-                relative_relation=excluded.relative_relation,
-                holding=excluded.holding,
-                stance=excluded.stance,
-                tether_type=excluded.tether_type,
-                tether_partner=excluded.tether_partner,
-                composure=excluded.composure,
-                is_wet=excluded.is_wet,
-                is_bloodied=excluded.is_bloodied,
-                climax_count=excluded.climax_count,
-                in_refractory=excluded.in_refractory,
-                canonical_outfit_json=excluded.canonical_outfit_json,
-                active_outfit_preset=excluded.active_outfit_preset,
-                wardrobe_meta_json=excluded.wardrobe_meta_json,
-                updated_at=excluded.updated_at
-        """, (
-            session_id, actor_name, c_key, actor_type, posture, posture_qualifier,
-            relative_target, relative_relation, holding, stance, tether_type, tether_partner,
-            composure, is_wet, is_bloodied, climax_count, in_refractory, canonical_outfit_json,
-            active_outfit_preset, wardrobe_meta_json, now, now
-        ))
+                active_outfit_preset, wardrobe_meta_json, now, now
+            ))
 
+        garment_params = []
         for slot, st, item_name, layer_depth in resolved_garment_rows:
-            c.execute("""
+            if skip_if_unchanged:
+                prev_g = existing_garments_map.get(slot)
+                if (
+                    prev_g is not None
+                    and str(prev_g.get("state") or "") == str(st or "")
+                    and str(prev_g.get("item_name") or "") == str(item_name or "")
+                    and int(prev_g.get("layer_depth") or 0) == int(layer_depth)
+                ):
+                    continue
+            garment_params.append((session_id, c_key, slot, st, item_name, layer_depth, now))
+        if garment_params:
+            c.executemany("""
                 INSERT INTO actor_garments (
                     session_id, actor_key, slot, state, item_name, layer_depth, updated_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -642,17 +810,51 @@ def upsert_actor_physical_state(
                     item_name=excluded.item_name,
                     layer_depth=excluded.layer_depth,
                     updated_at=excluded.updated_at
-            """, (session_id, c_key, slot, st, item_name, layer_depth, now))
+            """, garment_params)
 
 
-def sync_state_dict_to_db(session_id: int, state_dict: Dict[str, Any], conn: Optional[sqlite3.Connection] = None) -> None:
+def sync_state_dict_to_db(
+    session_id: int,
+    state_dict: Dict[str, Any],
+    conn: Optional[sqlite3.Connection] = None,
+    *,
+    preloaded_actors: Optional[list[dict[str, Any]]] = None,
+    preloaded_garments: Optional[list[dict[str, Any]]] = None,
+) -> bool:
     """Synchronizes full physical_state dictionary to normalized database tables."""
     if not session_id or not isinstance(state_dict, dict):
-        return
+        return False
     actors = state_dict.get("actors")
     if actors is None or not isinstance(actors, dict):
-        return
+        return False
     with _get_connection(conn) as c:
+        tc_before = c.total_changes
+        actor_rows_src = (
+            preloaded_actors
+            if preloaded_actors is not None
+            else _load_raw_actor_physical_states(session_id, conn=c)
+        )
+        existing_actors = {
+            str(r["canonical_key"]): r
+            for r in actor_rows_src
+            if r.get("canonical_key") is not None
+        }
+        garment_rows_src = (
+            preloaded_garments
+            if preloaded_garments is not None
+            else _load_raw_actor_garments(session_id, conn=c)
+        )
+        existing_garments_by_actor: dict[str, dict[str, dict[str, Any]]] = {}
+        for gr in garment_rows_src:
+            ak = str(gr.get("actor_key") or "").strip()
+            slot_k = str(gr.get("slot") or "")
+            existing_garments_by_actor.setdefault(ak, {})[slot_k] = {
+                "slot": gr.get("slot"),
+                "state": gr.get("state"),
+                "item_name": gr.get("item_name"),
+                "layer_depth": gr.get("layer_depth"),
+            }
+
         current_keys = []
         for actor_name, a_data in actors.items():
             if isinstance(a_data, dict):
@@ -663,15 +865,35 @@ def sync_state_dict_to_db(session_id: int, state_dict: Dict[str, Any], conn: Opt
                 if "relative_position" not in norm_a and "relative_target" not in norm_a:
                     norm_a["relative_target"] = ""
                 garments = norm_a.get("clothing") if "clothing" in norm_a else None
-                upsert_actor_physical_state(session_id, actor_name, norm_a, garments=garments, conn=c)
-                current_keys.append(canonical_actor_key(actor_name))
+                ck = canonical_actor_key(actor_name)
+                upsert_actor_physical_state(
+                    session_id,
+                    actor_name,
+                    norm_a,
+                    garments=garments,
+                    conn=c,
+                    preloaded_existing_row=existing_actors.get(ck),
+                    preloaded_existing_garments=existing_garments_by_actor.get(ck),
+                    existing_loaded=True,
+                    skip_if_unchanged=True,
+                )
+                current_keys.append(ck)
         if current_keys:
-            placeholders = ",".join("?" for _ in current_keys)
-            c.execute(f"DELETE FROM actor_physical_states WHERE session_id=? AND canonical_key NOT IN ({placeholders})", [session_id] + current_keys)
-            c.execute(f"DELETE FROM actor_garments WHERE session_id=? AND actor_key NOT IN ({placeholders})", [session_id] + current_keys)
+            current_key_set = set(current_keys)
+            stale_actor_keys = set(existing_actors.keys()) - current_key_set
+            stale_garment_keys = set(existing_garments_by_actor.keys()) - current_key_set
+            if stale_actor_keys:
+                placeholders = ",".join("?" for _ in current_keys)
+                c.execute(f"DELETE FROM actor_physical_states WHERE session_id=? AND canonical_key NOT IN ({placeholders})", [session_id] + current_keys)
+            if stale_garment_keys:
+                placeholders = ",".join("?" for _ in current_keys)
+                c.execute(f"DELETE FROM actor_garments WHERE session_id=? AND actor_key NOT IN ({placeholders})", [session_id] + current_keys)
         else:
-            c.execute("DELETE FROM actor_physical_states WHERE session_id=?", (session_id,))
-            c.execute("DELETE FROM actor_garments WHERE session_id=?", (session_id,))
+            if existing_actors:
+                c.execute("DELETE FROM actor_physical_states WHERE session_id=?", (session_id,))
+            if existing_garments_by_actor:
+                c.execute("DELETE FROM actor_garments WHERE session_id=?", (session_id,))
+        return bool(c.total_changes != tc_before)
 
 
 def materialize_session_physical_state(session_id: int, conn: Optional[sqlite3.Connection] = None) -> Dict[str, Any]:
@@ -682,12 +904,21 @@ def materialize_session_physical_state(session_id: int, conn: Optional[sqlite3.C
     """
     if not session_id:
         return {}
+    cache_key = ("phys_state", int(session_id))
+    hit, cached = db.uow_cache_get(cache_key, conn=conn)
+    if hit:
+        return db.uow_fast_copy(cached)
     with _get_connection(conn) as c:
-        existing_json_row = c.execute("SELECT physical_state_json FROM sessions WHERE id=?", (session_id,)).fetchone()
+        ps_key = ("session_physical_state_json", int(session_id))
+        hit_ps, raw_phys_val = db.uow_cache_get(ps_key, conn=c)
+        if not hit_ps:
+            existing_json_row = c.execute("SELECT physical_state_json FROM sessions WHERE id=?", (session_id,)).fetchone()
+            raw_phys_val = (existing_json_row["physical_state_json"] if existing_json_row else None) or "{}"
+            db.uow_cache_set(ps_key, raw_phys_val, conn=c)
         existing_data = {}
-        if existing_json_row and existing_json_row["physical_state_json"]:
+        if raw_phys_val:
             try:
-                parsed = json.loads(existing_json_row["physical_state_json"])
+                parsed = json.loads(raw_phys_val)
                 if isinstance(parsed, dict):
                     existing_data = parsed
             except Exception:
@@ -695,6 +926,7 @@ def materialize_session_physical_state(session_id: int, conn: Optional[sqlite3.C
 
         actors_list = get_all_actor_physical_states(session_id, conn=c)
         if not actors_list and not existing_data:
+            db.uow_cache_set(cache_key, {}, conn=c)
             return {}
 
         actors_dict = {}
@@ -743,6 +975,7 @@ def materialize_session_physical_state(session_id: int, conn: Optional[sqlite3.C
         if "pockets_emptied" in existing_data and isinstance(existing_data["pockets_emptied"], list):
             res["pockets_emptied"] = existing_data["pockets_emptied"]
 
+        db.uow_cache_set(cache_key, db.uow_fast_copy(res), conn=c)
         return res
 
 

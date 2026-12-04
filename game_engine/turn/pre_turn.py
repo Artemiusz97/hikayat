@@ -16,7 +16,7 @@ from .dialogue import _build_dialogue_prompt_block
 from .encounter_narrative import _get_enemy_base_name, _infer_incursion_action_from_label
 from .generation import log
 from .phase_state import PreTurnState
-from .prompts import _build_history_context, _build_player_actions_text, _build_quest_and_bounty_directives
+from .prompts import _build_history_context_sync, _build_player_actions_text, _build_quest_and_bounty_directives
 from mechanics.narrative.scene.intent import is_movement_intent
 from mechanics.world.locations import extract_movement_destination, get_clean_leaf_location, get_primary_location_name, get_zone_location_name, is_hub_location, parse_tiered_location
 
@@ -61,19 +61,57 @@ async def run_pre_turn_phase(
     is_retry: bool = False,
     ctx: Optional[TurnExecutionContext] = None,
 ) -> PreTurnState:
+    return await adb(
+        _run_pre_turn_phase_sync,
+        session,
+        party,
+        actions,
+        is_retry=is_retry,
+        ctx=ctx,
+    )
+
+
+def _run_pre_turn_phase_sync(
+    session: dict,
+    party: list,
+    actions: list,
+    *,
+    is_retry: bool = False,
+    ctx: Optional[TurnExecutionContext] = None,
+) -> PreTurnState:
+    session_id_val = session.get("id") if isinstance(session, dict) else None
+    with (db.UnitOfWork() if session_id_val else nullcontext()):
+        return _run_pre_turn_phase_impl(
+            session,
+            party,
+            actions,
+            is_retry=is_retry,
+            ctx=ctx,
+        )
+
+
+def _run_pre_turn_phase_impl(
+    session: dict,
+    party: list,
+    actions: list,
+    *,
+    is_retry: bool = False,
+    ctx: Optional[TurnExecutionContext] = None,
+) -> PreTurnState:
     from mechanics.combat import is_in_combat
     from mechanics.system.time_engine import calculate_action_time_cost, format_llm_time_context, is_sleep_action
     from mechanics.world.venues.mobility import get_session_dialogue_partners
     session_id_val = session.get('id')
     if ctx is None:
         if session_id_val:
-            ctx = await adb(TurnExecutionContext.load_snapshot, session_id_val, session, party, actions)
+            ctx = TurnExecutionContext.load_snapshot(session_id_val, session, party, actions)
         else:
             ctx = TurnExecutionContext(session_id_val, session, party=party, actions=actions)
     elif session_id_val and "world_bundle" not in ctx._cache:
-        await adb(ctx.hydrate_snapshot)
+        ctx.hydrate_snapshot()
     if isinstance(session, dict):
         session["_ctx"] = ctx
+    _deferred_last_combat_upd: Optional[tuple[int, int, Any]] = None
 
     pre_turn_enemy_names = {
         _get_enemy_base_name(m.get("name", "")).lower()
@@ -97,7 +135,7 @@ async def run_pre_turn_phase(
     if not is_retry:
         if session_id_val:
             try:
-                prev_day, prev_min, _ = await db.adb(db.get_session_time, session_id_val)
+                prev_day, prev_min, _ = db.get_session_time(session_id_val)
             except Exception:
                 prev_day = int(session.get("current_day", 1) or 1)
                 prev_min = int(480 if session.get("current_minute") is None else session.get("current_minute"))
@@ -482,7 +520,7 @@ async def run_pre_turn_phase(
         )
         return _st, _cp
 
-    stage_info, cast_plan = await adb(_run_pre_turn_stage_and_cast_bundle)
+    stage_info, cast_plan = _run_pre_turn_stage_and_cast_bundle()
     new_partners = stage_info["new_partners"]
     has_exited_convo = stage_info["has_exited_convo"]
     effective_location = stage_info["effective_location"]
@@ -499,7 +537,11 @@ async def run_pre_turn_phase(
     )
     from mechanics.intimacy.intimate_excitement import classify_intimate_act as _core_classify_act
 
-    _pre_phys = ((await adb(db.get_session_physical_state, session.get("id"))) if session.get("id") else None) or session.get("physical_state") or {}
+    _pre_phys = (
+        (session.get("physical_state") if isinstance(session.get("physical_state"), dict) and session.get("physical_state") else None)
+        or (db.get_session_physical_state(session.get("id")) if session.get("id") else None)
+        or {}
+    )
     _pre_ic_str = str(_pre_phys.get("intimate_contact", "") if isinstance(_pre_phys, dict) else "")
     _cand_core_partners = list(new_partners or [])
     for _existing_dp in get_session_dialogue_partners(session):
@@ -642,8 +684,7 @@ async def run_pre_turn_phase(
                 scen_s = str(session.get("scenario") or "anomalous_incursions")
                 chk_s = first_inc_act.get("check") or first_inc_act.get("check_result")
                 if site_action_key == "puzzle_step":
-                    site_res = await adb(
-                        resolve_anomalous_site_puzzle_step,
+                    site_res = resolve_anomalous_site_puzzle_step(
                         int(session["id"]),
                         int(lead_s_uid or 1),
                         site_id_s,
@@ -658,8 +699,7 @@ async def run_pre_turn_phase(
                         turn_number=turn_num_s,
                     )
                 else:
-                    site_res = await adb(
-                        resolve_site_harvest_action,
+                    site_res = resolve_site_harvest_action(
                         int(session["id"]),
                         int(lead_s_uid or 1),
                         site_id_s,
@@ -668,10 +708,10 @@ async def run_pre_turn_phase(
                         scen_key=scen_s,
                         turn_number=turn_num_s,
                     )
-                fresh_site_sess = await adb(db.get_session, int(session["id"])) or {}
+                fresh_site_sess = db.get_session(int(session["id"])) or {}
                 session["nearby_enemies"] = fresh_site_sess.get("nearby_enemies", [])
                 if lead_s_uid:
-                    fresh_lead_char = await adb(db.get_character, int(lead_s_uid))
+                    fresh_lead_char = db.get_character(int(lead_s_uid))
                     if isinstance(fresh_lead_char, dict) and party and isinstance(party[0], (tuple, list)) and isinstance(party[0][0], dict):
                         party[0][0].update(fresh_lead_char)
                 if site_res.get("items_gained_names") and lead_s_uid:
@@ -704,8 +744,7 @@ async def run_pre_turn_phase(
                     or ("" if first_inc_act.get("_server_stamped") else (first_inc_act.get("text") or first_inc_act.get("label") or ""))
                 ).strip()
                 if inc_action_key.startswith(("anomaly_inquiry", "anomaly_pattern", "question_trap")) or inc_action_key in ("converse", "study_pattern"):
-                    inc_res = await adb(
-                        resolve_anomaly_dialogue_inquiry,
+                    inc_res = resolve_anomaly_dialogue_inquiry(
                         session_id=int(session["id"]),
                         entity_name=str(first_inc_act.get("target_npc") or session.get("dialogue_partner") or ""),
                         quest_id=str(first_inc_act.get("quest_id") or ""),
@@ -721,8 +760,7 @@ async def run_pre_turn_phase(
                     inc_action_key in ("subdue", "combat_persuade", "sever_tether", "invoke_patron_authority", "accept_boss_pact_surrender")
                     or (inc_action_key == "folklore_offering_rite" and has_subdue_enemy_now)
                 ):
-                    inc_res = await adb(
-                        resolve_anomalous_combat_containment,
+                    inc_res = resolve_anomalous_combat_containment(
                         session_id=int(session["id"]),
                         user_id=lead_inc_uid,
                         action_type=inc_action_key,
@@ -732,8 +770,7 @@ async def run_pre_turn_phase(
                         party_user_ids=party_uids_inc,
                     )
                 else:
-                    inc_res = await adb(
-                        resolve_non_hostile_incursion_action,
+                    inc_res = resolve_non_hostile_incursion_action(
                         session_id=int(session["id"]),
                         incursion_id=str(first_inc_act.get("incursion_id") or ""),
                         user_id=lead_inc_uid,
@@ -742,7 +779,7 @@ async def run_pre_turn_phase(
                         pre_rolled_check=first_inc_act.get("check"),
                         player_text=_freeform_inc_txt,
                     )
-                fresh_inc_sess = await adb(db.get_session, int(session["id"])) or {}
+                fresh_inc_sess = db.get_session(int(session["id"])) or {}
                 session["nearby_enemies"] = fresh_inc_sess.get("nearby_enemies", [])
                 session["current_npcs"] = fresh_inc_sess.get("current_npcs", session.get("current_npcs", []))
                 session["daily_incursions"] = fresh_inc_sess.get("daily_incursions", session.get("daily_incursions", []))
@@ -860,7 +897,7 @@ async def run_pre_turn_phase(
                 return eq_by_uid, precompute_combat_turn(session, party, actions, persist_db=False)
 
         try:
-            _, precomputed = await adb(_load_combat_precomputed_bundle)
+            _, precomputed = _load_combat_precomputed_bundle()
         finally:
             ctx.combat.preloaded_equipment_by_uid = {}
             if isinstance(session, dict):
@@ -869,7 +906,7 @@ async def run_pre_turn_phase(
     from mechanics.system.memory.budget import DynamicTokenBudget
     budget = DynamicTokenBudget.from_session(session, party, actions)
 
-    hist_text = await _build_history_context(
+    hist_text = _build_history_context_sync(
         session,
         ctx,
         budget=budget,
@@ -918,29 +955,30 @@ async def run_pre_turn_phase(
     from game_engine.state.social import resolve_pre_turn_social_and_disclosures
 
     def _run_pre_turn_deterministic_engines() -> tuple[dict, dict, dict]:
-        _vitals = resolve_pre_turn_vitals_and_resources(
-            session, party, actions, persist_db=False
-        )
-        _social = resolve_pre_turn_social_and_disclosures(
-            session, party, actions, new_dialogue_partners=new_partners, persist_db=False
-        )
-        _hs_events: dict = {}
-        try:
-            from mechanics.world.locations.seeds import is_school_scenario as _is_hs_scen
-            if _is_hs_scen(session.get("scenario", "")):
-                from mechanics.intimacy.discreet_encounters import evaluate_high_school_turn_events
-                _hs_events = evaluate_high_school_turn_events(
-                    session,
-                    party,
-                    actions,
-                    effective_location=str(effective_location or session.get("current_location") or ""),
-                    effective_node_id=str(stage_info.get("effective_node_id") or session.get("current_node_id") or ""),
-                )
-        except Exception as _hs_ev_err:
-            log.warning("Failed evaluating High School turn events: %s", _hs_ev_err)
-        return _vitals, _social, _hs_events
+        with (db.ReadUnitOfWork() if (isinstance(session, dict) and session.get("id")) else nullcontext()):
+            _vitals = resolve_pre_turn_vitals_and_resources(
+                session, party, actions, persist_db=False
+            )
+            _social = resolve_pre_turn_social_and_disclosures(
+                session, party, actions, new_dialogue_partners=new_partners, persist_db=False
+            )
+            _hs_events: dict = {}
+            try:
+                from mechanics.world.locations.seeds import is_school_scenario as _is_hs_scen
+                if _is_hs_scen(session.get("scenario", "")):
+                    from mechanics.intimacy.discreet_encounters import evaluate_high_school_turn_events
+                    _hs_events = evaluate_high_school_turn_events(
+                        session,
+                        party,
+                        actions,
+                        effective_location=str(effective_location or session.get("current_location") or ""),
+                        effective_node_id=str(stage_info.get("effective_node_id") or session.get("current_node_id") or ""),
+                    )
+            except Exception as _hs_ev_err:
+                log.warning("Failed evaluating High School turn events: %s", _hs_ev_err)
+            return _vitals, _social, _hs_events
 
-    pre_vitals_res, pre_social_res, hs_turn_events = await adb(_run_pre_turn_deterministic_engines)
+    pre_vitals_res, pre_social_res, hs_turn_events = _run_pre_turn_deterministic_engines()
     for p_dir in (pre_vitals_res.get("stage_directives") or pre_vitals_res.get("directives") or []):
         if p_dir and p_dir not in directive_note:
             directive_note += f"\n{p_dir}\n"
@@ -1034,7 +1072,7 @@ async def run_pre_turn_phase(
                 is_retry=is_retry,
             )
 
-        _anom_domain_res = await adb(_eval_domain_effects_bundle)
+        _anom_domain_res = _eval_domain_effects_bundle()
         _dom_hp_d = int(_anom_domain_res.get("hp_delta") or 0)
         _dom_mp_d = int(_anom_domain_res.get("mp_delta") or 0)
         if _dom_hp_d != 0 or _dom_mp_d != 0:
@@ -1076,8 +1114,8 @@ async def run_pre_turn_phase(
     _old_loc_for_quests = session.get("current_location")
     if effective_location:
         session["current_location"] = effective_location
-    pre_quest_res = await adb(
-        resolve_pre_turn_quests_and_clues, session, party, actions, persist_db=False
+    pre_quest_res = resolve_pre_turn_quests_and_clues(
+        session, party, actions, persist_db=False
     )
     if isinstance(pre_quest_res, dict):
         ctx.world_stage.pre_turn_quest_res = pre_quest_res
@@ -1113,15 +1151,14 @@ async def run_pre_turn_phase(
                 is_non_hostile_entity_containment_waypoint,
             )
             from mechanics.world.waypoints.core import get_active_local_quest_hooks
-            _has_active_incursion_here = bool(await adb(get_active_incursion_at_location, int(session["id"]), _enc_loc, _enc_nid))
+            _has_active_incursion_here = bool(get_active_incursion_at_location(int(session["id"]), _enc_loc, _enc_nid))
             if not _has_active_incursion_here:
-                _local_q_hooks = (await adb(get_active_local_quest_hooks, int(session["id"]), _enc_loc)) or []
+                _local_q_hooks = (get_active_local_quest_hooks(int(session["id"]), _enc_loc)) or []
                 _has_active_incursion_here = any(is_non_hostile_entity_containment_waypoint(w) for w in _local_q_hooks)
             if scenario_data.is_anomalous_high_school_scenario(scen_key) and not _has_active_incursion_here:
                 try:
                     from mechanics.world.events.anomalous import check_or_roll_school_hours_anomalous_incident, get_dormant_after_hours_incursion_at_location
-                    _day_inc = await db.adb(
-                        check_or_roll_school_hours_anomalous_incident,
+                    _day_inc = check_or_roll_school_hours_anomalous_incident(
                         int(session["id"]),
                         int(session.get("current_day", 1) or 1),
                         int(480 if session.get("current_minute") is None else session.get("current_minute")),
@@ -1129,8 +1166,7 @@ async def run_pre_turn_phase(
                     if _day_inc:
                         _has_active_incursion_here = True
                     else:
-                        _dormant_inc = await db.adb(
-                            get_dormant_after_hours_incursion_at_location,
+                        _dormant_inc = get_dormant_after_hours_incursion_at_location(
                             int(session["id"]),
                             _enc_loc,
                             _enc_nid,
@@ -1144,18 +1180,14 @@ async def run_pre_turn_phase(
     # --- Post-combat breathing room & peaceful-dialogue protection ---
     _turn_now = int(session.get("turn_count") or 0)
     if is_in_combat(session) and session.get("id"):
+        _prev_lct = session.get("_last_combat_turn")
+        _prev_lcl = session.get("_last_combat_location")
         session["_last_combat_turn"] = _turn_now
         session["_last_combat_location"] = _enc_loc
         ctx.combat.last_combat_turn = _turn_now
         ctx.combat.last_combat_location = _enc_loc
-        try:
-            await adb(
-                db.update_session,
-                int(session["id"]),
-                extra={"_last_combat_turn": _turn_now, "_last_combat_location": _enc_loc},
-            )
-        except Exception:
-            pass
+        if _prev_lct != _turn_now or _prev_lcl != _enc_loc:
+            _deferred_last_combat_upd = (int(session["id"]), _turn_now, _enc_loc)
     _last_cbt_turn = ctx.combat.last_combat_turn if ctx.combat.last_combat_turn is not None else session.get("_last_combat_turn")
     _turns_since_combat = (_turn_now - int(_last_cbt_turn)) if isinstance(_last_cbt_turn, (int, float)) else 99
     _eff_last_combat_loc = ctx.combat.last_combat_location or str(session.get("_last_combat_location") or "")
@@ -1304,7 +1336,7 @@ async def run_pre_turn_phase(
                                     )
                     return None
 
-            _q_sp_res = await adb(_eval_quest_encounter_spawner)
+            _q_sp_res = _eval_quest_encounter_spawner()
             if _q_sp_res is not None:
                 _spawned_units, _q_enc_meta, _is_climax_enc = _q_sp_res
                 session["nearby_enemies"] = _spawned_units
@@ -1432,14 +1464,14 @@ async def run_pre_turn_phase(
         _origin_p_pre = get_primary_location_name(_origin_loc_pre) if _origin_loc_pre else ""
         _old_fp_pre = str(stage_info.get("old_focal_point") or "").strip()
 
-        async def _extract_dest_from_action_or_stage(act_obj: Any, act_label: str) -> tuple[str, str, str] | None:
+        def _extract_dest_from_action_or_stage(act_obj: Any, act_label: str) -> tuple[str, str, str] | None:
             _cname = str(session.get("character_name") or "")
             t_loc_act = str(act_obj.get("target_location") or "").strip() if isinstance(act_obj, dict) else ""
             if not t_loc_act and isinstance(act_obj, dict):
                 t_nid_act = str(act_obj.get("target_node_id") or "").strip()
                 if t_nid_act and session.get("id"):
                     try:
-                        t_loc_act = str(await adb(db.format_node_tiered_location, session["id"], t_nid_act) or "").strip()
+                        t_loc_act = str(db.format_node_tiered_location(session["id"], t_nid_act) or "").strip()
                     except Exception:
                         t_loc_act = ""
             if t_loc_act:
@@ -1466,7 +1498,7 @@ async def run_pre_turn_phase(
 
             label = a.get("label", "") if isinstance(a, dict) else str(a)
 
-            action_dest = await _extract_dest_from_action_or_stage(a, label)
+            action_dest = _extract_dest_from_action_or_stage(a, label)
 
             if action_dest:
                 _travel_dir_emitted = True
@@ -1514,8 +1546,7 @@ async def run_pre_turn_phase(
                         facility_residents = []
                         if not _is_cw:
                             try:
-                                facility_residents = await adb(
-                                    db.get_school_characters_by_facility,
+                                facility_residents = db.get_school_characters_by_facility(
                                     session["id"],
                                     f"{dest_z} ➔ {dest_p}",
                                     limit=6,
@@ -1543,7 +1574,7 @@ async def run_pre_turn_phase(
                         # 2. Check active quest sub-objectives if not found yet
                         if not target_station_sub:
                             try:
-                                for sub_objs in (await adb(db.get_active_quest_sub_objectives, session["id"])):
+                                for sub_objs in (db.get_active_quest_sub_objectives(session["id"])):
                                     for so in sub_objs:
                                         if not so.get("completed"):
                                             t_loc = so.get("target_location", "")
@@ -1589,7 +1620,7 @@ async def run_pre_turn_phase(
                                         if nm_h and (not out_nms or out_nms[-1].lower() != nm_h.lower()):
                                             out_nms.append(nm_h)
                                     return out_nms
-                                route_hop_names = await adb(_resolve_route_hop_names)
+                                route_hop_names = _resolve_route_hop_names()
                             except Exception:
                                 route_hop_names = []
                         same_primary = bool(old_primary and dest_p and old_primary.strip().lower() == dest_p.strip().lower())
@@ -1735,9 +1766,17 @@ async def run_pre_turn_phase(
                     if (party and isinstance(party[0], (tuple, list)) and isinstance(party[0][0], dict))
                     else ""
                 )
+                _changes_before_seed: int | None = None
+                if db.is_in_uow():
+                    with db.get_conn() as _seed_conn:
+                        _changes_before_seed = _seed_conn.total_changes
                 ensure_session_locations_seeded(sid_val, scen_key, char_name=_lead_nm_seed)
+                _seed_mutated_graph = True
+                if _changes_before_seed is not None and db.is_in_uow():
+                    with db.get_conn() as _seed_conn:
+                        _seed_mutated_graph = _seed_conn.total_changes != _changes_before_seed
                 _seeded_locs_pre_read = True
-                if ctx is not None:
+                if ctx is not None and _seed_mutated_graph:
                     ctx.invalidate("spatial_graph")
 
         uow_cm = db.ReadUnitOfWork() if sid_val else nullcontext()
@@ -1820,9 +1859,89 @@ async def run_pre_turn_phase(
         fow_dossier_block,
         active_recall_blocks,
         _we_snap,
-    ) = await adb(_pre_prompt_read_bundle)
+    ) = _pre_prompt_read_bundle()
 
     time_prompt_block = format_llm_time_context(curr_day, curr_min, scen_key, session=session)
+
+    _hist_tail_pre = list(session.get("history") or [])[-1:] if isinstance(session, dict) else []
+    _last_turn_summary = (
+        game_engine._history_text(_hist_tail_pre, session_id=session_id_val)
+        if _hist_tail_pre
+        else ""
+    )
+
+    _precomputed_dep_bundle = None
+    if (new_partners or has_exited_convo) and not _in_intimate_for_core and not is_in_combat(session):
+        try:
+            from mechanics.social.conversation.conversation_choices import (
+                build_conversation_prompt_directive,
+                evaluate_conversation_departure_turn,
+            )
+            from mechanics.social.conversation import deck as _core_deck
+
+            _dep_eval = evaluate_conversation_departure_turn(
+                session=session,
+                actions=actions,
+                new_partners=new_partners,
+                has_exited_convo=has_exited_convo,
+                party=party,
+                stage_info=stage_info,
+            )
+            _dep_dir_note = str(_dep_eval.get("directive_note") or "")
+            _dep_list = list(_dep_eval.get("departing_for_schedule") or [])
+            _active_p = list(_dep_eval.get("active_partners") or [])
+            _dep_profiles = _dep_eval.get("partner_profiles") or {}
+            if cast_plan is not None:
+                cast_plan.dialogue_partners = [
+                    p for p in cast_plan.dialogue_partners
+                    if any(p.strip().lower() == np.strip().lower() for np in _active_p)
+                ]
+                for _dep_rec in _dep_list:
+                    _dep_nm = str(_dep_rec.get("name") or "").strip()
+                    if _dep_nm and _dep_nm not in cast_plan.departing_npcs:
+                        cast_plan.departing_npcs.append(_dep_nm)
+            if _active_p:
+                if isinstance(session.get("_dealt_social_seeds"), list) and session.get("_dealt_social_seeds"):
+                    _valid_np_low = {str(np).strip().lower() for np in _active_p if str(np).strip()}
+                    _kept_seeds = [
+                        s for s in session["_dealt_social_seeds"]
+                        if isinstance(s, dict) and str(s.get("target_npc") or "").strip().lower() in _valid_np_low
+                    ]
+                    if not _kept_seeds:
+                        try:
+                            _kept_seeds = _core_deck.deal_social_deck_seeds(
+                                session=session,
+                                partners=_active_p,
+                                party=party,
+                                current_npcs=session.get("pre_turn_stage_npcs") or session.get("current_npcs") or [],
+                                desired_count=5,
+                            )
+                        except Exception:
+                            _kept_seeds = []
+                    session["_dealt_social_seeds"] = _kept_seeds
+                _lead_p_low = str(_active_p[0]).strip().lower()
+                _dep_dir_note += build_conversation_prompt_directive(
+                    session,
+                    _active_p,
+                    party=party,
+                    preloaded_profile=_dep_profiles.get(_lead_p_low),
+                )
+                _precomputed_dep_bundle = (_dep_dir_note, _dep_list, _active_p, False)
+            else:
+                session.pop("_dealt_social_seeds", None)
+                _precomputed_dep_bundle = (_dep_dir_note, _dep_list, _active_p, True)
+        except Exception as _conv_dep_err:
+            log.warning("Failed evaluating conversation departure state: %s", _conv_dep_err)
+
+    if _deferred_last_combat_upd is not None:
+        _lct_sid, _lct_turn, _lct_loc = _deferred_last_combat_upd
+        try:
+            db.update_session(
+                _lct_sid,
+                extra={"_last_combat_turn": _lct_turn, "_last_combat_location": _lct_loc},
+            )
+        except Exception:
+            pass
 
     return PreTurnState(
         _anom_domain_res=_anom_domain_res,
@@ -1872,4 +1991,6 @@ async def run_pre_turn_phase(
         time_prompt_block=time_prompt_block,
         world_bundle=world_bundle,
         wp_block=wp_block,
+        last_turn_summary=_last_turn_summary,
+        precomputed_departure_bundle=_precomputed_dep_bundle,
     )

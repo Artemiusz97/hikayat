@@ -5,6 +5,7 @@ Does not belong here: turn-time quest updates (`updates.py`) or waypoint arrival
 """
 from __future__ import annotations
 
+from contextlib import nullcontext
 import logging
 import re
 
@@ -344,12 +345,13 @@ def create_contextual_story_quest_data(
         ]
 
     if persisted_sess:
-        for wps in sub_waypoints.values():
-            for wp in wps:
-                t_loc = (wp.get("target_location") or "").strip()
-                if t_loc:
-                    clean_t = sanitize_location_target(t_loc, session_id=session_id, scen_key=scen_key)
-                    process_llm_location_update(session_id, clean_t, scen_key)
+        with db.UnitOfWork() if not db.is_in_readonly_uow() else nullcontext():
+            for wps in sub_waypoints.values():
+                for wp in wps:
+                    t_loc = (wp.get("target_location") or "").strip()
+                    if t_loc:
+                        clean_t = sanitize_location_target(t_loc, session_id=session_id, scen_key=scen_key)
+                        process_llm_location_update(session_id, clean_t, scen_key)
 
     return {
         "title": clean_title,
@@ -369,8 +371,9 @@ def ensure_story_quest_exists(session: dict) -> dict | None:
     or if no Story Quest exists at all, heals/creates it using the contextual
     generator to guarantee 3 progressive sub-quests and waypoints are always present."""
     session_id = session["id"]
-    cur_ch = db.get_session_chapter(session_id) or 1
-    sq = db.get_active_story_quest(session_id)
+    with db.ReadUnitOfWork():
+        cur_ch = db.get_session_chapter(session_id) or 1
+        sq = db.get_active_story_quest(session_id)
     if sq:
         sub_objs = sq.get("sub_objectives") or []
         is_generic = (
@@ -381,44 +384,56 @@ def ensure_story_quest_exists(session: dict) -> dict | None:
         if not is_generic and len(sub_objs) >= 1:
             # Self-healing for unrendered location tokens or raw arrow strings in prose
             scen_key = session.get("scenario", "fantasy")
-            raw_check = f"{sq.get('title', '')} {sq.get('objective', '')} {str(sub_objs)}"
+            so_texts = " ".join(str(so.get("text") or "") for so in sub_objs if isinstance(so, dict))
+            raw_check = f"{sq.get('title', '')} {sq.get('objective', '')} {so_texts}"
             if ("{" in raw_check and "session_" in raw_check) or "➔" in raw_check or "->" in raw_check:
                 from mechanics.world.locations import resolve_session_location_tokens, clean_narrative_location_arrows
                 sq_title = clean_narrative_location_arrows(resolve_session_location_tokens(session_id, sq.get("title") or "", scen_key))
                 sq_obj = clean_narrative_location_arrows(resolve_session_location_tokens(session_id, sq.get("objective") or "", scen_key))
                 sq_sub = []
                 for so in sub_objs:
-                    so_c = dict(so)
-                    if "text" in so_c:
-                        so_c["text"] = clean_narrative_location_arrows(resolve_session_location_tokens(session_id, so_c["text"], scen_key))
-                    sq_sub.append(so_c)
-                db.upsert_quest(
-                    session_id=session_id,
-                    quest_id=sq["quest_id"],
-                    quest_type=sq.get("quest_type") or "Story Quest",
-                    title=sq_title,
-                    objective=sq_obj,
-                    progress=sq.get("progress") or "Active",
-                    current_clues=sq.get("current_clues") or "",
-                    status=sq.get("status") or "Active",
-                    reward_xp=sq.get("reward_xp") or 250,
-                    reward_gold=sq.get("reward_gold") or 60,
-                    is_story_quest=1,
-                    clues_required=sq.get("clues_required") or len(sq_sub),
-                    sub_objectives=sq_sub
+                    if isinstance(so, dict):
+                        so_c = dict(so)
+                        if "text" in so_c:
+                            so_c["text"] = clean_narrative_location_arrows(resolve_session_location_tokens(session_id, so_c["text"], scen_key))
+                        sq_sub.append(so_c)
+                    else:
+                        sq_sub.append(so)
+                sq_changed = (
+                    sq_title != (sq.get("title") or "")
+                    or sq_obj != (sq.get("objective") or "")
+                    or sq_sub != sub_objs
                 )
-                wp_rows = db.get_quest_waypoint_labels(session_id, sq["quest_id"])
+                if sq_changed:
+                    db.upsert_quest(
+                        session_id=session_id,
+                        quest_id=sq["quest_id"],
+                        quest_type=sq.get("quest_type") or "Story Quest",
+                        title=sq_title,
+                        objective=sq_obj,
+                        progress=sq.get("progress") or "Active",
+                        current_clues=sq.get("current_clues") or "",
+                        status=sq.get("status") or "Active",
+                        reward_xp=sq.get("reward_xp") or 250,
+                        reward_gold=sq.get("reward_gold") or 60,
+                        is_story_quest=1,
+                        clues_required=sq.get("clues_required") or len(sq_sub),
+                        sub_objectives=sq_sub,
+                    )
                 wp_updates: list[tuple[str, str, int]] = []
-                for wp_r in wp_rows:
-                    tl = wp_r["target_location"] or ""
-                    sl = wp_r["stage_label"] or ""
-                    tl_f = resolve_session_location_tokens(session_id, tl, scen_key)
-                    sl_f = clean_narrative_location_arrows(resolve_session_location_tokens(session_id, sl, scen_key))
-                    if tl_f != tl or sl_f != sl:
-                        wp_updates.append((tl_f, sl_f, wp_r["id"]))
-                if wp_updates:
-                    db.batch_update_quest_waypoint_labels(wp_updates)
-                sq = db.get_active_story_quest(session_id)
+                if sq_changed or ("{" in raw_check and "session_" in raw_check):
+                    wp_rows = db.get_quest_waypoint_labels(session_id, sq["quest_id"])
+                    for wp_r in wp_rows:
+                        tl = wp_r["target_location"] or ""
+                        sl = wp_r["stage_label"] or ""
+                        tl_f = resolve_session_location_tokens(session_id, tl, scen_key)
+                        sl_f = clean_narrative_location_arrows(resolve_session_location_tokens(session_id, sl, scen_key))
+                        if tl_f != tl or sl_f != sl:
+                            wp_updates.append((tl_f, sl_f, wp_r["id"]))
+                    if wp_updates:
+                        db.batch_update_quest_waypoint_labels(wp_updates)
+                if sq_changed or wp_updates:
+                    sq = db.get_active_story_quest(session_id)
             try:
                 from game_engine.quests.quest_lifecycle import compile_campaign_spine_at_turn_zero
                 compile_campaign_spine_at_turn_zero(

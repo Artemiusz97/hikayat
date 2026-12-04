@@ -277,12 +277,15 @@ def _extract_lookup_key(npc: Mapping[str, Any]) -> str:
     return str(npc.get("npc_key") or npc.get("npc_id") or npc.get("name") or basic.get("name") or "").strip()
 
 
+_ANCHOR_SEED_SLUG_RE = re.compile(r"[^a-z0-9]+")
+
+
 def _canonical_seed_key(npc: Mapping[str, Any]) -> str:
     """Produces a deterministic hash key consistent across DB rows and raw NPC dicts."""
     basic = npc.get("basic_info") if isinstance(npc.get("basic_info"), Mapping) else {}
     raw_name = str(npc.get("name") or basic.get("name") or "").strip().lower()
     if raw_name:
-        slug = re.sub(r"[^a-z0-9]+", "_", raw_name).strip("_")
+        slug = _ANCHOR_SEED_SLUG_RE.sub("_", raw_name).strip("_")
         if slug:
             return slug
     return _extract_lookup_key(npc).lower() or "npc"

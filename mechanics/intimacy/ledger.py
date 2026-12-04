@@ -3,7 +3,8 @@ import json
 import logging
 import sqlite3
 import time
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Dict, Any, Iterable, List, Optional, Tuple
+import db
 from mechanics.characters.persona.core import is_female_gender, is_male_gender
 
 logger = logging.getLogger(__name__)
@@ -382,23 +383,119 @@ def get_intimate_events(
     character_id: str,
     physical_only: bool = False,
     origin: Optional[str] = None,
-    conn: Optional[sqlite3.Connection] = None
+    conn: Optional[sqlite3.Connection] = None,
+    *,
+    extra_ids: Optional[Iterable[str]] = None,
 ) -> List[Dict[str, Any]]:
     """Retrieves all intimate events for a character in a session."""
     from db.core import get_conn
 
     def _query(c: sqlite3.Connection) -> List[Dict[str, Any]]:
-        char_ids = {str(character_id)}
+        req_ids = [str(character_id)]
+        if extra_ids:
+            for eid in extra_ids:
+                s_eid = str(eid or "").strip()
+                if s_eid and s_eid not in req_ids:
+                    req_ids.append(s_eid)
+
+        if session_id and db.is_in_uow():
+            bundle_key = ("session_intimate_events_bundle", int(session_id))
+            hit, bundle = db.uow_cache_get(bundle_key, conn=c)
+            if not hit:
+                aliases_by_exact: Dict[str, set[str]] = {}
+                aliases_by_name_low: Dict[str, set[str]] = {}
+                try:
+                    hit_c, cached_c = db.uow_cache_get(("contacts", int(session_id), 0, True), conn=c)
+                    if not hit_c:
+                        hit_c, cached_c = db.uow_cache_get(("contacts", int(session_id), 0, False), conn=c)
+                    if hit_c and isinstance(cached_c, list):
+                        c_rows = [
+                            {"id": cr.get("id"), "npc_id": cr.get("npc_id"), "name": cr.get("name")}
+                            for cr in cached_c
+                            if isinstance(cr, dict)
+                        ]
+                    else:
+                        hit_cs, cached_cs = db.uow_cache_get(("contacts_slim", int(session_id)), conn=c)
+                        if hit_cs and isinstance(cached_cs, list):
+                            c_rows = [
+                                {"id": None, "npc_id": cr.get("npc_id"), "name": cr.get("name")}
+                                for cr in cached_cs
+                                if isinstance(cr, dict)
+                            ]
+                        else:
+                            c_rows = c.execute(
+                                "SELECT id, npc_id, name FROM contacts WHERE session_id = ?",
+                                (session_id,),
+                            ).fetchall()
+                    for cr in c_rows:
+                        aset: set[str] = set()
+                        c_id_s = str(cr["id"]) if cr["id"] else ""
+                        c_nid_s = str(cr["npc_id"] or "")
+                        c_nm_low = str(cr["name"] or "").lower()
+                        if c_id_s:
+                            aset.add(c_id_s)
+                        if c_nid_s:
+                            aset.add(c_nid_s)
+                        if not aset:
+                            continue
+                        if c_id_s:
+                            aliases_by_exact.setdefault(c_id_s, set()).update(aset)
+                        if c_nid_s:
+                            aliases_by_exact.setdefault(c_nid_s, set()).update(aset)
+                        if c_nm_low:
+                            aliases_by_name_low.setdefault(c_nm_low, set()).update(aset)
+                except Exception:
+                    pass
+
+                events_by_char: Dict[str, List[Tuple[int, Dict[str, Any]]]] = {}
+                hit_re, raw_ev_list = db.uow_cache_get(("raw_session_intimate_events", int(session_id)), conn=c)
+                if not (hit_re and isinstance(raw_ev_list, list)):
+                    ev_rows = c.execute(
+                        "SELECT * FROM intimate_events WHERE session_id = ? ORDER BY turn_number ASC, id ASC",
+                        (session_id,),
+                    ).fetchall()
+                    raw_ev_list = [dict(er) for er in ev_rows]
+                    db.uow_cache_set(("raw_session_intimate_events", int(session_id)), raw_ev_list, conn=c)
+                for idx, er in enumerate(raw_ev_list):
+                    ed = dict(er)
+                    ck = str(ed.get("character_id") or "")
+                    events_by_char.setdefault(ck, []).append((idx, ed))
+
+                bundle = (aliases_by_exact, aliases_by_name_low, events_by_char)
+                db.uow_cache_set(bundle_key, bundle, conn=c)
+
+            aliases_by_exact, aliases_by_name_low, events_by_char = bundle
+            char_ids: set[str] = set(req_ids)
+            for rid in req_ids:
+                if rid in aliases_by_exact:
+                    char_ids.update(aliases_by_exact[rid])
+                rid_low = rid.lower()
+                if rid_low in aliases_by_name_low:
+                    char_ids.update(aliases_by_name_low[rid_low])
+
+            deduped: Dict[int, Dict[str, Any]] = {}
+            for cid_k in char_ids:
+                for idx, ed in events_by_char.get(cid_k, ()):
+                    if physical_only and not bool(ed.get("is_physical")):
+                        continue
+                    if origin and ed.get("event_origin") != origin:
+                        continue
+                    if idx not in deduped:
+                        deduped[idx] = dict(ed)
+            return [deduped[idx] for idx in sorted(deduped)]
+
+        char_ids = set(req_ids)
         try:
-            c_row = c.execute(
-                "SELECT id, npc_id FROM contacts WHERE session_id = ? AND (id = ? OR npc_id = ? OR lower(name) = ?)",
-                (session_id, str(character_id), str(character_id), str(character_id).lower())
-            ).fetchone()
-            if c_row:
-                if c_row["id"]:
-                    char_ids.add(str(c_row["id"]))
-                if c_row["npc_id"]:
-                    char_ids.add(str(c_row["npc_id"]))
+            for rid in req_ids:
+                c_row = c.execute(
+                    "SELECT id, npc_id FROM contacts WHERE session_id = ? AND (id = ? OR npc_id = ? OR lower(name) = ?)",
+                    (session_id, rid, rid, rid.lower())
+                ).fetchone()
+                if c_row:
+                    if c_row["id"]:
+                        char_ids.add(str(c_row["id"]))
+                    if c_row["npc_id"]:
+                        char_ids.add(str(c_row["npc_id"]))
         except Exception:
             pass
 

@@ -10,6 +10,7 @@ Generates 4 non-repetitive combat choices based on:
 Formats: <EMOJI> <STAT> <PCT>% <action text>  (max 100 chars)
 """
 import db
+import json
 from mechanics.combat import calculate_opposed_dc
 
 STAT_ICONS = {
@@ -142,7 +143,15 @@ def _get_stat_val(char: dict, stat_name: str) -> int:
     key = f"{stat_name.lower()}_" if stat_name in ("STR", "PER", "END", "INT") else stat_name.lower()
     return int(char.get(key, 5))
 
-def generate_categorized_combat_actions(party: list, monster: dict, location: str = "area", scenario: str = "fantasy", session: Optional[dict] = None) -> dict:
+def generate_categorized_combat_actions(
+    party: list,
+    monster: dict,
+    location: str = "area",
+    scenario: str = "fantasy",
+    session: Optional[dict] = None,
+    *,
+    deferred_writes: Optional[list] = None,
+) -> dict:
     """
     Generates structured, categorized combat actions:
     - attacks: list of basic weapon / unarmed strikes using ACC - EVA %
@@ -565,7 +574,20 @@ def generate_categorized_combat_actions(party: list, monster: dict, location: st
         class_desc = char.get("class_description", "")
         learned_spells = get_starter_spells(scenario or "fantasy", char.get("char_class", ""), int_stat=int_val, class_description=class_desc)
         if user_id:
-            db.set_learned_spells(user_id, learned_spells, char=char, session_id=eff_sid_mc)
+            _ls_char = dict(char) if isinstance(char, dict) else None
+            if isinstance(char, dict):
+                char["learned_spells"] = json.dumps(learned_spells)
+            if deferred_writes is not None:
+                _ls_uid = user_id
+                _ls_spells = list(learned_spells)
+                _ls_sid = eff_sid_mc
+                deferred_writes.append(
+                    lambda _u=_ls_uid, _sp=_ls_spells, _ch=_ls_char, _sid=_ls_sid: db.set_learned_spells(
+                        _u, _sp, char=_ch, session_id=_sid
+                    )
+                )
+            else:
+                db.set_learned_spells(user_id, learned_spells, char=char, session_id=eff_sid_mc)
 
     for spell_id in learned_spells:
         spell = _get_actor_spell_safe(spell_id, skill_prog) or get_spell(spell_id)

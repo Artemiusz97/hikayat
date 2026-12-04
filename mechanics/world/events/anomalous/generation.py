@@ -627,9 +627,10 @@ def get_active_incursion_at_location(
     """Returns an unresolved Daily Anomaly Breach matching the given location/node_id, if any."""
     if not session_id:
         return None
-    sess = db.get_session(session_id) or {}
-    if not scenario_data.is_anomalous_incursions_scenario(sess.get("scenario", "")):
+    meta_sess = db.get_session_meta(session_id) or {}
+    if not scenario_data.is_anomalous_incursions_scenario(meta_sess.get("scenario", "")):
         return None
+    sess = db.get_session(session_id) or meta_sess
     incursions = sess.get("daily_incursions") or []
     _use_sess = (not location_str and not node_id)
     loc_low = str(location_str or (sess.get("current_location") if _use_sess else "") or "").strip().lower()

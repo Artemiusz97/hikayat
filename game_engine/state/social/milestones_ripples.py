@@ -970,7 +970,7 @@ def check_immediate_secret_affair_discovery(ctx: _SocialPostTurnContext) -> None
 
 
 
-def finalize_v50_social_turn_state(ctx: _SocialPostTurnContext) -> None:
+def finalize_v50_social_turn_state(ctx: _SocialPostTurnContext, *, snapshot_db: bool = True) -> None:
     """Finalize v50 social turn state, ambient pills, and mood payload on outcome."""
     session_id = ctx.session_id
     session = ctx.session
@@ -1002,6 +1002,7 @@ def finalize_v50_social_turn_state(ctx: _SocialPostTurnContext) -> None:
                 latest_mood=_v50_latest_mood,
                 is_intimate_turn=bool(is_player_intimate_action or is_player_intercourse_action or is_player_oral_action),
                 turn_number=_v50_turn_num,
+                snapshot_db=snapshot_db,
             )
         except Exception as _v50_fin_err:
             log.warning("v50 social turn finalization failed: %s", _v50_fin_err)

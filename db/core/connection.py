@@ -3,10 +3,12 @@ from __future__ import annotations
 import asyncio
 from contextlib import contextmanager, nullcontext
 import contextvars
+import copy
 import itertools
 import json
 import logging
 import os
+import pickle
 import queue
 import re
 import sqlite3
@@ -72,9 +74,132 @@ _uow_added_table_groups_var: contextvars.ContextVar[Optional[set[tuple[str, str]
     "_uow_added_table_groups_var", default=None
 )
 
+_UOW_STAMP_KEY = object()
+
+_uow_read_cache_var: contextvars.ContextVar[Optional[dict[Any, Any]]] = contextvars.ContextVar(
+    "_uow_read_cache_var", default=None
+)
+
+_uow_cache_epoch_var: contextvars.ContextVar[int] = contextvars.ContextVar("_uow_cache_epoch_var", default=0)
+
+_GLOBAL_WRITE_EPOCH: int = 0
+
+_GLOBAL_WRITE_EPOCH_LOCK = threading.Lock()
+
+_IMMUTABLE_SCALAR_TYPES = frozenset((str, int, float, bool, type(None), bytes, frozenset))
+
 _uow_savepoint_seq = itertools.count(1)
 
 _MAIN_EVENT_LOOP: Optional[asyncio.AbstractEventLoop] = None
+
+
+def _bump_global_write_epoch() -> None:
+    """Bumps global write epoch so committed writes across connections invalidate active UoW caches."""
+    global _GLOBAL_WRITE_EPOCH
+    with _GLOBAL_WRITE_EPOCH_LOCK:
+        _GLOBAL_WRITE_EPOCH += 1
+
+
+def invalidate_uow_cache() -> None:
+    """Clears the active UoW read cache and bumps the local UoW cache epoch."""
+    _uow_cache_epoch_var.set(_uow_cache_epoch_var.get() + 1)
+    cache = _uow_read_cache_var.get()
+    if cache is not None:
+        cache.clear()
+
+
+def _uow_cache_ctx(
+    conn: Optional[sqlite3.Connection] = None,
+) -> tuple[Optional[dict[Any, Any]], Optional[tuple[int, int, int]]]:
+    """Returns `(cache_dict, stamp)` only inside an active explicit UoW on the bound connection."""
+    if not _uow_explicit_var.get():
+        return None, None
+    cache = _uow_read_cache_var.get()
+    if cache is None:
+        return None, None
+    active_conn = _uow_conn_var.get()
+    if active_conn is None:
+        return None, None
+    if conn is not None:
+        if conn is not active_conn:
+            return None, None
+    elif _uow_db_path_var.get() != _resolve_db_path():
+        return None, None
+    stamp = (active_conn.total_changes, _uow_cache_epoch_var.get(), _GLOBAL_WRITE_EPOCH)
+    return cache, stamp
+
+
+def uow_cache_get(key: Any, *, conn: Optional[sqlite3.Connection] = None) -> tuple[bool, Any]:
+    """Reads a cached value within the active explicit UoW if writes/rollbacks have not invalidated it."""
+    cache, stamp = _uow_cache_ctx(conn=conn)
+    if cache is None:
+        return False, None
+    if cache.get(_UOW_STAMP_KEY) != stamp:
+        cache.clear()
+        cache[_UOW_STAMP_KEY] = stamp
+        return False, None
+    if key in cache:
+        return True, cache[key]
+    return False, None
+
+
+def uow_cache_set(key: Any, value: Any, *, conn: Optional[sqlite3.Connection] = None) -> None:
+    """Stores a value in the active explicit UoW read cache stamped by `(total_changes, uow_epoch, global_epoch)`."""
+    cache, stamp = _uow_cache_ctx(conn=conn)
+    if cache is None:
+        return
+    if cache.get(_UOW_STAMP_KEY) != stamp:
+        cache.clear()
+        cache[_UOW_STAMP_KEY] = stamp
+    cache[key] = value
+
+
+def _uow_fast_copy_impl(
+    val: Any,
+    _imm: frozenset[type] = _IMMUTABLE_SCALAR_TYPES,
+    _type: Any = type,
+    _deepcopy: Any = copy.deepcopy,
+) -> Any:
+    t = _type(val)
+    if t in _imm:
+        return val
+    if t is dict:
+        return {
+            k: (v if _type(v) in _imm else _uow_fast_copy_impl(v))
+            for k, v in val.items()
+        }
+    if t is list:
+        return [
+            (v if _type(v) in _imm else _uow_fast_copy_impl(v))
+            for v in val
+        ]
+    if t is tuple:
+        return tuple(
+            (v if _type(v) in _imm else _uow_fast_copy_impl(v))
+            for v in val
+        )
+    if t is set:
+        return {
+            (v if _type(v) in _imm else _uow_fast_copy_impl(v))
+            for v in val
+        }
+    return _deepcopy(val)
+
+
+_PICKLE_DUMPS = pickle.dumps
+_PICKLE_LOADS = pickle.loads
+_PICKLE_PROTO = 5
+_SP_SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9_]")
+
+
+def uow_fast_copy(val: Any) -> Any:
+    """Fast recursive defensive copy for JSON-like dicts/lists/tuples/sets."""
+    if type(val) in _IMMUTABLE_SCALAR_TYPES:
+        return val
+    try:
+        return _PICKLE_LOADS(_PICKLE_DUMPS(val, _PICKLE_PROTO))
+    except Exception:
+        return _uow_fast_copy_impl(val)
 
 
 def is_in_uow() -> bool:
@@ -110,11 +235,13 @@ def _read_schema_version(conn: sqlite3.Connection) -> int:
 @contextmanager
 def savepoint(conn: sqlite3.Connection, name: str = "sp_nested", *, rollback_always: bool = False):
     """Wraps a SQLite sub-operation in a named SAVEPOINT and rolls back pending lazy-DDL cache keys on revert."""
-    clean_name = re.sub(r"[^A-Za-z0-9_]", "_", str(name or "sp_nested")).strip("_") or "sp_nested"
+    clean_name = _SP_SAFE_NAME_RE.sub("_", str(name or "sp_nested")).strip("_") or "sp_nested"
     if clean_name[0].isdigit():
         clean_name = f"sp_{clean_name}"
     pending = _uow_added_table_groups_var.get() if conn is _uow_conn_var.get() else None
     pending_before = set(pending) if pending is not None else None
+    sp_before_changes = conn.total_changes
+    sp_before_schema = _read_schema_version(conn) if rollback_always else None
     conn.execute(f"SAVEPOINT {clean_name}")
     try:
         yield conn
@@ -124,8 +251,15 @@ def savepoint(conn: sqlite3.Connection, name: str = "sp_nested", *, rollback_alw
                 conn.execute(f"RELEASE SAVEPOINT {clean_name}")
             except sqlite3.Error:
                 pass
+            pending_changed = pending is not None and pending_before is not None and pending != pending_before
             if pending is not None and pending_before is not None:
                 pending.intersection_update(pending_before)
+            if conn is _uow_conn_var.get() and (
+                conn.total_changes != sp_before_changes
+                or pending_changed
+                or (sp_before_schema is not None and _read_schema_version(conn) != sp_before_schema)
+            ):
+                invalidate_uow_cache()
         else:
             conn.execute(f"RELEASE SAVEPOINT {clean_name}")
     except BaseException:
@@ -139,6 +273,8 @@ def savepoint(conn: sqlite3.Connection, name: str = "sp_nested", *, rollback_alw
             pass
         if pending is not None and pending_before is not None:
             pending.intersection_update(pending_before)
+        if conn is _uow_conn_var.get():
+            invalidate_uow_cache()
         raise
 
 def ensure_table_group_once(
@@ -203,6 +339,10 @@ def close_all_connections():
         _TURNS_SINCE_MAINTENANCE = 0
     with _VERIFIED_TABLE_GROUPS_LOCK:
         _VERIFIED_TABLE_GROUPS.clear()
+    _bump_global_write_epoch()
+    invalidate_uow_cache()
+    if _uow_read_cache_var.get() is not None:
+        _uow_read_cache_var.set(None)
 
     for conns in drained:
         optimized_path = False
@@ -242,12 +382,14 @@ def _get_independent_conn(db_path: str = None):
     if db_path is None:
         db_path = _resolve_db_path()
     pool, conn = _acquire_pooled_conn(db_path)
+    before_changes = conn.total_changes
     ind_added_groups: set[tuple[str, str]] = set()
     token = _uow_conn_var.set(conn)
     path_token = _uow_db_path_var.set(db_path)
     ro_token = _uow_is_readonly_var.set(False)
     strict_token = _uow_strict_readonly_var.set(False)
     exp_token = _uow_explicit_var.set(False)
+    cache_token = _uow_read_cache_var.set(None)
     added_token = _uow_added_table_groups_var.set(ind_added_groups)
     committed = False
     try:
@@ -261,7 +403,10 @@ def _get_independent_conn(db_path: str = None):
     finally:
         if committed:
             _publish_verified_table_groups(ind_added_groups)
+            if conn.total_changes > before_changes or ind_added_groups:
+                _bump_global_write_epoch()
         _uow_added_table_groups_var.reset(added_token)
+        _uow_read_cache_var.reset(cache_token)
         _uow_explicit_var.reset(exp_token)
         _uow_strict_readonly_var.reset(strict_token)
         _uow_is_readonly_var.reset(ro_token)
@@ -288,21 +433,25 @@ def UnitOfWork(db_path: str = None):
         if not existing_conn.in_transaction:
             existing_conn.execute("BEGIN IMMEDIATE")
         nested_exp_token = _uow_explicit_var.set(True)
+        nested_cache_token = _uow_read_cache_var.set({}) if _uow_read_cache_var.get() is None else None
         try:
             with savepoint(existing_conn, f"_uow_sp_{next(_uow_savepoint_seq)}"):
                 yield existing_conn
         finally:
+            if nested_cache_token is not None:
+                _uow_read_cache_var.reset(nested_cache_token)
             _uow_explicit_var.reset(nested_exp_token)
         return
 
     pool, conn = _acquire_pooled_conn(db_path)
-
+    before_changes = conn.total_changes
     added_groups: set[tuple[str, str]] = set()
     token = _uow_conn_var.set(conn)
     path_token = _uow_db_path_var.set(db_path)
     ro_token = _uow_is_readonly_var.set(False)
     strict_token = _uow_strict_readonly_var.set(False)
     exp_token = _uow_explicit_var.set(True)
+    cache_token = _uow_read_cache_var.set({})
     added_token = _uow_added_table_groups_var.set(added_groups)
     committed = False
     try:
@@ -319,7 +468,10 @@ def UnitOfWork(db_path: str = None):
     finally:
         if committed:
             _publish_verified_table_groups(added_groups)
+            if conn.total_changes > before_changes or added_groups:
+                _bump_global_write_epoch()
         _uow_added_table_groups_var.reset(added_token)
+        _uow_read_cache_var.reset(cache_token)
         _uow_explicit_var.reset(exp_token)
         _uow_strict_readonly_var.reset(strict_token)
         _uow_is_readonly_var.reset(ro_token)
@@ -337,9 +489,12 @@ def ReadUnitOfWork(db_path: str | None = None, *, strict_readonly: bool = False)
     if existing_conn is not None and _uow_db_path_var.get() == db_path:
         if not strict_readonly or _uow_strict_readonly_var.get():
             nested_exp_token = _uow_explicit_var.set(True)
+            nested_cache_token = _uow_read_cache_var.set({}) if _uow_read_cache_var.get() is None else None
             try:
                 yield existing_conn
             finally:
+                if nested_cache_token is not None:
+                    _uow_read_cache_var.reset(nested_cache_token)
                 _uow_explicit_var.reset(nested_exp_token)
             return
         parent_kind = "ReadUnitOfWork" if _uow_is_readonly_var.get() else "UnitOfWork"
@@ -359,8 +514,10 @@ def ReadUnitOfWork(db_path: str | None = None, *, strict_readonly: bool = False)
     ro_token = _uow_is_readonly_var.set(True)
     strict_token = _uow_strict_readonly_var.set(bool(strict_readonly))
     exp_token = _uow_explicit_var.set(True)
+    cache_token = _uow_read_cache_var.set({})
     added_token = _uow_added_table_groups_var.set(added_groups)
     succeeded = False
+    committed_lazy_write = False
     try:
         if strict_readonly:
             conn.execute("PRAGMA query_only = ON")
@@ -374,6 +531,7 @@ def ReadUnitOfWork(db_path: str | None = None, *, strict_readonly: bool = False)
             or (before_schema_version is not None and _read_schema_version(conn) != before_schema_version)
         ):
             conn.commit()
+            committed_lazy_write = True
         elif conn.in_transaction:
             conn.rollback()
         succeeded = True
@@ -384,7 +542,10 @@ def ReadUnitOfWork(db_path: str | None = None, *, strict_readonly: bool = False)
     finally:
         if succeeded:
             _publish_verified_table_groups(added_groups)
+            if committed_lazy_write:
+                _bump_global_write_epoch()
         _uow_added_table_groups_var.reset(added_token)
+        _uow_read_cache_var.reset(cache_token)
         _uow_explicit_var.reset(exp_token)
         _uow_strict_readonly_var.reset(strict_token)
         _uow_is_readonly_var.reset(ro_token)
@@ -412,12 +573,14 @@ def get_conn():
         yield existing_conn
     else:
         pool, conn = _acquire_pooled_conn(db_path)
-
+        before_changes = conn.total_changes
         added_groups: set[tuple[str, str]] = set()
         token = _uow_conn_var.set(conn)
         path_token = _uow_db_path_var.set(db_path)
         ro_token = _uow_is_readonly_var.set(False)
         strict_token = _uow_strict_readonly_var.set(False)
+        exp_token = _uow_explicit_var.set(False)
+        cache_token = _uow_read_cache_var.set(None)
         added_token = _uow_added_table_groups_var.set(added_groups)
         committed = False
         try:
@@ -431,7 +594,11 @@ def get_conn():
         finally:
             if committed:
                 _publish_verified_table_groups(added_groups)
+                if conn.total_changes > before_changes or added_groups:
+                    _bump_global_write_epoch()
             _uow_added_table_groups_var.reset(added_token)
+            _uow_read_cache_var.reset(cache_token)
+            _uow_explicit_var.reset(exp_token)
             _uow_strict_readonly_var.reset(strict_token)
             _uow_is_readonly_var.reset(ro_token)
             _uow_db_path_var.reset(path_token)

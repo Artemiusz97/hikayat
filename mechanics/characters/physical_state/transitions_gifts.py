@@ -429,6 +429,22 @@ def restore_equipped_outfit(current_state: dict, party: list, scen_key: str = "f
 
     # Also redress any conscious non-party NPC actors whose clothing was removed/undone during intimacy
     _undressed_tokens = ("removed", "none", "stripped", "pulled", "unbuttoned", "open", "disheveled", "displaced", "undone", "naked", "bare")
+    if session_id and db.is_in_uow():
+        has_unhandled_conscious = any(
+            a_key not in handled_keys
+            and isinstance(a_data, dict)
+            and str(a_data.get("stance", "")).lower() not in ("dead", "incapacitated")
+            and not any(
+                w in str(a_data.get("posture", "")).lower()
+                for w in ("deceased", "downed", "unconscious")
+            )
+            for a_key, a_data in actors.items()
+        )
+        if has_unhandled_conscious:
+            try:
+                db.get_contacts(session_id, ensure_scene=False)
+            except Exception:
+                pass
     for a_key, a_data in actors.items():
         if a_key in handled_keys or not isinstance(a_data, dict):
             continue

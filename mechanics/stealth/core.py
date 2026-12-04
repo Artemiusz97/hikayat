@@ -7,8 +7,11 @@ executes covert turn actions and anti-spam distractions, handles spatial
 suspicion halving/resets and quiet-turn decay, and synthesizes zero-leakage
 truth directives for LLM narration.
 """
+from contextlib import nullcontext
 import re
 from typing import Dict, Any, Optional, List, Tuple
+
+import db
 
 from mechanics.stealth.alert_tracker import (
     ALERT_UNAWARE,
@@ -351,7 +354,6 @@ def _resolve_node_facility_key(session_id: Optional[int], node_id: Optional[str]
     nid = str(node_id or "").strip()
     if session_id and nid:
         try:
-            import db
             node = db.get_world_node(int(session_id), nid)
             if isinstance(node, dict):
                 ntype = str(node.get("node_type") or "").upper()
@@ -472,7 +474,6 @@ def record_failed_stealth_lockout(
     sid = session.get("id")
     if sid and eff_nid:
         try:
-            import db
             db.update_world_node_state(int(sid), eff_nid, {"failed_block": tb_tag})
         except Exception:
             pass
@@ -520,6 +521,12 @@ def is_stealth_context_warranted(
     """
     if not isinstance(session, dict):
         return False
+    sid = session.get("id")
+    with (db.ReadUnitOfWork() if sid else nullcontext()):
+        return _is_stealth_context_warranted_impl(session, node=node)
+
+
+def _is_stealth_context_warranted_impl(session: Dict[str, Any], node: Optional[Dict[str, Any]] = None) -> bool:
 
     # 1. Active combat or living hostiles
     try:
@@ -616,7 +623,6 @@ def is_stealth_context_warranted(
     has_db_node = False
     if sid and (curr_nid or curr_loc):
         try:
-            import db
             from mechanics.world.locations.access_gate import get_node_effective_access_info
             eff_nid = curr_nid or db.resolve_node_id_from_location(int(sid), curr_loc) or ""
             if eff_nid:

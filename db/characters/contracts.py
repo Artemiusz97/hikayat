@@ -16,7 +16,14 @@ import time
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 import db
-from ..core import UnitOfWork, _restore_session_table_rows, get_conn
+from ..core import (
+    UnitOfWork,
+    _restore_session_table_rows,
+    get_conn,
+    uow_cache_get,
+    uow_cache_set,
+    uow_fast_copy,
+)
 
 log = logging.getLogger(__name__)
 
@@ -187,6 +194,64 @@ def _query_player_pacts(
     return [_hydrate_contract_row(r) for r in rows]
 
 
+def _load_raw_session_contracts(
+    session_id: int,
+    conn: Optional[sqlite3.Connection] = None,
+) -> List[Dict[str, Any]]:
+    """Canonical UoW-cached loader for all entity contract rows in `session_id`."""
+    if not session_id:
+        return []
+    sid = int(session_id)
+    cache_key = ("raw_entity_contracts", sid)
+    hit, cached = uow_cache_get(cache_key, conn=conn)
+    if hit:
+        return uow_fast_copy(cached)
+
+    def _run(c: sqlite3.Connection) -> List[Dict[str, Any]]:
+        _ensure_contracts_v52_tables(c)
+        rows = c.execute(
+            "SELECT * FROM session_entity_contracts WHERE session_id = ? ORDER BY id ASC",
+            (sid,),
+        ).fetchall()
+        res = [dict(r) for r in rows]
+        uow_cache_set(cache_key, uow_fast_copy(res), conn=c)
+        return res
+
+    if conn is not None:
+        return _run(conn)
+    with get_conn() as c:
+        return _run(c)
+
+
+def _load_raw_session_grudges(
+    session_id: int,
+    conn: Optional[sqlite3.Connection] = None,
+) -> List[Dict[str, Any]]:
+    """Canonical UoW-cached loader for all contract grudge rows in `session_id`."""
+    if not session_id:
+        return []
+    sid = int(session_id)
+    cache_key = ("raw_contract_grudges", sid)
+    hit, cached = uow_cache_get(cache_key, conn=conn)
+    if hit:
+        return uow_fast_copy(cached)
+
+    def _run(c: sqlite3.Connection) -> List[Dict[str, Any]]:
+        _ensure_contracts_v52_tables(c)
+        rows = c.execute(
+            "SELECT * FROM session_contract_grudges WHERE session_id = ? ORDER BY id ASC",
+            (sid,),
+        ).fetchall()
+        res = [dict(r) for r in rows]
+        uow_cache_set(cache_key, uow_fast_copy(res), conn=c)
+        return res
+
+    if conn is not None:
+        return _run(conn)
+    with get_conn() as c:
+        return _run(c)
+
+
 def get_player_active_pacts(
     session_id: int,
     user_id: int | str,
@@ -198,13 +263,31 @@ def get_player_active_pacts(
     """Returns active Entity Contracts for a specific player (`holder_id=str(user_id)`) in `session_id`."""
     if not session_id or user_id is None:
         return []
-    sid_json = json.dumps([int(session_id)])
+    sid = int(session_id)
     hid = str(user_id).strip()
+    cache_key = ("player_active_pacts", sid, hid, character_id, bool(include_inactive))
+    hit, cached = uow_cache_get(cache_key, conn=conn)
+    if hit:
+        return uow_fast_copy(cached)
 
-    if conn is not None:
-        return _query_player_pacts(conn, sid_json, hid, character_id=character_id, include_inactive=include_inactive)
-    with get_conn() as c:
-        return _query_player_pacts(c, sid_json, hid, character_id=character_id, include_inactive=include_inactive)
+    raw_rows = _load_raw_session_contracts(sid, conn=conn)
+    cid_int = int(character_id) if character_id is not None else None
+    res: List[Dict[str, Any]] = []
+    for r in raw_rows:
+        if str(r.get("holder_type") or "") != "player":
+            continue
+        if not include_inactive and str(r.get("status") or "") != "active":
+            continue
+        r_hid = str(r.get("holder_id") or "")
+        if cid_int is not None:
+            r_cid = r.get("character_id")
+            if r_hid != hid and (r_cid is None or int(r_cid) != cid_int):
+                continue
+        elif r_hid != hid:
+            continue
+        res.append(_hydrate_contract_row(r))
+    uow_cache_set(cache_key, uow_fast_copy(res), conn=conn)
+    return res
 
 
 def get_sessions_player_pacts_and_grudges_batch(
@@ -258,31 +341,22 @@ def get_session_pacts_batch(
     if not session_id:
         return {}
     sid = int(session_id)
+    cache_key = ("session_pacts_batch", sid, str(holder_type or ""), bool(active_only))
+    hit, cached = uow_cache_get(cache_key, conn=conn)
+    if hit:
+        return uow_fast_copy(cached)
 
-    def _run(c: sqlite3.Connection) -> Dict[str, List[Dict[str, Any]]]:
-        _ensure_contracts_v52_tables(c)
-        clauses = ["session_id = ?"]
-        params: List[Any] = [sid]
-        if holder_type:
-            clauses.append("holder_type = ?")
-            params.append(str(holder_type))
-        if active_only:
-            clauses.append("status = 'active'")
-        where_sql = " AND ".join(clauses)
-        rows = c.execute(
-            f"SELECT * FROM session_entity_contracts WHERE {where_sql} ORDER BY id ASC",
-            params,
-        ).fetchall()
-        grouped: Dict[str, List[Dict[str, Any]]] = {}
-        for r in rows:
-            hd = _hydrate_contract_row(r)
-            grouped.setdefault(str(hd["holder_id"]), []).append(hd)
-        return grouped
-
-    if conn is not None:
-        return _run(conn)
-    with get_conn() as c:
-        return _run(c)
+    raw_rows = _load_raw_session_contracts(sid, conn=conn)
+    grouped: Dict[str, List[Dict[str, Any]]] = {}
+    for r in raw_rows:
+        if holder_type and str(r.get("holder_type") or "") != str(holder_type):
+            continue
+        if active_only and str(r.get("status") or "") != "active":
+            continue
+        hd = _hydrate_contract_row(r)
+        grouped.setdefault(str(hd["holder_id"]), []).append(hd)
+    uow_cache_set(cache_key, uow_fast_copy(grouped), conn=conn)
+    return grouped
 
 
 def get_exclusive_tier3_holder(
@@ -1286,25 +1360,22 @@ def get_session_active_grudges(
     if not session_id:
         return []
     sid = int(session_id)
+    holder_str = str(holder_id).strip() if holder_id is not None else None
+    cache_key = ("session_active_grudges", sid, holder_str)
+    hit, cached = uow_cache_get(cache_key, conn=conn)
+    if hit:
+        return uow_fast_copy(cached)
 
-    def _run(c: sqlite3.Connection) -> List[Dict[str, Any]]:
-        _ensure_contracts_v52_tables(c)
-        if holder_id is not None:
-            rows = c.execute(
-                "SELECT * FROM session_contract_grudges WHERE session_id = ? AND holder_id = ? AND status = 'active'",
-                (sid, str(holder_id).strip()),
-            ).fetchall()
-        else:
-            rows = c.execute(
-                "SELECT * FROM session_contract_grudges WHERE session_id = ? AND status = 'active'",
-                (sid,),
-            ).fetchall()
-        return [dict(r) for r in rows]
-
-    if conn is not None:
-        return _run(conn)
-    with get_conn() as c:
-        return _run(c)
+    raw_grudges = _load_raw_session_grudges(sid, conn=conn)
+    res: List[Dict[str, Any]] = []
+    for r in raw_grudges:
+        if str(r.get("status") or "") != "active":
+            continue
+        if holder_str is not None and str(r.get("holder_id") or "") != holder_str:
+            continue
+        res.append(dict(r))
+    uow_cache_set(cache_key, uow_fast_copy(res), conn=conn)
+    return res
 
 
 def save_contract_turn_snapshot(
@@ -1313,6 +1384,8 @@ def save_contract_turn_snapshot(
     *,
     overwrite: bool = False,
     conn: Optional[sqlite3.Connection] = None,
+    preloaded_contracts: Optional[list[dict[str, Any]]] = None,
+    preloaded_grudges: Optional[list[dict[str, Any]]] = None,
 ) -> None:
     """Captures `session_entity_contracts` and `session_contract_grudges` at `turn_number`."""
     if not session_id:
@@ -1323,15 +1396,32 @@ def save_contract_turn_snapshot(
 
     def _run(c: sqlite3.Connection) -> None:
         _ensure_contracts_v52_tables(c)
+        if not overwrite:
+            existing = c.execute(
+                "SELECT 1 FROM session_contract_turn_snapshots WHERE session_id = ? AND turn_number = ? LIMIT 1",
+                (sid, t_num),
+            ).fetchone()
+            if existing is not None:
+                return
+        src_contracts = preloaded_contracts if preloaded_contracts is not None else _load_raw_session_contracts(sid, conn=c)
+        src_grudges = preloaded_grudges if preloaded_grudges is not None else _load_raw_session_grudges(sid, conn=c)
         contracts = [
-            {k: v for k, v in dict(r).items() if k != "id"}
-            for r in c.execute("SELECT * FROM session_entity_contracts WHERE session_id = ? ORDER BY id ASC", (sid,)).fetchall()
+            {k: v for k, v in r.items() if k != "id"}
+            for r in src_contracts
         ]
         grudges = [
-            {k: v for k, v in dict(r).items() if k != "id"}
-            for r in c.execute("SELECT * FROM session_contract_grudges WHERE session_id = ? ORDER BY id ASC", (sid,)).fetchall()
+            {k: v for k, v in r.items() if k != "id"}
+            for r in src_grudges
         ]
+        c_json = json.dumps(contracts, default=str)
+        g_json = json.dumps(grudges, default=str)
         if overwrite:
+            ex_row = c.execute(
+                "SELECT contracts_json, grudges_json FROM session_contract_turn_snapshots WHERE session_id = ? AND turn_number = ? LIMIT 1",
+                (sid, t_num),
+            ).fetchone()
+            if ex_row is not None and ex_row["contracts_json"] == c_json and ex_row["grudges_json"] == g_json:
+                return
             c.execute(
                 """INSERT INTO session_contract_turn_snapshots (
                        session_id, turn_number, contracts_json, grudges_json, created_at
@@ -1340,14 +1430,14 @@ def save_contract_turn_snapshot(
                        contracts_json = excluded.contracts_json,
                        grudges_json = excluded.grudges_json,
                        created_at = excluded.created_at""",
-                (sid, t_num, json.dumps(contracts, default=str), json.dumps(grudges, default=str), now),
+                (sid, t_num, c_json, g_json, now),
             )
         else:
             c.execute(
                 """INSERT OR IGNORE INTO session_contract_turn_snapshots (
                        session_id, turn_number, contracts_json, grudges_json, created_at
                    ) VALUES (?, ?, ?, ?, ?)""",
-                (sid, t_num, json.dumps(contracts, default=str), json.dumps(grudges, default=str), now),
+                (sid, t_num, c_json, g_json, now),
             )
 
     if conn is not None:

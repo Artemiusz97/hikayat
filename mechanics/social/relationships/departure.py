@@ -2,6 +2,7 @@ from __future__ import annotations
 
 """2-Stage Urgent Schedule Departure State Machine & Relocation Helpers."""
 
+from contextlib import nullcontext
 import logging
 import re
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -167,6 +168,7 @@ def run_departure_turn_evaluation(
     directives: List[str] = []
     departing_records: List[Dict[str, str]] = []
     updated_partners = [str(p).strip() for p in (new_partners or []) if str(p).strip()]
+    partner_profiles: Dict[str, Dict[str, Any]] = {}
 
     norm_actions = [a for a in (actions or []) if isinstance(a, dict)]
     lead_act = norm_actions[0] if norm_actions else {}
@@ -215,6 +217,7 @@ def run_departure_turn_evaluation(
             p_key = _canon_npc_key(p_nm)
             st = states.pop(p_key, None)
             prof = profile_resolver(session, p_nm, party=party)
+            partner_profiles[p_nm.strip().lower()] = prof
             if prof["is_private_meetup"]:
                 if sess_id:
                     try:
@@ -251,165 +254,168 @@ def run_departure_turn_evaluation(
             "directive_note": "".join(directives),
             "departing_for_schedule": departing_records,
             "active_partners": [],
+            "partner_profiles": partner_profiles,
         }
 
     bound_crossed = False
-    if prev_min is not None and prev_min != curr_min:
-        try:
-            b_info = detect_schedule_boundary_crossed(prev_day or curr_day, int(prev_min), curr_day, curr_min, scen_key=scen_key)
-            bound_crossed = bool(b_info.get("crossed"))
-        except Exception:
-            bound_crossed = False
-    is_imm_now, _, next_blk_now, mins_rem_now = is_schedule_transition_imminent(
-        curr_min, window_minutes=15, current_day=curr_day, scen_key=scen_key
-    )
-
-    for p_nm in list(updated_partners):
-        p_key = _canon_npc_key(p_nm)
-        prof = profile_resolver(session, p_nm, party=party)
-
-        if prof["is_private_meetup"] or prof["is_party_member"]:
-            states.pop(p_key, None)
-            continue
-
-        st = states.get(p_key)
-        act_targets_this_npc = (
-            len(updated_partners) == 1
-            or str(lead_act.get("target_npc") or "").strip().lower() == p_nm.lower()
-            or p_nm.lower() in str(lead_act.get("label") or "").lower()
+    with (db.ReadUnitOfWork() if sess_id else nullcontext()):
+        if prev_min is not None and prev_min != curr_min:
+            try:
+                b_info = detect_schedule_boundary_crossed(prev_day or curr_day, int(prev_min), curr_day, curr_min, scen_key=scen_key)
+                bound_crossed = bool(b_info.get("crossed"))
+            except Exception:
+                bound_crossed = False
+        is_imm_now, _, next_blk_now, mins_rem_now = is_schedule_transition_imminent(
+            curr_min, window_minutes=15, current_day=curr_day, scen_key=scen_key
         )
 
-        if st:
-            stage_val = str(st.get("stage") or "none")
-            dest_loc = str(st.get("target_location") or "")
-            dest_nid = str(st.get("target_node_id") or "")
-            dest_clean = _format_departure_dest_label(dest_loc, dest_nid) or "their next obligation"
+        for p_nm in list(updated_partners):
+            p_key = _canon_npc_key(p_nm)
+            prof = profile_resolver(session, p_nm, party=party)
+            partner_profiles[p_nm.strip().lower()] = prof
 
-            if is_let_depart_act and act_targets_this_npc:
+            if prof["is_private_meetup"] or prof["is_party_member"]:
                 states.pop(p_key, None)
-                _queue_departure(p_nm, dest_loc, dest_nid, "let_npc_depart")
-                directives.append(
-                    f"\n[SCHEDULE DEPARTURE]: The player lets {p_nm} head out. {p_nm} excuses themself with a brief farewell and leaves the scene for {dest_clean}.\n"
-                )
                 continue
 
-            if stage_val == "stage_1_warning" and act_targets_this_npc:
-                if is_convince_act:
-                    if act_succeeded and st.get("extended_block") != curr_blk:
-                        st["stage"] = "extended_stay"
-                        st["turns_remaining"] = 5
-                        st["extended_block"] = curr_blk
-                        states[p_key] = st
-                        directives.append(
-                            f"\n[STAY EXTENSION GRANTED (5 TURNS)]: The player convinced {p_nm} to stay! "
-                            f"{p_nm} agrees to spare a few more minutes before heading to {dest_clean}.\n"
-                        )
-                    else:
-                        states.pop(p_key, None)
-                        _queue_departure(p_nm, dest_loc, dest_nid, "convince_stay_failed")
-                        directives.append(
-                            f"\n[SCHEDULE DEPARTURE — CONVINCE FAILED]: The player failed to convince {p_nm} to stay. "
-                            f"{p_nm} apologetically excuses themself right now and physically leaves the scene for {dest_clean}!\n"
-                        )
-                else:
-                    if act_succeeded:
-                        st["stage"] = "stage_2_ultimatum"
-                        states[p_key] = st
-                        directives.append(
-                            f"\n[URGENT SCHEDULE DEPARTURE — STAGE 2 ULTIMATUM]: {p_nm} answers the player's question/action normally, "
-                            f"then checks the time and states firmly that they MUST leave for {dest_clean} right now.\n"
-                        )
-                    else:
-                        states.pop(p_key, None)
-                        _queue_departure(p_nm, dest_loc, dest_nid, "stage1_hurry_check_failed")
-                        directives.append(
-                            f"\n[SCHEDULE DEPARTURE — HURRIED EXIT]: Because {p_nm} is late for {dest_clean} and the player's check failed, "
-                            f"{p_nm} cuts the exchange short, ignores the request, excuses themself immediately, and physically leaves the scene!\n"
-                        )
-                continue
+            st = states.get(p_key)
+            act_targets_this_npc = (
+                len(updated_partners) == 1
+                or str(lead_act.get("target_npc") or "").strip().lower() == p_nm.lower()
+                or p_nm.lower() in str(lead_act.get("label") or "").lower()
+            )
 
-            if stage_val == "stage_2_ultimatum" and act_targets_this_npc:
-                if is_custom_act:
+            if st:
+                stage_val = str(st.get("stage") or "none")
+                dest_loc = str(st.get("target_location") or "")
+                dest_nid = str(st.get("target_node_id") or "")
+                dest_clean = _format_departure_dest_label(dest_loc, dest_nid) or "their next obligation"
+
+                if is_let_depart_act and act_targets_this_npc:
                     states.pop(p_key, None)
-                    _queue_departure(p_nm, dest_loc, dest_nid, "stage2_custom_action_failed")
+                    _queue_departure(p_nm, dest_loc, dest_nid, "let_npc_depart")
                     directives.append(
-                        f"\n[SCHEDULE DEPARTURE — OUT OF TIME]: {p_nm} has no time left to entertain anything else—they excuse themself immediately and physically leave the scene for {dest_clean}!\n"
+                        f"\n[SCHEDULE DEPARTURE]: The player lets {p_nm} head out. {p_nm} excuses themself with a brief farewell and leaves the scene for {dest_clean}.\n"
                     )
-                elif is_convince_act:
-                    if act_succeeded and st.get("extended_block") != curr_blk:
-                        st["stage"] = "extended_stay"
-                        st["turns_remaining"] = 5
-                        st["extended_block"] = curr_blk
-                        states[p_key] = st
-                        directives.append(
-                            f"\n[STAY EXTENSION GRANTED (5 TURNS)]: At the last moment, the player convinced {p_nm} to stay a bit longer before heading to {dest_clean}!\n"
-                        )
-                    else:
-                        states.pop(p_key, None)
-                        _queue_departure(p_nm, dest_loc, dest_nid, "stage2_convince_failed")
-                        directives.append(
-                            f"\n[SCHEDULE DEPARTURE — CONVINCE FAILED]: The player failed to convince {p_nm} to stay. "
-                            f"{p_nm} excuses themself immediately and physically leaves the scene for {dest_clean}!\n"
-                        )
-                else:
-                    states.pop(p_key, None)
-                    _queue_departure(p_nm, dest_loc, dest_nid, "stage2_departed")
-                    directives.append(
-                        f"\n[SCHEDULE DEPARTURE]: {p_nm} bids farewell and physically leaves the scene for {dest_clean}.\n"
-                    )
-                continue
-
-            if stage_val == "extended_stay":
-                rem = int(st.get("turns_remaining", 5)) - 1
-                if rem <= 0:
-                    st["stage"] = "completed_block"
-                    st["turns_remaining"] = 0
-                    states[p_key] = st
-                    _queue_departure(p_nm, dest_loc, dest_nid, "extended_stay_expired")
-                    directives.append(
-                        f"\n[STAY EXTENSION COMPLETE — FINAL TURN DEPARTURE]: {p_nm}'s 5 bonus turns are up. "
-                        f"Have {p_nm} respond warmly to the player's action, give a polite heads-up and goodbye that they truly cannot delay any longer, "
-                        f"and physically depart the scene for {dest_clean}!\n"
-                    )
-                else:
-                    st["turns_remaining"] = rem
-                    states[p_key] = st
-                continue
-
-            if stage_val == "completed_block":
-                if st.get("extended_block") != curr_blk:
-                    states.pop(p_key, None)
-                else:
                     continue
 
-        dest_loc, dest_nid = _resolve_npc_dest(p_nm, prof)
-        if not dest_loc or _locations_match(scene_loc, dest_loc, session_id=sess_id, node_a=scene_nid, node_b=dest_nid):
-            continue
-        if prof["is_quest_stationed_here"]:
-            continue
+                if stage_val == "stage_1_warning" and act_targets_this_npc:
+                    if is_convince_act:
+                        if act_succeeded and st.get("extended_block") != curr_blk:
+                            st["stage"] = "extended_stay"
+                            st["turns_remaining"] = 5
+                            st["extended_block"] = curr_blk
+                            states[p_key] = st
+                            directives.append(
+                                f"\n[STAY EXTENSION GRANTED (5 TURNS)]: The player convinced {p_nm} to stay! "
+                                f"{p_nm} agrees to spare a few more minutes before heading to {dest_clean}.\n"
+                            )
+                        else:
+                            states.pop(p_key, None)
+                            _queue_departure(p_nm, dest_loc, dest_nid, "convince_stay_failed")
+                            directives.append(
+                                f"\n[SCHEDULE DEPARTURE — CONVINCE FAILED]: The player failed to convince {p_nm} to stay. "
+                                f"{p_nm} apologetically excuses themself right now and physically leaves the scene for {dest_clean}!\n"
+                            )
+                    else:
+                        if act_succeeded:
+                            st["stage"] = "stage_2_ultimatum"
+                            states[p_key] = st
+                            directives.append(
+                                f"\n[URGENT SCHEDULE DEPARTURE — STAGE 2 ULTIMATUM]: {p_nm} answers the player's question/action normally, "
+                                f"then checks the time and states firmly that they MUST leave for {dest_clean} right now.\n"
+                            )
+                        else:
+                            states.pop(p_key, None)
+                            _queue_departure(p_nm, dest_loc, dest_nid, "stage1_hurry_check_failed")
+                            directives.append(
+                                f"\n[SCHEDULE DEPARTURE — HURRIED EXIT]: Because {p_nm} is late for {dest_clean} and the player's check failed, "
+                                f"{p_nm} cuts the exchange short, ignores the request, excuses themself immediately, and physically leaves the scene!\n"
+                            )
+                    continue
 
-        non_scene_turns = sum(1 for h in history if isinstance(h, dict) and h.get("type") != "scene")
-        linger_turns = compute_scene_beat_linger_turns(history, session=session, active_partners=[p_nm])
-        has_real_clock_shift = bool((bound_crossed and non_scene_turns >= 1) or (is_imm_now and linger_turns >= 1 and non_scene_turns >= 1))
-        has_commitment_elsewhere = bool(prof.get("has_other_commitment_loc") and (linger_turns >= 1 or non_scene_turns >= 1))
-        has_prolonged_linger = bool(linger_turns >= 4)
+                if stage_val == "stage_2_ultimatum" and act_targets_this_npc:
+                    if is_custom_act:
+                        states.pop(p_key, None)
+                        _queue_departure(p_nm, dest_loc, dest_nid, "stage2_custom_action_failed")
+                        directives.append(
+                            f"\n[SCHEDULE DEPARTURE — OUT OF TIME]: {p_nm} has no time left to entertain anything else—they excuse themself immediately and physically leave the scene for {dest_clean}!\n"
+                        )
+                    elif is_convince_act:
+                        if act_succeeded and st.get("extended_block") != curr_blk:
+                            st["stage"] = "extended_stay"
+                            st["turns_remaining"] = 5
+                            st["extended_block"] = curr_blk
+                            states[p_key] = st
+                            directives.append(
+                                f"\n[STAY EXTENSION GRANTED (5 TURNS)]: At the last moment, the player convinced {p_nm} to stay a bit longer before heading to {dest_clean}!\n"
+                            )
+                        else:
+                            states.pop(p_key, None)
+                            _queue_departure(p_nm, dest_loc, dest_nid, "stage2_convince_failed")
+                            directives.append(
+                                f"\n[SCHEDULE DEPARTURE — CONVINCE FAILED]: The player failed to convince {p_nm} to stay. "
+                                f"{p_nm} excuses themself immediately and physically leaves the scene for {dest_clean}!\n"
+                            )
+                    else:
+                        states.pop(p_key, None)
+                        _queue_departure(p_nm, dest_loc, dest_nid, "stage2_departed")
+                        directives.append(
+                            f"\n[SCHEDULE DEPARTURE]: {p_nm} bids farewell and physically leaves the scene for {dest_clean}.\n"
+                        )
+                    continue
 
-        if has_real_clock_shift or has_commitment_elsewhere or has_prolonged_linger:
-            dest_clean = _format_departure_dest_label(dest_loc, dest_nid) or "their next obligation"
-            t_blk = next_blk_now if (is_imm_now and next_blk_now) else curr_blk
-            states[p_key] = {
-                "stage": "stage_1_warning",
-                "target_location": dest_loc,
-                "target_node_id": dest_nid,
-                "triggered_block": "night" if t_blk == "closing" else t_blk,
-                "turns_remaining": 0,
-                "extended_block": "",
-            }
-            timing_str = f"in about {mins_rem_now} minutes" if (is_imm_now and mins_rem_now) else "now"
-            directives.append(
-                f"\n[URGENT SCHEDULE DEPARTURE — STAGE 1 WARNING]: {p_nm} is supposed to be at {dest_clean} {timing_str}. "
-                f"In their spoken reply this turn, {p_nm} MUST explicitly mention that they need to get going to {dest_clean} soon!\n"
-            )
+                if stage_val == "extended_stay":
+                    rem = int(st.get("turns_remaining", 5)) - 1
+                    if rem <= 0:
+                        st["stage"] = "completed_block"
+                        st["turns_remaining"] = 0
+                        states[p_key] = st
+                        _queue_departure(p_nm, dest_loc, dest_nid, "extended_stay_expired")
+                        directives.append(
+                            f"\n[STAY EXTENSION COMPLETE — FINAL TURN DEPARTURE]: {p_nm}'s 5 bonus turns are up. "
+                            f"Have {p_nm} respond warmly to the player's action, give a polite heads-up and goodbye that they truly cannot delay any longer, "
+                            f"and physically depart the scene for {dest_clean}!\n"
+                        )
+                    else:
+                        st["turns_remaining"] = rem
+                        states[p_key] = st
+                    continue
+
+                if stage_val == "completed_block":
+                    if st.get("extended_block") != curr_blk:
+                        states.pop(p_key, None)
+                    else:
+                        continue
+
+            dest_loc, dest_nid = _resolve_npc_dest(p_nm, prof)
+            if not dest_loc or _locations_match(scene_loc, dest_loc, session_id=sess_id, node_a=scene_nid, node_b=dest_nid):
+                continue
+            if prof["is_quest_stationed_here"]:
+                continue
+
+            non_scene_turns = sum(1 for h in history if isinstance(h, dict) and h.get("type") != "scene")
+            linger_turns = compute_scene_beat_linger_turns(history, session=session, active_partners=[p_nm])
+            has_real_clock_shift = bool((bound_crossed and non_scene_turns >= 1) or (is_imm_now and linger_turns >= 1 and non_scene_turns >= 1))
+            has_commitment_elsewhere = bool(prof.get("has_other_commitment_loc") and (linger_turns >= 1 or non_scene_turns >= 1))
+            has_prolonged_linger = bool(linger_turns >= 4)
+
+            if has_real_clock_shift or has_commitment_elsewhere or has_prolonged_linger:
+                dest_clean = _format_departure_dest_label(dest_loc, dest_nid) or "their next obligation"
+                t_blk = next_blk_now if (is_imm_now and next_blk_now) else curr_blk
+                states[p_key] = {
+                    "stage": "stage_1_warning",
+                    "target_location": dest_loc,
+                    "target_node_id": dest_nid,
+                    "triggered_block": "night" if t_blk == "closing" else t_blk,
+                    "turns_remaining": 0,
+                    "extended_block": "",
+                }
+                timing_str = f"in about {mins_rem_now} minutes" if (is_imm_now and mins_rem_now) else "now"
+                directives.append(
+                    f"\n[URGENT SCHEDULE DEPARTURE — STAGE 1 WARNING]: {p_nm} is supposed to be at {dest_clean} {timing_str}. "
+                    f"In their spoken reply this turn, {p_nm} MUST explicitly mention that they need to get going to {dest_clean} soon!\n"
+                )
 
     active_keys = {_canon_npc_key(p) for p in updated_partners}
     for k in list(states.keys()):
@@ -421,6 +427,7 @@ def run_departure_turn_evaluation(
         "directive_note": "".join(directives),
         "departing_for_schedule": departing_records,
         "active_partners": updated_partners,
+        "partner_profiles": partner_profiles,
     }
 
 
@@ -431,6 +438,7 @@ def relocate_departed_npcs_impl(
     *,
     find_contact_and_lore_fn: Callable[[int, str], Tuple[Optional[Dict[str, Any]], Dict[str, Any]]],
     stage_info: Optional[Dict[str, Any]] = None,
+    deferred_writes: Optional[List[Callable[[], None]]] = None,
 ) -> None:
     """Physically removes departed NPCs from scene and persists destination location."""
     if not departing_records:
@@ -489,13 +497,16 @@ def relocate_departed_npcs_impl(
         dis_map = cs.setdefault("disengaged_at_turn", {})
         for dn in dep_names_low:
             dis_map[dn] = turn_idx
-        save_cast_state(session, cs, persist_db=bool(sess_id))
+        save_cast_state(session, cs, persist_db=bool(sess_id) and deferred_writes is None)
         if isinstance(result, dict):
             result["_staged_cast_state"] = cs
     except Exception:
         pass
 
-    relocated_overrides = dict(session.get("npc_relocated_overrides") or {})
+    prev_relocated = dict(session.get("npc_relocated_overrides") or {})
+    relocated_overrides = dict(prev_relocated)
+    pending_remove_comps: List[str] = []
+    pending_contact_updates: List[tuple[int, str, str, dict[str, Any]]] = []
     for r in departing_records:
         nm = str(r.get("name") or "").strip()
         dest_loc = str(r.get("target_location") or "").strip()
@@ -503,10 +514,13 @@ def relocate_departed_npcs_impl(
         if not nm:
             continue
         if sess_id:
-            try:
-                db.remove_temporary_companion(int(sess_id), nm)
-            except Exception:
-                pass
+            if deferred_writes is not None:
+                pending_remove_comps.append(nm)
+            else:
+                try:
+                    db.remove_temporary_companion(int(sess_id), nm)
+                except Exception:
+                    pass
         if not dest_loc or dest_loc == "their next obligation":
             continue
 
@@ -520,33 +534,70 @@ def relocate_departed_npcs_impl(
         }
         if sess_id:
             try:
-                c_existing, lore_ent = find_contact_and_lore_fn(int(sess_id), nm)
+                c_existing, _lore_ent = find_contact_and_lore_fn(int(sess_id), nm)
                 if c_existing:
                     b_inf = dict(c_existing.get("basic_info") or {})
-                    b_inf["location"] = dest_loc
-                    db.upsert_contact(
-                        session_id=int(sess_id),
-                        character_id=int(c_existing.get("character_id") or 0),
-                        npc_id=str(c_existing.get("npc_id") or nm),
-                        name=nm,
-                        basic_info=b_inf,
-                        delta_score=0,
-                    )
-                if lore_ent:
-                    db.upsert_lorebook_entity(
-                        int(sess_id),
-                        "person",
-                        nm,
-                        str(lore_ent.get("description") or ""),
-                        str(lore_ent.get("disposition") or "neutral"),
-                        faction=str(lore_ent.get("faction") or ""),
-                    )
+                    if str(b_inf.get("location") or "") != dest_loc:
+                        b_inf["location"] = dest_loc
+                        if deferred_writes is not None:
+                            pending_contact_updates.append((
+                                int(c_existing.get("character_id") or 0),
+                                str(c_existing.get("npc_id") or nm),
+                                nm,
+                                b_inf,
+                            ))
+                        else:
+                            db.upsert_contact(
+                                session_id=int(sess_id),
+                                character_id=int(c_existing.get("character_id") or 0),
+                                npc_id=str(c_existing.get("npc_id") or nm),
+                                name=nm,
+                                basic_info=b_inf,
+                                delta_score=0,
+                            )
             except Exception as e:
                 log.warning("Failed updating relocated NPC destination for '%s': %s", nm, e)
 
     session["npc_relocated_overrides"] = relocated_overrides
     if sess_id:
-        try:
-            db.update_session(int(sess_id), extra={"npc_relocated_overrides": relocated_overrides})
-        except Exception:
-            pass
+        reloc_changed = relocated_overrides != prev_relocated
+        if deferred_writes is not None:
+            sid_int = int(sess_id)
+            reloc_snap = dict(relocated_overrides) if reloc_changed else None
+
+            if pending_remove_comps or pending_contact_updates:
+                def _flush_relocated_writes() -> None:
+                    for comp_nm in pending_remove_comps:
+                        try:
+                            db.remove_temporary_companion(sid_int, comp_nm)
+                        except Exception:
+                            pass
+                    for ch_id_c, npc_id_c, nm_c, b_inf_c in pending_contact_updates:
+                        try:
+                            db.upsert_contact(
+                                session_id=sid_int,
+                                character_id=ch_id_c,
+                                npc_id=npc_id_c,
+                                name=nm_c,
+                                basic_info=b_inf_c,
+                                delta_score=0,
+                            )
+                        except Exception as e:
+                            log.warning("Failed updating relocated NPC destination for '%s': %s", nm_c, e)
+
+                deferred_writes.append(_flush_relocated_writes)
+
+            if reloc_snap is not None:
+                def _flush_reloc_extra() -> None:
+                    try:
+                        db.update_session(sid_int, extra={"npc_relocated_overrides": reloc_snap})
+                    except Exception:
+                        pass
+
+                _flush_reloc_extra._session_extra_patch = (sid_int, {"npc_relocated_overrides": reloc_snap})
+                deferred_writes.append(_flush_reloc_extra)
+        elif reloc_changed:
+            try:
+                db.update_session(int(sess_id), extra={"npc_relocated_overrides": relocated_overrides})
+            except Exception:
+                pass

@@ -220,7 +220,7 @@ def mark_chapter_clock_engaged(
                 eff_turn=eff_turn,
                 conn=uow_conn,
             )
-    sess = db.get_session(session_id) or {}
+    sess = db.get_session_meta(session_id) or {}
     dossier = db.get_quest_dossier(session_id, quest_id, conn=conn)
     if not dossier:
         return False
@@ -462,7 +462,7 @@ def tick_threat_clock(
                 turn_number=turn_number,
                 conn=uow_conn,
             )
-    sess = db.get_session(session_id) or {}
+    sess = db.get_session_meta(session_id) or {}
     sq = db.get_minimal_story_quest(session_id, None, conn=conn)
     if not sq:
         return {"ticked": False, "ticks_added": 0, "directives": []}
@@ -564,7 +564,7 @@ def decrement_threat_clock(
                 turn_number=turn_number,
                 conn=uow_conn,
             )
-    sess = db.get_session(session_id) or {}
+    sess = db.get_session_meta(session_id) or {}
     q = db.get_minimal_story_quest(session_id, quest_id, conn=conn)
     dossier = db.get_quest_dossier(session_id, quest_id, conn=conn)
     if not dossier or not is_threat_clock_eligible(sess, q, dossier):
@@ -667,7 +667,7 @@ def pushback_threat_clock_from_optional(
                 turn_number=turn_number,
                 conn=uow_conn,
             )
-    sess = db.get_session(session_id) or {}
+    sess = db.get_session_meta(session_id) or {}
     q = db.get_minimal_story_quest(session_id, quest_id, conn=conn)
     dossier = db.get_quest_dossier(session_id, quest_id, conn=conn)
     if not dossier:

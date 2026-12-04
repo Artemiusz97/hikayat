@@ -12,7 +12,7 @@ from mechanics.narrative.scene.events import ItemGiftedEvent, bus
 from ..helpers import get_combined_narrative
 
 
-def _reduce_entities_and_gifts(session_id: int, session: dict, outcome: dict, party: list, actions: list, is_combat: bool, scen_key: str):
+def _reduce_entities_and_gifts(session_id: int, session: dict, outcome: dict, party: list, actions: list, is_combat: bool, scen_key: str, deferred_regen_targets: list | None = None):
     """Extracted Phase 2B Reducer for New Entities, Gifts, and Passive Regen."""
     from mechanics.intimacy import normalize_appearance
     from mechanics.characters.races import normalize_race
@@ -60,7 +60,10 @@ def _reduce_entities_and_gifts(session_id: int, session: dict, outcome: dict, pa
         mentioned = {co.get("name", "").lower() for co in outcome.get("character_outcomes", []) or [] if isinstance(co, dict)}
         for char, _ in party:
             if char["name"].lower() not in mentioned:
-                db.apply_turn_regen(char["user_id"])
+                if deferred_regen_targets is not None:
+                    deferred_regen_targets.append((char["user_id"], None, None))
+                else:
+                    db.apply_turn_regen(char["user_id"])
   
     first_char_id = party[0][0]["id"] if party else 0
     first_char_name = party[0][0].get("name", "Player") if party else "Player"

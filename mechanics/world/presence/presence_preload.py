@@ -62,7 +62,7 @@ def _extract_player_identity(session_dict: Mapping[str, Any]) -> tuple[set[str],
     char_id = parse_int(session_dict.get("character_id"))
     if char_id:
         try:
-            p_char = db.get_character_by_id(char_id)
+            p_char = db.get_character_by_id(char_id, include_overrides=False)
             if isinstance(p_char, Mapping):
                 cn = str(p_char.get("name") or "").strip()
                 if cn:

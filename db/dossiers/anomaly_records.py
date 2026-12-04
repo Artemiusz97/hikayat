@@ -6,7 +6,7 @@ import sqlite3
 import time
 from typing import Any, Optional
 
-from ..core import get_conn
+from ..core import get_conn, uow_cache_get, uow_cache_set, uow_fast_copy
 from .folklore import _FOLKLORE_STAGE_RANK
 from .profiles import _deserialize_json_field, _effective_session_turn
 
@@ -103,24 +103,30 @@ def hydrate_session_anomaly_records(
         return session_dict
 
     def _run(c: sqlite3.Connection) -> dict[str, Any]:
-        try:
-            rows = c.execute(
-                "SELECT record_type, payload_json FROM session_anomaly_records WHERE session_id = ? ORDER BY id ASC",
-                (int(session_id),),
-            ).fetchall()
-        except sqlite3.OperationalError as e:
-            if "no such table" in str(e).lower():
-                return session_dict
-            raise
-        by_type: dict[str, list[dict[str, Any]]] = {rt: [] for rt in _RECORD_TYPE_TO_SESSION_ANOMALY_KEY}
-        for r in rows:
-            rt = str(r["record_type"] or "")
-            if rt in by_type:
-                parsed = _deserialize_json_field(r["payload_json"], None)
-                if isinstance(parsed, dict):
-                    by_type[rt].append(parsed)
+        cache_key = ("session_anomaly_records", int(session_id))
+        hit, cached_by_type = uow_cache_get(cache_key, conn=c)
+        if hit and isinstance(cached_by_type, dict):
+            by_type = uow_fast_copy(cached_by_type)
+        else:
+            try:
+                rows = c.execute(
+                    "SELECT record_type, payload_json FROM session_anomaly_records WHERE session_id = ? ORDER BY id ASC",
+                    (int(session_id),),
+                ).fetchall()
+            except sqlite3.OperationalError as e:
+                if "no such table" in str(e).lower():
+                    return session_dict
+                raise
+            by_type = {rt: [] for rt in _RECORD_TYPE_TO_SESSION_ANOMALY_KEY}
+            for r in rows:
+                rt = str(r["record_type"] or "")
+                if rt in by_type:
+                    parsed = _deserialize_json_field(r["payload_json"], None)
+                    if isinstance(parsed, dict):
+                        by_type[rt].append(parsed)
+            uow_cache_set(cache_key, uow_fast_copy(by_type), conn=c)
         for extra_key, rt in SESSION_ANOMALY_KEY_TO_RECORD_TYPE.items():
-            if by_type[rt]:
+            if by_type.get(rt):
                 session_dict[extra_key] = by_type[rt]
             elif extra_key in session_dict and not isinstance(session_dict[extra_key], list):
                 session_dict.pop(extra_key, None)

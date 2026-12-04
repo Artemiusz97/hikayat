@@ -507,7 +507,7 @@ def check_and_expire_overdue_quests(
         return {"expired_quests": [], "directives": []}
 
     curr_day, curr_min, _ = db.get_session_time(session_id)
-    active_quests = db.get_session_quests(session_id, status="Active") or []
+    active_quests = db.get_session_quests(session_id, status="Active", resolve_schedule=False) or []
     expired_quests = []
     directives = []
 

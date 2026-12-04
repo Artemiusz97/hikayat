@@ -515,7 +515,7 @@ def _history_text(
     if session_id is not None and (present_npcs is None or not current_location):
         sess_row = None
         try:
-            sess_row = db.get_session(int(session_id))
+            sess_row = db.get_session_meta(int(session_id))
         except Exception:
             sess_row = None
         if isinstance(sess_row, dict):
@@ -791,7 +791,12 @@ def get_active_enemies(data: dict) -> list[dict]:
             res.append({"name": e.strip()})
     return res
 
-def _load_known_world(session_id: int, *, seed_factions: bool = True) -> dict:
+def _load_known_world(
+    session_id: int,
+    *,
+    seed_factions: bool = True,
+    session: dict | None = None,
+) -> dict:
     """Single fetch of everything the KNOWN WORLD builders need.
 
     Returned bundle is shared by `_world_canon_text`, `_scene_context_text` and
@@ -799,7 +804,8 @@ def _load_known_world(session_id: int, *, seed_factions: bool = True) -> dict:
     tables once.
     """
     world_data = db.get_known_world_data(session_id)
-    session = db.get_session(session_id)
+    if session is None:
+        session = db.get_session(session_id)
     scen_key = session.get("scenario", "fantasy") if session else "fantasy"
     factions = world_data.get("factions") or []
     if seed_factions and not factions and scenario_data.is_mechanic_enabled(scen_key, "faction_reputation"):
@@ -842,7 +848,7 @@ def _world_canon_text(session_id: int, world: dict | None = None,
         (e for e in (lore.get("world_lore") or []) if e.get("name") == "_macro_world_state"),
         None
     )
-    if not macro_entry:
+    if not macro_entry and "world_lore" not in lore:
         # Also check via direct DB query in case lore batch doesn't include world_lore type
         try:
             macro_entry = db.get_lorebook_entity(session_id, "_macro_world_state")

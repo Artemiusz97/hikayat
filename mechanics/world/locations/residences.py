@@ -41,7 +41,7 @@ def _as_session(session_id: int, session: Mapping[str, Any] | None = None) -> di
         return dict(session)
     if session_id:
         try:
-            return db.get_session(int(session_id)) or {}
+            return db.get_session_meta(int(session_id)) or {}
         except Exception:
             return {}
     return {}

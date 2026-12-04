@@ -63,7 +63,7 @@ def compile_campaign_spine_at_turn_zero(
     """
     if not session_id:
         return {}
-    sess = db.get_session(session_id) or {}
+    sess = db.get_session_meta(session_id) or {}
     eff_scen = str(scenario_key or scen_key or sess.get("scenario") or "fantasy")
     eff_lang = normalize_quest_locale(lang or sess.get("narration_language") or sess.get("language") or "en")
 
@@ -140,7 +140,7 @@ def seed_or_discover_dossier_clue(
         except (ValueError, TypeError):
             pass
 
-    sess = db.get_session(session_id) or {}
+    sess = db.get_session_meta(session_id) or {}
     cur_ch = int(db.get_session_chapter(session_id) or 1)
     loc = str(source_location or (dossier.get("climax_spec") or {}).get("location") or sess.get("current_location") or "District")
     suspect_name = str(

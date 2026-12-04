@@ -14,7 +14,16 @@ import time
 from typing import Any, Callable, Mapping, Sequence
 
 import db
-from ..core import UnitOfWork, _conn_ctx, _opt_int, ensure_table_group_once
+from ..core import (
+    UnitOfWork,
+    _conn_ctx,
+    _opt_int,
+    ensure_table_group_once,
+    is_in_uow,
+    uow_cache_get,
+    uow_cache_set,
+    uow_fast_copy,
+)
 from .roster_adapters import (
     ALLOWED_ROSTER_ORIGINS,
     ALLOWED_ROSTER_TIERS,
@@ -245,8 +254,9 @@ def _pick_allowed(raw: Any, existing_val: Any, allowed: frozenset[str], default:
 def _set_school_hydrated(conn: sqlite3.Connection, sid: int, npc_id_low: str, name_low: str, flag: int) -> None:
     try:
         conn.execute(
-            "UPDATE school_directory SET is_hydrated = ? WHERE session_id = ? AND (LOWER(npc_id) = ? OR LOWER(name) = ?)",
-            (flag, sid, npc_id_low, name_low),
+            "UPDATE school_directory SET is_hydrated = ? "
+            "WHERE session_id = ? AND (LOWER(npc_id) = ? OR LOWER(name) = ?) AND COALESCE(is_hydrated, 0) != ?",
+            (flag, sid, npc_id_low, name_low, flag),
         )
     except sqlite3.OperationalError:
         pass
@@ -584,6 +594,35 @@ def hydrate_world_roster_visuals(
         return _run(c)
 
 
+def _load_raw_world_roster(
+    session_id: int,
+    conn: sqlite3.Connection | None = None,
+) -> list[dict[str, Any]]:
+    """Canonical UoW-cached loader for all hydrated `world_roster` rows in `session_id`."""
+    if not session_id:
+        return []
+    sid = int(session_id)
+    cache_key = ("raw_world_roster", sid)
+    hit, cached = uow_cache_get(cache_key, conn=conn)
+    if hit:
+        return uow_fast_copy(cached)
+
+    def _run(c: sqlite3.Connection) -> list[dict[str, Any]]:
+        _ensure_world_roster_table(c)
+        rows = c.execute(
+            "SELECT * FROM world_roster WHERE session_id = ? ORDER BY id ASC",
+            (sid,),
+        ).fetchall()
+        res = [_hydrate_roster_row(r) for r in rows]
+        uow_cache_set(cache_key, uow_fast_copy(res), conn=c)
+        return res
+
+    if conn is not None:
+        return _run(conn)
+    with _conn_ctx(conn) as c:
+        return _run(c)
+
+
 def get_world_roster(
     session_id: int,
     tier_status: str | None = None,
@@ -595,19 +634,19 @@ def get_world_roster(
     if not session_id:
         return []
     sid = int(session_id)
+    cache_key = ("world_roster", sid, tier_status, workplace_node_id, bool(include_legacy_rosters))
+    hit, cached = uow_cache_get(cache_key, conn=conn)
+    if hit:
+        return uow_fast_copy(cached)
 
     def _run(c: sqlite3.Connection) -> list[dict[str, Any]]:
-        _ensure_world_roster_table(c)
-        clauses, params = ["session_id = ?"], [sid]
-        if tier_status is not None:
-            clauses.append("tier_status = ?")
-            params.append(str(tier_status))
-        if workplace_node_id is not None:
-            clauses.append("workplace_node_id = ?")
-            params.append(str(workplace_node_id))
-
-        rows = c.execute(f"SELECT * FROM world_roster WHERE {' AND '.join(clauses)} ORDER BY id ASC", params).fetchall()
-        results = [_hydrate_roster_row(r) for r in rows]
+        raw_all = _load_raw_world_roster(sid, conn=c)
+        results = [
+            r for r in raw_all
+            if (tier_status is None or r.get("tier_status") == str(tier_status))
+            and (workplace_node_id is None or r.get("workplace_node_id") == str(workplace_node_id))
+        ]
+        db_count = len(results)
         if include_legacy_rosters:
             seen_ids, seen_names = collect_existing_roster_and_contact_keys(c, sid)
             for adapted in adapt_legacy_rosters(c, sid, seen_ids, seen_names):
@@ -615,6 +654,40 @@ def get_world_roster(
                     workplace_node_id is None or adapted["workplace_node_id"] == str(workplace_node_id)
                 ):
                     results.append(adapted)
+        snap_results = uow_fast_copy(results)
+        uow_cache_set(cache_key, snap_results, conn=c)
+        if tier_status is None and workplace_node_id is None:
+            exact_db: dict[str, dict[str, Any]] = {}
+            slug_db: dict[str, dict[str, Any]] = {}
+            for r_item in snap_results[:db_count]:
+                nid_k = str(r_item.get("npc_id") or "").strip().lower()
+                nm_k = str(r_item.get("name") or "").strip().lower()
+                sl_k = slugify_npc_id(r_item.get("name") or "")
+                if nid_k:
+                    exact_db.setdefault(nid_k, r_item)
+                if nm_k:
+                    exact_db.setdefault(nm_k, r_item)
+                if sl_k:
+                    slug_db.setdefault(sl_k, r_item)
+            legacy_map: dict[str, dict[str, Any]] = {}
+            for l_item in snap_results[db_count:]:
+                nid_k = str(l_item.get("npc_id") or "").strip().lower()
+                nm_k = str(l_item.get("name") or "").strip().lower()
+                sl_k = slugify_npc_id(l_item.get("name") or "")
+                if nid_k:
+                    legacy_map.setdefault(nid_k, l_item)
+                if nm_k:
+                    legacy_map.setdefault(nm_k, l_item)
+                if sl_k:
+                    legacy_map.setdefault(sl_k, l_item)
+            uow_cache_set(
+                ("world_roster_by_key", sid, bool(include_legacy_rosters)),
+                (exact_db, slug_db, legacy_map),
+                conn=c,
+            )
+            if include_legacy_rosters:
+                uow_cache_set(("world_roster", sid, None, None, False), snap_results[:db_count], conn=c)
+                uow_cache_set(("world_roster_by_key", sid, False), (exact_db, slug_db, {}), conn=c)
         return results
 
     with _conn_ctx(conn) as c:
@@ -632,18 +705,56 @@ def get_world_roster_npc(
         return None
     sid = int(session_id)
     raw_needle, slug_needle = str(npc_key_or_name).strip().lower(), slugify_npc_id(npc_key_or_name)
+    inc_leg = bool(include_legacy_rosters)
+    npc_cache_key = ("world_roster_npc", sid, raw_needle, slug_needle, inc_leg)
+    hit, cached_npc = uow_cache_get(npc_cache_key, conn=conn)
+    if hit:
+        return uow_fast_copy(cached_npc)
+
+    by_key_cache = ("world_roster_by_key", sid, inc_leg)
+    hit_map, cached_maps = uow_cache_get(by_key_cache, conn=conn)
+    if hit_map:
+        exact_db, slug_db, legacy_map = cached_maps
+        matched = (
+            exact_db.get(raw_needle)
+            or (exact_db.get(slug_needle) if slug_needle else None)
+            or (slug_db.get(slug_needle) if slug_needle else None)
+            or (
+                (legacy_map.get(raw_needle) or (legacy_map.get(slug_needle) if slug_needle else None))
+                if inc_leg
+                else None
+            )
+        )
+        return uow_fast_copy(matched)
 
     def _run(c: sqlite3.Connection) -> dict[str, Any] | None:
+        if is_in_uow():
+            get_world_roster(sid, include_legacy_rosters=inc_leg, conn=c)
+            hit_m2, maps2 = uow_cache_get(by_key_cache, conn=c)
+            if hit_m2:
+                exact_db, slug_db, legacy_map = maps2
+                matched = (
+                    exact_db.get(raw_needle)
+                    or (exact_db.get(slug_needle) if slug_needle else None)
+                    or (slug_db.get(slug_needle) if slug_needle else None)
+                    or (
+                        (legacy_map.get(raw_needle) or (legacy_map.get(slug_needle) if slug_needle else None))
+                        if inc_leg
+                        else None
+                    )
+                )
+                return uow_fast_copy(matched)
         _ensure_world_roster_table(c)
         row = _find_roster_row(c, sid, npc_key_or_name)
-        if row is not None:
-            return _hydrate_roster_row(row)
-        if include_legacy_rosters:
+        res = _hydrate_roster_row(row) if row is not None else None
+        if res is None and inc_leg:
             seen_ids, seen_names = collect_existing_roster_and_contact_keys(c, sid)
             for adapted in adapt_legacy_rosters(c, sid, seen_ids, seen_names):
                 if _matches_npc_key(adapted["npc_id"], adapted["name"], raw_needle, slug_needle):
-                    return adapted
-        return None
+                    res = adapted
+                    break
+        uow_cache_set(npc_cache_key, uow_fast_copy(res), conn=c)
+        return res
 
     with _conn_ctx(conn) as c:
         return _run(c)
@@ -684,10 +795,21 @@ def record_world_roster_interaction(
             if dk in ("weekday", "weekend") and bk and loc:
                 slots.setdefault(dk, {})[bk] = loc
 
+        new_aff = clamp_affinity(int(cur.get("affinity_score") or 0) + int(delta_score or 0))
+        if (
+            int(delta_score or 0) == 0
+            and new_aff == int(cur.get("affinity_score") or 0)
+            and new_tier == str(cur.get("tier_status") or "seeded")
+            and new_met == int(bool(cur.get("met_in_person")))
+            and new_first_met == cur.get("first_met_turn")
+            and slots == (cur.get("discovered_slots") or {})
+        ):
+            return cur
+
         updated = _update_roster_columns(
             c, int(cur["id"]),
             {
-                "tier_status": new_tier, "affinity_score": clamp_affinity(int(cur.get("affinity_score") or 0) + int(delta_score or 0)),
+                "tier_status": new_tier, "affinity_score": new_aff,
                 "met_in_person": new_met, "first_met_turn": new_first_met, "discovered_slots_json": json.dumps(slots),
                 "turn_snapshots_json": json.dumps(snaps), "turn_updated": t_num, "updated_at": now,
             },
@@ -939,6 +1061,7 @@ def promote_world_roster_to_contact(
     narrative_text: str = "",
     *,
     scenario: str | None = None,
+    discovered_slot: tuple[str, str, str] | None = None,
 ) -> dict[str, Any] | None:
     """Promotes a `world_roster` (or legacy adapter) NPC into `contacts` while snapshotting pre-promotion state."""
     if not session_id or not str(npc_key_or_name or "").strip():
@@ -951,12 +1074,20 @@ def promote_world_roster_to_contact(
             return None
         cur, snaps = loaded
         target_score = clamp_affinity(cur.get("affinity_score") or 0)
+        slots = _merge_discovered_slots(cur.get("discovered_slots") or {}, {})
+        slots_changed = False
+        if isinstance(discovered_slot, (tuple, list)) and len(discovered_slot) == 3:
+            dk, bk, loc = str(discovered_slot[0] or "").strip().lower(), str(discovered_slot[1] or "").strip(), str(discovered_slot[2] or "").strip()
+            if dk in ("weekday", "weekend") and bk and loc and slots.get(dk, {}).get(bk) != loc:
+                slots.setdefault(dk, {})[bk] = loc
+                slots_changed = True
 
         char_filter = "AND (character_id = ? OR character_id = 0) " if cid else ""
         params: list[Any] = [sid, cid] if cid else [sid]
         params.extend([cur["npc_id"].lower(), cur["name"].lower()])
         existing_contact = conn.execute(
-            f"SELECT relationship_score, basic_info_json FROM contacts WHERE session_id = ? {char_filter}AND (LOWER(npc_id) = ? OR LOWER(name) = ?) ORDER BY id ASC LIMIT 1",
+            f"SELECT id, relationship_score, basic_info_json, unlocked_traits_json, race, gender, appearance_json "
+            f"FROM contacts WHERE session_id = ? {char_filter}AND (LOWER(npc_id) = ? OR LOWER(name) = ?) ORDER BY id ASC LIMIT 1",
             params,
         ).fetchone()
 
@@ -982,12 +1113,35 @@ def promote_world_roster_to_contact(
             b_info["role"] = cur["role"]
         b_info.update({
             "roaming_route": list(cur.get("roaming_route") or []),
-            "discovered_slots": dict(cur.get("discovered_slots") or {}),
+            "discovered_slots": slots,
             "met_in_person": True,
             "has_contact_info": bool(has_contact_info) or bool(existing_c_info.get("has_contact_info")),
             "promoted_from_roster_turn": promoted_turn,
             "promotion_reason": prev_reason if prev_reason else str(reason or ""),
         })
+
+        if (
+            existing_contact is not None
+            and not slots_changed
+            and delta_score == 0
+            and cur.get("tier_status") == "promoted"
+            and bool(cur.get("met_in_person"))
+            and cur.get("first_met_turn") is not None
+            and all(existing_c_info.get(bk) == bv for bk, bv in b_info.items())
+        ):
+            cur_traits = list(cur.get("traits") or [])
+            try:
+                ex_traits_raw = json.loads(existing_contact["unlocked_traits_json"] or "[]")
+            except Exception:
+                ex_traits_raw = []
+            ex_traits_set = {str(t).strip().lower() for t in (ex_traits_raw or []) if str(t or "").strip()}
+            traits_covered = all(str(t).strip().lower() in ex_traits_set for t in cur_traits if str(t or "").strip())
+            ex_race_ok = (not str(cur.get("race") or "").strip()) or bool(str(existing_contact["race"] or "").strip())
+            ex_gender_ok = (not str(cur.get("gender") or "").strip()) or bool(str(existing_contact["gender"] or "").strip())
+            ex_app_ok = (not cur.get("appearance")) or (str(existing_contact["appearance_json"] or "").strip() not in ("", "{}", "null"))
+            if traits_covered and ex_race_ok and ex_gender_ok and ex_app_ok:
+                _set_school_hydrated(conn, sid, cur["npc_id"].lower(), cur["name"].lower(), 1)
+                return db.get_contact(sid, cur["name"], cid)
 
         contact_res = db.upsert_contact(
             session_id=sid, npc_id=cur["npc_id"], name=cur["name"], character_id=cid,
@@ -1002,7 +1156,15 @@ def promote_world_roster_to_contact(
         first_met = cur.get("first_met_turn") if cur.get("first_met_turn") is not None else t_num
         _update_roster_columns(
             conn, int(cur["id"]),
-            {"tier_status": "promoted", "met_in_person": 1, "first_met_turn": first_met, "turn_snapshots_json": json.dumps(snaps), "turn_updated": t_num, "updated_at": now},
+            {
+                "tier_status": "promoted",
+                "met_in_person": 1,
+                "first_met_turn": first_met,
+                "discovered_slots_json": json.dumps(slots),
+                "turn_snapshots_json": json.dumps(snaps),
+                "turn_updated": t_num,
+                "updated_at": now,
+            },
         )
         _set_school_hydrated(conn, sid, cur["npc_id"].lower(), cur["name"].lower(), 1)
         return contact_res

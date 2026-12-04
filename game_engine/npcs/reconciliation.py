@@ -1,4 +1,5 @@
 from __future__ import annotations
+from contextlib import nullcontext
 from typing import Any
 import logging
 import re
@@ -50,39 +51,40 @@ def _build_canonical_name_resolver(
     Builds mappings to canonicalize single-token/partial NPC names into their canonical full names.
     Returns (first_name_to_canonical, full_name_canonical_case).
     """
-    first_to_canon: dict[str, str] = {}
-    full_canon_case: dict[str, str] = {}
-    full_names: set[str] = set()
+    with (db.ReadUnitOfWork() if (session and session.get("id")) else nullcontext()):
+        first_to_canon: dict[str, str] = {}
+        full_canon_case: dict[str, str] = {}
+        full_names: set[str] = set()
 
-    def _register_full_name(raw: any):
-        if not raw or not isinstance(raw, str):
-            return
-        name_clean = raw.strip()
-        parts = name_clean.split()
-        if len(parts) >= 2:
-            full_names.add(name_clean)
-            full_canon_case[name_clean.lower()] = name_clean
+        def _register_full_name(raw: any):
+            if not raw or not isinstance(raw, str):
+                return
+            name_clean = raw.strip()
+            parts = name_clean.split()
+            if len(parts) >= 2:
+                full_names.add(name_clean)
+                full_canon_case[name_clean.lower()] = name_clean
 
-    # 1. Collect from known contacts
-    for c in (known_contacts or []):
-        if isinstance(c, dict):
-            _register_full_name(c.get("name"))
+        # 1. Collect from known contacts
+        for c in (known_contacts or []):
+            if isinstance(c, dict):
+                _register_full_name(c.get("name"))
 
-    # 2. Collect from world_roster and school roster
-    if session and session.get("id"):
-        try:
-            for wr in (db.get_world_roster(session["id"], include_legacy_rosters=False) or []):
-                if isinstance(wr, dict):
-                    _register_full_name(wr.get("name"))
-        except Exception:
-            pass
-        try:
-            roster = db.get_school_roster(session["id"])
-            for m in (roster or []):
-                if isinstance(m, dict):
-                    _register_full_name(m.get("name"))
-        except Exception:
-            pass
+        # 2. Collect from world_roster and school roster
+        if session and session.get("id"):
+            try:
+                for wr in (db.get_world_roster(session["id"], include_legacy_rosters=False) or []):
+                    if isinstance(wr, dict):
+                        _register_full_name(wr.get("name"))
+            except Exception:
+                pass
+            try:
+                roster = db.get_school_roster(session["id"])
+                for m in (roster or []):
+                    if isinstance(m, dict):
+                        _register_full_name(m.get("name"))
+            except Exception:
+                pass
 
     # 3. Collect from old_npcs
     for on in (old_npcs or []):
@@ -124,7 +126,17 @@ def _build_canonical_name_resolver(
     return first_to_canon, full_canon_case
 
 
-def process_scene_npcs(result: dict, session: dict, new_loc: str, old_loc: str, actions: list = None, staged_npcs: list = None, party: list = None, stage_info: dict = None) -> list[dict]:
+def process_scene_npcs(
+    result: dict,
+    session: dict,
+    new_loc: str,
+    old_loc: str,
+    actions: list = None,
+    staged_npcs: list = None,
+    party: list = None,
+    stage_info: dict = None,
+    deferred_writes: list | None = None,
+) -> list[dict]:
 
     """
 
@@ -529,28 +541,29 @@ def process_scene_npcs(result: dict, session: dict, new_loc: str, old_loc: str, 
             pass
 
     remote_npc_names = set()
-    for c in known_contacts:
-        c_name = str(c.get("name") or c.get("npc_id") or "").lower().strip()
-        c_loc = c.get("location") or (c.get("basic_info") or {}).get("location") or ""
-        if c_loc and c_name:
-            c_zone = get_zone_location_name(c_loc)
-            if c_zone and dest_zone and c_zone.lower() != dest_zone.lower():
-                # 0. Formal party member or explicitly invited in player action
-                c_toks = namegen.get_unique_person_tokens(c_name, peer_names=scene_peer_pool)
-                if c_name in formal_party_names or bool(c_toks & formal_party_names):
-                    continue
-                if is_character_mobile(c_name, c, scen_key):
-                    if is_npc_invited_in_action(c_name, actions) or any(is_npc_invited_in_action(t, actions) for t in c_toks):
+    with (db.ReadUnitOfWork() if sess_id else nullcontext()):
+        for c in known_contacts:
+            c_name = str(c.get("name") or c.get("npc_id") or "").lower().strip()
+            c_loc = c.get("location") or (c.get("basic_info") or {}).get("location") or ""
+            if c_loc and c_name:
+                c_zone = get_zone_location_name(c_loc)
+                if c_zone and dest_zone and c_zone.lower() != dest_zone.lower():
+                    # 0. Formal party member or explicitly invited in player action
+                    c_toks = namegen.get_unique_person_tokens(c_name, peer_names=scene_peer_pool)
+                    if c_name in formal_party_names or bool(c_toks & formal_party_names):
                         continue
-                # 1. Is this NPC the intended target of travel or an active quest waypoint / appointment?
-                if is_rendezvous_target(c_name, actions=actions, session_id=sess_id, new_loc=new_loc):
-                    continue
-                # 2. Campus Quad Mobility for Mobile Characters
-                if is_character_mobile(c_name, c, scen_key):
-                    has_bridge = is_campus_co_located(c_zone, dest_zone, scen_key) or has_narrative_continuity_bridge(c_name, session=session, actions=actions, new_loc=new_loc)
-                    if has_bridge and has_active_physical_presence(c_name, result, full_narr):
+                    if is_character_mobile(c_name, c, scen_key):
+                        if is_npc_invited_in_action(c_name, actions) or any(is_npc_invited_in_action(t, actions) for t in c_toks):
+                            continue
+                    # 1. Is this NPC the intended target of travel or an active quest waypoint / appointment?
+                    if is_rendezvous_target(c_name, actions=actions, session_id=sess_id, new_loc=new_loc):
                         continue
-                remote_npc_names.add(c_name)
+                    # 2. Campus Quad Mobility for Mobile Characters
+                    if is_character_mobile(c_name, c, scen_key):
+                        has_bridge = is_campus_co_located(c_zone, dest_zone, scen_key) or has_narrative_continuity_bridge(c_name, session=session, actions=actions, new_loc=new_loc)
+                        if has_bridge and has_active_physical_presence(c_name, result, full_narr):
+                            continue
+                    remote_npc_names.add(c_name)
 
     new_npcs = list(result.get("npcs_present") or [])
     if isinstance(new_npcs, str):
@@ -781,186 +794,187 @@ def process_scene_npcs(result: dict, session: dict, new_loc: str, old_loc: str, 
 
 
 
-    first_to_canon, full_canon_case = _build_canonical_name_resolver(
-        session, old_npcs, (new_npcs + new_entity_npcs), known_contacts
-    )
+    with (db.ReadUnitOfWork() if sess_id else nullcontext()):
+        first_to_canon, full_canon_case = _build_canonical_name_resolver(
+            session, old_npcs, (new_npcs + new_entity_npcs), known_contacts
+        )
 
-    def _resolve_canonical_name(raw_name: any) -> str:
-        if not raw_name or not isinstance(raw_name, str):
-            return raw_name or ""
-        s = raw_name.strip()
-        low = s.lower()
-        if low in full_canon_case:
-            return full_canon_case[low]
-        parts = s.split()
-        if len(parts) == 1 and low in first_to_canon:
-            return first_to_canon[low]
-        return s
+        def _resolve_canonical_name(raw_name: any) -> str:
+            if not raw_name or not isinstance(raw_name, str):
+                return raw_name or ""
+            s = raw_name.strip()
+            low = s.lower()
+            if low in full_canon_case:
+                return full_canon_case[low]
+            parts = s.split()
+            if len(parts) == 1 and low in first_to_canon:
+                return first_to_canon[low]
+            return s
 
-    seen_names: dict[str, dict] = {}
+        seen_names: dict[str, dict] = {}
 
-    combined_new_npcs = []
+        combined_new_npcs = []
 
-    old_npc_names = {
-        game_engine._get_npc_name(on).strip().lower()
-        for on in (old_npcs or [])
-        if game_engine._get_npc_name(on)
-    }
+        old_npc_names = {
+            game_engine._get_npc_name(on).strip().lower()
+            for on in (old_npcs or [])
+            if game_engine._get_npc_name(on)
+        }
 
-    for n in (new_npcs + new_entity_npcs):
+        for n in (new_npcs + new_entity_npcs):
 
-        if isinstance(n, dict):
+            if isinstance(n, dict):
 
-            raw_name = str(n.get("name") or "").strip()
+                raw_name = str(n.get("name") or "").strip()
 
-            canon_name = _resolve_canonical_name(raw_name)
+                canon_name = _resolve_canonical_name(raw_name)
 
-            name_clean = canon_name.strip().lower()
+                name_clean = canon_name.strip().lower()
 
-            first_name = (name_clean.split() or [""])[0]
+                first_name = (name_clean.split() or [""])[0]
 
-            is_comp = (name_clean in formal_party_names) or bool(n.get("is_permanent_party"))
+                is_comp = (name_clean in formal_party_names) or bool(n.get("is_permanent_party"))
 
-            if name_clean in player_names or name_clean in departure_names:
+                if name_clean in player_names or name_clean in departure_names:
 
-                continue
-
-            if not is_comp and (name_clean in remote_npc_names or name_clean in enemy_names):
-
-                continue
-
-            if not name_clean:
-
-                continue
-
-            if not namegen.is_valid_entity_name(name_clean) or namegen.is_collective_entity_name(name_clean):
-
-                continue
-
-            given_name = namegen.extract_first_and_last_name(canon_name)[0].lower().strip()
-            first_cands = {fc for fc in (first_name, given_name) if len(fc) >= 3 and fc not in namegen.NAME_PARTICLES_AND_HONORIFICS}
-
-            # Phantom Entity Guard: If this is a newly introduced NPC (not previously present, not in formal party,
-            # not an appointment target, not active dialogue partner, and not explicitly invited in actions):
-            # Verify they actually appear in the narrative prose (full_narr) or have active physical presence!
-            is_target = is_rendezvous_target(name_clean, actions=actions, session_id=sess_id, new_loc=new_loc)
-            is_dp = is_dialogue_partner(name_clean, session=session)
-            was_already_present = name_clean in old_npc_names or bool(first_cands & old_npc_names)
-            is_invited = is_npc_invited_in_action(name_clean, actions or [])
-            is_staged = name_clean in staged_names or bool(first_cands & staged_names)
-            is_appt_target = name_clean in appointment_targets or bool(first_cands & appointment_targets)
-            is_scheduled_here = name_clean in world_scheduled_here_low or bool(first_cands & world_scheduled_here_low)
-
-            if closed_world_active:
-                in_known_or_roster = name_clean in world_roster_by_low or name_clean in known_contact_names_low
-                if not (
-                    was_already_present
-                    or is_comp
-                    or is_staged
-                    or is_appt_target
-                    or is_dp
-                    or is_scheduled_here
-                    or (is_invited and in_known_or_roster)
-                ):
                     continue
 
-            if full_narr and len(full_narr) >= 15 and not was_already_present and not is_comp and not is_target and not is_dp and not is_invited and not is_staged:
-                narr_check = full_narr.lower()
-                in_prose = (
-                    name_clean in narr_check
-                    or any(f" {fc} " in f" {narr_check} " or f" {fc}" in f" {narr_check} " or f"—{fc}" in narr_check or f"-{fc}" in narr_check for fc in first_cands)
-                )
-                if not in_prose and not has_active_physical_presence(name_clean, result, narrative_text=full_narr):
-                    # Confirm-only fallback: a DECLARED entity introduced by physical description
-                    # ("a man in an investigator's coat bolts upright") rather than by name.
-                    from game_engine.npcs.descriptor_presence import (
-                        has_descriptor_physical_presence,
-                        protagonist_role_tokens,
-                    )
-                    if not has_descriptor_physical_presence(
-                        n, full_narr, exclude_tokens=protagonist_role_tokens(party, session)
+                if not is_comp and (name_clean in remote_npc_names or name_clean in enemy_names):
+
+                    continue
+
+                if not name_clean:
+
+                    continue
+
+                if not namegen.is_valid_entity_name(name_clean) or namegen.is_collective_entity_name(name_clean):
+
+                    continue
+
+                given_name = namegen.extract_first_and_last_name(canon_name)[0].lower().strip()
+                first_cands = {fc for fc in (first_name, given_name) if len(fc) >= 3 and fc not in namegen.NAME_PARTICLES_AND_HONORIFICS}
+
+                # Phantom Entity Guard: If this is a newly introduced NPC (not previously present, not in formal party,
+                # not an appointment target, not active dialogue partner, and not explicitly invited in actions):
+                # Verify they actually appear in the narrative prose (full_narr) or have active physical presence!
+                is_target = is_rendezvous_target(name_clean, actions=actions, session_id=sess_id, new_loc=new_loc)
+                is_dp = is_dialogue_partner(name_clean, session=session)
+                was_already_present = name_clean in old_npc_names or bool(first_cands & old_npc_names)
+                is_invited = is_npc_invited_in_action(name_clean, actions or [])
+                is_staged = name_clean in staged_names or bool(first_cands & staged_names)
+                is_appt_target = name_clean in appointment_targets or bool(first_cands & appointment_targets)
+                is_scheduled_here = name_clean in world_scheduled_here_low or bool(first_cands & world_scheduled_here_low)
+
+                if closed_world_active:
+                    in_known_or_roster = name_clean in world_roster_by_low or name_clean in known_contact_names_low
+                    if not (
+                        was_already_present
+                        or is_comp
+                        or is_staged
+                        or is_appt_target
+                        or is_dp
+                        or is_scheduled_here
+                        or (is_invited and in_known_or_roster)
                     ):
                         continue
 
-            if name_clean not in seen_names:
+                if full_narr and len(full_narr) >= 15 and not was_already_present and not is_comp and not is_target and not is_dp and not is_invited and not is_staged:
+                    narr_check = full_narr.lower()
+                    in_prose = (
+                        name_clean in narr_check
+                        or any(f" {fc} " in f" {narr_check} " or f" {fc}" in f" {narr_check} " or f"—{fc}" in narr_check or f"-{fc}" in narr_check for fc in first_cands)
+                    )
+                    if not in_prose and not has_active_physical_presence(name_clean, result, narrative_text=full_narr):
+                        # Confirm-only fallback: a DECLARED entity introduced by physical description
+                        # ("a man in an investigator's coat bolts upright") rather than by name.
+                        from game_engine.npcs.descriptor_presence import (
+                            has_descriptor_physical_presence,
+                            protagonist_role_tokens,
+                        )
+                        if not has_descriptor_physical_presence(
+                            n, full_narr, exclude_tokens=protagonist_role_tokens(party, session)
+                        ):
+                            continue
 
-                n_copy = dict(n)
+                if name_clean not in seen_names:
 
-                n_copy["name"] = canon_name
+                    n_copy = dict(n)
 
-                seen_names[name_clean] = n_copy
+                    n_copy["name"] = canon_name
 
-                combined_new_npcs.append(n_copy)
+                    seen_names[name_clean] = n_copy
 
-            else:
+                    combined_new_npcs.append(n_copy)
 
-                existing_n = seen_names[name_clean]
+                else:
 
-                for k, v in n.items():
+                    existing_n = seen_names[name_clean]
 
-                    if v not in (None, "", [], {}) and existing_n.get(k) in (None, "", [], {}):
+                    for k, v in n.items():
 
-                        existing_n[k] = v
+                        if v not in (None, "", [], {}) and existing_n.get(k) in (None, "", [], {}):
 
-        elif isinstance(n, str) and n.strip():  # pylint: disable=no-member
+                            existing_n[k] = v
 
-            raw_name = n.strip()  # pylint: disable=no-member
+            elif isinstance(n, str) and n.strip():  # pylint: disable=no-member
 
-            canon_name = _resolve_canonical_name(raw_name)
+                raw_name = n.strip()  # pylint: disable=no-member
 
-            name_clean = canon_name.strip().lower()
+                canon_name = _resolve_canonical_name(raw_name)
 
-            first_name = (name_clean.split() or [""])[0]
+                name_clean = canon_name.strip().lower()
 
-            if name_clean in player_names or name_clean in departure_names or name_clean in remote_npc_names or name_clean in enemy_names:
+                first_name = (name_clean.split() or [""])[0]
 
-                continue
+                if name_clean in player_names or name_clean in departure_names or name_clean in remote_npc_names or name_clean in enemy_names:
 
-            if not namegen.is_valid_entity_name(name_clean) or namegen.is_collective_entity_name(name_clean):
-
-                continue
-
-            given_name = namegen.extract_first_and_last_name(canon_name)[0].lower().strip()
-            first_cands = {fc for fc in (first_name, given_name) if len(fc) >= 3 and fc not in namegen.NAME_PARTICLES_AND_HONORIFICS}
-
-            is_comp = (name_clean in formal_party_names)
-            is_target = is_rendezvous_target(name_clean, actions=actions, session_id=sess_id, new_loc=new_loc)
-            is_dp = is_dialogue_partner(name_clean, session=session)
-            was_already_present = name_clean in old_npc_names or bool(first_cands & old_npc_names)
-            is_invited = is_npc_invited_in_action(name_clean, actions or [])
-            is_staged = name_clean in staged_names or bool(first_cands & staged_names)
-            is_appt_target = name_clean in appointment_targets or bool(first_cands & appointment_targets)
-            is_scheduled_here = name_clean in world_scheduled_here_low or bool(first_cands & world_scheduled_here_low)
-
-            if closed_world_active:
-                in_known_or_roster = name_clean in world_roster_by_low or name_clean in known_contact_names_low
-                if not (
-                    was_already_present
-                    or is_comp
-                    or is_staged
-                    or is_appt_target
-                    or is_dp
-                    or is_scheduled_here
-                    or (is_invited and in_known_or_roster)
-                ):
                     continue
 
-            if full_narr and len(full_narr) >= 15 and not was_already_present and not is_comp and not is_target and not is_dp and not is_invited and not is_staged:
-                narr_check = full_narr.lower()
-                in_prose = (
-                    name_clean in narr_check
-                    or any(f" {fc} " in f" {narr_check} " or f" {fc}" in f" {narr_check} " or f"—{fc}" in narr_check or f"-{fc}" in narr_check for fc in first_cands)
-                )
-                if not in_prose and not has_active_physical_presence(name_clean, result, narrative_text=full_narr):
+                if not namegen.is_valid_entity_name(name_clean) or namegen.is_collective_entity_name(name_clean):
+
                     continue
 
-            if name_clean and name_clean not in seen_names:
+                given_name = namegen.extract_first_and_last_name(canon_name)[0].lower().strip()
+                first_cands = {fc for fc in (first_name, given_name) if len(fc) >= 3 and fc not in namegen.NAME_PARTICLES_AND_HONORIFICS}
 
-                n_copy = {"name": canon_name}
+                is_comp = (name_clean in formal_party_names)
+                is_target = is_rendezvous_target(name_clean, actions=actions, session_id=sess_id, new_loc=new_loc)
+                is_dp = is_dialogue_partner(name_clean, session=session)
+                was_already_present = name_clean in old_npc_names or bool(first_cands & old_npc_names)
+                is_invited = is_npc_invited_in_action(name_clean, actions or [])
+                is_staged = name_clean in staged_names or bool(first_cands & staged_names)
+                is_appt_target = name_clean in appointment_targets or bool(first_cands & appointment_targets)
+                is_scheduled_here = name_clean in world_scheduled_here_low or bool(first_cands & world_scheduled_here_low)
 
-                seen_names[name_clean] = n_copy
+                if closed_world_active:
+                    in_known_or_roster = name_clean in world_roster_by_low or name_clean in known_contact_names_low
+                    if not (
+                        was_already_present
+                        or is_comp
+                        or is_staged
+                        or is_appt_target
+                        or is_dp
+                        or is_scheduled_here
+                        or (is_invited and in_known_or_roster)
+                    ):
+                        continue
 
-                combined_new_npcs.append(n_copy)
+                if full_narr and len(full_narr) >= 15 and not was_already_present and not is_comp and not is_target and not is_dp and not is_invited and not is_staged:
+                    narr_check = full_narr.lower()
+                    in_prose = (
+                        name_clean in narr_check
+                        or any(f" {fc} " in f" {narr_check} " or f" {fc}" in f" {narr_check} " or f"—{fc}" in narr_check or f"-{fc}" in narr_check for fc in first_cands)
+                    )
+                    if not in_prose and not has_active_physical_presence(name_clean, result, narrative_text=full_narr):
+                        continue
+
+                if name_clean and name_clean not in seen_names:
+
+                    n_copy = {"name": canon_name}
+
+                    seen_names[name_clean] = n_copy
+
+                    combined_new_npcs.append(n_copy)
 
 
 
@@ -1421,73 +1435,73 @@ def process_scene_npcs(result: dict, session: dict, new_loc: str, old_loc: str, 
 
 
     # Synchronize canonical contact locations for all physically present NPCs
+    with (db.ReadUnitOfWork() if sess_id else nullcontext()):
+        if session.get("id") and new_loc and final_npcs:
 
-    if session.get("id") and new_loc and final_npcs:
+            sync_contact_locations(final_npcs, new_loc, session["id"])
 
-        sync_contact_locations(final_npcs, new_loc, session["id"])
+            try:
+                from mechanics.characters.genealogy import maybe_promote_scene_parent
+
+                dir_roster = db.get_school_roster(session["id"])
+                dir_map = {str(d.get("name", "")).strip().lower(): d for d in dir_roster} if dir_roster else {}
+                for fn in final_npcs:
+                    raw_fn_nm = game_engine._get_npc_name(fn)
+                    fn_nm = raw_fn_nm.lower()
+                    # Enrich in-memory scene presence metadata only; do not prematurely hydrate into contacts
+                    # or mark school_directory hydrated before apply_outcome evaluates promotion thresholds.
+                    if fn_nm in dir_map and isinstance(fn, dict):
+                        d_rec = dir_map[fn_nm]
+                        for src_k, dst_k in (
+                            ("role", "role"),
+                            ("grade", "grade"),
+                            ("club", "club"),
+                            ("clique", "clique"),
+                            ("primary_facility", "primary_facility"),
+                            ("secondary_facility", "secondary_facility"),
+                            ("sibling_name", "sibling_name"),
+                            ("speech_style", "speech_style"),
+                            ("mannerisms", "mannerisms"),
+                            ("race", "race"),
+                            ("gender", "gender"),
+                            ("personality_summary", "description"),
+                            ("appearance", "appearance"),
+                            ("traits", "traits"),
+                        ):
+                            if d_rec.get(src_k) and not fn.get(dst_k):
+                                fn[dst_k] = d_rec[src_k]
+                    if raw_fn_nm:
+                        maybe_promote_scene_parent(session["id"], raw_fn_nm)
+            except Exception:
+                pass
 
         try:
-            from mechanics.characters.genealogy import maybe_promote_scene_parent
+            from game_engine.npcs.stage_manager import resolve_post_turn_stage_delta
+            excluded_for_stage = set()
+            if enemy_names:
+                excluded_for_stage.update(enemy_names)
+            if remote_npc_names:
+                excluded_for_stage.update(remote_npc_names)
+            if departure_names:
+                excluded_for_stage.update(departure_names)
+            if left_behind_names:
+                excluded_for_stage.update(left_behind_names)
 
-            dir_roster = db.get_school_roster(session["id"])
-            dir_map = {str(d.get("name", "")).strip().lower(): d for d in dir_roster} if dir_roster else {}
-            for fn in final_npcs:
-                raw_fn_nm = game_engine._get_npc_name(fn)
-                fn_nm = raw_fn_nm.lower()
-                # Enrich in-memory scene presence metadata only; do not prematurely hydrate into contacts
-                # or mark school_directory hydrated before apply_outcome evaluates promotion thresholds.
-                if fn_nm in dir_map and isinstance(fn, dict):
-                    d_rec = dir_map[fn_nm]
-                    for src_k, dst_k in (
-                        ("role", "role"),
-                        ("grade", "grade"),
-                        ("club", "club"),
-                        ("clique", "clique"),
-                        ("primary_facility", "primary_facility"),
-                        ("secondary_facility", "secondary_facility"),
-                        ("sibling_name", "sibling_name"),
-                        ("speech_style", "speech_style"),
-                        ("mannerisms", "mannerisms"),
-                        ("race", "race"),
-                        ("gender", "gender"),
-                        ("personality_summary", "description"),
-                        ("appearance", "appearance"),
-                        ("traits", "traits"),
-                    ):
-                        if d_rec.get(src_k) and not fn.get(dst_k):
-                            fn[dst_k] = d_rec[src_k]
-                if raw_fn_nm:
-                    maybe_promote_scene_parent(session["id"], raw_fn_nm)
+            final_npcs = resolve_post_turn_stage_delta(
+                session=session,
+                raw_npcs_present=final_npcs,
+                narrative=full_narr,
+                actions=actions or [],
+                location_changed=(new_loc != old_loc),
+                new_loc=new_loc,
+                contacts=known_contacts,
+                scenario_key=scen_key,
+                excluded_names=excluded_for_stage,
+                skip_prose_departures=True,
+                staged_names=staged_names,
+            )
         except Exception:
             pass
-
-    try:
-        from game_engine.npcs.stage_manager import resolve_post_turn_stage_delta
-        excluded_for_stage = set()
-        if enemy_names:
-            excluded_for_stage.update(enemy_names)
-        if remote_npc_names:
-            excluded_for_stage.update(remote_npc_names)
-        if departure_names:
-            excluded_for_stage.update(departure_names)
-        if left_behind_names:
-            excluded_for_stage.update(left_behind_names)
-
-        final_npcs = resolve_post_turn_stage_delta(
-            session=session,
-            raw_npcs_present=final_npcs,
-            narrative=full_narr,
-            actions=actions or [],
-            location_changed=(new_loc != old_loc),
-            new_loc=new_loc,
-            contacts=known_contacts,
-            scenario_key=scen_key,
-            excluded_names=excluded_for_stage,
-            skip_prose_departures=True,
-            staged_names=staged_names,
-        )
-    except Exception:
-        pass
 
     try:
         from game_engine.npcs.stage_manager import update_stage_blocking_and_composure_post_turn
@@ -1517,6 +1531,7 @@ def process_scene_npcs(result: dict, session: dict, new_loc: str, old_loc: str, 
             anchored_actor_keys=_anchored_keys,
             target_node_id=(result.get("current_node_id") if isinstance(result, dict) else None) or (session.get("current_node_id") if session else None),
             location_changed=bool(new_loc != old_loc),
+            deferred_writes=deferred_writes,
         )
     except Exception as _blk_err:
         log.warning("Post-turn stage blocking/composure update failed: %s", _blk_err, exc_info=True)
@@ -1888,4 +1903,6 @@ def _sanitize_outcome_person_names(outcome: dict, session_id: int, scen_key: str
                     replacements[nm_str] = new_name
 
                     d_item["name"] = new_name
+
+    outcome["_person_names_sanitized"] = True
 

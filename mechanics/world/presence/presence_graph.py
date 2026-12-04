@@ -27,10 +27,11 @@ _STUDENT_GRADE_TOKENS: frozenset[str] = frozenset(
 _PUBLIC_NODE_CATEGORIES: frozenset[str] = frozenset(
     {"commercial", "campus", "academic", "civic", "social", "market", "wilderness"}
 )
+_SLUGIFY_KEY_RE = re.compile(r"[^a-z0-9]+")
 
 
 def slugify_key(raw: Any) -> str:
-    return re.sub(r"[^a-z0-9]+", "_", str(raw or "").strip().lower()).strip("_")
+    return _SLUGIFY_KEY_RE.sub("_", str(raw or "").strip().lower()).strip("_")
 
 
 def parse_int(raw: Any) -> int | None:

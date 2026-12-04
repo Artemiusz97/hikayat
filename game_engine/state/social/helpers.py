@@ -48,6 +48,8 @@ class _SocialPostTurnContext:
     v50_pills: list[dict[str, Any]] = field(default_factory=list)
     v50_latest_mood: dict[str, Any] | None = None
     v50_turn_num: int = 1
+    deferred_tail_writes: list[Any] | None = None
+    pending_passive_ops: list[tuple[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -157,6 +159,7 @@ def _promote_roster_npc_to_contact(
     rom_mem: str | None = None,
     gen_mem: str | None = None,
     narrative_text: str = "",
+    discovered_slot: tuple[str, str, str] | None = None,
 ) -> dict[str, Any] | None:
     """Promote a `world_roster` NPC into `contacts` and sync delta-free profile/memory fields."""
 
@@ -168,9 +171,54 @@ def _promote_roster_npc_to_contact(
         has_contact_info=has_contact_info,
         turn_number=turn_num,
         narrative_text=narrative_text,
+        discovered_slot=discovered_slot,
     )
     if not promoted_row:
         return None
+    prom_binfo = promoted_row.get("basic_info") if isinstance(promoted_row.get("basic_info"), dict) else {}
+    binfo_covered = all(
+        prom_binfo.get(k) == v
+        for k, v in (rel_binfo or {}).items()
+        if v not in (None, "", [], {})
+    )
+    prom_traits = {
+        str(t).strip().lower()
+        for t in (promoted_row.get("unlocked_traits") or [])
+        if str(t or "").strip()
+    }
+    traits_covered = all(
+        str(t).strip().lower() in prom_traits
+        for t in (traits or [])
+        if str(t or "").strip()
+    )
+    prom_prefs = {
+        str(p).strip().lower()
+        for p in (promoted_row.get("preferences") or [])
+        if str(p or "").strip()
+    }
+    prefs_covered = all(
+        str(p).strip().lower() in prom_prefs
+        for p in (prefs or [])
+        if str(p or "").strip()
+    )
+    prom_app = promoted_row.get("appearance") if isinstance(promoted_row.get("appearance"), dict) else {}
+    app_covered = (not appearance) or all(
+        prom_app.get(k) == v
+        for k, v in (appearance or {}).items()
+        if v not in (None, "", [], {})
+    )
+    if (
+        binfo_covered
+        and traits_covered
+        and prefs_covered
+        and app_covered
+        and not rom_mem
+        and not gen_mem
+        and track == "platonic"
+        and (not race or promoted_row.get("race"))
+        and (not gender or promoted_row.get("gender"))
+    ):
+        return promoted_row
     return db.upsert_contact(
         session_id=session_id,
         character_id=first_char_id,

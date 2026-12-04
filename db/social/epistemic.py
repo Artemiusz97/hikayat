@@ -20,7 +20,7 @@ import sqlite3
 import time
 from typing import Any, Literal, Mapping, Sequence
 
-from ..core import _conn_ctx, _opt_int
+from ..core import _conn_ctx, _opt_int, uow_cache_get, uow_cache_set, uow_fast_copy
 
 MAX_TURN_SNAPSHOTS = 10
 
@@ -460,6 +460,33 @@ def preload_epistemic_matrix(
     if not sid:
         return empty
     actor_filter = {str(a).strip().lower() for a in actor_keys if str(a or "").strip()} if actor_keys is not None else None
+    cache_key = ("epistemic_matrix_all", sid)
+
+    def _build_res(
+        facts_by_key: dict[str, dict[str, Any]],
+        knowledge_rows: list[dict[str, Any]],
+        all_by_holder: dict[str, list[dict[str, Any]]],
+        by_fact: dict[str, dict[str, dict[str, Any]]],
+    ) -> dict[str, Any]:
+        if actor_filter is None:
+            by_holder = all_by_holder
+        else:
+            by_holder = {
+                hk: hlist
+                for hk, hlist in all_by_holder.items()
+                if hk in actor_filter or hk == "player"
+            }
+        return {
+            "facts_by_key": facts_by_key,
+            "knowledge_rows": knowledge_rows,
+            "by_holder": by_holder,
+            "by_fact": by_fact,
+        }
+
+    hit, cached = uow_cache_get(cache_key, conn=conn)
+    if hit and isinstance(cached, tuple) and len(cached) == 4:
+        c_facts, c_rows, c_holders, c_by_fact = uow_fast_copy(cached)
+        return _build_res(c_facts, c_rows, c_holders, c_by_fact)
 
     def _run(c: sqlite3.Connection) -> dict[str, Any]:
         _ensure_epistemic_tables(c)
@@ -473,22 +500,21 @@ def preload_epistemic_matrix(
         ).fetchall()
         facts_by_key = {str(r["fact_key"]): _hydrate_fact_row(r) for r in fact_rows}
         knowledge_rows: list[dict[str, Any]] = []
-        by_holder: dict[str, list[dict[str, Any]]] = {}
+        all_by_holder: dict[str, list[dict[str, Any]]] = {}
         by_fact: dict[str, dict[str, dict[str, Any]]] = {}
         for kr in know_rows:
             k = _hydrate_knowledge_row(kr)
             knowledge_rows.append(k)
             hk = str(k["holder_actor_key"])
             fk = str(k["fact_key"])
-            if actor_filter is None or hk in actor_filter or hk == "player":
-                by_holder.setdefault(hk, []).append(k)
+            all_by_holder.setdefault(hk, []).append(k)
             by_fact.setdefault(fk, {})[hk] = k
-        return {
-            "facts_by_key": facts_by_key,
-            "knowledge_rows": knowledge_rows,
-            "by_holder": by_holder,
-            "by_fact": by_fact,
-        }
+        uow_cache_set(
+            cache_key,
+            uow_fast_copy((facts_by_key, knowledge_rows, all_by_holder, by_fact)),
+            conn=c,
+        )
+        return _build_res(facts_by_key, knowledge_rows, all_by_holder, by_fact)
 
     with _conn_ctx(conn) as c:
         return _run(c)

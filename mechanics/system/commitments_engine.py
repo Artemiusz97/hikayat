@@ -60,10 +60,42 @@ def _canon_key(val: str) -> str:
         return raw.lower().replace(" ", "_")
 
 
-def _resolve_contact_row(session_id: int, entity_key: str) -> Optional[Dict[str, Any]]:
+def _resolve_contact_row(
+    session_id: int,
+    entity_key: str,
+    *,
+    preloaded_contacts: Optional[List[Dict[str, Any]]] = None,
+    preloaded_contacts_loaded: bool = False,
+) -> Optional[Dict[str, Any]]:
     """Resolves a contact row across slug/hyphen/space/case variations."""
     raw = str(entity_key or "").strip()
     if not session_id or not raw or raw == "group":
+        return None
+    if preloaded_contacts_loaded:
+        clean_id = raw.lower().replace(" ", "_")
+        clean_name = raw.lower()
+        target_ck = _canon_key(raw)
+        rows_desc = sorted(
+            (r for r in (preloaded_contacts or []) if isinstance(r, dict)),
+            key=lambda r: int(r.get("id") or 0),
+            reverse=True,
+        )
+        for row in rows_desc:
+            nid_l = str(row.get("npc_id") or "").strip().lower()
+            nm_l = str(row.get("name") or "").strip().lower()
+            if nid_l == clean_id or nm_l == clean_name:
+                return row
+        for row in rows_desc:
+            nid_l = str(row.get("npc_id") or "").strip().lower()
+            nm_l = str(row.get("name") or "").strip().lower()
+            if (
+                nid_l.startswith(f"{clean_id}_")
+                or nm_l.startswith(f"{clean_name} ")
+                or (nm_l and clean_name.startswith(nm_l))
+                or _canon_key(nid_l) == target_ck
+                or _canon_key(nm_l) == target_ck
+            ):
+                return row
         return None
     if hasattr(db, "get_contact"):
         try:
@@ -88,9 +120,22 @@ def _resolve_contact_row(session_id: int, entity_key: str) -> Optional[Dict[str,
     return None
 
 
-def _adjust_contact_affinity_delta(session_id: int, entity_key: str, delta: int) -> Optional[Dict[str, Any]]:
+def _adjust_contact_affinity_delta(
+    session_id: int,
+    entity_key: str,
+    delta: int,
+    *,
+    preloaded_contact: Optional[Dict[str, Any]] = None,
+    preloaded_contacts: Optional[List[Dict[str, Any]]] = None,
+    preloaded_contacts_loaded: bool = False,
+) -> Optional[Dict[str, Any]]:
     """Applies a signed affinity delta to the matched contact via db.update_contact_score."""
-    row = _resolve_contact_row(session_id, entity_key)
+    row = preloaded_contact if preloaded_contact is not None else _resolve_contact_row(
+        session_id,
+        entity_key,
+        preloaded_contacts=preloaded_contacts,
+        preloaded_contacts_loaded=preloaded_contacts_loaded,
+    )
     if not row:
         return None
     new_score = max(-100, min(100, int(row.get("relationship_score") or 0) + int(delta)))
@@ -572,10 +617,13 @@ def flake_commitment(
     *,
     flaked_entity: str = "player",
     reason: str = "time_window_elapsed",
-    current_turn: int = 0
+    current_turn: int = 0,
+    preloaded_commitment: Optional[Dict[str, Any]] = None,
+    preloaded_contacts: Optional[List[Dict[str, Any]]] = None,
+    preloaded_contacts_loaded: bool = False,
 ) -> Dict[str, Any]:
     """Applies flaking consequences: tiered affinity loss, hurt memory, and notification."""
-    c = get_commitment(session_id, commitment_id_or_key)
+    c = preloaded_commitment if preloaded_commitment is not None else get_commitment(session_id, commitment_id_or_key)
     if not c or c.get("status") in ("fulfilled", "completed", "cancelled", "voided", "flaked", "broken"):
         return {}
 
@@ -598,6 +646,19 @@ def flake_commitment(
     if "➔" in short_loc:
         short_loc = short_loc.split("➔")[-1].strip()
 
+    # Resolve contact before mutating commitments_ledger so reads hit active UoW cache.
+    contact_row: Optional[Dict[str, Any]] = None
+    if npc_id and npc_id != "group":
+        try:
+            contact_row = _resolve_contact_row(
+                session_id,
+                npc_id,
+                preloaded_contacts=preloaded_contacts,
+                preloaded_contacts_loaded=preloaded_contacts_loaded,
+            )
+        except Exception:
+            contact_row = None
+
     new_status = "broken" if (not is_rendezvous and "broken" in str(reason).lower()) else "flaked"
     with get_conn() as conn:
         conn.execute(
@@ -608,10 +669,15 @@ def flake_commitment(
         )
 
     # Apply affinity deduction and sync with social graph
-    contact_row = None
     if npc_id and npc_id != "group":
         try:
-            contact_row = _adjust_contact_affinity_delta(session_id, npc_id, penalty)
+            if contact_row is not None:
+                contact_row = _adjust_contact_affinity_delta(
+                    session_id,
+                    npc_id,
+                    penalty,
+                    preloaded_contact=contact_row,
+                )
             if str(flaked_entity or "player").strip().lower() in ("player", "protagonist") and hasattr(db, "set_clear_the_air_gate"):
                 _gate_npc = (contact_row.get("npc_id") if contact_row else None) or npc_id
                 db.set_clear_the_air_gate(session_id, _gate_npc, reason="flaked_commitment", turn_updated=int(current_turn or 0))
@@ -625,14 +691,13 @@ def flake_commitment(
             rg.adjust_closeness(session_id, p_k, tgt_k, delta=penalty)
 
             # If affinity collapsed below 0 on romantic track, trigger breakup in graph
-            if contact_row is None:
-                contact_row = _resolve_contact_row(session_id, npc_id)
             if contact_row and str(contact_row.get("track", "")).lower() == "romantic" and int(contact_row.get("relationship_score", 0)) < 0:
                 eff_npc_id = contact_row.get("npc_id") or npc_id
                 if hasattr(db, "update_contact_track"):
                     db.update_contact_track(session_id, eff_npc_id, "platonic")
                 rg.end_all_romantic_ties(session_id, p_k, tgt_k, turn=current_turn, reason="flake_affinity_collapse")
                 rg.materialize_and_save_relations(session_id, eff_npc_id)
+                contact_row["track"] = "platonic"
         except Exception as e:
             log.debug("Social graph tie sync on flake skipped: %s", e)
 
@@ -916,6 +981,37 @@ def get_commitment(session_id: int, commitment_id_or_key: Union[int, str], conn:
         return d
 
 
+def _filter_active_commitments_slice(
+    all_rows: List[Dict[str, Any]],
+    *,
+    entity_name: Optional[str] = None,
+    commitment_type: Optional[str] = None,
+    limit: int = 20,
+) -> List[Dict[str, Any]]:
+    ct_clean = commitment_type.lower().strip() if commitment_type else ""
+    ent = entity_name.strip().lower() if entity_name else ""
+    ent_canon = _canon_key(entity_name) if entity_name else ""
+    ent_keys = (ent, ent_canon) if ent_canon and ent_canon != ent else ((ent,) if ent else ())
+
+    matched: List[Dict[str, Any]] = []
+    for d in all_rows:
+        if ct_clean and str(d.get("commitment_type") or "").strip().lower() != ct_clean:
+            continue
+        if ent_keys:
+            src_low = str(d.get("source_entity") or "").lower()
+            tgt_low = str(d.get("target_entity") or "").lower()
+            if src_low not in ent_keys and tgt_low not in ent_keys:
+                part_low = str(d.get("participants_json") or "").lower()
+                if not any(k in part_low for k in ent_keys):
+                    continue
+        matched.append(d)
+        if limit is not None and int(limit) >= 0 and len(matched) >= int(limit):
+            break
+    if limit is not None and int(limit) == 0:
+        return []
+    return matched
+
+
 def get_active_commitments(
     session_id: int,
     entity_name: Optional[str] = None,
@@ -924,40 +1020,49 @@ def get_active_commitments(
     conn: Optional[sqlite3.Connection] = None
 ) -> List[Dict[str, Any]]:
     """Returns active commitments for a session."""
-    with _use_conn(conn) as active_conn:
-        query = (
-            "SELECT * FROM commitments_ledger WHERE session_id=? "
-            "AND status IN ('pending', 'approaching', 'arrived', 'in_progress', 'active') "
+    cache_key = ("ce_all_active_commitments", int(session_id or 0))
+    if session_id:
+        hit, cached = db.uow_cache_get(cache_key, conn=conn)
+        if hit:
+            sliced = _filter_active_commitments_slice(
+                cached,
+                entity_name=entity_name,
+                commitment_type=commitment_type,
+                limit=limit,
+            )
+            return db.uow_fast_copy(sliced)
+    raw_rows = db.get_all_session_commitments(session_id, conn=conn) if session_id else []
+    active_statuses = {"pending", "approaching", "arrived", "in_progress", "active"}
+    all_results = []
+    for r in raw_rows:
+        if str(r.get("status") or "") not in active_statuses:
+            continue
+        d = dict(r)
+        try:
+            d["participants"] = json.loads(d.get("participants_json") or "[]")
+        except Exception:
+            d["participants"] = []
+        try:
+            d["metadata"] = json.loads(d.get("metadata_json") or "{}")
+        except Exception:
+            d["metadata"] = {}
+        all_results.append(d)
+    all_results.sort(
+        key=lambda d: (
+            int(d["scheduled_day"]) if d.get("scheduled_day") is not None else 999999,
+            int(d.get("start_minute") or 0),
+            int(d.get("turn_created") or 0),
         )
-        params: List[Any] = [session_id]
-
-        if commitment_type:
-            query += "AND commitment_type=? "
-            params.append(commitment_type.lower().strip())
-
-        if entity_name:
-            ent = entity_name.strip().lower()
-            ent_canon = _canon_key(entity_name)
-            query += "AND (lower(source_entity) IN (?, ?) OR lower(target_entity) IN (?, ?) OR participants_json LIKE ? OR participants_json LIKE ?) "
-            params.extend([ent, ent_canon, ent, ent_canon, f"%{ent}%", f"%{ent_canon}%"])
-
-        query += "ORDER BY COALESCE(scheduled_day, 999999) ASC, start_minute ASC, turn_created ASC LIMIT ?"
-        params.append(limit)
-
-        rows = active_conn.execute(query, params).fetchall()
-        results = []
-        for r in rows:
-            d = dict(r)
-            try:
-                d["participants"] = json.loads(d.get("participants_json") or "[]")
-            except Exception:
-                d["participants"] = []
-            try:
-                d["metadata"] = json.loads(d.get("metadata_json") or "{}")
-            except Exception:
-                d["metadata"] = {}
-            results.append(d)
-        return results
+    )
+    if session_id:
+        db.uow_cache_set(cache_key, db.uow_fast_copy(all_results), conn=conn)
+    sliced = _filter_active_commitments_slice(
+        all_results,
+        entity_name=entity_name,
+        commitment_type=commitment_type,
+        limit=limit,
+    )
+    return sliced
 
 
 def get_active_rendezvous_at_node(
@@ -1096,6 +1201,19 @@ def audit_and_expire_commitments(
         macro_events = db.get_world_events(session_id, entity_type="macro_event") or []
     except Exception:
         macro_events = []
+    preloaded_contacts: List[Dict[str, Any]] = []
+    preloaded_contacts_loaded = False
+
+    def _ensure_preloaded_contacts() -> Tuple[List[Dict[str, Any]], bool]:
+        nonlocal preloaded_contacts, preloaded_contacts_loaded
+        if not preloaded_contacts_loaded and hasattr(db, "get_contacts"):
+            try:
+                preloaded_contacts = list(db.get_contacts(session_id, ensure_scene=False) or [])
+                preloaded_contacts_loaded = True
+            except Exception:
+                preloaded_contacts = []
+                preloaded_contacts_loaded = False
+        return preloaded_contacts, preloaded_contacts_loaded
 
     for c in active:
         c_status = c.get("status")
@@ -1123,7 +1241,13 @@ def audit_and_expire_commitments(
                     if npc_id and npc_id != "group" and hasattr(db, "save_phone_message"):
                         short_loc = str(c.get("target_location") or "our meetup spot").split("➔")[-1].strip()
                         try:
-                            c_row = _resolve_contact_row(session_id, npc_id)
+                            p_contacts, p_loaded = _ensure_preloaded_contacts()
+                            c_row = _resolve_contact_row(
+                                session_id,
+                                npc_id,
+                                preloaded_contacts=p_contacts,
+                                preloaded_contacts_loaded=p_loaded,
+                            )
                             msg_npc_id = (c_row.get("npc_id") if c_row else None) or npc_id
                             db.save_phone_message(
                                 session_id=session_id,
@@ -1150,7 +1274,16 @@ def audit_and_expire_commitments(
             time_expired = True
 
         if turn_expired or time_expired:
-            res = flake_commitment(session_id, c["id"], reason="deadline_elapsed", current_turn=current_turn)
+            p_contacts, p_loaded = _ensure_preloaded_contacts()
+            res = flake_commitment(
+                session_id,
+                c["id"],
+                reason="deadline_elapsed",
+                current_turn=current_turn,
+                preloaded_commitment=c,
+                preloaded_contacts=p_contacts,
+                preloaded_contacts_loaded=p_loaded,
+            )
             if res:
                 flaked_events.append(res)
             continue
@@ -1170,7 +1303,13 @@ def audit_and_expire_commitments(
                     if "➔" in short_loc:
                         short_loc = short_loc.split("➔")[-1].strip()
                     try:
-                        c_row = _resolve_contact_row(session_id, npc_id)
+                        p_contacts, p_loaded = _ensure_preloaded_contacts()
+                        c_row = _resolve_contact_row(
+                            session_id,
+                            npc_id,
+                            preloaded_contacts=p_contacts,
+                            preloaded_contacts_loaded=p_loaded,
+                        )
                         msg_npc_id = (c_row.get("npc_id") if c_row else None) or npc_id
                         db.save_phone_message(
                             session_id=session_id,

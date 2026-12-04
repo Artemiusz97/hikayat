@@ -4,7 +4,8 @@ import db
 import json
 import sqlite3
 import time
-from ..core import (get_conn)
+from typing import Any, Optional
+from ..core import get_conn, uow_cache_get, uow_cache_set, uow_fast_copy
 
 def _resolve_phone_contact_keys(conn: sqlite3.Connection, session_id: int, contact_npc_id: str) -> tuple[str, list[str]]:
     raw = str(contact_npc_id or "").strip()
@@ -292,6 +293,55 @@ def save_rendezvous_appointment(
         target_node_id=target_node_id,
     )
 
+def get_all_session_commitments(
+    session_id: int,
+    conn: Optional[sqlite3.Connection] = None,
+) -> list[dict[str, Any]]:
+    """Canonical UoW-cached loader for all commitments_ledger rows in `session_id`."""
+    if not session_id:
+        return []
+    sid = int(session_id)
+    cache_key = ("raw_commitments_ledger", sid)
+    hit, cached = uow_cache_get(cache_key, conn=conn)
+    if hit:
+        return uow_fast_copy(cached)
+
+    def _run(c: sqlite3.Connection) -> list[dict[str, Any]]:
+        rows = c.execute(
+            "SELECT * FROM commitments_ledger WHERE session_id = ? ORDER BY id ASC",
+            (sid,),
+        ).fetchall()
+        res = [dict(r) for r in rows]
+        uow_cache_set(cache_key, uow_fast_copy(res), conn=c)
+        return res
+
+    if conn is not None:
+        return _run(conn)
+    with get_conn() as c:
+        return _run(c)
+
+
+def _get_all_session_rendezvous_rows(session_id: int) -> list[tuple[str, dict]]:
+    """Loads and UoW-caches all rendezvous commitment rows for `session_id` in creation order."""
+    if not session_id:
+        return []
+    cache_key = ("phone_rendezvous_all", int(session_id))
+    hit, cached = uow_cache_get(cache_key)
+    if hit:
+        return cached
+    raw_rows = get_all_session_commitments(session_id)
+    rendezvous_rows = [
+        r for r in raw_rows if str(r.get("commitment_type") or "") == "rendezvous"
+    ]
+    rendezvous_rows.sort(key=lambda r: (float(r.get("created_at") or 0.0), int(r.get("id") or 0)))
+    pairs = [
+        (str(r.get("status") or "pending").strip().lower(), _commitment_row_to_appointment_dict(r))
+        for r in rendezvous_rows
+    ]
+    uow_cache_set(cache_key, pairs)
+    return pairs
+
+
 def get_phone_appointments(session_id: int, status: str = "pending") -> list[dict]:
     """Returns all rendezvous appointments for a session matching the requested status."""
     st_clean = str(status or "pending").strip().lower()
@@ -306,28 +356,16 @@ def get_phone_appointments(session_id: int, status: str = "pending") -> list[dic
     else:
         ledger_statuses = ("pending", "approaching")
 
-    placeholders = ",".join("?" for _ in ledger_statuses)
-    with get_conn() as conn:
-        rows = conn.execute(
-            f"""SELECT * FROM commitments_ledger
-                WHERE session_id=? AND commitment_type='rendezvous'
-                  AND status IN ({placeholders})
-                ORDER BY created_at ASC, id ASC""",
-            (session_id, *ledger_statuses)
-        ).fetchall()
-        return [_commitment_row_to_appointment_dict(r) for r in rows]
+    allowed = set(ledger_statuses)
+    pairs = _get_all_session_rendezvous_rows(session_id)
+    return [uow_fast_copy(appt) for raw_st, appt in pairs if raw_st in allowed]
+
 
 def get_active_rendezvous_appointments(session_id: int) -> list[dict]:
     """Returns all active rendezvous appointments (pending, approaching, arrived, in_progress) for a session."""
-    with get_conn() as conn:
-        rows = conn.execute(
-            """SELECT * FROM commitments_ledger
-               WHERE session_id=? AND commitment_type='rendezvous'
-                 AND status IN ('pending', 'approaching', 'arrived', 'in_progress')
-               ORDER BY created_at ASC, id ASC""",
-            (session_id,)
-        ).fetchall()
-        return [_commitment_row_to_appointment_dict(r) for r in rows]
+    allowed = {"pending", "approaching", "arrived", "in_progress"}
+    pairs = _get_all_session_rendezvous_rows(session_id)
+    return [uow_fast_copy(appt) for raw_st, appt in pairs if raw_st in allowed]
 
 def update_phone_appointment_status(session_id: int, npc_id: str, status: str):
     """Updates a meetup appointment status in commitments_ledger."""
@@ -352,22 +390,17 @@ def get_due_reminder_appointments(session_id: int, current_minute: int) -> list[
     """Finds pending rendezvous appointments waiting >= 30 minutes without a reminder sent."""
     if not current_minute or current_minute <= 0:
         return []
-    with get_conn() as conn:
-        rows = conn.execute(
-            """SELECT * FROM commitments_ledger
-               WHERE session_id=? AND commitment_type='rendezvous'
-                 AND status IN ('pending', 'approaching')""",
-            (session_id,)
-        ).fetchall()
-        due = []
-        for r in rows:
-            appt = _commitment_row_to_appointment_dict(r)
-            if appt.get("reminder_sent"):
-                continue
-            c_min = appt.get("created_minute", 0)
-            if c_min > 0 and (current_minute - c_min) >= 30:
-                due.append(appt)
-        return due
+    pairs = _get_all_session_rendezvous_rows(session_id)
+    due = []
+    for raw_st, appt in pairs:
+        if raw_st not in ("pending", "approaching"):
+            continue
+        if appt.get("reminder_sent"):
+            continue
+        c_min = appt.get("created_minute", 0)
+        if c_min > 0 and (current_minute - c_min) >= 30:
+            due.append(uow_fast_copy(appt))
+    return due
 
 def expire_overdue_appointments(session_id: int, current_minute: int) -> list[dict]:
     """Delegates overdue rendezvous expiration to commitments_ledger using monotonic absolute minutes."""

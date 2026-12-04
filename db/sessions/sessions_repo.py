@@ -110,6 +110,7 @@ def _hydrate_session_row(row: Any, conn: sqlite3.Connection, *, include_heavy_st
     d["current_npcs"] = json.loads(d.pop("current_npcs_json") or "[]")
     d["merchant"] = json.loads(d.pop("merchant_json") or "{}")
     raw_phys_str = d.pop("physical_state_json", None) or "{}"
+    uow_cache_set(("session_physical_state_json", sid), raw_phys_str, conn=conn)
     if include_heavy_state:
         try:
             from mechanics.characters.physical_state import materialize_session_physical_state
@@ -119,12 +120,16 @@ def _hydrate_session_row(row: Any, conn: sqlite3.Connection, *, include_heavy_st
             d["physical_state"] = json.loads(raw_phys_str)
     else:
         d["physical_state"] = json.loads(raw_phys_str)
-    d["last_turn_snapshot"] = json.loads(d.pop("last_turn_snapshot_json", None) or "{}")
+    raw_last_turn_snap = d.pop("last_turn_snapshot_json", None)
+    d["last_turn_snapshot"] = json.loads(raw_last_turn_snap or "{}")
     d["combat_threat_ledger"] = json.loads(d.pop("combat_threat_ledger_json", None) or "{}")
     d["combat_boss_telegraph"] = json.loads(d.pop("combat_boss_telegraph_json", None) or "{}")
     d["party_npcs"] = json.loads(d.pop("party_npcs_json", None) or "[]")
-    d["party_recruit_cooldowns"] = json.loads(d.pop("party_recruit_cooldowns_json", None) or "{}")
-    d["confession_cooldowns"] = json.loads(d.pop("confession_cooldowns_json", None) or "{}")
+    uow_cache_set(("session_party_npcs", sid), uow_fast_copy(d["party_npcs"]), conn=conn)
+    raw_party_cds = d.pop("party_recruit_cooldowns_json", None)
+    raw_conf_cds = d.pop("confession_cooldowns_json", None)
+    d["party_recruit_cooldowns"] = json.loads(raw_party_cds or "{}")
+    d["confession_cooldowns"] = json.loads(raw_conf_cds or "{}")
     d["phone_social_state"] = json.loads(d.pop("phone_social_state_json", None) or "{}")
     d["scenario"] = d.get("scenario") or "fantasy"
     d["schema_epoch"] = int(d.get("schema_epoch") or 1)
@@ -164,17 +169,34 @@ def _hydrate_session_row(row: Any, conn: sqlite3.Connection, *, include_heavy_st
             if not d.get("current_location"):
                 d["current_location"] = format_node_tiered_location(sid, node_id, conn=conn) or node["name"]
 
+    raw_extra_for_meta = d.get("extra_json") or "{}"
+    extra_dict_cache: dict = {}
     if "extra_json" in d:
         extra_raw = d.pop("extra_json", None) or "{}"
         try:
             extra_dict = json.loads(extra_raw if isinstance(extra_raw, str) else json.dumps(extra_raw))
             if isinstance(extra_dict, dict):
+                extra_dict_cache = extra_dict
                 d.update(extra_dict)
         except Exception:
-            pass
+            extra_dict_cache = {}
+        uow_cache_set(("session_extra_dict", sid), uow_fast_copy(extra_dict_cache), conn=conn)
     if include_heavy_state:
-        from ..dossiers import hydrate_session_anomaly_records
-        hydrate_session_anomaly_records(sid, d, conn=conn)
+        from content.scenario_data import is_anomalous_incursions_scenario
+
+        _has_anom_extra = any(
+            k in d
+            for k in (
+                "anomaly_field_log",
+                "anomalous_vault_requisitions",
+                "anomalous_vault_log",
+                "contained_anomalies_log",
+            )
+        )
+        if _has_anom_extra or is_anomalous_incursions_scenario(d.get("scenario")):
+            from ..dossiers import hydrate_session_anomaly_records
+
+            hydrate_session_anomaly_records(sid, d, conn=conn)
     if "daily_incursions" in d and "daily_breaches" not in d:
         d["daily_breaches"] = d["daily_incursions"]
     if "stealth_state" not in d or not isinstance(d["stealth_state"], dict):
@@ -183,6 +205,96 @@ def _hydrate_session_row(row: Any, conn: sqlite3.Connection, *, include_heavy_st
     else:
         from mechanics.stealth.core import _normalize_stealth_state
         _normalize_stealth_state(d["stealth_state"])
+    s_day = int(d["current_day"]) if d.get("current_day") is not None else 1
+    s_min = int(d["current_minute"]) if d.get("current_minute") is not None else 480
+    s_awake = int(d["consecutive_days_awake"]) if d.get("consecutive_days_awake") is not None else 0
+    uow_cache_set(("session_time", sid), (s_day, s_min, s_awake), conn=conn)
+    uow_cache_set(("session_turn_snapshot_meta", sid), (int(d.get("turn_count") or 0), raw_last_turn_snap), conn=conn)
+    uow_cache_set(("session_cooldowns", sid), (raw_party_cds, raw_conf_cds, s_day, s_min), conn=conn)
+    uow_cache_set(("session_last_digested_turn", sid), int(d.get("last_digested_turn") or 0), conn=conn)
+    uow_cache_set(("session_chapter", sid), int(d.get("current_chapter") or 1), conn=conn)
+    uow_cache_set(("session_schema_epoch", sid), int(d.get("schema_epoch") or 1), conn=conn)
+    uow_cache_set(
+        ("session_contact_enrich_meta", sid),
+        (d["scenario"], d.get("narrative") or "", raw_extra_for_meta),
+        conn=conn,
+    )
+    try:
+        raw_goals = d.get("campaign_end_goals_json")
+        parsed_goals = json.loads(raw_goals) if raw_goals else []
+        if not isinstance(parsed_goals, list):
+            parsed_goals = []
+    except Exception:
+        parsed_goals = []
+    uow_cache_set(("campaign_goals", sid), uow_fast_copy(parsed_goals), conn=conn)
+    try:
+        raw_cdig = d.get("chapter_digest_json")
+        parsed_cdig = json.loads(raw_cdig or "[]")
+        if not isinstance(parsed_cdig, list):
+            parsed_cdig = []
+    except Exception:
+        parsed_cdig = []
+    uow_cache_set(("chapter_digest", sid), parsed_cdig, conn=conn)
+    try:
+        raw_wc = d.get("recent_witness_catches_json")
+        wc_list = json.loads(raw_wc or "[]") if raw_wc else []
+        if not isinstance(wc_list, list):
+            wc_list = []
+    except Exception:
+        wc_list = []
+    try:
+        raw_ng = d.get("npc_gossip_shared_today_json")
+        ng_dict = json.loads(raw_ng or "{}") if raw_ng else {}
+        if not isinstance(ng_dict, dict):
+            ng_dict = {}
+    except Exception:
+        ng_dict = {}
+    uow_cache_set(
+        ("session_world_pity_state", sid),
+        {
+            "event_pity_counter": float(d.get("event_pity_counter") or 0.0),
+            "rumor_pity_counter": float(d.get("rumor_pity_counter") or 0.0),
+            "minor_event_pity_counter": float(d.get("minor_event_pity_counter") or 0.0),
+            "player_scandal_cooldown_until_day": int(d.get("player_scandal_cooldown_until_day") or 0),
+            "recent_witness_catches": wc_list,
+            "npc_gossip_shared_today": ng_dict,
+        },
+        conn=conn,
+    )
+    meta_snap = {
+        k: d[k]
+        for k in (
+            "id", "mode", "capacity", "status", "turn_order", "current_turn_index",
+            "scene_title", "current_location", "current_node_id", "focal_point",
+            "current_day", "current_minute", "consecutive_days_awake",
+            "current_chapter", "campaign_end_goals_json",
+            "nearby_enemies", "current_npcs", "party_npcs",
+            "verbosity", "narrative_pacing", "dialogue_mode",
+            "image_gen_enabled", "choices_style", "combat_ui_style", "result_display",
+            "scenario", "dialogue_partner", "dialogue_partners", "channel_id", "host_user_id",
+            "created_at", "updated_at",
+            "faction_reinforcements_used", "show_percentages", "show_enemy_hp", "show_enemy_intent",
+            "language", "narration_language", "scene_image_url", "character_id", "slot", "schema_epoch",
+            "turn_count", "last_digested_turn",
+        )
+        if k in d
+    }
+    meta_snap["temporary_companions"] = _parse_json_list_fast(d.get("temporary_companions_json"))
+    uow_cache_set(("session_temp_companions", sid), uow_fast_copy(meta_snap["temporary_companions"]), conn=conn)
+    if extra_dict_cache:
+        for ek, ev in extra_dict_cache.items():
+            if ek != "_turn_location_snapshots":
+                meta_snap[ek] = ev
+    if "daily_incursions" in meta_snap and "daily_breaches" not in meta_snap:
+        meta_snap["daily_breaches"] = meta_snap["daily_incursions"]
+    uow_cache_set(("session_meta", sid, False), uow_fast_copy(meta_snap), conn=conn)
+    if not node_id or "current_world_node" in d:
+        if "current_world_node" in d:
+            meta_snap_wn = dict(meta_snap)
+            meta_snap_wn["current_world_node"] = d["current_world_node"]
+        else:
+            meta_snap_wn = meta_snap
+        uow_cache_set(("session_meta", sid, True), uow_fast_copy(meta_snap_wn), conn=conn)
     return d
 
 
@@ -200,6 +312,7 @@ _SESSION_META_COLUMNS = (
     "current_day, current_minute, consecutive_days_awake, "
     "current_chapter, campaign_end_goals_json, "
     "nearby_enemies_json, current_npcs_json, party_npcs_json, "
+    "temporary_companions_json, "
     "verbosity, narrative_pacing, dialogue_mode, "
     "image_gen_enabled, choices_style, combat_ui_style, result_display, "
     "scenario, dialogue_partner, channel_id, host_user_id, "
@@ -226,6 +339,9 @@ def _hydrate_session_meta_row(row: Any, conn: sqlite3.Connection, *, include_wor
     d["nearby_enemies"] = _parse_json_list_fast(d.pop("nearby_enemies_json", None))
     d["current_npcs"] = _parse_json_list_fast(d.pop("current_npcs_json", None))
     d["party_npcs"] = _parse_json_list_fast(d.pop("party_npcs_json", None))
+    d["temporary_companions"] = _parse_json_list_fast(d.pop("temporary_companions_json", None))
+    uow_cache_set(("session_party_npcs", sid), uow_fast_copy(d["party_npcs"]), conn=conn)
+    uow_cache_set(("session_temp_companions", sid), uow_fast_copy(d["temporary_companions"]), conn=conn)
     d["scenario"] = d.get("scenario") or "fantasy"
     d["schema_epoch"] = int(d.get("schema_epoch") or 1)
     if not d.get("verbosity"):
@@ -268,15 +384,39 @@ def _hydrate_session_meta_row(row: Any, conn: sqlite3.Connection, *, include_wor
 
     if "extra_json" in d:
         extra_raw = d.pop("extra_json", None)
+        extra_dict_cache: dict = {}
         if extra_raw and extra_raw != "{}":
             try:
                 extra_dict = json.loads(extra_raw if isinstance(extra_raw, str) else json.dumps(extra_raw))
                 if isinstance(extra_dict, dict):
+                    extra_dict_cache = extra_dict
                     d.update(extra_dict)
             except Exception:
-                pass
+                extra_dict_cache = {}
+        uow_cache_set(("session_extra_dict", sid), uow_fast_copy(extra_dict_cache), conn=conn)
+    d.pop("_turn_location_snapshots", None)
     if "daily_incursions" in d and "daily_breaches" not in d:
         d["daily_breaches"] = d["daily_incursions"]
+    uow_cache_set(
+        ("session_time", sid),
+        (
+            int(d["current_day"]) if d.get("current_day") is not None else 1,
+            int(d["current_minute"]) if d.get("current_minute") is not None else 480,
+            int(d["consecutive_days_awake"]) if d.get("consecutive_days_awake") is not None else 0,
+        ),
+        conn=conn,
+    )
+    uow_cache_set(("session_last_digested_turn", sid), int(d.get("last_digested_turn") or 0), conn=conn)
+    uow_cache_set(("session_chapter", sid), int(d.get("current_chapter") or 1), conn=conn)
+    uow_cache_set(("session_schema_epoch", sid), int(d.get("schema_epoch") or 1), conn=conn)
+    try:
+        raw_goals_m = d.get("campaign_end_goals_json")
+        parsed_goals_m = json.loads(raw_goals_m) if raw_goals_m else []
+        if not isinstance(parsed_goals_m, list):
+            parsed_goals_m = []
+    except Exception:
+        parsed_goals_m = []
+    uow_cache_set(("campaign_goals", sid), uow_fast_copy(parsed_goals_m), conn=conn)
     return d
 
 
@@ -284,21 +424,37 @@ def get_session_meta(session_id: int, *, include_world_node: bool = False) -> di
     """Fetches lightweight scalar/metadata columns for a session without heavy JSON blobs or normalized materialization."""
     if not session_id:
         return None
+    cache_key = ("session_meta", int(session_id), bool(include_world_node))
+    hit, cached = uow_cache_get(cache_key)
+    if hit:
+        return uow_fast_copy(cached)
     with get_conn() as conn:
         row = conn.execute(
             f"SELECT {_SESSION_META_COLUMNS} FROM sessions WHERE id=?",
             (session_id,),
         ).fetchone()
-        if not row:
-            return None
-        return _hydrate_session_meta_row(row, conn, include_world_node=include_world_node)
+        res = (
+            _hydrate_session_meta_row(row, conn, include_world_node=include_world_node)
+            if row
+            else None
+        )
+    uow_cache_set(cache_key, uow_fast_copy(res))
+    return res
 
 
 def get_session_members(session_id: int) -> list:
+    if not session_id:
+        return []
+    sid = int(session_id)
+    hit, cached = uow_cache_get(("session_members", sid))
+    if hit:
+        return list(cached)
     with get_conn() as conn:
         rows = conn.execute("SELECT user_id FROM session_members WHERE session_id=?",
                              (session_id,)).fetchall()
-        return [r["user_id"] for r in rows]
+        out = [r["user_id"] for r in rows]
+        uow_cache_set(("session_members", sid), list(out), conn=conn)
+        return out
 
 def add_session_member(session_id: int, user_id: int):
     with get_conn() as conn:
@@ -361,7 +517,9 @@ def save_session_scene(session_id: int, scene_title: str, narrative: str, choice
                         focal_point: str = None,
                         scene_image_url: str = None,
                         combat_threat_ledger: dict = None,
-                        combat_boss_telegraph: dict = None):
+                        combat_boss_telegraph: dict = None,
+                        *,
+                        preloaded_extra: dict | None = None):
     clean_narrative = _to_str(narrative)
     if clean_narrative:
         from game_engine.text.keywords import (
@@ -425,21 +583,28 @@ def save_session_scene(session_id: int, scene_title: str, narrative: str, choice
                     sn_name = str(sn.get("name") if isinstance(sn, dict) else sn or "").strip()
                     if sn_name and sn_name.lower() != "none" and sn_name.lower() not in enemy_set:
                         scene_met_names.append(sn_name)
-                ex_row = conn.execute("SELECT extra_json FROM sessions WHERE id=?", (session_id,)).fetchone()
-                ex_dict = {}
-                if ex_row and ex_row["extra_json"]:
-                    try:
-                        ex_dict = json.loads(ex_row["extra_json"])
-                    except Exception:
-                        ex_dict = {}
+                hit_ex, cached_ex = uow_cache_get(("session_extra_dict", int(session_id)), conn=conn)
+                if hit_ex and isinstance(cached_ex, dict):
+                    ex_dict = uow_fast_copy(cached_ex)
+                elif isinstance(preloaded_extra, dict):
+                    ex_dict = dict(preloaded_extra)
+                else:
+                    ex_row = conn.execute("SELECT extra_json FROM sessions WHERE id=?", (session_id,)).fetchone()
+                    ex_dict = {}
+                    if ex_row and ex_row["extra_json"]:
+                        try:
+                            ex_dict = json.loads(ex_row["extra_json"])
+                        except Exception:
+                            ex_dict = {}
                 is_fresh_opening = isinstance(history, list) and len(history) == 0
-                prev_met = [] if is_fresh_opening else list(ex_dict.get("met_npc_names") or [])
+                old_prev_met = list(ex_dict.get("met_npc_names") or [])
+                prev_met = [] if is_fresh_opening else list(old_prev_met)
                 seen_low = {str(m).strip().lower() for m in prev_met if isinstance(m, str) and m.strip()}
                 for sm in scene_met_names:
                     if sm.lower() not in seen_low:
                         prev_met.append(sm)
                         seen_low.add(sm.lower())
-                if is_fresh_opening or scene_met_names:
+                if is_fresh_opening or prev_met != old_prev_met:
                     ex_dict["met_npc_names"] = prev_met
                     fields["extra_json"] = json.dumps(ex_dict, default=str)
             except Exception:
@@ -528,19 +693,40 @@ def update_session(session_id: int, **kwargs):
             try:
                 from ..dossiers import SESSION_ANOMALY_KEY_TO_RECORD_TYPE, sync_session_anomaly_records_from_extra
                 synced_anom = sync_session_anomaly_records_from_extra(session_id, extra_update, conn=conn)
-                row = conn.execute("SELECT extra_json FROM sessions WHERE id=?", (session_id,)).fetchone()
-                existing_extra = {}
-                if row and row["extra_json"]:
-                    try:
-                        existing_extra = json.loads(row["extra_json"])
-                    except Exception:
-                        existing_extra = {}
+                ex_cache_key = ("session_extra_dict", int(session_id))
+                hit_ex, cached_ex = uow_cache_get(ex_cache_key, conn=conn)
+                if hit_ex and isinstance(cached_ex, dict):
+                    row_exists = True
+                    existing_extra = uow_fast_copy(cached_ex)
+                else:
+                    row = conn.execute("SELECT extra_json FROM sessions WHERE id=?", (session_id,)).fetchone()
+                    row_exists = row is not None
+                    existing_extra = {}
+                    if row and row["extra_json"]:
+                        try:
+                            parsed_extra = json.loads(row["extra_json"])
+                            if isinstance(parsed_extra, dict):
+                                existing_extra = parsed_extra
+                        except Exception:
+                            existing_extra = {}
+                existing_extra_before = dict(existing_extra)
                 existing_extra.update(extra_update)
                 if synced_anom:
                     for anom_k in SESSION_ANOMALY_KEY_TO_RECORD_TYPE:
                         existing_extra.pop(anom_k, None)
                 # Filter out None values so callers can delete keys by setting them to None
                 cleaned_extra = {k: v for k, v in existing_extra.items() if v is not None}
+                if (
+                    row_exists
+                    and not kwargs
+                    and not synced_anom
+                    and cleaned_extra == existing_extra_before
+                    and json.dumps(cleaned_extra, sort_keys=True, default=str)
+                    == json.dumps(existing_extra_before, sort_keys=True, default=str)
+                ):
+                    if not hit_ex:
+                        uow_cache_set(ex_cache_key, uow_fast_copy(existing_extra_before), conn=conn)
+                    return
                 kwargs["extra_json"] = json.dumps(cleaned_extra, default=str)
             except Exception as extra_exc:
                 log.warning("update_session(%s): extra_update merge failed: %s", session_id, extra_exc)
@@ -761,8 +947,17 @@ def ensure_turn_node_props_snapshot(
             )
 
 
-def set_turn_snapshot(session_id: int, snapshot: dict):
-    upd_extra: dict[str, Any] | None = None
+def set_turn_snapshot(
+    session_id: int,
+    snapshot: dict,
+    *,
+    extra_fields: dict[str, Any] | None = None,
+    preloaded_extra: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    upd_kwargs = dict(extra_fields or {})
+    merged_extra = upd_kwargs.pop("extra", None)
+    upd_extra_json: str | None = None
+    cleaned_snap_extra: dict[str, Any] | None = None
     with UnitOfWork() as conn:
         if isinstance(snapshot, dict) and isinstance(snapshot.get("pre_turn"), dict):
             pre_t = snapshot["pre_turn"]
@@ -782,13 +977,22 @@ def set_turn_snapshot(session_id: int, snapshot: dict):
             if pre_t.get("pre_turn_count") is not None:
                 try:
                     t_key = str(int(pre_t["pre_turn_count"]))
-                    row = conn.execute("SELECT extra_json FROM sessions WHERE id=?", (session_id,)).fetchone()
-                    cur_extra = {}
-                    if row and row["extra_json"]:
-                        try:
-                            cur_extra = json.loads(row["extra_json"]) or {}
-                        except Exception:
-                            cur_extra = {}
+                    ex_cache_key = ("session_extra_dict", int(session_id))
+                    hit_ex, cached_ex = uow_cache_get(ex_cache_key, conn=conn)
+                    if hit_ex and isinstance(cached_ex, dict):
+                        cur_extra = uow_fast_copy(cached_ex)
+                    elif isinstance(preloaded_extra, dict):
+                        cur_extra = dict(preloaded_extra)
+                    else:
+                        row = conn.execute("SELECT extra_json FROM sessions WHERE id=?", (session_id,)).fetchone()
+                        cur_extra = {}
+                        if row and row["extra_json"]:
+                            try:
+                                parsed_ex = json.loads(row["extra_json"]) or {}
+                                if isinstance(parsed_ex, dict):
+                                    cur_extra = parsed_ex
+                            except Exception:
+                                cur_extra = {}
                     snap_map = dict(cur_extra.get("_turn_location_snapshots") or {}) if isinstance(cur_extra.get("_turn_location_snapshots"), dict) else {}
                     snap_entry: dict[str, Any] = {
                         "location": str(pre_t.get("location") or ""),
@@ -812,13 +1016,30 @@ def set_turn_snapshot(session_id: int, snapshot: dict):
                     if len(snap_map) > 50:
                         sorted_keys = sorted(snap_map.keys(), key=lambda k: int(k) if str(k).lstrip("-").isdigit() else -1)
                         snap_map = {k: snap_map[k] for k in sorted_keys[-50:]}
-                    upd_extra = {"_turn_location_snapshots": snap_map}
+                    cur_extra["_turn_location_snapshots"] = snap_map
+                    if isinstance(merged_extra, dict) and merged_extra:
+                        try:
+                            from ..dossiers import SESSION_ANOMALY_KEY_TO_RECORD_TYPE, sync_session_anomaly_records_from_extra
+                            synced_anom = sync_session_anomaly_records_from_extra(session_id, merged_extra, conn=conn)
+                        except Exception:
+                            synced_anom = False
+                            SESSION_ANOMALY_KEY_TO_RECORD_TYPE = ()
+                        cur_extra.update(merged_extra)
+                        if synced_anom:
+                            for anom_k in SESSION_ANOMALY_KEY_TO_RECORD_TYPE:
+                                cur_extra.pop(anom_k, None)
+                    cleaned_snap_extra = {k: v for k, v in cur_extra.items() if v is not None}
+                    upd_extra_json = json.dumps(cleaned_snap_extra, default=str)
                 except (TypeError, ValueError):
-                    upd_extra = None
-        if upd_extra:
-            update_session(session_id, last_turn_snapshot=snapshot, extra=upd_extra)
+                    cleaned_snap_extra = None
+                    upd_extra_json = None
+        if upd_extra_json is not None:
+            update_session(session_id, last_turn_snapshot=snapshot, extra_json=upd_extra_json, **upd_kwargs)
         else:
-            update_session(session_id, last_turn_snapshot=snapshot)
+            if isinstance(merged_extra, dict) and merged_extra:
+                upd_kwargs["extra"] = merged_extra
+            update_session(session_id, last_turn_snapshot=snapshot, **upd_kwargs)
+    return cleaned_snap_extra
 
 def get_session_physical_state(session_id: int) -> dict:
     """Materializes session physical state from normalized actor_physical_states + actor_garments and room metadata."""
@@ -829,25 +1050,44 @@ def get_session_physical_state(session_id: int) -> dict:
         return ps.materialize_session_physical_state(session_id, conn=conn)
 
 
-def update_session_physical_state(session_id: int, physical_state: dict, sync_tables: bool = True):
+def update_session_physical_state(
+    session_id: int,
+    physical_state: dict,
+    sync_tables: bool = True,
+    *,
+    preloaded_actors: list[dict] | None = None,
+    preloaded_garments: list[dict] | None = None,
+) -> bool:
     """Persists actor physical state & garments exclusively to normalized tables, storing only scene-level room metadata on sessions."""
     if not session_id:
-        return
+        return False
     import mechanics.characters.physical_state as ps
     with get_conn() as conn:
         if isinstance(physical_state, dict):
+            tables_changed = False
             if sync_tables:
-                ps.sync_state_dict_to_db(session_id, physical_state, conn=conn)
+                tables_changed = bool(
+                    ps.sync_state_dict_to_db(
+                        session_id,
+                        physical_state,
+                        conn=conn,
+                        preloaded_actors=preloaded_actors,
+                        preloaded_garments=preloaded_garments,
+                    )
+                )
             scene_meta = {k: v for k, v in physical_state.items() if k != "actors"}
+            scene_json = json.dumps(scene_meta)
             conn.execute(
-                "UPDATE sessions SET physical_state_json=?, updated_at=? WHERE id=?",
-                (json.dumps(scene_meta), time.time(), session_id),
+                "UPDATE sessions SET physical_state_json=?, updated_at=? WHERE id=? AND COALESCE(physical_state_json, '') != ?",
+                (scene_json, time.time(), session_id, scene_json),
             )
+            return tables_changed
         else:
             conn.execute(
-                "UPDATE sessions SET physical_state_json=?, updated_at=? WHERE id=?",
-                ("{}", time.time(), session_id),
+                "UPDATE sessions SET physical_state_json=?, updated_at=? WHERE id=? AND COALESCE(physical_state_json, '') != ?",
+                ("{}", time.time(), session_id, "{}"),
             )
+            return False
 
 def get_actor_physical_state(session_id: int, canonical_key: str) -> Optional[dict]:
     """Returns normalized physical state dict for an actor including garments."""
@@ -866,23 +1106,65 @@ def get_actor_garments(session_id: int, actor_key: str) -> list[dict]:
 
 def get_session_time(session_id: int) -> tuple[int, int, int]:
     """Returns (current_day, current_minute, consecutive_days_awake)."""
+    if not session_id:
+        return 1, 480, 0
+    hit, cached = uow_cache_get(("session_time", int(session_id)))
+    if hit:
+        return cached
     try:
         with get_conn() as conn:
             row = conn.execute("SELECT current_day, current_minute, consecutive_days_awake FROM sessions WHERE id=?", (session_id,)).fetchone()
             if not row:
-                return 1, 480, 0
-            c_day = int(row["current_day"]) if row["current_day"] is not None else 1
-            c_min = int(row["current_minute"]) if row["current_minute"] is not None else 480
-            c_awake = int(row["consecutive_days_awake"]) if row["consecutive_days_awake"] is not None else 0
-            return c_day, c_min, c_awake
+                res = (1, 480, 0)
+            else:
+                c_day = int(row["current_day"]) if row["current_day"] is not None else 1
+                c_min = int(row["current_minute"]) if row["current_minute"] is not None else 480
+                c_awake = int(row["consecutive_days_awake"]) if row["consecutive_days_awake"] is not None else 0
+                res = (c_day, c_min, c_awake)
+            uow_cache_set(("session_time", int(session_id)), res)
+            return res
     except Exception:
         return 1, 480, 0
 
-def update_session_time(session_id: int, current_day: int, current_minute: int, consecutive_days_awake: int = 0):
+def update_session_time(
+    session_id: int,
+    current_day: int,
+    current_minute: int,
+    consecutive_days_awake: int = 0,
+    *,
+    event_pity_counter: float | None = None,
+    rumor_pity_counter: float | None = None,
+    minor_event_pity_counter: float | None = None,
+):
     try:
         with get_conn() as conn:
-            conn.execute("UPDATE sessions SET current_day=?, current_minute=?, consecutive_days_awake=?, updated_at=? WHERE id=?",
-                         (int(current_day), int(current_minute), int(consecutive_days_awake), time.time(), session_id))
+            if (
+                event_pity_counter is not None
+                and rumor_pity_counter is not None
+                and minor_event_pity_counter is not None
+            ):
+                conn.execute(
+                    """UPDATE sessions
+                       SET current_day=?, current_minute=?, consecutive_days_awake=?,
+                           event_pity_counter=?, rumor_pity_counter=?, minor_event_pity_counter=?,
+                           updated_at=?
+                       WHERE id=?""",
+                    (
+                        int(current_day),
+                        int(current_minute),
+                        int(consecutive_days_awake),
+                        float(event_pity_counter),
+                        float(rumor_pity_counter),
+                        float(minor_event_pity_counter),
+                        time.time(),
+                        session_id,
+                    ),
+                )
+            else:
+                conn.execute(
+                    "UPDATE sessions SET current_day=?, current_minute=?, consecutive_days_awake=?, updated_at=? WHERE id=?",
+                    (int(current_day), int(current_minute), int(consecutive_days_awake), time.time(), session_id),
+                )
     except Exception:
         pass
 
@@ -920,22 +1202,30 @@ def update_session_enemies(session_id: int, enemies: list):
                      (json_str, time.time(), session_id))
 
 def get_session_party_npcs(session_id: int, conn: Optional[sqlite3.Connection] = None) -> list[dict]:
+    if not session_id:
+        return []
+    cache_key = ("session_party_npcs", int(session_id))
+    hit, cached = uow_cache_get(cache_key, conn=conn)
+    if hit:
+        return uow_fast_copy(cached)
+
+    def _run(c: sqlite3.Connection) -> list[dict]:
+        row = c.execute("SELECT party_npcs_json FROM sessions WHERE id=?", (session_id,)).fetchone()
+        res: list[dict] = []
+        if row and row["party_npcs_json"]:
+            try:
+                parsed = json.loads(row["party_npcs_json"])
+                if isinstance(parsed, list):
+                    res = parsed
+            except Exception:
+                res = []
+        uow_cache_set(cache_key, uow_fast_copy(res), conn=c)
+        return res
+
     if conn is not None:
-        row = conn.execute("SELECT party_npcs_json FROM sessions WHERE id=?", (session_id,)).fetchone()
-        if not row or not row["party_npcs_json"]:
-            return []
-        try:
-            return json.loads(row["party_npcs_json"])
-        except Exception:
-            return []
-    with get_conn() as conn:
-        row = conn.execute("SELECT party_npcs_json FROM sessions WHERE id=?", (session_id,)).fetchone()
-        if not row or not row["party_npcs_json"]:
-            return []
-        try:
-            return json.loads(row["party_npcs_json"])
-        except Exception:
-            return []
+        return _run(conn)
+    with get_conn() as c:
+        return _run(c)
 
 def set_session_party_npcs(
     session_id: int,
@@ -989,14 +1279,24 @@ def remove_session_party_npc(
 
 def get_temporary_companions(session_id: int) -> list[dict]:
     """Returns the list of active temporary hangout/walking companions (max 3)."""
+    if not session_id:
+        return []
+    cache_key = ("session_temp_companions", int(session_id))
+    hit, cached = uow_cache_get(cache_key)
+    if hit:
+        return uow_fast_copy(cached)
     with get_conn() as conn:
         row = conn.execute("SELECT temporary_companions_json FROM sessions WHERE id=?", (session_id,)).fetchone()
-        if not row or not row["temporary_companions_json"]:
-            return []
-        try:
-            return json.loads(row["temporary_companions_json"])
-        except Exception:
-            return []
+        res: list[dict] = []
+        if row and row["temporary_companions_json"]:
+            try:
+                parsed = json.loads(row["temporary_companions_json"])
+                if isinstance(parsed, list):
+                    res = parsed
+            except Exception:
+                res = []
+    uow_cache_set(cache_key, uow_fast_copy(res))
+    return res
 
 def set_temporary_companions(session_id: int, companions: list[dict]):
     """Saves the list of temporary hangout/walking companions."""
@@ -1043,6 +1343,8 @@ def remove_temporary_companion(session_id: int, npc_name: str) -> dict | None:
 
 def clear_temporary_companions(session_id: int):
     """Clears all temporary companions (e.g. at end of day, parting ways, or private rendezvous)."""
+    if not session_id or not get_temporary_companions(session_id):
+        return
     set_temporary_companions(session_id, [])
 
 def advance_turn(session_id: int):
@@ -2018,6 +2320,10 @@ def get_session_characters(session_id: int | dict) -> list[dict]:
         session_id = session_id.get("id")
     if not session_id:
         return []
+    cache_key = ("session_characters", int(session_id))
+    hit, cached = uow_cache_get(cache_key)
+    if hit:
+        return uow_fast_copy(cached)
     from ..characters import _apply_debug_stat_override
     with get_conn() as conn:
         rows = conn.execute(
@@ -2061,12 +2367,23 @@ def get_session_characters(session_id: int | dict) -> list[dict]:
             ).fetchall()
         r_uids = list(dict.fromkeys(int(r["user_id"]) for r in rows if r and r["user_id"] is not None))
         settings_by_uid: dict[int, dict] = {}
-        if r_uids:
+        uncached_uids: list[int] = []
+        for r_uid in r_uids:
+            hit_st, cached_st = uow_cache_get(("user_settings", r_uid), conn=conn)
+            if hit_st and isinstance(cached_st, dict):
+                settings_by_uid[r_uid] = uow_fast_copy(cached_st)
+            else:
+                uncached_uids.append(r_uid)
+        if len(uncached_uids) == 1:
+            settings_by_uid[uncached_uids[0]] = db.get_settings(uncached_uids[0])
+        elif uncached_uids:
             s_rows = conn.execute(
                 "SELECT * FROM user_settings WHERE user_id IN (SELECT value FROM json_each(?))",
-                (json.dumps(r_uids),),
+                (json.dumps(uncached_uids),),
             ).fetchall()
-            settings_by_uid = {int(sr["user_id"]): dict(sr) for sr in s_rows if sr and sr["user_id"] is not None}
+            for sr in s_rows:
+                if sr and sr["user_id"] is not None:
+                    settings_by_uid[int(sr["user_id"])] = dict(sr)
         from ..characters.contracts import get_session_active_grudges, get_session_pacts_batch
         pacts_by_uid = get_session_pacts_batch(int(session_id), holder_type="player", conn=conn)
         grudges_by_uid: dict[str, list[dict]] = {}
@@ -2086,6 +2403,15 @@ def get_session_characters(session_id: int | dict) -> list[dict]:
         if d and d.get("id") not in seen_ids:
             seen_ids.add(int(d["id"]))
             out.append(d)
+            if u_int is not None:
+                snap_d = uow_fast_copy(d)
+                uow_cache_set(("canonical_user_id", u_int), u_int)
+                uow_cache_set(("character", u_int, int(session_id), None), snap_d)
+                if d.get("active_session_id") == int(session_id):
+                    uow_cache_set(("character_by_id", int(d["id"])), snap_d)
+                if d.get("is_active"):
+                    uow_cache_set(("character", u_int, None, None), snap_d)
+    uow_cache_set(cache_key, uow_fast_copy(out))
     return out
 
 

@@ -5,7 +5,7 @@ import sqlite3
 import time
 from typing import Any, Callable, Iterable
 
-from ..core import _restore_session_table_rows, get_conn
+from ..core import _restore_session_table_rows, get_conn, uow_cache_get, uow_cache_set, uow_fast_copy
 
 SOCIAL_V50_DDL_STATEMENTS: tuple[str, ...] = (
     """CREATE TABLE IF NOT EXISTS npc_social_composure (
@@ -153,12 +153,18 @@ def get_npc_social_composure(
     nid = canon_social_npc_id(npc_id)
 
     def _run(c: sqlite3.Connection) -> dict[str, Any] | None:
+        cache_key = ("npc_social_composure", int(session_id), nid)
+        hit, cached = uow_cache_get(cache_key, conn=c)
+        if hit:
+            return dict(cached) if cached is not None else None
         _ensure_social_v50_tables(c)
         row = c.execute(
             "SELECT * FROM npc_social_composure WHERE session_id = ? AND npc_id = ?",
             (int(session_id), nid),
         ).fetchone()
-        return dict(row) if row else None
+        res = dict(row) if row else None
+        uow_cache_set(cache_key, dict(res) if res is not None else None, conn=c)
+        return res
 
     if conn is not None:
         return _run(conn)
@@ -438,6 +444,36 @@ def upsert_character_social_daily(
         return _run(c)
 
 
+def _get_social_topic_states_all(
+    session_id: int,
+    character_id: int,
+    conn: sqlite3.Connection | None = None,
+) -> tuple[bool, dict[str, dict[str, dict[str, Any]]]]:
+    """Loads and UoW-caches all social_topic_states for `(session_id, character_id)` grouped by `npc_id`."""
+    cache_key = ("social_topic_states_all", int(session_id), int(character_id or 0))
+    hit, cached = uow_cache_get(cache_key, conn=conn)
+    if hit:
+        return True, cached
+
+    def _run(c: sqlite3.Connection) -> dict[str, dict[str, dict[str, Any]]]:
+        _ensure_social_v50_tables(c)
+        rows = c.execute(
+            "SELECT * FROM social_topic_states WHERE session_id = ? AND character_id = ?",
+            (int(session_id), int(character_id or 0)),
+        ).fetchall()
+        out: dict[str, dict[str, dict[str, Any]]] = {}
+        for r in rows:
+            d = dict(r)
+            out.setdefault(str(d["npc_id"]), {})[str(d["topic_id"])] = d
+        uow_cache_set(cache_key, uow_fast_copy(out), conn=c)
+        return out
+
+    if conn is not None:
+        return False, _run(conn)
+    with get_conn() as c:
+        return False, _run(c)
+
+
 def get_social_topic_states(
     session_id: int,
     character_id: int,
@@ -447,20 +483,9 @@ def get_social_topic_states(
     if not session_id or not npc_id:
         return {}
     nid = canon_social_npc_id(npc_id)
-
-    def _run(c: sqlite3.Connection) -> dict[str, dict[str, Any]]:
-        _ensure_social_v50_tables(c)
-        rows = c.execute(
-            """SELECT * FROM social_topic_states
-               WHERE session_id = ? AND character_id = ? AND npc_id = ?""",
-            (int(session_id), int(character_id or 0), nid),
-        ).fetchall()
-        return {str(r["topic_id"]): dict(r) for r in rows}
-
-    if conn is not None:
-        return _run(conn)
-    with get_conn() as c:
-        return _run(c)
+    from_cache, all_by_npc = _get_social_topic_states_all(session_id, character_id, conn=conn)
+    npc_topics = all_by_npc.get(nid) or {}
+    return uow_fast_copy(npc_topics) if from_cache else npc_topics
 
 
 def get_social_topic_states_batch(
@@ -472,31 +497,11 @@ def get_social_topic_states_batch(
     if not session_id:
         return {}
     norm_ids = [canon_social_npc_id(x) for x in (npc_ids or []) if str(x or "").strip()]
-
-    def _run(c: sqlite3.Connection) -> dict[str, dict[str, dict[str, Any]]]:
-        _ensure_social_v50_tables(c)
-        if norm_ids:
-            qmarks = ",".join("?" * len(norm_ids))
-            rows = c.execute(
-                f"""SELECT * FROM social_topic_states
-                    WHERE session_id = ? AND character_id = ? AND npc_id IN ({qmarks})""",
-                [int(session_id), int(character_id or 0), *norm_ids],
-            ).fetchall()
-        else:
-            rows = c.execute(
-                "SELECT * FROM social_topic_states WHERE session_id = ? AND character_id = ?",
-                (int(session_id), int(character_id or 0)),
-            ).fetchall()
-        out: dict[str, dict[str, dict[str, Any]]] = {}
-        for r in rows:
-            d = dict(r)
-            out.setdefault(str(d["npc_id"]), {})[str(d["topic_id"])] = d
-        return out
-
-    if conn is not None:
-        return _run(conn)
-    with get_conn() as c:
-        return _run(c)
+    from_cache, all_by_npc = _get_social_topic_states_all(session_id, character_id, conn=conn)
+    if norm_ids:
+        sliced = {nid: all_by_npc[nid] for nid in norm_ids if nid in all_by_npc}
+        return uow_fast_copy(sliced) if from_cache else sliced
+    return uow_fast_copy(all_by_npc) if from_cache else all_by_npc
 
 
 def upsert_social_topic_state(
@@ -889,6 +894,20 @@ def snapshot_session_social_state_for_turn(
             {k: v for k, v in dict(r).items() if k != "id"}
             for r in c.execute("SELECT * FROM social_topic_states WHERE session_id = ?", (sid,)).fetchall()
         ]
+        comp_s = json.dumps(comp_rows, default=str)
+        daily_s = json.dumps(daily_rows, default=str)
+        topic_s = json.dumps(topic_rows, default=str)
+        prev_snap = c.execute(
+            "SELECT composure_json, daily_json, topic_states_json FROM social_turn_snapshots WHERE session_id = ? AND turn_number = ?",
+            (sid, t_num),
+        ).fetchone()
+        if (
+            prev_snap is not None
+            and prev_snap["composure_json"] == comp_s
+            and prev_snap["daily_json"] == daily_s
+            and prev_snap["topic_states_json"] == topic_s
+        ):
+            return
         c.execute(
             """INSERT INTO social_turn_snapshots (
                    session_id, turn_number, composure_json, daily_json, topic_states_json, updated_at
@@ -901,9 +920,9 @@ def snapshot_session_social_state_for_turn(
             (
                 sid,
                 t_num,
-                json.dumps(comp_rows, default=str),
-                json.dumps(daily_rows, default=str),
-                json.dumps(topic_rows, default=str),
+                comp_s,
+                daily_s,
+                topic_s,
                 now,
             ),
         )

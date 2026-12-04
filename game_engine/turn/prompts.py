@@ -437,7 +437,7 @@ def _build_player_actions_text(actions: list, session: dict | None = None) -> st
 
     return "\n".join(action_lines)
 
-async def _build_history_context(
+def _build_history_context_sync(
     session: dict,
     ctx,
     budget=None,
@@ -485,5 +485,24 @@ async def _build_history_context(
         current_location=q_loc,
         active_quest_ids=active_quest_ids,
         epistemic_matrix=getattr(ctx, "epistemic_matrix", None) if ctx else None,
+    )
+
+
+async def _build_history_context(
+    session: dict,
+    ctx,
+    budget=None,
+    actions: list | None = None,
+    effective_location: str = "",
+    pre_turn_stage_npcs: list | None = None,
+) -> str:
+    """Async compatibility wrapper around `_build_history_context_sync`."""
+    return _build_history_context_sync(
+        session,
+        ctx,
+        budget=budget,
+        actions=actions,
+        effective_location=effective_location,
+        pre_turn_stage_npcs=pre_turn_stage_npcs,
     )
 

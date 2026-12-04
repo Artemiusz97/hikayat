@@ -8,6 +8,7 @@ intimacy, disclosure, dialogue locks, party recruitment, rest, and notice boards
 
 Pure functional design: Zero database connections, zero cog dependencies, fail-safe fallbacks.
 """
+import functools
 import logging
 import re
 from dataclasses import dataclass, field
@@ -331,6 +332,25 @@ MOVEMENT_PREFIXES = ALL_MOVEMENT_PREFIXES + (
     "lead her to ", "lead him to ", "lead them to ", "take her to ", "take him to ", "bring her to ", "bring him to ",
 )
 
+_LEADING_PUNCT_RE = re.compile(r'^[\s"\'“”‘’\*\[\(]+')
+_MEDIA_NSFW_RE = re.compile(r'\b(?:' + '|'.join(map(re.escape, MEDIA_NSFW_KEYWORDS)) + r')\b', re.IGNORECASE)
+_MEDIA_TARGET_RE = re.compile(r'\b(?:of|with|at)\s+([A-Za-z0-9_\-\s]+?)(?:$|\s*[,.\-(])', re.IGNORECASE)
+_WITH_TARGET_RE = re.compile(r'\bwith\s+([A-Za-z0-9_\-\']+)')
+_TOPIC_RE = re.compile(r'\b(?:discuss|talk\s+about|confer\s+about|regarding)\s+([A-Za-z0-9_\-\s\'\"]+?)(?:\.|$)', re.IGNORECASE)
+_BOARD_PREP_RE = re.compile(
+    r'\b(?:near|by|next to|beside|behind|past|under|across from)\s+(?:the\s+)?(?:contract|notice|bounty|bulletin|quest|public|town|inn|guild)\s+boards?\b'
+)
+_ALPHA_WORDS_RE = re.compile(r'[a-z]+')
+_QUIETER_SPOT_RE = re.compile(r'\b(?:quieter|secluded|quiet|private)\s+spot\b')
+_MOVEMENT_PREFIX_RE = re.compile(
+    r'(?:^| )(?:' + '|'.join(re.escape(p) for p in sorted(MOVEMENT_PREFIXES, key=len, reverse=True)) + r')'
+)
+_ADV_DIALOGUE_PREFIX_RE = re.compile(
+    r'^(?:politely|warmly|softly|quietly|gently|nervously|confidently|casually)\s+(?:'
+    + '|'.join(re.escape(v) for v in sorted(DIALOGUE_INIT_PREFIXES, key=len, reverse=True))
+    + r')'
+)
+
 RESIDENCE_VISIT_RE = re.compile(
     r"\b(?:her|his|their|my|our)\s+(?:home|house|place|apartment|residence|foyer|dorm|porch)\b|"
     r"\b([A-Za-z0-9_\-]+)'s\s+(?:home|house|place|apartment|residence|foyer|dorm|porch)\b|"
@@ -554,21 +574,11 @@ MERCHANT_TRADE_RE = re.compile(
 # 3. CORE CLASSIFICATION & DISAMBIGUATION ENGINE
 # ==============================================================================
 
-def classify_action_intent(action_text: str, context: Optional[IntentContext] = None) -> ActionIntent:
-    """
-    Parses any raw player action or choice label through the 3-layer intent pipeline:
-    1. Tests structural regex frames across all 10 gameplay categories.
-    2. Runs negative disambiguation guards (excludes non-romantic qualifiers, generic nouns, negations).
-    3. Resolves specific target entities and sub-targets based on context.
-    4. Enforces strict priority hierarchy (Romance/Intimacy > Exit > Movement > Dialogue > Rest > General).
-    """
-    if not action_text:
-        return ActionIntent(category=IntentCategory.GENERAL_ACTION, raw_text="")
-
+def _classify_action_intent_impl(action_text: str, ctx: IntentContext) -> ActionIntent:
+    """Core regex/frame classification implementation (ctx must already be resolved)."""
     raw_text = str(action_text).strip()
     act_lower = raw_text.lower()
-    clean_lower = re.sub(r'^[\s"\'“”‘’\*\[\(]+', '', act_lower)
-    ctx = context or IntentContext()
+    clean_lower = _LEADING_PUNCT_RE.sub('', act_lower)
 
     try:
         # ----------------------------------------------------------------------
@@ -730,12 +740,11 @@ def classify_action_intent(action_text: str, context: Optional[IntentContext] = 
             is_photo = bool(MEDIA_PHOTO_RE.search(act_lower) or (has_device_aim and any(k in act_lower for k in ("photo", "picture", "pic", "snap", "shoot", "selfie", "capture", "scene", "stage", "performance"))))
             if is_video or is_photo:
                 # Use regex with word boundaries to prevent Scunthorpe problems (e.g. "bra" in "library")
-                nsfw_pattern = r'\b(?:' + '|'.join(map(re.escape, MEDIA_NSFW_KEYWORDS)) + r')\b'
-                is_nsfw = bool(re.search(nsfw_pattern, act_lower, re.IGNORECASE))
-                
+                is_nsfw = bool(_MEDIA_NSFW_RE.search(act_lower))
+
                 target = _extract_target_npc(raw_text, ctx)
                 if not target:
-                    m = re.search(r'\b(?:of|with|at)\s+([A-Za-z0-9_\-\s]+?)(?:$|\s*[,.\-(])', raw_text, re.I)
+                    m = _MEDIA_TARGET_RE.search(raw_text)
                     if m:
                         target = m.group(1).strip()
                 if not target and ctx.dialogue_partner:
@@ -800,7 +809,7 @@ def classify_action_intent(action_text: str, context: Optional[IntentContext] = 
         # Priority 4.5: In-Person Rendezvous Proposals & Social Hangouts
         # ----------------------------------------------------------------------
         if RENDEZVOUS_PROPOSAL_RE.search(act_lower):
-            m_with = re.search(r'\bwith\s+([A-Za-z0-9_\-\']+)', raw_text)
+            m_with = _WITH_TARGET_RE.search(raw_text)
             if m_with and m_with.group(1).lower() not in ("me", "us", "each other", "the", "a", "an", "all"):
                 target = _extract_target_npc(raw_text, ctx) or m_with.group(1).strip()
                 return ActionIntent(
@@ -813,7 +822,7 @@ def classify_action_intent(action_text: str, context: Optional[IntentContext] = 
             target = _extract_target_npc(raw_text, ctx)
             is_confidential = any(k in act_lower for k in ("secret", "private", "privately", "quieter spot", "quiet spot", "secluded spot", "confidentially", "budget leaks", "leak", "conspiracy", "whisper", "in private"))
             topic = ""
-            m_top = re.search(r'\b(?:discuss|talk\s+about|confer\s+about|regarding)\s+([A-Za-z0-9_\-\s\'\"]+?)(?:\.|$)', raw_text, re.I)
+            m_top = _TOPIC_RE.search(raw_text)
             if m_top:
                 topic = m_top.group(1).strip()
             dest = _extract_movement_target(raw_text) or ""
@@ -913,7 +922,7 @@ def classify_action_intent(action_text: str, context: Optional[IntentContext] = 
         # Priority 6: Notice & Bounty Board Inspections
         # ----------------------------------------------------------------------
         is_diag_start = any(clean_lower.startswith(v) or act_lower.startswith(v) for v in DIALOGUE_INIT_PREFIXES)
-        is_prep_phrase = bool(re.search(r'\b(?:near|by|next to|beside|behind|past|under|across from)\s+(?:the\s+)?(?:contract|notice|bounty|bulletin|quest|public|town|inn|guild)\s+boards?\b', act_lower))
+        is_prep_phrase = bool(_BOARD_PREP_RE.search(act_lower))
         is_prep_only = is_prep_phrase and not BOARD_DIRECT_INSPECT_RE.search(act_lower)
         if BOARD_INSPECT_RE.search(act_lower) and not is_diag_start and not is_prep_only and not any(k in act_lower for k in ("steal", "vandalize", "destroy", "tear down")):
             return ActionIntent(category=IntentCategory.INSPECT_BOARD, raw_text=raw_text)
@@ -999,7 +1008,7 @@ def classify_action_intent(action_text: str, context: Optional[IntentContext] = 
             "wire", "wires", "cable", "cables", "conversation", "topic", "thought",
             "thoughts", "gaze", "eyes", "sound", "noise", "voice", "scent", "smell",
         }
-        if acc_match and not any(w in _NON_PERSON_FOLLOW_WORDS for w in re.findall(r"[a-z]+", acc_match.group(1).lower())):
+        if acc_match and not any(w in _NON_PERSON_FOLLOW_WORDS for w in _ALPHA_WORDS_RE.findall(acc_match.group(1).lower())):
             cand_npc = acc_match.group(1).strip()
             cand_clean = cand_npc.title() if len(cand_npc) <= 30 else cand_npc
             if cand_npc.lower() in ("her", "him", "them", "someone", "the npc"):
@@ -1076,8 +1085,8 @@ def classify_action_intent(action_text: str, context: Optional[IntentContext] = 
             )
 
         # Check general travel / movement prefixes (excluding in-scene intimate posture/rhythm transitions)
-        is_mv = any(clean_lower.startswith(pfx) or act_lower.startswith(pfx) or f" {pfx}" in act_lower for pfx in MOVEMENT_PREFIXES)
-        has_dest_target = bool(re.search(r'\b(?:quieter|secluded|quiet|private)\s+spot\b', act_lower)) or bool(_extract_movement_target(raw_text))
+        is_mv = bool(_MOVEMENT_PREFIX_RE.search(act_lower) or _MOVEMENT_PREFIX_RE.match(clean_lower))
+        has_dest_target = bool(_QUIETER_SPOT_RE.search(act_lower)) or bool(_extract_movement_target(raw_text))
         if (
             is_mv
             and not has_intimate_or_affection_cue
@@ -1095,11 +1104,10 @@ def classify_action_intent(action_text: str, context: Optional[IntentContext] = 
         # ----------------------------------------------------------------------
         # Priority 9: Dialogue Initiation
         # ----------------------------------------------------------------------
-        is_diag_prefix = any(
+        is_diag_prefix = bool(_ADV_DIALOGUE_PREFIX_RE.match(act_lower)) or any(
             clean_lower.startswith(v)
             or act_lower.startswith(v)
             or f" and {v}" in act_lower
-            or re.match(r'^(?:politely|warmly|softly|quietly|gently|nervously|confidently|casually)\s+' + re.escape(v), act_lower)
             for v in DIALOGUE_INIT_PREFIXES
         )
         is_diag_init = is_diag_prefix and not clean_lower.startswith("ask around")
@@ -1133,6 +1141,38 @@ def classify_action_intent(action_text: str, context: Optional[IntentContext] = 
     except Exception as e:
         logger.warning(f"Error during intent classification on '{action_text}': {e}")
         return ActionIntent(category=IntentCategory.GENERAL_ACTION, raw_text=raw_text)
+
+
+@functools.lru_cache(maxsize=4096)
+def _classify_action_intent_nocontext_cached(raw_text: str) -> ActionIntent:
+    """Cached context-free action intent classification."""
+    return _classify_action_intent_impl(raw_text, IntentContext())
+
+
+def classify_action_intent(action_text: str, context: Optional[IntentContext] = None) -> ActionIntent:
+    """
+    Parses any raw player action or choice label through the 3-layer intent pipeline:
+    1. Tests structural regex frames across all 10 gameplay categories.
+    2. Runs negative disambiguation guards (excludes non-romantic qualifiers, generic nouns, negations).
+    3. Resolves specific target entities and sub-targets based on context.
+    4. Enforces strict priority hierarchy (Romance/Intimacy > Exit > Movement > Dialogue > Rest > General).
+    """
+    if not action_text:
+        return ActionIntent(category=IntentCategory.GENERAL_ACTION, raw_text="")
+    if context is None:
+        raw_text = str(action_text).strip()
+        if not raw_text:
+            return ActionIntent(category=IntentCategory.GENERAL_ACTION, raw_text="")
+        cached = _classify_action_intent_nocontext_cached(raw_text)
+        return ActionIntent(
+            category=cached.category,
+            target_entity=cached.target_entity,
+            sub_target=cached.sub_target,
+            raw_text=cached.raw_text,
+            confidence=cached.confidence,
+            metadata=dict(cached.metadata),
+        )
+    return _classify_action_intent_impl(action_text, context)
 
 
 def resolve_action_intent(
@@ -1529,7 +1569,12 @@ def is_dialogue_initiation(text: str) -> bool:
 
 def is_conversational_exit(text: str) -> bool:
     """Facade for checking conversational exit intent."""
-    return classify_action_intent(text).category == IntentCategory.DIALOGUE_EXIT
+    if not text:
+        return False
+    raw = str(text).strip()
+    if not raw:
+        return False
+    return _classify_action_intent_nocontext_cached(raw).category == IntentCategory.DIALOGUE_EXIT
 
 
 def is_sleep_action(text: str) -> bool:

@@ -10,7 +10,7 @@ import json
 import time
 import logging
 
-from ..core import UnitOfWork, get_conn
+from ..core import UnitOfWork, get_conn, uow_cache_get, uow_cache_set, uow_fast_copy
 
 log = logging.getLogger("hikayat.db.memory")
 
@@ -111,6 +111,36 @@ def get_commitment(session_id: int, commitment_id: int) -> dict:
     return _hydrate_memory_commitment_row(dict(row)) if row else {}
 
 
+def _filter_memory_commitments_slice(
+    all_rows: list[dict],
+    *,
+    entity_name: str | None = None,
+    limit: int = 50,
+) -> list[dict]:
+    if limit is not None and int(limit) == 0:
+        return []
+    if entity_name:
+        name_lower = entity_name.strip().lower()
+        name_slug = name_lower.replace(" ", "_")
+        name_spaced = name_lower.replace("_", " ")
+        keys = (name_slug, name_spaced) if name_spaced != name_slug else (name_slug,)
+        matched: list[dict] = []
+        for d in all_rows:
+            src_low = str(d.get("source_entity") or "").lower()
+            tgt_low = str(d.get("target_entity") or "").lower()
+            if src_low not in keys and tgt_low not in keys:
+                part_low = str(d.get("participants_json") or "").lower()
+                if not any(k in part_low for k in keys):
+                    continue
+            matched.append(d)
+            if limit is not None and int(limit) >= 0 and len(matched) >= int(limit):
+                break
+        return matched
+    if limit is not None and int(limit) >= 0:
+        return all_rows[:int(limit)]
+    return list(all_rows)
+
+
 def get_active_commitments(
     session_id: int,
     entity_name: str | None = None,
@@ -119,26 +149,23 @@ def get_active_commitments(
     """Return all active commitments for a session, optionally filtered to
     those involving a specific entity (as source OR target OR in participants_json, case-insensitive).
     """
+    cache_key = ("mem_all_active_commitments", int(session_id or 0))
+    if session_id:
+        hit, cached = uow_cache_get(cache_key)
+        if hit:
+            sliced = _filter_memory_commitments_slice(cached, entity_name=entity_name, limit=limit)
+            return uow_fast_copy(sliced)
     with get_conn() as conn:
-        if entity_name:
-            name_lower = entity_name.strip().lower()
-            name_slug = name_lower.replace(" ", "_")
-            name_spaced = name_lower.replace("_", " ")
-            rows = conn.execute(
-                """SELECT * FROM commitments_ledger
-                   WHERE session_id=? AND status IN ('active', 'pending', 'approaching', 'arrived', 'in_progress')
-                     AND (lower(source_entity) IN (?, ?) OR lower(target_entity) IN (?, ?) OR lower(participants_json) LIKE ? OR lower(participants_json) LIKE ?)
-                   ORDER BY turn_created ASC LIMIT ?""",
-                (session_id, name_slug, name_spaced, name_slug, name_spaced, f"%{name_slug}%", f"%{name_spaced}%", limit),
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                """SELECT * FROM commitments_ledger
-                   WHERE session_id=? AND status IN ('active', 'pending', 'approaching', 'arrived', 'in_progress')
-                   ORDER BY turn_created ASC LIMIT ?""",
-                (session_id, limit),
-            ).fetchall()
-    return [_hydrate_memory_commitment_row(dict(r)) for r in rows]
+        rows = conn.execute(
+            """SELECT * FROM commitments_ledger
+               WHERE session_id=? AND status IN ('active', 'pending', 'approaching', 'arrived', 'in_progress')
+               ORDER BY turn_created ASC""",
+            (session_id,),
+        ).fetchall()
+    all_res = [_hydrate_memory_commitment_row(dict(r)) for r in rows]
+    if session_id:
+        uow_cache_set(cache_key, uow_fast_copy(all_res))
+    return _filter_memory_commitments_slice(all_res, entity_name=entity_name, limit=limit)
 
 
 def bulk_add_commitments(
@@ -326,12 +353,18 @@ def get_session_digests(session_id: int) -> list[dict]:
     """Return all session_digests rows for a session ordered chronologically."""
     if not session_id:
         return []
+    cache_key = ("session_digests", int(session_id))
+    hit, cached = uow_cache_get(cache_key)
+    if hit:
+        return uow_fast_copy(cached)
     with get_conn() as conn:
         rows = conn.execute(
             "SELECT * FROM session_digests WHERE session_id = ? ORDER BY turn_end ASC, id ASC",
             (session_id,),
         ).fetchall()
-        return [dict(r) for r in rows]
+        res = [dict(r) for r in rows]
+        uow_cache_set(cache_key, uow_fast_copy(res), conn=conn)
+        return res
 
 
 _active_tier3_compactions: set[int] = set()
@@ -497,15 +530,19 @@ def finalize_turn_memory(
     if not session_id or target_turn <= 0:
         return {"digested": False, "compacted": False}
 
-    with get_conn() as conn:
-        sess_row = conn.execute(
-            "SELECT last_digested_turn FROM sessions WHERE id = ?",
-            (session_id,),
-        ).fetchone()
-    if not sess_row:
-        return {"digested": False, "compacted": False}
-
-    last_digested = int(sess_row["last_digested_turn"] or 0)
+    hit_ldt, cached_ldt = uow_cache_get(("session_last_digested_turn", int(session_id)))
+    if hit_ldt and isinstance(cached_ldt, int):
+        last_digested = int(cached_ldt)
+    else:
+        with get_conn() as conn:
+            sess_row = conn.execute(
+                "SELECT last_digested_turn FROM sessions WHERE id = ?",
+                (session_id,),
+            ).fetchone()
+        if not sess_row:
+            return {"digested": False, "compacted": False}
+        last_digested = int(sess_row["last_digested_turn"] or 0)
+        uow_cache_set(("session_last_digested_turn", int(session_id)), last_digested)
     delta = int(target_turn) - last_digested
     should_digest = delta >= RAW_HISTORY_LIMIT or (arc_boundary and delta >= MIN_TURNS_FOR_DIGEST)
     if not should_digest:
@@ -713,19 +750,28 @@ def remove_oldest_chapter_digest_bullets(session_id: int, count: int):
 
 def get_chapter_digest(session_id: int) -> list[str]:
     """Return the current list of chapter digest bullet strings for a session."""
+    if not session_id:
+        return []
+    cache_key = ("chapter_digest", int(session_id))
+    hit, cached = uow_cache_get(cache_key)
+    if hit:
+        return list(cached)
     with get_conn() as conn:
         row = conn.execute(
             "SELECT chapter_digest_json FROM sessions WHERE id=?",
             (session_id,),
         ).fetchone()
     if not row:
+        uow_cache_set(cache_key, [])
         return []
     raw = row["chapter_digest_json"] or "[]"
     try:
         result = json.loads(raw)
-        return result if isinstance(result, list) else []
+        out = result if isinstance(result, list) else []
     except Exception:
-        return []
+        out = []
+    uow_cache_set(cache_key, list(out))
+    return out
 
 
 def search_chapter_digests(session_id: int, query_text: str, limit: int = 6) -> list[str]:
@@ -777,6 +823,8 @@ def recall_chapter_digests(
     fts_query = sanitize_fts_query(query_text) if query_text else ""
     fts_ranks: dict[str, float] = {}
     parsed_rows: list[dict] = []
+    dig_cache_key = ("session_digests_recent30", int(session_id))
+    hit_dig, cached_dig = uow_cache_get(dig_cache_key)
 
     with get_conn() as conn:
         if fts_query:
@@ -794,40 +842,44 @@ def recall_chapter_digests(
             except Exception:
                 pass
 
-        raw_digests = conn.execute(
-            """SELECT summary_bullets_json, entities_json, location_tag, quest_ids_json, compacted_count
-               FROM session_digests
-               WHERE session_id = ? AND is_compacted = 0
-               ORDER BY turn_end DESC, id DESC LIMIT 30""",
-            (session_id,),
-        ).fetchall()
-
-    for r in raw_digests:
-        try:
-            bullets = json.loads(r["summary_bullets_json"] or "[]")
-        except Exception:
-            bullets = []
-        if isinstance(bullets, list):
-            cc = int(r["compacted_count"] or 0)
-            bullets = bullets[cc:] if cc > 0 else bullets
+        if hit_dig:
+            parsed_rows = uow_fast_copy(cached_dig)
         else:
-            bullets = []
-        try:
-            entities = json.loads(r["entities_json"] or "[]")
-        except Exception:
-            entities = []
-        try:
-            quests = json.loads(r["quest_ids_json"] or "[]")
-        except Exception:
-            quests = []
-        parsed_rows.append(
-            {
-                "bullets": bullets,
-                "entities": entities if isinstance(entities, list) else [],
-                "location_tag": str(r["location_tag"] or ""),
-                "quest_ids": quests if isinstance(quests, list) else [],
-            }
-        )
+            raw_digests = conn.execute(
+                """SELECT summary_bullets_json, entities_json, location_tag, quest_ids_json, compacted_count
+                   FROM session_digests
+                   WHERE session_id = ? AND is_compacted = 0
+                   ORDER BY turn_end DESC, id DESC LIMIT 30""",
+                (session_id,),
+            ).fetchall()
+
+            for r in raw_digests:
+                try:
+                    bullets = json.loads(r["summary_bullets_json"] or "[]")
+                except Exception:
+                    bullets = []
+                if isinstance(bullets, list):
+                    cc = int(r["compacted_count"] or 0)
+                    bullets = bullets[cc:] if cc > 0 else bullets
+                else:
+                    bullets = []
+                try:
+                    entities = json.loads(r["entities_json"] or "[]")
+                except Exception:
+                    entities = []
+                try:
+                    quests = json.loads(r["quest_ids_json"] or "[]")
+                except Exception:
+                    quests = []
+                parsed_rows.append(
+                    {
+                        "bullets": bullets,
+                        "entities": entities if isinstance(entities, list) else [],
+                        "location_tag": str(r["location_tag"] or ""),
+                        "quest_ids": quests if isinstance(quests, list) else [],
+                    }
+                )
+            uow_cache_set(dig_cache_key, uow_fast_copy(parsed_rows), conn=conn)
 
     return score_digest_candidates(
         digest_rows=parsed_rows,
@@ -976,12 +1028,20 @@ def add_session_chronicle(
         )
 
 def get_session_chronicles(session_id: int) -> list[dict]:
+    if not session_id:
+        return []
+    cache_key = ("session_chronicles", int(session_id))
+    hit, cached = uow_cache_get(cache_key)
+    if hit:
+        return uow_fast_copy(cached)
     with get_conn() as conn:
         rows = conn.execute(
             "SELECT * FROM session_chronicles WHERE session_id=? ORDER BY chapter_number ASC", 
             (session_id,)
         ).fetchall()
-        return [dict(r) for r in rows]
+        res = [dict(r) for r in rows]
+        uow_cache_set(cache_key, uow_fast_copy(res), conn=conn)
+        return res
 
 def add_npc_memory(
     session_id: int,

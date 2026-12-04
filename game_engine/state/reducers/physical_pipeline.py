@@ -403,6 +403,7 @@ def _reduce_physical_state_and_memories(
     scen_key: str,
     actions: list,
     ctx: Optional[TurnExecutionContext] = None,
+    deferred_tail_writes: Optional[list] = None,
 ):
     """Extracted Phase 2B Reducer for Physical State, Commitments, and NPC Memories."""
     pctx = _init_physical_reduction_context(
@@ -417,11 +418,21 @@ def _reduce_physical_state_and_memories(
     apply_location_and_wardrobe_setup(pctx)
     merge_and_ground_scene_actors(pctx)
     apply_combat_focus_exclusion(pctx)
+    pctx.defer_in_person_ts = True
     reduce_physical_intimacy_step(pctx)
     sync_downed_deceased_loot_redress_restraints(pctx)
     _apply_wardrobe_transitions_and_discoveries(pctx)
 
-    db.update_session_physical_state(pctx.session_id, pctx.updated_phys)
+    if deferred_tail_writes is not None:
+        if isinstance(pctx.session, dict):
+            pctx.session["physical_state"] = pctx.updated_phys
+        deferred_tail_writes.append(("physical_state", (pctx.session_id, pctx.updated_phys)))
+        if pctx.pending_in_person_ts_npcs:
+            deferred_tail_writes.append(("in_person_ts", (pctx.session_id, list(pctx.pending_in_person_ts_npcs))))
+    else:
+        db.update_session_physical_state(pctx.session_id, pctx.updated_phys)
+        for _ts_npc in pctx.pending_in_person_ts_npcs:
+            db.update_contact_in_person_timestamp(pctx.session_id, _ts_npc)
     pctx.outcome["_physical_state"] = pctx.updated_phys
     if pctx.ctx is not None:
         pctx.ctx.world_stage.physical_state = pctx.updated_phys

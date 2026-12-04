@@ -58,7 +58,7 @@ def apply_quest_update(session_id: int, quest_update: dict, party_user_ids: list
             matched_quest = None  # Don't update already-completed quests
 
     if not matched_quest and title:
-        active_quests = db.get_session_quests(session_id, status="Active")
+        active_quests = db.get_session_quests(session_id, status="Active", resolve_schedule=False)
         for q in active_quests:
             if q["title"].lower() == title.lower():
                 matched_quest = q
@@ -503,7 +503,7 @@ def evaluate_quest_state_predicates(
     party_uids = []
     if user_id:
         party_uids.append(user_id)
-    sess = db.get_session(session_id)
+    sess = db.get_session_meta(session_id)
     if sess:
         if sess.get("host_user_id") and sess["host_user_id"] not in party_uids:
             party_uids.append(sess["host_user_id"])
@@ -525,7 +525,7 @@ def evaluate_quest_state_predicates(
     for uid in party_uids:
         all_inventory.extend(db.get_inventory(uid, session_id=session_id))
 
-    active_quests = db.get_session_quests(session_id, status="Active")
+    active_quests = db.get_session_quests(session_id, status="Active", resolve_schedule=False)
     results = []
 
     for q in active_quests:

@@ -66,7 +66,7 @@ def build_node_sensory_and_memory_block(
     sess_row: dict | None = dict(session) if isinstance(session, dict) else None
     if sess_row is None and session_id:
         try:
-            sess_row = db.get_session(session_id)
+            sess_row = db.get_session_meta(session_id)
         except Exception:
             sess_row = None
     if not scen_key:
@@ -655,7 +655,7 @@ def format_llm_location_context(
             + "\n\n"
         )
 
-    session = db.get_session(session_id) if session_id else None
+    session = db.get_session_meta(session_id) if session_id else None
     curr_node_id = session.get("current_node_id") if session else None
     curr_node = db.get_world_node(session_id, curr_node_id) if (session_id and curr_node_id) else None
     curr_day, curr_min, _ = db.get_session_time(session_id) if session_id else (1, 480, "morning")

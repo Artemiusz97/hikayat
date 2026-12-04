@@ -708,13 +708,14 @@ def advance_time(
     new_day = curr_day + days_elapsed
     day_rolled = days_elapsed > 0
 
-    # Update database
-    db.update_session_time(
-        session_id=session_id,
-        current_day=new_day,
-        current_minute=new_minute,
-        consecutive_days_awake=consecutive_awake + days_elapsed
-    )
+    if day_rolled:
+        # Persist new day/clock before day-rollover helpers that may read DB session day directly
+        db.update_session_time(
+            session_id=session_id,
+            current_day=new_day,
+            current_minute=new_minute,
+            consecutive_days_awake=consecutive_awake + days_elapsed
+        )
 
     # Check rendezvous appointment reminders & stand-up expirations via unified commitments_ledger
     try:
@@ -759,18 +760,6 @@ def advance_time(
     if (curr_min < 300 and new_minute >= 300) or days_elapsed > 0:
         fatigue_notices = check_and_apply_fatigue(session_id, party_uids or [])
 
-    try:
-        from mechanics.world.events.engine import advance_world_pulse
-        advance_world_pulse(
-            session_id=session_id,
-            delta_minutes=delta_minutes,
-            current_day=new_day,
-            current_minute=new_minute,
-            is_sleep_skip=False,
-        )
-    except Exception as e:
-        log.warning("Failed advancing world pulse for session %s: %s", session_id, e)
-
     threat_clock_tick = None
     try:
         from mechanics.narrative.quests.threat_clock import tick_threat_clock
@@ -782,6 +771,53 @@ def advance_time(
         )
     except Exception as e:
         log.warning("Failed ticking Threat Clock for session %s: %s", session_id, e)
+
+    _deferred_pity: dict[str, Any] = {}
+    try:
+        import inspect
+        from mechanics.world.events.engine import advance_world_pulse
+        _awp_sig = inspect.signature(advance_world_pulse)
+        _awp_accepts_defer = (
+            "defer_pity_write" in _awp_sig.parameters
+            or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in _awp_sig.parameters.values())
+        )
+        if _awp_accepts_defer:
+            advance_world_pulse(
+                session_id=session_id,
+                delta_minutes=delta_minutes,
+                current_day=new_day,
+                current_minute=new_minute,
+                is_sleep_skip=False,
+                defer_pity_write=_deferred_pity,
+            )
+        else:
+            advance_world_pulse(
+                session_id=session_id,
+                delta_minutes=delta_minutes,
+                current_day=new_day,
+                current_minute=new_minute,
+                is_sleep_skip=False,
+            )
+    except Exception as e:
+        log.warning("Failed advancing world pulse for session %s: %s", session_id, e)
+
+    if not day_rolled:
+        db.update_session_time(
+            session_id=session_id,
+            current_day=new_day,
+            current_minute=new_minute,
+            consecutive_days_awake=consecutive_awake + days_elapsed,
+            event_pity_counter=_deferred_pity.get("event_pity_counter"),
+            rumor_pity_counter=_deferred_pity.get("rumor_pity_counter"),
+            minor_event_pity_counter=_deferred_pity.get("minor_event_pity_counter"),
+        )
+    elif _deferred_pity:
+        db.update_session_world_pity_state(
+            session_id,
+            event_pity_counter=_deferred_pity["event_pity_counter"],
+            rumor_pity_counter=_deferred_pity["rumor_pity_counter"],
+            minor_event_pity_counter=_deferred_pity["minor_event_pity_counter"],
+        )
 
     boundary_tick = {}
     try:

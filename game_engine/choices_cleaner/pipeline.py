@@ -1,6 +1,7 @@
 """Core multi-stage choice normalization, open-hub NPC injection, pruning, and enrichment pipeline."""
 from __future__ import annotations
 
+from contextlib import nullcontext
 import re
 from typing import Any, List
 
@@ -31,6 +32,11 @@ from .stems import (
     _strip_wrapping_quotes,
     deduplicate_redundant_choices,
 )
+
+_ABSENT_TOKEN_STOPWORDS = frozenset({
+    "the", "and", "one", "two", "red", "old", "new", "man", "guy",
+    "boy", "her", "she", "him", "his", "well", "will", "can", "may",
+})
 
 _PRESERVED_EXTRA_CHOICE_KEYS = (
     "hit_chance",
@@ -719,7 +725,7 @@ def _normalize_and_inject_open_hub_choices(
     if session_id:
         try:
             from mechanics.world.locations.realms import get_portal_choices_at_node
-            _sess_portal = db.get_session(session_id)
+            _sess_portal = db.get_session_meta(session_id)
             _cur_nid_p = (_sess_portal or {}).get("current_node_id") or (
                 db.resolve_node_id_from_location(session_id, location) if location else None
             )
@@ -862,35 +868,18 @@ def _prune_absent_completed_and_unowned(
                 if not is_phone and not is_travel_back:
                     targets_absent = False
                     for an in known_absent_names:
-                        an_pats = [
-                            rf"\b(?:glance|look|turn|wink|smile|nod|step|walk|reach|listen|talk|speak|converse|chat|greet|approach|meet|interview|interrogate|tell|ask|signal)\s+(?:at|to|toward|with)?\s*{re.escape(an)}\b",
-                            rf"\b(?:hand|give|offer|pass|show)\s+.*?\bto\s+{re.escape(an)}\b",
-                        ]
+                        an_pats = []
+                        if an in lbl:
+                            an_pats.extend((
+                                rf"\b(?:glance|look|turn|wink|smile|nod|step|walk|reach|listen|talk|speak|converse|chat|greet|approach|meet|interview|interrogate|tell|ask|signal)\s+(?:at|to|toward|with)?\s*{re.escape(an)}\b",
+                                rf"\b(?:hand|give|offer|pass|show)\s+.*?\bto\s+{re.escape(an)}\b",
+                            ))
                         for an_tok in absent_disambig_map.get(an, set()):
                             if (
                                 an_tok != an
                                 and len(an_tok) >= 3
-                                and an_tok
-                                not in (
-                                    "the",
-                                    "and",
-                                    "one",
-                                    "two",
-                                    "red",
-                                    "old",
-                                    "new",
-                                    "man",
-                                    "guy",
-                                    "boy",
-                                    "her",
-                                    "she",
-                                    "him",
-                                    "his",
-                                    "well",
-                                    "will",
-                                    "can",
-                                    "may",
-                                )
+                                and an_tok not in _ABSENT_TOKEN_STOPWORDS
+                                and an_tok in lbl
                             ):
                                 an_pats.append(
                                     rf"\b(?:glance|look|turn|wink|smile|nod|step|walk|reach|listen|talk|speak|converse|chat|greet|approach|meet|interview|interrogate|tell|ask|signal)\s+(?:at|to|toward|with)?\s*{re.escape(an_tok)}\b"
@@ -1819,15 +1808,17 @@ def sanitize_and_diversify_choices(
     session: dict = None,
 ) -> list:
     """Framework-agnostic entrypoint for cleaning and diversifying scene choices."""
-    return clean_choices_impl(
-        None,
-        choices,
-        scenario=scenario,
-        location=location,
-        char=char,
-        dialogue_partner=dialogue_partner,
-        current_npcs=current_npcs,
-        session_id=session_id,
-        departed_npcs=departed_npcs,
-        session=session,
-    )
+    _eff_sid = session_id or (session.get("id") if isinstance(session, dict) else None)
+    with db.ReadUnitOfWork() if _eff_sid else nullcontext():
+        return clean_choices_impl(
+            None,
+            choices,
+            scenario=scenario,
+            location=location,
+            char=char,
+            dialogue_partner=dialogue_partner,
+            current_npcs=current_npcs,
+            session_id=session_id,
+            departed_npcs=departed_npcs,
+            session=session,
+        )

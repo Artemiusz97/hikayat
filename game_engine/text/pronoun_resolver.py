@@ -14,6 +14,7 @@ Features:
 - Clean strip utilities for raw prompt injection and text sanitization.
 """
 from __future__ import annotations
+from contextlib import nullcontext
 import re
 from typing import Dict, Any, List, Optional, Set, Tuple
 
@@ -750,16 +751,18 @@ def annotate_turn_pronouns(
 
     npcs_present = result.get("npcs_present")
     dialogue_partner = result.get("dialogue_partner")
+    sid = session.get("id") if isinstance(session, dict) else None
 
-    for key in ("outcome_narrative", "next_narrative", "narrative"):
-        if result.get(key) and isinstance(result[key], str):
-            result[key] = tag_narrative_pronouns(
-                result[key],
-                session=session,
-                party=party,
-                npcs_present=npcs_present,
-                dialogue_partner=dialogue_partner,
-                language=language,
-            )
+    with (db.ReadUnitOfWork() if sid else nullcontext()):
+        for key in ("outcome_narrative", "next_narrative", "narrative"):
+            if result.get(key) and isinstance(result[key], str):
+                result[key] = tag_narrative_pronouns(
+                    result[key],
+                    session=session,
+                    party=party,
+                    npcs_present=npcs_present,
+                    dialogue_partner=dialogue_partner,
+                    language=language,
+                )
 
     return result

@@ -8,9 +8,9 @@ import sqlite3
 import threading
 import time
 from typing import Any
-from ..core import (UnitOfWork, get_conn, is_in_readonly_uow)
+from ..core import (UnitOfWork, get_conn, is_in_readonly_uow, uow_cache_get, uow_cache_set, uow_fast_copy)
 from .contacts_enrichment import _enrich_contact_basic_info, _is_empty_info_val, _merge_basic_info_safely
-from .households_factions import _parse_household_row, get_household_by_id
+from .households_factions import _parse_contact_member_row, _parse_household_row, get_factions, get_household_by_id
 
 log = logging.getLogger(__name__)
 
@@ -196,7 +196,7 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
     if scenario and str(scenario).strip():
         scen = str(scenario).strip()
     else:
-        sess = db.get_session(session_id)
+        sess = db.get_session_meta(session_id)
         scen = sess.get("scenario", "fantasy") if sess else "fantasy"
     import mechanics.social.relationships.relationships_engine as relationships
     from content import scenario_data
@@ -649,18 +649,43 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                 if cur_prof.get("had_first_time_with_player"):
                     ret_app["had_first_time_with_player"] = cur_prof["had_first_time_with_player"]
 
-            conn.execute(
-                """UPDATE contacts SET name=?, basic_info_json=?, relationship_score=?,
-                                       track=?, unlocked_traits_json=?, preferences_json=?, race=?, gender=?, appearance_json=?, intimate_memories_json=?, rel_history_json=?,
-                                       emotional_tone=?, open_thread=?, intimate_profile_json=?, household_role=?, updated_at=?
-                    WHERE id=?""",
-                (final_name, json.dumps(cur_info), current_score, cur_track, json.dumps(clean_traits), json.dumps(clean_prefs), cur_race, cur_gender, json.dumps(cur_app), json.dumps(cur_memories), json.dumps(cur_recent_memories), cur_emotional_tone, cur_open_thread, json.dumps(cur_prof), cur_hh_role, now, existing["id"])
+            _cur_info_json = json.dumps(cur_info)
+            _clean_traits_json = json.dumps(clean_traits)
+            _clean_prefs_json = json.dumps(clean_prefs)
+            _cur_app_json = json.dumps(cur_app)
+            _cur_mem_json = json.dumps(cur_memories)
+            _cur_rec_mem_json = json.dumps(cur_recent_memories)
+            _cur_prof_json = json.dumps(cur_prof)
+            _contacts_unchanged = (
+                existing_dict.get("name") == final_name
+                and existing_dict.get("basic_info_json") == _cur_info_json
+                and existing_dict.get("relationship_score") == current_score
+                and existing_track == cur_track
+                and existing_dict.get("unlocked_traits_json") == _clean_traits_json
+                and existing_dict.get("preferences_json") == _clean_prefs_json
+                and existing_dict.get("race") == cur_race
+                and existing_dict.get("gender") == cur_gender
+                and existing_dict.get("appearance_json") == _cur_app_json
+                and existing_dict.get("intimate_memories_json") == _cur_mem_json
+                and existing_dict.get("rel_history_json") == _cur_rec_mem_json
+                and existing_dict.get("emotional_tone") == cur_emotional_tone
+                and existing_dict.get("open_thread") == cur_open_thread
+                and existing_dict.get("intimate_profile_json") == _cur_prof_json
+                and existing_dict.get("household_role") == cur_hh_role
             )
-            if session_id and (cur_track == "romantic" or (cur_track == "platonic" and existing_track == "romantic")):
-                _sync_contact_track_to_social_graph(
-                    conn, session_id, final_npc_id, final_name, cur_track,
-                    score=current_score, gender=cur_gender, character_id=character_id,
+            if not _contacts_unchanged:
+                conn.execute(
+                    """UPDATE contacts SET name=?, basic_info_json=?, relationship_score=?,
+                                           track=?, unlocked_traits_json=?, preferences_json=?, race=?, gender=?, appearance_json=?, intimate_memories_json=?, rel_history_json=?,
+                                           emotional_tone=?, open_thread=?, intimate_profile_json=?, household_role=?, updated_at=?
+                        WHERE id=?""",
+                    (final_name, _cur_info_json, current_score, cur_track, _clean_traits_json, _clean_prefs_json, cur_race, cur_gender, _cur_app_json, _cur_mem_json, _cur_rec_mem_json, cur_emotional_tone, cur_open_thread, _cur_prof_json, cur_hh_role, now, existing["id"])
                 )
+                if session_id and (cur_track == "romantic" or (cur_track == "platonic" and existing_track == "romantic")):
+                    _sync_contact_track_to_social_graph(
+                        conn, session_id, final_npc_id, final_name, cur_track,
+                        score=current_score, gender=cur_gender, character_id=character_id,
+                    )
             return {
                 "id": existing["id"],
                 "session_id": session_id,
@@ -683,7 +708,7 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                 "open_thread": cur_open_thread,
                 "household_id": cur_hh_id,
                 "household_role": cur_hh_role,
-                "updated_at": now
+                "updated_at": existing_dict.get("updated_at") or now if _contacts_unchanged else now
             }
         else:
             final_npc_id = str(npc_id or name.lower().replace(" ", "_")).strip()
@@ -1018,18 +1043,27 @@ def ensure_scene_npcs_in_contacts(session_id: int, character_id: int = 0):
     ensuring_set = _get_ensuring_scene_set()
     if session_id in ensuring_set:
         return
+    cache_key = ("scene_npcs_ensured", int(session_id or 0), int(character_id or 0))
+    if session_id:
+        hit, _ = uow_cache_get(cache_key)
+        if hit:
+            return
     ensuring_set.add(session_id)
+    completed = False
     try:
         sess = db.get_session_meta(session_id)
         if not sess:
+            completed = True
             return
         current_npcs = sess.get("current_npcs") or []
         if not current_npcs:
+            completed = True
             return
 
         scen_key = sess.get("scenario", "fantasy")
         from content import scenario_data
         if not (scenario_data.is_mechanic_enabled(scen_key, "contact_list") or scenario_data.is_mechanic_enabled(scen_key, "relationship_meter")):
+            completed = True
             return
 
         import game_engine
@@ -1039,10 +1073,47 @@ def ensure_scene_npcs_in_contacts(session_id: int, character_id: int = 0):
             if game_engine._get_npc_name(npc)
         }
         with get_conn() as conn:
-            existing_rows = conn.execute(
-                "SELECT id, npc_id, name, basic_info_json FROM contacts WHERE session_id=?",
-                (session_id,),
-            ).fetchall()
+            slim_key = ("contacts_slim", int(session_id))
+            hit_slim, cached_slim = uow_cache_get(slim_key, conn=conn)
+            if hit_slim and isinstance(cached_slim, list):
+                existing_rows = cached_slim
+            else:
+                hit_full_c, cached_full_c = uow_cache_get(("contacts_complete_list", int(session_id), 0), conn=conn)
+                hit_c_list, cached_c_list = (
+                    uow_cache_get(("contacts", int(session_id), 0, True), conn=conn)
+                    if hit_full_c
+                    else (False, None)
+                )
+                if hit_c_list and isinstance(cached_c_list, list):
+                    existing_rows = [
+                        {
+                            "id": c.get("id"),
+                            "npc_id": c.get("npc_id"),
+                            "name": c.get("name"),
+                            "basic_info_dict": c.get("basic_info") if isinstance(c.get("basic_info"), dict) else {},
+                        }
+                        for c in cached_c_list
+                        if isinstance(c, dict)
+                    ]
+                    uow_cache_set(slim_key, uow_fast_copy(existing_rows), conn=conn)
+                else:
+                    raw_existing = conn.execute(
+                        "SELECT id, npc_id, name, basic_info_json FROM contacts WHERE session_id=?",
+                        (session_id,),
+                    ).fetchall()
+                    existing_rows = []
+                    for rr in raw_existing:
+                        try:
+                            b_parsed = json.loads(rr["basic_info_json"] or "{}")
+                        except Exception:
+                            b_parsed = {}
+                        existing_rows.append({
+                            "id": rr["id"],
+                            "npc_id": rr["npc_id"],
+                            "name": rr["name"],
+                            "basic_info_dict": b_parsed if isinstance(b_parsed, dict) else {},
+                        })
+                    uow_cache_set(slim_key, uow_fast_copy(existing_rows), conn=conn)
             existing_names = {str(r["name"]).strip().lower() for r in existing_rows if r["name"]}
             existing_ids = {str(r["npc_id"]).strip().lower() for r in existing_rows if r["npc_id"]}
             for r in existing_rows:
@@ -1050,8 +1121,8 @@ def ensure_scene_npcs_in_contacts(session_id: int, character_id: int = 0):
                 r_id = str(r["npc_id"] or "").strip().lower()
                 if r_name in present_lower_names or r_id in present_lower_names:
                     try:
-                        b_existing = json.loads(r["basic_info_json"] or "{}")
-                        if isinstance(b_existing, dict) and (not b_existing.get("met_in_person") or b_existing.get("offscreen_ripple_only")):
+                        b_existing = dict(r.get("basic_info_dict") or {})
+                        if not b_existing.get("met_in_person") or b_existing.get("offscreen_ripple_only"):
                             b_existing["met_in_person"] = True
                             b_existing.pop("offscreen_ripple_only", None)
                             conn.execute(
@@ -1068,6 +1139,7 @@ def ensure_scene_npcs_in_contacts(session_id: int, character_id: int = 0):
                 unadded.append(npc)
 
         if not unadded:
+            completed = True
             return
 
         enemies = sess.get("nearby_enemies", [])
@@ -1094,8 +1166,11 @@ def ensure_scene_npcs_in_contacts(session_id: int, character_id: int = 0):
                 genealogy.maybe_promote_scene_parent(session_id, n_name)
             except Exception:
                 pass
+        completed = True
     finally:
         ensuring_set.discard(session_id)
+        if completed and session_id:
+            uow_cache_set(cache_key, True)
 
 def _apply_contact_household_residence(session_id: int, d: dict, hh: dict, scen_key: str) -> None:
     rel = d.get("relations") if isinstance(d.get("relations"), dict) else {}
@@ -1122,6 +1197,133 @@ def _apply_contact_household_residence(session_id: int, d: dict, hh: dict, scen_
         rel["residence_location"] = hh["residence_location"]
         d["relations"] = rel
 
+def _load_contact_enrichment_bundle(
+    conn: sqlite3.Connection,
+    session_id: int,
+) -> tuple[str, str, dict[str, Any]]:
+    """Preloads scenario, narrative, school_directory, factions, and lorebook once per UoW for contact enrichment."""
+    if session_id:
+        hit, cached = uow_cache_get(("contact_enrichment_bundle", int(session_id)), conn=conn)
+        if hit:
+            return cached
+    scen_key = "fantasy"
+    scene_narrative = ""
+    anomalous_roster_by_key: dict[str, dict] = {}
+    try:
+        hit_cm, cached_cm = uow_cache_get(("session_contact_enrich_meta", int(session_id)), conn=conn)
+        extra_raw_val = None
+        if hit_cm and isinstance(cached_cm, tuple) and len(cached_cm) == 3:
+            scen_val, narr_val, extra_raw_val = cached_cm
+            scen_key = scen_val or "fantasy"
+            scene_narrative = narr_val or ""
+        else:
+            s_row = conn.execute(
+                "SELECT scenario, narrative, extra_json FROM sessions WHERE id=?",
+                (session_id,),
+            ).fetchone()
+            if s_row:
+                scen_key = s_row["scenario"] or "fantasy"
+                scene_narrative = s_row["narrative"] or ""
+                extra_raw_val = s_row["extra_json"]
+                if session_id:
+                    uow_cache_set(
+                        ("session_contact_enrich_meta", int(session_id)),
+                        (scen_key, scene_narrative, extra_raw_val or "{}"),
+                        conn=conn,
+                    )
+        if extra_raw_val:
+            try:
+                extra_data = json.loads(extra_raw_val) or {}
+            except Exception:
+                extra_data = {}
+            raw_ar = (
+                extra_data.get("anomalous_agent_roster")
+                if isinstance(extra_data, dict)
+                else None
+            )
+            if isinstance(raw_ar, list):
+                for ar in raw_ar:
+                    if not isinstance(ar, dict):
+                        continue
+                    ar_name = str(ar.get("name") or "").strip().lower()
+                    ar_nid = str(ar.get("npc_id") or "").strip().lower()
+                    if ar_name and ar_name not in anomalous_roster_by_key:
+                        anomalous_roster_by_key[ar_name] = ar
+                    if ar_nid and ar_nid not in anomalous_roster_by_key:
+                        anomalous_roster_by_key[ar_nid] = ar
+    except Exception:
+        pass
+
+    school_rows_cache: list[dict[str, Any]] = []
+    school_by_name: dict[str, dict[str, Any]] = {}
+    school_by_id: dict[str, dict[str, Any]] = {}
+    factions_cache: list[tuple[str, list]] = []
+    faction_names_cache: list[str] = []
+    lorebook_by_name: dict[str, dict[str, Any]] = {}
+    try:
+        from .rosters_snapshots import get_school_roster
+        school_rows_cache = [dict(sr) for sr in (get_school_roster(session_id) or [])]
+        for sr in school_rows_cache:
+            s_name = str(sr.get("name") or "").strip().lower()
+            s_nid = str(sr.get("npc_id") or "").strip().lower()
+            if s_name and s_name not in school_by_name:
+                school_by_name[s_name] = sr
+            if s_nid and s_nid not in school_by_id:
+                school_by_id[s_nid] = sr
+    except Exception:
+        school_rows_cache = []
+    try:
+        for fac in (get_factions(session_id) or []):
+            fac_name = str(fac.get("name") or "").strip()
+            if fac_name:
+                faction_names_cache.append(fac_name)
+            parsed_roster = fac.get("leadership_roster")
+            if parsed_roster is None:
+                try:
+                    parsed_roster = json.loads(fac.get("leadership_roster_json") or "[]")
+                except Exception:
+                    parsed_roster = []
+            if not isinstance(parsed_roster, list):
+                parsed_roster = []
+            factions_cache.append((fac_name, parsed_roster))
+    except Exception:
+        factions_cache = []
+        faction_names_cache = []
+    try:
+        from ..world.world_repo import _load_raw_lorebook
+        for lbr in (_load_raw_lorebook(session_id, conn=conn) or []):
+            if str(lbr.get("entity_type") or "").strip().lower() not in ("person", "npc", "character"):
+                continue
+            lb_name = str(lbr.get("name") or "").strip().lower()
+            if lb_name and lb_name not in lorebook_by_name:
+                lorebook_by_name[lb_name] = {
+                    "id": lbr.get("id"),
+                    "name": lbr.get("name"),
+                    "description": lbr.get("description"),
+                    "faction": lbr.get("faction"),
+                    "motivation": lbr.get("motivation"),
+                    "mannerisms": lbr.get("mannerisms"),
+                    "race": lbr.get("race"),
+                }
+    except Exception:
+        lorebook_by_name = {}
+
+    enrichment_ctx: dict[str, Any] = {
+        "school_rows": school_rows_cache,
+        "school_by_name": school_by_name,
+        "school_by_id": school_by_id,
+        "anomalous_roster_by_key": anomalous_roster_by_key,
+        "factions": factions_cache,
+        "faction_names": faction_names_cache,
+        "lorebook_by_name": lorebook_by_name,
+        "narrative_loaded": True,
+    }
+    bundle = (scen_key, scene_narrative, enrichment_ctx)
+    if session_id:
+        uow_cache_set(("contact_enrichment_bundle", int(session_id)), bundle, conn=conn)
+    return bundle
+
+
 def get_contacts(session_id: int, character_id: int = 0, resolve_relations: bool = True, ensure_scene: bool = True) -> list[dict]:
     import mechanics.characters.persona as persona
     import mechanics.intimacy as intimacy
@@ -1135,6 +1337,26 @@ def get_contacts(session_id: int, character_id: int = 0, resolve_relations: bool
     if ensure_scene:
         ensure_scene_npcs_in_contacts(session_id, character_id)
 
+    cache_key = ("contacts", int(session_id or 0), int(character_id or 0), bool(resolve_relations))
+    if session_id:
+        hit, cached = uow_cache_get(cache_key)
+        if hit:
+            return uow_fast_copy(cached)
+        if not resolve_relations:
+            hit_rel, cached_rel = uow_cache_get(("contacts", int(session_id or 0), int(character_id or 0), True))
+            if hit_rel:
+                return uow_fast_copy(cached_rel)
+        if character_id:
+            hit_comp, _ = uow_cache_get(("contacts_complete_list", int(session_id), 0))
+            if hit_comp:
+                hit_all_rel, cached_all_rel = uow_cache_get(("contacts", int(session_id), 0, True))
+                if hit_all_rel:
+                    filtered = [
+                        c for c in cached_all_rel
+                        if int(c.get("character_id") or 0) in (0, int(character_id))
+                    ]
+                    return uow_fast_copy(filtered)
+
     with get_conn() as conn:
         if character_id:
             rows = conn.execute(
@@ -1145,135 +1367,121 @@ def get_contacts(session_id: int, character_id: int = 0, resolve_relations: bool
                 "SELECT * FROM contacts WHERE session_id=? ORDER BY relationship_score DESC, updated_at DESC",
                 (session_id,)).fetchall()
 
-        scen_key = "fantasy"
-        scene_narrative = ""
-        anomalous_roster_by_key: dict[str, dict] = {}
-        try:
-            s_row = conn.execute(
-                "SELECT scenario, narrative, extra_json FROM sessions WHERE id=?",
-                (session_id,),
-            ).fetchone()
-            if s_row:
-                scen_key = s_row["scenario"] or "fantasy"
-                scene_narrative = s_row["narrative"] or ""
-                if s_row["extra_json"]:
-                    try:
-                        extra_data = json.loads(s_row["extra_json"]) or {}
-                    except Exception:
-                        extra_data = {}
-                    raw_ar = (
-                        extra_data.get("anomalous_agent_roster")
-                        if isinstance(extra_data, dict)
-                        else None
-                    )
-                    if isinstance(raw_ar, list):
-                        for ar in raw_ar:
-                            if not isinstance(ar, dict):
-                                continue
-                            ar_name = str(ar.get("name") or "").strip().lower()
-                            ar_nid = str(ar.get("npc_id") or "").strip().lower()
-                            if ar_name and ar_name not in anomalous_roster_by_key:
-                                anomalous_roster_by_key[ar_name] = ar
-                            if ar_nid and ar_nid not in anomalous_roster_by_key:
-                                anomalous_roster_by_key[ar_nid] = ar
-        except Exception:
-            pass
-
-        # Batch-load school_directory, factions, and lorebook once per get_contacts() call (O(1) enrichment)
-        school_rows_cache: list = []
-        school_by_name: dict[str, object] = {}
-        school_by_id: dict[str, object] = {}
-        factions_cache: list[tuple[str, list]] = []
-        faction_names_cache: list[str] = []
-        lorebook_by_name: dict[str, object] = {}
         if rows:
-            try:
-                school_rows_cache = conn.execute(
-                    """SELECT role, grade, club, clique, primary_facility, secondary_facility,
-                              personality_summary, race, gender, name, npc_id
-                       FROM school_directory
-                       WHERE session_id=?""",
-                    (session_id,),
-                ).fetchall()
-                for sr in school_rows_cache:
-                    s_name = str(sr["name"] or "").strip().lower()
-                    s_nid = str(sr["npc_id"] or "").strip().lower()
-                    if s_name and s_name not in school_by_name:
-                        school_by_name[s_name] = sr
-                    if s_nid and s_nid not in school_by_id:
-                        school_by_id[s_nid] = sr
-            except Exception:
-                school_rows_cache = []
-            try:
-                fac_rows = conn.execute(
-                    "SELECT name, leadership_roster_json FROM factions WHERE session_id=?",
-                    (session_id,),
-                ).fetchall()
-                for fr in fac_rows:
-                    fac_name = (fr["name"] or "").strip()
-                    if fac_name:
-                        faction_names_cache.append(fac_name)
-                    try:
-                        parsed_roster = json.loads(fr["leadership_roster_json"] or "[]")
-                    except Exception:
-                        parsed_roster = []
-                    if not isinstance(parsed_roster, list):
-                        parsed_roster = []
-                    factions_cache.append((fac_name, parsed_roster))
-            except Exception:
-                factions_cache = []
-                faction_names_cache = []
-            try:
-                lb_rows = conn.execute(
-                    """SELECT id, name, description, faction, motivation, mannerisms, race
-                       FROM lorebook
-                       WHERE session_id=? AND lower(entity_type) IN ('person', 'npc', 'character')""",
-                    (session_id,),
-                ).fetchall()
-                for lbr in lb_rows:
-                    lb_name = str(lbr["name"] or "").strip().lower()
-                    if lb_name and lb_name not in lorebook_by_name:
-                        lorebook_by_name[lb_name] = lbr
-            except Exception:
-                lorebook_by_name = {}
+            scen_key, scene_narrative, enrichment_ctx = _load_contact_enrichment_bundle(conn, session_id)
+        else:
+            scen_key = "fantasy"
+            scene_narrative = ""
+            enrichment_ctx = {
+                "school_rows": [],
+                "school_by_name": {},
+                "school_by_id": {},
+                "anomalous_roster_by_key": {},
+                "factions": [],
+                "faction_names": [],
+                "lorebook_by_name": {},
+                "narrative_loaded": True,
+            }
 
-        enrichment_ctx = {
-            "school_rows": school_rows_cache,
-            "school_by_name": school_by_name,
-            "school_by_id": school_by_id,
-            "anomalous_roster_by_key": anomalous_roster_by_key,
-            "factions": factions_cache,
-            "faction_names": faction_names_cache,
-            "lorebook_by_name": lorebook_by_name,
-            "narrative_loaded": True,
-        }
-
-        # Batch-load all intimate_events and households for this session in 2 queries (eliminating N+1 queries)
+        # Batch-load all intimate_events and households for this session (sharing session_intimate_events_bundle with ledger)
         events_by_char: dict[str, list[dict]] = {}
         try:
-            ev_rows = conn.execute(
-                "SELECT * FROM intimate_events WHERE session_id = ? ORDER BY turn_number ASC, id ASC",
-                (session_id,)
-            ).fetchall()
-            for er in ev_rows:
-                ed = dict(er)
-                ed["is_physical"] = bool(ed.get("is_physical", 1))
-                ed["is_secret_affair"] = bool(ed.get("is_secret_affair", 0))
-                ck = str(ed.get("character_id") or "").strip().lower()
-                if ck:
-                    events_by_char.setdefault(ck, []).append(ed)
+            hit_ce, cached_ce = uow_cache_get(("contacts_intimate_events_by_char", int(session_id)), conn=conn)
+            if hit_ce and isinstance(cached_ce, dict):
+                events_by_char = cached_ce
+            else:
+                hit_lb, lb_bundle = uow_cache_get(("session_intimate_events_bundle", int(session_id)), conn=conn)
+                if hit_lb and isinstance(lb_bundle, tuple) and len(lb_bundle) == 3:
+                    _, _, raw_ev_map = lb_bundle
+                    indexed_evs: dict[int, dict[str, Any]] = {}
+                    for ev_list in raw_ev_map.values():
+                        for ev_idx, raw_ed in ev_list:
+                            if ev_idx not in indexed_evs:
+                                indexed_evs[ev_idx] = raw_ed
+                    for ev_idx in sorted(indexed_evs):
+                        ed = dict(indexed_evs[ev_idx])
+                        ed["is_physical"] = bool(ed.get("is_physical", 1))
+                        ed["is_secret_affair"] = bool(ed.get("is_secret_affair", 0))
+                        ck = str(ed.get("character_id") or "").strip().lower()
+                        if ck:
+                            events_by_char.setdefault(ck, []).append(ed)
+                else:
+                    hit_re, raw_ev_list = uow_cache_get(("raw_session_intimate_events", int(session_id)), conn=conn)
+                    if not (hit_re and isinstance(raw_ev_list, list)):
+                        ev_rows = conn.execute(
+                            "SELECT * FROM intimate_events WHERE session_id = ? ORDER BY turn_number ASC, id ASC",
+                            (session_id,),
+                        ).fetchall()
+                        raw_ev_list = [dict(er) for er in ev_rows]
+                        if session_id:
+                            uow_cache_set(("raw_session_intimate_events", int(session_id)), raw_ev_list, conn=conn)
+                    raw_ev_by_char: dict[str, list[tuple[int, dict[str, Any]]]] = {}
+                    for ev_idx, raw_ed in enumerate(raw_ev_list):
+                        raw_ck = str(raw_ed.get("character_id") or "")
+                        raw_ev_by_char.setdefault(raw_ck, []).append((ev_idx, raw_ed))
+                        ed = dict(raw_ed)
+                        ed["is_physical"] = bool(ed.get("is_physical", 1))
+                        ed["is_secret_affair"] = bool(ed.get("is_secret_affair", 0))
+                        ck = raw_ck.strip().lower()
+                        if ck:
+                            events_by_char.setdefault(ck, []).append(ed)
+                    if not character_id and session_id:
+                        aliases_by_exact: dict[str, set[str]] = {}
+                        aliases_by_name_low: dict[str, set[str]] = {}
+                        for cr in rows:
+                            aset: set[str] = set()
+                            c_id_s = str(cr["id"]) if cr["id"] else ""
+                            c_nid_s = str(cr["npc_id"] or "")
+                            c_nm_low = str(cr["name"] or "").lower()
+                            if c_id_s:
+                                aset.add(c_id_s)
+                            if c_nid_s:
+                                aset.add(c_nid_s)
+                            if not aset:
+                                continue
+                            if c_id_s:
+                                aliases_by_exact.setdefault(c_id_s, set()).update(aset)
+                            if c_nid_s:
+                                aliases_by_exact.setdefault(c_nid_s, set()).update(aset)
+                            if c_nm_low:
+                                aliases_by_name_low.setdefault(c_nm_low, set()).update(aset)
+                        uow_cache_set(
+                            ("session_intimate_events_bundle", int(session_id)),
+                            (aliases_by_exact, aliases_by_name_low, raw_ev_by_char),
+                            conn=conn,
+                        )
+                if session_id:
+                    uow_cache_set(
+                        ("contacts_intimate_events_by_char", int(session_id)),
+                        uow_fast_copy(events_by_char),
+                        conn=conn,
+                    )
         except Exception:
             events_by_char = {}
 
         households_by_id: dict[int, dict] = {}
         if resolve_relations:
-            try:
-                hh_rows = conn.execute("SELECT * FROM households WHERE session_id = ?", (session_id,)).fetchall()
-                for hr in hh_rows:
-                    parsed_hh = _parse_household_row(hr)
-                    households_by_id[int(parsed_hh["id"])] = parsed_hh
-            except Exception:
-                households_by_id = {}
+            hit_hh, cached_hh = uow_cache_get(("session_households_by_id", int(session_id)), conn=conn)
+            if hit_hh and isinstance(cached_hh, dict):
+                households_by_id = {hk: uow_fast_copy(hv) for hk, hv in cached_hh.items()}
+            else:
+                try:
+                    hh_rows = conn.execute("SELECT * FROM households WHERE session_id = ?", (session_id,)).fetchall()
+                    hh_snap: dict[int, dict] = {}
+                    for hr in hh_rows:
+                        parsed_hh = _parse_household_row(hr)
+                        hh_pk = int(parsed_hh["id"])
+                        households_by_id[hh_pk] = parsed_hh
+                        hh_copy = uow_fast_copy(parsed_hh)
+                        hh_snap[hh_pk] = hh_copy
+                        uow_cache_set(("household_by_id", hh_pk), hh_copy, conn=conn)
+                    uow_cache_set(
+                        ("session_households_by_id", int(session_id)),
+                        hh_snap,
+                        conn=conn,
+                    )
+                except Exception:
+                    households_by_id = {}
 
         contacts = []
         seen_keys = set()
@@ -1500,13 +1708,59 @@ def get_contacts(session_id: int, character_id: int = 0, resolve_relations: bool
             contacts.append(d)
 
     if resolve_relations:
+        members_by_hh: dict[int, list[dict]] | None = None
+        if not character_id and rows:
+            grouped_rows: dict[int, list[sqlite3.Row | dict]] = {}
+            for mr in rows:
+                hh_val = mr["household_id"]
+                if hh_val:
+                    grouped_rows.setdefault(int(hh_val), []).append(mr)
+            members_by_hh = {
+                hh_k: [_parse_contact_member_row(mr) for mr in sorted(hh_rows, key=lambda x: int(x["id"] or 0))]
+                for hh_k, hh_rows in grouped_rows.items()
+            }
+            for hh_k, hh_members in members_by_hh.items():
+                uow_cache_set(("household_members", hh_k), uow_fast_copy(hh_members))
+        elif session_id and any(d.get("household_id") for d in contacts):
+            needed_hh = {int(d["household_id"]) for d in contacts if d.get("household_id")}
+            members_by_hh = {}
+            missing_hh = False
+            for hh_k in needed_hh:
+                hit_hm, cached_hm = uow_cache_get(("household_members", hh_k))
+                if hit_hm and isinstance(cached_hm, list):
+                    members_by_hh[hh_k] = uow_fast_copy(cached_hm)
+                else:
+                    missing_hh = True
+            if missing_hh:
+                try:
+                    with get_conn() as conn_hh:
+                        all_hh_rows = conn_hh.execute(
+                            "SELECT * FROM contacts WHERE session_id=? AND household_id IS NOT NULL ORDER BY id ASC",
+                            (session_id,),
+                        ).fetchall()
+                    grouped_all: dict[int, list[dict]] = {}
+                    for mr in all_hh_rows:
+                        hv = mr["household_id"]
+                        if hv:
+                            grouped_all.setdefault(int(hv), []).append(_parse_contact_member_row(mr))
+                    for hh_k, hh_members in grouped_all.items():
+                        uow_cache_set(("household_members", hh_k), uow_fast_copy(hh_members), conn=conn_hh)
+                        members_by_hh[hh_k] = hh_members
+                except Exception:
+                    pass
         for d in contacts:
             if d.get("household_id"):
                 import mechanics.characters.genealogy as genealogy
                 hh_id_int = int(d["household_id"])
                 hh = households_by_id.get(hh_id_int) or get_household_by_id(hh_id_int)
                 if hh:
-                    hydrated_hh = genealogy._hydrate_household_entity(hh, d, scen_key)
+                    preloaded_m = members_by_hh.get(hh_id_int) if members_by_hh is not None else None
+                    hydrated_hh = genealogy._hydrate_household_entity(
+                        hh,
+                        d,
+                        scen_key,
+                        preloaded_members=preloaded_m,
+                    )
                     if not isinstance(d.get("relations"), dict):
                         d["relations"] = {}
                     d["relations"]["family"] = genealogy.build_family_tree_from_household(
@@ -1532,6 +1786,23 @@ def get_contacts(session_id: int, character_id: int = 0, resolve_relations: bool
                 finally:
                     resolving_set.discard(session_id)
 
+    if session_id:
+        snap_contacts = uow_fast_copy(contacts)
+        uow_cache_set(cache_key, snap_contacts)
+        if resolve_relations:
+            by_key: dict[str, dict] = {}
+            for c_item in snap_contacts:
+                nid_k = str(c_item.get("npc_id") or "").strip().lower()
+                nm_k = str(c_item.get("name") or "").strip().lower()
+                if nid_k and nid_k not in by_key:
+                    by_key[nid_k] = c_item
+                if nm_k and nm_k not in by_key:
+                    by_key[nm_k] = c_item
+            uow_cache_set(("contacts_by_key", int(session_id), int(character_id or 0)), by_key)
+            uow_cache_set(
+                ("contacts_complete_list", int(session_id), int(character_id or 0)),
+                sorted(snap_contacts, key=lambda c: int(c.get("id") or 0), reverse=True),
+            )
     return contacts
 
 def update_contact_score(session_id: int, npc_id: str, new_score: int, character_id: int = 0):
@@ -1799,6 +2070,40 @@ def update_contact_status_effects(session_id: int, npc_id: str, character_id: in
         )
         return cursor.rowcount > 0
 
+def _contact_matches_like_fallback(
+    c_item: dict,
+    clean_id: str,
+    clean_name: str,
+    character_id: int,
+) -> bool | None:
+    """Evaluates SQLite LIKE fallback predicates on a cached contact (`None` defers to SQL)."""
+    if "%" in clean_id or "%" in clean_name:
+        return None
+    if character_id and int(c_item.get("character_id") or 0) not in (0, character_id):
+        return False
+    c_nid = str(c_item.get("npc_id") or "").lower()
+    c_nm = str(c_item.get("name") or "").lower()
+    if "%" in c_nm or "_" in c_nm:
+        return None
+    if "_" in clean_id:
+        if len(c_nid) > len(clean_id) and all(a == "_" or a == b for a, b in zip(clean_id, c_nid)):
+            return True
+    elif len(c_nid) > len(clean_id) and c_nid.startswith(clean_id):
+        return True
+    if "_" in clean_name:
+        if (
+            len(c_nm) > len(clean_name)
+            and c_nm[len(clean_name)] == " "
+            and all(a == "_" or a == b for a, b in zip(clean_name, c_nm))
+        ):
+            return True
+    elif c_nm.startswith(f"{clean_name} "):
+        return True
+    if c_nm and clean_name.startswith(c_nm):
+        return True
+    return False
+
+
 def get_contact(session_id: int, npc_id: str, character_id: int = 0) -> dict | None:
     # If caller passed (session_id, character_id: int, npc_id: str) in reverse order
     if isinstance(npc_id, int) and isinstance(character_id, str):
@@ -1808,6 +2113,67 @@ def get_contact(session_id: int, npc_id: str, character_id: int = 0) -> dict | N
     clean_id = str(npc_id or "").strip().lower().replace(" ", "_")
     clean_name = str(npc_id or "").strip().lower()
     character_id = int(character_id or 0)
+    cache_key = ("contact", int(session_id or 0), clean_id, character_id)
+    if session_id and clean_id:
+        hit, cached = uow_cache_get(cache_key)
+        if hit:
+            return uow_fast_copy(cached)
+        hit_bk, bk_map = uow_cache_get(("contacts_by_key", int(session_id), character_id))
+        if hit_bk and isinstance(bk_map, dict):
+            c_match = bk_map.get(clean_id) or bk_map.get(clean_name)
+            if c_match is not None and (
+                c_match.get("household_id")
+                or (c_match.get("relations") or {}).get("family")
+                or is_in_readonly_uow()
+            ):
+                return uow_fast_copy(c_match)
+        if character_id:
+            hit_bk0, bk_map0 = uow_cache_get(("contacts_by_key", int(session_id), 0))
+            if hit_bk0 and isinstance(bk_map0, dict):
+                c_match0 = bk_map0.get(clean_id) or bk_map0.get(clean_name)
+                if (
+                    c_match0 is not None
+                    and int(c_match0.get("character_id") or 0) in (0, character_id)
+                    and (
+                        c_match0.get("household_id")
+                        or (c_match0.get("relations") or {}).get("family")
+                        or is_in_readonly_uow()
+                    )
+                ):
+                    return uow_fast_copy(c_match0)
+        hit_cl, cl_list = uow_cache_get(("contacts_complete_list", int(session_id), character_id))
+        if not hit_cl and character_id:
+            hit_cl, cl_list = uow_cache_get(("contacts_complete_list", int(session_id), 0))
+        if hit_cl and isinstance(cl_list, list):
+            can_short_circuit = True
+            matched_cl: dict | None = None
+            for cl_item in cl_list:
+                # Exact name/npc_id match respecting SQLite id DESC ordering when bk_map didn't return early
+                cl_nid = str(cl_item.get("npc_id") or "")
+                cl_nm = str(cl_item.get("name") or "").lower()
+                cid_ok = (not character_id) or (int(cl_item.get("character_id") or 0) in (0, character_id))
+                if cid_ok and (cl_nid == clean_id or cl_nm == clean_name):
+                    matched_cl = cl_item
+                    break
+            if matched_cl is None:
+                for cl_item in cl_list:
+                    m_res = _contact_matches_like_fallback(cl_item, clean_id, clean_name, character_id)
+                    if m_res is None:
+                        can_short_circuit = False
+                        break
+                    if m_res:
+                        matched_cl = cl_item
+                        break
+            if can_short_circuit:
+                if matched_cl is None:
+                    uow_cache_set(cache_key, None)
+                    return None
+                if (
+                    matched_cl.get("household_id")
+                    or (matched_cl.get("relations") or {}).get("family")
+                    or is_in_readonly_uow()
+                ):
+                    return uow_fast_copy(matched_cl)
     with get_conn() as conn:
         if character_id:
             r = conn.execute(
@@ -1830,6 +2196,8 @@ def get_contact(session_id: int, npc_id: str, character_id: int = 0) -> dict | N
                        ORDER BY id DESC LIMIT 1""",
                     (session_id, f"{clean_id}_%", f"{clean_name} %", clean_name)).fetchone()
     if not r:
+        if session_id and clean_id:
+            uow_cache_set(cache_key, None)
         return None
     d = dict(r)
     try:
@@ -1837,19 +2205,12 @@ def get_contact(session_id: int, npc_id: str, character_id: int = 0) -> dict | N
     except Exception:
         raw_info = {}
 
-    scen_key = "fantasy"
-    scene_narrative = ""
     with get_conn() as conn:
-        try:
-            s_row = conn.execute("SELECT scenario, narrative FROM sessions WHERE id=?", (session_id,)).fetchone()
-            if s_row:
-                scen_key = s_row["scenario"] or "fantasy"
-                scene_narrative = s_row["narrative"] or ""
-        except Exception:
-            pass
+        scen_key, scene_narrative, enrichment_ctx = _load_contact_enrichment_bundle(conn, session_id)
         enriched_info = _enrich_contact_basic_info(
             conn, session_id, d.get("name", ""), raw_info,
-            scenario=scen_key, narrative_text=scene_narrative
+            scenario=scen_key, narrative_text=scene_narrative,
+            preloaded_enrichment=enrichment_ctx,
         )
     d["basic_info"] = enriched_info
     try:
@@ -1937,12 +2298,8 @@ def get_contact(session_id: int, npc_id: str, character_id: int = 0) -> dict | N
 
     from mechanics.intimacy.ledger import get_intimate_events
     char_ref = str(d.get("npc_id") or d["id"])
-    evs = get_intimate_events(session_id, char_ref)
-    if d.get("id") and str(d["id"]) != char_ref:
-        seen_ev_ids = {e.get("id") for e in evs if e.get("id")}
-        for extra_ev in get_intimate_events(session_id, str(d["id"])):
-            if extra_ev.get("id") not in seen_ev_ids:
-                evs.append(extra_ev)
+    extra_refs = [str(d["id"])] if (d.get("id") and str(d["id"]) != char_ref) else None
+    evs = get_intimate_events(session_id, char_ref, extra_ids=extra_refs)
     past_evs = [e for e in evs if e.get("event_origin") == "past_history" or e.get("turn_number") == 0]
     game_evs = [e for e in evs if e.get("event_origin") == "gameplay" or e.get("turn_number", 0) > 0]
     d["past_intimate_events"] = past_evs
@@ -2067,6 +2424,8 @@ def get_contact(session_id: int, npc_id: str, character_id: int = 0) -> dict | N
 
     d["status_effects"] = (d.get("basic_info") or {}).get("status_effects") or []
     _apply_child_contact_read_guard(d, scen_key)
+    if session_id and clean_id:
+        uow_cache_set(cache_key, uow_fast_copy(d))
     return d
 
 def update_relationship_score(session_id: int, npc_id: str, delta_score: int, character_id: int = 0) -> dict | None:

@@ -24,7 +24,7 @@ from .milestones_quests import _status_effect_text
 log = logging.getLogger(__name__)
 
 
-def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, outcome: dict, mp_already_spent: dict, scen_key: str, is_combat: bool, items_gained_by_user: dict, actions: list | None = None):
+def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, outcome: dict, mp_already_spent: dict, scen_key: str, is_combat: bool, items_gained_by_user: dict, actions: list | None = None, deferred_regen_targets: list | None = None, deferred_tail_writes: list | None = None):
     """Deterministic Reducer for Character HP/MP, Gold Closed-Loop, Consumables, Status Effects, and Loot."""
     from mechanics.phone import scenario_has_smartphone
     from mechanics.intimacy.intimate_excitement import is_intimate_action_label
@@ -44,6 +44,9 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
                     str(c_it["item_name"]).strip().lower()
                 )
 
+    _can_defer_consumable_rem = deferred_tail_writes is not None and not (
+        isinstance(outcome, dict) and (outcome.get("fulfilled_commitments") or outcome.get("epistemic_signal"))
+    )
     for rem in (pre_vit.get("staged_consumable_removals") or []):
         if not isinstance(rem, dict):
             continue
@@ -51,10 +54,42 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
         r_id = rem.get("item_id")
         r_name = str(rem.get("item_name") or "").strip()
         if r_uid:
-            if r_id:
-                db.remove_item(r_uid, int(r_id))
-            elif r_name:
-                db.remove_item_by_name(r_uid, r_name)
+            if _can_defer_consumable_rem:
+                _rm_char: dict | None = None
+                for _p_entry_rm in (party or ()):
+                    if isinstance(_p_entry_rm, (tuple, list)) and len(_p_entry_rm) >= 2:
+                        _pc_rm, _pinv_rm = _p_entry_rm[0], _p_entry_rm[1]
+                        if (
+                            isinstance(_pc_rm, dict)
+                            and _pc_rm.get("user_id") is not None
+                            and int(_pc_rm["user_id"]) == r_uid
+                        ):
+                            _rm_char = dict(_pc_rm)
+                            if isinstance(_pinv_rm, list):
+                                _r_name_low = r_name.lower()
+                                for _idx_rm, _it_rm in enumerate(_pinv_rm):
+                                    if not isinstance(_it_rm, dict):
+                                        continue
+                                    if r_id and _it_rm.get("id") is not None and int(_it_rm["id"]) == int(r_id):
+                                        _pinv_rm.pop(_idx_rm)
+                                        break
+                                    if _r_name_low and str(_it_rm.get("name") or _it_rm.get("item_name") or "").strip().lower() == _r_name_low:
+                                        _pinv_rm.pop(_idx_rm)
+                                        break
+                            break
+                if r_id:
+                    deferred_tail_writes.append(
+                        ("callable", lambda _u=r_uid, _iid=int(r_id), _ch=_rm_char, _sid=session_id: db.remove_item(_u, _iid, char=_ch, session_id=_sid))
+                    )
+                elif r_name:
+                    deferred_tail_writes.append(
+                        ("callable", lambda _u=r_uid, _nm=r_name, _ch=_rm_char, _sid=session_id: db.remove_item_by_name(_u, _nm, char=_ch, session_id=_sid))
+                    )
+            else:
+                if r_id:
+                    db.remove_item(r_uid, int(r_id))
+                elif r_name:
+                    db.remove_item_by_name(r_uid, r_name)
             if r_name:
                 already_removed_consumable_names_by_uid.setdefault(r_uid, []).append(r_name.lower())
 
@@ -338,15 +373,10 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
           elif temp_hp_delta < 0:
               temp_hp_delta = 0
 
-      db.apply_hp_mp_delta(
-          user_id,
-          hp_delta,
-          mp_delta,
-          gold_delta,
-          temp_hp_delta,
-          character_id=char.get("id"),
-          session_id=session_id,
-      )
+      _hp_delta_for_tail = hp_delta
+      _mp_delta_for_tail = mp_delta
+      _gold_delta_for_tail = gold_delta
+      _temp_hp_delta_for_tail = temp_hp_delta
 
       gained = co.get("items_gained", []) or []
       is_game_turn = bool(session_id and session)
@@ -610,12 +640,109 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
           ]
           if not any("exhausted" in _status_effect_text(s).lower() or "recovering" in _status_effect_text(s).lower() for s in cleaned_status):
               cleaned_status.append("Exhausted / Recovering")
-      db.set_status_effects(user_id, cleaned_status, session_id=session_id, character_id=char.get("id"))
-      if isinstance(char, dict):
-          char["status_effects"] = list(cleaned_status)
-      co["status_effects"] = list(cleaned_status)
+      _pre_soc_chk = (outcome.get("_pre_turn_social") if isinstance(outcome, dict) else None) or (
+          session.get("_pre_turn_social_res") if isinstance(session, dict) else None
+      ) or {}
+      _has_delayed_gold_deduct = isinstance(_pre_soc_chk, dict) and (
+          any(
+              isinstance(_op, dict) and int(_op.get("gold_deduct_amount") or 0) > 0
+              for _op in (_pre_soc_chk.get("staged_commitment_ops") or [])
+          )
+          or any(
+              isinstance(_op, dict)
+              and str(_op.get("action_subtype") or _op.get("sub_intent") or "").strip().lower() == "hush_bribe"
+              and int(_op.get("hush_gold") or _op.get("gold_spent") or 0) > 0
+              for _op in (_pre_soc_chk.get("epistemic_actions") or [])
+          )
+      )
+      _can_defer_vitals = (
+          deferred_tail_writes is not None
+          and not scenario_data.is_anomalous_incursions_scenario(scen_key)
+          and not _has_delayed_gold_deduct
+          and not any(
+              isinstance(_va, dict) and str(_va.get("intent") or "").strip().lower() == "party_recruit"
+              for _va in (actions or ())
+          )
+      )
+      _did_defer_vitals = False
+      if _can_defer_vitals and isinstance(char, dict) and char.get("id"):
+          _cur_thp_v = int(char.get("temp_hp", 0) or 0)
+          _cur_hp_v = int(char.get("hp", 0) or 0)
+          _cur_max_hp_v = int(char.get("max_hp", 100) or 100)
+          _cur_mp_v = int(char.get("mp", 0) or 0)
+          _cur_max_mp_v = int(char.get("max_mp", 50) or 50)
+          _cur_gold_v = int(char.get("gold", 0) or 0)
+          if _hp_delta_for_tail < 0:
+              _dmg_v = abs(_hp_delta_for_tail)
+              if _cur_thp_v >= _dmg_v:
+                  _proj_thp = _cur_thp_v - _dmg_v
+                  _proj_hp = _cur_hp_v
+              else:
+                  _rem_v = _dmg_v - _cur_thp_v
+                  _proj_thp = 0
+                  _proj_hp = max(0, min(_cur_max_hp_v, _cur_hp_v - _rem_v))
+          else:
+              _proj_thp = _cur_thp_v
+              _proj_hp = max(0, min(_cur_max_hp_v, _cur_hp_v + _hp_delta_for_tail))
+          if _temp_hp_delta_for_tail != 0:
+              if _temp_hp_delta_for_tail > 0:
+                  _proj_thp = max(_cur_thp_v, _temp_hp_delta_for_tail)
+              else:
+                  _proj_thp = max(0, _proj_thp + _temp_hp_delta_for_tail)
+          _proj_mp = max(0, min(_cur_max_mp_v, _cur_mp_v + _mp_delta_for_tail))
+          _proj_gold = max(0, _cur_gold_v + _gold_delta_for_tail)
+          if _proj_hp > 0:
+              _did_defer_vitals = True
+              _pre_char_copy = dict(char)
+              char["status_effects"] = list(cleaned_status)
+              char["hp"] = _proj_hp
+              char["temp_hp"] = _proj_thp
+              char["mp"] = _proj_mp
+              char["gold"] = _proj_gold
+              co["status_effects"] = list(cleaned_status)
+              deferred_tail_writes.append(
+                  ("vitals_status", (user_id, list(cleaned_status), session_id, char.get("id")))
+              )
+              if (
+                  (_proj_hp, _proj_thp, _proj_mp, _proj_gold) != (_cur_hp_v, _cur_thp_v, _cur_mp_v, _cur_gold_v)
+                  or any(_d != 0 for _d in (_hp_delta_for_tail, _mp_delta_for_tail, _gold_delta_for_tail, _temp_hp_delta_for_tail))
+              ):
+                  deferred_tail_writes.append((
+                      "vitals_hp_mp",
+                      (
+                          user_id,
+                          _hp_delta_for_tail,
+                          _mp_delta_for_tail,
+                          _gold_delta_for_tail,
+                          _temp_hp_delta_for_tail,
+                          session_id,
+                          char.get("id"),
+                          _pre_char_copy,
+                      ),
+                  ))
+      if not _did_defer_vitals:
+          db.set_status_effects(user_id, cleaned_status, session_id=session_id, character_id=char.get("id"))
+          if isinstance(char, dict):
+              char["status_effects"] = list(cleaned_status)
+          co["status_effects"] = list(cleaned_status)
+          updated_vit_char = db.apply_hp_mp_delta(
+              user_id,
+              _hp_delta_for_tail,
+              _mp_delta_for_tail,
+              _gold_delta_for_tail,
+              _temp_hp_delta_for_tail,
+              character_id=char.get("id"),
+              session_id=session_id,
+          )
+          if isinstance(char, dict) and isinstance(updated_vit_char, dict):
+              for _vk in ("hp", "mp", "gold", "temp_hp"):
+                  if _vk in updated_vit_char:
+                      char[_vk] = updated_vit_char[_vk]
       if not is_combat:
-          db.apply_turn_regen(user_id, session_id=session_id, character_id=char.get("id"))
+          if deferred_regen_targets is not None:
+              deferred_regen_targets.append((user_id, session_id, char.get("id")))
+          else:
+              db.apply_turn_regen(user_id, session_id=session_id, character_id=char.get("id"))
 
 def _reduce_factions(session_id: int, session: dict, outcome: dict, party: list, first_char_id: int):
     """Extracted Phase 2B Reducer for Faction Discoveries and Promotions."""

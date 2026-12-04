@@ -12,6 +12,7 @@ with additive modifiers derived from the 5 core character dimensions:
 5. Intimate Preferences & Erotic Openness
 """
 
+import functools
 import re
 import logging
 from typing import Dict, Any, List, Tuple
@@ -53,11 +54,21 @@ PRYING_INQUIRY_KEYWORDS = (
 )
 
 
+@functools.lru_cache(maxsize=512)
+def _compiled_word_pattern(tr_low: str) -> re.Pattern[str]:
+    return re.compile(r"\b" + re.escape(tr_low) + r"\b", re.IGNORECASE)
+
+
 def _matches_pattern(trigger: str, text: str) -> bool:
     if not trigger or not text:
         return False
     tr = trigger.strip()
-    return bool(re.search(r'\b' + re.escape(tr) + r'\b', text, re.IGNORECASE))
+    if not tr:
+        return False
+    tr_low = tr.lower()
+    if tr_low not in text.lower():
+        return False
+    return bool(_compiled_word_pattern(tr_low).search(text))
 
 
 def _calculate_gift_affinity(item_name: str, p_clean: str) -> Tuple[int, str]:

@@ -1552,6 +1552,7 @@ def finalize_v50_social_turn(
     latest_mood: dict[str, Any] | None,
     is_intimate_turn: bool,
     turn_number: int,
+    snapshot_db: bool = True,
 ) -> None:
     """Drains Composure for non-contact partners (Merchants/Faculty), attaches UI mood/pills, and snapshots turn."""
     if not session_id:
@@ -1618,4 +1619,5 @@ def finalize_v50_social_turn(
         session["social_feedback_pills"] = dedup_pills
         session["active_dialogue_mood"] = outcome["active_dialogue_mood"]
 
-    db.snapshot_session_social_state_for_turn(session_id, turn_number)
+    if snapshot_db:
+        db.snapshot_session_social_state_for_turn(session_id, turn_number)

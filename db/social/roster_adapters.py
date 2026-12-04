@@ -34,10 +34,11 @@ ALLOWED_SHIFT_PROFILES: frozenset[str] = frozenset(
 ALLOWED_STAFF_STATUSES: frozenset[str] = frozenset({"active", "dead", "arrested", "in_party"})
 
 _STUDENT_GRADE_TOKENS = frozenset({"freshman", "sophomore", "junior", "senior", "student"})
+_SLUGIFY_NPC_ID_RE = re.compile(r"[^a-z0-9]+")
 
 
 def slugify_npc_id(raw: Any) -> str:
-    return re.sub(r"[^a-z0-9]+", "_", str(raw or "").strip().lower()).strip("_")
+    return _SLUGIFY_NPC_ID_RE.sub("_", str(raw or "").strip().lower()).strip("_")
 
 
 def clamp_affinity(val: Any) -> int:

@@ -22,6 +22,13 @@ _GENERIC_EXAMINE_LABEL_RE = re.compile(
 )
 
 
+_LEADING_NON_ALNUM_RE = re.compile(r"^[^a-z0-9]+")
+_LEADING_EMOJI_TAG_RE = re.compile(
+    r"^(?:[\U00010000-\U0010ffff\u2600-\u27bf\u2300-\u23ff\u2b50\u2b55\u200d\ufe0f\s]+|\s*\[[A-Za-z0-9/: _'\",-]+\]\s*)+"
+)
+_NON_ALNUM_WS_RE = re.compile(r"[^a-z0-9\s]")
+
+
 def _is_generic_examine_choice(choice: dict, label_str: str) -> bool:
     """Returns True for generic room/surroundings observe choices replaced by zero-turn Examine."""
     if not isinstance(choice, dict):
@@ -36,7 +43,7 @@ def _is_generic_examine_choice(choice: dict, label_str: str) -> bool:
         or str(choice.get("sub_intent") or "").lower() in ("deduce_clues", "pickup_item")
     ):
         return False
-    lbl_clean = re.sub(r"^[^a-z0-9]+", "", str(label_str or "").strip().lower())
+    lbl_clean = _LEADING_NON_ALNUM_RE.sub("", str(label_str or "").strip().lower())
     if not lbl_clean:
         return False
     if _GENERIC_EXAMINE_LABEL_RE.search(lbl_clean):
@@ -91,16 +98,12 @@ def _safe_int(val, default=None) -> int | None:
 def _strip_leading_emojis(text: str) -> str:
     if not text:
         return ""
-    cleaned = re.sub(
-        "^(?:[\U00010000-\U0010ffff\u2600-\u27bf\u2300-\u23ff\u2b50\u2b55\u200d\ufe0f\\s]+|\\s*\\[[A-Za-z0-9/: _'\",-]+\\]\\s*)+",
-        "",
-        str(text),
-    ).strip()
+    cleaned = _LEADING_EMOJI_TAG_RE.sub("", str(text)).strip()
     return cleaned if cleaned else str(text).strip()
 
 
 def _norm_name(name: str) -> str:
-    return re.sub(r"[^a-z0-9\s]", "", str(name or "").lower()).strip()
+    return _NON_ALNUM_WS_RE.sub("", str(name or "").lower()).strip()
 
 
 TITLE_AND_ARTICLE_PREFIXES = frozenset(

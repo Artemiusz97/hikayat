@@ -1457,7 +1457,16 @@ def _collect_local_quest_beats_for_classifier(
             wp_qid = str(wp_it.get("quest_id") or "").strip()
             if not wp_qid:
                 continue
-            eff_loc = resolve_effective_waypoint_location(session_id, wp_it, session=session) or wp_it.get("target_location", "")
+            eff_loc = (
+                wp_it.get("live_scheduled_location")
+                or wp_it.get("effective_location")
+                or (
+                    resolve_effective_waypoint_location(session_id, wp_it, session=session)
+                    if (wp_it.get("follow_npc_schedule") and wp_it.get("target_npc"))
+                    else ""
+                )
+                or wp_it.get("target_location", "")
+            )
             t_npc = resolve_waypoint_target_npc(session_id, wp_it) or wp_it.get("target_npc", "")
             clue_info = get_matching_clue_sources_for_location(
                 session_id, wp_qid, wp_it.get("sub_obj_id"), curr_loc_val, waypoint=wp_it, include_bonus=False

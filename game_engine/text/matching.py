@@ -25,6 +25,7 @@ NEGATION_MARKERS: Set[str] = {
 
 # Punctuation and contrast words that reset the scope of a negation marker
 _CLAUSE_BOUNDARY_RE = re.compile(r'[.,!?;:\n]|(?:\b(?:but|however|although|yet|except)\b)', re.IGNORECASE)
+_MULTI_WS_RE = re.compile(r"\s+")
 
 # Global pattern cache keyed by the sorted tuple of keywords
 _KEYWORD_REGEX_CACHE: Dict[Tuple[str, ...], Pattern] = {}
@@ -45,7 +46,7 @@ def normalize_text(text: str) -> str:
     if not text:
         return ""
     normalized = unicodedata.normalize("NFKC", str(text))
-    return re.sub(r"\s+", " ", normalized).strip()
+    return _MULTI_WS_RE.sub(" ", normalized).strip()
 
 
 def _compile_keyword_regex(keywords: Sequence[str]) -> Pattern:

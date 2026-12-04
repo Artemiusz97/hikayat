@@ -94,6 +94,7 @@ _NON_PRESENCE_MARKERS = re.compile(
 _QUOTE_RE = re.compile(r'"[^"]*"|“[^”]*”|‘[^’]*’|「[^」]*」')
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+")
 _TOKEN_RE = re.compile(r"[a-z][a-z'’-]+")
+_POSSESSIVE_SUFFIX_RE = re.compile(r"(?:'s|’s)$")
 
 _DETERMINERS = r"(?:a|an|another|one|some|the|that|this|your)"
 _NON_MODIFIER_WORDS = r"(?:he|she|him|her|his|hers|they|them|their|you|your|it|its|and|but|or|as|while|when|who|which|that|is|was|are|were|to|of|in|on|at|with|from)"
@@ -135,7 +136,7 @@ def _normalize_gender(raw: Any) -> str:
 def _tokenize(text: str) -> List[str]:
     out = []
     for tok in _TOKEN_RE.findall(str(text or "").lower()):
-        tok = re.sub(r"(?:'s|’s)$", "", tok).strip("'’-")
+        tok = _POSSESSIVE_SUFFIX_RE.sub("", tok).strip("'’-")
         if tok:
             out.append(tok)
     return out
