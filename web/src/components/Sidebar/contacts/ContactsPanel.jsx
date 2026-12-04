@@ -4,10 +4,10 @@ import {
   Smartphone, Users, Heart, Search, MessageCircle, MapPin, Lock,
   ChevronDown, ChevronRight, User, UserPlus, UserMinus, ShieldAlert
 } from 'lucide-react';
-import { apiCall } from '../../api/client';
-import { StatusEffectBadge } from './CharacterSheet';
-import { getRelationshipTier } from './CodexPanel';
-import { formatCleanLocation } from '../../utils/locationFormat';
+import { apiCall } from '../../../api/client';
+import { StatusEffectBadge } from '../character/CharacterSheet';
+import { getRelationshipTier } from '../codex/CodexPanel';
+import { formatCleanLocation } from '../../../utils/locationFormat';
 import AcquaintancesView from './AcquaintancesView';
 import NpcDossierBody, {
   defaultBulletRenderer as renderBulletPoints,
@@ -20,11 +20,11 @@ import {
   formatGender,
   formatRace,
   formatTitle,
-} from '../../utils/npcDemographics';
+} from '../../../utils/npcDemographics';
 import {
   findLinkedPersonInRoster,
   unwrapDebugProfile,
-} from '../../utils/npcProfile';
+} from '../../../utils/npcProfile';
 
 export { renderBulletPoints };
 

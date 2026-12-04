@@ -15,9 +15,9 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { apiCall } from '../../api/client';
-import { AcrylicModal, CollapsibleSection, MotionButton } from '../Common/MotionPrimitives';
-import CurrencyBadge from '../Common/CurrencyBadge';
+import { apiCall } from '../../../api/client';
+import { AcrylicModal, CollapsibleSection, MotionButton } from '../../Common/MotionPrimitives';
+import CurrencyBadge from '../../Common/CurrencyBadge';
 import {
   PLAYER_AGE_GROUP_OPTIONS,
   formatAgeCategory,
@@ -28,7 +28,7 @@ import {
   normalizePhysiqueClient,
   normalizePlayerAgeGroupClient,
   normalizeStatureClient,
-} from '../../utils/npcDemographics';
+} from '../../../utils/npcDemographics';
 import {
   REAR_SIZE_OPTIONS,
   STATURE_OPTIONS,
@@ -52,7 +52,7 @@ import {
   rollClientRearTexture,
   stripRearTextureFromSizeClient,
   stripTextureFromSizeClient,
-} from '../../utils/anatomyOptions';
+} from '../../../utils/anatomyOptions';
 
 const getScenarioSkillsMeta = (scenarioKey) => {
   const key = String(scenarioKey || 'fantasy').trim().toLowerCase();

@@ -1,6 +1,6 @@
 import { Calendar, Clock, MapPin, Scroll } from 'lucide-react';
-import { cleanProseLocations, formatCleanLocation } from '../../utils/locationFormat';
-import { formatClockTime } from '../../utils/timeFormat';
+import { cleanProseLocations, formatCleanLocation } from '../../../utils/locationFormat';
+import { formatClockTime } from '../../../utils/timeFormat';
 
 const CodexAgendaTab = ({
   filteredCommitments,

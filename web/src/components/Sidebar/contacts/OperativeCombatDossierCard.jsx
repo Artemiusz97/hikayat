@@ -1,4 +1,4 @@
-import { formatTitle } from '../../utils/npcDemographics';
+import { formatTitle } from '../../../utils/npcDemographics';
 
 /**
  * Shared bottom-aligned Combat Dossier (Special Agents) and Civilian Classification card

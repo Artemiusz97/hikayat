@@ -8,11 +8,11 @@ import {
   User,
   Users,
 } from 'lucide-react';
-import { getRelationshipTier } from './CodexPanel';
+import { getRelationshipTier } from '../codex/CodexPanel';
 import KnownRoutineCard from './KnownRoutineCard';
 import KnownWardrobeCard from './KnownWardrobeCard';
 import OperativeCombatDossierCard from './OperativeCombatDossierCard';
-import { resolveNpcDemographics } from '../../utils/npcDemographics';
+import { resolveNpcDemographics } from '../../../utils/npcDemographics';
 
 const formatItemText = (item) => {
   if (!item) return '';

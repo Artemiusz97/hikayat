@@ -52,9 +52,9 @@ Do **not** send turn actions over WebSockets. Hikayat separates HTTP command sub
 
 - **Views (`web/src/views/`)**: `AuthView.jsx`, `DashboardView.jsx`, `GameView.jsx` (decomposed with `GameViewModals.jsx`, `GameLeftDrawerContent.jsx`, `GameTopLeftControls.jsx`).
 - **Key Components (`web/src/components/`)** — representative, not exhaustive; list the directory for the current set:
-  - `Sidebar/`: `TacticalActionDock.jsx`, `InventoryPanel.jsx`, `CodexPanel.jsx` (`Codex{Characters,Factions,Agenda,Lore}Tab.jsx`), `ContactsPanel.jsx` (`NpcDossierBody.jsx`), `QuestLogPanel.jsx`, `PartyWidget.jsx`, `WorldOutcomeSidebar.jsx`.
+  - `Sidebar/`: `WorldOutcomeSidebar.jsx`, `TacticalActionDock.jsx`, `codex/` (`CodexPanel.jsx`, `Codex{Characters,Factions,Agenda,Lore}Tab.jsx`), `contacts/` (`ContactsPanel.jsx`, `NpcDossierBody.jsx`, `NpcProfileSideCard.jsx`), `quests/` (`QuestLogPanel.jsx`), `character/` (`CharacterSheet.jsx`, `InventoryPanel.jsx`, `PartyWidget.jsx`).
   - `ActionPanel/ActionPanel.jsx` & `StoryFeed/` (`StoryFeed.jsx`, `HistoryCard.jsx`).
-  - `Modals/` (`WorldMapModal.jsx`, `TimeSkipModal.jsx`, etc.), `Phone/PhoneModal.jsx` (`usePhone{Social,Commerce}Controllers.js`, `PhonePhotoLightbox.jsx`), `Character/CharacterCreatorModal.jsx`, `Adventure/EmbarkationModal.jsx`.
+  - `Modals/` (`EmbarkationModal.jsx`, `CharacterCreatorModal.jsx`, `MainMenuSubModals.jsx`, `MerchantModal.jsx`, `SavesModal.jsx`, `SettingsModal.jsx`, `WorldMapModal.jsx`, `TimeSkipModal.jsx`, etc.), `Phone/PhoneModal.jsx` (`usePhone{Social,Commerce}Controllers.js`, `PhonePhotoLightbox.jsx`).
   - **Shared UI Hooks**: `web/src/hooks/useEscapeLayer.js` for LIFO Escape dismissal on modals/lightboxes.
 - **Tailwind Theme (`web/tailwind.config.js`)** — values below are a snapshot; confirm in the config before relying on exact hex codes:
   - Surfaces & Borders: `bg-fantasy-dark` (`#0f0f13`), `bg-fantasy-panel` (`#1a1a24`), `border-fantasy-border` (`#2d2d3f`).

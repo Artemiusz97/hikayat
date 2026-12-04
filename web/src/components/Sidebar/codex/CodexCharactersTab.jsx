@@ -10,13 +10,13 @@ import {
   UserMinus,
   Users,
 } from 'lucide-react';
-import { StatusEffectBadge } from './CharacterSheet';
-import KnownRoutineCard from './KnownRoutineCard';
-import KnownWardrobeCard from './KnownWardrobeCard';
-import OperativeCombatDossierCard from './OperativeCombatDossierCard';
-import { defaultBulletRenderer, isRedundantAgentTierGrade } from './NpcDossierBody';
-import IntimateDossierPanel from './IntimateDossierPanel';
-import { formatCleanLocation } from '../../utils/locationFormat';
+import { StatusEffectBadge } from '../character/CharacterSheet';
+import KnownRoutineCard from '../contacts/KnownRoutineCard';
+import KnownWardrobeCard from '../contacts/KnownWardrobeCard';
+import OperativeCombatDossierCard from '../contacts/OperativeCombatDossierCard';
+import { defaultBulletRenderer, isRedundantAgentTierGrade } from '../contacts/NpcDossierBody';
+import IntimateDossierPanel from '../contacts/IntimateDossierPanel';
+import { formatCleanLocation } from '../../../utils/locationFormat';
 import {
   HEIGHT_PREFERENCE_KEYS,
   formatFusedRear,
@@ -24,7 +24,7 @@ import {
   isFeralRearExcluded,
   isMaleGender,
   stripRearTextureFromSizeClient,
-} from '../../utils/anatomyOptions';
+} from '../../../utils/anatomyOptions';
 import {
   formatAgeCategory,
   formatGender,
@@ -32,7 +32,7 @@ import {
   formatRace,
   formatStature,
   formatTitle,
-} from '../../utils/npcDemographics';
+} from '../../../utils/npcDemographics';
 
 export const getStandingBadgeClass = (standing) => {
   const s = String(standing || '').toLowerCase();

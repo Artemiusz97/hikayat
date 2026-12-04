@@ -9,11 +9,11 @@ import {
   Search,
   Users,
 } from 'lucide-react';
-import { apiCall } from '../../api/client';
-import { useUiPreferences } from '../../theme/UiPreferencesProvider';
-import { formatScenarioCurrency } from '../../utils/currency';
-import { isAnomalousScenarioKey } from '../../utils/session';
-import { defaultBulletRenderer, formatPersonEntity } from './NpcDossierBody';
+import { apiCall } from '../../../api/client';
+import { useUiPreferences } from '../../../theme/UiPreferencesProvider';
+import { formatScenarioCurrency } from '../../../utils/currency';
+import { isAnomalousScenarioKey } from '../../../utils/session';
+import { defaultBulletRenderer, formatPersonEntity } from '../contacts/NpcDossierBody';
 import CodexCharactersTab, {
   getRelationshipTier,
   getStandingBadgeClass,

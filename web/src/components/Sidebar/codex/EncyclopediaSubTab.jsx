@@ -4,7 +4,7 @@ import {
   Scroll, Shield, Sparkles, Lock, Eye, CheckCircle2, ChevronDown, ChevronRight,
   Archive, HelpCircle, Compass, AlertTriangle
 } from 'lucide-react';
-import { formatCleanLocation } from '../../utils/locationFormat';
+import { formatCleanLocation } from '../../../utils/locationFormat';
 
 const STAGE_STYLES = {
   contained: {

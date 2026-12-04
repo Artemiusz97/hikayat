@@ -10,8 +10,8 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { StatusEffectBadge } from './CharacterSheet';
-import { getRelationshipTier } from './CodexPanel';
+import { StatusEffectBadge } from '../character/CharacterSheet';
+import { getRelationshipTier } from '../codex/CodexPanel';
 import NpcDossierBody, {
   defaultBulletRenderer as renderBulletPoints,
   isRedundantAgentTierGrade,
@@ -22,10 +22,10 @@ import {
   formatGender,
   formatRace,
   formatTitle,
-} from '../../utils/npcDemographics';
-import { isAnomalousNpc, normalizeActorName } from '../../utils/sceneTargets';
-import { findLinkedPersonInRoster, matchesNpcIdentity } from '../../utils/npcProfile';
-import { MotionButton } from '../Common/MotionPrimitives';
+} from '../../../utils/npcDemographics';
+import { isAnomalousNpc, normalizeActorName } from '../../../utils/sceneTargets';
+import { findLinkedPersonInRoster, matchesNpcIdentity } from '../../../utils/npcProfile';
+import { MotionButton } from '../../Common/MotionPrimitives';
 
 const NpcProfileSideCard = ({
   profile,

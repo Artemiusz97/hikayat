@@ -25,7 +25,7 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useTranslation } from 'react-i18next';
 import { apiCall } from '../api/client';
-import NpcProfileSideCard from '../components/Sidebar/NpcProfileSideCard';
+import NpcProfileSideCard from '../components/Sidebar/contacts/NpcProfileSideCard';
 import {
   EpistemicWatchStrip,
   LatestOutcomeCard,

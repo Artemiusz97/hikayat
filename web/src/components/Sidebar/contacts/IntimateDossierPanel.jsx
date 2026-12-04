@@ -7,8 +7,8 @@ import {
   isFeralRearExcluded,
   isMaleGender,
   stripRearTextureFromSizeClient,
-} from '../../utils/anatomyOptions';
-import { formatTitle } from '../../utils/npcDemographics';
+} from '../../../utils/anatomyOptions';
+import { formatTitle } from '../../../utils/npcDemographics';
 
 const stripItemTags = (val) =>
   String(val || '')

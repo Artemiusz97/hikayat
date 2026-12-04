@@ -4,13 +4,13 @@ import {
   Shield, Sword, Sparkles, Trash2, BookOpen,
   Camera, Video, Package, Check, X, HardHat, Footprints, User, Users, Skull, AlertTriangle, FlaskConical, Zap
 } from 'lucide-react';
-import CurrencyBadge from '../Common/CurrencyBadge';
+import CurrencyBadge from '../../Common/CurrencyBadge';
 import {
   getAllowedUseActions,
   isHostileConsumable,
   isUsableConsumable,
-} from '../../utils/consumables';
-import { groupInventoryItems, isAnomalousNpc, normalizeActorName } from '../../utils/sceneTargets';
+} from '../../../utils/consumables';
+import { groupInventoryItems, isAnomalousNpc, normalizeActorName } from '../../../utils/sceneTargets';
 
 const SLOT_ICONS = {
   Weapon: Sword,

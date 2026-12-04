@@ -24,13 +24,13 @@ import {
   AdventuresSubModal,
   CharactersSubModal,
   MultiplayerSubModal,
-} from '../components/Menu/MainMenuSubModals';
+} from '../components/Modals/MainMenuSubModals';
 import { useSettings } from '../hooks/useSettings';
 import { isValidSessionId } from '../utils/session';
 
-const SettingsModal = lazy(() => import('../components/Settings/SettingsModal'));
-const CharacterCreatorModal = lazy(() => import('../components/Character/CharacterCreatorModal'));
-const EmbarkationModal = lazy(() => import('../components/Adventure/EmbarkationModal'));
+const SettingsModal = lazy(() => import('../components/Modals/SettingsModal'));
+const CharacterCreatorModal = lazy(() => import('../components/Modals/CharacterCreatorModal'));
+const EmbarkationModal = lazy(() => import('../components/Modals/EmbarkationModal'));
 
 const DashboardView = ({
   user,

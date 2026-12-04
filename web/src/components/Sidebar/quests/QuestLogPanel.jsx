@@ -21,20 +21,20 @@ import {
   cleanProseLocations,
   formatCleanLocation,
   formatFullLocationPath,
-} from '../../utils/locationFormat';
-import { LazyMount } from '../Common/MotionPrimitives';
+} from '../../../utils/locationFormat';
+import { LazyMount } from '../../Common/MotionPrimitives';
 import {
   FogOfWarDossierSection,
   LegacySubObjectives,
   StructuredObjectives,
-} from './quests/QuestObjectivesSection';
-import BountiesTab from './quests/BountiesTab';
-import CaseboardTab from './quests/CaseboardTab';
-import CampaignTab from './quests/CampaignTab';
-import ArchiveTab from './quests/ArchiveTab';
-import { formatScenarioCurrency } from '../../utils/currency';
+} from './QuestObjectivesSection';
+import BountiesTab from './BountiesTab';
+import CaseboardTab from './CaseboardTab';
+import CampaignTab from './CampaignTab';
+import ArchiveTab from './ArchiveTab';
+import { formatScenarioCurrency } from '../../../utils/currency';
 
-const ChronicleTapestryModal = lazy(() => import('../Modals/ChronicleTapestryModal'));
+const ChronicleTapestryModal = lazy(() => import('../../Modals/ChronicleTapestryModal'));
 
 const QuestLogPanel = ({
   codexHook,

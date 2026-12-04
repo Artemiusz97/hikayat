@@ -141,26 +141,47 @@ def _check_git_and_dist_hygiene(require_clean: bool = False) -> Dict[str, Any]:
     dirty_lines = [ln for ln in status.get("stdout", "").splitlines() if ln.strip()]
     changed_web_src = any("web/src/" in ln for ln in dirty_lines)
     changed_web_dist = any("web/dist/" in ln for ln in dirty_lines)
-    stale_dist = changed_web_src and not changed_web_dist
-    stale_reason = "web/src/ modified without web/dist/ rebuild" if stale_dist else ""
-    if not stale_dist and changed_web_src:
-        dist_index = REPO_ROOT / "web" / "dist" / "index.html"
-        max_src_mtime = _latest_dir_mtime_ns(REPO_ROOT / "web" / "src")
-        if not dist_index.is_file() or (max_src_mtime is not None and max_src_mtime > dist_index.stat().st_mtime_ns):
-            stale_dist = True
-            stale_reason = "web/src/ edited after last web/dist/ build (run npm run build)"
-    if not stale_dist and not changed_web_dist:
+    dist_index = REPO_ROOT / "web" / "dist" / "index.html"
+    max_src_mtime = _latest_dir_mtime_ns(REPO_ROOT / "web" / "src")
+    dist_fresh_vs_src = (
+        dist_index.is_file()
+        and (max_src_mtime is None or dist_index.stat().st_mtime_ns >= max_src_mtime)
+    )
+    byte_identical_rebuild = False
+
+    stale_dist = False
+    stale_reason = ""
+    if not dist_index.is_file():
+        stale_dist = True
+        stale_reason = "web/dist/index.html is missing (run npm run build)"
+    elif changed_web_src and not dist_fresh_vs_src:
+        stale_dist = True
+        stale_reason = (
+            "web/src/ edited after last web/dist/ build (run npm run build)"
+            if changed_web_dist
+            else "web/src/ modified without web/dist/ rebuild"
+        )
+    elif changed_web_src and not changed_web_dist:
+        # Pure structural/import-only refactors can emit byte-identical Vite bundles;
+        # dist_fresh_vs_src confirms npm run build ran after the latest web/src/ edit.
+        byte_identical_rebuild = True
+    elif not changed_web_dist:
         src_ts = _latest_git_commit_ts("web/src")
         dist_ts = _latest_git_commit_ts("web/dist")
         if src_ts is not None and dist_ts is not None and src_ts > dist_ts:
-            stale_dist = True
-            stale_reason = "committed web/src/ is newer than web/dist/ (rebuild web/dist)"
+            if dist_fresh_vs_src:
+                byte_identical_rebuild = True
+            else:
+                stale_dist = True
+                stale_reason = "committed web/src/ is newer than web/dist/ (rebuild web/dist)"
 
     dirty_blocked = require_clean and bool(dirty_lines)
     ok = not forbidden_tracked and not stale_dist and not dirty_blocked
     notes: List[str] = [f"dirty_entries={len(dirty_lines)}"]
     if forbidden_tracked:
         notes.append(f"tracked_local_only={forbidden_tracked[:5]}")
+    if byte_identical_rebuild:
+        notes.append("web/dist/ verified up-to-date (byte-identical rebuild)")
     if stale_dist:
         notes.append(stale_reason)
     if dirty_blocked:

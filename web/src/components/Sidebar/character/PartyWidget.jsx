@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { copyToClipboard } from '../../utils/clipboard';
+import { copyToClipboard } from '../../../utils/clipboard';
 import { useTranslation } from 'react-i18next';
 import { Users, Heart, Zap, UserCheck, Shield, Sparkles, UserMinus, MessageSquare, Send, Share2, Check } from 'lucide-react';
-import { apiCall } from '../../api/client';
+import { apiCall } from '../../../api/client';
 import { StatusEffectBadge } from './CharacterSheet';
 
 const MiniBar = ({ label, current, max, color, icon: Icon }) => {

@@ -8,7 +8,7 @@ import {
   ShoppingBag,
   Swords,
 } from 'lucide-react';
-import { formatCleanLocation } from '../../utils/locationFormat';
+import { formatCleanLocation } from '../../../utils/locationFormat';
 
 export const getFactionCategoryBadge = (faction, t) => {
   const tag = faction?.category_tag || {};

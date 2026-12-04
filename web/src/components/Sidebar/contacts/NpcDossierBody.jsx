@@ -4,7 +4,7 @@ import KnownRoutineCard from './KnownRoutineCard';
 import KnownWardrobeCard from './KnownWardrobeCard';
 import IntimateDossierPanel from './IntimateDossierPanel';
 import OperativeCombatDossierCard from './OperativeCombatDossierCard';
-import { formatAgeCategory, formatPhysique, formatRace, formatStature, formatTitle } from '../../utils/npcDemographics';
+import { formatAgeCategory, formatPhysique, formatRace, formatStature, formatTitle } from '../../../utils/npcDemographics';
 import {
   HEIGHT_PREFERENCE_KEYS,
   formatAssetTexture,
@@ -13,7 +13,7 @@ import {
   isMaleGender,
   normalizeAssetTextureClient,
   stripTextureFromSizeClient,
-} from '../../utils/anatomyOptions';
+} from '../../../utils/anatomyOptions';
 
 export const DOSSIER_TABS = [
   { id: 'persona', icon: '👤', shortKey: 'contacts.tab_persona_short', shortLabel: 'Persona', fullKey: 'contacts.tab_persona', fullLabel: 'Persona' },

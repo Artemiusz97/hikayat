@@ -1,12 +1,12 @@
 import { Suspense, lazy } from 'react';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import CharacterSheet from '../components/Sidebar/CharacterSheet';
-import InventoryPanel from '../components/Sidebar/InventoryPanel';
-import PartyWidget from '../components/Sidebar/PartyWidget';
-import ContactsPanel from '../components/Sidebar/ContactsPanel';
-import QuestLogPanel from '../components/Sidebar/QuestLogPanel';
-import CodexPanel from '../components/Sidebar/CodexPanel';
+import CharacterSheet from '../components/Sidebar/character/CharacterSheet';
+import InventoryPanel from '../components/Sidebar/character/InventoryPanel';
+import PartyWidget from '../components/Sidebar/character/PartyWidget';
+import ContactsPanel from '../components/Sidebar/contacts/ContactsPanel';
+import QuestLogPanel from '../components/Sidebar/quests/QuestLogPanel';
+import CodexPanel from '../components/Sidebar/codex/CodexPanel';
 import { MotionButton } from '../components/Common/MotionPrimitives';
 
 const WorldMapModal = lazy(() => import('../components/Modals/WorldMapModal'));

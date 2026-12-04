@@ -1,7 +1,7 @@
 import { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Globe, Sparkles, Compass, Clock, MapPin, CheckCircle2, Radio } from 'lucide-react';
-import { formatCleanLocation, cleanProseLocations } from '../../utils/locationFormat';
+import { formatCleanLocation, cleanProseLocations } from '../../../utils/locationFormat';
 
 const computeRemainingTimeLabel = (item, currentDay, currentMinute, t) => {
   const expDay = Number(item?.expires_day ?? currentDay ?? 1);
