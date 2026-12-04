@@ -59,7 +59,7 @@ def _spawn_canonical_role_npc_pre_turn(
     `world_roster` (`origin='role_slot_fill'`, `tier_status='acquaintance'`) and
     Lorebook (`lorebook_entities`), never prematurely in `contacts`.
     """
-    from catalogs import namegen
+    from content import namegen
     from mechanics.characters.persona import (
         infer_contact_gender,
         split_traits_and_preferences,
@@ -321,7 +321,7 @@ def _spawn_canonical_role_npc_pre_turn(
             role_gender_hint = "male"
         else:
             player_gen = db.get_session_player_gender(sess_id) if sess_id else ""
-            from catalogs.scenario_data import resolve_scenario_npc_gender
+            from content.scenario_data import resolve_scenario_npc_gender
             role_gender_hint = resolve_scenario_npc_gender(scen_key, player_gen, rng=random)
         npc_name = namegen.generate_person_name(scenario=scen_key, gender=role_gender_hint)
         gender = role_gender_hint or infer_contact_gender({"name": npc_name, "basic_info": {"role": clean_role}}) or "female"

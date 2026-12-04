@@ -364,7 +364,7 @@ def update_stage_blocking_and_composure_post_turn(
         if isinstance(a, dict)
     )
 
-    from catalogs import namegen
+    from content import namegen
     for npc_name_k, state in scene_stage_state.items():
         if npc_name_k in RESERVED_STAGE_STATE_KEYS or not isinstance(state, dict):
             continue
@@ -513,7 +513,7 @@ def resolve_post_turn_stage_delta(
     actions = actions or []
     scenario_key = scenario_key or (session.get("scenario", "fantasy") if session else "fantasy")
 
-    from catalogs import namegen
+    from content import namegen
 
     # Baseline selection
     # 1. Baseline determination

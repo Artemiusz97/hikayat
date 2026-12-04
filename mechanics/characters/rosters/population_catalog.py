@@ -7,7 +7,7 @@ multi-stop Roaming Pedestrians/Civilians, expanded HS/AHS Campus & Town casts,
 Hidden-in-Plain-Sight Secrets, Cohabiting Pairs, and Combinatorial Trait Pools.
 
 Every location ID in this file corresponds strictly to nodes seeded in
-`data/catalogs/locations/seeds/` and campus leaves registered in `npc_schedule.py`.
+`content/json/locations/seeds/` and campus leaves registered in `npc_schedule.py`.
 """
 from __future__ import annotations
 

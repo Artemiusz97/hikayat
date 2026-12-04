@@ -684,7 +684,7 @@ def is_stealth_context_warranted(
 
     # In High School, Slice of Life, and Anomalous Incursions, open civilian/campus/agency rooms never warrant stealth
     try:
-        from catalogs.scenario_data import is_anomalous_incursions_scenario
+        from content.scenario_data import is_anomalous_incursions_scenario
         from mechanics.world.presence.world_schedule import is_high_school_setting
         if is_high_school_setting(scen) or "slice_of_life" in scen or is_anomalous_incursions_scenario(scen):
             return False
@@ -714,7 +714,7 @@ def is_strict_trespass_or_restricted_stealth_zone(
         return False
     scen = str(session.get("scenario") or "fantasy").strip().lower()
     try:
-        from catalogs.scenario_data import is_anomalous_incursions_scenario, is_non_combat_scenario
+        from content.scenario_data import is_anomalous_incursions_scenario, is_non_combat_scenario
         from mechanics.world.presence.world_schedule import is_high_school_setting
         if is_high_school_setting(scen) or is_non_combat_scenario(scen) or is_anomalous_incursions_scenario(scen) or "slice_of_life" in scen:
             return True
@@ -992,7 +992,7 @@ def classify_detection_escalation(session: Optional[Dict[str, Any]]) -> Tuple[bo
     if not isinstance(session, dict):
         return True, False
 
-    from catalogs.scenario_data import is_non_combat_scenario
+    from content.scenario_data import is_non_combat_scenario
     scen = str(session.get("scenario") or "fantasy").strip().lower()
     if is_non_combat_scenario(scen) or scen in ("high_school_drama", "highschool", "slice_of_life"):
         return False, True

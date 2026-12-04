@@ -81,7 +81,7 @@ def get_starter_spells(
     (4 tactical + 1 Signature Ultimate).
     """
     try:
-        from catalogs.scenario_data import is_anomalous_incursions_scenario
+        from content.scenario_data import is_anomalous_incursions_scenario
         if is_anomalous_incursions_scenario(scenario):
             return get_anomalous_starting_innate_abilities(char_class, scenario, class_description)
     except Exception:

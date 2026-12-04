@@ -3,9 +3,9 @@ from __future__ import annotations
 Dual-Track Procedural & Canonical Folklore Anomaly Engine for Hikayat (`anomalous_incursions`).
 
 Combines:
-- Track B (~40%): Canonical Global Folklore Encyclopedia (`data/catalogs/lore/folklore_codex/` via `folklore_codex.py`)
+- Track B (~40%): Canonical Global Folklore Encyclopedia (`content/json/lore/folklore_codex/` via `folklore_codex.py`)
   with 100% consistent appearance, behavior, elemental affinities, taboos, and stat profiles across playthroughs.
-- Track A (~60%): Expanded Compositional Procedural Anomalies (`data/catalogs/lore/anomaly_procedural_pools.json`)
+- Track A (~60%): Expanded Compositional Procedural Anomalies (`content/json/lore/anomaly_procedural_pools.json`)
   with 34 forms, 5 naming grammars, 3-sense composable omens, 32 parameterized taboos, and ~30% folklore primitives.
 """
 
@@ -293,7 +293,7 @@ def generate_anomaly_blueprint(
     """
     Dual-Track Anomaly Blueprint Generator:
     - Track B (~40% default, or 100% with `force_codex_id`): Pulls an immutable, myth-accurate entry from
-      `data/catalogs/lore/folklore_codex/` filtered by biome/time, tier band, active deduplication, and session cooldowns.
+      `content/json/lore/folklore_codex/` filtered by biome/time, tier band, active deduplication, and session cooldowns.
     - Track A (~60% default, or fallback): Composes an unpredictable procedural anomaly across 34 forms,
       5 naming grammars, 3-sense omens, 32 taboos, and ~30% contextual folklore primitives.
     """

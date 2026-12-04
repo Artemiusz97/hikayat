@@ -14,7 +14,7 @@ import json
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
-from catalogs import character_data as cd
+from content import character_data as cd
 from mechanics.items.equipment.metadata import (
     build_equipment_effect_str,
     normalize_dual_tier_metadata,

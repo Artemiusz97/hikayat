@@ -12,7 +12,7 @@ from fastapi import (
 )
 from fastapi.responses import JSONResponse
 from db import adb
-from catalogs.scenario_data import get_scenario_display_name
+from content.scenario_data import get_scenario_display_name
 from services.examine_service import invalidate_examine_cache
 from services.turn_service import TurnService
 from ...security import (

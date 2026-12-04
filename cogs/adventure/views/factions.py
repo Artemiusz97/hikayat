@@ -87,7 +87,7 @@ class FactionHQView(discord.ui.View):
             self.add_item(btn)
 
         try:
-            from catalogs import scenario_data as _sd_fhq
+            from content import scenario_data as _sd_fhq
 
             sess_fhq = self._initial_session or (db.get_session(self.session_id) if self.session_id else None)
             if not is_spirit_court and sess_fhq and _sd_fhq.is_anomalous_incursions_scenario(sess_fhq.get("scenario", "")):

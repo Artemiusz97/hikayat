@@ -8,7 +8,7 @@ from __future__ import annotations
 import random
 from typing import Any, Dict, List, Optional
 
-from catalogs import scenario_data
+from content import scenario_data
 from .factions_access import infer_anomalous_faction_archetype
 from .factions_catalog import (
     FACTION_HIERARCHIES,
@@ -22,7 +22,7 @@ from .factions_catalog import (
 # ---------------------------------------------------------------- Procedural Leadership Roster Generator
 def _random_npc_name(used: set, scen_key: str = "") -> str:
     """Generate a unique scenario-accurate NPC name not already in `used`."""
-    from catalogs import namegen
+    from content import namegen
     for _ in range(50):
         name = namegen.generate_person_name(scen_key or "fantasy")
         if name not in used:
@@ -150,7 +150,7 @@ def get_promotion_trial_directive(current_rank: int, target_rank: int,
                                   incumbent_name: str, faction_name: str,
                                   template: str, scen_key: str) -> str:
     """Build the LLM system directive string for a promotion trial scene."""
-    from catalogs.scenario_data import has_tag
+    from content.scenario_data import has_tag
     from mechanics.world.locations.seeds import is_school_scenario
     target_title = get_rank_title(template, target_rank)
     is_top = any(t.get("is_leader") and t["rank"] == target_rank for t in get_hierarchy(template))

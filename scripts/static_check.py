@@ -48,7 +48,7 @@ def _discover_script_files() -> List[str]:
     return [f"scripts/{p.name}" for p in sorted(scripts_dir.glob("*.py"))]
 
 
-SCAN_TARGETS = ["api", "catalogs", "cogs", "db", "game_engine", "llm_client", "mechanics", "media", "services", "models", "localization", "bin"]
+SCAN_TARGETS = ["api", "content", "cogs", "db", "game_engine", "llm_client", "mechanics", "media", "services", "models", "localization", "bin"]
 SCAN_ROOT_FILES = [
     "bot.py",
     "config.py",

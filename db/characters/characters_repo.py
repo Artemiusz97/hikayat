@@ -5,7 +5,7 @@ import json
 import sqlite3
 import time
 from typing import Any, Callable, Optional
-from catalogs import character_data as cd
+from content import character_data as cd
 from ..core import *
 from ..core import _delete_session_records
 log = logging.getLogger(__name__)
@@ -25,7 +25,7 @@ def create_character(user_id: int, name: str, char_class: str = "Adventurer", cl
     from mechanics.system.input_sanitizer import sanitize_character_name, sanitize_prompt_lore
     from mechanics.characters.races import normalize_race
     from mechanics.intimacy import normalize_appearance
-    from catalogs.scenario_data import is_anomalous_incursions_scenario
+    from content.scenario_data import is_anomalous_incursions_scenario
     name = sanitize_character_name(name, max_len=60, fallback="Adventurer")
     char_class = sanitize_character_name(char_class or "Adventurer", max_len=60, fallback="Adventurer")
     class_description = sanitize_prompt_lore(class_description or "", max_len=1500)
@@ -129,7 +129,7 @@ def apply_adventure_loadout(
     char_id = char["id"]
 
     from mechanics.system.input_sanitizer import sanitize_character_name, sanitize_prompt_lore
-    from catalogs.scenario_data import is_non_combat_scenario, is_anomalous_incursions_scenario
+    from content.scenario_data import is_non_combat_scenario, is_anomalous_incursions_scenario
     char_class = sanitize_character_name(char_class or "Adventurer", max_len=60, fallback="Adventurer")
     class_description = sanitize_prompt_lore(class_description or "", max_len=1500)
     weapon_name = sanitize_character_name(weapon_name or "", max_len=80, fallback="")

@@ -10,8 +10,8 @@ from typing import Any
 
 import db
 import game_engine
-from catalogs import namegen, scenario_data
-from catalogs.scenario_data import is_mechanic_enabled
+from content import namegen, scenario_data
+from content.scenario_data import is_mechanic_enabled
 from mechanics.social.factions.hierarchy import prune_stale_etiquette_strikes
 
 from ..helpers import get_combined_narrative, is_check_success

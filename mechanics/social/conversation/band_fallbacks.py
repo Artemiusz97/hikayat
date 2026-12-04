@@ -6,7 +6,7 @@ import re
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 import db
-from catalogs import scenario_data
+from content import scenario_data
 from mechanics.social.conversation import deck
 from mechanics.social.relationships.departure import _canon_npc_key, _locations_match
 

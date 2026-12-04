@@ -82,7 +82,7 @@ def _evaluate_npc_milestones(
     new_mem = None
     delta_boost = 0
 
-    from catalogs import namegen
+    from content import namegen
     npc_low = npc_name.lower().strip() if npc_name else ""
     npc_fst = npc_low.split()[0] if npc_low else ""
     npc_gvn = namegen.extract_first_and_last_name(npc_name)[0].lower().strip() if npc_name else ""

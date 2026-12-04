@@ -17,7 +17,7 @@ import re
 from typing import Dict, Any, List, Optional, Tuple
 
 import db
-from catalogs import namegen
+from content import namegen
 
 
 FACULTY_TEMPLATES = [
@@ -281,7 +281,7 @@ NSFW_FACTION_TEMPLATES = [
 
 def get_session_nsfw_club_name(session_id: int, scen_key: str = "high_school_drama") -> str:
     """Resolves the session's canonical NSFW starter club name when in an NSFW High School scenario."""
-    from catalogs import scenario_data
+    from content import scenario_data
     if not scenario_data.is_nsfw_scenario(scen_key):
         return ""
     try:
@@ -313,7 +313,7 @@ def get_nsfw_faction_invited_guest_names(
     Deterministically selects 1-2 invited non-member student guests for `current_day`'s
     NSFW Faction gathering, heavily weighted toward bold, rebellious, or popular students.
     """
-    from catalogs import scenario_data
+    from content import scenario_data
     if not scenario_data.is_nsfw_scenario(scen_key):
         return set()
     nsfw_club = get_session_nsfw_club_name(session_id, scen_key).lower()
@@ -536,7 +536,7 @@ def generate_campus_directory(session_id: int, scen_key: str = "high_school_dram
             player_gender = db.get_session_player_gender(session_id)
         except Exception:
             player_gender = ""
-    from catalogs.scenario_data import should_skew_female_npcs
+    from content.scenario_data import should_skew_female_npcs
     skew_female = should_skew_female_npcs(scen_key, player_gender)
 
     from mechanics.characters.races import normalize_race
@@ -830,7 +830,7 @@ def generate_campus_directory(session_id: int, scen_key: str = "high_school_dram
             m2["personality_summary"] = f"{m2['personality_summary']} Family: {m2_rel} of {m1['name']} ({m1['grade']})."
 
     # 5B. Optional NSFW Secret Society Dedicated Students (5 standalone student members)
-    from catalogs import scenario_data
+    from content import scenario_data
     is_nsfw_scen = scenario_data.is_nsfw_scenario(scen_key)
     if is_nsfw_scen:
         nsfw_club_name = get_session_nsfw_club_name(session_id, scen_key)
@@ -927,7 +927,7 @@ def ensure_school_directory_exists(session: int | dict | str | None, player_gend
         get_expected_town_roster_count,
         get_town_format_kwargs,
     )
-    from catalogs import scenario_data
+    from content import scenario_data
     if scenario_data.is_anomalous_high_school_scenario(scen_key):
         existing = db.get_school_roster(sess_id)
         if existing and len(existing) >= 60:
@@ -2156,7 +2156,7 @@ def hydrate_school_character(session_id: int, char_dict: dict) -> bool:
             else:
                 outfit_default = f"Tailored professional faculty blazer and pressed slacks at {school_name}"
         else:
-            from catalogs.scenario_data import is_nsfw_scenario
+            from content.scenario_data import is_nsfw_scenario
             from mechanics.intimacy import normalize_openness_tier
             is_nsfw = is_nsfw_scenario(scen_key)
             raw_openness = char_dict.get("erotic_openness") if char_dict.get("erotic_openness") not in (None, "") else char_dict.get("openness", 50)
@@ -2335,7 +2335,7 @@ def generate_dynamic_student_peer(session_id: int, scen_key: str = "high_school_
             player_gender = db.get_session_player_gender(session_id)
         except Exception:
             player_gender = ""
-    from catalogs.scenario_data import should_skew_female_npcs
+    from content.scenario_data import should_skew_female_npcs
     skew_female = should_skew_female_npcs(scen_key, player_gender)
     if skew_female:
         is_female = (rng.random() < (2.0 / 3.0))

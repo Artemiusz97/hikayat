@@ -13,7 +13,7 @@ from contextlib import nullcontext
 from typing import Any, Dict, Optional
 
 import db
-from catalogs import scenario_data
+from content import scenario_data
 
 from .folklore_veil import (
     INNER_PLAZA_NODE_IDS,

@@ -3,13 +3,13 @@ import game_engine
 """
 Game engine: turns character/session/lorebook state into LLM prompts, and
 turns LLM JSON responses back into state updates. Glue between db,
-mechanics/system/skill_check.py, catalogs/namegen.py, media/image_client.py and llm_client.
+mechanics/system/skill_check.py, content/namegen.py, media/image_client.py and llm_client.
 """
 
 import unicodedata
 import logging
 
-from catalogs.scenario_data import is_nsfw_scenario, uses_nsfw_model  # static-check: ignore[unused-import]
+from content.scenario_data import is_nsfw_scenario, uses_nsfw_model  # static-check: ignore[unused-import]
 
 log = logging.getLogger(__name__)
 

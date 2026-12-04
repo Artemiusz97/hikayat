@@ -7,7 +7,7 @@ import re
 from typing import Optional, Any
 
 import db
-from catalogs import scenario_data
+from content import scenario_data
 from .templates import parse_zone_primary
 
 

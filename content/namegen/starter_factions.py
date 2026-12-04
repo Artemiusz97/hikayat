@@ -24,7 +24,7 @@ from .person_names import _DATA
 
 def generate_faction_name(scenario: str, category: str = "") -> str:
     """Roll a thematic procedural faction name from namegen_data.json based on scenario and category."""
-    from catalogs import scenario_data
+    from content import scenario_data
     from mechanics.world.locations.seeds import is_school_scenario
     scen_key = scenario or "fantasy"
 
@@ -72,7 +72,7 @@ def get_scenario_starter_factions(scenario: str, is_nsfw: bool = False, hash_val
     fixed anchors for institutional factions and dynamic procedural names for gangs,
     secret societies, megacorps, and orders.
     """
-    from catalogs import scenario_data
+    from content import scenario_data
     from mechanics.world.locations.seeds import is_school_scenario
     scen_key = scenario or "fantasy"
     factions: list[dict] = []
@@ -593,7 +593,7 @@ def generate_npc_profile(
     if rng is None:
         rng = random
     if not gender:
-        from catalogs import scenario_data
+        from content import scenario_data
         resolved_gender = scenario_data.resolve_scenario_npc_gender(
             scenario, player_gender_or_char=player_gender, rng=rng
         )

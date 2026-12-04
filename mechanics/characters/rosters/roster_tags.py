@@ -395,7 +395,7 @@ def _is_agent_tier_grade(grade_low: str) -> bool:
 def is_school_scenario(scen_key: str = "") -> bool:
     """Checks whether the scenario key belongs to high school or academy settings."""
     try:
-        from catalogs import scenario_data
+        from content import scenario_data
         return scenario_data.has_school_campus_mechanics(scen_key)
     except Exception:
         scen_low = str(scen_key or "").strip().lower()
@@ -407,7 +407,7 @@ def _is_anomalous_high_scenario(scen_key: str = "") -> bool:
     if not low:
         return False
     try:
-        from catalogs import scenario_data
+        from content import scenario_data
         return bool(scenario_data.is_anomalous_high_school_scenario(low))
     except Exception:
         return "anomalous_high_school" in low

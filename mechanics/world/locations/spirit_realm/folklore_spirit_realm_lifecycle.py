@@ -12,7 +12,7 @@ import logging
 import time
 from typing import Any, Dict, List, Optional
 
-from catalogs import scenario_data
+from content import scenario_data
 
 from .folklore_spirit_courts import (
     ALL_SPIRIT_GUEST_FACILITY_IDS,

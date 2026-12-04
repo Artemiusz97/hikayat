@@ -1,10 +1,10 @@
 # Hikayat Content & Schema Templates (`data/`, `mechanics/`)
 
-Minimal valid shapes matching Hikayat's schema loaders (`catalogs/scenario_data.py`, `catalogs/character_data.py`, `mechanics/world/locations/`, `mechanics/items/envelope.py`, `mechanics/items/equipment/metadata.py`).
+Minimal valid shapes matching Hikayat's schema loaders (`content/scenario_data.py`, `content/character_data.py`, `mechanics/world/locations/`, `mechanics/items/envelope.py`, `mechanics/items/equipment/metadata.py`).
 
 ---
 
-## 1. Genre & Starting Hook Entry (`data/catalogs/campaigns/genres.json`)
+## 1. Genre & Starting Hook Entry (`content/json/campaigns/genres.json`)
 
 Every genre/modifier defines `category`, `prompt_instructions`, `allowed_mechanics`, and **6 `starting_hooks`** (2 `"hub_launchpad"`, 2 `"in_media_res"`, 2 `"delve_threshold"`):
 
@@ -55,7 +55,7 @@ Every genre/modifier defines `category`, `prompt_instructions`, `allowed_mechani
 
 ---
 
-## 2. Class Template Entry (`data/catalogs/characters/classes/`, e.g. `data/catalogs/characters/classes/fantasy.json`)
+## 2. Class Template Entry (`content/json/characters/classes/`, e.g. `content/json/characters/classes/fantasy.json`)
 
 ```json
 {

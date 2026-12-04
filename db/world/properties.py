@@ -13,7 +13,7 @@ import time
 from contextlib import nullcontext
 from typing import Any
 
-from catalogs import character_data as cd
+from content import character_data as cd
 from mechanics.world.locations.realty_catalog import (
     SPARE_KEY_MIN_AFFINITY,
     STARTER_QUARTERS_MAP,

@@ -20,8 +20,8 @@ from typing import Any, Mapping
 
 import db
 from db.social.roster_adapters import parse_json_dict, slugify_npc_id
-from catalogs import namegen
-from catalogs import scenario_data
+from content import namegen
+from content import scenario_data
 from mechanics.characters.rosters.population_catalog import (
     ANOMALOUS_CIVIC_STAFF,
     ANOMALOUS_COHABITING_AND_TIE_SPECS,

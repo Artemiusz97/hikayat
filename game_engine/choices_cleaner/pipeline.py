@@ -7,8 +7,8 @@ from typing import Any, List
 import db
 from db import STAT_COLUMN
 import game_engine
-from catalogs import namegen
-from catalogs import scenario_data
+from content import namegen
+from content import scenario_data
 from game_engine.text.matching import matches_keyword_boundary
 from mechanics.world.venues.mobility import is_dialogue_partner as _is_dialogue_partner
 from .dialogue_stage import _filter_and_enrich_dialogue_choices, _hydrate_intimate_scene_state

@@ -15,7 +15,7 @@ import os
 
 import db
 from db import adb
-from catalogs import scenario_data
+from content import scenario_data
 
 log = logging.getLogger("hikayat.world_forge")
 
@@ -191,7 +191,7 @@ async def generate_macro_world_state(session_id: int, session: dict, party: list
         await adb(_persist_macro_world, session_id, fallback)
         return fallback
 
-    from catalogs.scenario_data import uses_nsfw_model
+    from content.scenario_data import uses_nsfw_model
     try:
         result = await game_engine.call_llm_json(
             system_prompt,

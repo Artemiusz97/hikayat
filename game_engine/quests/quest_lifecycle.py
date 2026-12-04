@@ -8,8 +8,8 @@ from typing import Any, Dict, List, Optional
 
 import db
 from db import adb
-from catalogs import namegen
-from catalogs import scenario_data
+from content import namegen
+from content import scenario_data
 from mechanics.system import skill_check
 from mechanics.narrative.quests.blueprints import get_max_campaign_chapters
 from mechanics.narrative.quests.bounty import evaluate_anomalous_bounty_eligibility

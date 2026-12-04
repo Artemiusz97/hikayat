@@ -14,9 +14,9 @@ from ..security import (
 
 import db
 from db import adb
-from catalogs import scenario_data
-from catalogs import scenario_variants
-from catalogs import character_data as cd
+from content import scenario_data
+from content import scenario_variants
+from content import character_data as cd
 from ..deps import (
     distributed_adventure_lock,
     distributed_user_lock,
@@ -1001,7 +1001,7 @@ async def get_character(user_id: int, request: Request = None):
 
     equipment = await adb(db.get_equipment, canonical_id)
     equipped_list = [item for item in equipment.values() if item] if equipment else None
-    from catalogs.scenario_data import is_non_combat_scenario
+    from content.scenario_data import is_non_combat_scenario
     char_scen = char_dict.get("scenario", "fantasy")
     is_non_combat = is_non_combat_scenario(char_scen)
     combat_attrs = cd.calculate_combat_attributes(char_dict, equipped_list, session_id=active_sid)

@@ -8,7 +8,7 @@ import json
 import re
 from typing import Any
 
-from catalogs.data_paths import NAMEGEN_DATA_PATH as _DATA_PATH
+from content.data_paths import NAMEGEN_DATA_PATH as _DATA_PATH
 
 
 with open(_DATA_PATH, encoding="utf-8") as f:

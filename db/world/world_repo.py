@@ -45,7 +45,7 @@ def upsert_lorebook_entity(session_id: int, entity_type: str, name: str,
     traits_json = json.dumps(traits) if isinstance(traits, (list, tuple)) else (traits or "[]")
     app_json = json.dumps(appearance) if isinstance(appearance, dict) else (appearance or "{}")
 
-    from catalogs import namegen
+    from content import namegen
     if entity_type.lower() == "person":
         if namegen.is_collective_entity_name(name):
             return
@@ -74,7 +74,7 @@ def upsert_lorebook_entity(session_id: int, entity_type: str, name: str,
             if not gender and session_id:
                 try:
                     p_gen = db.get_session_player_gender(session_id)
-                    from catalogs.scenario_data import should_skew_female_npcs
+                    from content.scenario_data import should_skew_female_npcs
                     if should_skew_female_npcs(scen, p_gen):
                         import random
                         gender = "female" if random.random() < (2.0 / 3.0) else "male"

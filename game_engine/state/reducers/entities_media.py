@@ -6,7 +6,7 @@ Does not belong here: intimacy/wardrobe state transitions (`physical_*.py`) or H
 from __future__ import annotations
 
 import db
-from catalogs import scenario_data
+from content import scenario_data
 from mechanics.narrative.scene.events import ItemGiftedEvent, bus
 
 from ..helpers import get_combined_narrative
@@ -86,7 +86,7 @@ def _reduce_entities_and_gifts(session_id: int, session: dict, outcome: dict, pa
                     ent_type = "anomaly"
             except Exception:
                 pass
-        from catalogs import namegen
+        from content import namegen
         if not namegen.is_valid_entity_name(ent_name) or namegen.is_collective_entity_name(ent_name):
             continue
         import mechanics.characters.rosters.roster_tags as _rt_ent

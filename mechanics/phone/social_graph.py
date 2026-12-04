@@ -345,7 +345,7 @@ def lookup_social_profile(session_id: int, user_id: int, query_name: str) -> dic
     desc = target_rec.get("personality_summary", "")
 
     # Check eligibility (faculty/staff/adult citizens cannot be contacts in high school scenarios)
-    from catalogs import scenario_data
+    from content import scenario_data
     from mechanics.social.relationships import relationships_engine as relationships
     grade_val = target_rec.get("grade", "")
     grade_low = str(grade_val).strip().lower()
@@ -415,7 +415,7 @@ def lookup_social_profile(session_id: int, user_id: int, query_name: str) -> dic
 
     ties = get_mutual_friends_and_ties(session_id, user_id, target_rec)
 
-    from catalogs import namegen
+    from content import namegen
     first_h, last_h = namegen.extract_first_and_last_name(name)
     raw_handle_core = f"{first_h}_{last_h}" if (first_h and last_h) else (first_h or last_h or name)
     slug_core = re.sub(r"[^a-z0-9_]", "", raw_handle_core.lower().replace(" ", "_").replace("-", "_"))
@@ -716,7 +716,7 @@ def discover_suggested_peer(session_id: int, user_id: int) -> dict | None:
     }
 
     if not is_student:
-        from catalogs import namegen
+        from content import namegen
         wr = db.get_world_roster(session_id, include_legacy_rosters=False) or []
         eligible_adults = [
             r for r in wr
@@ -766,7 +766,7 @@ def discover_suggested_peer(session_id: int, user_id: int) -> dict | None:
         }
 
     roster = db.get_school_roster(session_id)
-    from catalogs import scenario_data
+    from content import scenario_data
     from mechanics.social.relationships import relationships_engine as relationships
     if scenario_data.is_anomalous_high_school_scenario(scen_key):
         eligible_uncontacted = [

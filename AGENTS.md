@@ -4,7 +4,7 @@ These architectural contracts apply to **every** code change in Hikayat (see [`D
 
 ## 1. Domain-Driven Modularity & Package Contracts
 - **4-Layer Separation & Import Direction**:
-  1. **Static Data & Catalogs** (`data/catalogs/**/*.json`, `catalogs/`, `localization/`, `constants.py`, `catalog.py`, `game_engine/prompts/system_prompts.py`, `game_engine/text/keywords.py`)
+  1. **Static Data & Catalogs** (`content/json/**/*.json`, `content/`, `localization/`, `constants.py`, `catalog.py`, `game_engine/prompts/system_prompts.py`, `game_engine/text/keywords.py`)
   2. **Deterministic Mechanics & State Machines** (`mechanics/<domain>/`)
   3. **Persistence & Turn Orchestration** (`db/{core,sessions,characters,world,social,quests,dossiers}/`, `game_engine/`, `services/turn_service.py`)
   4. **Delivery Adapters** (`api/routes/`, `cogs/`, `web/src/`)
@@ -46,7 +46,7 @@ These architectural contracts apply to **every** code change in Hikayat (see [`D
 | `services/turn_service.py`, `game_engine/turn/`, 5 normalized models | `hikayat-turn-and-social-engine` |
 | `llm_client/`, `game_engine/prompts/`, `game_engine/choices_cleaner/`, `media/image_client.py`, `media/image_prompt_composer.py` | `hikayat-llm-prose-and-prompts` |
 | `api/`, `api/routes/`, `cogs/`, `web/src/` (REST/WS protocol, SPA UI, Discord parity) | `hikayat-omnichannel-ui` |
-| `data/catalogs/**/*.json`, `catalogs/`, scenarios, items, spells, `localization/`, `web/src/locales/` | `hikayat-scenario-and-content` |
+| `content/json/**/*.json`, `content/`, scenarios, items, spells, `localization/`, `web/src/locales/` | `hikayat-scenario-and-content` |
 | Pytest presets, 6 fuzz simulators, seed replay, release packaging | `hikayat-sim-and-test` |
 | Splitting >800L Python/React modules, package barrels, layer inversions | `hikayat-refactoring-playbook` |
 

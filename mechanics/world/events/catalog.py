@@ -3,8 +3,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from catalogs.data_paths import WORLD_EVENTS_PATH as CATALOG_PATH
-from catalogs import scenario_data
+from content.data_paths import WORLD_EVENTS_PATH as CATALOG_PATH
+from content import scenario_data
 
 _TAG_TO_FAMILIES: dict[str, tuple[str, ...]] = {
     "fantasy": ("fantasy",),
@@ -27,7 +27,7 @@ _CATALOG_CACHE: list[dict[str, Any]] | None = None
 
 
 def load_event_catalog(*, reload: bool = False) -> list[dict[str, Any]]:
-    """Loads procedural world event and rumor templates from data/catalogs/narrative/world_events.json."""
+    """Loads procedural world event and rumor templates from content/json/narrative/world_events.json."""
     global _CATALOG_CACHE
     if _CATALOG_CACHE is not None and not reload:
         return _CATALOG_CACHE

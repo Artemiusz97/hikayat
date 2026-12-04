@@ -207,7 +207,7 @@ def _hydrate_stage_contacts_and_attention_rings(sctx: _PreTurnStageContext) -> N
         if isinstance(c, dict) and c.get("name")
     }
 
-    from catalogs import namegen
+    from content import namegen
     contact_peer_names = list(contacts_by_low.keys())
     contact_tokens_map = {
         k: namegen.get_unique_person_tokens(k, peer_names=contact_peer_names)

@@ -387,7 +387,7 @@ def apply_item_to_target(
             except Exception:
                 pass
         try:
-            from catalogs.scenario_data import is_anomalous_incursions_scenario
+            from content.scenario_data import is_anomalous_incursions_scenario
             if is_anomalous_incursions_scenario(scen_check):
                 return (
                     False,

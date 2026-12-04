@@ -1,4 +1,4 @@
-"""Central path constants and cached loaders for Hikayat's static JSON catalogs."""
+"""Central path constants and cached loaders for Hikayat's static JSON content."""
 from __future__ import annotations
 
 import copy
@@ -9,7 +9,9 @@ from typing import Any, Dict, FrozenSet, List
 
 REPO_ROOT: Path = Path(__file__).resolve().parent.parent
 DATA_DIR: Path = REPO_ROOT / "data"
-CATALOGS_DIR: Path = DATA_DIR / "catalogs"
+CONTENT_DIR: Path = REPO_ROOT / "content"
+JSON_DIR: Path = CONTENT_DIR / "json"
+CATALOGS_DIR: Path = JSON_DIR
 
 CAMPAIGNS_DIR: Path = CATALOGS_DIR / "campaigns"
 CHARACTERS_DIR: Path = CATALOGS_DIR / "characters"
@@ -137,19 +139,19 @@ def _load_scenario_catalog_dir(directory: Path) -> Dict[str, Any]:
 
 @functools.lru_cache(maxsize=1)
 def load_locations_seed_catalog() -> Dict[str, Any]:
-    """Load and cache the assembled locations seed catalog from `data/catalogs/locations/seeds/`."""
+    """Load and cache the assembled locations seed catalog from `content/json/locations/seeds/`."""
     return _load_scenario_catalog_dir(LOCATIONS_SEED_DIR)
 
 
 @functools.lru_cache(maxsize=1)
 def load_class_templates_catalog() -> Dict[str, Any]:
-    """Load and cache the assembled class templates catalog from `data/catalogs/characters/classes/`."""
+    """Load and cache the assembled class templates catalog from `content/json/characters/classes/`."""
     return _load_scenario_catalog_dir(CLASS_TEMPLATES_DIR)
 
 
 @functools.lru_cache(maxsize=1)
 def load_folklore_codex_catalog() -> Dict[str, Any]:
-    """Load and cache the assembled folklore codex catalog from `data/catalogs/lore/folklore_codex/`."""
+    """Load and cache the assembled folklore codex catalog from `content/json/lore/folklore_codex/`."""
     if not FOLKLORE_CODEX_DIR.is_dir():
         raise FileNotFoundError(f"Folklore codex directory not found: {FOLKLORE_CODEX_DIR}")
 
@@ -177,7 +179,7 @@ def load_folklore_codex_catalog() -> Dict[str, Any]:
 
 @functools.lru_cache(maxsize=1)
 def load_anomalous_sites_catalog() -> Dict[str, Any]:
-    """Load and cache the assembled anomalous sites catalog from `data/catalogs/locations/anomalous_sites/`."""
+    """Load and cache the assembled anomalous sites catalog from `content/json/locations/anomalous_sites/`."""
     if not ANOMALOUS_SITES_DIR.is_dir():
         raise FileNotFoundError(f"Anomalous sites directory not found: {ANOMALOUS_SITES_DIR}")
 
@@ -234,6 +236,7 @@ __all__ = [
     "CHARACTERS_DIR",
     "CLASS_TEMPLATES_DIR",
     "CLASS_WEAPON_LOCALES_PATH",
+    "CONTENT_DIR",
     "DATA_DIR",
     "DIRECTORY_CATALOG_KEYS",
     "DYNAMIC_REALM_TEMPLATES_PATH",
@@ -241,6 +244,7 @@ __all__ = [
     "FOLKLORE_CODEX_DIR",
     "FOLKLORE_VILLAGES_PATH",
     "GENRES_PATH",
+    "JSON_DIR",
     "LOCATIONS_DIR",
     "LOCATIONS_SEED_DIR",
     "LORE_DIR",

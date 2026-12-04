@@ -3,7 +3,7 @@ import logging
 import os
 import discord
 import db
-from catalogs import scenario_data
+from content import scenario_data
 log = logging.getLogger("hikayat.phone")
 
 

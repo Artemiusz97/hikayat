@@ -187,7 +187,7 @@ def _preload_fog_of_war_context(
             anomalous_agent_roster = [a for a in raw_ar if isinstance(a, dict)] if isinstance(raw_ar, list) else []
         if scen_key:
             try:
-                from catalogs.scenario_data import is_anomalous_incursions_scenario
+                from content.scenario_data import is_anomalous_incursions_scenario
 
                 if is_anomalous_incursions_scenario(scen_key):
                     raw_af = (eff_session or {}).get("anomalous_faction_state") if isinstance(eff_session, dict) else None
@@ -725,7 +725,7 @@ async def get_contacts(session_id: int, user_id: int | None = Query(None), reque
     lookup_uid = valid_uid or session.get("host_user_id") or 0
     settings = await adb(db.get_settings, lookup_uid) if lookup_uid else {}
     debug_reveal_all = bool((settings or {}).get("debug_reveal_all_info", 0))
-    from catalogs.scenario_data import is_nsfw_scenario
+    from content.scenario_data import is_nsfw_scenario
 
     char_row = await adb(db.get_character, lookup_uid, session_id=session_id) if lookup_uid else None
     char_id = char_row.get("id", 0) if char_row else 0

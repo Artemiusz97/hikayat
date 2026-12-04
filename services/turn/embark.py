@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import json
-from catalogs import character_data as cd
+from content import character_data as cd
 import db
 from db import adb
 import game_engine
-from catalogs import scenario_data
+from content import scenario_data
 from mechanics.economy.merchant import apply_merchant_encounter_result
 from typing import Any, Callable, Dict, List, Optional
 from .models import _get_turn_service, log, logger
@@ -86,7 +86,7 @@ async def start_adventure(
     raw_scen = scenario or (char.get("scenario") if isinstance(char, dict) else None)
     scenario_key = scenario_data.resolve_scenario_key(raw_scen)
     if tags:
-        from catalogs.scenario_data import resolve_scenario_or_custom_key
+        from content.scenario_data import resolve_scenario_or_custom_key
         scenario_key = resolve_scenario_or_custom_key(tags)
 
     session_id: Optional[int] = None

@@ -2279,7 +2279,7 @@ def generate_random_equipment(
     
     # Check if scenario is non-combat / slice-of-life
     try:
-        from catalogs.scenario_data import is_non_combat_scenario
+        from content.scenario_data import is_non_combat_scenario
         use_non_combat = (is_non_combat_scenario(scenario) or scen_key == "high_school") and not is_anom_scen
     except Exception:
         use_non_combat = scen_key == "high_school" and not is_anom_scen

@@ -12,7 +12,7 @@ import json
 import re
 from typing import Any, Mapping
 
-from catalogs import scenario_data
+from content import scenario_data
 from mechanics.items.consumables.metadata import serialize_consumable_metadata
 from mechanics.items.envelope import serialize_item
 from mechanics.items.tags import derive_clothing_tags

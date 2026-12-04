@@ -7,14 +7,14 @@ from typing import Any as _Any
 import httpx
 from openai import APIError as OpenAIAPIError
 
-from catalogs import character_data as cd
+from content import character_data as cd
 import db
 from db import adb
 from db.core.module_proxy import install_submodule_proxy as _install_submodule_proxy
 import game_engine
 import llm_client
-from catalogs import scenario_data
-from catalogs.character_data import XP_REWARDS
+from content import scenario_data
+from content.character_data import XP_REWARDS
 from mechanics.economy.merchant import apply_merchant_encounter_result
 from services import crash_capture
 from .turn import embark as _embark_mod

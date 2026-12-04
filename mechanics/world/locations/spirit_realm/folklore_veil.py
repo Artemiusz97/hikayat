@@ -11,9 +11,9 @@ import json
 import logging
 from typing import Any, Dict, List, Optional, Tuple
 
-from catalogs.data_paths import FOLKLORE_VILLAGES_PATH
+from content.data_paths import FOLKLORE_VILLAGES_PATH
 import db
-from catalogs import scenario_data
+from content import scenario_data
 
 log = logging.getLogger("hikayat.world.folklore_veil")
 
@@ -72,7 +72,7 @@ PERMISSION_TOKEN_SLUGS: Dict[str, str] = {
 
 
 def load_folklore_villages_catalog() -> Dict[str, Any]:
-    """Loads and caches data/catalogs/locations/folklore_villages.json."""
+    """Loads and caches content/json/locations/folklore_villages.json."""
     global _CATALOG_CACHE
     if _CATALOG_CACHE is not None:
         return _CATALOG_CACHE

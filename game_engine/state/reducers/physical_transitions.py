@@ -10,7 +10,7 @@ from typing import Any, Optional
 
 import db
 import game_engine
-from catalogs import scenario_data
+from content import scenario_data
 from game_engine.prompts.turn_context import TurnExecutionContext
 from mechanics.characters.physical_state import (
     _infer_initial_undergarments_state,

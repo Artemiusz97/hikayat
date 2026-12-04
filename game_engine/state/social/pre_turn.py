@@ -11,7 +11,7 @@ import re
 from typing import Any
 
 import db
-from catalogs import namegen, scenario_data
+from content import namegen, scenario_data
 from game_engine.text.matching import matches_keyword_boundary
 
 from ..helpers import is_check_success

@@ -8,7 +8,7 @@ import json
 from typing import Any, Dict, Optional, Tuple
 
 import db
-from catalogs import scenario_data
+from content import scenario_data
 from llm_client import call_llm_json
 
 from .folklore_stock import _apply_world_event_shop_multiplier

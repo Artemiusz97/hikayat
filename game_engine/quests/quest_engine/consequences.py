@@ -9,7 +9,7 @@ import re
 import time
 
 import db
-from catalogs import scenario_data
+from content import scenario_data
 from mechanics.world.locations import is_school_scenario
 from .items_comms import send_quest_comms_message
 

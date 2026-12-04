@@ -130,7 +130,7 @@ class GameLoopMixin:
 
 
                     if new_char["hp"] <= 0:
-                        from catalogs import scenario_data
+                        from content import scenario_data
                         if scenario_data.is_anomalous_incursions_scenario(session.get("scenario", "")):
                             from mechanics.world.events.anomalous import resolve_anomalous_emergency_extraction
                             await adb(resolve_anomalous_emergency_extraction, session_id, user_id)
@@ -213,7 +213,7 @@ class GameLoopMixin:
 
                     # If Turn 0 (opening scene, no action history yet), regenerate opening scene
                     if not history:
-                        from catalogs import scenario_data as _sd_retry
+                        from content import scenario_data as _sd_retry
                         _retry_scen = str(session.get("scenario") or "fantasy")
                         _prev_fac_state = session.get("anomalous_faction_state") if isinstance(session.get("anomalous_faction_state"), dict) else {}
                         _prev_origin = str(session.get("origin_mode") or "")

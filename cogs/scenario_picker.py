@@ -10,7 +10,7 @@ from typing import Any, Awaitable, Callable
 
 import discord
 
-from catalogs import scenario_variants
+from content import scenario_variants
 
 VariantPickCallback = Callable[[discord.Interaction, str], Awaitable[Any]]
 

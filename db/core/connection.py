@@ -6,6 +6,7 @@ import contextvars
 import itertools
 import json
 import logging
+import os
 import queue
 import re
 import sqlite3
@@ -219,6 +220,9 @@ def close_all_connections():
                 pass
 
 def _create_new_connection(db_path: str):
+    parent_dir = os.path.dirname(db_path)
+    if parent_dir and db_path != ":memory:":
+        os.makedirs(parent_dir, exist_ok=True)
     conn = sqlite3.connect(db_path, timeout=30.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA busy_timeout = 30000")

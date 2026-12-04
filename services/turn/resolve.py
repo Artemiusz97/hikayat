@@ -6,12 +6,12 @@ import json
 import os
 import random
 import tempfile
-from catalogs.character_data import XP_REWARDS
+from content.character_data import XP_REWARDS
 import db
 from db import adb
 import game_engine
 import llm_client
-from catalogs import scenario_data
+from content import scenario_data
 from mechanics.economy.merchant import apply_merchant_encounter_result
 from mechanics.narrative.scene.intent import is_movement_intent
 from services import crash_capture

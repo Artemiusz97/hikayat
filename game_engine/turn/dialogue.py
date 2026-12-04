@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import re
 import db
-from catalogs import namegen
-from catalogs import scenario_data
-from catalogs.scenario_data import is_nsfw_scenario
+from content import namegen
+from content import scenario_data
+from content.scenario_data import is_nsfw_scenario
 from .constants import *
 from mechanics.world.locations import *
 from mechanics.characters.persona import *

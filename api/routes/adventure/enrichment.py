@@ -4,11 +4,11 @@ import json
 import re
 import db
 import game_engine
-from catalogs import scenario_data
-from catalogs import character_data as cd
+from content import scenario_data
+from content import character_data as cd
 from typing import Any
 from db import adb
-from catalogs.scenario_data import get_scenario_display_name
+from content.scenario_data import get_scenario_display_name
 from mechanics.combat.loadouts import ensure_combatant_loadout
 from mechanics.narrative.quests.campaign_spine import PLACEHOLDER_ACTOR_RE
 from mechanics.narrative.scene.dossier_compiler import resolve_quest_npc_fallback_gender
@@ -281,7 +281,7 @@ def _enrich_session_for_client_body(
     )
 
     scen_key_check = scenario_data.resolve_scenario_key(session.get("scenario"))
-    from catalogs.scenario_data import is_nsfw_scenario, get_scenario_tags
+    from content.scenario_data import is_nsfw_scenario, get_scenario_tags
     from mechanics.phone import get_phone_branding, scenario_has_smartphone
     session["is_nsfw"] = is_nsfw_scenario(scen_key_check)
     session["scenario_tags"] = get_scenario_tags(scen_key_check)

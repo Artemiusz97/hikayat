@@ -11,7 +11,7 @@ from discord.ext import commands
 
 import db
 from db import adb
-from catalogs.character_data import (
+from content.character_data import (
     EQUIPMENT_SLOTS,
     EQUIPMENT_SLOT_EMOJI,
     DEFAULT_EQUIP_SLOT_FOR_ITEM_TYPE,
@@ -310,7 +310,7 @@ class EquipSlotSelectDropdown(discord.ui.Select):
         session_id = db.get_active_session_id_for_user(user_id)
         session = db.get_session(session_id) if session_id else {}
         scenario = session.get("scenario", char.get("scenario", "fantasy") if char else "fantasy")
-        from catalogs.scenario_data import is_non_combat_scenario
+        from content.scenario_data import is_non_combat_scenario
         is_non_combat = is_non_combat_scenario(scenario)
 
         from mechanics.items.equipment import is_two_handed
@@ -822,7 +822,7 @@ def build_item_inspect_embed(item: dict, user_id: int) -> discord.Embed:
 
     char = db.get_character(user_id)
     char_scen = char.get("scenario", "fantasy") if char else "fantasy"
-    from catalogs.scenario_data import is_non_combat_scenario
+    from content.scenario_data import is_non_combat_scenario
     from mechanics.items.tags import is_narrative_item
     is_non_combat = is_non_combat_scenario(char_scen)
 

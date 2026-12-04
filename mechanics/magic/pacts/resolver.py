@@ -20,7 +20,7 @@ import time
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import db
-from catalogs import scenario_data
+from content import scenario_data
 from mechanics.combat.enemies import build_monster_stat_sheet
 
 from .appraisal import (

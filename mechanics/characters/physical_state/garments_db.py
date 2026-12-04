@@ -56,7 +56,7 @@ def _match_actor_key(name: str, actors: dict) -> str:
             return k
 
     # 3. Cultural person-token match (disambiguated across actor keys; never matches bare 'ms.', 'dr.', 'chef', or shared surnames)
-    from catalogs import namegen
+    from content import namegen
     actor_keys_list = [str(k).strip().strip("*_`\"' ") for k in actors]
     n_toks = namegen.get_unique_person_tokens(n_norm, peer_names=actor_keys_list, min_len=2)
     if n_toks:

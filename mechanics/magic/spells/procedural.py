@@ -624,7 +624,7 @@ SCENARIO_SPELL_AFFIXES: Dict[str, Dict[str, Any]] = {
 def normalize_scenario_key(scenario: str) -> str:
     """Normalizes scenario string to canonical genre key for spell flavor resolution."""
     try:
-        from catalogs.scenario_data import is_anomalous_incursions_scenario
+        from content.scenario_data import is_anomalous_incursions_scenario
         if is_anomalous_incursions_scenario(scenario):
             return "anomalous_incursions"
     except Exception:

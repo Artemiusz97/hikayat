@@ -254,7 +254,7 @@ def update_digital_media_image(
 def normalize_consumable_scenario(genre: str) -> str:
     """Normalizes genre/scenario string to canonical consumable genre key."""
     try:
-        from catalogs.scenario_data import is_anomalous_incursions_scenario
+        from content.scenario_data import is_anomalous_incursions_scenario
         if is_anomalous_incursions_scenario(genre):
             return "anomalous_incursions"
     except Exception:

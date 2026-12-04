@@ -8,7 +8,7 @@ import time
 
 log = logging.getLogger(__name__)
 import sqlite3
-from catalogs import character_data as cd
+from content import character_data as cd
 from ..core import *
 from ..core import _delete_session_records, _to_str, _sanitize_npcs_list, _json_dataclass_default
 from ..core.registry import get_purge_specs, get_simple_rollback_specs
@@ -992,7 +992,7 @@ def reset_character_for_new_adventure(
     max_mp = char["max_mp"]
     scenario = new_scenario or scenario or char.get("scenario", "fantasy")
     char_class = char.get("char_class", "")
-    from catalogs.scenario_data import is_anomalous_incursions_scenario
+    from content.scenario_data import is_anomalous_incursions_scenario
     is_anom_scen = is_anomalous_incursions_scenario(scenario)
 
     with UnitOfWork() as conn:
@@ -1035,7 +1035,7 @@ def reset_character_for_new_adventure(
         if not regrant_loadout:
             return
 
-        from catalogs.scenario_data import is_non_combat_scenario, is_school_scenario
+        from content.scenario_data import is_non_combat_scenario, is_school_scenario
         if is_non_combat_scenario(scenario):
             scen_classes = cd.get_class_templates(scenario) or {}
             if char_class not in scen_classes:

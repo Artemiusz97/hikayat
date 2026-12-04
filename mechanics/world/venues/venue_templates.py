@@ -572,7 +572,7 @@ def select_venue_template(
     elif any(k in low for k in ("watchpost", "guardhouse", "precinct", "town hall", "council", "bureau", "headquarters")) or bool(re.search(r"\bhq\b", low)):
         template_key = "civic_hq"
     elif "guild" in low:
-        from catalogs import scenario_data as _sc_data
+        from content import scenario_data as _sc_data
         template_key = "civic_hq" if _sc_data.is_anomalous_incursions_scenario(sk) else "guild_civic"
     elif "market" in low or "arcade" in low:
         template_key = "bazaar_hub_school" if sk in ("high_school_drama", "slice_of_life") else "bazaar_hub"
@@ -679,7 +679,7 @@ def get_crowd_flavor_text(location_str: str, scen_key: str, block_key: str, cate
         get_site_crowd_stillness_text,
         resolve_anomalous_site,
     )
-    from catalogs import scenario_data as _sc_data
+    from content import scenario_data as _sc_data
 
     eff_scen_raw = str(scen_key or "fantasy").strip().lower()
     sc_norm = _SCENARIO_FLAVOR_ALIASES.get(eff_scen_raw, "fantasy")

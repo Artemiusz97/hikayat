@@ -531,7 +531,7 @@ def select_npc_preferred_meetup_venue(
     workplace (when on shift), and enforces HS weekday class-hours campus confinement.
     """
     import hashlib
-    from catalogs import scenario_data
+    from content import scenario_data
     from mechanics.world.locations.pathfinding import format_node_hierarchy, is_node_hidden
     from mechanics.world.presence.world_schedule import (
         evaluate_world_schedule_node_access,
@@ -633,7 +633,7 @@ def _is_civilian_quarantined_meetup_loc(
     (or Night-Shift Theme Park) AND the contact is a `TAG_CIVILIAN` (`"civilian"`).
     Special Agents and Folklore Villagers remain eligible for field meetups.
     """
-    from catalogs import scenario_data as _dm_sd
+    from content import scenario_data as _dm_sd
 
     eff_scen = str(scenario or "").strip()
     if not eff_scen and session_id:
@@ -692,7 +692,7 @@ def build_meetup_candidates_and_hint(
     allowing `is_discreet` spots (and NSFW evening venues) and weighting ~65% of candidate/persona
     guidance toward discreet spots for bold/uninhibited NPCs in NSFW scenarios.
     """
-    from catalogs import scenario_data
+    from content import scenario_data
     from mechanics.world.waypoints import check_location_matches_waypoint
     from mechanics.world.presence.world_schedule import (
         evaluate_world_schedule_node_access,

@@ -9,7 +9,7 @@ import logging
 import time
 
 import db
-from catalogs import scenario_data
+from content import scenario_data
 from .consequences import (
     check_and_expire_overdue_quests,
     trigger_pending_retaliation_if_eligible,

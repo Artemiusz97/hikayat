@@ -1,8 +1,8 @@
 from __future__ import annotations
 import re
 import db
-from catalogs import namegen
-from catalogs import scenario_data
+from content import namegen
+from content import scenario_data
 import game_engine
 from game_engine.core import *
 from game_engine.core import _get_npc_name

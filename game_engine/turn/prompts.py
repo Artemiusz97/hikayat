@@ -1,7 +1,7 @@
 from __future__ import annotations
 from .constants import *
 import db
-from catalogs import scenario_data
+from content import scenario_data
 from mechanics.world.locations import *
 from mechanics.characters.persona import *
 from mechanics.intimacy import *

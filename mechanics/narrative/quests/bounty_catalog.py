@@ -9,7 +9,7 @@ import logging
 import re
 
 import db
-from catalogs import scenario_data
+from content import scenario_data
 
 
 log = logging.getLogger("hikayat.bounty")
@@ -508,7 +508,7 @@ def get_quest_type_icon(quest_type: str) -> str:
 
 def get_archetypes_for_scenario(scenario: str = None) -> list[str]:
     """Returns ONLY the relevant archetypes for the active session scenario, prioritized."""
-    from catalogs.scenario_data import has_tag, is_anomalous_incursions_scenario
+    from content.scenario_data import has_tag, is_anomalous_incursions_scenario
     from mechanics.world.locations.seeds import is_school_scenario
     archetypes = []
 
@@ -684,7 +684,7 @@ def resolve_or_seed_bounty_client(
             pass
 
     try:
-        from catalogs import namegen
+        from content import namegen
         gen_name = namegen.generate_person_name(scen_key)
         if gen_name:
             return gen_name, default_loc

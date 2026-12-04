@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from catalogs.scenario_data import (
+from content.scenario_data import (
     get_localized_genres,
     load_scenarios,
     localize_scenario_entry,

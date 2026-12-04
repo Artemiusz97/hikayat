@@ -2,9 +2,9 @@ from __future__ import annotations
 import json
 from typing import Any
 import db
-from catalogs import scenario_data
+from content import scenario_data
 import game_engine
-from catalogs.character_data import inventory_capacity
+from content.character_data import inventory_capacity
 from mechanics.social.factions.factions_engine import (
     format_llm_faction_context,
     format_llm_player_faction_block,

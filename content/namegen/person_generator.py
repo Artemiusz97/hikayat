@@ -56,7 +56,7 @@ def _get_scenario_data(scenario: str, category: str):
         return _DATA[direct_key][category]
 
     try:
-        from catalogs.scenario_data import get_scenario
+        from content.scenario_data import get_scenario
         scen_info = get_scenario(scen)
         base = scen_info.get("base_scenario")
         if base:
@@ -359,7 +359,7 @@ def generate_person_name(
                     target_ratio = female_ratio
                     if target_ratio is None and player_gender:
                         try:
-                            from catalogs import scenario_data
+                            from content import scenario_data
                             target_ratio = scenario_data.get_npc_female_target_ratio(scenario, player_gender)
                         except Exception:
                             target_ratio = 0.5
@@ -428,7 +428,7 @@ def generate_person_name(
             target_ratio = female_ratio
             if target_ratio is None and player_gender:
                 try:
-                    from catalogs import scenario_data
+                    from content import scenario_data
                     target_ratio = scenario_data.get_npc_female_target_ratio(scenario, player_gender)
                 except Exception:
                     target_ratio = 0.5
@@ -538,7 +538,7 @@ def generate_person_name_with_surname(
             target_ratio = female_ratio
             if target_ratio is None and player_gender:
                 try:
-                    from catalogs import scenario_data
+                    from content import scenario_data
                     target_ratio = scenario_data.get_npc_female_target_ratio(scenario, player_gender)
                 except Exception:
                     target_ratio = 0.5

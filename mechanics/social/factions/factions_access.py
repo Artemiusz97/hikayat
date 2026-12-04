@@ -157,7 +157,7 @@ def validate_faction_hq_action_access(
     if not isinstance(faction, Mapping):
         return False, "Faction not found.", 404
     import db as _db
-    from catalogs import scenario_data as _sd
+    from content import scenario_data as _sd
     from .factions_anomalous import get_anomalous_faction_state
 
     eff_sess = dict(session) if isinstance(session, Mapping) else (_db.get_session(session_id) or {})

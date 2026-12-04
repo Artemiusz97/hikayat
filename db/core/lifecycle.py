@@ -327,7 +327,7 @@ def _sanitize_npcs_list(session_id: int, npcs: list) -> list:
     merging stat data from later occurrences into the first so no HP/status info is lost."""
     if not isinstance(npcs, list):
         return []
-    from catalogs import namegen
+    from content import namegen
     clean_list = []
     fac_map = {}
     try:

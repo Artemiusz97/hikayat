@@ -17,7 +17,7 @@ import hashlib
 from typing import Any, Mapping
 
 import db
-from catalogs import scenario_data
+from content import scenario_data
 from mechanics.narrative.quests.campaign_spine import _PLACEHOLDER_ACTOR_RE
 from mechanics.social.conversation.activity_tags import resolve_actor_activity_bundle
 from mechanics.intimacy.ledger import normalize_gender

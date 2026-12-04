@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 
-from catalogs import scenario_data
+from content import scenario_data
 from .factions_access import is_school_club_faction
 from .factions_catalog import ANOMALOUS_OUTLAW_ARCHETYPES, get_hierarchy
 from .factions_leadership import (
@@ -228,7 +228,7 @@ def sync_faction_rosters_with_contacts(session_id: int) -> list[dict]:
 
     sess = db.get_session(session_id)
     scen_key = sess.get("scenario", "fantasy") if sess else "fantasy"
-    from catalogs import scenario_data as _sd_sync
+    from content import scenario_data as _sd_sync
     is_school = is_school_scenario(scen_key) or _sd_sync.is_anomalous_high_school_scenario(scen_key)
 
     contacts = db.get_contacts(session_id) or []
@@ -639,7 +639,7 @@ def _reconcile_school_starter_factions_and_rivals(session_id: int, scen_key: str
 
 def _reconcile_school_starter_factions_and_rivals_tx(session_id: int, scen_key: str, existing: list[dict]) -> None:
     import db
-    from catalogs import namegen
+    from content import namegen
 
     is_anom_hs = scenario_data.is_anomalous_high_school_scenario(scen_key)
     athletics_node = "loc_school_athletics" if is_anom_hs else "bld_school_athletics"
@@ -831,7 +831,7 @@ def ensure_starter_factions(session_id: int, scenario_key: str = "fantasy") -> l
     canonical full names before the player meets them in-game.
     """
     import db
-    from catalogs import namegen
+    from content import namegen
     from mechanics.world.locations.seeds import is_school_scenario
 
     scen_key = scenario_key or "fantasy"

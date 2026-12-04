@@ -12,7 +12,7 @@ import sqlite3
 from typing import Any, Dict, List, Optional, Tuple
 
 import db
-from catalogs import scenario_data
+from content import scenario_data
 from mechanics.characters.physical_state import (
     detect_intimate_disengagement,
     enforce_anatomical_barriers_on_act,

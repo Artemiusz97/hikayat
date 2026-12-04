@@ -139,7 +139,7 @@ def _normalize_partner_pronouns(
     poss_pronoun = "his" if is_male else "her"
     obj_pronoun = "him" if is_male else "her"
 
-    from catalogs import namegen
+    from content import namegen
     names_to_replace = [p_clean]
     first_name = (p_clean.split() or [""])[0]
     given_name = namegen.extract_first_and_last_name(partner_name)[0].lower().strip()
@@ -184,7 +184,7 @@ def is_name_in_turn(name_str: str, text: str) -> bool:
         return False
     if re.search(rf"\b{re.escape(clean_n)}\b", text, re.IGNORECASE):
         return True
-    from catalogs import namegen
+    from content import namegen
     first_n = (clean_n.split() or [""])[0]
     given_n = namegen.extract_first_and_last_name(clean_n)[0].lower().strip()
     for fn in {first_n, given_n}:
@@ -201,7 +201,7 @@ def is_actively_targeted_in_action(name_str: str, text: str) -> bool:
     """
     if not is_name_in_turn(name_str, text):
         return False
-    from catalogs import namegen
+    from content import namegen
     clean_n = str(name_str).strip().strip("*_`\"' ").lower()
     first_n = (clean_n.split() or [""])[0]
     given_n = namegen.extract_first_and_last_name(clean_n)[0].lower().strip()
@@ -243,7 +243,7 @@ def scope_text_to_partner(text: str, target_partner: str, other_partners: List[s
     if not any(is_name_in_turn(op, text) for op in other_partners):
         return text
 
-    from catalogs import namegen
+    from content import namegen
     raw_clauses = re.split(
         r"(?<=[.!?;])\s+|\b(?:while|as|whereas)\b",
         text,

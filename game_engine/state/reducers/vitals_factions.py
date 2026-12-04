@@ -10,7 +10,7 @@ import logging
 import re
 
 import db
-from catalogs import scenario_data
+from content import scenario_data
 from mechanics.social.factions.factions_engine import (
     generate_procedural_leadership_roster,
     get_rank_title,
@@ -549,7 +549,7 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
                   if not any(base_name in _status_effect_text(s).lower() for s in status_raw):
                       status_raw.append(cs)
 
-      from catalogs.character_data import sanitize_status_effects
+      from content.character_data import sanitize_status_effects
       cleaned_status = sanitize_status_effects(status_raw)
       if not is_combat:
           # Clear temporary combat turn buffs when transitioning outside combat
@@ -619,7 +619,7 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
 
 def _reduce_factions(session_id: int, session: dict, outcome: dict, party: list, first_char_id: int):
     """Extracted Phase 2B Reducer for Faction Discoveries and Promotions."""
-    from catalogs.scenario_data import is_mechanic_enabled
+    from content.scenario_data import is_mechanic_enabled
     _faction_scen_key = session.get("scenario", "fantasy") if session else "fantasy"
     from mechanics.social.factions.factions_engine import infer_default_hq_location
   

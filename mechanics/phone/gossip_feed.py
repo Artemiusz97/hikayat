@@ -5,7 +5,7 @@ In-universe social media gossip feed generation, clue logging, and rumor scourin
 import random
 import time
 import db
-from catalogs import scenario_data
+from content import scenario_data
 from llm_client import call_llm_json
 _ORIG_CALL_LLM_JSON = call_llm_json
 
@@ -567,7 +567,7 @@ def queue_witness_gossip_post(
     Instantly queues a 0ms procedural social feed rumor post when a witness spots
     a romantic, intimate, or illicit interaction in a semi-public/public node.
     """
-    from catalogs import namegen
+    from content import namegen
     loc_short = str(location_display or "campus").split("➔")[-1].strip() or "the hallway"
     witness_given = namegen.get_given_name(str(witness_name or "")) or str(witness_name or "anon")
     handle_slug = "".join(c for c in witness_given.lower() if c.isalnum()) or "campus_watch"

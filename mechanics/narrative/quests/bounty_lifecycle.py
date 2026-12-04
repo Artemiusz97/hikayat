@@ -8,7 +8,7 @@ from __future__ import annotations
 import uuid
 
 import db
-from catalogs import scenario_data
+from content import scenario_data
 from mechanics.narrative.scene.dossier_compiler import is_safe_sanctuary_location
 from .bounty_catalog import (
     ANOMALOUS_BOUNTY_ARCHETYPES,
@@ -371,7 +371,7 @@ def dispatch_anomalous_mandatory_daily_bounty(
     if not candidate_locations:
         candidate_locations = ["Metropolitan Grid ➔ Central Transit Station", "Downtown Commercial District ➔ Neon Arcade Plaza"]
 
-    from catalogs import namegen
+    from content import namegen
     from mechanics.narrative.quests.blueprints import get_blueprint_for_archetype
     from mechanics.social.factions.factions_engine import get_anomalous_faction_state, save_anomalous_faction_state
 

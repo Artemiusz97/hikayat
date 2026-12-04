@@ -164,7 +164,7 @@ def _is_anomalous_incursions_setting(scen_key: str) -> bool:
     if any(k in low for k in ("anomalous", "urban_anomalies", "urban_fantasy", "scp")):
         return True
     try:
-        from catalogs import scenario_data
+        from content import scenario_data
         return bool(scenario_data.is_anomalous_incursions_scenario(scen_key))
     except Exception:
         return False
@@ -931,7 +931,7 @@ def get_npc_schedule_node_ids(
     is_school = is_high_school_setting(scen_key_low)
     is_anom_hs = False
     try:
-        from catalogs import scenario_data
+        from content import scenario_data
         is_anom_hs = bool(scenario_data.is_anomalous_high_school_scenario(scen_key_low))
     except Exception:
         is_anom_hs = ("anomalous_high_school" in scen_key_low)
@@ -1065,7 +1065,7 @@ def get_npc_schedule_node_ids(
         is_nsfw_guest = False
         if not is_faculty and not is_nsfw_member and session_id:
             try:
-                from catalogs import scenario_data
+                from content import scenario_data
                 if scenario_data.is_nsfw_scenario(scen_key_low):
                     from mechanics.characters.rosters.school_roster import get_nsfw_faction_invited_guest_names
                     is_nsfw_guest = name.lower() in get_nsfw_faction_invited_guest_names(
@@ -1555,7 +1555,7 @@ def get_npc_schedule(
     is_school = is_high_school_setting(scen_key)
     is_anom_hs_s = False
     try:
-        from catalogs import scenario_data
+        from content import scenario_data
         is_anom_hs_s = bool(scenario_data.is_anomalous_high_school_scenario(scen_key))
     except Exception:
         is_anom_hs_s = ("anomalous_high_school" in str(scen_key or "").lower())

@@ -16,11 +16,11 @@ import db
 from db import adb
 import game_engine
 from media import image_client
-from catalogs.character_data import (
+from content.character_data import (
     XP_REWARDS,
     MAX_LEVEL,
 )
-from catalogs.scenario_data import resolve_scenario_key
+from content.scenario_data import resolve_scenario_key
 from services.turn_service import TurnService
 from cogs.scenario_picker import (
     ScenarioVariantSelectView, channel_allows_nsfw, hidden_nsfw_note, needs_variant_step,
@@ -362,7 +362,7 @@ class AdventureCog(commands.Cog, GameLoopMixin, MerchantMixin, FactionMixin, Wor
             settings["image_gen_enabled"])
         effective_result_display = settings.get("result_display", "detailed")
 
-        from catalogs.scenario_data import resolve_scenario_or_custom_key, get_scenario
+        from content.scenario_data import resolve_scenario_or_custom_key, get_scenario
         scen_val = scenario.value if scenario else "fantasy"
         if scen_val == "custom":
             if not tags:
@@ -415,7 +415,7 @@ class AdventureCog(commands.Cog, GameLoopMixin, MerchantMixin, FactionMixin, Wor
     async def _continue_start(self, interaction: discord.Interaction, char: dict, session_config: dict,
                               *, from_picker: bool) -> None:
         """Open the solo loadout picker or a multiplayer lobby once the scenario variant is final."""
-        from catalogs.scenario_data import get_scenario
+        from content.scenario_data import get_scenario
         effective_scenario = session_config["scenario"]
         scenario_label = get_scenario(effective_scenario).get("name", effective_scenario)
         mode_value = session_config["mode"]
@@ -463,7 +463,7 @@ class AdventureCog(commands.Cog, GameLoopMixin, MerchantMixin, FactionMixin, Wor
 
     @start.autocomplete("tags")
     async def start_tags_autocomplete(self, interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
-        from catalogs.scenario_data import load_genres
+        from content.scenario_data import load_genres
         try:
             genres_dict = load_genres()
         except Exception:

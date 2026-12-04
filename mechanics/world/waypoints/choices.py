@@ -565,7 +565,7 @@ def generate_quest_action_choices(
 
         # Special Case: Anomalous Incursions Out-of-Combat Non-Hostile Entity Containment (all 4 narrative approaches)
         try:
-            from catalogs import scenario_data
+            from content import scenario_data
             if scenario_data.is_anomalous_incursions_scenario(scen_key):
                 from mechanics.world.events.anomalous import (
                     is_non_hostile_entity_containment_waypoint,
@@ -1952,7 +1952,7 @@ def tag_and_enrich_quest_choices(
         # Anomalous Incursions Non-Hostile Containment: ensure all 4 narrative approaches are offered in open exploration
         if not in_active_dialogue and allow_fallback:
             try:
-                from catalogs import scenario_data
+                from content import scenario_data
                 if scenario_data.is_anomalous_incursions_scenario(scen_key):
                     from mechanics.world.events.anomalous import (
                         is_non_hostile_entity_containment_waypoint,

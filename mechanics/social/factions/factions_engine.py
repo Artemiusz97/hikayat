@@ -5,7 +5,7 @@ Does not belong here: SQLite route handlers (`api/`) or standalone business logi
 """
 from __future__ import annotations
 
-from catalogs import scenario_data
+from content import scenario_data
 
 from . import factions_access as _factions_access_mod
 from . import factions_anomalous as _factions_anomalous_mod

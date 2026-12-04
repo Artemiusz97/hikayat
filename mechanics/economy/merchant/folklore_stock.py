@@ -8,7 +8,7 @@ import json
 import random
 
 import db
-from catalogs import scenario_data
+from content import scenario_data
 
 from .catalog import (
     FOLKLORE_CATALOG_MERCHANT_TYPES,

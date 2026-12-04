@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Mapping
 
-from catalogs import scenario_data
+from content import scenario_data
 
 
 MIN_REPUTATION = -100
@@ -221,7 +221,7 @@ def get_eligible_rank(template: str, reputation_score: int) -> int:
 def guess_hierarchy_template(faction_name: str, scen_key: str = "") -> str:
     """Heuristically infer the best hierarchy template from faction name and scenario."""
     name_lower = (faction_name or "").lower()
-    from catalogs.scenario_data import has_tag
+    from content.scenario_data import has_tag
     from mechanics.world.locations.seeds import is_school_scenario
 
     # 1. School scenarios prioritize school club / student council structures
@@ -319,7 +319,7 @@ def guess_hierarchy_template(faction_name: str, scen_key: str = "") -> str:
 
 def infer_default_hq_location(faction_name: str, scen_key: str = "") -> str:
     """Infers an evocative default Headquarters location for a newly discovered faction."""
-    from catalogs.scenario_data import has_tag
+    from content.scenario_data import has_tag
     from mechanics.world.locations.seeds import is_school_scenario
     name_l = (faction_name or "").lower()
 

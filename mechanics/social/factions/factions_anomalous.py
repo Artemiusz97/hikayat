@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-from catalogs import scenario_data
+from content import scenario_data
 from .factions_access import (
     get_anomalous_faction_perks_list,
     get_anomalous_promotion_tier_info,
@@ -576,7 +576,7 @@ def get_agent_dossier_summary(
     in both the Factions/Codex Modal and the Smartphone Bounty/Dispatch App.
     """
     import db
-    from catalogs import namegen
+    from content import namegen
     can_write = bool(persist_db) and not db.is_in_readonly_uow()
     session = db.get_session(session_id) or {}
     scen_key = str(session.get("scenario") or "fantasy")

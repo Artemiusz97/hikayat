@@ -8,7 +8,7 @@ import db
 from db import adb
 import game_engine
 import localization
-from catalogs import scenario_data
+from content import scenario_data
 from mechanics.world.locations.seeds import get_detailed_node_props
 from models.llm_schemas import _coerce_prop_action, _coerce_target_prop_slug
 from typing import Any, Dict, List, Optional
@@ -76,7 +76,7 @@ async def _is_target_npc_child(
     mem_explicit = ""
     mem_derived = ""
     if isinstance(session_obj, dict):
-        from catalogs import namegen as _ng_child_chk
+        from content import namegen as _ng_child_chk
 
         all_mem_entries: List[dict[str, Any]] = []
         all_mem_names: List[str] = []
@@ -1707,7 +1707,7 @@ async def prepare_and_roll_action(
                     "patron_name": matched_pat["canonical_name"],
                 }
     elif chosen_spell_id and isinstance(session, dict):
-        from catalogs import scenario_data as _ts_sd
+        from content import scenario_data as _ts_sd
         if _ts_sd.is_anomalous_incursions_scenario(session.get("scenario", "")):
             from mechanics.magic.spells.registry import get_spell as _ts_get_spell
             from mechanics.combat.awakened_resonance import get_starting_encounter_pips
@@ -1807,7 +1807,7 @@ async def prepare_and_roll_action(
         scene_pool = [nm for nm in scene_pool if nm and nm.lower() != "none"]
         if not scene_pool:
             return []
-        from catalogs import namegen as _ng_scene_nm
+        from content import namegen as _ng_scene_nm
 
         act_lbl_sc = label_text.lower()
         return [
@@ -1821,7 +1821,7 @@ async def prepare_and_roll_action(
 
     _named_scene_matches = _named_scene_npcs_in_label()
     if not explicit_target:
-        from catalogs import namegen
+        from content import namegen
         act_lbl = label_text.lower()
         named_dps = [
             dp for dp in sess_dp
@@ -1972,7 +1972,7 @@ async def prepare_and_roll_action(
                                 shared_intimate_count=_c_shared_cnt,
                                 is_hostile=_c_is_hostile,
                             )
-                        from catalogs.scenario_data import is_nsfw_scenario as _is_nsfw_prep
+                        from content.scenario_data import is_nsfw_scenario as _is_nsfw_prep
                         if _is_nsfw_prep(str(session.get("scenario") or "fantasy")) and (is_romantic_attempt or _is_active_int if stat not in ("NONE", "FREE", "ITEM") else is_romantic_attempt):
                             from mechanics.intimacy import (
                                 get_erotic_openness_label,
@@ -2150,7 +2150,7 @@ async def prepare_and_roll_action(
         except Exception as _we_dc_err:
             log.debug("World event DC modifier skipped: %s", _we_dc_err)
         try:
-            from catalogs import scenario_data as _ts_pact_sd
+            from content import scenario_data as _ts_pact_sd
             if (
                 not bool(session.get("nearby_enemies"))
                 and _ts_pact_sd.is_anomalous_incursions_scenario(session.get("scenario", ""))
@@ -2171,7 +2171,7 @@ async def prepare_and_roll_action(
         except Exception as _pact_dc_err:
             log.debug("Pact field DC modifier skipped: %s", _pact_dc_err)
         try:
-            from catalogs import scenario_data as _ts_dom_sd
+            from content import scenario_data as _ts_dom_sd
             if _ts_dom_sd.is_anomalous_incursions_scenario(session.get("scenario", "")):
                 from mechanics.world.anomalies.sites import compute_domain_skill_check_modifiers
                 _dom_chk = await adb(

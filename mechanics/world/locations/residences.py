@@ -11,7 +11,7 @@ import re
 from typing import Any, Mapping
 
 import db
-from catalogs import scenario_data
+from content import scenario_data
 
 from .realty_catalog import (
     ALL_STATIC_RESIDENTIAL_FACILITY_IDS,
@@ -294,7 +294,7 @@ def is_excluded_from_random_incursions(
                 }
             )
             try:
-                # Anomalous seed zones live in data/catalogs/locations/seeds/ (the old `seeds_anomalous`
+                # Anomalous seed zones live in content/json/locations/seeds/ (the old `seeds_anomalous`
                 # module no longer exists, so this lookup previously failed silently every call).
                 from .seeds import get_scenario_seed_data
                 _known_scenarios = scenario_data.load_scenarios()
@@ -994,7 +994,7 @@ def build_realty_payload(
     Returns owned residences, starter quarters, 9-deed market catalog, inventory slot
     bonuses, and contacts eligible for Spare Keys (affinity >= 70 or romantic partners).
     """
-    from catalogs import character_data as cd
+    from content import character_data as cd
 
     sess = _as_session(int(session_id)) if session_id else {}
     scen_key = str(sess.get("scenario") or "fantasy")

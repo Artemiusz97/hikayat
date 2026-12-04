@@ -4,8 +4,8 @@ import hashlib
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from catalogs import namegen
-from catalogs import scenario_data
+from content import namegen
+from content import scenario_data
 from mechanics.narrative.quests.blueprints import (
     ensure_world_ending_anomaly_blueprint,
     generate_anomalous_campaign_blueprint,

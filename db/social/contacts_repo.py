@@ -127,7 +127,7 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                    household_role: str | None = None, scenario: str | None = None) -> dict:
     import mechanics.characters.persona as persona
     import mechanics.intimacy as intimacy
-    from catalogs import namegen
+    from content import namegen
     from mechanics.intimacy.logic import (
         merge_intercourse_states,
         merge_oral_states,
@@ -199,7 +199,7 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
         sess = db.get_session(session_id)
         scen = sess.get("scenario", "fantasy") if sess else "fantasy"
     import mechanics.social.relationships.relationships_engine as relationships
-    from catalogs import scenario_data
+    from content import scenario_data
     n_role = (basic_info.get("role") if isinstance(basic_info, dict) else "") or ""
     n_desc = (basic_info.get("description") if isinstance(basic_info, dict) else "") or ""
     n_grade = (basic_info.get("grade") if isinstance(basic_info, dict) else "") or ""
@@ -1028,7 +1028,7 @@ def ensure_scene_npcs_in_contacts(session_id: int, character_id: int = 0):
             return
 
         scen_key = sess.get("scenario", "fantasy")
-        from catalogs import scenario_data
+        from content import scenario_data
         if not (scenario_data.is_mechanic_enabled(scen_key, "contact_list") or scenario_data.is_mechanic_enabled(scen_key, "relationship_meter")):
             return
 
@@ -1125,7 +1125,7 @@ def _apply_contact_household_residence(session_id: int, d: dict, hh: dict, scen_
 def get_contacts(session_id: int, character_id: int = 0, resolve_relations: bool = True, ensure_scene: bool = True) -> list[dict]:
     import mechanics.characters.persona as persona
     import mechanics.intimacy as intimacy
-    from catalogs import namegen
+    from content import namegen
 
     # Guard against recursive relation / scene-contact resolution
     if session_id in _get_resolving_contacts_set() or session_id in _get_ensuring_scene_set():

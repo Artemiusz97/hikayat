@@ -1008,7 +1008,7 @@ def ensure_world_ending_anomaly_blueprint(
     in `session["world_ending_anomaly"]` (and `extra_json`).
     """
     import db
-    from catalogs import namegen
+    from content import namegen
 
     if session is None and session_id:
         session = db.get_session(session_id) or {}

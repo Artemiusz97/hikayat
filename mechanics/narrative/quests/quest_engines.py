@@ -5,7 +5,7 @@ import json
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from catalogs.data_paths import CAMPAIGN_STORYLETS_PATH, QUEST_ENGINES_PATH
+from content.data_paths import CAMPAIGN_STORYLETS_PATH, QUEST_ENGINES_PATH
 
 CANONICAL_QUEST_ENGINES: Tuple[str, ...] = (
     "MYSTERY_CASE",

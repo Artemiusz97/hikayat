@@ -115,7 +115,7 @@ def is_contact_eligible(
     role_low_chk = str(role or "").strip().lower()
     if any(k in role_low_chk for k in ("non-hostile entity", "non-hostile object", "non-hostile phenomenon")):
         return False
-    from catalogs import scenario_data
+    from content import scenario_data
     if (session_id or preloaded_session) and name:
         try:
             sess_chk = preloaded_session
@@ -137,7 +137,7 @@ def is_contact_eligible(
         except Exception:
             pass
 
-    from catalogs import namegen
+    from content import namegen
     if namegen.is_collective_entity_name(name) or namegen.is_generic_role_name(name):
         return False
 
@@ -614,7 +614,7 @@ def is_martial_npc(entity: dict | str, scenario: str = "fantasy") -> bool:
     Determines deterministically whether an NPC is a martial combatant or a civilian bystander.
     Evaluates role, occupation, and description against genre combat archetypes.
     """
-    from catalogs import scenario_data
+    from content import scenario_data
     if scenario_data.has_tag(scenario, "non_combat") or scenario.lower() in ("high_school", "high_school_drama"):
         return False
 
@@ -1671,7 +1671,7 @@ def get_discovered_world_codex_persons(
     out unencountered background faction/school/special-agent seeds and off-screen ripple placeholders.
     """
     import db
-    from catalogs import scenario_data as _sd
+    from content import scenario_data as _sd
 
     if _sd.is_anomalous_incursions_scenario(scenario_key):
         try:
@@ -1811,7 +1811,7 @@ def get_discovered_world_codex_persons(
 
     unique_persons: List[dict] = []
     unique_seen: Set[str] = set()
-    from catalogs import scenario_data as _sd_wcp
+    from content import scenario_data as _sd_wcp
     is_anom_wcp = _sd_wcp.is_anomalous_incursions_scenario(scenario_key)
     for p in persons:
         n = str(p.get("name") or "").strip()
@@ -2009,7 +2009,7 @@ def enrich_contact_dossier(
     )
     from mechanics.intimacy.appearance import normalize_appearance
     from mechanics.intimacy.formatting import format_intimate_profile_sections
-    from catalogs.scenario_data import is_nsfw_scenario
+    from content.scenario_data import is_nsfw_scenario
 
     c = dict(c_raw)
     score = int(c.get("relationship_score", 0) or 0)
@@ -2642,7 +2642,7 @@ def enrich_contact_dossier(
         c["status_effects"] = []
 
     try:
-        from catalogs import scenario_data as _sd_enr
+        from content import scenario_data as _sd_enr
         if _sd_enr.is_anomalous_incursions_scenario(scen_key):
             from mechanics.characters.rosters.anomalous_npc_tags import hydrate_anomalous_npc_profile, TAG_SPECIAL_AGENT
             from mechanics.social.factions.factions_engine import get_anomalous_faction_state

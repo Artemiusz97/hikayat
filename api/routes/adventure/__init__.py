@@ -14,12 +14,12 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from catalogs import character_data as cd
+from content import character_data as cd
 import db
 from db import adb
 import game_engine
-from catalogs import scenario_data
-from catalogs.scenario_data import get_scenario_display_name
+from content import scenario_data
+from content.scenario_data import get_scenario_display_name
 from mechanics.combat.loadouts import ensure_combatant_loadout
 from mechanics.narrative.quests.campaign_spine import PLACEHOLDER_ACTOR_RE
 from mechanics.narrative.scene.dossier_compiler import resolve_quest_npc_fallback_gender

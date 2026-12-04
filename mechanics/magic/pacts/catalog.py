@@ -2,7 +2,7 @@ from __future__ import annotations
 """
 Static & Compositional Entity Patron Catalog (Layer 2).
 
-Loads `data/catalogs/lore/entity_patrons.json`, enforces scenario tag gates (`nsfw`, `gore`, `furry`),
+Loads `content/json/lore/entity_patrons.json`, enforces scenario tag gates (`nsfw`, `gore`, `furry`),
 maps Canonical Folklore Codex sapient spirits, deterministically synthesizes Pacts for
 captured procedural `sapient` anomalies across 9 x 4 = 36 zero-MP templates, and registers
 all Pact combat skills (`mp_cost: 0`) into in-memory `SPELL_REGISTRY`.
@@ -14,7 +14,7 @@ import json
 import logging
 from typing import Any, Dict, List, Optional, Tuple
 
-from catalogs.data_paths import (
+from content.data_paths import (
     ENTITY_PATRONS_PATH as PATRONS_DATA_PATH,
     FOLKLORE_CODEX_DIR,
     load_folklore_codex_catalog,
@@ -27,7 +27,7 @@ def _normalize_locale_code(lang: str | None) -> str:
     return raw if raw in SUPPORTED_LOCALES else "en"
 from mechanics.magic.spells.registry import SPELL_REGISTRY
 from mechanics.world.anomalies.anomaly_engine import normalize_anomaly_element
-from catalogs.scenario_data import (
+from content.scenario_data import (
     has_tag,
     is_anomalous_high_school_scenario,
     is_anomalous_incursions_scenario,
@@ -51,7 +51,7 @@ def is_entity_contracts_scenario(scenario_or_key: Any) -> bool:
 
 
 def load_entity_patrons_catalog(*, reload: bool = False) -> Dict[str, Any]:
-    """Loads and caches `data/catalogs/lore/entity_patrons.json`."""
+    """Loads and caches `content/json/lore/entity_patrons.json`."""
     global _PATRONS_CACHE
     if _PATRONS_CACHE is not None and not reload:
         return _PATRONS_CACHE

@@ -17,7 +17,7 @@ from mechanics.system.concurrency import (
     distributed_session_lock as _core_distributed_session_lock,
     distributed_user_lock as _core_distributed_user_lock,
 )
-from catalogs import character_data as cd
+from content import character_data as cd
 from services.crash_capture import to_json_safe as _crash_to_json_safe
 
 logger = logging.getLogger("hikayat-server")

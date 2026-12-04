@@ -389,7 +389,7 @@ def is_anomalous_realty_scenario(scenario_key: str) -> bool:
     if any(k in s for k in ("anomalous_incursions", "anomalous_high_school", "urban_anomalies")):
         return True
     try:
-        from catalogs import scenario_data
+        from content import scenario_data
         return bool(
             scenario_data.is_anomalous_incursions_scenario(s)
             or scenario_data.is_anomalous_high_school_scenario(s)

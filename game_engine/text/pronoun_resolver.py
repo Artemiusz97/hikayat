@@ -460,7 +460,7 @@ def tag_narrative_pronouns(
 
     # Precompile search patterns for actor names using culturally disambiguated tokens
     # (handles East Asian surname-first order, 2-3 char given names, compound surnames, patronymics, and honorifics)
-    from catalogs import namegen
+    from content import namegen
     peer_actor_names = [act["name"] for act in actors if act.get("name")]
     actor_patterns = []
     actor_name_token_lows: Set[str] = set()

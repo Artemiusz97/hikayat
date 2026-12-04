@@ -3,7 +3,7 @@ import discord
 import db
 from db import adb
 import game_engine
-from catalogs import scenario_data
+from content import scenario_data
 from mechanics.system.skill_check import resolve_check
 from mechanics.world import evaluate_shop_staff_availability
 from mechanics.economy.merchant import compute_item_resale_payout

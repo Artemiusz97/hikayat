@@ -8,7 +8,7 @@ from discord.ext import commands
 
 import db
 from db import adb
-from catalogs import scenario_data
+from content import scenario_data
 from mechanics.social.factions.factions_engine import (
     get_faction_tier,
     get_active_perks,
@@ -20,7 +20,7 @@ from mechanics.social.factions.factions_engine import (
 import re
 
 def get_scenario_faction_title(scen_key: str) -> tuple[str, str]:
-    from catalogs.scenario_data import has_tag
+    from content.scenario_data import has_tag
     if has_tag(scen_key, "high_school") or has_tag(scen_key, "high_school_drama"):
         return ("🏫", "Campus Factions & Student Clubs")
     if has_tag(scen_key, "cyberpunk"):

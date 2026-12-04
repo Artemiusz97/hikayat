@@ -2,7 +2,7 @@ from __future__ import annotations
 """
 Modular scenario definitions for Hikayat adventures.
 
-Scenarios live in data/catalogs/campaigns/scenarios.json and dictate narration tone, world
+Scenarios live in content/json/campaigns/scenarios.json and dictate narration tone, world
 mechanics, and environmental hazards for a session's lifetime.
 """
 
@@ -12,7 +12,7 @@ import random
 import re
 from typing import Any
 
-from catalogs.data_paths import GENRES_PATH, SCENARIOS_PATH
+from content.data_paths import GENRES_PATH, SCENARIOS_PATH
 
 log = logging.getLogger(__name__)
 
@@ -139,7 +139,7 @@ TAG_ALIASES = {
 
 def resolve_tag_keys(raw_input: str | list[str] | None) -> list[str]:
     """Parses raw tag inputs (e.g. 'fantasy, + High School, + Slice of Life'
-    or 'custom_combinator_fantasy_+ high school') into valid tag keys defined in data/catalogs/campaigns/genres.json."""
+    or 'custom_combinator_fantasy_+ high school') into valid tag keys defined in content/json/campaigns/genres.json."""
     if not raw_input:
         return [DEFAULT_SCENARIO]
 

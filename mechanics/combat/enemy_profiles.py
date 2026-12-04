@@ -359,7 +359,7 @@ def is_anomalous_danger_zone(
     )
     if is_ahs_campus_match:
         try:
-            from catalogs.scenario_data import is_anomalous_high_school_scenario as _is_ahs
+            from content.scenario_data import is_anomalous_high_school_scenario as _is_ahs
             if _is_ahs(scen_key) and (360 <= tod < 1200):
                 return False
         except Exception:
@@ -392,7 +392,7 @@ def should_allow_random_encounter(
 ) -> Tuple[bool, float]:
     """Determines whether random encounters can occur and at what probability."""
     try:
-        from catalogs.scenario_data import is_anomalous_incursions_scenario
+        from content.scenario_data import is_anomalous_incursions_scenario
         if is_anomalous_incursions_scenario(scen_key):
             if turn_count is not None and int(turn_count) <= 1:
                 return False, 0.0
@@ -539,7 +539,7 @@ def _resolve_enemy_scenario_key(scenario: str) -> str:
     if scen in SCENARIO_ENEMY_TEMPLATES:
         return scen
     try:
-        from catalogs.scenario_data import is_anomalous_incursions_scenario
+        from content.scenario_data import is_anomalous_incursions_scenario
         if is_anomalous_incursions_scenario(scen):
             return "anomalous_incursions"
     except Exception:

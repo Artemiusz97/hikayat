@@ -4,12 +4,12 @@ from functools import lru_cache
 import json
 from typing import Any, Iterable, Mapping, Sequence
 
-from catalogs.data_paths import (
+from content.data_paths import (
     ANOMALOUS_SITES_DIR as _CATALOG_DIR,
     load_anomalous_sites_catalog as _load_anomalous_sites_catalog,
 )
 import db
-from catalogs import scenario_data
+from content import scenario_data
 
 THEME_PARK_SITE_ID = "loc_theme_park"
 THEME_PARK_EPICENTER_IDS: frozenset[str] = frozenset({
@@ -61,7 +61,7 @@ SAFE_EXCLUSION_SITE_IDS: frozenset[str] = frozenset({
 
 
 def load_anomalous_sites_catalog() -> dict[str, Any]:
-    """Load and cache the master anomalous sites catalog from `data/catalogs/locations/anomalous_sites/`."""
+    """Load and cache the master anomalous sites catalog from `content/json/locations/anomalous_sites/`."""
     if not _CATALOG_DIR.is_dir():
         return {}
     data = _load_anomalous_sites_catalog()

@@ -120,7 +120,7 @@ async def repair_cast_contract_violations(
     scen_key = (session.get("scenario") if isinstance(session, dict) else None) or scenario_label or ""
     try:
         from llm_client import call_llm_json
-        from catalogs.scenario_data import uses_nsfw_model
+        from content.scenario_data import uses_nsfw_model
         raw = await call_llm_json(
             _REPAIR_SYSTEM_PROMPT,
             user_prompt,

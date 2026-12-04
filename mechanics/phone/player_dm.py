@@ -3,7 +3,7 @@ import logging
 import random
 import re
 import db
-from catalogs import scenario_data
+from content import scenario_data
 import mechanics.phone
 from game_engine.prompts.prompt_layout import build_side_channel_language_directive
 from typing import Any, Dict, List, Optional
@@ -342,7 +342,7 @@ async def generate_player_chat_message(
         if player_msg:
             if is_ongoing:
                 # Strip leading greeting if the model inadvertently included one
-                from catalogs import namegen
+                from content import namegen
                 first_name = namegen.get_given_name(contact_name) or (contact_name.split()[0] if contact_name.split() else contact_name)
                 name_alt = rf"(?:{re.escape(contact_name)}|{re.escape(first_name)})"
                 clean_msg = re.sub(

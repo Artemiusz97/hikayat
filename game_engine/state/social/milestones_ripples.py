@@ -9,7 +9,7 @@ import logging
 
 import db
 import game_engine
-from catalogs import namegen
+from content import namegen
 
 from ..helpers import get_combined_narrative, is_check_success
 from ..reducers import _evaluate_npc_milestones, _resolve_current_turn_1based

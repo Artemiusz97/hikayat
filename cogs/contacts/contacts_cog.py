@@ -9,7 +9,7 @@ from discord.ext import commands
 
 import db
 from db import adb
-from catalogs import scenario_data
+from content import scenario_data
 from mechanics.social.relationships.relationships_engine import (
     get_relationship_tier,
     get_relationship_modifier,
@@ -19,7 +19,7 @@ from mechanics.social.relationships.relationships_engine import (
 from mechanics.characters.races import format_race_display
 
 def get_scenario_contact_title(scen_key: str) -> tuple[str, str]:
-    from catalogs.scenario_data import has_tag
+    from content.scenario_data import has_tag
     if has_tag(scen_key, "high_school") or has_tag(scen_key, "high_school_drama"): return ("📱", "Student Directory & Phone Contacts")
     if has_tag(scen_key, "space") or has_tag(scen_key, "sci_fi"): return ("🚀", "Starship Log & Planetary Contacts")
     if has_tag(scen_key, "cyberpunk"): return ("💾", "Neural Cyberdeck Contacts & Agent Dossier")
@@ -42,7 +42,7 @@ def filter_unlocked_contacts(
     In High School scenarios, also requires peer/student eligibility.
     """
     from mechanics.social.relationships.relationships_engine import is_contact_eligible, is_unlocked_contact
-    from catalogs.scenario_data import has_tag
+    from content.scenario_data import has_tag
     is_hs = has_tag(scenario_key, "high_school")
     is_anom = scenario_data.is_anomalous_incursions_scenario(scenario_key)
     unlocked = []
@@ -628,7 +628,7 @@ class ContactView(discord.ui.View):
                 party_names=self.party_names, acquaintances=self.acquaintances,
                 fow_context=self.fow_context, char_name=self.char_name,
             ))
-            from catalogs.scenario_data import is_nsfw_scenario
+            from content.scenario_data import is_nsfw_scenario
             from mechanics.characters.rosters.roster_tags import is_child_record
             if is_nsfw_scenario(scenario_key) and not is_child_record(active_contact, scen_key=scenario_key):
                 self.add_item(IntimateProfileButton(
@@ -1434,7 +1434,7 @@ def build_contact_list_embed(
             status_line += f"\nTraits: *{', '.join(traits[:2])}*"
 
         anom_list_badge = ""
-        from catalogs import scenario_data as _sd_cl
+        from content import scenario_data as _sd_cl
         if _sd_cl.is_anomalous_incursions_scenario(scenario_key):
             try:
                 from mechanics.characters.rosters.anomalous_npc_tags import classify_anomalous_npc_tag
@@ -1603,7 +1603,7 @@ def build_contact_detail_embed(
         inline=False
     )
 
-    from catalogs import scenario_data as _sd_cd
+    from content import scenario_data as _sd_cd
     if _sd_cd.is_anomalous_incursions_scenario(scenario_key):
         try:
             from mechanics.characters.rosters.anomalous_npc_tags import hydrate_anomalous_npc_profile, TAG_SPECIAL_AGENT

@@ -21,7 +21,7 @@ import time
 from typing import Any, Mapping
 
 import db
-from catalogs import scenario_data
+from content import scenario_data
 
 SPIRIT_COURT_HQ_BY_VILLAGE: dict[str, str] = {
     "kitsune": "loc_hidden_kitsune_village",
@@ -42,7 +42,7 @@ _TEMPLATES_CACHE: dict[str, list[dict[str, Any]]] | None = None
 
 
 def get_spirit_court_commission_templates() -> dict[str, list[dict[str, Any]]]:
-    """Loads Layer 1 `spirit_court_commissions` templates from `data/catalogs/locations/folklore_villages.json`."""
+    """Loads Layer 1 `spirit_court_commissions` templates from `content/json/locations/folklore_villages.json`."""
     global _TEMPLATES_CACHE
     if _TEMPLATES_CACHE is None:
         from mechanics.world.locations.spirit_realm.folklore_veil import load_folklore_villages_catalog

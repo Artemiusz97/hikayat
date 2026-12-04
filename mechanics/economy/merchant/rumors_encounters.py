@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 
 import db
-from catalogs import scenario_data
+from content import scenario_data
 
 
 def reveal_hidden_node_from_rumor(session_id: int, node_id: str) -> bool:

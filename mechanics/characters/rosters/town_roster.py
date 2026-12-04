@@ -14,7 +14,7 @@ Provides:
 from typing import Any, Dict, List, Optional
 
 import db
-from catalogs import namegen
+from content import namegen
 
 
 # -----------------------------------------------------------------------------
@@ -725,7 +725,7 @@ def remap_town_node_for_scenario(node_id: str, scen_key: str = "") -> str:
     nid = str(node_id or "").strip()
     if not nid or not scen_key:
         return nid
-    from catalogs import scenario_data
+    from content import scenario_data
     if not scenario_data.is_anomalous_high_school_scenario(scen_key):
         return nid
     return _AHS_TOWN_NODE_REMAP.get(nid, nid)
@@ -770,7 +770,7 @@ def get_town_format_kwargs(session_id: int, scen_key: str = "high_school_drama")
 
 def get_expected_town_roster_count(scen_key: str = "high_school_drama") -> int:
     """Returns the expected Town character count (30 in SFW; 32 in NSFW)."""
-    from catalogs import scenario_data
+    from content import scenario_data
     is_nsfw = scenario_data.is_nsfw_scenario(scen_key)
     return sum(1 for tmpl in TOWN_CITIZEN_TEMPLATES if is_nsfw or not tmpl.get("nsfw_only"))
 
@@ -994,7 +994,7 @@ def generate_town_roster(
     Deterministically generates the Town Commercial, Civic & Youth Peer characters
     (30 in SFW; 32 in NSFW), weaving 4 family kinship links directly into Campus Student lineages.
     """
-    from catalogs import scenario_data
+    from content import scenario_data
     from mechanics.characters.races import normalize_race
 
     is_nsfw = scenario_data.is_nsfw_scenario(scen_key)
@@ -1866,7 +1866,7 @@ def get_active_shop_clerk_for_location(
         return None
     sess = db.get_session(session_id) or {}
     scen_key = str(sess.get("scenario") or "fantasy")
-    from catalogs import scenario_data
+    from content import scenario_data
     from mechanics.world.locations import is_school_scenario
     if not (is_school_scenario(scen_key) or scenario_data.has_school_campus_mechanics(scen_key)):
         return None

@@ -6,7 +6,7 @@ Does not belong here: SQLite persistence (`db/quests/`) or Discord/Web UI render
 from __future__ import annotations
 
 import db
-from catalogs import scenario_data
+from content import scenario_data
 from llm_client import call_llm_json
 from mechanics.narrative.scene.dossier_compiler import is_safe_sanctuary_location
 

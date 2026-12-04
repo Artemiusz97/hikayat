@@ -10,12 +10,12 @@ to the requirement:
 
 On top of that, Luck adds a flat critical-success / critical-failure sliver
 that applies regardless of the base skill roll -- see
-catalogs.character_data.crit_chances().
+content.character_data.crit_chances().
 """
 import random
 from dataclasses import dataclass
 
-from catalogs.character_data import crit_chances
+from content.character_data import crit_chances
 
 MIN_CHANCE = 0
 MAX_CHANCE = 100

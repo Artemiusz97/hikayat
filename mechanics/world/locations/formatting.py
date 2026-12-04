@@ -4,7 +4,7 @@ import json
 import re
 from typing import Any, Dict, List, Mapping
 import db
-from catalogs import scenario_data
+from content import scenario_data
 from .seeds import *
 from .seeds import build_node_props_index, slugify_location
 
@@ -1754,7 +1754,7 @@ def get_zone_summary_tree(
 
         # Safe Hub / Frontier / Environmental Hazard tags only apply to wilderness/expedition genres.
         # Grounded modern, slice-of-life, high school, and anomalous incursion scenarios omit them.
-        from catalogs.scenario_data import is_mechanic_enabled, is_anomalous_incursions_scenario
+        from content.scenario_data import is_mechanic_enabled, is_anomalous_incursions_scenario
         scen_low = str(scen_key or "").lower()
         is_modern_grounded_scen = (
             is_school_scenario(scen_key)

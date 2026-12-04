@@ -5,7 +5,7 @@ import json
 import re
 from typing import Any
 
-from catalogs.data_paths import DYNAMIC_REALM_TEMPLATES_PATH
+from content.data_paths import DYNAMIC_REALM_TEMPLATES_PATH
 
 PORTAL_EDGE_TYPES: frozenset[str] = frozenset({
     "planar_portal",

@@ -9,7 +9,7 @@ import random
 from typing import Any, Dict, List, Optional
 
 import db
-from catalogs import namegen, scenario_data
+from content import namegen, scenario_data
 from llm_client import call_llm_json
 
 from .catalog import (

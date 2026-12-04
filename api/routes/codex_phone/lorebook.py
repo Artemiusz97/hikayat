@@ -104,7 +104,7 @@ async def get_lorebook(session_id: int, user_id: int | None = Query(None), reque
     debug_reveal_all = bool((settings or {}).get("debug_reveal_all_info", 0))
     phys_st = session.get("physical_state") if isinstance(session.get("physical_state"), dict) else None
 
-    from catalogs import scenario_data as _sd_lore
+    from content import scenario_data as _sd_lore
 
     if _sd_lore.is_anomalous_incursions_scenario(scen_key):
         from mechanics.characters.rosters.agent_roster import prune_unmet_preseeded_special_agents

@@ -768,7 +768,7 @@ def _extract_npc_match_candidates(
     npc_name: str,
     peer_pool: list | None = None,
 ) -> tuple[str, set[str], set[str]]:
-    from catalogs import namegen
+    from content import namegen
     n_low = str(npc_name or "").lower().strip()
     parts = [re.sub(r"[^a-z'-]", "", tok) for tok in n_low.split()]
     parts = [p for p in parts if p]
@@ -1064,7 +1064,7 @@ def is_dialogue_partner(name: str, dialogue_partners: list | str = None, session
     if not n_tokens and len(n_clean) > 2:
         n_tokens = [n_clean]
 
-    from catalogs import namegen
+    from content import namegen
     n_stripped = " ".join(w for w in name.split() if w.lower().strip(".,") not in title_words) or name
     n_first, n_last = namegen.extract_first_and_last_name(n_stripped)
     n_first_low = n_first.lower().strip() if n_first else ""
@@ -1236,7 +1236,7 @@ def has_narrative_continuity_bridge(npc_name: str, session: dict = None, actions
         return False
 
     from mechanics.world.locations import get_primary_location_name
-    from catalogs import namegen
+    from content import namegen
 
     peer_pool = (session.get("current_npcs") or []) if isinstance(session, dict) else None
     n_low, first_candidates, _ = _extract_npc_match_candidates(npc_name, peer_pool=peer_pool)
@@ -1330,7 +1330,7 @@ def is_mentioned_only_in_dialogue(npc_name: str, text: str) -> bool:
     """Checks if an NPC is mentioned exclusively inside spoken dialogue (in quotation marks)."""
     if not npc_name or not text:
         return False
-    from catalogs import namegen
+    from content import namegen
     n_lower = npc_name.lower().strip()
     first_name = n_lower.split()[0] if len(n_lower.split()) > 1 else n_lower
     given_name = namegen.extract_first_and_last_name(npc_name)[0].lower().strip()
@@ -1359,7 +1359,7 @@ def has_active_physical_presence(npc_name: str, result: dict, narrative_text: st
     if not npc_name:
         return False
 
-    from catalogs import namegen
+    from content import namegen
     n_low = npc_name.lower().strip()
     n_first = n_low.split()[0] if n_low else ""
     first_last = namegen.extract_first_and_last_name(npc_name)

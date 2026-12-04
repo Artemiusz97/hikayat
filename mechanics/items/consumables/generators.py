@@ -1216,7 +1216,7 @@ def classify_and_enrich_ad_hoc_item(item_name: str, scenario_key: str = "fantasy
             for s_key in meta.get("stat_modifiers", {}):
                 meta["stat_modifiers"][s_key] = int(meta["stat_modifiers"][s_key] * 2.2) + 8
 
-        from catalogs.scenario_data import is_non_combat_scenario
+        from content.scenario_data import is_non_combat_scenario
         from mechanics.items.tags import make_narrative_metadata
         if is_non_combat_scenario(scenario_key):
             meta = make_narrative_metadata(meta)

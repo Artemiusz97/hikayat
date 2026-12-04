@@ -120,10 +120,10 @@ Hikayat follows a strict 4-layer architecture (Static Data & Catalogs → Determ
 hikayat/
 ├── api/                        # Modular FastAPI delivery layer (deps.py, security.py, routes/ with adventure/, codex_phone/, auth_characters, contracts, encyclopedia, fonts, inventory_merchant, realty, settings_ws, world_events)
 ├── bin/                        # Auxiliary network & tunnel utilities (tunnel.py for Cloudflare & Tailscale)
-├── catalogs/                   # Typed Python loaders, cached split-catalog directory mergers (data_paths.py, scenario_data.py, scenario_variants.py, character_data.py), and modular namegen/ package
 ├── cogs/                       # Discord Bot slash command cogs & interactive views (adventure/embeds/, adventure/views/, contacts/, phone/, character, debug, factions, inventory, scenario_picker, settings)
+├── content/                    # Static JSON catalogs (json/{campaigns,characters,locations,lore,narrative}/ incl. split characters/classes/, locations/seeds/, locations/anomalous_sites/, lore/folklore_codex/), typed Python loaders (data_paths.py, scenario_data.py, scenario_variants.py, character_data.py), and namegen/
 ├── custom_fonts/               # Drop-in user font files (.woff2, .woff, .ttf, .otf) served dynamically
-├── data/                       # Static JSON catalogs under data/catalogs/{campaigns,characters,locations,lore,narrative}/ (including split domain directories characters/classes/, locations/seeds/, locations/anomalous_sites/, lore/folklore_codex/) + runtime SQLite DB (data/hikayat.db) & backups (data/backups/)
+├── data/                       # Runtime SQLite DB (data/hikayat.db), backups (data/backups/), and generated scene artwork (data/generated_images/)
 ├── db/                         # Domain-organized SQLite persistence packages (core/ with registry.py, sessions/, characters/, world/, social/, quests/, dossiers/)
 ├── game_engine/                # Core turn orchestration (turn/, npcs/ with stage_manager/, state/ with reducers/ & social/, quests/ with quest_engine/, prompts/, text/, choices_cleaner/)
 ├── launchers/                  # Secondary Windows launchers (run_web_share.bat, run_web_tailscale.bat)

@@ -12,8 +12,8 @@ from typing import Any
 
 import db
 import game_engine
-from catalogs import namegen, scenario_data
-from catalogs.scenario_data import is_mechanic_enabled
+from content import namegen, scenario_data
+from content.scenario_data import is_mechanic_enabled
 
 from ..helpers import get_combined_narrative, is_check_success
 from ..reducers import _resolve_current_turn_1based

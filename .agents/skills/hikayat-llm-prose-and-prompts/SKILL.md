@@ -27,7 +27,7 @@ Hikayat orders prompt blocks strictly from **least volatile to most volatile** s
 
 - **Client Isolation (`llm_client/`)**:
   - Standard scenarios route through `_client` (`LLM_MODEL` + `LLM_FALLBACK_MODELS`).
-  - Mature scenarios (`catalogs.scenario_data.uses_nsfw_model(scen_key)`) route through `_nsfw_client` (`NSFW_LLM_*`) when configured, falling back cleanly when unset.
+  - Mature scenarios (`content.scenario_data.uses_nsfw_model(scen_key)`) route through `_nsfw_client` (`NSFW_LLM_*`) when configured, falling back cleanly when unset.
   - Per-model health uses `trip_model_circuit(model_name, cooldown_sec)` and `is_model_healthy(model_name)` so rate-limited or down models fail over without stalling every turn.
   - Live gameplay turns and retries stream unescaped prose through `call_llm_narrator_stream()` / `DualModeStreamingExtractor` (`@@TITLE:`, `@@OUTCOME`, `@@NEXT`, pipe `@@CHOICES`, `@@META`), with split TTFT/chunk-idle timers (`LLM_TTFT_TIMEOUT`, `LLM_CHUNK_IDLE_TIMEOUT`), CoT suppression (`LLM_SUPPRESS_NARRATION_COT`), and transparent JSON fallback.
   - Raw responses strip `<think>...</think>` blocks (`_THINK_TAG_RE`), unwrap markdown fences, and repair malformed JSON via `json_repair` (with assistant `'{'` prefill and corrective error-feedback retries when `json_mode` is unsupported) before Pydantic validation.

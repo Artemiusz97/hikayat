@@ -718,7 +718,7 @@ def _stage_active_quest_witnesses(sctx: _PreTurnStageContext) -> None:
 
 def _stage_folklore_village_presence(sctx: _PreTurnStageContext) -> None:
     """Run folklore village roster seeding, sparring/truce/sanctuary pacts, and cast hydration."""
-    from catalogs import scenario_data as _fk_scen_data
+    from content import scenario_data as _fk_scen_data
     if sctx.sess_id and (
         _fk_scen_data.is_anomalous_incursions_scenario(sctx.scen_key)
         or _fk_scen_data.is_anomalous_high_school_scenario(sctx.scen_key)

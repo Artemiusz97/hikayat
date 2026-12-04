@@ -194,7 +194,7 @@ def scenario_has_smartphone(scen_key: str) -> bool:
     """Checks if the scenario supports smartphone or cyberdeck hub devices via modular mechanics."""
     if not scen_key:
         return False
-    from catalogs.scenario_data import is_mechanic_enabled
+    from content.scenario_data import is_mechanic_enabled
 
     return is_mechanic_enabled(scen_key, "smartphone_hub")
 
@@ -225,7 +225,7 @@ def get_phone_branding(
     language: str | None = None,
 ) -> dict:
     """Returns scenario- and origin-specific UI titles, app names, visibility flags, and emojis for the phone."""
-    from catalogs.scenario_data import (
+    from content.scenario_data import (
         has_tag,
         is_anomalous_high_school_scenario,
         is_anomalous_incursions_scenario,

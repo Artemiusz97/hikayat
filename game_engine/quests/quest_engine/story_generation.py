@@ -10,7 +10,7 @@ import re
 
 import db
 import game_engine
-from catalogs import scenario_data
+from content import scenario_data
 from mechanics.world.locations import is_school_scenario, process_llm_location_update
 from ...core import MAX_CAMPAIGN_CHAPTERS, NEXT_STORY_QUEST_SCHEMA
 

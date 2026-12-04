@@ -1819,7 +1819,7 @@ def seed_contact_social_graph(
             is_taken = ((abs(hash_val) % 100) < taken_rate)
             if is_taken:
                 from mechanics.characters.genealogy import generate_deterministic_full_name
-                from catalogs import namegen
+                from content import namegen
                 p_gender = "female" if (contact.get("gender") == "male") else "male"
                 partner_name = generate_deterministic_full_name(scenario, p_gender, hash_val * 47 + 13)
                 p_role = namegen.generate_role(scenario, hash_val=hash_val * 19 + 7)
@@ -1876,7 +1876,7 @@ def seed_contact_social_graph(
                 picked_friends.append(f_name.lower().strip())
             else:
                 from mechanics.characters.genealogy import generate_deterministic_full_name
-                from catalogs import namegen
+                from content import namegen
                 f_hash = hash_val * 83 + (i + 1) * 97
                 f_gender = "female" if ((abs(f_hash) % 2) == 0) else "male"
                 f_name = generate_deterministic_full_name(scenario, f_gender, f_hash)
@@ -1908,7 +1908,7 @@ def seed_contact_social_graph(
             form_tie(session_id, c_key, r_key, TIETYPE_RIVAL, closeness=50, origin="procedural", turn=0, materialize=False, conn=c)
         else:
             from mechanics.characters.genealogy import generate_deterministic_full_name
-            from catalogs import namegen
+            from content import namegen
             r_hash = hash_val * 101 + 53
             r_gender = contact.get("gender") or "female"
             r_name = generate_deterministic_full_name(scenario, r_gender, r_hash)
@@ -1984,7 +1984,7 @@ def ensure_canonical_peer_couples(
     if not session_id or count <= 0:
         return []
     import hashlib
-    from catalogs import namegen
+    from content import namegen
 
     with _get_connection(conn) as c:
         existing_any = get_canonical_peer_couples(session_id, active_only=False, conn=c)

@@ -13,7 +13,7 @@ import re
 from typing import Any, Mapping
 
 import db
-from catalogs import scenario_data
+from content import scenario_data
 from .constants import (
     ACADEMIC_FACULTY_TOKENS,
     ACADEMIC_STAGE_LOCATION_KEYWORDS,
@@ -443,7 +443,7 @@ def build_access_eval_context(
     faction_state: dict[str, Any] = {}
     session_quests: list[dict[str, Any]] = []
     try:
-        from catalogs.scenario_data import is_anomalous_incursions_scenario
+        from content.scenario_data import is_anomalous_incursions_scenario
         if session_id and is_anomalous_incursions_scenario(resolved_scen):
             from mechanics.social.factions.factions_engine import get_anomalous_faction_state
             faction_state = get_anomalous_faction_state(session_id) or {}
@@ -947,7 +947,7 @@ def evaluate_anomalous_hq_access(
     - Cult & Clandestine HQs are restricted unless unlocked by a Story/Bounty waypoint or breach check.
     """
     try:
-        from catalogs.scenario_data import is_anomalous_incursions_scenario
+        from content.scenario_data import is_anomalous_incursions_scenario
         if not is_anomalous_incursions_scenario(scen_key):
             return {}
     except Exception:
