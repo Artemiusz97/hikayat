@@ -33,7 +33,7 @@ Follow this runbook whenever decomposing large logic modules (`~800–1,500+` li
 - **Follow Established Decomposition Patterns**:
   - Hooks: `web/src/hooks/useGameSession.js` -> `web/src/hooks/session/{useSessionSocket,useTurnTransport,useSceneImagePoll}.js`.
   - Views: `web/src/views/GameView.jsx` -> `GameViewModals.jsx`, `GameLeftDrawerContent.jsx`, `GameTopLeftControls.jsx`.
-  - Feature Panels/Modals: `CodexPanel.jsx` -> `Codex{Characters,Factions,Agenda,Lore}Tab.jsx`; `PhoneModal.jsx` -> `usePhone{Social,Commerce}Controllers.js`, `PhonePhotoLightbox.jsx`.
+  - Component Tree & Feature Panels (`web/src/components/`): keep top-level folders limited to `ActionPanel/`, `Common/`, `Modals/` (all standalone overlay modals consolidated here), `Phone/` (`PhoneModal.jsx` -> `usePhone{Social,Commerce}Controllers.js`, `PhonePhotoLightbox.jsx`), `Sidebar/` (`WorldOutcomeSidebar.jsx` and `TacticalActionDock.jsx` at root, with domain subfolders `Sidebar/{codex,contacts,quests,character}/` e.g. `CodexPanel.jsx` -> `Codex{Characters,Factions,Agenda,Lore}Tab.jsx`), and `StoryFeed/`.
 - **Preserve UX & Contract Tests**:
   - Wire new overlay modals through `web/src/hooks/useEscapeLayer.js` for deterministic LIFO Escape dismissal.
   - Run source-scanning UI contract suites (`tests/test_ui_audit_contracts.py`, `tests/test_special_actions_overhaul.py`) after moving JSX markup between files.

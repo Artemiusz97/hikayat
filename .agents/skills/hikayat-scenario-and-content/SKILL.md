@@ -25,6 +25,14 @@ When adding or overhauling a playable scenario (see `tests/test_anomalous_incurs
 7. **`catalogs/namegen/` & `data/catalogs/characters/namegen_data.json`**: Add culturally/thematically appropriate name pools, settlement/agency generators, and faction names.
 8. **Scenario Rosters & Gear Tables** (if specialized): Hook into `mechanics/characters/rosters/` (`school_roster.py`, `agent_roster.py`) and `mechanics/items/`.
 
+### Split Catalog Directories & Cached Loaders (`catalogs/data_paths.py`)
+- Large static catalogs live in 4 split domain directories under `data/catalogs/` and are assembled by `@functools.lru_cache` loaders in `catalogs/data_paths.py` (re-exported by `catalogs/__init__.py`):
+  - `data/catalogs/locations/seeds/` -> `load_locations_seed_catalog()` (per-scenario JSON files + `_meta.json` + `_aliases.json`)
+  - `data/catalogs/characters/classes/` -> `load_class_templates_catalog()` (per-scenario JSON files + `_meta.json` + `_aliases.json`)
+  - `data/catalogs/lore/folklore_codex/` -> `load_folklore_codex_catalog()` (`_meta.json`, `taboo_locales.json`, and per-tradition JSON files)
+  - `data/catalogs/locations/anomalous_sites/` -> `load_anomalous_sites_catalog()` (`_meta.json` + site-group JSON files)
+- Call `clear_catalog_caches()` (`catalogs/data_paths.py`) in tests whenever mutating or mocking split catalog files on disk.
+
 ---
 
 ## 2. 3-Tier Spatial Locations (`data/catalogs/locations/seeds/`)
@@ -100,3 +108,4 @@ python scripts/run_tests.py agent tests/test_locations.py tests/test_class_templ
 - **Locale key or `{placeholder}` drift**: Editing `web/src/locales/en.json` or `localization/en.py` without updating `pl`, `ms`, `zh`, and `de` (or dropping `{dest}` / `{npc}` tokens) fails parity checks.
 - **Hardcoded class totals**: Adding or counting classes without accounting for anomalous faction classes breaks `catalogs/character_data.py` template tests (`tests/test_class_templates.py`).
 - **Exposing raw metadata prefixes**: Allowing `[ITEM_JSON]`, `[GEAR_JSON]`, or `[SPELLBOOK_JSON]` strings to bypass UI/prose strippers leaks internal payloads to players.
+- **Stale cached catalog reads in tests**: Mutating or patching JSON files under the 4 split catalog directories (`locations/seeds/`, `characters/classes/`, `lore/folklore_codex/`, `locations/anomalous_sites/`) without calling `clear_catalog_caches()` (`catalogs/data_paths.py`) returns cached pre-edit payloads.
