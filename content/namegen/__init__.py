@@ -295,9 +295,7 @@ __all__ = [
     "split_name_and_role",
 ]
 
-# Installed last so importing db.core.module_proxy (which triggers mechanics -> content.namegen)
-# finds content.namegen fully populated and avoids partial-module circular import errors.
-from db.core.module_proxy import install_submodule_proxy as _install_submodule_proxy
+from content.module_proxy import install_submodule_proxy as _install_submodule_proxy
 
 _install_submodule_proxy(
     __name__, _SUBMODULES, _SUBMODULE_NAMES, cls_name="_NamegenPackageModule"

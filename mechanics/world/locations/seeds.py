@@ -4,12 +4,24 @@ import hashlib
 import json
 import re
 from typing import Dict, Any, List, Mapping, Optional, Tuple
-from content.data_paths import LOCATIONS_SEED_DIR as _SEED_PATH, load_locations_seed_catalog
+from content.data_paths import (
+    LOCATIONS_SEED_DIR as _SEED_PATH,
+    load_locations_seed_catalog,
+    register_catalog_cache_clear_hook,
+)
 import db
 
 
 _LOCATION_SEEDS_CACHE: Dict[str, Any] = {}
 _SEED_PROP_SLUG_CACHE: Dict[str, Dict[str, str]] = {}
+
+
+def _clear_location_seeds_caches() -> None:
+    _LOCATION_SEEDS_CACHE.clear()
+    _SEED_PROP_SLUG_CACHE.clear()
+
+
+register_catalog_cache_clear_hook(_clear_location_seeds_caches)
 
 def _load_seeds() -> Dict[str, Any]:
     global _LOCATION_SEEDS_CACHE

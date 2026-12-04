@@ -84,7 +84,7 @@ from .factions_rosters import (
     sync_faction_rosters_with_contacts,
 )
 
-from db.core.module_proxy import install_submodule_proxy as _install_submodule_proxy
+from content.module_proxy import install_submodule_proxy as _install_submodule_proxy
 
 _SUBMODULES = (
     _factions_catalog_mod,

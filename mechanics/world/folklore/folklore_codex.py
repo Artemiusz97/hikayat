@@ -21,6 +21,7 @@ from content.data_paths import (
     ANOMALY_PROCEDURAL_POOLS_PATH as _PROCEDURAL_POOLS_PATH,
     FOLKLORE_CODEX_DIR as _FOLKLORE_CODEX_DIR,
     load_folklore_codex_catalog,
+    register_catalog_cache_clear_hook,
 )
 import db
 from content import scenario_data
@@ -29,6 +30,15 @@ _log = logging.getLogger(__name__)
 
 _POOLS_CACHE: Optional[Dict[str, Any]] = None
 _CODEX_CACHE: Optional[Dict[str, Any]] = None
+
+
+def _clear_folklore_codex_caches() -> None:
+    global _POOLS_CACHE, _CODEX_CACHE
+    _POOLS_CACHE = None
+    _CODEX_CACHE = None
+
+
+register_catalog_cache_clear_hook(_clear_folklore_codex_caches)
 
 
 def load_procedural_pools(reload: bool = False) -> Dict[str, Any]:

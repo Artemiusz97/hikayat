@@ -70,7 +70,7 @@ from .bounty_scoping import (
     cleanup_stale_adult_school_bounties,
     is_school_bounty_quest,
 )
-from db.core.module_proxy import install_submodule_proxy as _install_submodule_proxy
+from content.module_proxy import install_submodule_proxy as _install_submodule_proxy
 
 _SUBMODULES = (
     _bounty_catalog_mod,

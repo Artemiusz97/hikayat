@@ -2260,24 +2260,37 @@ def restore_opening_retry_state(snapshot: dict[str, Any] | None) -> None:
                 }
             except sqlite3.OperationalError:
                 continue
+            batches: dict[tuple[str, ...], list[list[Any]]] = {}
             for row in rows:
                 if not isinstance(row, dict):
                     continue
-                cols = [k for k in row.keys() if k in valid_cols]
+                cols = tuple(k for k in row.keys() if k in valid_cols)
                 if not cols:
                     continue
+                batches.setdefault(cols, []).append([row[c] for c in cols])
+            for cols, values_list in batches.items():
                 placeholders = ", ".join("?" for _ in cols)
                 col_list = ", ".join(cols)
-                conn.execute(
+                conn.executemany(
                     f"INSERT OR IGNORE INTO {table_name} ({col_list}) VALUES ({placeholders})",
-                    [row[c] for c in cols],
+                    values_list,
                 )
         removed_prop = snapshot.get("removed_prop")
         if isinstance(removed_prop, dict) and removed_prop.get("character_id") and removed_prop.get("name"):
-            exists_inv = conn.execute(
-                "SELECT 1 FROM inventory WHERE character_id=? AND LOWER(name)=LOWER(?) LIMIT 1",
-                (int(removed_prop["character_id"]), str(removed_prop["name"])),
-            ).fetchone()
+            # `inventory` stores one row per item instance (no quantity column), so check the
+            # captured row `id` first to restore a deleted stacked copy without false-skipping
+            # when another identically named item still exists.
+            prop_row_id = removed_prop.get("id")
+            if prop_row_id is not None:
+                exists_inv = conn.execute(
+                    "SELECT 1 FROM inventory WHERE id=? LIMIT 1",
+                    (int(prop_row_id),),
+                ).fetchone()
+            else:
+                exists_inv = conn.execute(
+                    "SELECT 1 FROM inventory WHERE character_id=? AND LOWER(name)=LOWER(?) LIMIT 1",
+                    (int(removed_prop["character_id"]), str(removed_prop["name"])),
+                ).fetchone()
             if not exists_inv:
                 valid_inv_cols = {
                     r[1] for r in conn.execute("PRAGMA table_info(inventory)").fetchall()

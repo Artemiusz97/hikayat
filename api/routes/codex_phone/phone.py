@@ -728,6 +728,8 @@ async def send_npc_message(session_id: int, npc_id: str, req: PhoneMessageReques
             text = await generate_player_chat_message(session, dict(contact), player_char, req.intent)
             if not text:
                 raise HTTPException(status_code=400, detail="Message cannot be empty")
+            if is_child_dm and is_child_dm_text_blocked(text):
+                text = f"Hey {contact.get('name', 'there')}, hope your day is going well!"
 
         intent = req.intent or detect_custom_message_intent(text)
         if is_child_dm and is_child_dm_intent_blocked(intent):

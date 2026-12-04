@@ -5,19 +5,18 @@ import copy
 import functools
 import json
 from pathlib import Path
-from typing import Any, Dict, FrozenSet, List
+from typing import Any, Callable, Dict, FrozenSet, List
 
 REPO_ROOT: Path = Path(__file__).resolve().parent.parent
 DATA_DIR: Path = REPO_ROOT / "data"
 CONTENT_DIR: Path = REPO_ROOT / "content"
 JSON_DIR: Path = CONTENT_DIR / "json"
-CATALOGS_DIR: Path = JSON_DIR
 
-CAMPAIGNS_DIR: Path = CATALOGS_DIR / "campaigns"
-CHARACTERS_DIR: Path = CATALOGS_DIR / "characters"
-LOCATIONS_DIR: Path = CATALOGS_DIR / "locations"
-NARRATIVE_DIR: Path = CATALOGS_DIR / "narrative"
-LORE_DIR: Path = CATALOGS_DIR / "lore"
+CAMPAIGNS_DIR: Path = JSON_DIR / "campaigns"
+CHARACTERS_DIR: Path = JSON_DIR / "characters"
+LOCATIONS_DIR: Path = JSON_DIR / "locations"
+NARRATIVE_DIR: Path = JSON_DIR / "narrative"
+LORE_DIR: Path = JSON_DIR / "lore"
 
 # Campaigns
 GENRES_PATH: Path = CAMPAIGNS_DIR / "genres.json"
@@ -217,12 +216,26 @@ def load_anomalous_sites_catalog() -> Dict[str, Any]:
     return result
 
 
+_CATALOG_CLEAR_HOOKS: List[Callable[[], None]] = []
+
+
+def register_catalog_cache_clear_hook(hook: Callable[[], None]) -> None:
+    """Register a zero-arg cache reset callback invoked by `clear_catalog_caches()`."""
+    if callable(hook) and hook not in _CATALOG_CLEAR_HOOKS:
+        _CATALOG_CLEAR_HOOKS.append(hook)
+
+
 def clear_catalog_caches() -> None:
-    """Clear all `@functools.lru_cache` directory-merging catalog loaders."""
+    """Clear all `@functools.lru_cache` directory-merging loaders and registered secondary caches."""
     load_locations_seed_catalog.cache_clear()
     load_class_templates_catalog.cache_clear()
     load_folklore_codex_catalog.cache_clear()
     load_anomalous_sites_catalog.cache_clear()
+    for hook in list(_CATALOG_CLEAR_HOOKS):
+        try:
+            hook()
+        except Exception:
+            pass
 
 
 __all__ = [
@@ -232,7 +245,6 @@ __all__ = [
     "ANOMALY_PROCEDURAL_POOLS_PATH",
     "CAMPAIGNS_DIR",
     "CAMPAIGN_STORYLETS_PATH",
-    "CATALOGS_DIR",
     "CHARACTERS_DIR",
     "CLASS_TEMPLATES_DIR",
     "CLASS_WEAPON_LOCALES_PATH",
@@ -261,4 +273,5 @@ __all__ = [
     "load_class_templates_catalog",
     "load_folklore_codex_catalog",
     "load_locations_seed_catalog",
+    "register_catalog_cache_clear_hook",
 ]

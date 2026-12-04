@@ -855,7 +855,7 @@ def _resolve_validated_player_age_group(
     return norm
 
 
-def _format_character_dict(char: dict | None) -> dict | None:
+def _format_character_dict(char: dict | None, *, session: dict | None = None) -> dict | None:
     if not char:
         return None
     d = dict(char)
@@ -868,6 +868,7 @@ def _format_character_dict(char: dict | None) -> dict | None:
     if d.get("scenario"):
         d["scenario_display_name"] = scenario_data.get_scenario_display_name(d["scenario"])
 
+    from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
     from mechanics.characters.rosters.roster_tags import (
         AGE_GROUP_YOUNG_ADULT,
         PLAYER_ADULT_AGE_GROUPS,
@@ -885,7 +886,13 @@ def _format_character_dict(char: dict | None) -> dict | None:
         if norm_age_src in PLAYER_ADULT_AGE_GROUPS
         else AGE_GROUP_YOUNG_ADULT
     )
-    d["age_group"] = eff_age_group
+    sess_ctx = dict(session) if isinstance(session, dict) else {"scenario": d.get("scenario", "fantasy")}
+    if not sess_ctx.get("scenario") and d.get("scenario"):
+        sess_ctx["scenario"] = d["scenario"]
+    age_profile = resolve_player_age_profile(sess_ctx, d)
+    is_age_locked = bool(age_profile.get("age_locked_by_scenario"))
+    d["age_locked_by_scenario"] = is_age_locked
+    d["age_group"] = str(age_profile.get("age_group") or eff_age_group) if is_age_locked else eff_age_group
 
     if isinstance(d.get("appearance"), dict):
         from mechanics.intimacy import (
@@ -980,10 +987,20 @@ async def get_character(user_id: int, request: Request = None):
     if not char:
         raise HTTPException(status_code=404, detail="Character not found")
 
-    char_dict = _format_character_dict(char)
     active_sid = None
+    active_session = None
     try:
         active_sid = await adb(db.get_active_session_id_for_user, canonical_id)
+        if not active_sid and char.get("active_session_id"):
+            active_sid = int(char["active_session_id"])
+        if active_sid:
+            active_session = await adb(db.get_session, int(active_sid))
+    except Exception:
+        active_sid = None
+        active_session = None
+
+    char_dict = _format_character_dict(char, session=active_session)
+    try:
         if active_sid:
             phys_st = await adb(db.get_session_physical_state, active_sid)
             if isinstance(phys_st, dict):
@@ -1343,11 +1360,36 @@ async def update_character_appearance(req: CharacterAppearanceUpdateRequest, req
             raise HTTPException(status_code=404, detail="Character not found")
         target_char = char
 
+    from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
+    from mechanics.characters.rosters.roster_tags import normalize_age_group
+
+    is_active_char = bool(char and int(target_char["id"]) == int(char["id"])) or bool(target_char.get("is_active"))
+    eff_sid = target_char.get("active_session_id")
+    if not eff_sid and is_active_char:
+        eff_sid = await adb(db.get_active_session_id_for_user, canonical_id)
+    active_session = await adb(db.get_session, int(eff_sid)) if eff_sid else None
+    sess_ctx = dict(active_session) if isinstance(active_session, dict) else {"scenario": target_char.get("scenario", "fantasy")}
+    if not sess_ctx.get("scenario") and target_char.get("scenario"):
+        sess_ctx["scenario"] = target_char["scenario"]
+    age_profile = resolve_player_age_profile(sess_ctx, target_char)
+
     appearance_update = dict(req.appearance or {})
     raw_age = req.age_group if req.age_group is not None else appearance_update.get("age_group")
     if raw_age is not None:
         validated_age = _resolve_validated_player_age_group(raw_age, allow_default=False)
-        if validated_age is not None:
+        if age_profile.get("age_locked_by_scenario"):
+            cur_stored_age = normalize_age_group(
+                (target_char.get("appearance") or {}).get("age_group")
+                if isinstance(target_char.get("appearance"), dict)
+                else target_char.get("age_group")
+            )
+            if req.age_group is not None or (validated_age is not None and validated_age != cur_stored_age):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Age Group is locked to Teen in the active school scenario.",
+                )
+            appearance_update.pop("age_group", None)
+        elif validated_age is not None:
             appearance_update["age_group"] = validated_age
         else:
             appearance_update.pop("age_group", None)
@@ -1377,7 +1419,7 @@ async def update_character_appearance(req: CharacterAppearanceUpdateRequest, req
     if not updated:
         raise HTTPException(status_code=404, detail="Character not found or update failed")
 
-    formatted_updated = _format_character_dict(updated)
+    formatted_updated = _format_character_dict(updated, session=active_session)
     return {
         "success": True,
         "character": formatted_updated,

@@ -93,7 +93,7 @@ from .refractory_display import (
     is_in_refractory_cooldown,
 )
 
-from db.core.module_proxy import install_submodule_proxy as _install_submodule_proxy
+from content.module_proxy import install_submodule_proxy as _install_submodule_proxy
 
 _SUBMODULES = (
     _constants_mod,

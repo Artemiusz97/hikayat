@@ -8,7 +8,7 @@ import mechanics.phone
 from game_engine.prompts.prompt_layout import build_side_channel_language_directive
 from typing import Any, Dict, List, Optional
 from mechanics.characters.rosters.roster_tags import is_child_record
-from .dm_grounding import is_child_dm_intent_blocked
+from .dm_grounding import is_child_dm_intent_blocked, is_child_dm_text_blocked
 from .media_captions import (
     generate_player_casual_photo,
     generate_player_spicy_photo
@@ -213,6 +213,12 @@ async def generate_player_chat_message(
         and _dm_thread_has_incognito_member(session, contact, group_participants=group_participants, factions=_dm_factions),
     )
     _dm_hier_block = f"\n{_dm_hier_dir}\n" if _dm_hier_dir else ""
+    _child_safety_block = (
+        "\nSTRICT SAFETY RULE: This contact is a child. Keep the message strictly friendly, "
+        "wholesome, and platonic — NEVER romantic, flirtatious, suggestive, or intimate.\n"
+        if is_child_contact
+        else ""
+    )
     _emoji_rule_ongoing = (
         "3. KEEP IT BRIEF & RESPECTFUL: 1-2 short sentences maximum. Honor `[HIERARCHY OVERRIDE]` strictly — NO casual slang or playful emojis.\n"
         if _dm_hier_dir
@@ -281,7 +287,8 @@ async def generate_player_chat_message(
             "   - If they confirmed or proposed meeting up, acknowledge it enthusiastically or say you're on your way.\n"
             "   - If they teased or bantered, tease or banter back in kind.\n"
             + _emoji_rule_ongoing
-            + _dm_hier_block +
+            + _dm_hier_block
+            + _child_safety_block +
             "4. NO DUPLICATION: Never repeat previous messages from the history.\n"
             "Respond with ONLY a single valid JSON object matching:\n"
             '{"message": "string"}'
@@ -316,7 +323,8 @@ async def generate_player_chat_message(
             "- Write a single short, natural opening text message (1-2 sentences) from the player's perspective.\n"
             "- Friendly, in-character greeting suited to their role and relationship.\n"
             + _emoji_rule_open
-            + _dm_hier_block +
+            + _dm_hier_block
+            + _child_safety_block +
             "Respond with ONLY a single valid JSON object matching:\n"
             '{"message": "string"}'
         )
@@ -359,7 +367,13 @@ async def generate_player_chat_message(
                 ).strip()
                 if len(clean_msg) >= 4:
                     player_msg = clean_msg[0].upper() + clean_msg[1:]
-            return player_msg
+            if is_child_contact and is_child_dm_text_blocked(player_msg):
+                log.warning(
+                    "[phone] Filtered blocked romantic/intimate phrasing in auto-generated player DM to child contact %r.",
+                    contact_name,
+                )
+            else:
+                return player_msg
     except Exception as e:
         log.warning(f"[phone] Failed to generate dynamic player chat message: {e}")
 
@@ -489,7 +503,7 @@ async def generate_player_chat_message(
                     "Looking forward to it! On my way 👍",
                     "Perfect! See you shortly 😊",
                 ])
-            if any(w in last_lower for w in ["sweet", "flatter", "tease", "distract", "hard to focus", "blushing", "flirt", "😉", "😘", "❤️"]):
+            if (not is_child_contact) and any(w in last_lower for w in ["sweet", "flatter", "tease", "distract", "hard to focus", "blushing", "flirt", "😉", "😘", "❤️"]):
                 return random.choice([
                     "Haha, my bad! Guess I'll have to come distract you in person then 😉",
                     "Just speaking the truth! You deserve a good distraction 😉",

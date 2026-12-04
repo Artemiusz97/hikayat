@@ -1252,6 +1252,8 @@ def resolve_node_id_from_location(
         explicit_realm = next((n for n in nodes if n.get("node_type") == "REALM" and n["name"].lower() == tier0_name), None)
         if explicit_realm:
             eff_pref_realm = explicit_realm["node_id"]
+            if len(parts) >= 4:
+                prim_name = parts[2].lower()
 
     def _resolve_against_pool(pool: list[dict]) -> str | None:
         if not pool:

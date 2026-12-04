@@ -4,7 +4,7 @@ Static reference data: stats, classes, weapons, spells, and progression
 constants. Tweak freely -- this is the "content" layer, separate from
 engine logic.
 """
-from typing import Any
+from typing import Any, Sequence
 
 # ------------------------------------------------------------------ stats
 # A SPECIAL-style seven-stat system. Each stat has both a narrative/GM-level
@@ -55,12 +55,14 @@ MAX_STAT_VALUE = 10
 import re
 import json
 import logging
+import unicodedata
 
 from content.data_paths import (
     CLASS_TEMPLATES_DIR,
     CLASS_WEAPON_LOCALES_PATH,
     STARTING_WEAPONS_PATH,
     load_class_templates_catalog,
+    register_catalog_cache_clear_hook,
 )
 
 log = logging.getLogger(__name__)
@@ -68,6 +70,17 @@ log = logging.getLogger(__name__)
 _class_templates_cache: dict | None = None
 _starting_weapons_cache: dict | None = None
 _class_weapon_locales_cache: dict | None = None
+_ICON_REGEX_CACHE: dict[tuple[str, ...], re.Pattern[str]] = {}
+
+
+def _clear_character_data_caches() -> None:
+    global _class_templates_cache, _starting_weapons_cache, _class_weapon_locales_cache
+    _class_templates_cache = None
+    _starting_weapons_cache = None
+    _class_weapon_locales_cache = None
+
+
+register_catalog_cache_clear_hook(_clear_character_data_caches)
 
 
 def load_class_templates(*, reload: bool = False) -> dict[str, dict]:
@@ -591,8 +604,41 @@ DEFAULT_EQUIP_SLOT_FOR_ITEM_TYPE = {
 }
 
 
+def _matches_icon_keyword(text: str, keywords: Sequence[str] | str) -> bool:
+    """Layer-1 stdlib word-boundary / CJK / `*wildcard` matcher mirroring `game_engine.text.matching`."""
+    if not text or not keywords:
+        return False
+    if isinstance(keywords, str):
+        keywords = (keywords,)
+    norm_text = re.sub(r"\s+", " ", unicodedata.normalize("NFKC", str(text))).strip()
+    if not norm_text:
+        return False
+    cleaned = [k.strip() for k in keywords if k and str(k).strip()]
+    sorted_kws = tuple(sorted(set(cleaned), key=len, reverse=True))
+    rx = _ICON_REGEX_CACHE.get(sorted_kws)
+    if rx is None:
+        cjk_phrases: list[str] = []
+        word_phrases: list[str] = []
+        for kw in sorted_kws:
+            if any(0x4E00 <= ord(c) <= 0x9FFF for c in kw):
+                cjk_phrases.append(r"\s*".join(re.escape(t) for t in kw.split()))
+            elif kw.startswith("*"):
+                suffix = kw[1:].strip()
+                if suffix:
+                    word_phrases.append(r"\w*" + re.escape(suffix))
+            else:
+                word_phrases.append(r"\s+".join(re.escape(t) for t in kw.split()))
+        parts: list[str] = []
+        if word_phrases:
+            parts.append(r"\b(?:" + "|".join(word_phrases) + r")\b")
+        if cjk_phrases:
+            parts.append(r"(?:" + "|".join(cjk_phrases) + r")")
+        rx = re.compile("|".join(parts) if parts else r"$^", re.IGNORECASE)
+        _ICON_REGEX_CACHE[sorted_kws] = rx
+    return bool(rx.search(norm_text))
+
+
 def get_item_icon(name: str, item_type: str = "", effect: str = "", slot: str = "") -> str:
-    from game_engine.text.matching import matches_keyword
     from localization import ICON_KEYWORDS
 
     name_lower = (name or "").lower()
@@ -605,107 +651,107 @@ def get_item_icon(name: str, item_type: str = "", effect: str = "", slot: str = 
         return "🔞"
     if "intimate photo" in name_lower or ("photo" in name_lower and ("nsfw" in name_lower or "intimate" in name_lower or "nsfw" in effect_lower or "intimate" in effect_lower)):
         return "🔞"
-    if matches_keyword(name_lower, ICON_KEYWORDS["digital_video"]) or ("[digital_json]" in effect_lower and "video" in effect_lower):
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["digital_video"]) or ("[digital_json]" in effect_lower and "video" in effect_lower):
         return "📹"
-    if matches_keyword(name_lower, ICON_KEYWORDS["digital_photo"]) or ("[digital_json]" in effect_lower and "photo" in effect_lower):
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["digital_photo"]) or ("[digital_json]" in effect_lower and "photo" in effect_lower):
         return "📸"
     if "digital" in type_lower or "[digital_json]" in effect_lower:
         return "💾"
 
     # 1. Accessories (Rings, Amulets, Bracelets, Necklaces, etc.)
-    if "accessory" in slot_str.lower() or matches_keyword(name_lower, ICON_KEYWORDS["accessories"]) or "accessory" in type_lower:
-        if matches_keyword(name_lower, ICON_KEYWORDS["amulet"]):
+    if "accessory" in slot_str.lower() or _matches_icon_keyword(name_lower, ICON_KEYWORDS["accessories"]) or "accessory" in type_lower:
+        if _matches_icon_keyword(name_lower, ICON_KEYWORDS["amulet"]):
             return "📿"
         return "💍"
 
     # 2. Specific Name Keywords (Weapons, Tools, Gear)
-    if matches_keyword(name_lower, ICON_KEYWORDS["phone"]):
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["phone"]):
         return "📱"
-    if matches_keyword(name_lower, ICON_KEYWORDS["backpack"]):
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["backpack"]):
         return "🎒"
-    if matches_keyword(name_lower, ICON_KEYWORDS["wand"]):
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["wand"]):
         return "🪄"
-    if matches_keyword(name_lower, ICON_KEYWORDS["grimoire"]):
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["grimoire"]):
         return "📖"
-    if matches_keyword(name_lower, ICON_KEYWORDS["bow"]):
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["bow"]):
         return "🏹"
-    if matches_keyword(name_lower, ICON_KEYWORDS["gun"]):
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["gun"]):
         return "🔫"
-    if matches_keyword(name_lower, ICON_KEYWORDS["dagger"]):
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["dagger"]):
         return "🗡️"
-    if matches_keyword(name_lower, ICON_KEYWORDS["axe"]):
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["axe"]):
         return "🪓"
-    if matches_keyword(name_lower, ICON_KEYWORDS["hammer"]):
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["hammer"]):
         return "🔨"
-    if matches_keyword(name_lower, ICON_KEYWORDS["spear"]):
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["spear"]):
         return "🔱"
-    if matches_keyword(name_lower, ICON_KEYWORDS["whip"]):
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["whip"]):
         return "🦯"
-    if matches_keyword(name_lower, ICON_KEYWORDS["sword"]):
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["sword"]):
         return "⚔️"
 
     # 3. Clothing / Armor / Headwear Name Keywords
-    if matches_keyword(name_lower, ICON_KEYWORDS["crown"]):
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["crown"]):
         return "👑"
-    if matches_keyword(name_lower, ICON_KEYWORDS["glasses"]):
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["glasses"]):
         return "👓"
-    if matches_keyword(name_lower, ICON_KEYWORDS["top_hat"]):
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["top_hat"]):
         return "🎩"
-    if matches_keyword(name_lower, ICON_KEYWORDS["helm"]):
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["helm"]):
         return "🪖"
-    if matches_keyword(name_lower, ICON_KEYWORDS["cap"]):
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["cap"]):
         return "🧢"
-    if matches_keyword(name_lower, ICON_KEYWORDS["boots"]):
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["boots"]):
         return "👢"
-    if matches_keyword(name_lower, ICON_KEYWORDS["gloves"]):
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["gloves"]):
         return "🧤"
-    if matches_keyword(name_lower, ICON_KEYWORDS["pants"]):
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["pants"]):
         return "👖"
-    if matches_keyword(name_lower, ICON_KEYWORDS["armor"]):
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["armor"]):
         return "👕"
-    if matches_keyword(name_lower, ICON_KEYWORDS["shield"]):
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["shield"]):
         return "🛡️"
 
     # 4. Equipment Slot / Type Fallbacks
-    if slot_str == "Weapon" or matches_keyword(type_lower, ICON_KEYWORDS["slot_weapon"]):
+    if slot_str == "Weapon" or _matches_icon_keyword(type_lower, ICON_KEYWORDS["slot_weapon"]):
         return "⚔️"
-    if slot_str == "Shield" or matches_keyword(type_lower, ICON_KEYWORDS["slot_shield"]):
+    if slot_str == "Shield" or _matches_icon_keyword(type_lower, ICON_KEYWORDS["slot_shield"]):
         return "🛡️"
-    if slot_str == "Head" or matches_keyword(type_lower, ICON_KEYWORDS["slot_head"]):
+    if slot_str == "Head" or _matches_icon_keyword(type_lower, ICON_KEYWORDS["slot_head"]):
         return "🪖"
-    if slot_str == "Bottom" or matches_keyword(type_lower, ICON_KEYWORDS["slot_bottom"]):
+    if slot_str == "Bottom" or _matches_icon_keyword(type_lower, ICON_KEYWORDS["slot_bottom"]):
         return "👖"
-    if slot_str == "Gloves" or matches_keyword(type_lower, ICON_KEYWORDS["slot_gloves"]):
+    if slot_str == "Gloves" or _matches_icon_keyword(type_lower, ICON_KEYWORDS["slot_gloves"]):
         return "🧤"
-    if slot_str == "Shoes" or matches_keyword(type_lower, ICON_KEYWORDS["slot_shoes"]):
+    if slot_str == "Shoes" or _matches_icon_keyword(type_lower, ICON_KEYWORDS["slot_shoes"]):
         return "👢"
-    if slot_str == "Top" or matches_keyword(type_lower, ICON_KEYWORDS["slot_top"]):
+    if slot_str == "Top" or _matches_icon_keyword(type_lower, ICON_KEYWORDS["slot_top"]):
         return "👕"
-    if matches_keyword(type_lower, ICON_KEYWORDS["slot_armor"]):
+    if _matches_icon_keyword(type_lower, ICON_KEYWORDS["slot_armor"]):
         return "👕"
 
     # 5. Consumables & Quest Items
-    if matches_keyword(name_lower, ICON_KEYWORDS["boba"]):
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["boba"]):
         return "🧋"
-    if matches_keyword(name_lower, ICON_KEYWORDS["coffee"]):
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["coffee"]):
         return "☕"
-    if matches_keyword(name_lower, ICON_KEYWORDS["tea"]):
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["tea"]):
         return "🍵"
-    if matches_keyword(name_lower, ICON_KEYWORDS["wine"]):
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["wine"]):
         return "🍷"
-    if matches_keyword(name_lower, ICON_KEYWORDS["beer"]):
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["beer"]):
         return "🍺"
-    if matches_keyword(name_lower, ICON_KEYWORDS["drink"]) or matches_keyword(type_lower, ICON_KEYWORDS["drink"]):
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["drink"]) or _matches_icon_keyword(type_lower, ICON_KEYWORDS["drink"]):
         return "🥤"
-    if matches_keyword(name_lower, ICON_KEYWORDS["food"]) or matches_keyword(type_lower, ICON_KEYWORDS["food"]):
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["food"]) or _matches_icon_keyword(type_lower, ICON_KEYWORDS["food"]):
         return "🍱"
-    if matches_keyword(name_lower, ICON_KEYWORDS["health"]) or matches_keyword(effect_lower, ICON_KEYWORDS["health"]):
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["health"]) or _matches_icon_keyword(effect_lower, ICON_KEYWORDS["health"]):
         return "❤️"
-    if matches_keyword(name_lower, ICON_KEYWORDS["mana"]):
+    if _matches_icon_keyword(name_lower, ICON_KEYWORDS["mana"]):
         return "💙"
-    if matches_keyword(type_lower, ICON_KEYWORDS["potion"]) or matches_keyword(name_lower, ICON_KEYWORDS["potion"]):
+    if _matches_icon_keyword(type_lower, ICON_KEYWORDS["potion"]) or _matches_icon_keyword(name_lower, ICON_KEYWORDS["potion"]):
         return "🧪"
-    if matches_keyword(type_lower, ICON_KEYWORDS["quest"]) or matches_keyword(name_lower, ICON_KEYWORDS["quest"]):
+    if _matches_icon_keyword(type_lower, ICON_KEYWORDS["quest"]) or _matches_icon_keyword(name_lower, ICON_KEYWORDS["quest"]):
         return "📜"
 
     return "📦"

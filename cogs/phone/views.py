@@ -48,7 +48,11 @@ async def _check_discord_comms_gate(
     return False
 from mechanics.items import update_digital_media_image
 from mechanics.characters.rosters.roster_tags import is_child_record
-from mechanics.phone.dm_grounding import is_child_dm_intent_blocked, is_child_dm_text_blocked
+from mechanics.phone.dm_grounding import (
+    detect_custom_message_intent,
+    is_child_dm_intent_blocked,
+    is_child_dm_text_blocked,
+)
 from mechanics.social.relationships.relationships_engine import (
     can_player_dm_contact,
     is_contact_blocked,
@@ -675,7 +679,12 @@ class DMChatView(PhoneOwnerRestrictedView):
                 ephemeral=True,
             )
             return
-        if not can_player_dm_contact(active_contact, party_names=party_names, scenario=scen_key):
+        if not can_player_dm_contact(
+            active_contact,
+            party_names=party_names,
+            scenario=scen_key,
+            preloaded_session=session,
+        ):
             await interaction.followup.send(
                 "You don't have their contact info yet. Exchange phone numbers or connect on PeerPulse first.",
                 ephemeral=True,
@@ -693,10 +702,16 @@ class DMChatView(PhoneOwnerRestrictedView):
                 ephemeral=True,
             )
             return
-        if not message_text:
+        if not message_text or message_text == "__auto__":
             message_text = await generate_player_chat_message(session, active_contact, char, intent=intent)
+            if is_child_dm and is_child_dm_text_blocked(message_text):
+                message_text = f"Hey {active_contact.get('name', 'there')}, hope your day is going well!"
 
-        reply_data = await generate_contact_dm_reply(session, active_contact, char, message_text, intent=intent)
+        eff_intent = intent or detect_custom_message_intent(message_text)
+        if is_child_dm and is_child_dm_intent_blocked(eff_intent):
+            eff_intent = "chat"
+
+        reply_data = await generate_contact_dm_reply(session, active_contact, char, message_text, intent=eff_intent)
 
         raw_ids = (reply_data.get("digital_item_ids") if isinstance(reply_data, dict) else None) or (
             [reply_data["digital_item_id"]]

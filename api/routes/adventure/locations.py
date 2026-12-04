@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 import db
 from fastapi import (
     APIRouter,
@@ -226,15 +228,50 @@ def _build_locations_payload(session_id: int, scen_key: str, current_loc: str, c
             cur = parent_d
         return False
 
-    eff_curr_node_id = curr_node_id
+    all_node_names = {
+        re.sub(r"[\U0001F300-\U0001FAFF\u2600-\u2793\u2795-\u27BF\uFE0F\u200D]+", "", str(n.get("name") or "")).strip().lower()
+        for n in nodes_by_id.values()
+        if str(n.get("name") or "").strip()
+    }
+
+    def _node_matches_location_str(node_id: str, loc_str: str) -> bool:
+        node_d = nodes_by_id.get(node_id)
+        if not node_d or not loc_str:
+            return False
+        loc_clean = re.sub(r"[\U0001F300-\U0001FAFF\u2600-\u2793\u2795-\u27BF\uFE0F\u200D]+", "", str(loc_str or ""))
+        loc_clean = re.sub(r"\s{2,}", " ", loc_clean).strip()
+        parts = [p.strip().lower() for p in re.split(r"\s*(?:➔|->|>|/)\s*", loc_clean) if p.strip()]
+        if not parts:
+            return False
+        node_name = re.sub(r"[\U0001F300-\U0001FAFF\u2600-\u2793\u2795-\u27BF\uFE0F\u200D]+", "", str(node_d.get("name") or "")).strip().lower()
+        if not node_name or node_name != parts[-1]:
+            return False
+        if len(parts) == 1:
+            return True
+        ancestor_names: set[str] = set()
+        cur = str(node_d.get("parent_id") or "")
+        seen: set[str] = set()
+        while cur and cur not in seen:
+            seen.add(cur)
+            anc = nodes_by_id.get(cur)
+            if not anc:
+                break
+            anc_nm = re.sub(r"[\U0001F300-\U0001FAFF\u2600-\u2793\u2795-\u27BF\uFE0F\u200D]+", "", str(anc.get("name") or "")).strip().lower()
+            if anc_nm:
+                ancestor_names.add(anc_nm)
+            cur = str(anc.get("parent_id") or "")
+        for pref in parts[:-1]:
+            if pref not in ancestor_names and pref in all_node_names:
+                return False
+        return True
+
+    eff_curr_node_id = curr_nid_str
     if resolved_loc_nid:
         res_nid_str = str(resolved_loc_nid).strip()
         if not curr_nid_valid:
             eff_curr_node_id = res_nid_str
         elif res_nid_str != curr_nid_str:
-            res_realm_id = get_node_realm_id_in_memory(res_nid_str, nodes_by_id)
-            same_realm = (not curr_realm_hint) or (not res_realm_id) or (res_realm_id == curr_realm_hint)
-            if same_realm and not _is_ancestor_node(res_nid_str, curr_nid_str):
+            if not _node_matches_location_str(curr_nid_str, current_loc) and not _is_ancestor_node(res_nid_str, curr_nid_str):
                 eff_curr_node_id = res_nid_str
     realm_summary = build_session_realm_summary(
         session_id, eff_curr_node_id, nodes=all_nodes, edges=all_edges
@@ -626,7 +663,7 @@ def _build_locations_payload(session_id: int, scen_key: str, current_loc: str, c
         "session_id": session_id,
         "scenario": scen_key,
         "current_location": current_loc,
-        "current_node_id": curr_node_id or "",
+        "current_node_id": eff_curr_node_id or "",
         "current_node": curr_node,
         "player_at_transit_hub": player_at_transit_hub,
         "outgoing_edges": outgoing_edges,

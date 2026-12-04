@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import db
 from content import namegen, scenario_data
-from db.core.module_proxy import install_submodule_proxy as _install_submodule_proxy
+from content.module_proxy import install_submodule_proxy as _install_submodule_proxy
 from llm_client import call_llm_json
 
 from . import (

@@ -2064,12 +2064,6 @@ def get_contact(session_id: int, npc_id: str, character_id: int = 0) -> dict | N
     elif (not d.get("relations") or not d["relations"].get("family")) and not is_in_readonly_uow():
         import mechanics.characters.genealogy as genealogy
         d["relations"] = genealogy.ensure_contact_relations(d, session_id=session_id, scenario=scen_key)
-        if session_id and d.get("id") and not is_in_readonly_uow():
-            try:
-                with get_conn() as conn:
-                    conn.execute("UPDATE contacts SET relations_json = ? WHERE id = ?", (json.dumps(d["relations"]), d["id"]))
-            except sqlite3.Error as exc:
-                log.debug("Relations cache write skipped in get_contact: %s", exc)
 
     d["status_effects"] = (d.get("basic_info") or {}).get("status_effects") or []
     _apply_child_contact_read_guard(d, scen_key)

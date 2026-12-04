@@ -6,7 +6,7 @@ Does not belong here: Discord embeds (`cogs/`) or REST routes (`api/`).
 from __future__ import annotations
 
 import db
-from db.core.module_proxy import install_submodule_proxy as _install_submodule_proxy
+from content.module_proxy import install_submodule_proxy as _install_submodule_proxy
 from mechanics.characters.persona.core import is_male_gender
 
 from . import (

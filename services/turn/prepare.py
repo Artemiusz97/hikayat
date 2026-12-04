@@ -25,18 +25,26 @@ def _safe_minute(val: Any, default: int = 480) -> int:
         return default
 
 
-async def _is_target_npc_child(
+async def _find_first_child_npc_target(
     session_obj: dict[str, Any] | None,
-    dp_name: str,
+    candidates: list[str] | tuple[str, ...],
     char_id_val: int,
     scen_str: str,
-) -> bool:
-    """Determines whether a named target NPC is a child (strictly platonic boundary)."""
-    clean_nm = str(dp_name or "").strip()
-    if not clean_nm:
-        return False
-    low_nm = clean_nm.lower()
-    slug_nm = low_nm.replace(" ", "_")
+) -> str | None:
+    """Returns the first candidate NPC name confirmed to be a child, batching DB fallbacks into one ReadUnitOfWork."""
+    clean_cands: List[str] = []
+    seen_cands: set[str] = set()
+    for cand in (candidates or ()):
+        clean_nm = str(cand or "").strip()
+        if not clean_nm:
+            continue
+        low_nm = clean_nm.lower()
+        if low_nm in seen_cands:
+            continue
+        seen_cands.add(low_nm)
+        clean_cands.append(clean_nm)
+    if not clean_cands:
+        return None
 
     from mechanics.characters.rosters.roster_tags import (
         age_group_from_numeric_age,
@@ -73,13 +81,9 @@ async def _is_target_npc_child(
             return derive_age_group(grade=grade_h, role=role_h, scen_key=scen_str)
         return ""
 
-    mem_explicit = ""
-    mem_derived = ""
+    all_mem_entries: List[dict[str, Any]] = []
+    all_mem_names: List[str] = []
     if isinstance(session_obj, dict):
-        from content import namegen as _ng_child_chk
-
-        all_mem_entries: List[dict[str, Any]] = []
-        all_mem_names: List[str] = []
         for list_key in ("current_npcs", "npcs_present", "party_npcs"):
             for ent in (session_obj.get(list_key) or []):
                 if not isinstance(ent, dict):
@@ -88,56 +92,106 @@ async def _is_target_npc_child(
                 nm_str = str(ent.get("name") or "").strip()
                 if nm_str:
                     all_mem_names.append(nm_str)
+
+    token_cache: dict[str, set[str]] = {}
+    if all_mem_entries:
+        from content import namegen as _ng_child_chk
+        for ent in all_mem_entries:
+            e_name = str(ent.get("name") or "").strip()
+            if e_name and e_name not in token_cache:
+                token_cache[e_name] = {
+                    str(tok).strip().lower()
+                    for tok in _ng_child_chk.get_unique_person_tokens(e_name, peer_names=all_mem_names, min_len=2)
+                }
+
+    unresolved: List[tuple[int, str, str, str, str]] = []
+    first_mem_child_idx: int | None = None
+    for idx, clean_nm in enumerate(clean_cands):
+        low_nm = clean_nm.lower()
+        slug_nm = low_nm.replace(" ", "_")
+        mem_explicit = ""
+        mem_derived = ""
+        mem_is_child = False
         for ent in all_mem_entries:
             e_name = str(ent.get("name") or "").strip()
             e_name_low = e_name.lower()
             e_nid = str(ent.get("npc_id") or "").strip().lower()
-            is_tok_match = bool(
-                e_name
-                and low_nm
-                and low_nm in {
-                    str(tok).strip().lower()
-                    for tok in _ng_child_chk.get_unique_person_tokens(e_name, peer_names=all_mem_names, min_len=2)
-                }
-            )
+            is_tok_match = bool(e_name and low_nm and low_nm in token_cache.get(e_name, ()))
             if e_name_low == low_nm or e_nid == slug_nm or e_nid == low_nm or is_tok_match:
                 exp_ag = _entry_explicit_age_group(ent)
                 if exp_ag:
                     if is_child_age_group(exp_ag):
-                        return True
+                        mem_is_child = True
+                        break
                     if not mem_explicit:
                         mem_explicit = exp_ag
                 drv_ag = _entry_derived_age_group(ent)
                 if drv_ag == "child":
-                    return True
+                    mem_is_child = True
+                    break
                 if drv_ag and not mem_derived:
                     mem_derived = drv_ag
+        if mem_is_child:
+            first_mem_child_idx = idx
+            break
+        if mem_explicit:
+            continue
+        unresolved.append((idx, clean_nm, low_nm, slug_nm, mem_derived))
 
     sess_id_val = session_obj.get("id") if isinstance(session_obj, dict) else None
-    if sess_id_val:
-        def _lookup_db_npc() -> str:
+    if sess_id_val and unresolved:
+        def _lookup_db_batch() -> dict[int, str]:
+            resolved_db: dict[int, str] = {}
             with db.ReadUnitOfWork():
-                c_hit = db.get_contact(int(sess_id_val), clean_nm, int(char_id_val or 0))
-                if not c_hit and slug_nm != low_nm:
-                    c_hit = db.get_contact(int(sess_id_val), slug_nm, int(char_id_val or 0))
-                wr_hit = db.get_world_roster_npc(int(sess_id_val), clean_nm)
-                lb_hit = db.get_lorebook_entity(int(sess_id_val), clean_nm)
-                for rec in (c_hit, wr_hit, lb_hit):
-                    exp_ag = _entry_explicit_age_group(rec)
-                    if exp_ag:
-                        return exp_ag
-                for rec in (c_hit, wr_hit, lb_hit):
-                    drv_ag = _entry_derived_age_group(rec)
-                    if drv_ag:
-                        return drv_ag
-            return ""
+                for idx, clean_nm, low_nm, slug_nm, _mem_drv in unresolved:
+                    c_hit = db.get_contact(int(sess_id_val), clean_nm, int(char_id_val or 0))
+                    if not c_hit and slug_nm != low_nm:
+                        c_hit = db.get_contact(int(sess_id_val), slug_nm, int(char_id_val or 0))
+                    wr_hit = db.get_world_roster_npc(int(sess_id_val), clean_nm)
+                    lb_hit = db.get_lorebook_entity(int(sess_id_val), clean_nm)
+                    found_ag = ""
+                    for rec in (c_hit, wr_hit, lb_hit):
+                        exp_ag = _entry_explicit_age_group(rec)
+                        if exp_ag:
+                            found_ag = exp_ag
+                            break
+                    if not found_ag:
+                        for rec in (c_hit, wr_hit, lb_hit):
+                            drv_ag = _entry_derived_age_group(rec)
+                            if drv_ag:
+                                found_ag = drv_ag
+                                break
+                    if found_ag:
+                        resolved_db[idx] = found_ag
+                        if is_child_age_group(found_ag):
+                            break
+            return resolved_db
 
-        db_ag = await adb(_lookup_db_npc)
-        if db_ag:
-            return is_child_age_group(db_ag)
-    if mem_explicit or mem_derived:
-        return is_child_age_group(mem_explicit or mem_derived)
-    return False
+        db_ages = await adb(_lookup_db_batch)
+        for idx, clean_nm, _low_nm, _slug_nm, mem_derived in unresolved:
+            ag = db_ages.get(idx) or mem_derived
+            if ag and is_child_age_group(ag):
+                return clean_nm
+    else:
+        for _idx, clean_nm, _low_nm, _slug_nm, mem_derived in unresolved:
+            if mem_derived and is_child_age_group(mem_derived):
+                return clean_nm
+
+    if first_mem_child_idx is not None:
+        return clean_cands[first_mem_child_idx]
+    return None
+
+
+async def _is_target_npc_child(
+    session_obj: dict[str, Any] | None,
+    dp_name: str,
+    char_id_val: int,
+    scen_str: str,
+) -> bool:
+    """Determines whether a named target NPC is a child (strictly platonic boundary)."""
+    if not str(dp_name or "").strip():
+        return False
+    return bool(await _find_first_child_npc_target(session_obj, [dp_name], char_id_val, scen_str))
 
 
 def _safe_int(val: Any, default: int = 0) -> int:
@@ -1877,11 +1931,15 @@ async def prepare_and_roll_action(
     if is_romantic_attempt and _pre_child_cands:
         _scen_pre = str(session.get("scenario") or "fantasy") if isinstance(session, dict) else "fantasy"
         _cid_pre = int(char.get("id") or 0) if isinstance(char, dict) else 0
-        for _dp_chk in _pre_child_cands:
-            if _dp_chk and await _is_target_npc_child(session if isinstance(session, dict) else None, _dp_chk, _cid_pre, _scen_pre):
-                child_romance_blocked = True
-                child_blocked_npc = str(_dp_chk)
-                break
+        _blocked_pre = await _find_first_child_npc_target(
+            session if isinstance(session, dict) else None,
+            _pre_child_cands,
+            _cid_pre,
+            _scen_pre,
+        )
+        if _blocked_pre:
+            child_romance_blocked = True
+            child_blocked_npc = _blocked_pre
         if child_romance_blocked:
             is_romantic_attempt = False
             act_cat = "dialogue"
@@ -2475,11 +2533,15 @@ async def prepare_and_roll_action(
             _post_cands = target_candidates or _fallback_scene_npc_names()
         _scen_post = str(session.get("scenario") or "fantasy") if isinstance(session, dict) else "fantasy"
         _cid_post = int(char.get("id") or 0) if isinstance(char, dict) else 0
-        for _dp_post in _post_cands:
-            if _dp_post and await _is_target_npc_child(session if isinstance(session, dict) else None, _dp_post, _cid_post, _scen_post):
-                child_romance_blocked = True
-                child_blocked_npc = str(_dp_post)
-                break
+        _blocked_post = await _find_first_child_npc_target(
+            session if isinstance(session, dict) else None,
+            _post_cands,
+            _cid_post,
+            _scen_post,
+        )
+        if _blocked_post:
+            child_romance_blocked = True
+            child_blocked_npc = _blocked_post
     if child_romance_blocked:
         act_cat = "dialogue"
         act_intent = "general_action"

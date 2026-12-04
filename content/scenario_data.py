@@ -12,7 +12,11 @@ import random
 import re
 from typing import Any
 
-from content.data_paths import GENRES_PATH, SCENARIOS_PATH
+from content.data_paths import (
+    GENRES_PATH,
+    SCENARIOS_PATH,
+    register_catalog_cache_clear_hook,
+)
 
 log = logging.getLogger(__name__)
 
@@ -22,6 +26,30 @@ _REQUIRED_FIELDS = ("name", "description", "tone_guidelines", "tags")
 
 _scenarios_cache: dict | None = None
 _genres_cache: dict | None = None
+_custom_scenarios_cache: dict[str, dict] = {}
+_MAX_CUSTOM_SCENARIOS_CACHE = 128
+
+
+def _store_custom_scenario(key: str, data: dict) -> dict:
+    """Store a synthetic `custom_combinator_*` scenario in a bounded cache separate from `_scenarios_cache`."""
+    if key not in _custom_scenarios_cache and len(_custom_scenarios_cache) >= _MAX_CUSTOM_SCENARIOS_CACHE:
+        oldest_key = next(iter(_custom_scenarios_cache), None)
+        if oldest_key is not None:
+            _custom_scenarios_cache.pop(oldest_key, None)
+    _custom_scenarios_cache[key] = data
+    return data
+
+
+def clear_scenario_caches(*, include_presets: bool = False) -> None:
+    """Clear synthetic custom combinator scenario entries (and optionally preset/genre caches)."""
+    global _scenarios_cache, _genres_cache
+    _custom_scenarios_cache.clear()
+    if include_presets:
+        _scenarios_cache = None
+        _genres_cache = None
+
+
+register_catalog_cache_clear_hook(lambda: clear_scenario_caches(include_presets=True))
 
 class ScenarioError(Exception):
     """Raised when scenario data is missing or invalid."""
@@ -215,8 +243,11 @@ def resolve_scenario_or_custom_key(raw_input: str | list[str] | None) -> str:
 
     custom_key = "custom_combinator_" + "_".join(valid_tags)
     scenarios = load_scenarios()
-    if custom_key not in scenarios:
-        scenarios[custom_key] = build_custom_scenario(valid_tags, f"Custom ({', '.join(valid_tags)})")
+    if custom_key not in scenarios and custom_key not in _custom_scenarios_cache:
+        _store_custom_scenario(
+            custom_key,
+            build_custom_scenario(valid_tags, f"Custom ({', '.join(valid_tags)})"),
+        )
     return custom_key
 
 
@@ -272,8 +303,11 @@ def resolve_scenario_key(key: str | None) -> str:
         if preset_key:
             return preset_key
         clean_key = "custom_combinator_" + "_".join(valid_tags)
-        if clean_key not in scenarios:
-            scenarios[clean_key] = build_custom_scenario(valid_tags, f"Custom ({', '.join(valid_tags)})")
+        if clean_key not in scenarios and clean_key not in _custom_scenarios_cache:
+            _store_custom_scenario(
+                clean_key,
+                build_custom_scenario(valid_tags, f"Custom ({', '.join(valid_tags)})"),
+            )
         return clean_key
 
     tag_preset = find_matching_preset_scenario([key])
@@ -290,8 +324,20 @@ def resolve_scenario_key(key: str | None) -> str:
 
 def get_scenario(key: str | None) -> dict:
     """Return the scenario dict for `key`, or the default scenario."""
+    resolved = resolve_scenario_key(key)
     scenarios = load_scenarios()
-    return scenarios[resolve_scenario_key(key)]
+    if resolved in scenarios:
+        return scenarios[resolved]
+    custom = _custom_scenarios_cache.get(resolved)
+    if custom is None and resolved.startswith("custom_combinator_"):
+        valid_tags = resolve_tag_keys(resolved[len("custom_combinator_"):])
+        custom = _store_custom_scenario(
+            resolved,
+            build_custom_scenario(valid_tags, f"Custom ({', '.join(valid_tags)})"),
+        )
+    if custom is not None:
+        return custom
+    return scenarios[DEFAULT_SCENARIO]
 
 
 def get_scenario_tags(scenario_or_key: dict | str | None) -> list[str]:
@@ -321,7 +367,7 @@ def get_base_scenario_key(key: str | None) -> str:
     curr_key = base_resolved
     visited = {curr_key}
     while True:
-        scen = scenarios.get(curr_key, {})
+        scen = scenarios.get(curr_key) or _custom_scenarios_cache.get(curr_key) or {}
         base = scen.get("base_scenario")
         if base and base in scenarios and base not in visited:
             visited.add(base)
@@ -330,7 +376,9 @@ def get_base_scenario_key(key: str | None) -> str:
             break
     if curr_key != base_resolved:
         return curr_key
-    scen = scenarios[base_resolved]
+    scen = scenarios.get(base_resolved) or _custom_scenarios_cache.get(base_resolved)
+    if scen is None:
+        scen = get_scenario(base_resolved)
     tags = scen.get("tags") or []
     for tag in tags:
         if tag in scenarios:
@@ -843,8 +891,10 @@ def _scenario_key_of(scenario_or_key: dict | str | None) -> tuple[str, str]:
         return k, base
     k = str(scenario_or_key or "").strip().lower()
     base = ""
-    if k and k in load_scenarios():
-        base = str(load_scenarios()[k].get("base_scenario") or "").strip().lower()
+    if k:
+        scen_entry = load_scenarios().get(k) or _custom_scenarios_cache.get(k)
+        if isinstance(scen_entry, dict):
+            base = str(scen_entry.get("base_scenario") or "").strip().lower()
     return k, base
 
 
