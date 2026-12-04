@@ -1062,8 +1062,9 @@ def update_character_fields(
 ):
     if not fields:
         return
-    if character_id and "name" not in fields:
-        target_char_id = int(character_id)
+    direct_char_id = int(character_id) if (character_id and "name" not in fields) else None
+    if direct_char_id is not None:
+        target_char_id = direct_char_id
     else:
         char = get_character_by_id(character_id, include_overrides=False) if character_id else None
         if not char:
@@ -1087,8 +1088,18 @@ def update_character_fields(
         fields["race_description"] = sanitize_prompt_lore(str(fields["race_description"]), max_len=600)
     cols = ", ".join(f"{k}=?" for k in fields)
     with get_conn() as conn:
-        conn.execute(f"UPDATE characters SET {cols} WHERE id=?",
-                     (*fields.values(), target_char_id))
+        cur = conn.execute(
+            f"UPDATE characters SET {cols} WHERE id=?",
+            (*fields.values(), target_char_id),
+        )
+        if direct_char_id is not None and cur.rowcount == 0:
+            if conn.execute("SELECT 1 FROM characters WHERE id=?", (direct_char_id,)).fetchone() is None:
+                fallback_char = db.get_character(user_id, session_id=session_id, include_overrides=False)
+                if fallback_char and fallback_char.get("id"):
+                    conn.execute(
+                        f"UPDATE characters SET {cols} WHERE id=?",
+                        (*fields.values(), int(fallback_char["id"])),
+                    )
 
 def apply_hp_mp_delta(
     user_id: int,
@@ -1192,12 +1203,29 @@ def set_status_effects(
 ):
     new_se = json.dumps(effects, default=str)
     if character_id:
-        with get_conn() as conn:
-            conn.execute(
-                "UPDATE characters SET status_effects=? WHERE id=? AND COALESCE(NULLIF(status_effects, ''), '[]') != ?",
-                (new_se, int(character_id), new_se),
+        cid_int = int(character_id)
+        hit_c, cached_c = uow_cache_get(("character_by_id", cid_int))
+        if hit_c and isinstance(cached_c, dict):
+            cur_raw_c = cached_c.get("status_effects")
+            cur_cmp_c = (
+                json.dumps(cur_raw_c, default=str)
+                if isinstance(cur_raw_c, list)
+                else (cur_raw_c if isinstance(cur_raw_c, str) and cur_raw_c != "" else "[]")
             )
-        return
+            if cur_cmp_c == new_se:
+                return
+            with get_conn() as conn:
+                conn.execute("UPDATE characters SET status_effects=? WHERE id=?", (new_se, cid_int))
+            return
+        with get_conn() as conn:
+            cur = conn.execute(
+                "UPDATE characters SET status_effects=? WHERE id=? AND COALESCE(NULLIF(status_effects, ''), '[]') != ?",
+                (new_se, cid_int, new_se),
+            )
+            if cur.rowcount > 0:
+                return
+            if conn.execute("SELECT 1 FROM characters WHERE id=?", (cid_int,)).fetchone() is not None:
+                return
     char = db.get_character(user_id, session_id=session_id, include_overrides=False)
     if not char:
         return

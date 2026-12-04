@@ -720,6 +720,7 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
                           _pre_char_copy,
                       ),
                   ))
+      _char_alive_for_regen = True
       if not _did_defer_vitals:
           db.set_status_effects(user_id, cleaned_status, session_id=session_id, character_id=char.get("id"))
           if isinstance(char, dict):
@@ -738,7 +739,10 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
               for _vk in ("hp", "mp", "gold", "temp_hp"):
                   if _vk in updated_vit_char:
                       char[_vk] = updated_vit_char[_vk]
-      if not is_combat:
+          _char_alive_for_regen = bool(
+              isinstance(updated_vit_char, dict) and int(updated_vit_char.get("hp", 0) or 0) > 0
+          )
+      if not is_combat and _char_alive_for_regen:
           if deferred_regen_targets is not None:
               deferred_regen_targets.append((user_id, session_id, char.get("id")))
           else:

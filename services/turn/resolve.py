@@ -1059,11 +1059,8 @@ async def _resolve_action_inner(
             "location": session.get("current_location") or "",
             "scene_image_url": session.get("scene_image_url"),
         })
-    new_hist_ref: List[List[Any]] = [list(raw_hist_pre)]
 
     from mechanics.world.events import build_client_world_pulse_payload as _build_wp_payload
-    _apply_done = [False]
-    _hook_outcome_ref: List[Any] = [None]
     _hook_result: List[Any] = [None]
 
     def _apply_and_finalize_core(
@@ -1112,7 +1109,6 @@ async def _resolve_action_inner(
             items_gained_local = {}
         if user_id not in items_gained_local:
             items_gained_local[user_id] = []
-        _apply_done[0] = True
 
         # ── Phase A: Post-turn gameplay hooks & read-heavy choice/merchant updates ──
         if isinstance(outcome, dict):
@@ -1440,9 +1436,9 @@ async def _resolve_action_inner(
         if user_id not in uid_char_cache:
             uid_char_cache[user_id] = db.get_character(user_id, session_id=session_id)
         for _xp_a in actions:
-            _xp_uid = _xp_a.get("user_id") or (_xp_a.get("char") or {}).get("user_id", user_id)
-            if _xp_uid not in uid_char_cache:
-                uid_char_cache[_xp_uid] = db.get_character(_xp_uid, session_id=session_id)
+            uid = _xp_a.get("user_id") or (_xp_a.get("char") or {}).get("user_id", user_id)
+            if uid not in uid_char_cache:
+                uid_char_cache[uid] = db.get_character(uid, session_id=session_id)
         char_row_main = uid_char_cache.get(user_id)
         wp_payload = _build_wp_payload(session_id)
         f_sess = db.get_session(session_id)
@@ -1758,7 +1754,6 @@ async def _resolve_action_inner(
         has_dialogue = bool(outcome.get("dialogue_partners") or outcome.get("dialogue_partner"))
         dyn_limit = 12 if has_dialogue else 4
         built_hist = game_engine.push_history(raw_hist_pre, history_entry, limit=dyn_limit)
-        new_hist_ref[0] = built_hist
         _epoch_to_save = outcome.pop("_prompt_epoch", None) if isinstance(outcome, dict) else None
 
         if isinstance(f_sess, dict):
@@ -1881,7 +1876,6 @@ async def _resolve_action_inner(
         )
 
     def _post_llm_hook(res_outcome: Any, active_uow_conn: Any, post_deferred_writes: list) -> None:
-        _hook_outcome_ref[0] = res_outcome
         _hook_result[0] = _apply_and_finalize_core(
             res_outcome,
             active_uow_conn,
@@ -1962,31 +1956,6 @@ async def _resolve_action_inner(
             )
             _BACKGROUND_TASKS.add(pw_task)
             pw_task.add_done_callback(_BACKGROUND_TASKS.discard)
-    except asyncio.CancelledError as cancel_err:
-        if _apply_done[0]:
-            latest_sess = None
-            try:
-                latest_sess = await _get_turn_service()._await_uninterruptible(
-                    adb(db.get_session, session_id), reraise_cancel=False
-                )
-            except Exception:
-                latest_sess = None
-            _cancel_outcome = _hook_outcome_ref[0] if _hook_outcome_ref[0] is not None else outcome
-            await _get_turn_service()._await_uninterruptible(
-                _get_turn_service()._finalize_and_save_scene(
-                    session_id=session_id,
-                    session_obj=latest_sess or session,
-                    outcome=_cancel_outcome,
-                    lead_char=(dict(party[0][0]) if party and party[0] else None),
-                    history=new_hist_ref[0],
-                    mode=mode,
-                    is_retry=False,
-                ),
-                reraise_cancel=False,
-            )
-        else:
-            await _get_turn_service()._await_uninterruptible(_rollback_turn_failure(cancel_err), reraise_cancel=False)
-        raise
     except BaseException as post_err:
         await _get_turn_service()._await_uninterruptible(_rollback_turn_failure(post_err), reraise_cancel=False)
         raise

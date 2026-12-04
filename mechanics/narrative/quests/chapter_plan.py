@@ -1833,7 +1833,9 @@ def schedule_restitch_downstream_quest_stages(
     mutation_context: Optional[Dict[str, Any]] = None,
 ) -> Optional[asyncio.Task[Any]]:
     """Schedules non-blocking event-driven downstream restitch safely from event loop or `adb` worker threads."""
-    if not session_id or not quest_id:
+    import db
+
+    if not session_id or not quest_id or db.is_in_rollback_savepoint():
         return None
     loop, on_loop_thread = _resolve_target_event_loop()
     if loop is None:
@@ -1900,7 +1902,9 @@ async def run_background_chapter_plan(session_id: int, quest_id: str) -> Optiona
 
 def schedule_background_chapter_plan(session_id: int, quest_id: str) -> Optional[asyncio.Task[Any]]:
     """Schedules `run_background_chapter_plan` on the active event loop without duplicate in-flight jobs."""
-    if not session_id or not quest_id:
+    import db
+
+    if not session_id or not quest_id or db.is_in_rollback_savepoint():
         return None
     loop, on_loop_thread = _resolve_target_event_loop()
     if loop is None:

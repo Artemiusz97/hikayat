@@ -1993,6 +1993,7 @@ async def prepare_and_roll_action(
             comp_res: Optional[Dict[str, Any]] = None
             t_res: Dict[str, Any] = {}
             soc_err: Optional[Exception] = None
+            unenriched_targets: list[tuple[str, str, str]] = []
             with db.ReadUnitOfWork():
                 if _should_fetch_contacts:
                     for dp_name in target_candidates:
@@ -2003,6 +2004,12 @@ async def prepare_and_roll_action(
                         c_hit = db.get_contact(_soc_sid, dp_slug_k, _soc_cid)
                         c_map[dp_low_k] = c_hit
                         c_map[dp_slug_k] = c_hit
+                        if (
+                            isinstance(c_hit, dict)
+                            and not c_hit.get("household_id")
+                            and not (c_hit.get("relations") or {}).get("family")
+                        ):
+                            unenriched_targets.append((dp_name, dp_low_k, dp_slug_k))
                         if _should_fetch_partners:
                             try:
                                 from mechanics.social.relationships import relationship_graph as _soc_rg
@@ -2023,6 +2030,17 @@ async def prepare_and_roll_action(
                             t_res = db.get_social_topic_states(_soc_sid, _soc_cid, _primary_dp_social) or {}
                     except Exception as _sb_err:
                         soc_err = _sb_err
+            if unenriched_targets:
+                for dp_name, dp_low_k, dp_slug_k in unenriched_targets:
+                    c_fresh = db.get_contact(_soc_sid, dp_slug_k, _soc_cid)
+                    c_map[dp_low_k] = c_fresh
+                    c_map[dp_slug_k] = c_fresh
+                    if _should_fetch_partners:
+                        try:
+                            from mechanics.social.relationships import relationship_graph as _soc_rg
+                            p_map[dp_low_k] = _soc_rg.get_current_partner(_soc_sid, _soc_rg.canonical_person_key(dp_name))
+                        except Exception:
+                            p_map[dp_low_k] = None
             return c_map, p_map, comp_res, t_res, soc_err
 
         (

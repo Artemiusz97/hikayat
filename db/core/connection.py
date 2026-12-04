@@ -70,6 +70,10 @@ _uow_strict_readonly_var: contextvars.ContextVar[bool] = contextvars.ContextVar(
 
 _uow_explicit_var: contextvars.ContextVar[bool] = contextvars.ContextVar("_uow_explicit_var", default=False)
 
+_uow_rollback_savepoint_depth_var: contextvars.ContextVar[int] = contextvars.ContextVar(
+    "_uow_rollback_savepoint_depth_var", default=0
+)
+
 _uow_added_table_groups_var: contextvars.ContextVar[Optional[set[tuple[str, str]]]] = contextvars.ContextVar(
     "_uow_added_table_groups_var", default=None
 )
@@ -211,6 +215,11 @@ def is_in_readonly_uow() -> bool:
     """Return True when executing inside an active `ReadUnitOfWork` context."""
     return bool(_uow_is_readonly_var.get())
 
+
+def is_in_rollback_savepoint() -> bool:
+    """Return True when executing inside an active `savepoint(..., rollback_always=True)` dry-run."""
+    return _uow_rollback_savepoint_depth_var.get() > 0
+
 def _publish_verified_table_groups(groups: Optional[set[tuple[str, str]]]) -> None:
     """Publishes transaction-verified lazy-DDL table groups only after commit or clean read verification."""
     if not groups:
@@ -242,6 +251,11 @@ def savepoint(conn: sqlite3.Connection, name: str = "sp_nested", *, rollback_alw
     pending_before = set(pending) if pending is not None else None
     sp_before_changes = conn.total_changes
     sp_before_schema = _read_schema_version(conn) if rollback_always else None
+    rb_depth_token = (
+        _uow_rollback_savepoint_depth_var.set(_uow_rollback_savepoint_depth_var.get() + 1)
+        if rollback_always
+        else None
+    )
     conn.execute(f"SAVEPOINT {clean_name}")
     try:
         yield conn
@@ -276,6 +290,9 @@ def savepoint(conn: sqlite3.Connection, name: str = "sp_nested", *, rollback_alw
         if conn is _uow_conn_var.get():
             invalidate_uow_cache()
         raise
+    finally:
+        if rb_depth_token is not None:
+            _uow_rollback_savepoint_depth_var.reset(rb_depth_token)
 
 def ensure_table_group_once(
     conn: sqlite3.Connection,

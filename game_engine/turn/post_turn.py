@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import db
 import game_engine
 from content import namegen
@@ -17,6 +18,21 @@ from .encounter_narrative import ensure_enemy_encounter_narrative
 from game_engine.npcs.cast_planner import resolve_present_pose_actor
 from .generation import log
 from .phase_state import PreTurnState, PromptAssemblyState
+
+
+async def _await_uninterruptible_post(coro):
+    """Wait for an active post-LLM thread transaction to complete before propagating CancelledError."""
+    task = asyncio.ensure_future(coro)
+    deferred_cancel: Optional[asyncio.CancelledError] = None
+    while True:
+        try:
+            res = await asyncio.shield(task)
+            break
+        except asyncio.CancelledError as c_err:
+            deferred_cancel = c_err
+    if deferred_cancel is not None:
+        raise deferred_cancel
+    return res
 
 
 async def run_post_turn_phase(
@@ -2119,7 +2135,11 @@ async def run_post_turn_phase(
                 log.warning("WAL maintenance check failed: %s", _wal_err)
         return cur_res
 
-    sync_res = await adb(_run_post_llm_unified_sync)
+    sync_res = await (
+        _await_uninterruptible_post(adb(_run_post_llm_unified_sync))
+        if post_llm_hook is not None
+        else adb(_run_post_llm_unified_sync)
+    )
     result = sync_res["result"]
     _post_loc_enabled = sync_res["post_loc_enabled"]
     old_loc = sync_res["old_loc"]
@@ -2141,7 +2161,7 @@ async def run_post_turn_phase(
             )
         except Exception as _cc_err:
             log.warning("Cast contract check failed: %s", _cc_err)
-        sync_res = await adb(
+        _b2_coro = adb(
             _run_post_llm_from_b2,
             result,
             new_partners,
@@ -2150,6 +2170,9 @@ async def run_post_turn_phase(
             next_narrative,
             _post_loc_enabled,
             new_node_id,
+        )
+        sync_res = await (
+            _await_uninterruptible_post(_b2_coro) if post_llm_hook is not None else _b2_coro
         )
         result = sync_res["result"]
         new_partners = sync_res["new_partners"]
@@ -2165,6 +2188,7 @@ async def run_post_turn_phase(
                     await stream_callback(f"\n\n{appended_encounter_text}")
             except Exception:
                 pass
-        result = await adb(_run_post_llm_from_mid, result, new_partners)
+        _mid_coro = adb(_run_post_llm_from_mid, result, new_partners)
+        result = await (_await_uninterruptible_post(_mid_coro) if post_llm_hook is not None else _mid_coro)
 
     return result
