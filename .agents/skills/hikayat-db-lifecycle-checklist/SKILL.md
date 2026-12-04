@@ -55,6 +55,9 @@ If the table is scoped to an adventure session (`session_id` column) — or if a
    - Inside `async def` functions (`api/`, `cogs/`, `services/`, `game_engine/turn/`), always execute blocking `db.*` calls via `await adb(...)` using coarse `db.ReadUnitOfWork()` (multi-read snapshots) or `db.UnitOfWork()` (multi-write mutations) closures rather than per-query event-loop hops. Only pure in-memory helpers listed in `db.PURE_IN_MEMORY_DB_HELPERS` may be called directly inside `async def` (enforced by `sync-db-in-async` in `scripts/static_check.py`).
    - Lazy schema helpers must guard repeated runs with `db.ensure_table_group_once()`.
    - Never call raw `conn.commit()` outside `db/core/` (would break active SQLite savepoints; enforced by `raw-conn-commit-outside-core`), and register every `session_id` table in `SCHEMA` inside `db/core/registry.py` (enforced by `unregistered-session-table`).
+3. **Lightweight Session Reads & UoW Read Caching (`db/core/connection.py`)**:
+   - Prefer `db.get_session_meta()` over `db.get_session()` for metadata-only reads (scalar columns, scene NPCs/enemies, `dialogue_partners`, `extra_json` keys) that do not require `history`, `last_turn_snapshot`, `choices`, or normalized physical/anomaly hydration; pass `include_world_node=True` only when `current_world_node` is needed.
+   - Inside explicit `db.ReadUnitOfWork()` / `db.UnitOfWork()` contexts (never across standalone `db.get_conn()` calls), high-frequency read helpers may memoize results via `db.uow_cache_get()` / `db.uow_cache_set()`. Every lookup validates `(conn.total_changes, _uow_cache_epoch, _GLOBAL_WRITE_EPOCH)` so any SQL write on `conn`, any `db.savepoint()` rollback (`db.invalidate_uow_cache()`), or any cross-connection commit automatically invalidates cached entries. Always return defensive copies (e.g., `db.uow_fast_copy()`) so caller mutations never leak across reads inside the same UoW.
 
 ---
 
