@@ -297,7 +297,9 @@ const CharacterSheet = ({
     charRSize
   );
 
-  const isAgeLocked = Boolean(playerProfile?.age_locked_by_scenario);
+  const isAgeLocked = Boolean(
+    playerProfile?.age_locked_by_scenario || character?.age_locked_by_scenario
+  );
   const charAgeGroup = normalizePlayerAgeGroupClient(
     character?.age_group ||
       character?.appearance?.age_group ||

@@ -67,8 +67,12 @@ Do **not** send turn actions over WebSockets. Hikayat separates HTTP command sub
 ## 4. Build, Dev & Browser Verification
 
 - **Dev Mode**: Run `python server.py` (port `8000`) + `cd web && npm run dev` (Vite port `5173`, proxying `/api` and `/ws` to `8000`).
-- **Standalone Production Sync**: `server.py` serves compiled static files from `web/dist`. **Always run `cd web && npm run lint && npm run build`** after modifying `web/src/` and include rebuilt `web/dist/` so standalone `run_web.bat` reflects your UI changes!
+- **Standalone Production Sync**: `server.py` serves compiled static files from `web/dist`. **Always run `cd web && npm run lint && npm test && npm run build`** (plus `npm run lint:tests` when editing local-only `web/tests/`, configured via `web/vitest.config.js`) after modifying `web/src/` and include rebuilt `web/dist/` so standalone `run_web.bat` reflects your UI changes!
 - **Verification**:
+  - Frontend smoke suite (Vitest + React Testing Library in local-only `web/tests/`):
+    ```bash
+    cd web && npm run lint && npm run lint:tests && npm test
+    ```
   - Route auth & API parity checks:
     ```bash
     python .agents/skills/hikayat-omnichannel-ui/scripts/audit_route_auth.py

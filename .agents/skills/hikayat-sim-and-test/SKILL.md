@@ -5,7 +5,7 @@ description: "Use this skill whenever running pytest, reproducing bugs with seed
 
 # Hikayat Testing, Fuzz Simulation & Release Verification Runbook
 
-Hikayat contains 130+ test modules and 6 deterministic fuzzing simulators. Always pick the fastest targeted runner below rather than running the entire test suite blindly. All of `tests/`, `pytest.ini`, `scripts/run_tests.py`, `scripts/simulate_*.py`, and `.desloppify/` are **local-only (gitignored)**: run them via `venv/Scripts/python.exe` (Windows) or `venv/bin/python` (POSIX), and never `git add -f` or commit them.
+Hikayat contains 130+ Python test modules, a Vitest + React Testing Library smoke suite in `web/tests/` (`web/vitest.config.js`), and 6 deterministic fuzzing simulators. Always pick the fastest targeted runner below rather than running the entire test suite blindly. All of `tests/`, `web/tests/`, `pytest.ini`, `scripts/run_tests.py`, `scripts/simulate_*.py`, and `.desloppify/` are **local-only (gitignored)**: run Python tests via `venv/Scripts/python.exe` (Windows) or `venv/bin/python` (POSIX), and never `git add -f` or commit them.
 
 ---
 
@@ -92,8 +92,9 @@ All 6 simulators automatically create an isolated temporary SQLite DB via `db.is
 
 ## 5. Pre-Release Packaging & One-Shot Gate
 
-Before cutting a release or closing a milestone, run the one-shot read-only release gate (combines `static_check.py`, `package_release.py --dry-run`, all bundled skill checkers, contract suites, git/dist hygiene, and live `hikayat.db` protection) or run the packager dry-run directly:
+Before cutting a release or closing a milestone, run the one-shot read-only release gate (combines `static_check.py`, `package_release.py --dry-run`, all bundled skill checkers, contract suites, optional `web/tests/` Vitest checks when present, git/dist hygiene, and live `hikayat.db` protection), the frontend smoke suite, or the packager dry-run directly:
 ```bash
+cd web && npm run lint && npm run lint:tests && npm test
 python .agents/skills/hikayat-sim-and-test/scripts/run_release_gate.py
 python scripts/package_release.py --dry-run
 ```

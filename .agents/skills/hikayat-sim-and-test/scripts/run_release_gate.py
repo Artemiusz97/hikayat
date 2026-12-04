@@ -7,7 +7,8 @@ mutating workspace files, staging git changes, or touching live `hikayat.db`:
   2. `scripts/package_release.py --dry-run` (0 personal path leaks)
   3. Bundled skill checkers: `check_locale_parity.py`, `check_table_wiring.py`,
      `audit_prompt_hygiene.py`, and diagnostic `audit_route_auth.py --json`
-  4. Core contract tests (`HIKAYAT_STRICT=1`, unless `--skip-tests`)
+  4. Core contract tests (`HIKAYAT_STRICT=1`, unless `--skip-tests`) and
+     optional local `web/tests/` Vitest smoke suite when present
   5. Git hygiene (no tracked local-only gitignored files, `web/src/` vs `web/dist/` sync)
   6. Live `hikayat.db` mtime/size guard (must remain completely untouched)
 """
@@ -16,6 +17,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -24,6 +27,7 @@ from typing import Any, Dict, List, Tuple
 REPO_ROOT = Path(__file__).resolve().parents[4]
 LOCAL_ONLY_TRACKED_PREFIXES: Tuple[str, ...] = (
     "tests/",
+    "web/tests/",
     "pytest.ini",
     "run_tests.bat",
     "launchers/run_tests.bat",
@@ -65,14 +69,19 @@ def _db_fingerprint() -> Dict[str, Tuple[int, int]]:
     return fingerprints
 
 
-def _run_cmd(cmd: List[str], env_extra: Dict[str, str] | None = None, timeout: int = 180) -> Dict[str, Any]:
+def _run_cmd(
+    cmd: List[str],
+    env_extra: Dict[str, str] | None = None,
+    timeout: int = 180,
+    cwd: Path | str | None = None,
+) -> Dict[str, Any]:
     env = os.environ.copy()
     if env_extra:
         env.update(env_extra)
     try:
         proc = subprocess.run(
             cmd,
-            cwd=str(REPO_ROOT),
+            cwd=str(cwd or REPO_ROOT),
             env=env,
             capture_output=True,
             text=True,
@@ -92,6 +101,33 @@ def _run_cmd(cmd: List[str], env_extra: Dict[str, str] | None = None, timeout: i
         "returncode": proc.returncode,
         "summary": " | ".join(first_lines) if first_lines else f"exit={proc.returncode}",
         "stdout": proc.stdout or "",
+    }
+
+
+def _run_web_tests() -> Dict[str, Any]:
+    web_dir = REPO_ROOT / "web"
+    web_tests_dir = web_dir / "tests"
+    if not web_tests_dir.is_dir():
+        return {"ok": True, "summary": "skipped (web/tests/ not present)"}
+    npm_bin = (
+        (shutil.which("npm.cmd") or shutil.which("npm"))
+        if os.name == "nt"
+        else shutil.which("npm")
+    )
+    if not npm_bin or not (web_dir / "node_modules").is_dir():
+        return {"ok": False, "summary": "web/tests/ present but npm or web/node_modules missing"}
+
+    res = _run_cmd([npm_bin, "test"], cwd=web_dir, timeout=120)
+    clean_out = re.sub(r"\x1b\[[0-9;]*m", "", res.get("stdout") or "")
+    lines = [re.sub(r"\s+", " ", ln).strip() for ln in clean_out.splitlines() if ln.strip()]
+    vitest_summary = [
+        ln for ln in lines if ln.startswith("Test Files ") or ln.startswith("Tests ")
+    ]
+    return {
+        "ok": res["ok"],
+        "returncode": res.get("returncode", -1),
+        "summary": " | ".join(vitest_summary) if vitest_summary else res["summary"],
+        "stdout": res.get("stdout", ""),
     }
 
 
@@ -267,6 +303,7 @@ def main(argv: List[str] | None = None) -> int:
             env_extra={"HIKAYAT_STRICT": "1"},
             timeout=240,
         )
+        checks["web_tests"] = _run_web_tests()
 
     checks["git_and_dist_hygiene"] = _check_git_and_dist_hygiene(require_clean=args.require_clean)
 
