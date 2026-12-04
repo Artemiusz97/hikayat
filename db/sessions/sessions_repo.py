@@ -194,6 +194,106 @@ def get_session(session_id: int):
         return _hydrate_session_row(row, conn)
 
 
+_SESSION_META_COLUMNS = (
+    "id, mode, capacity, status, turn_order, current_turn_index, "
+    "scene_title, current_location, current_node_id, focal_point, "
+    "current_day, current_minute, consecutive_days_awake, "
+    "current_chapter, campaign_end_goals_json, "
+    "nearby_enemies_json, current_npcs_json, party_npcs_json, "
+    "verbosity, narrative_pacing, dialogue_mode, "
+    "image_gen_enabled, choices_style, combat_ui_style, result_display, "
+    "scenario, dialogue_partner, channel_id, host_user_id, "
+    "created_at, updated_at, extra_json, "
+    "faction_reinforcements_used, show_percentages, show_enemy_hp, show_enemy_intent, "
+    "language, narration_language, scene_image_url, character_id, slot, schema_epoch, "
+    "turn_count, last_digested_turn"
+)
+
+
+def _parse_json_list_fast(raw: Any) -> list:
+    if raw is None or raw == "" or raw == "[]":
+        return []
+    if isinstance(raw, str):
+        return json.loads(raw)
+    return json.loads(json.dumps(raw))
+
+
+def _hydrate_session_meta_row(row: Any, conn: sqlite3.Connection, *, include_world_node: bool = False) -> dict:
+    """Hydrates lightweight scalar/metadata session columns without heavy JSON blobs or normalized materialization."""
+    d = dict(row)
+    sid = int(d["id"])
+    d["turn_order"] = _parse_json_list_fast(d.get("turn_order"))
+    d["nearby_enemies"] = _parse_json_list_fast(d.pop("nearby_enemies_json", None))
+    d["current_npcs"] = _parse_json_list_fast(d.pop("current_npcs_json", None))
+    d["party_npcs"] = _parse_json_list_fast(d.pop("party_npcs_json", None))
+    d["scenario"] = d.get("scenario") or "fantasy"
+    d["schema_epoch"] = int(d.get("schema_epoch") or 1)
+    if not d.get("verbosity"):
+        d["verbosity"] = "vivid"
+    if not d.get("narrative_pacing"):
+        d["narrative_pacing"] = (
+            "concise" if str(d.get("verbosity") or "").strip().lower() in ("concise", "direct") else "balanced"
+        )
+    if not d.get("dialogue_mode"):
+        d["dialogue_mode"] = "adaptive"
+    d.setdefault("show_enemy_hp", 1)
+    d.setdefault("show_enemy_intent", 1)
+    d["dialogue_partners"] = []
+    raw_dp = d.get("dialogue_partner")
+    if raw_dp:
+        if isinstance(raw_dp, str) and not raw_dp.lstrip().startswith(("[", '"')):
+            d["dialogue_partners"] = [raw_dp]
+        else:
+            try:
+                parsed_dp = json.loads(raw_dp)
+                if isinstance(parsed_dp, list):
+                    d["dialogue_partners"] = [str(x) for x in parsed_dp if x]
+                elif isinstance(parsed_dp, str):
+                    d["dialogue_partners"] = [parsed_dp]
+                else:
+                    d["dialogue_partners"] = [str(raw_dp)]
+            except Exception:
+                d["dialogue_partners"] = [str(raw_dp)]
+    d["dialogue_partner"] = d["dialogue_partners"][0] if d["dialogue_partners"] else None
+
+    node_id = d.get("current_node_id")
+    if include_world_node and node_id:
+        from ..world import format_node_tiered_location, get_world_node
+
+        node = get_world_node(sid, node_id, conn=conn)
+        if node:
+            d["current_world_node"] = node
+            if not d.get("current_location"):
+                d["current_location"] = format_node_tiered_location(sid, node_id, conn=conn) or node["name"]
+
+    if "extra_json" in d:
+        extra_raw = d.pop("extra_json", None)
+        if extra_raw and extra_raw != "{}":
+            try:
+                extra_dict = json.loads(extra_raw if isinstance(extra_raw, str) else json.dumps(extra_raw))
+                if isinstance(extra_dict, dict):
+                    d.update(extra_dict)
+            except Exception:
+                pass
+    if "daily_incursions" in d and "daily_breaches" not in d:
+        d["daily_breaches"] = d["daily_incursions"]
+    return d
+
+
+def get_session_meta(session_id: int, *, include_world_node: bool = False) -> dict | None:
+    """Fetches lightweight scalar/metadata columns for a session without heavy JSON blobs or normalized materialization."""
+    if not session_id:
+        return None
+    with get_conn() as conn:
+        row = conn.execute(
+            f"SELECT {_SESSION_META_COLUMNS} FROM sessions WHERE id=?",
+            (session_id,),
+        ).fetchone()
+        if not row:
+            return None
+        return _hydrate_session_meta_row(row, conn, include_world_node=include_world_node)
+
+
 def get_session_members(session_id: int) -> list:
     with get_conn() as conn:
         rows = conn.execute("SELECT user_id FROM session_members WHERE session_id=?",

@@ -4,6 +4,7 @@ Belongs here: compiled name pools from `namegen_data.json`, collective/role filt
 """
 from __future__ import annotations
 
+import functools
 import json
 import re
 from typing import Any
@@ -126,14 +127,24 @@ _COLLECTIVE_ENTITY_PATTERNS = [
 ]
 _COLLECTIVE_ENTITY_RE = [re.compile(p, re.IGNORECASE) for p in _COLLECTIVE_ENTITY_PATTERNS]
 
+_NEE_SUFFIX_RE = re.compile(r"\s*\((?:née|nee)\s+[^)]*\)", re.IGNORECASE)
+_LEADING_ARTICLE_RE = re.compile(r"^(the|a|an)\s+")
+_BRACKETED_TAG_RE = re.compile(r"[\(\[\{].*?[\)\]\}]")
+_INDEF_ROLE_RE = re.compile(
+    r"^(?:a|an)\s+(?:fellow|another|nearby|curious|nervous|quiet)?\s*(?:classmate|student|patron|bystander|customer|guard|merchant|citizen|civilian)\b",
+    re.IGNORECASE,
+)
+_LEADING_INDEF_ARTICLE_RE = re.compile(r"^(?:a|an)\s+", re.IGNORECASE)
+_PAREN_NAME_ROLE_RE = re.compile(r"^([^\(\[\{]+)[\(\[\{]([^\)\]\}]+)[\)\]\}]$")
+
 
 def is_collective_entity_name(name: str) -> bool:
     """Checks if a string represents an ambient collective group, crowd, or plural entity rather than an individual person."""
     if not name:
         return False
     clean = str(name).strip().lower()
-    clean = re.sub(r"^(the|a|an)\s+", "", clean).strip()
-    clean = re.sub(r"[\(\[\{].*?[\)\]\}]", "", clean).strip()
+    clean = _LEADING_ARTICLE_RE.sub("", clean).strip()
+    clean = _BRACKETED_TAG_RE.sub("", clean).strip()
     if not clean:
         return False
     for rx in _COLLECTIVE_ENTITY_RE:
@@ -154,8 +165,8 @@ def is_generic_role_name(name: str) -> bool:
     if _TOKENIZED_ROLE_RE.match(raw_str) or _TOKENIZED_ROLE_RE.match(clean):
         return True
     # Strip leading articles and bracketed tags like [NPC] or (Neutral)
-    clean = re.sub(r"^(the|a|an)\s+", "", clean).strip()
-    clean = re.sub(r"[\(\[\{].*?[\)\]\}]", "", clean).strip()
+    clean = _LEADING_ARTICLE_RE.sub("", clean).strip()
+    clean = _BRACKETED_TAG_RE.sub("", clean).strip()
     if not clean:
         return False
     if is_collective_entity_name(clean):
@@ -168,7 +179,7 @@ def is_generic_role_name(name: str) -> bool:
         if rx.match(clean):
             return True
     # Catch any descriptive phrase starting with indefinite article "a/an" followed by known role words
-    if re.match(r"^(?:a|an)\s+(?:fellow|another|nearby|curious|nervous|quiet)?\s*(?:classmate|student|patron|bystander|customer|guard|merchant|citizen|civilian)\b", raw_str, re.IGNORECASE):
+    if _INDEF_ROLE_RE.match(raw_str):
         return True
     return False
 
@@ -194,7 +205,7 @@ def is_valid_entity_name(name: str) -> bool:
     if _TOKENIZED_ROLE_RE.match(clean):
         return False
     # Reject names starting with lowercase indefinite articles (e.g. "a classmate seated nearby", "an onlooker")
-    if re.match(r"^(?:a|an)\s+", clean, re.IGNORECASE):
+    if _LEADING_INDEF_ARTICLE_RE.match(clean):
         return False
     # Reject known LLM meta-talk keywords and reasoning markers
     low = clean.lower()
@@ -220,7 +231,7 @@ def split_name_and_role(raw_text: str, scenario: str = "fantasy", gender: str = 
     text = str(raw_text).strip()
     
     # Pattern: Name (Role) or Name [Role]
-    paren_match = re.match(r"^([^\(\[\{]+)[\(\[\{]([^\)\]\}]+)[\)\]\}]$", text)
+    paren_match = _PAREN_NAME_ROLE_RE.match(text)
     if paren_match:
         part1 = paren_match.group(1).strip()
         part2 = paren_match.group(2).strip()
@@ -378,9 +389,9 @@ def infer_first_name_culture(first_name: str) -> str:
     return ""
 
 
-def extract_first_and_last_name(full_name: str) -> tuple[str, str]:
-    """Extracts (first_name, surname) respecting East Asian surname-first, patronymic, and compound surname conventions."""
-    cleaned_full = re.sub(r"\s*\((?:née|nee)\s+[^)]*\)", "", str(full_name or ""), flags=re.IGNORECASE).strip()
+@functools.lru_cache(maxsize=4096)
+def _extract_first_and_last_name_cached(raw_name: str) -> tuple[str, str]:
+    cleaned_full = _NEE_SUFFIX_RE.sub("", raw_name).strip()
     parts = cleaned_full.split()
     if not parts:
         return "", ""
@@ -393,8 +404,6 @@ def extract_first_and_last_name(full_name: str) -> tuple[str, str]:
             and p0_low not in _ALL_MALE_NAMES
             and p0_low not in _ALL_FEMALE_NAMES
         ):
-            return "", parts[0]
-        if p0_low in _ALL_LAST_NAMES and p0_low not in (_ALL_MALE_NAMES | _ALL_FEMALE_NAMES):
             return "", parts[0]
         return parts[0], ""
 
@@ -422,6 +431,15 @@ def extract_first_and_last_name(full_name: str) -> tuple[str, str]:
     return parts[0], " ".join(parts[1:])
 
 
+def extract_first_and_last_name(full_name: str) -> tuple[str, str]:
+    """Extracts (first_name, surname) respecting East Asian surname-first, patronymic, and compound surname conventions."""
+    if not full_name:
+        return "", ""
+    return _extract_first_and_last_name_cached(
+        full_name if isinstance(full_name, str) else str(full_name)
+    )
+
+
 def infer_name_culture(full_name: str) -> str:
     """Infers the primary cultural pool from a full character name (handling East Asian order,
     honorifics, compound surnames, patronymics, and feminine surname inflections)."""
@@ -447,7 +465,7 @@ def get_given_name(full_name: str) -> str:
     first, _ = extract_first_and_last_name(full_name)
     if first:
         return first
-    cleaned = re.sub(r"\s*\((?:née|nee)\s+[^)]*\)", "", full_name, flags=re.IGNORECASE).strip()
+    cleaned = _NEE_SUFFIX_RE.sub("", full_name).strip()
     parts = cleaned.split()
     while len(parts) >= 2 and parts[0].lower().rstrip(".") in _HONORIFIC_PREFIXES:
         parts = parts[1:]
@@ -476,7 +494,7 @@ def format_formal_title(prefix: str, full_name: str) -> str:
 
 def get_display_short_name(full_name: str, max_len: int = 15) -> str:
     """Returns a UI-safe compact display name that NEVER truncates to a bare honorific like 'Ms.' or 'Chef'."""
-    n_clean = re.sub(r"\s*\((?:née|nee)\s+[^)]*\)", "", str(full_name or ""), flags=re.IGNORECASE).strip()
+    n_clean = _NEE_SUFFIX_RE.sub("", str(full_name or "")).strip()
     if not n_clean:
         return "NPC"
     if len(n_clean) <= max_len:
@@ -503,6 +521,41 @@ _COMMON_ENGLISH_SHORT_STOPWORDS: frozenset[str] = frozenset({
 })
 
 
+@functools.lru_cache(maxsize=4096)
+def _raw_tokens_for(nm: str, min_len: int = 3) -> frozenset[str]:
+    cleaned = _NEE_SUFFIX_RE.sub("", str(nm or "")).strip()
+    if not cleaned:
+        return frozenset()
+    out: set[str] = {cleaned.lower()}
+    parts = cleaned.split()
+    lead_prefix = ""
+    if len(parts) >= 2 and parts[0].lower().rstrip(".") in _HONORIFIC_PREFIXES:
+        lead_prefix = parts[0]
+        without_hon = " ".join(parts[1:]).strip()
+        if without_hon:
+            out.add(without_hon.lower())
+    first, last = _extract_first_and_last_name_cached(cleaned)
+    if first:
+        f_low = first.strip(".,'\"()[]{}").lower()
+        eff_min = 2 if f_low in _ALL_EAST_ASIAN_GIVEN_NAMES else min_len
+        if len(f_low) >= eff_min and f_low not in NAME_PARTICLES_AND_HONORIFICS and f_low not in _COMMON_ENGLISH_SHORT_STOPWORDS:
+            out.add(f_low)
+    if last:
+        l_low = last.strip(".,'\"()[]{}").lower()
+        if len(l_low) >= min_len and l_low not in NAME_PARTICLES_AND_HONORIFICS and l_low not in _COMMON_ENGLISH_SHORT_STOPWORDS:
+            out.add(l_low)
+        for lp in l_low.split():
+            lp_c = lp.strip(".,'\"()[]{}")
+            if len(lp_c) >= max(min_len, 3) and lp_c not in NAME_PARTICLES_AND_HONORIFICS and lp_c not in _COMMON_ENGLISH_SHORT_STOPWORDS:
+                out.add(lp_c)
+    if lead_prefix:
+        ft = format_formal_title(lead_prefix, cleaned).lower()
+        if ft:
+            out.add(ft)
+            out.add(ft.replace(".", ""))
+    return frozenset(out)
+
+
 def get_unique_person_tokens(full_name: str, peer_names: Any = None, min_len: int = 3) -> set[str]:
     """Returns lowercase name/phrase identifiers for `full_name` that safely distinguish them:
     - Never emits standalone honorifics ('ms.', 'dr.', 'coach', 'chef') or particles ('bin', 'van', 'de').
@@ -513,51 +566,20 @@ def get_unique_person_tokens(full_name: str, peer_names: Any = None, min_len: in
     if not full_name or not isinstance(full_name, str):
         return set()
 
-    def _raw_tokens_for(nm: str) -> set[str]:
-        cleaned = re.sub(r"\s*\((?:née|nee)\s+[^)]*\)", "", str(nm or ""), flags=re.IGNORECASE).strip()
-        if not cleaned:
-            return set()
-        out: set[str] = {cleaned.lower()}
-        parts = cleaned.split()
-        lead_prefix = ""
-        if len(parts) >= 2 and parts[0].lower().rstrip(".") in _HONORIFIC_PREFIXES:
-            lead_prefix = parts[0]
-            without_hon = " ".join(parts[1:]).strip()
-            if without_hon:
-                out.add(without_hon.lower())
-        first, last = extract_first_and_last_name(cleaned)
-        if first:
-            f_low = first.strip(".,'\"()[]{}").lower()
-            eff_min = 2 if f_low in _ALL_EAST_ASIAN_GIVEN_NAMES else min_len
-            if len(f_low) >= eff_min and f_low not in NAME_PARTICLES_AND_HONORIFICS and f_low not in _COMMON_ENGLISH_SHORT_STOPWORDS:
-                out.add(f_low)
-        if last:
-            l_low = last.strip(".,'\"()[]{}").lower()
-            if len(l_low) >= min_len and l_low not in NAME_PARTICLES_AND_HONORIFICS and l_low not in _COMMON_ENGLISH_SHORT_STOPWORDS:
-                out.add(l_low)
-            for lp in l_low.split():
-                lp_c = lp.strip(".,'\"()[]{}")
-                if len(lp_c) >= max(min_len, 3) and lp_c not in NAME_PARTICLES_AND_HONORIFICS and lp_c not in _COMMON_ENGLISH_SHORT_STOPWORDS:
-                    out.add(lp_c)
-        if lead_prefix:
-            ft = format_formal_title(lead_prefix, cleaned).lower()
-            if ft:
-                out.add(ft)
-                out.add(ft.replace(".", ""))
-        return out
-
-    my_clean = re.sub(r"\s*\((?:née|nee)\s+[^)]*\)", "", full_name, flags=re.IGNORECASE).strip().lower()
-    my_tokens = _raw_tokens_for(full_name)
+    my_clean = _NEE_SUFFIX_RE.sub("", full_name).strip().lower()
+    my_tokens = _raw_tokens_for(full_name, min_len)
     if not peer_names:
-        return my_tokens
+        return set(my_tokens)
 
     peer_shared: set[str] = set()
     for p in peer_names:
-        p_str = p.get("name", "") if isinstance(p, dict) else str(p or "")
-        p_clean = re.sub(r"\s*\((?:née|nee)\s+[^)]*\)", "", p_str, flags=re.IGNORECASE).strip().lower()
+        p_str = str(p.get("name") or "") if isinstance(p, dict) else str(p or "")
+        if not p_str:
+            continue
+        p_clean = _NEE_SUFFIX_RE.sub("", p_str).strip().lower()
         if not p_clean or p_clean == my_clean:
             continue
-        peer_shared |= _raw_tokens_for(p_str)
+        peer_shared |= _raw_tokens_for(p_str, min_len)
 
     # Always preserve the exact full name; drop ambiguous partial tokens shared with peers
     disambiguated = {t for t in my_tokens if t == my_clean or t not in peer_shared}

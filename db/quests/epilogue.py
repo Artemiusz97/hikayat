@@ -30,11 +30,17 @@ def update_session_campaign_goals(session_id: int, goals: list):
 
 
 def get_session_campaign_goals(session_id: int) -> list:
-    session = db.get_session(session_id)
-    if not session or not session.get("campaign_end_goals_json"):
+    if not session_id:
+        return []
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT campaign_end_goals_json FROM sessions WHERE id=?",
+            (session_id,),
+        ).fetchone()
+    if not row or not row["campaign_end_goals_json"]:
         return []
     try:
-        val = json.loads(session["campaign_end_goals_json"])
+        val = json.loads(row["campaign_end_goals_json"])
         return val if isinstance(val, list) else []
     except Exception:
         return []
@@ -49,10 +55,16 @@ def set_session_chapter(session_id: int, chapter: int):
 
 
 def get_session_chapter(session_id: int) -> int:
-    session = db.get_session(session_id)
-    if not session:
+    if not session_id:
         return 1
-    return session.get("current_chapter", 1) or 1
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT current_chapter FROM sessions WHERE id=?",
+            (session_id,),
+        ).fetchone()
+    if not row:
+        return 1
+    return row["current_chapter"] or 1
 
 
 def save_quest_waypoints(

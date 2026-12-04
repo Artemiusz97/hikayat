@@ -135,7 +135,11 @@ def _is_player_household_cohabitant(
             return False
         if player_last_name is not None:
             return bool(player_last_name and player_last_name.lower() == hh_surname)
-        session_row = db.get_session(int(sess_id)) if hasattr(db, "get_session") else None
+        session_row = (
+            db.get_session_meta(int(sess_id))
+            if hasattr(db, "get_session_meta")
+            else (db.get_session(int(sess_id)) if hasattr(db, "get_session") else None)
+        )
         char_id = int((session_row or {}).get("character_id") or 0)
         if char_id and hasattr(db, "get_character_by_id"):
             p_char = db.get_character_by_id(char_id)

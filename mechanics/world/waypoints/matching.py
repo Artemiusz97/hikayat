@@ -521,7 +521,7 @@ def get_waypoint_npc_schedule_info(
             curr_day, db_curr_min, _ = db.get_session_time(session_id)
         curr_min = current_minute if current_minute is not None else db_curr_min
         if session is None:
-            session = db.get_session(session_id) or {}
+            session = db.get_session_meta(session_id) or {}
         scen_key = str(session.get("scenario") or "fantasy")
         from mechanics.world.presence.world_schedule import get_scenario_wake_minute
         from mechanics.world.presence.npc_schedule import get_npc_scheduled_location, get_detailed_npc_time_phase
@@ -843,7 +843,7 @@ def resolve_effective_waypoint_location(
     if eff and "{" in eff and session_id:
         try:
             from mechanics.world.locations.hierarchy import resolve_session_location_tokens
-            sess = session or db.get_session(session_id)
+            sess = session or db.get_session_meta(session_id)
             scen_key = sess.get("scenario", "fantasy") if sess else "fantasy"
             eff = resolve_session_location_tokens(session_id, eff, scen_key)
         except Exception:
@@ -869,7 +869,7 @@ def resolve_waypoint_target_npc(session_id: int, wp: dict) -> str:
         return ""
 
     try:
-        session = db.get_session(session_id)
+        session = db.get_session_meta(session_id)
         if not session:
             return ""
 
@@ -962,7 +962,7 @@ def is_waypoint_npc_present_in_scene(
         return False
 
     try:
-        session = session if session is not None else db.get_session(session_id)
+        session = session if session is not None else db.get_session_meta(session_id)
         if not session:
             return False
 
@@ -1158,7 +1158,7 @@ def try_advance_on_arrival(session_id: int, quest_id: str, sub_obj_id: Optional[
     if waypoint.get("completion_trigger") != "arrival":
         return None
     # Spatial Graph & Hierarchy Matching
-    session = db.get_session(session_id)
+    session = db.get_session_meta(session_id)
     curr_min = session.get("current_minute", 480) if session else 480
     from mechanics.narrative.quests.blueprints import evaluate_waypoint_time_window
     time_eval = evaluate_waypoint_time_window(curr_min, waypoint.get("valid_time_phases"))
@@ -1470,7 +1470,7 @@ def does_action_target_waypoint(
     target_loc = resolve_effective_waypoint_location(session_id, waypoint)
     static_target_loc = waypoint.get("static_target_location") or waypoint.get("target_location", "")
     target_npc = waypoint.get("target_npc", "")
-    session = db.get_session(session_id)
+    session = db.get_session_meta(session_id)
     curr_node = session.get("current_node_id") if session else None
 
     if not target_node and target_loc:
@@ -1668,7 +1668,7 @@ def get_story_quest_climax_location(session_id: int, allow_premature: bool = Fal
         return story_quest, highest_sub_loc
 
     # 3. Check session's current location or seeded locations
-    session = db.get_session(session_id)
+    session = db.get_session_meta(session_id, include_world_node=True)
     cur_loc = session.get("current_location", "") if session else ""
     if cur_loc:
         return story_quest, cur_loc

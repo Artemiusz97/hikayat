@@ -116,12 +116,16 @@ def is_contact_eligible(
     if any(k in role_low_chk for k in ("non-hostile entity", "non-hostile object", "non-hostile phenomenon")):
         return False
     from content import scenario_data
+    _loaded_sess = preloaded_session
+    _sess_loaded = preloaded_session is not None
     if (session_id or preloaded_session) and name:
         try:
-            sess_chk = preloaded_session
-            if sess_chk is None and not skip_session_lookup and session_id:
+            sess_chk = _loaded_sess
+            if not _sess_loaded and not skip_session_lookup and session_id:
                 import db as _db_rel
-                sess_chk = _db_rel.get_session(int(session_id))
+                _loaded_sess = _db_rel.get_session_meta(int(session_id))
+                _sess_loaded = True
+                sess_chk = _loaded_sess
             if isinstance(sess_chk, dict):
                 eff_scen = str(sess_chk.get("scenario") or scenario or "fantasy")
                 if scenario_data.is_anomalous_incursions_scenario(eff_scen):
@@ -148,13 +152,15 @@ def is_contact_eligible(
         player_age_grp = AGE_GROUP_TEEN
         if isinstance(raw_entity_dict, dict) and raw_entity_dict.get("player_age_group"):
             player_age_grp = to_demographic_tier(raw_entity_dict.get("player_age_group"), default=AGE_GROUP_TEEN)
-        elif preloaded_session is not None or (session_id and not skip_session_lookup):
+        elif _sess_loaded or (session_id and not skip_session_lookup):
             try:
-                if preloaded_session is not None:
-                    sess_ahs = preloaded_session or {}
+                if _sess_loaded:
+                    sess_ahs = _loaded_sess or {}
                 else:
                     import db as _db_ahs
-                    sess_ahs = _db_ahs.get_session(int(session_id)) or {}
+                    _loaded_sess = _db_ahs.get_session_meta(int(session_id))
+                    _sess_loaded = True
+                    sess_ahs = _loaded_sess or {}
                 player_age_grp = AGE_GROUP_TEEN if is_student_operative(sess_ahs) else AGE_GROUP_ADULT
             except Exception:
                 player_age_grp = AGE_GROUP_TEEN
@@ -313,13 +319,15 @@ def is_contact_eligible(
         # Look up grade/role/social_role_type from session, contacts, or school_directory if empty
         club = ""
         is_existing_contact = False
-        if preloaded_session is not None or (session_id and not skip_session_lookup):
+        if _sess_loaded or (session_id and not skip_session_lookup):
             try:
-                if preloaded_session is not None:
-                    sess = preloaded_session
+                if _sess_loaded:
+                    sess = _loaded_sess
                 else:
                     import db
-                    sess = db.get_session(session_id)
+                    _loaded_sess = db.get_session_meta(session_id)
+                    _sess_loaded = True
+                    sess = _loaded_sess
                 if sess:
                     for n in (sess.get("current_npcs") or []):
                         if isinstance(n, dict) and str(n.get("name", "")).strip().lower() == str(name).strip().lower():

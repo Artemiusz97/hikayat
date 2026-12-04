@@ -1020,7 +1020,7 @@ def ensure_scene_npcs_in_contacts(session_id: int, character_id: int = 0):
         return
     ensuring_set.add(session_id)
     try:
-        sess = db.get_session(session_id)
+        sess = db.get_session_meta(session_id)
         if not sess:
             return
         current_npcs = sess.get("current_npcs") or []
