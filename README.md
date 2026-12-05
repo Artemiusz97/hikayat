@@ -40,7 +40,7 @@ Hikayat is a text-based role-playing game (RPG) where an AI language model gener
 
 ### 8. Atomic Turn Transactions, Deterministic Rollback & Portable Save Slots
 * **The problem with typical AI RPGs**: A stalled generation or bad turn leaves story state half-mutated, and rewinding or branching campaigns risks orphaned data.
-* **How Hikayat solves it**: Multi-step turn mutations execute inside atomic SQLite Units of Work governed by a declarative 44-table session lifecycle registry. Failed turns roll back cleanly without corrupting state, players can rewind turns deterministically, and save/load slots remap every child record cleanly across branches.
+* **How Hikayat solves it**: Multi-step turn mutations execute inside atomic SQLite Units of Work backed by a write-invalidated transaction read cache, column-pruned session metadata reads, and a declarative 44-table session lifecycle registry. Failed turns roll back cleanly without corrupting state, players can rewind turns deterministically, and save/load slots remap every child record cleanly across branches.
 
 ### 9. Dual-Mode Streaming, Multi-Model Routing & Anti-Drift Guardrails
 * **The problem with typical AI RPGs**: Local or reasoning models stall on structured JSON streaming, leak `<think>` blocks into prose, waste expensive tokens on utility tasks, or drift on character pronouns mid-scene.
@@ -91,7 +91,7 @@ Hikayat is a text-based role-playing game (RPG) where an AI language model gener
 * **How it plays**: Play solo or join synchronized multiplayer co-op sessions from browser or Discord (including remote play via Cloudflare Tunnel or private Tailscale). Branch stories with multiple **Save Slots**, rewind turns cleanly, and optionally generate live SDXL scene illustrations grounded in present characters, attire, and lighting.
 
 ### 10. Genre-Adaptive Worlds, Narrative Pacing & 5-Language Play
-* **What it looks like**: 21 playable scenario presets paired with dedicated **Narrative Pacing** (*Concise, Balanced, Novelistic*), **Prose Style** (*Normal, Vivid, Noir, Witty, Shakespearean, Brainrot*), and instant language switching.
+* **What it looks like**: 21 playable scenario presets paired with dedicated **Narrative Pacing** (*Concise, Balanced, Novelistic*), **Prose Style** (*Standard, Vivid, Noir, Witty, Shakespearean, Brainrot*), and instant language switching.
 * **How it plays**: Play across Fantasy, Dark Fantasy, Isekai, Sci-Fi, Cyberpunk, Steampunk, High School Drama, Slice of Life, Post-Apocalypse, and Urban Supernatural worlds—with native currencies, classes, and setting-appropriate systems adapting automatically—in **English, Polish, Malay, German, or Simplified Chinese**.
 
 ---
@@ -130,27 +130,28 @@ hikayat/
 ├── llm_client/                 # Modular LLM streaming/batch transport, capability detection, response parsing & cascade state
 ├── localization/               # 5-language Python localization dictionaries (en, pl, ms, de, zh)
 ├── mechanics/                  # Domain-specific deterministic simulation packages
-│   ├── characters/             # Genealogy, persona, physical state (physical_state/), and population/school/agent/folklore rosters (rosters/)
+│   ├── characters/             # Genealogy, persona, physical state (physical_state/), dynamic NPC wardrobes (wardrobe/), and population/school/agent/folklore rosters (rosters/)
 │   ├── combat/                 # Combat formulas, telegraphs, enemy blueprints, encounter lifecycle & post-combat reconciliation
 │   ├── economy/                # Unified merchant package (merchant/), Online Store & SchoolMart
 │   ├── intimacy/               # Appearance/anatomy reaction engine & modular excitement package (intimate_excitement/)
 │   ├── items/                  # Weapons, Fallout-style Armor DT/DR, 5-mode consumables & gear generation
-│   ├── magic/                  # Spells, Spirit Court perks & summons
+│   ├── magic/                  # Spells (spells/, incl. Spirit Court perks & summons), character traits (traits/), and entity pacts (pacts/)
 │   ├── narrative/              # Quest engines, bounty & dossier engines, chapter plans, zero-turn examine snapshots & intent parser
 │   ├── phone/                  # In-game smartphone, PeerPulse gossip feed, DMs, grounding & media captions
-│   ├── social/                 # Relationships, affinity, social hierarchy & deference (hierarchy/), factions (factions/), wardrobe & social pacing
+│   ├── social/                 # Relationships & affinity (relationships/), factions & cultural deference hierarchy (factions/ & factions/hierarchy/), epistemic witnesses/rumors (epistemic/), and conversation pacing (conversation/)
 │   ├── stealth/                # Mathematical alert state machine, noise formulas & toggle sync
 │   ├── system/                 # Skill checks, time engine, commitments, concurrency locks, input sanitizer & memory compaction (memory/)
 │   └── world/                  # 4-tier multi-realm graph (locations/realms/), Dijkstra pathfinding, 1-hop propagation, anomalous sites, waypoints, schedules, presence & realty
 ├── media/                      # SDXL/Illustrious scene image client (image_client.py) & prompt composer (image_prompt_composer.py)
 ├── models/                     # Centralized Pydantic schemas & state models (llm_schemas.py, trackers.py)
 ├── releases/                   # Version changelogs & clean release archives
-├── scripts/                    # Maintenance, release packaging & session cleanup utilities
+├── scripts/                    # Static bug gate (static_check.py), release packaging (package_release.py) & session cleanup utilities
 ├── services/                   # Decoupled headless services (turn/ package, turn_service.py, examine_service.py, anomalous_containment_service.py, crash_capture.py)
-├── web/                        # React 18 Single-Page Application (Vite, Tailwind, ESLint 9, i18n, Motion)
-│   ├── dist/                   # Compiled production frontend bundle (served by FastAPI)
-│   ├── public/                 # 12 bundled .webp scenario backdrops + 11 .webp phone wallpapers
+├── web/                        # React 18 Single-Page Application (Vite, Vitest, Tailwind, ESLint 9, i18n, Motion)
+│   ├── dist/                   # Compiled JS/CSS/HTML production bundle (served by FastAPI; excludes duplicated public/ media)
+│   ├── public/                 # Single-source-of-truth static media served directly by FastAPI (12 .webp backdrops, 11 .webp phone wallpapers, favicons)
 │   ├── eslint.config.js        # Flat ESLint 9 configuration (React & Hooks rules)
+│   ├── vite.config.js          # Vite build (copyPublicDir: false) & dev/preview proxy config
 │   └── src/                    # Modular views, hooks/, components/{ActionPanel,Common,Modals,Phone,Sidebar/{character,codex,contacts,quests},StoryFeed}/ & 5-language locales/
 ├── DIRECTORY_MAP.md            # Domain-to-module architecture navigation index
 ├── config.py                   # Central configuration, deferred secret validation & test-mode isolation
@@ -167,7 +168,7 @@ hikayat/
 ### 1. Prerequisites
 * Python 3.11+
 * Node.js 18+ (only needed if building the React frontend from source)
-* A Discord Bot Token ([Discord Developer Portal](https://discord.com/developers/applications))
+* A Discord Bot Token ([Discord Developer Portal](https://discord.com/developers/applications)) — required only for the Discord bot; optional for Web-only play
 * An API key for any OpenAI-compatible LLM endpoint
 
 ### 2. Backend Setup
@@ -185,15 +186,15 @@ pip install -r requirements.txt
 
 # Configure environment variables
 cp .env.example .env
-# Edit .env with your DISCORD_TOKEN, LLM_API_KEY, LLM_BASE_URL, and LLM_MODEL
+# Edit .env with your LLM_API_KEY, LLM_BASE_URL, and LLM_MODEL (plus DISCORD_TOKEN if running the Discord bot)
 ```
 
-### 3. Frontend Setup (Pre-built in `web/dist/`)
-The web application is already pre-compiled into `web/dist/` and runs out-of-the-box when you launch `server.py`. If you wish to build it yourself:
+### 3. Frontend Setup (Pre-built in `web/dist/` + `web/public/`)
+The web application's compiled JS/CSS/HTML bundle is already pre-built in `web/dist/`, and `server.py` serves static backdrops, wallpapers, and favicons directly from `web/public/` (without duplicating them into `web/dist/`), so it runs out-of-the-box when you launch `server.py`. If you wish to rebuild or develop the frontend with hot reload (`npm run dev` proxying to `server.py`):
 ```bash
 cd web
 npm install
-npm run build
+npm run build   # or: npm run dev
 cd ..
 ```
 
@@ -206,6 +207,7 @@ cd ..
 * **Launch Web Server**:
   ```bash
   python server.py
+  # Auto-opens your browser locally (pass --no-browser or set HIKAYAT_NO_BROWSER=1 to disable)
   # Or on Windows: run_web.bat (see launchers/ for public share or private Tailscale modes)
   ```
 
