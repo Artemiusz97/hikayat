@@ -413,6 +413,27 @@ app.mount(
     name="generated_images",
 )
 
+# Serve scenario backgrounds and phone wallpapers directly from web/public
+# (Vite uses build.copyPublicDir = false to avoid duplicating WebP assets into web/dist)
+app.mount(
+    "/backgrounds",
+    SafeStaticFiles(
+        directory="web/public/backgrounds",
+        check_dir=False,
+        default_cache_control="public, max-age=86400",
+    ),
+    name="backgrounds",
+)
+app.mount(
+    "/phone-wallpapers",
+    SafeStaticFiles(
+        directory="web/public/phone-wallpapers",
+        check_dir=False,
+        default_cache_control="public, max-age=86400",
+    ),
+    name="phone_wallpapers",
+)
+
 # Serve web frontend static bundle
 app.mount("/", SafeStaticFiles(directory="web/dist", html=True), name="web")
 
