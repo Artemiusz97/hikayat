@@ -21,11 +21,11 @@ from mechanics.narrative.scene.intent import (
     IntentCategory,
     resolve_action_intent,
 )
-from mechanics.magic.traits.data import (
+from mechanics.characters.traits.data import (
     SOCIAL_STANCES_LIKES,
     SOCIAL_STANCES_DISLIKES,
 )
-from mechanics.magic.traits.core import is_gift_item, get_trait
+from mechanics.characters.traits.core import is_gift_item, get_trait
 from game_engine.text.matching import matches_keyword_boundary
 
 logger = logging.getLogger("hikayat.mechanics.social.relationships.affinity_engine")

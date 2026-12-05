@@ -130,12 +130,12 @@ hikayat/
 ├── llm_client/                 # Modular LLM streaming/batch transport, capability detection, response parsing & cascade state
 ├── localization/               # 5-language Python localization dictionaries (en, pl, ms, de, zh)
 ├── mechanics/                  # Domain-specific deterministic simulation packages
-│   ├── characters/             # Genealogy, persona, physical state (physical_state/), dynamic NPC wardrobes (wardrobe/), and population/school/agent/folklore rosters (rosters/)
+│   ├── characters/             # Genealogy, persona, physical state (physical_state/), dynamic NPC wardrobes (wardrobe/), personality traits (traits/), and population/school/agent/folklore rosters (rosters/)
 │   ├── combat/                 # Combat formulas, telegraphs, enemy blueprints, encounter lifecycle & post-combat reconciliation
 │   ├── economy/                # Unified merchant package (merchant/), Online Store & SchoolMart
 │   ├── intimacy/               # Appearance/anatomy reaction engine & modular excitement package (intimate_excitement/)
 │   ├── items/                  # Weapons, Fallout-style Armor DT/DR, 5-mode consumables & gear generation
-│   ├── magic/                  # Spells (spells/, incl. Spirit Court perks & summons), character traits (traits/), and entity pacts (pacts/)
+│   ├── magic/                  # Spells (spells/, incl. Spirit Court perks & summons) and entity pacts (pacts/)
 │   ├── narrative/              # Quest engines, bounty & dossier engines, chapter plans, zero-turn examine snapshots & intent parser
 │   ├── phone/                  # In-game smartphone, PeerPulse gossip feed, DMs, grounding & media captions
 │   ├── social/                 # Relationships & affinity (relationships/), factions & cultural deference hierarchy (factions/ & factions/hierarchy/), epistemic witnesses/rumors (epistemic/), and conversation pacing (conversation/)

@@ -1691,7 +1691,7 @@ def build_contact_detail_embed(
         embed.add_field(name=field["name"], value=field["value"], inline=field.get("inline", False))
 
     # Fog-of-War Dossier Masking: Traits, Likes, Dislikes & Schedule
-    from mechanics.magic.traits import get_trait
+    from mechanics.characters.traits import get_trait
     # enriched_c resolved above before mannerisms formatting
     display_traits = list(enriched_c.get("unlocked_traits") or [])[:3]
     display_likes = list(enriched_c.get("preferences") or [])[:3]
