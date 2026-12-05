@@ -7,6 +7,7 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    copyPublicDir: false,
   },
   server: {
     proxy: {
@@ -15,6 +16,38 @@ export default defineConfig({
         changeOrigin: true
       },
       '/fonts': {
+        target: 'http://localhost:8000',
+        changeOrigin: true
+      },
+      '/ws': {
+        target: 'ws://localhost:8000',
+        ws: true
+      }
+    }
+  },
+  preview: {
+    proxy: {
+      '/api': {
+        target: 'http://localhost:8000',
+        changeOrigin: true
+      },
+      '/fonts': {
+        target: 'http://localhost:8000',
+        changeOrigin: true
+      },
+      '/backgrounds': {
+        target: 'http://localhost:8000',
+        changeOrigin: true
+      },
+      '/phone-wallpapers': {
+        target: 'http://localhost:8000',
+        changeOrigin: true
+      },
+      '/favicon.ico': {
+        target: 'http://localhost:8000',
+        changeOrigin: true
+      },
+      '/favicon.svg': {
         target: 'http://localhost:8000',
         changeOrigin: true
       },
