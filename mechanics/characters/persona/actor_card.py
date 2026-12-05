@@ -30,7 +30,7 @@ from mechanics.characters.persona.core import (
     infer_natural_hair_color_from_coat,
 )
 from mechanics.characters.races import format_race_display
-from mechanics.magic.traits import format_trait_behavioral_prompt
+from mechanics.characters.traits import format_trait_behavioral_prompt
 from mechanics.intimacy.constants import (
     ACT_PREFERENCE_REGISTRY,
     ACT_ID_TO_EXPERIENCE_TRACK,

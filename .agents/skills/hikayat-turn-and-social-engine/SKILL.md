@@ -15,7 +15,7 @@ Use this runbook when working on `services/turn_service.py`, `game_engine/`, `mo
    - Hydrates session, character, settings, world-events snapshot, and inventory in one read envelope via `db.preload_prepare_action_bundle()` (reusing preloaded inventory across downstream item/stealth checks).
    - Normalizes inputs across Web and Discord (`choice_index`, `direct_choice`, `custom_action_text`, `combat_target`, `intent`, `skip_minutes`, `sleep_mode`, `is_stealth` / `stance == "stealth"`, `is_item_action` / `stat == "ITEM"`).
    - Classifies custom text via `mechanics/narrative/scene/intent.py` (`classify_action_intent`) into canonical `_VALID_INTENTS` and `_VALID_SUB_INTENTS` (`models/llm_schemas.py`).
-   - Applies trait DC modifiers (`mechanics/magic/traits`) and persona/intimacy DC modifiers (`mechanics/characters/persona/`, `mechanics/intimacy/`), deducts MP/consumables/currency, and rolls `mechanics.system.skill_check.CheckResult`.
+   - Applies trait DC modifiers (`mechanics/characters/traits`) and persona/intimacy DC modifiers (`mechanics/characters/persona/`, `mechanics/intimacy/`), deducts MP/consumables/currency, and rolls `mechanics.system.skill_check.CheckResult`.
    - **Idempotency Guard**: If `raw_pick` already carries a resolved `check` + `char`, `prepare_and_roll_action` coerces dict `check` back into `CheckResult` without double-rolling or double-charging MP.
 
 2. **Typed Execution Context & Transaction Envelopes (`game_engine/prompts/turn_context.py`, `services/turn_service.py`)**

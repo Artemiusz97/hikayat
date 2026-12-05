@@ -18,7 +18,7 @@ import re
 from typing import Any
 
 import db
-from mechanics.magic.traits.core import is_gift_item
+from mechanics.characters.traits.core import is_gift_item
 from mechanics.social.conversation import pacing
 from mechanics.characters.physical_state import is_session_in_erotic_dialogue
 from mechanics.social.relationships.relationships_engine import is_contact_eligible

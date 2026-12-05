@@ -1049,7 +1049,7 @@ async def prepare_and_roll_action(
     from mechanics.system import skill_check
     from mechanics.narrative.scene.intent import classify_action_intent
     from mechanics.world.venues.mobility import get_session_dialogue_partners
-    from mechanics.magic.traits import get_combined_dc_modifiers
+    from mechanics.characters.traits import get_combined_dc_modifiers
     from mechanics.intimacy import calculate_intimate_action_dc_modifier
 
     # Idempotency guard: if raw_pick is already a resolved action with a CheckResult, return it directly
