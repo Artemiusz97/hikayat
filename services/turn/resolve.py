@@ -1960,7 +1960,7 @@ async def _resolve_action_inner(
         await _get_turn_service()._await_uninterruptible(_rollback_turn_failure(post_err), reraise_cancel=False)
         raise
 
-    async def _run_finalize_memory_after_prose(final_hist: list, final_outcome: dict) -> None:
+    def _finalize_memory_sync(final_hist: list, final_outcome: dict) -> None:
         try:
             from mechanics.system.memory.digest import is_arc_boundary_event
             _arc_boundary = is_arc_boundary_event(
@@ -1978,8 +1978,7 @@ async def _resolve_action_inner(
                 for qu in ((final_outcome or {}).get("quest_updates") or outcome.get("quest_updates") or [])
                 if isinstance(qu, dict) and (qu.get("quest_id") or qu.get("title"))
             ]
-            await adb(
-                db.finalize_turn_memory,
+            db.finalize_turn_memory(
                 session_id,
                 target_turn,
                 final_hist,
@@ -1990,6 +1989,9 @@ async def _resolve_action_inner(
             )
         except Exception as _mem_err:
             log.warning("Post-turn finalize_turn_memory failed for session %s: %s", session_id, _mem_err)
+
+    async def _run_finalize_memory_after_prose(final_hist: list, final_outcome: dict) -> None:
+        await adb(_finalize_memory_sync, final_hist, final_outcome)
 
     lead_char_for_scene = dict(new_char) if new_char else (dict(party[0][0]) if party and party[0] else None)
     from mechanics.world.locations import is_anomalous_realty_scenario, build_realty_payload
@@ -2004,10 +2006,17 @@ async def _resolve_action_inner(
             )
         else:
             log.info(f"Auto-recovery triggered for session {session_id} due to empty prose.")
+            retry_committed = False
+            turn_advanced = False
             try:
                 recovered_response = await _get_turn_service().retry_narration(session_id, user_id, stream_callback=stream_callback)
+                retry_committed = True
                 if mode in ("turn", "multi"):
-                    await adb(db.advance_turn, session_id)
+                    await _get_turn_service()._await_uninterruptible(
+                        adb(db.advance_turn, session_id),
+                        reraise_cancel=False,
+                    )
+                    turn_advanced = True
                 recovered_hist = list((recovered_response.session or {}).get("history") or new_hist)
                 await _run_finalize_memory_after_prose(recovered_hist, recovered_response.outcome)
                 refreshed_sess = await adb(db.get_session, session_id)
@@ -2027,18 +2036,24 @@ async def _resolve_action_inner(
                 recovered_response.levels_by_user = levels_by_user
                 return recovered_response
             except asyncio.CancelledError:
-                await _get_turn_service()._await_uninterruptible(
-                    _get_turn_service()._finalize_and_save_scene(
-                        session_id=session_id,
-                        session_obj=fresh_session,
-                        outcome=outcome,
-                        lead_char=lead_char_for_scene,
-                        history=new_hist,
-                        mode=mode,
-                        is_retry=False,
-                    ),
-                    reraise_cancel=False,
-                )
+                if not retry_committed:
+                    await _get_turn_service()._await_uninterruptible(
+                        _get_turn_service()._finalize_and_save_scene(
+                            session_id=session_id,
+                            session_obj=fresh_session,
+                            outcome=outcome,
+                            lead_char=lead_char_for_scene,
+                            history=new_hist,
+                            mode=mode,
+                            is_retry=False,
+                        ),
+                        reraise_cancel=False,
+                    )
+                elif mode in ("turn", "multi") and not turn_advanced:
+                    await _get_turn_service()._await_uninterruptible(
+                        adb(db.advance_turn, session_id),
+                        reraise_cancel=False,
+                    )
                 raise
             except Exception as e:
                 log.warning("Auto-recovery narration pass failed: %s", e)
@@ -2076,90 +2091,36 @@ async def _resolve_action_inner(
             reraise_cancel=False,
         )
 
-    await _get_turn_service()._await_uninterruptible(
-        _run_finalize_memory_after_prose(new_hist, outcome), reraise_cancel=False
-    )
-    scen_hint_fin = str((fresh_session or {}).get("scenario") or "")
-    if (
-        isinstance(fresh_session, dict)
-        and scen_hint_fin
-        and not is_anomalous_realty_scenario(scen_hint_fin)
-        and mode not in ("turn", "multi")
-        and getattr(db.save_session_scene, "__module__", "") == "db.sessions.sessions_repo"
-    ):
-        refreshed_base_sess = dict(fresh_session)
-        _clean_fin_nar = str(next_narrative or "")
-        if _clean_fin_nar:
-            from game_engine.text.keywords import (
-                sanitize_internal_tags_and_raw_stats,
-                sanitize_meta_objective_leaks,
-            )
-            _clean_fin_nar = sanitize_meta_objective_leaks(
-                sanitize_internal_tags_and_raw_stats(_clean_fin_nar)
-            )
-        refreshed_base_sess["scene_title"] = str(scene_title or "")
-        refreshed_base_sess["narrative"] = _clean_fin_nar
-        refreshed_base_sess["choices"] = list(cleaned_choices or [])
-        refreshed_base_sess["history"] = list(new_hist or [])
-        refreshed_base_sess["scene_image_url"] = None
-        if mode == "sync":
-            refreshed_base_sess["pending_picks"] = {}
-        _, _, _, _fin_partner_arg, _fin_npcs_arg = game_engine.extract_scene_fields(
-            outcome, session=fresh_session
-        )
-        if _fin_npcs_arg is not None:
-            refreshed_base_sess["current_npcs"] = list(_fin_npcs_arg)
-        if isinstance(_fin_partner_arg, list):
-            _fin_dp_list = [str(x) for x in _fin_partner_arg if x]
-        elif isinstance(_fin_partner_arg, str) and _fin_partner_arg:
-            _fin_dp_list = [_fin_partner_arg]
-        elif _fin_partner_arg:
-            _fin_dp_list = [str(_fin_partner_arg)]
-        else:
-            _fin_dp_list = []
-        refreshed_base_sess["dialogue_partners"] = _fin_dp_list
-        refreshed_base_sess["dialogue_partner"] = _fin_dp_list[0] if _fin_dp_list else None
-        if isinstance(outcome, dict):
-            if outcome.get("location") is not None:
-                _fin_loc = str(outcome.get("location") or "")
-                refreshed_base_sess["current_location"] = _fin_loc
-            if outcome.get("current_node_id"):
-                refreshed_base_sess["current_node_id"] = outcome["current_node_id"]
-            if outcome.get("focal_point") is not None:
-                refreshed_base_sess["focal_point"] = str(outcome.get("focal_point") or "")
-            if outcome.get("nearby_enemies") is not None:
-                refreshed_base_sess["nearby_enemies"] = outcome["nearby_enemies"]
-            if outcome.get("combat_threat_ledger") is not None:
-                refreshed_base_sess["combat_threat_ledger"] = outcome["combat_threat_ledger"]
-            if outcome.get("combat_boss_telegraph") is not None:
-                refreshed_base_sess["combat_boss_telegraph"] = outcome["combat_boss_telegraph"]
-    else:
-        def _load_final_session_with_realty() -> Optional[Dict[str, Any]]:
+    def _finalize_memory_and_load_final_session_sync() -> Optional[Dict[str, Any]]:
+        _finalize_memory_sync(new_hist, outcome)
+        try:
+            scen_hint = str((fresh_session or {}).get("scenario") or "")
+            if not scen_hint:
+                _s_hint_row = db.get_session_meta(session_id)
+                scen_hint = str((_s_hint_row or {}).get("scenario") or "")
+            if is_anomalous_realty_scenario(scen_hint):
+                if not any(p.get("is_starter") for p in db.get_player_properties(session_id)):
+                    db.grant_or_relocate_starter_quarters(session_id)
+        except Exception:
+            pass
+        with db.ReadUnitOfWork():
+            s_row = db.get_session(session_id)
+            if not isinstance(s_row, dict):
+                return None
+            s_row["world_pulse"] = fresh_session.get("world_pulse") if isinstance(fresh_session, dict) else None
             try:
-                scen_hint = str((fresh_session or {}).get("scenario") or "")
-                if not scen_hint:
-                    _s_hint_row = db.get_session(session_id)
-                    scen_hint = str((_s_hint_row or {}).get("scenario") or "")
-                if is_anomalous_realty_scenario(scen_hint):
-                    if not any(p.get("is_starter") for p in db.get_player_properties(session_id)):
-                        db.grant_or_relocate_starter_quarters(session_id)
+                if is_anomalous_realty_scenario(str(s_row.get("scenario") or "")):
+                    s_row["realty"] = build_realty_payload(session_id, user_id, persist_db=False)
             except Exception:
                 pass
-            with db.ReadUnitOfWork():
-                s_row = db.get_session(session_id)
-                if not isinstance(s_row, dict):
-                    return None
-                s_row["world_pulse"] = fresh_session.get("world_pulse") if isinstance(fresh_session, dict) else None
-                try:
-                    if is_anomalous_realty_scenario(str(s_row.get("scenario") or "")):
-                        s_row["realty"] = build_realty_payload(session_id, user_id, persist_db=False)
-                except Exception:
-                    pass
-                return s_row
+            return s_row
 
-        refreshed_base_sess = await adb(_load_final_session_with_realty)
-        if not isinstance(refreshed_base_sess, dict):
-            refreshed_base_sess = fresh_session
+    refreshed_base_sess = await _get_turn_service()._await_uninterruptible(
+        adb(_finalize_memory_and_load_final_session_sync),
+        reraise_cancel=False,
+    )
+    if not isinstance(refreshed_base_sess, dict):
+        refreshed_base_sess = fresh_session
 
     return TurnResponse(
         success=True,

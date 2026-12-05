@@ -1205,7 +1205,7 @@ def _load_contact_enrichment_bundle(
     if session_id:
         hit, cached = uow_cache_get(("contact_enrichment_bundle", int(session_id)), conn=conn)
         if hit:
-            return cached
+            return uow_fast_copy(cached)
     scen_key = "fantasy"
     scene_narrative = ""
     anomalous_roster_by_key: dict[str, dict] = {}
@@ -1320,7 +1320,7 @@ def _load_contact_enrichment_bundle(
     }
     bundle = (scen_key, scene_narrative, enrichment_ctx)
     if session_id:
-        uow_cache_set(("contact_enrichment_bundle", int(session_id)), bundle, conn=conn)
+        uow_cache_set(("contact_enrichment_bundle", int(session_id)), uow_fast_copy(bundle), conn=conn)
     return bundle
 
 

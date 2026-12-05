@@ -1544,13 +1544,19 @@ def batch_commit_opening_npcs(
         return committed
 
     if conn is not None:
-        from ..core.connection import _resolve_db_path, _uow_conn_var, _uow_db_path_var, is_in_readonly_uow
+        from ..core.connection import (
+            _normalize_db_path,
+            _resolve_db_path,
+            _uow_conn_var,
+            _uow_db_path_var,
+            is_in_readonly_uow,
+        )
 
         if is_in_readonly_uow():
             raise RuntimeError("Cannot call batch_commit_opening_npcs inside ReadUnitOfWork")
         if _uow_conn_var.get() is not conn:
             c_tok = _uow_conn_var.set(conn)
-            p_tok = _uow_db_path_var.set(_resolve_db_path())
+            p_tok = _uow_db_path_var.set(_normalize_db_path(_resolve_db_path()))
             try:
                 return _run(conn)
             finally:

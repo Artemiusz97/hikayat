@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import db
 import game_engine
 from content import namegen
@@ -11,6 +10,7 @@ from db import adb
 from mechanics.combat import is_in_combat
 from mechanics.narrative.scene.intent import is_movement_intent
 from mechanics.social.relationships.relationships_engine import safe_get_contacts
+from mechanics.system.concurrency import await_uninterruptible as _await_uninterruptible_post
 from mechanics.system.time_engine import calculate_action_time_cost, is_sleep_action
 from mechanics.world.locations import humanize_focal_point, resolve_player_actor_key
 from models.llm_schemas import TurnOutcome
@@ -18,21 +18,6 @@ from .encounter_narrative import ensure_enemy_encounter_narrative
 from game_engine.npcs.cast_planner import resolve_present_pose_actor
 from .generation import log
 from .phase_state import PreTurnState, PromptAssemblyState
-
-
-async def _await_uninterruptible_post(coro):
-    """Wait for an active post-LLM thread transaction to complete before propagating CancelledError."""
-    task = asyncio.ensure_future(coro)
-    deferred_cancel: Optional[asyncio.CancelledError] = None
-    while True:
-        try:
-            res = await asyncio.shield(task)
-            break
-        except asyncio.CancelledError as c_err:
-            deferred_cancel = c_err
-    if deferred_cancel is not None:
-        raise deferred_cancel
-    return res
 
 
 async def run_post_turn_phase(

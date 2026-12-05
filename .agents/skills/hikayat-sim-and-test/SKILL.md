@@ -92,7 +92,7 @@ All 6 simulators automatically create an isolated temporary SQLite DB via `db.is
 
 ## 5. Pre-Release Packaging & One-Shot Gate
 
-Before cutting a release or closing a milestone, run the one-shot read-only release gate (combines `static_check.py`, `package_release.py --dry-run`, all bundled skill checkers, contract suites, optional `web/tests/` Vitest checks when present, git/dist hygiene, and live `hikayat.db` protection), the frontend smoke suite, or the packager dry-run directly:
+Before cutting a release or closing a milestone, run the one-shot read-only release gate (combines `static_check.py`, `package_release.py --dry-run`, all bundled skill checkers, contract suites, optional `tests/test_hot_path_budgets.py` query-budget suite and `web/tests/` Vitest checks when present, git/dist hygiene, and live `hikayat.db` protection), the frontend smoke suite, or the packager dry-run directly:
 ```bash
 cd web && npm run lint && npm run lint:tests && npm test
 python .agents/skills/hikayat-sim-and-test/scripts/run_release_gate.py

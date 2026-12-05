@@ -63,6 +63,30 @@ async def _acquire_lock_cancel_safe(loop: asyncio.AbstractEventLoop, lock_key: s
         raise
 
 
+async def await_uninterruptible(coro, *, reraise_cancel: bool = True):
+    """Await a short transactional coroutine without letting outer cancellation abort DB cleanup.
+
+    If the inner task itself is cancelled directly, propagate CancelledError immediately instead
+    of looping on asyncio.shield(task).
+    """
+    task = asyncio.ensure_future(coro)
+    deferred_cancel: Optional[asyncio.CancelledError] = None
+    while True:
+        try:
+            res = await asyncio.shield(task)
+            break
+        except asyncio.CancelledError as c_err:
+            if task.cancelled():
+                raise
+            deferred_cancel = c_err
+            if task.done():
+                res = task.result()
+                break
+    if deferred_cancel is not None and reraise_cancel:
+        raise deferred_cancel
+    return res
+
+
 @asynccontextmanager
 async def distributed_session_lock(session_id: int, owner_id: Optional[str] = None) -> AsyncGenerator[None, None]:
     """

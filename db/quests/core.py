@@ -284,7 +284,7 @@ def _preload_waypoint_schedule_ctx(session_id: int) -> dict[str, Any]:
     if session_id:
         hit, cached = uow_cache_get(("waypoint_sched_ctx", int(session_id)))
         if hit:
-            return dict(cached)
+            return uow_fast_copy(cached)
     from ..world.properties import get_primary_property
     from ..social.roster import get_world_roster
     from ..sessions.sessions_repo import get_session_meta, get_session_time
@@ -364,7 +364,7 @@ def _preload_waypoint_schedule_ctx(session_id: int) -> dict[str, Any]:
         "person_ties": person_ties,
     }
     if session_id:
-        uow_cache_set(("waypoint_sched_ctx", int(session_id)), ctx)
+        uow_cache_set(("waypoint_sched_ctx", int(session_id)), uow_fast_copy(ctx))
     return ctx
 
 

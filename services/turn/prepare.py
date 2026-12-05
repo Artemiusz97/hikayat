@@ -2031,16 +2031,17 @@ async def prepare_and_roll_action(
                     except Exception as _sb_err:
                         soc_err = _sb_err
             if unenriched_targets:
-                for dp_name, dp_low_k, dp_slug_k in unenriched_targets:
-                    c_fresh = db.get_contact(_soc_sid, dp_slug_k, _soc_cid)
-                    c_map[dp_low_k] = c_fresh
-                    c_map[dp_slug_k] = c_fresh
-                    if _should_fetch_partners:
-                        try:
-                            from mechanics.social.relationships import relationship_graph as _soc_rg
-                            p_map[dp_low_k] = _soc_rg.get_current_partner(_soc_sid, _soc_rg.canonical_person_key(dp_name))
-                        except Exception:
-                            p_map[dp_low_k] = None
+                with db.UnitOfWork():
+                    for dp_name, dp_low_k, dp_slug_k in unenriched_targets:
+                        c_fresh = db.get_contact(_soc_sid, dp_slug_k, _soc_cid)
+                        c_map[dp_low_k] = c_fresh
+                        c_map[dp_slug_k] = c_fresh
+                        if _should_fetch_partners:
+                            try:
+                                from mechanics.social.relationships import relationship_graph as _soc_rg
+                                p_map[dp_low_k] = _soc_rg.get_current_partner(_soc_sid, _soc_rg.canonical_person_key(dp_name))
+                            except Exception:
+                                p_map[dp_low_k] = None
             return c_map, p_map, comp_res, t_res, soc_err
 
         (

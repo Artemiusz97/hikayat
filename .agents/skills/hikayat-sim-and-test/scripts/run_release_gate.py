@@ -303,6 +303,18 @@ def main(argv: List[str] | None = None) -> int:
             env_extra={"HIKAYAT_STRICT": "1"},
             timeout=240,
         )
+        hot_path_test = REPO_ROOT / "tests" / "test_hot_path_budgets.py"
+        if hot_path_test.is_file():
+            checks["hot_path_budgets"] = _run_cmd(
+                [
+                    py,
+                    "scripts/run_tests.py",
+                    "agent",
+                    "tests/test_hot_path_budgets.py",
+                ],
+                env_extra={"HIKAYAT_STRICT": "1"},
+                timeout=120,
+            )
         checks["web_tests"] = _run_web_tests()
 
     checks["git_and_dist_hygiene"] = _check_git_and_dist_hygiene(require_clean=args.require_clean)
