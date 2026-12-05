@@ -41,7 +41,7 @@ EXCLUDE_EXTS = {
 
 EXCLUDE_EXACT_FILES = {
     '.env', '.DS_Store', 'Thumbs.db',
-    'pytest.ini', 'run_tests.bat', 'requirements-dev.txt',
+    'pytest.ini', 'vitest.config.js', 'run_tests.bat', 'requirements-dev.txt',
     'AGENTS.md', 'GEMINI.md', '.testmon', '.testmondata',
     'run_tests.py', 'package_release.py', 'playthrough_bot.py',
     'static_check.py', 'static_baseline.json', '.coverage',

@@ -36,4 +36,4 @@ Hikayat **v3.10.0** delivers a ~5× speedup in non-LLM turn resolution (`~1,891 
 
 ## 📦 Distribution Packages
 - **Clean Production Archive**: `releases/hikayat-v3.10.0-clean.zip` (Zero tests, zero icon assets, zero generated images, zero user fonts, zero `.exe` binaries, zero databases, zero secrets or personal path leaks).
-- **Release & Backup Refs**: Local branches `release/v3.10.0` & `backup/v3.10.0` and lightweight tag `v3.10.0-full`.
+- **Full Development Backup**: Branch `backup/v3.10.0` & Tag `v3.10.0-full` (Tracked repository snapshot mirrored to remote GitHub alongside local full test/dev backup archive `data/backups/hikayat-v3.10.0-tests-backup.zip`).
