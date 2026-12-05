@@ -9,15 +9,15 @@ import discord
 from discord import app_commands
 
 import db
-from character_data import get_item_icon
-from game_engine.choice_icons import (
+from content.character_data import get_item_icon
+from game_engine.text.choice_icons import (
     get_choice_emoji as _get_choice_emoji,  # static-check: ignore[unused-import]
     get_choice_quest_icon as _get_choice_quest_icon,  # static-check: ignore[unused-import]
     get_choice_skill_emoji as _get_choice_skill_emoji,  # static-check: ignore[unused-import]
 )
 from mechanics.combat.status_effects import format_status_badge
 from mechanics.world.locations import format_tiered_location_string
-from scenario_data import DEFAULT_SCENARIO, ScenarioError, load_scenarios
+from content.scenario_data import DEFAULT_SCENARIO, ScenarioError, load_scenarios
 
 MODE_LABELS = {"solo": "Solo", "turn": "Multiplayer (Turn-based)", "sync": "Multiplayer (Synchronized)"}
 
@@ -40,7 +40,7 @@ _RESULT_TITLES = {
 
 def _scenario_command_choices() -> list[app_commands.Choice[str]]:
     try:
-        import scenario_variants
+        from content import scenario_variants
         choices = []
         scenarios = load_scenarios()
         # Only family roots: variants are picked in a follow-up Select (Discord caps static choices at 25).
@@ -147,7 +147,7 @@ def _party_vitals_text(session: dict) -> str:
                      f"💙 {char.get('mp', 50)}/{char.get('max_mp', 50)} | Status: {status_text}")
 
     scen_key = session.get("scenario", "fantasy")
-    from scenario_data import is_mechanic_enabled
+    from content.scenario_data import is_mechanic_enabled
     if is_mechanic_enabled(scen_key, "tactical_combat"):
         party_npcs = session.get("party_npcs") or []
         for npc in party_npcs:
@@ -247,7 +247,7 @@ def _norm_name(text: str) -> str:
 
 
 def _is_dialogue_partner(name: str, dialogue_partners: list | str = None) -> bool:
-    from mechanics.world.mobility import is_dialogue_partner as _mobility_is_dp
+    from mechanics.world.venues.mobility import is_dialogue_partner as _mobility_is_dp
     return _mobility_is_dp(name, dialogue_partners)
 
 
@@ -283,7 +283,7 @@ def is_matching_contact_dialogue_partner(contact: dict, partner_str: str) -> boo
             pts = pts[1:]
         return " ".join(pts)
 
-    import namegen
+    from content import namegen
     p_stripped = _strip_role_prefix(p_raw)
     c_stripped = _strip_role_prefix(c_name)
     p_first, p_last = namegen.extract_first_and_last_name(p_stripped)

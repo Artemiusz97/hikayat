@@ -1,4 +1,7 @@
-"""mechanics/memory — Hierarchical Long-Term Memory Engine for Hikayat."""
+"""Hierarchical long-term campaign memory compaction, FTS5 digesting, tokenization, and vectors.
+
+Belongs here: turn history budgeters, deterministic chapter digests, search tokenization, and embeddings helpers. Does not belong here: SQLite table CRUD (`db/sessions/memory.py`) or LLM prompt zone ordering (`game_engine/prompts/`).
+"""
 from __future__ import annotations
 
 from .digest import should_trigger_digest, generate_arc_digest, fire_digest_if_needed

@@ -1,0 +1,1124 @@
+{
+  "realms": [
+    {
+      "id": "realm_fantasy_overworld",
+      "name": "Mortal Overworld",
+      "realm_kind": "world",
+      "is_primary_realm": true,
+      "is_hidden": false,
+      "has_local_safe_hub": true,
+      "portal_icon": "🌿",
+      "zones": [
+        {
+          "id": "zone_capital_city",
+          "name": "Capital City",
+          "is_hub": true,
+          "theme": "High-Medieval Walled Imperial Capital",
+          "features": "Towering white limestone ramparts, grand vaulted guild halls, cobblestone merchant plazas, and gilded imperial palace spires.",
+          "sensory": "The aroma of fresh hearth bread and roasting meats, clinking armor of passing town guards, ringing blacksmith anvils, and vibrant calls of merchant criers.",
+          "primary_locations": [
+            {
+              "id": "loc_guild_hall",
+              "name": "Adventurers' Guild Hall",
+              "sub_locations": [
+                {
+                  "id": "sub_guild_lobby",
+                  "name": "Main Guild Hall & Quest Lobby",
+                  "props": [
+                    "Guild Hall Staging Plinth & Crest",
+                    "Towering Monster-Slayer Trophy Mounts",
+                    "S-Rank Quest Notice Board",
+                    "Heavily Scuffed Reception Flagstones"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_guild_tavern",
+                  "name": "Guild Underground Tavern",
+                  "props": [
+                    "Spiced Ale Tap Counter",
+                    "Hearthside Timber Tables",
+                    "Roasted Boar Spit",
+                    "Bard's Corner Riser"
+                  ]
+                },
+                {
+                  "id": "sub_guild_quartermaster",
+                  "name": "Quartermaster & Briefing Vault",
+                  "props": [
+                    "Ironbound Supply Chests",
+                    "Regional Monster Map Table",
+                    "Rank Promotion Ledger",
+                    "Locked Relic Strongbox"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "loc_market_district",
+              "name": "Cobblestone Market Plaza",
+              "sub_locations": [
+                {
+                  "id": "sub_market_arch",
+                  "name": "Central Fountain & Bazaar Row",
+                  "props": [
+                    "Central Plaza Marble Arcade",
+                    "Spouting Dolphin Marble Fountain",
+                    "Striped Canvas Guild Stalls",
+                    "Cobblestone Merchant Crossway"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_blacksmith_forge",
+                  "name": "Master Blacksmith Forge",
+                  "props": [
+                    "Roaring Coal Forge & Bellows",
+                    "Heavy Iron Anvil",
+                    "Tempered Blade Display Rack",
+                    "Quenching Oil Barrel"
+                  ]
+                },
+                {
+                  "id": "sub_alchemy_stall",
+                  "name": "Alchemist & Herbalist Apothecary",
+                  "props": [
+                    "Bubbling Glass Alembics",
+                    "Potion & Elixir Vial Shelves",
+                    "Dried Mandrake & Herb Bundles",
+                    "Brass Reagent Scales"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "loc_imperial_palace",
+              "name": "Imperial Palace Grounds",
+              "sub_locations": [
+                {
+                  "id": "sub_palace_gate",
+                  "name": "Castle Great Gate & Courtyard",
+                  "props": [
+                    "Heavy Iron Dropping Grille",
+                    "White Marble Castle Ramparts",
+                    "Crimson Royal Banners",
+                    "Gilded Halberd Weapon Racks"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_throne_room",
+                  "name": "Grand Throne Room",
+                  "props": [
+                    "Gilded Sunstone Throne Dais",
+                    "Crimson Velvet Carpet Walk",
+                    "Fluted Marble Pillars",
+                    "Stained-Glass Royal Crest"
+                  ]
+                },
+                {
+                  "id": "sub_imperial_vault",
+                  "name": "Imperial Vault & Royal Armory",
+                  "props": [
+                    "Mithril-Warded Vault Bulkhead",
+                    "Gilded Relic Pedestals",
+                    "Iron-Bound Imperial Chests",
+                    "Magical Warding Runes on Flagstones"
+                  ],
+                  "access_tier": "restricted"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "zone_woodlands_forest",
+          "name": "Woodlands & Forest",
+          "theme": "Dense Temperate Woodlands & Forester Trails",
+          "features": "Tall pine and oak canopy, winding hunter trails, logging timber yards, sunlit clearings, and roadside coaching wayposts.",
+          "sensory": "Crisp pine scent, chirping woodland birds, rustling ferns underfoot, and soft shafts of sunlight through the leafy branches.",
+          "primary_locations": [
+            {
+              "id": "loc_lumber_camp",
+              "name": "Lumbermill & Timber Camp",
+              "sub_locations": [
+                {
+                  "id": "sub_lumber_yard",
+                  "name": "Log Staging Yard & Trailhead",
+                  "props": [
+                    "Campground Trailhead Marker Post",
+                    "Stacked Pine Log Cordwood",
+                    "Two-Man Crosscut Saws",
+                    "Draft-Horse Hitching Rail"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_sawmill_shed",
+                  "name": "Waterwheel Sawmill Shed",
+                  "props": [
+                    "Spinning Iron Circular Saw",
+                    "Rushing Millrace Sluice",
+                    "Sawdust-Covered Workbench",
+                    "Hanging Crosscut Saws"
+                  ]
+                },
+                {
+                  "id": "sub_woodcutter_cabin",
+                  "name": "Woodcutter's Bunk Cabin",
+                  "props": [
+                    "Rough-Hewn Pine Bunk Beds",
+                    "Cast-Iron Wood Stove",
+                    "Felling Axe Rack",
+                    "Tallow Lantern Table"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "loc_hunters_trail",
+              "name": "Hunter's Trail & Outpost",
+              "sub_locations": [
+                {
+                  "id": "sub_trail_clearing",
+                  "name": "Trailhead Clearing & Camp",
+                  "props": [
+                    "Hunter's Trail Signpost",
+                    "Crackling Hunter's Campfire",
+                    "Wooden Pelts Drying Frame",
+                    "Quiver & Bow Stash"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_lookout_blind",
+                  "name": "Canopy Lookout Blind",
+                  "props": [
+                    "Camouflaged Rope Platform",
+                    "Notched Longbow Rest",
+                    "Forest Game Trail Viewpoint",
+                    "Horn Signal Whistle"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "loc_forest_clearing",
+              "name": "Sunlit Forest Clearing",
+              "sub_locations": [
+                {
+                  "id": "sub_sunny_meadow",
+                  "name": "Sunlit Wildflower Meadow",
+                  "props": [
+                    "Mossy Deer-Path Trailmarker",
+                    "Wild Lavender & Thyme Patches",
+                    "Ancient Hollow Oak Trunk",
+                    "Babbling Pebble Brook"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_babbling_brook",
+                  "name": "Pebbled Brook & Ford",
+                  "props": [
+                    "Clear Babbling Brook",
+                    "Stepping-Stone Creek Crossing",
+                    "Willow-Shaded mossy Bank",
+                    "Smooth River Stones"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "zone_ancient_woods",
+          "name": "Ancient Woods",
+          "theme": "Primeval Enchanted Old-Growth Forest",
+          "features": "Massive ironwood trees with intertwined root bridges, moss-draped stone monoliths, glowing mushroom groves, and hidden bramble-choked pathways.",
+          "sensory": "Dappled emerald canopy light, the rustle of unseen wildlife in dense foliage, damp forest loam, and a faint ozone tingle of raw ambient mana.",
+          "primary_locations": [
+            {
+              "id": "loc_forest_outpost",
+              "name": "Druidic Tree Sanctuary",
+              "sub_locations": [
+                {
+                  "id": "sub_sanctuary_arch",
+                  "name": "Living Bough Entrance & Grove",
+                  "props": [
+                    "Sanctuary Living Bough Canopy",
+                    "Entwined Ancient Willow Boughs",
+                    "Luminescent Silver-Leaf Lanterns",
+                    "Carved Elven Warning Runes"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_sacred_moonwell",
+                  "name": "Sacred Moonwell Basin",
+                  "props": [
+                    "Silver-Glowing Moonwell Pool",
+                    "Ring of Engraved Fey Runes",
+                    "Starlight Lily Pads",
+                    "Stone Libation Bowl"
+                  ]
+                },
+                {
+                  "id": "sub_elder_hollow",
+                  "name": "Elder Druid Heart-Tree Hollow",
+                  "props": [
+                    "Spiraling Root Staircase",
+                    "Living Amber Altar",
+                    "Scrolls of Bark & Leaf Lore",
+                    "Woven Reed Sleeping Mat"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "loc_gnarled_archway",
+              "name": "Gnarled Root Archway",
+              "sub_locations": [
+                {
+                  "id": "sub_root_circle",
+                  "name": "Standing Stones & Root Arch",
+                  "props": [
+                    "Arch of Intertwined Giant Roots",
+                    "Runed Standing Stones",
+                    "Glowing Fairy-Ring Mushrooms",
+                    "Weather-Worn Waystone"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_root_bridge",
+                  "name": "Western Ravine Root Bridge",
+                  "props": [
+                    "Living Braided Root Span",
+                    "Misty Gorge Overlook",
+                    "Moss-Slick Vine Handrails",
+                    "Hollow Owl Roost"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "loc_monster_lair",
+              "name": "Overgrown Beast Den",
+              "sub_locations": [
+                {
+                  "id": "sub_den_mouth",
+                  "name": "Bramble-Choked Cave Mouth",
+                  "props": [
+                    "Thorny Briar Barricade",
+                    "Claw-Scored Pine Trunks",
+                    "Gnawed Bone Scatter",
+                    "Muddy Predator Tracks"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_chieftain_hollow",
+                  "name": "Inner Bone-Littered Lair",
+                  "props": [
+                    "Chieftain's Bone & Pelt Nest",
+                    "Crude Totem Brazier",
+                    "Looted Caravan Chests",
+                    "Rusted Cage Pen"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "zone_central_plains",
+          "name": "Central Farmlands & Plains",
+          "is_hub": true,
+          "theme": "Fertile Agrarian Valley & Country Roads",
+          "features": "Golden wheat fields stretching to the horizon, quaint windmills, thatched-roof farming hamlets, and busy roadside coaching inns.",
+          "sensory": "Warm golden sunlight, the scent of hay and sweet grass, the gentle clatter of horse carts, and singing field hands.",
+          "primary_locations": [
+            {
+              "id": "loc_farming_village",
+              "name": "Farming Village",
+              "sub_locations": [
+                {
+                  "id": "sub_village_square",
+                  "name": "Village Well & Market Green",
+                  "props": [
+                    "Timber Palisade Perimeter Barrier",
+                    "Mossy Stone Village Well",
+                    "Community Notice Post",
+                    "Blacksmith's Weathered Anvil"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_golden_sheaf_inn",
+                  "name": "The Golden Sheaf Coaching Inn",
+                  "props": [
+                    "Roaring Fieldstone Hearth",
+                    "Barley Ale Tap Counter",
+                    "Upstairs Traveler Feather Beds",
+                    "Roasted Stew Cauldron"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "loc_grain_windmills",
+              "name": "Highland Windmills",
+              "sub_locations": [
+                {
+                  "id": "sub_mill_courtyard",
+                  "name": "Millers' Yard & Wagon Ramp",
+                  "props": [
+                    "Cobblestone Loading Ramp",
+                    "Stacked Burlap Flour Sacks",
+                    "Creaking Sail Canvas",
+                    "Weighing Beam Scale"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_grindstone_loft",
+                  "name": "Grindstone Floor & Grain Loft",
+                  "props": [
+                    "Revolving Granite Millstone",
+                    "Wooden Gear & Shaft Rig",
+                    "Timber Grain Chutes",
+                    "Loft Hay Ladder"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "zone_coastal_harbor",
+          "name": "Coastal Harbor Town",
+          "is_hub": true,
+          "hazard": "coastal",
+          "theme": "Salty Maritime Trading Port",
+          "features": "Stone quays lined with wooden merchant galleons, fish markets, shipwright docks, and seaside taverns.",
+          "sensory": "The pungent smell of tar and fresh fish, creaking ship rigging in the breeze, calling seagulls, and rhythmic ocean surf.",
+          "primary_locations": [
+            {
+              "id": "loc_harbor_docks",
+              "name": "Harbor Docks & Quays",
+              "sub_locations": [
+                {
+                  "id": "sub_quay_pier",
+                  "name": "Main Timber Wharf & Galleon Berth",
+                  "props": [
+                    "Timber Pier Gangway Ramp",
+                    "Barnacle-Crusted Mooring Bollards",
+                    "Coiled Hemp Rope & Tar Pitch",
+                    "Fishmonger's Gutting Trestle"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_harbormaster",
+                  "name": "Harbormaster's Customs Loft",
+                  "props": [
+                    "Brass Spyglass & Sea Charts",
+                    "Ship Manifest Ledger Desk",
+                    "Locked Tariff Strongbox",
+                    "Harbor Bell Window"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "loc_sailor_tavern",
+              "name": "Sailor's Haven Tavern",
+              "sub_locations": [
+                {
+                  "id": "sub_tavern_taproom",
+                  "name": "Main Taproom & Rum Bar",
+                  "props": [
+                    "Heavy Ironbound Oak Wall Framing",
+                    "Spill-Stained Buxom Hearth",
+                    "Rough-Hewn Pine Trestle Tables",
+                    "Rum-Stained Cedar Bar Counter"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_tavern_dice_den",
+                  "name": "Backroom Dice & Smuggler Den",
+                  "props": [
+                    "Felt-Topped Dice & Card Table",
+                    "Low Carved Oak Gaming Bench",
+                    "Padlocked Oak Cellar Hatch",
+                    "Smuggled Brandy Keg Rack"
+                  ]
+                },
+                {
+                  "id": "sub_tavern_berths",
+                  "name": "Upper Sailor Hammock Loft",
+                  "props": [
+                    "Swinging Canvas Hammocks",
+                    "Straw-Tick Inn Beds",
+                    "Salt-Stained Sea Chests",
+                    "Dormer Harbor Window"
+                  ]
+                },
+                {
+                  "id": "sub_tavern_smuggler_booths",
+                  "name": "Curtained Smuggler Booths",
+                  "privacy_level": "semi_private",
+                  "is_discreet": true,
+                  "is_enclosed": 1,
+                  "parent_sub_id": "sub_tavern_dice_den",
+                  "props": [
+                    "Curtained Velvet Corner Seating",
+                    "Wax-Dripping Iron Candelabra",
+                    "Scratched Smuggler Map Table",
+                    "Secret Wall Notch"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "zone_mountain_range",
+          "name": "High Mountain Range",
+          "is_frontier": true,
+          "hazard": "cold",
+          "theme": "Rugged Alpine Peaks & Dwarven Strongholds",
+          "features": "Sheer granite cliffs, treacherous winding mountain passes, dwarven mining fortresses carved into rock faces, and soaring stone bridges.",
+          "sensory": "Biting mountain winds, the rhythmic clanging of heavy pickaxes echoing through stone shafts, crisp thin air, and echoes of tumbling gravel.",
+          "primary_locations": [
+            {
+              "id": "loc_mountain_outpost",
+              "name": "Dwarven Mining Stronghold",
+              "sub_locations": [
+                {
+                  "id": "sub_granite_gates",
+                  "name": "Carved Granite Gatehouse",
+                  "props": [
+                    "Towering Runed Granite Pylons",
+                    "Carved Dwarf-King Bas-Reliefs",
+                    "Defensive Murder Holes Overhead",
+                    "Frozen Sentry Braziers"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_magma_forge",
+                  "name": "Deep Magma Forge Hall",
+                  "props": [
+                    "Smelted Ingot Storage Racks",
+                    "Churning Lava Tap Trough",
+                    "Colossal Anvil of the First Smith",
+                    "Quenching Oil Cisterns"
+                  ]
+                },
+                {
+                  "id": "sub_dwarven_alehall",
+                  "name": "Stonehearth Miners' Alehall",
+                  "props": [
+                    "Long Carved Basalt Tables",
+                    "Casks of Dark Mushroom Stout",
+                    "Ancestral Clan Shields",
+                    "Roaring Spit-Roast Pit"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "loc_windy_pass",
+              "name": "Treacherous Mountain Pass",
+              "sub_locations": [
+                {
+                  "id": "sub_cliff_switchback",
+                  "name": "Windswept Switchback & Alcove",
+                  "props": [
+                    "Cairn-Marked Trailhead",
+                    "Sheltered Cliff Overhang",
+                    "Frozen Prayer Flags",
+                    "Loose Scree Ledge"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_chasm_bridge",
+                  "name": "Gorge Rope-and-Plank Bridge",
+                  "props": [
+                    "Swaying Hemp & Cedar Bridge",
+                    "Ice-Crusted Anchor Pitons",
+                    "Vertiginous Gorge Drop",
+                    "Warning Horn Post"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "zone_swamp_marshes",
+          "name": "Swamp & Marshes",
+          "is_frontier": true,
+          "theme": "Mist-Choked Bog & Sunken Ruins",
+          "features": "Stagnant black waterways, twisted cypress trees dripping with moss, rickety wooden boardwalks, and sunken stone ruins.",
+          "sensory": "Damp clinging mist, the smell of decomposing vegetation and wet peat, distant eerie bubbling, and croaking marsh toads.",
+          "primary_locations": [
+            {
+              "id": "loc_stilt_village",
+              "name": "Stilt-Walker Settlement",
+              "sub_locations": [
+                {
+                  "id": "sub_canoe_walkway",
+                  "name": "Elevated Boardwalk & Canoe Pier",
+                  "props": [
+                    "Rotting Cypress Walkway",
+                    "Moored Dugout Canoes",
+                    "Hanging Reed Fish-Traps",
+                    "Tallow Marsh Lanterns"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_herbalist_hut",
+                  "name": "Bog Herbalist's Stilt Hut",
+                  "props": [
+                    "Simmering Antidote Cauldron",
+                    "Jars of Leech & Glow-Moss",
+                    "Braided Swamp-Root Curtains",
+                    "Woven Rush Cot"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "loc_sunken_ruins",
+              "name": "Sunken Temple Ruins",
+              "sub_locations": [
+                {
+                  "id": "sub_drowned_colonnade",
+                  "name": "Drowned Mossy Colonnade",
+                  "props": [
+                    "Half-Submerged Stone Arcade",
+                    "Sea-Weed Draped Fluted Pillars",
+                    "Lapping Brackish Water Steps",
+                    "Cracked Marble Triton Statue"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_submerged_sanctum",
+                  "name": "Flooded Inner Altar Chamber",
+                  "props": [
+                    "Partially Submerged Jade Altar",
+                    "Phosphorescent Water Basin",
+                    "Rusted Sacrificial Coffer",
+                    "Sunken Stairwell Grate"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "zone_desert_dunes",
+          "name": "Desert Dunes & Oasis",
+          "is_frontier": true,
+          "hazard": "heat",
+          "theme": "Arid Sand Ocean & Verdant Oasis",
+          "features": "Towering shifting golden dunes, sandstone ruins half-buried in sand, and lush palm-shaded oasis pools.",
+          "sensory": "Blistering desert heat, howling sandstorms carrying dry grit, sweet scent of dates and fresh water at the oasis, and shimmering heat mirages.",
+          "primary_locations": [
+            {
+              "id": "loc_oasis_bazaar",
+              "name": "Palm Oasis Bazaar",
+              "sub_locations": [
+                {
+                  "id": "sub_oasis_tents",
+                  "name": "Silk Caravan Market Tents",
+                  "props": [
+                    "Caravan Silk Bunting & Camel Hitch",
+                    "Striped Nomadic Sun-Canopies",
+                    "Clay Water Jars & Mint Tea Braziers",
+                    "Woven Palm-Mat Walkways"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_crystal_spring",
+                  "name": "Shade-Palm Crystal Spring",
+                  "props": [
+                    "Date-Palm Shaded Spring Pool",
+                    "Carved Sandstone Water Channels",
+                    "Terracotta Amphora Rack",
+                    "Cool Reed Lounge Mats"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "loc_buried_pyramid",
+              "name": "Sandstone Tomb Ruins",
+              "sub_locations": [
+                {
+                  "id": "sub_excavated_portal",
+                  "name": "Sun-Bleached Excavated Portal",
+                  "props": [
+                    "Sand-Drifted Obelisk Pylons",
+                    "Hieroglyphic Sandstone Lintel",
+                    "Broken Excavation Chisels",
+                    "Oil Lantern Tripod Mounts"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_crypt_chamber",
+                  "name": "Inscribed Pharaoh's Crypt",
+                  "props": [
+                    "Gilded Jackal Sarcophagus",
+                    "Pressure-Plate Sandstone Tiles",
+                    "Canopic Jar Niche",
+                    "jeweled Sun-Disk Mural"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "zone_frozen_tundra",
+          "name": "Frozen Snow & Tundra",
+          "is_frontier": true,
+          "hazard": "cold",
+          "theme": "Glacial Wasteland & Ice Caverns",
+          "features": "Vast snowdrifts, frozen glacial crevasses, mammoth bone shelters, and towering blue-ice pillars.",
+          "sensory": "Howling sub-zero blizzards, crunching snow under heavy boots, numbing frostbite, and shimmering auroras across starry night skies.",
+          "primary_locations": [
+            {
+              "id": "loc_tundra_camp",
+              "name": "Frontier Hunter Camp",
+              "sub_locations": [
+                {
+                  "id": "sub_camp_palisade",
+                  "name": "Snow-Packed Camp Perimeter",
+                  "props": [
+                    "Driftwood & Sled Palisade",
+                    "Smoking Caribou Meat Rack",
+                    "Husky Sled Team Tether",
+                    "Blizzard Signal Beacon"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_fur_yurt",
+                  "name": "Mammoth-Hide Communal Yurt",
+                  "props": [
+                    "Central Peat-Fire Pit",
+                    "Layered Bearskin Sleeping Furs",
+                    "Steaming Bone-Broth Kettle",
+                    "Carved Ivory Totems"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "loc_ice_cavern",
+              "name": "Glacial Ice Caverns",
+              "sub_locations": [
+                {
+                  "id": "sub_ice_tunnel",
+                  "name": "Icicle Cavern Mouth & Chasm",
+                  "props": [
+                    "Jagged Blue-Ice Cavern Mouth",
+                    "Glittering Frost Chasm Ledge",
+                    "Frozen Waterfall Column",
+                    "Echoing Wind Fissure"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_crystal_shrine",
+                  "name": "Ancient Permafrost Shrine",
+                  "props": [
+                    "Rime-Encrusted Crystal Altar",
+                    "Beasts Frozen in Clear Ice",
+                    "Aurora-Refracting Ceiling Spire",
+                    "Runed Silver Offering Bowl"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "zone_volcanic_ashlands",
+          "name": "Volcanic Ashlands",
+          "is_frontier": true,
+          "hazard": "heat",
+          "theme": "Molten Caldera & Black Ash Wasteland",
+          "features": "Rivers of glowing orange magma, obsidian crags, billowing sulfur vents, and glowing basalt formations.",
+          "sensory": "Oppressive scorching heat, choking smell of sulfur and ash, rumbling tremors in the ground, and glowing red embers floating on the air.",
+          "primary_locations": [
+            {
+              "id": "loc_ash_outpost",
+              "name": "Obsidian Watchpost",
+              "sub_locations": [
+                {
+                  "id": "sub_ash_rampart",
+                  "name": "Magma-River Overlook Rampart",
+                  "props": [
+                    "Black Basalt Gatehouse",
+                    "Glowing Magma River Overlook",
+                    "Ashen Windscreen Slits",
+                    "Iron Signal Gong"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_stone_bunker",
+                  "name": "Heat-Shielded Garrison Bunker",
+                  "props": [
+                    "Thick Pumice-Stone Walls",
+                    "Chilled Cistern Water Casks",
+                    "Fire-Drake Scale Shields",
+                    "Stone Slate Bunks"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "loc_caldera_core",
+              "name": "Great Caldera Crater",
+              "sub_locations": [
+                {
+                  "id": "sub_lava_rim",
+                  "name": "Sulfur Vent & Lava Lake Rim",
+                  "props": [
+                    "Cracked Obsidian Rim Path",
+                    "Churning Molten Lava Lake",
+                    "Hissing Sulfur Geysers",
+                    "Scorched Basalt Pillars"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_igneous_spire",
+                  "name": "Central Igneous Altar Spire",
+                  "props": [
+                    "Natural Basalt Causeway",
+                    "Fire-Elemental Obsidian Monolith",
+                    "Glowing Ember Crystal Vein",
+                    "Charred Armor Remnants"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "zone_cursed_shadowlands",
+          "name": "Cursed Shadowlands",
+          "is_frontier": true,
+          "theme": "Necrotic Blight & Haunted Ruins",
+          "features": "Twisted dead black trees, purple necrotic mist, shattered gothic mausoleums, and ground littered with bleached bones.",
+          "sensory": "Unnatural bone-chilling cold, dead silence devoid of insect or animal life, smell of decay and grave dust, and unsettling ghostly whispers.",
+          "primary_locations": [
+            {
+              "id": "loc_blighted_keep",
+              "name": "Necromancer's Ruined Keep",
+              "sub_locations": [
+                {
+                  "id": "sub_keep_courtyard",
+                  "name": "Shattered Gate & Blighted Bailey",
+                  "props": [
+                    "Twisted Wrought-Iron Spiked Grille",
+                    "Soul-Fire Green Braziers",
+                    "Crumbling Gargoyle Parapet",
+                    "Ashen Bone Piles"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_soul_sanctum",
+                  "name": "Charnel Ritual Sanctum",
+                  "props": [
+                    "Obsidian Altar of Souls",
+                    "Floating Necromantic Grimoire Lectern",
+                    "Shattered Stained-Glass Lancets",
+                    "Phylactery Pedestal"
+                  ]
+                },
+                {
+                  "id": "sub_keep_crypt",
+                  "name": "Shattered Undercroft Vault",
+                  "props": [
+                    "Rusted Crypt Cage Bars",
+                    "Inscribed Death-Knight Tombs",
+                    "Necrotic Mist Drain",
+                    "Chained Relic Chest"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "loc_ashen_watchtower",
+              "name": "Forsaken Warden's Beacon",
+              "sub_locations": [
+                {
+                  "id": "sub_beacon_base",
+                  "name": "Barricaded Watchtower Ground Floor",
+                  "props": [
+                    "Silver-Salted Timber Barricade",
+                    "Warden's Cracked Shield Rack",
+                    "Cold Hearth & Ration Crate",
+                    "Tattered Vigil Banner"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_beacon_belfry",
+                  "name": "Windswept Soul-Lantern Turret",
+                  "props": [
+                    "Unlit Pale-Silver Beacon Brazier",
+                    "Shadowlands Horizon Parapet",
+                    "Raven-Messenger Perch",
+                    "Inscribed Warding Bell"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "realm_fantasy_underworld",
+      "name": "The Underworld",
+      "realm_kind": "plane",
+      "is_primary_realm": false,
+      "is_hidden": false,
+      "has_local_safe_hub": false,
+      "portal_icon": "🌑",
+      "zones": [
+        {
+          "id": "zone_underworld_chasm",
+          "name": "Underworld Chasm",
+          "is_frontier": true,
+          "theme": "Bioluminescent Subterranean Abyssal Realm",
+          "features": "Vast subterranean caverns, glowing fungal forests, underground dark lakes, and ancient drow stone architecture.",
+          "sensory": "Echoing drips of water in massive hollows, soft cyan and violet glow of giant mushrooms, cool damp air, and the scurrying of chitinous beasts.",
+          "primary_locations": [
+            {
+              "id": "loc_subterranean_city",
+              "name": "Deep Underworld Enclave",
+              "sub_locations": [
+                {
+                  "id": "sub_enclave_market",
+                  "name": "Luminescent Fungal Bazaar",
+                  "props": [
+                    "Carved Basalt Cavern Pylons",
+                    "Giant Glowing Spore-Cap Stalls",
+                    "Silk-Draped Alchemy Counters",
+                    "Bioluminescent Beetle Lanterns"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_stalactite_spire",
+                  "name": "Hanging Stalactite Noble Spire",
+                  "props": [
+                    "Web-And-Chain Suspension Bridge",
+                    "Carved Obsidian Spire Salon",
+                    "Spider-Silk Velvet Cushions",
+                    "Subterranean Chasm Overlook"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "loc_abyssal_ferry",
+              "name": "Subterranean Sunless Lake & Pier",
+              "sub_locations": [
+                {
+                  "id": "sub_sunless_pier",
+                  "name": "Black-Stone Ferryman's Wharf",
+                  "props": [
+                    "Slick Obsidian Quay Steps",
+                    "Blind-Fish Lantern Post",
+                    "Moored Bone-Proved Skiff",
+                    "Echoing Stalagmite Shore"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_sunken_monolith",
+                  "name": "Mid-Lake Phosphor Island",
+                  "props": [
+                    "Ancient Subterranean Obelisk",
+                    "Lapping Ink-Black Waves",
+                    "Glowing Blind-Salamander Pools",
+                    "Forgotten Deep-Dwarf Chest"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "zone_ancient_dungeon",
+          "name": "Ancient Dungeon Complex",
+          "is_frontier": true,
+          "theme": "Multi-Level Stone Labyrinth & Trap Chambers",
+          "features": "Heavy iron-banded doors, stone-tiled corridors laced with ancient pressure plates, vaulted treasury vaults, and monster holding pens.",
+          "sensory": "Flickering wall torches casting long shadows, smell of stale air and old blood, the heavy scrape of moving stone traps, and distant monstrous growls.",
+          "primary_locations": [
+            {
+              "id": "loc_dungeon_antechamber",
+              "name": "Upper Trap Galleries & Antechamber",
+              "sub_locations": [
+                {
+                  "id": "sub_antechamber_hall",
+                  "name": "Portcullis Entry & Explorer Camp",
+                  "props": [
+                    "Mossy Stone Stairwell Descent",
+                    "Heavy Iron Counterweight Winch",
+                    "Looted Explorer Bedrolls",
+                    "Chalk Labyrinth Markings"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_pendulum_corridor",
+                  "name": "Swinging-Blade & Rune Gallery",
+                  "props": [
+                    "Slotted Pendulum-Scythe Walls",
+                    "Scorched Pressure-Plate Tiles",
+                    "Crumbling Skeleton Alcoves",
+                    "Disarming Lever Niche"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "loc_boss_chamber",
+              "name": "Sanctum of the Ancient Guardian",
+              "sub_locations": [
+                {
+                  "id": "sub_boss_threshold",
+                  "name": "Runed Seal Doors & Vestibule",
+                  "props": [
+                    "Colossal Bronze Relief Portico",
+                    "Flickering Blue Brazier Pillars",
+                    "Ancient Warning Stele",
+                    "Shattered Adventurer Shields"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_boss_arena",
+                  "name": "Guardian's Vault & Treasure Dais",
+                  "props": [
+                    "Circular Runic Battle Arena",
+                    "Gilded Treasure Hoard Dais",
+                    "Dormant Golem Pedestal",
+                    "Sky-Shaft Light Beam"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "zone_cave_network",
+          "name": "Deep Cave Network",
+          "is_frontier": true,
+          "theme": "Natural Crystal Caverns & Subterranean Tunnels",
+          "features": "Towering glittering crystal geodes, narrow crawlspaces, roaring underground waterfalls, and deep mineral veins.",
+          "sensory": "Roar of subterranean rivers, sparkling light refracting through raw gemstones, cold dripping dampness, and mineral-rich air.",
+          "primary_locations": [
+            {
+              "id": "loc_crystal_grotto",
+              "name": "Crystal Geode Grotto",
+              "sub_locations": [
+                {
+                  "id": "sub_grotto_mouth",
+                  "name": "Prism Cavern Archway",
+                  "props": [
+                    "Glittering Quartz Tunnel Mouth",
+                    "Giant Amethyst Crystal Clusters",
+                    "Refracted Torchlight Pools",
+                    "Miner's Abandoned Pickaxe"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_underground_river",
+                  "name": "Subterranean Riverbank & Falls",
+                  "props": [
+                    "Rushing Underground Waterfall",
+                    "Smooth Blind-Cavefish Shallows",
+                    "Echoing Limestone Ledge",
+                    "Glowing Cave-Moss Bank"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "loc_echoing_mineshaft",
+              "name": "Forgotten Deep-Vein Mines",
+              "sub_locations": [
+                {
+                  "id": "sub_mine_timber",
+                  "name": "Timber-Shored Cart Tunnel",
+                  "props": [
+                    "Rotted Timber Support Beams",
+                    "Rusted Iron Ore-Cart & Rails",
+                    "Unlit Brass Carbide Lanterns",
+                    "Collapsed Side Adit"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_mithril_seam",
+                  "name": "Flooded Mithril Seam Pit",
+                  "props": [
+                    "Silver-Glinting Mithril Rockface",
+                    "Rope Pulley & Wooden Winch",
+                    "Ankle-Deep Cold Seepage",
+                    "Locked Foreman's Explosives Box"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "realm_portals": [
+    {
+      "from_node_id": "sub_excavated_portal",
+      "to_node_id": "sub_antechamber_hall",
+      "edge_type": "planar_portal",
+      "travel_minutes": 15,
+      "is_bidirectional": 1,
+      "is_locked": 1,
+      "skill_check_type": "INT",
+      "skill_check_dc": 10,
+      "label": "Unseal the Sunken Planar Gate to The Underworld"
+    },
+    {
+      "from_node_id": "sub_sacred_moonwell",
+      "to_node_id": "sub_grotto_mouth",
+      "edge_type": "leyline_spirit_passage",
+      "travel_minutes": 12,
+      "is_bidirectional": 1,
+      "is_locked": 0,
+      "is_hidden_portal": true,
+      "label": "Slip Through the Moonwell Leyline Passage"
+    }
+  ]
+}

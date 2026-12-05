@@ -2,14 +2,14 @@ from __future__ import annotations
 import game_engine
 """
 Game engine: turns character/session/lorebook state into LLM prompts, and
-turns LLM JSON responses back into state updates. Glue between db.py,
-skill_check.py, namegen.py, image_client.py and llm_client.py.
+turns LLM JSON responses back into state updates. Glue between db,
+mechanics/system/skill_check.py, content/namegen.py, media/image_client.py and llm_client.
 """
 
 import unicodedata
 import logging
 
-from scenario_data import is_nsfw_scenario, uses_nsfw_model  # static-check: ignore[unused-import]
+from content.scenario_data import is_nsfw_scenario, uses_nsfw_model  # static-check: ignore[unused-import]
 
 log = logging.getLogger(__name__)
 
@@ -19,9 +19,9 @@ log = logging.getLogger(__name__)
 
 
 
-from .keywords import *
-from .prompts import *
-from .schemas import *
+from .text.keywords import *
+from .prompts.system_prompts import *
+from .prompts.schemas import *
 
 MAX_CAMPAIGN_CHAPTERS = 10
 

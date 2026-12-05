@@ -1,0 +1,639 @@
+{
+  "zones": [
+    {
+      "id": "zone_city_center",
+      "name": "City Center & Megacorp Plaza",
+      "is_hub": true,
+      "theme": "Hyper-Secured Megacorp Monolith Center",
+      "features": "Gleaming chrome-and-glass skyscrapers, elevated mag-train skybridges, biometric security scanner gates, and manicured rooftop helipads.",
+      "sensory": "Pristine filtered air, cold blue ambient LED strips, the quiet hum of automated surveillance drones, and the rhythmic hiss of pressurized pneumatic doors.",
+      "primary_locations": [
+        {
+          "id": "loc_corp_tower",
+          "name": "Corporate Monolith Tower",
+          "sub_locations": [
+            {
+              "id": "sub_corp_lobby",
+              "name": "Atrium Security & Turnstiles",
+              "props": [
+                "Lobby Security Checkpoint",
+                "Millimeter-Wave Weapon Scanners",
+                "Towering Holo-Logo Waterfall",
+                "Armed Arasaka-Style Guard Desk"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_corp_server",
+              "name": "Sub-Level Counter-Intel Server Vault",
+              "props": [
+                "Liquid-Cooled Mainframe Racks",
+                "ICE-Shielded Netrunning Chair",
+                "Biometric Optic Scanner Pedestal",
+                "Fiber-Optic Floor Trench"
+              ],
+              "access_tier": "restricted"
+            },
+            {
+              "id": "sub_corp_boardroom",
+              "name": "120th-Floor Executive Boardroom",
+              "props": [
+                "Obsidian Monolith Conference Table",
+                "Floor-to-Ceiling Smog-Skyline Glass",
+                "Encrypted Holo-Telepresence Array",
+                "Decanter & Smart-Glass Credenza"
+              ],
+              "access_tier": "restricted"
+            }
+          ]
+        },
+        {
+          "id": "loc_sky_lounge",
+          "name": "Sky High VIP Lounge",
+          "sub_locations": [
+            {
+              "id": "sub_skylounge_bar",
+              "name": "Panoramic Cocktail Lounge",
+              "props": [
+                "Express Glass Elevator Foyer",
+                "Backlit Synth-Liquor Bar",
+                "Velvet Conversation Pit",
+                "Live Holographic Chanteuse Stage"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_skylounge_terrace",
+              "name": "Rain-Slicked Observation Terrace",
+              "props": [
+                "Frameless Neon-View Glass Rail",
+                "Heated Chrome Lounge Chairs",
+                "Privacy White-Noise Emitters",
+                "Champagne Drone Dock"
+              ]
+            },
+            {
+              "id": "sub_skylounge_helipad",
+              "name": "Corporate AV-4 Rooftop Helipad",
+              "props": [
+                "Illuminated AV Landing Circle",
+                "Armored Aerodyne Shuttle",
+                "Wind-Whipped Beacon Lights",
+                "Security Access Bulkhead"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_downtown",
+      "name": "Downtown Commercial Core",
+      "is_hub": true,
+      "theme": "High-Density Neon Commercial & Entertainment Hub",
+      "features": "Vibrant pedestrian malls, colossal 3D holographic advertisements, multi-tier skywalks, and high-end cyberware retail outlets.",
+      "sensory": "Pulsing electronic store jingles, neon lights washing over crowds in pink and cyan, smell of synthetic street coffee, and rushing air-car traffic.",
+      "primary_locations": [
+        {
+          "id": "loc_downtown_plaza",
+          "name": "Commercial Plaza Center",
+          "sub_locations": [
+            {
+              "id": "sub_cyber_plaza_court",
+              "name": "Holographic Koi Plaza & Maglev",
+              "props": [
+                "Maglev Escalator Concourse",
+                "Towering Holographic Koi Fountain",
+                "Synth-Ramen Kiosk Row",
+                "towering Megacorp Ad Pillars"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_flagship_tech",
+              "name": "Flagship Cyberware & Optics Showroom",
+              "props": [
+                "Spotlit Chrome Cyberdeck Pods",
+                "Kiroshi-Style Optic Test Mirrors",
+                "Smart-Weapon Display Glass",
+                "Automated Credchip Checkout"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_nightclub",
+          "name": "Neon Pulse Nightclub",
+          "sub_locations": [
+            {
+              "id": "sub_club_queue",
+              "name": "Bouncer Velvet-Rope Entryway",
+              "props": [
+                "Sound-Baffled Reinforced Entry Jamb",
+                "Cyber-Bouncer Weapon Check",
+                "UV Stamp & Coat Counter",
+                "Flickering Magenta Neon Tunnel"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_club_dancefloor",
+              "name": "Holo-Laser Dance Floor & DJ Cage",
+              "props": [
+                "Subwoofer-Vibrating Grate Floor",
+                "Suspended Chrome DJ Rig",
+                "Neon Synth-Cocktail Bar",
+                "Strobe & Fog Jets"
+              ]
+            },
+            {
+              "id": "sub_club_vip",
+              "name": "Soundproof Fixer VIP Mezzanine",
+              "props": [
+                "One-Way Tinted Glass Overlook",
+                "Sound-Dampened Leather Banquette",
+                "Encrypted Data-Drop Table",
+                "Private Bottle-Service Hatch"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_uptown_heights",
+      "name": "Uptown Heights & Penthouses",
+      "theme": "Luxurious High-Altitude Resident Enclave",
+      "features": "Private residential spires towering above the smog layer, private security checkpoints, glass-bottom sky pools, and automated luxury transit.",
+      "sensory": "Clean crisp high-altitude breeze, quiet luxury hum of private hover-limos, soft ambient lounge synth, and clear views of the stars above.",
+      "primary_locations": [
+        {
+          "id": "loc_luxury_penthouse",
+          "name": "Luxury Penthouse Suite",
+          "sub_locations": [
+            {
+              "id": "sub_penthouse_salon",
+              "name": "Double-Height Glass Salon & Bar",
+              "props": [
+                "Private Biometric Elevator Foyer",
+                "Top-Shelf Synth-Bourbon Bar",
+                "Sunken Designer Sofa Pit",
+                "Smart-Tint Skyline Wall"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_penthouse_bedroom",
+              "name": "Master Bedroom Suite",
+              "props": [
+                "Floating King Memory-Foam Bed",
+                "Smart-Glass Horizon Windows",
+                "Walk-In Ballistic Wardrobe",
+                "Rainfall Chromotherapy Shower"
+              ]
+            },
+            {
+              "id": "sub_penthouse_skyline_balcony",
+              "name": "Skyline Terrace Balcony",
+              "privacy_level": "semi_private",
+              "is_discreet": true,
+              "is_enclosed": 0,
+              "parent_sub_id": "sub_penthouse_bedroom",
+              "props": [
+                "Frameless Glass Balustrade",
+                "Heated Chrome Deck Lounger",
+                "Smog-Horizon Telescope",
+                "Champagne Chiller Pedestal"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_trauma_clinic_uptown",
+          "name": "Platinum Trauma & Bioware Spa",
+          "sub_locations": [
+            {
+              "id": "sub_platinum_foyer",
+              "name": "Marble Concierge & Recovery Lounge",
+              "props": [
+                "Whisper-Quiet Security Airlock",
+                "White Leather Lounge Pods",
+                "Bespoke Synth-Skin Catalog",
+                "Oxygen-Infused Water Bar"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_platinum_suite",
+              "name": "Zero-Scar Nanotech Surgical Suite",
+              "props": [
+                "Robotic Precision Surgical Halo",
+                "Cryo-Recovery Immersion Tank",
+                "Cloned-Organ Cryo-Lockbox",
+                "Vitals Holoscreen"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_slums_lower_wards",
+      "name": "Slums & Lower Wards",
+      "is_hub": true,
+      "theme": "Dystopian High-Density Lower Wards & Red-Light Alleyways",
+      "features": "Towering brutalist tenement stacks, tangled overhead power conduits, narrow rain-slicked backstreets, and neon-lit street food stalls.",
+      "sensory": "Flickering holographic billboards reflecting in oily puddles, heavy synthwave bass thumping through walls, sirens wailing in the smog, and the smell of ozone and synthetic street noodles.",
+      "primary_locations": [
+        {
+          "id": "loc_noodle_bar",
+          "name": "Street Noodle Bar",
+          "sub_locations": [
+            {
+              "id": "sub_noodle_counter",
+              "name": "Rain-Curtained Street Counter",
+              "props": [
+                "Plastic Rain-Flap Curtains",
+                "Steaming Broth Vat & Neon Stools",
+                "Sizzling Synth-Pork Wok",
+                "Flickering Kanji Neon Sign"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_fixer_booth",
+              "name": "Curtained Fixer's Back Alcove",
+              "props": [
+                "Beaded Curtain Partition",
+                "Scuffed Vinyl Banquette",
+                "Signal-Jammer Pucks",
+                "Payphone & Cred-Slot"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_ripperdoc_clinic",
+          "name": "Back-Alley Ripperdoc Clinic",
+          "sub_locations": [
+            {
+              "id": "sub_ripper_waiting",
+              "name": "Buzzer-Locked Intake Vestibule",
+              "props": [
+                "Armored Intercom Buzzer Unit",
+                "Cracked Linoleum Waiting Bench",
+                "Painkiller Vending Dispenser",
+                "Flickering Neon Cross"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_ripper_theater",
+              "name": "Basement Cybernetic Operating Bay",
+              "props": [
+                "Hydraulic Cybernetic Operating Chair",
+                "Articulated Laser-Scalpel Arm",
+                "Sterilizer Tray & Anesthesia Rig",
+                "Multi-Screen Neural Monitor"
+              ]
+            },
+            {
+              "id": "sub_ripper_vault",
+              "name": "Scavenged Chrome & Bioware Locker",
+              "props": [
+                "Chilled Secondhand Cyber-Limb Racks",
+                "Locked Military-Grade Chip Safe",
+                "Solder & Micro-Optic Workbench",
+                "Bio-Hazard Disposal Drum"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_neon_alley",
+          "name": "Backstreet Neon Alley",
+          "sub_locations": [
+            {
+              "id": "sub_alley_passage",
+              "name": "Steam-Choked Market Laneway",
+              "props": [
+                "Tangled Overhead Fiber-Cables",
+                "Overflowing Cyber-Scrap Dumpster",
+                "Illegal Braindance Stall",
+                "Fire-Escape Drop Ladder"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_smuggler_garage",
+              "name": "Shutter-Locked Smuggler Bay",
+              "props": [
+                "Armored Smuggler's Hover-Van",
+                "Rolled-Down Graffiti Steel Shutter",
+                "Contraband Weapon Crates",
+                "Signal-Scrambled Comms Laptop"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_player_safehouse",
+          "name": "Player's Megabuilding Safehouse",
+          "sub_locations": [
+            {
+              "id": "sub_safehouse_living",
+              "name": "Main Studio & Lounge Nook",
+              "props": [
+                "Reinforced Keypad Airlock",
+                "Synthetic Leather Lounge Couch",
+                "Burrito-Vending Wall Slot",
+                "Rain-Streaked Megabuilding Window"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_safehouse_bunk",
+              "name": "Sleeping Alcove & Netrunning Rig",
+              "props": [
+                "Recessed Bunk Bed",
+                "Ice-Bath & Netrunning Chair",
+                "Sliding-Wall Weapon Stash",
+                "Workbench & Mirror"
+              ]
+            }
+          ],
+          "is_anomalous": false
+        }
+      ]
+    },
+    {
+      "id": "zone_industrial_docks",
+      "name": "Industrial Zone & Docks",
+      "is_frontier": true,
+      "theme": "Automated Heavy Manufacturing & Cargo Seaport",
+      "features": "Massive automated container cranes, heavy smelting foundries, toxic runoff canals, and fortified corporate logistics warehouses.",
+      "sensory": "Screech of heavy robotic gantry cranes, intense heat from blast furnaces, chemical runoff stench, and rhythmic thumping of cargo transports.",
+      "primary_locations": [
+        {
+          "id": "loc_cargo_dock",
+          "name": "Automated Cargo Terminal",
+          "sub_locations": [
+            {
+              "id": "sub_cargo_maze",
+              "name": "Stacked Container Labyrinth",
+              "props": [
+                "Razor-Wire Weighbridge Barrier",
+                "Towering Rusty Shipping Containers",
+                "Puddle-Strewn Pavement",
+                "Industrial Floodlight Tower"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_crane_cabin",
+              "name": "High Gantry Crane Control Cab",
+              "props": [
+                "Rusted Catwalk Ladder",
+                "Panoramic Dockyard Control Console",
+                "Overridden Manifest Terminal",
+                "Sniper Vantage Catwalk"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_cyber_foundry",
+          "name": "Decommissioned Droid Assembly Plant",
+          "sub_locations": [
+            {
+              "id": "sub_foundry_floor",
+              "name": "Dormant Assembly Conveyor Hall",
+              "props": [
+                "Pried Corrugated Steel Shutter",
+                "Dormant Heavy Robot Welders",
+                "Overhead Gantry Crane Track",
+                "Spilled Hydraulic Fluid Puddle"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_foundry_office",
+              "name": "Foreman's Glass Mezzanine",
+              "props": [
+                "Bullet-Cracked Overlook Glass",
+                "Offline Factory Mainframe",
+                "Gang Stash Footlocker",
+                "Emergency Power Breaker"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_city_outskirts",
+      "name": "City Outskirts & Badlands",
+      "is_frontier": true,
+      "theme": "Arid Wasteland Beyond the City Walls",
+      "features": "Towering perimeter defense walls with auto-turrets, abandoned solar arrays, junked vehicle dumps, and nomad encampments.",
+      "sensory": "Howling hot winds carrying gritty dust, glaring desert sun, smell of burning fuel and rust, and the distant skyline of the city glowing on the horizon.",
+      "primary_locations": [
+        {
+          "id": "loc_nomad_camp",
+          "name": "Nomad Clan Encampment",
+          "sub_locations": [
+            {
+              "id": "sub_nomad_circle",
+              "name": "Dust-Whipped Convoy Circle",
+              "props": [
+                "Armored Buggy Perimeter",
+                "Oil-Drum Campfire & Folding Chairs",
+                "Solar-Tarp Canvas Pavilions",
+                "Cold Synth-Beer Cooler"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_nomad_garage",
+              "name": "Mobile Tuning Garage & Comms Rig",
+              "props": [
+                "winch-Lifted Nitro Muscle Car",
+                "Makeshift Long-Range Radio Mast",
+                "Tool Chest & Fuel Jerrycans",
+                "Drone Repair Table"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_border_checkpoint",
+          "name": "Megacity Customs & Border Wall",
+          "sub_locations": [
+            {
+              "id": "sub_border_lanes",
+              "name": "Floodlit Inspection Lanes",
+              "props": [
+                "Concrete Jersey Barriers",
+                "Automated Turret Stanchions",
+                "Vehicle X-Ray Gantry",
+                "Smuggler's Drainage Culvert"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_border_office",
+              "name": "Customs Detention & Manifest Post",
+              "props": [
+                "Bulletproof Bribe Window",
+                "Impounded Contraband Cage",
+                "Border Radar Terminal",
+                "Holding Bench"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_rural_outpost",
+      "name": "Outlying Rural Town",
+      "theme": "Semi-Automated Agri-Town Beyond City Limits",
+      "features": "Massive bio-dome greenhouses, roadside motels, dusty gas stations, and small local diner bars.",
+      "sensory": "Hum of greenhouse climate controls, smell of synthetic fertilizer and dusty pavement, warm desert breeze, and quiet peace.",
+      "primary_locations": [
+        {
+          "id": "loc_rural_diner",
+          "name": "Highway Roadside Diner",
+          "sub_locations": [
+            {
+              "id": "sub_diner_counter",
+              "name": "Neon Chrome Dining Counter",
+              "props": [
+                "Chrome Dining Counter & Stools",
+                "Countertop Order Bell",
+                "Grease-Stained Sizzle Griddle",
+                "Highway Radio & Flystrip"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_diner_lot",
+              "name": "Gravel Rig-Parking & Payphone",
+              "props": [
+                "Flickering Motel-Diner Pylon Sign",
+                "Idling Long-Haul Semi Rigs",
+                "Dusty Satellite Payphone",
+                "Vending Ice Chest"
+              ]
+            },
+            {
+              "id": "sub_diner_corner_booths",
+              "name": "Neon Vinyl Corner Booths",
+              "privacy_level": "semi_private",
+              "is_discreet": true,
+              "is_enclosed": 1,
+              "parent_sub_id": "sub_diner_counter",
+              "props": [
+                "Red-Vinyl Corner Seating Booth",
+                "Laminated Dessert Menu",
+                "Flickering Table Jukebox",
+                "Salt-Crusted Window Blind"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_sunset_motel",
+          "name": "Dust-Bowl Neon Motel",
+          "sub_locations": [
+            {
+              "id": "sub_motel_walkway",
+              "name": "2nd-Floor Balcony & Office",
+              "props": [
+                "Rusted Walkway Railing",
+                "Flickering Ice Machine",
+                "Peeling Turquoise Stucco",
+                "Security Camera Housing"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_motel_room_9",
+              "name": "Curtained Room 9 Hideout",
+              "props": [
+                "Sagging Queen Bed",
+                "Peeling Floral Wallpaper",
+                "Burner-Deck & Suitcase on Desk",
+                "Crackling CRT Television"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_nature_reserve",
+      "name": "Corporate Nature Reserve",
+      "theme": "Bio-Engineered Domed Forest Sanctuary",
+      "features": "Giant geodesic glass dome enclosing engineered redwood trees, artificial waterfalls, sensor-monitored wildlife, and VIP walking paths.",
+      "sensory": "Synthesized pine breeze, gentle rush of filtered waterfalls, soft chirping of cyber-birds, and pristine clean air.",
+      "primary_locations": [
+        {
+          "id": "loc_dome_pavilion",
+          "name": "Bio-Dome Central Pavilion",
+          "sub_locations": [
+            {
+              "id": "sub_dome_walkway",
+              "name": "Climatized Rainforest Walkway",
+              "props": [
+                "Pressurized Bio-Seal Airlock",
+                "Artificial Waterfall Viewing Deck",
+                "Cloned Redwood & Fern Canopy",
+                "Sun-Lamp Geodesic Dome"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_dome_lab",
+              "name": "Genetic Seed-Bank & Research Lab",
+              "props": [
+                "Cryogenic Seed-Bank Cylinders",
+                "Gene-Sequencing Workstation",
+                "Fluorescent Hydroponic Vats",
+                "Sterile Specimen Freezer"
+              ],
+              "access_tier": "restricted"
+            }
+          ]
+        },
+        {
+          "id": "loc_exec_retreat_villa",
+          "name": "Secluded Corporate Retreat Lodge",
+          "sub_locations": [
+            {
+              "id": "sub_villa_veranda",
+              "name": "Cedar Veranda & Koi Garden",
+              "props": [
+                "Drone-Patrolled Bamboo Fence",
+                "Stepping-Stone Koi Pond",
+                "Polished Cedar Decking",
+                "Stone Lantern Sensor Nodes"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_villa_tea_suite",
+              "name": "Sound-Shielded Negotiation Suite",
+              "props": [
+                "Plush Futon Platform",
+                "Sound-Damping Cedar Screens",
+                "Cast-Iron Tea Service Table",
+                "Bonsai Hologram Display"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

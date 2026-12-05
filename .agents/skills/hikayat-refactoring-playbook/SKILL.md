@@ -14,13 +14,13 @@ Follow this runbook whenever decomposing large logic modules (`~800–1,500+` li
 - **Decompose by lifecycle role**: Split around cohesive domain boundaries (`constants.py`, `repository.py`, `resolver.py`, `formatting.py`, or UI subcomponents/hooks) rather than arbitrary byte caps or `from ... import *`.
 - **Enforce 4-layer dependency direction** (`tests/test_codebase_contracts.py`):
   - Layer 3 `db/` must **never** import `services/`, `api/`, or `cogs/`.
-  - Layer 2 `mechanics/` must **never** add new imports of delivery frameworks (`discord`, `fastapi`, `cogs`, `api`).
+  - Layer 2 `mechanics/` must **never** import delivery frameworks (`discord`, `fastapi`, `cogs`, `api`).
 
 ---
 
 ## 2. Python File -> Package (`__init__.py`) Split Rules
 1. **Facade & Submodule Re-Exports**:
-   - Re-export every public symbol AND every test/caller-imported `_` private helper at the package root (`db/__init__.py`, `game_engine/__init__.py`, `llm_client/__init__.py`, or router facades like `api/codex_phone/__init__.py` exporting `codex_phone_router` for `server.py`).
+   - Re-export every public symbol AND every test/caller-imported `_` private helper at the package root (`db/__init__.py`, `game_engine/__init__.py`, `llm_client/__init__.py`, or router facades like `api/routes/codex_phone/__init__.py` exporting `router` for `api/routes/__init__.py` & `server.py`).
    - Run `python scripts/run_tests.py agent tests/test_codebase_contracts.py` right after splitting so any broken `db.*`, `game_engine.*`, `llm_client.*`, or `self.cog.*` call resolves immediately.
 2. **Live Mutable Proxy Forwarding**:
    - Whenever submodules read mutable globals (such as `llm_client._http_client`, `llm_client._embed_http_client`, `llm_client._nsfw_http_client`, or `db.DB_PATH`), install `db/core/module_proxy.py` (`install_submodule_proxy`) or accessor syncing so monkeypatching package globals in `tests/conftest.py` propagates live (`test_module_proxies_preserve_submodule_bindings_on_patch_and_delattr`).
@@ -33,7 +33,7 @@ Follow this runbook whenever decomposing large logic modules (`~800–1,500+` li
 - **Follow Established Decomposition Patterns**:
   - Hooks: `web/src/hooks/useGameSession.js` -> `web/src/hooks/session/{useSessionSocket,useTurnTransport,useSceneImagePoll}.js`.
   - Views: `web/src/views/GameView.jsx` -> `GameViewModals.jsx`, `GameLeftDrawerContent.jsx`, `GameTopLeftControls.jsx`.
-  - Feature Panels/Modals: `CodexPanel.jsx` -> `Codex{Characters,Factions,Agenda,Lore}Tab.jsx`; `PhoneModal.jsx` -> `usePhone{Social,Commerce}Controllers.js`, `PhonePhotoLightbox.jsx`.
+  - Component Tree & Feature Panels (`web/src/components/`): keep top-level folders limited to `ActionPanel/`, `Common/`, `Modals/` (all standalone overlay modals consolidated here), `Phone/` (`PhoneModal.jsx` -> `usePhone{Social,Commerce}Controllers.js`, `PhonePhotoLightbox.jsx`), `Sidebar/` (`WorldOutcomeSidebar.jsx` and `TacticalActionDock.jsx` at root, with domain subfolders `Sidebar/{codex,contacts,quests,character}/` e.g. `CodexPanel.jsx` -> `Codex{Characters,Factions,Agenda,Lore}Tab.jsx`), and `StoryFeed/`.
 - **Preserve UX & Contract Tests**:
   - Wire new overlay modals through `web/src/hooks/useEscapeLayer.js` for deterministic LIFO Escape dismissal.
   - Run source-scanning UI contract suites (`tests/test_ui_audit_contracts.py`, `tests/test_special_actions_overhaul.py`) after moving JSX markup between files.

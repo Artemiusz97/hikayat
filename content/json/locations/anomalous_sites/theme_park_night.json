@@ -1,0 +1,125 @@
+{
+  "loc_theme_park": {
+    "site_id": "loc_theme_park",
+    "zone_id": "zone_seaside_beach",
+    "parent_facility_id": null,
+    "name": "Theme Park & Amusement Resort",
+    "site_type": "theme_park_night",
+    "threat_grade": 5,
+    "threat_grade_roman": "V",
+    "element": "aether",
+    "horror_subgenre": "Carnival Nightmare / Mascot Body Horror",
+    "ahs_night_only": false,
+    "turn1_grace": false,
+    "entrance_id": "loc_tp_main_midway",
+    "deepest_id": "loc_tp_midnight_carousel",
+    "sub_ids": [
+      "loc_tp_main_midway",
+      "loc_tp_coaster_plaza",
+      "loc_tp_ferris_wheel",
+      "loc_tp_water_lagoon",
+      "loc_tp_haunted_mansion",
+      "loc_tp_mirror_labyrinth",
+      "loc_tp_midnight_carousel"
+    ],
+    "epicenter_ids": [
+      "loc_tp_mirror_labyrinth",
+      "loc_tp_midnight_carousel"
+    ],
+    "name_keywords": [
+      "theme park",
+      "amusement park",
+      "amusement resort",
+      "carnival",
+      "mirror labyrinth",
+      "hall of mirrors",
+      "midnight carousel",
+      "reversed calliope"
+    ],
+    "daytime_cordon_sensory": "By bright coastal daylight, families queue past popcorn stalls under cheerful calliope speakers—yet the Hall of Mirrors and 10-PM Carousel remain cordoned behind velvet rope and Bureau safety tape. Through tinted glass glint faint fiberglass mascot teeth and a motionless brass calliope that hums faintly under noon sun.",
+    "base_horror_sensory": "The moment 10:00 PM chimes clear the gates, carnival neon bleeds bruised violet through coastal fog. Hollow-eyed fiberglass mascot husks stalk wet midway puddles with heavy unnatural joints; unpowered coaster cars rattle fifty feet overhead packed tight with rigid weeping silhouettes; midway cotton-candy drums spin damp pale sinew-threads, and inside the Hall of Mirrors your reflection stops blinking first.",
+    "gore_horror_sensory": "Worn fiberglass mascot seams split wetly open along necklines to expose stitched human jawbones whispering jingles; carousel poles gleam slick with warm arterial axle-grease dripping onto chipped wooden teeth, while stray children's raincoats puddle dark crimson beneath empty bumper-car bays.",
+    "witching_peak_sensory": "WITCHING PEAK (00:00–03:00): Midnight coastal fog turns pitch-black past the midway bulbs. Every ride runs backward at once—the Giant Ferris Wheel groans in reverse while tall crowned carnival anomalies step straight out from between the mirror frames.",
+    "pacified_sensory": "",
+    "crowd_stillness_prose": "All daytime park-goers and ride operators have vanished behind emergency shutters; only flickering midway bulbs, backward-looping calliope notes, and scraping fiberglass steps echo across coastal mist.",
+    "domain_rule": {
+      "id": "carnival_calliope_madness",
+      "name": "Carnival Calliope Madness",
+      "hazard_type": "carnival_cognitohazard",
+      "hp_drain": 0,
+      "mp_drain": 5,
+      "spatial_loop_dc": 13,
+      "spatial_loop_sub_ids": [
+        "loc_tp_mirror_labyrinth"
+      ],
+      "time_slip_min": 0,
+      "dc_penalty": 0,
+      "dc_penalty_stats": [],
+      "composure_shift": "uneasy",
+      "wet_flag": false,
+      "mitigation_elements": [
+        "aether",
+        "electric"
+      ],
+      "mitigation_keywords": [
+        "aether",
+        "visor",
+        "ear",
+        "optilink",
+        "flare",
+        "compass",
+        "bell",
+        "charm"
+      ],
+      "hazard_cue": "Backward calliope chimes scrape steadily against psychic composure while mirror glass twists exits behind your back.",
+      "ambient_element_amp": 0.15,
+      "ambient_res_pct": 15,
+      "ambient_stat_bonus": {},
+      "ambient_summary": "Nightmare carnival distortion amplifies volatile aether projection during after-hours prowls."
+    },
+    "room_props": {
+      "loc_tp_main_midway": [
+        "Flickering Starlight Welcome Plinth & Cordoned Turnstiles",
+        "Candy-Floss Spinner Webbed With Damp Pale Threads",
+        "Hollow-Eyed Fiberglass Mascot Statue With Scratched Palms",
+        "Rainwater Fountain Frothing Cold Black Salt-Foam"
+      ],
+      "loc_tp_coaster_plaza": [
+        "Unpowered Giga-Coaster Track Groaning Overhead in Fog",
+        "Photo-Booth Screen Displaying Blurred Screaming Passengers",
+        "Fast-Pass Stanchions Bent Inward Toward Empty Queues",
+        "Weeping Steel Coaster Pilings Trembling at Midnight"
+      ],
+      "loc_tp_ferris_wheel": [
+        "High-Voltage Ferris Wheel Drive Console Sparking Violet",
+        "Swaying Gondola Pods Heavy With Dark Unmoving Shapes",
+        "Wet Steel Loading Ramp Slick With Rust Condensation",
+        "Shattered Chaser Bulb Ring Buzzing Backward Cadences"
+      ],
+      "loc_tp_water_lagoon": [
+        "Dead Wave Pool Surging Dark Coastal Fog Waves Alone",
+        "Shadowed Lazy River Tunnel Echoing Quiet Splashes",
+        "Lockers Dripping Cold Saltwater Inside Dry Cabanas",
+        "Overturned Lifeguard Chair Wrapped in Pale Kelp"
+      ],
+      "loc_tp_haunted_mansion": [
+        "Doom-Buggy Track Clicking Through Cold Real Fog",
+        "Velvet Portrait Gallery Whose Eyes Dilate Under Flashlights",
+        "Maintenance Catwalk Stained With Fresh Shoe Prints",
+        "Pepper's-Ghost Mirror Pane Casting Extra Shadows"
+      ],
+      "loc_tp_mirror_labyrinth": [
+        "Velvet-Cordoned Entrance Draped in Bureau Safety Tape",
+        "Corridor of Three-Second-Delayed Smiling Reflections",
+        "Shattered Prism Dead-End Bleeding Cold Violet Mist",
+        "Cracked Gilded Fairground Mirror Missing One Frame"
+      ],
+      "loc_tp_midnight_carousel": [
+        "Cordoned Wrought-Iron Pavilion Gate Hummed by Static",
+        "Reversed Brass Calliope Organ Playing Backward Lullabies",
+        "Mirrored Carousel Center Drum Showing Wrong Carnival Crowds",
+        "Chipped Painted Steeds With Wet Red-Stained Bridle Teeth"
+      ]
+    }
+  }
+}

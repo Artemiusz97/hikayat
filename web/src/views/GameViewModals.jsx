@@ -5,9 +5,9 @@ import { LazyMount } from '../components/Common/MotionPrimitives';
 import { isAnomalousScenarioKey } from '../utils/session';
 
 const PhoneModal = lazy(() => import('../components/Phone/PhoneModal'));
-const MerchantModal = lazy(() => import('../components/Merchant/MerchantModal'));
-const SavesModal = lazy(() => import('../components/Saves/SavesModal'));
-const SettingsModal = lazy(() => import('../components/Settings/SettingsModal'));
+const MerchantModal = lazy(() => import('../components/Modals/MerchantModal'));
+const SavesModal = lazy(() => import('../components/Modals/SavesModal'));
+const SettingsModal = lazy(() => import('../components/Modals/SettingsModal'));
 const WorldMapModal = lazy(() => import('../components/Modals/WorldMapModal'));
 const TurnHistoryModal = lazy(() => import('../components/Modals/TurnHistoryModal'));
 const TimeSkipModal = lazy(() => import('../components/Modals/TimeSkipModal'));

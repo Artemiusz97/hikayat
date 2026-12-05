@@ -1,0 +1,1648 @@
+from __future__ import annotations
+
+import copy
+import re
+import time
+from typing import Any, Dict, List, Optional
+
+import db
+from mechanics.system import skill_check
+from game_engine.quests.quest_lifecycle import (
+    complete_remediation_bounty_if_linked,
+    evaluate_skipped_threatened_optionals,
+    resolve_chapter_transition,
+    sanitize_dossier_prose,
+)
+from mechanics.narrative.quests.campaign_spine import update_campaign_ending_axes
+from mechanics.narrative.quests.clues import evaluate_clue_deduction
+from mechanics.narrative.scene.dossier_compiler import format_venue_display
+from mechanics.narrative.quests.quest_engines import get_masked_climax_teaser, render_world_scar_spec
+from mechanics.narrative.quests.threat_clock import (
+    get_threat_clock_view,
+    get_threat_threshold_text,
+)
+from mechanics.world.locations.access_gate import get_node_effective_access_info
+from mechanics.world.events.engine import spawn_quest_world_scar
+
+
+def _safe_int_eq(val_a: Any, val_b: Any) -> bool:
+    try:
+        return val_a is not None and val_b is not None and int(val_a) == int(val_b)
+    except (ValueError, TypeError):
+        return False
+
+
+def _normalize_clue_graph_list(raw_cg: Any) -> List[Dict[str, Any]]:
+    if isinstance(raw_cg, dict):
+        items = raw_cg.get("nodes") if isinstance(raw_cg.get("nodes"), (list, tuple)) else list(raw_cg.values())
+    elif isinstance(raw_cg, (list, tuple)):
+        items = raw_cg
+    else:
+        return []
+    return [n for n in items if isinstance(n, dict)]
+
+
+def _normalize_lead_target_key(waypoint_or_lead: Dict[str, Any]) -> str:
+    raw = (
+        waypoint_or_lead.get("lead_id")
+        or waypoint_or_lead.get("target_npc")
+        or waypoint_or_lead.get("stage_label")
+        or waypoint_or_lead.get("title")
+        or f"stage_{waypoint_or_lead.get('stage_index', 1)}"
+    )
+    return str(raw).strip().lower()
+
+
+def resolve_caseboard_deduction(
+    session_id: int,
+    clue_a_id: int,
+    clue_b_id: Optional[int] = None,
+    user_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    """
+    Deterministic Logic Caseboard Pairing (Decision 16):
+    - Evaluates `clue_graph` edges deterministically (ZERO fake percentage RNG rolls!).
+    - Rejects red herrings cleanly without consuming genuine leads.
+    - Valid corroborating pairs unlock `climax_spec['is_unlocked'] = True`, reveal `twist_spec['is_discovered'] = True`,
+      synthesize a Breakthrough clue, and award `+50 XP`.
+    """
+    if not clue_a_id:
+        return {"is_valid": False, "title": "Missing Lead", "detail_text": "Select an initial evidence lead."}
+    # Folklore Recognition (-1 Stage 1 Clue Requirement, min 1) for previously Verified/Contained Codex entities
+    clue_a = db.get_session_clue_by_id(int(clue_a_id)) if clue_a_id else None
+    if clue_a and not clue_a.get("is_consumed"):
+        qid_rec = str(clue_a.get("quest_id") or "")
+        q_rec = db.get_quest_by_id(session_id, qid_rec) if qid_rec else None
+        if q_rec and ("anomaly_bp:" in str(q_rec.get("quest_notes") or "") or "anomaly_blueprint:" in str(q_rec.get("quest_notes") or "")):
+            try:
+                from mechanics.world.anomalies.anomaly_engine import parse_blueprint_from_notes
+                from mechanics.world.events.anomalous import reveal_anomaly_dossier
+                bp_rec = parse_blueprint_from_notes(str(q_rec.get("quest_notes") or ""))
+                uids_rec = db.get_session_participant_user_ids(session_id) or ([int(user_id)] if user_id else [])
+                if bp_rec and bp_rec.get("codex_id") and db.user_has_folklore_recognition(
+                    uids_rec, str(bp_rec["codex_id"]), session_id=session_id
+                ):
+                    dos_rec = db.get_quest_dossier(session_id, qid_rec)
+                    cg_rec = _normalize_clue_graph_list((dos_rec or {}).get("clue_graph"))
+                    is_rh = any(
+                        (n.get("clue_id") and _safe_int_eq(n["clue_id"], clue_a_id) and n.get("is_red_herring"))
+                        for n in cg_rec
+                    )
+                    if not is_rh and (not clue_b_id or _safe_int_eq(clue_a_id, clue_b_id)):
+                        rev_rec = reveal_anomaly_dossier(session_id, quest_id=qid_rec)
+                        bp_unm = rev_rec.get("blueprint") or bp_rec
+                        canon_nm = str(bp_unm.get("canonical_name") or bp_unm.get("name") or "Known Folklore Entity")
+                        if dos_rec:
+                            prev_c = dict(dos_rec.get("climax_spec") or {})
+                            climax_r = dict(prev_c)
+                            climax_r["is_unlocked"] = True
+                            db.unlock_climax_waypoint(session_id, qid_rec, str(climax_r.get("location") or ""), str(climax_r.get("true_culprit") or canon_nm))
+                            eff_t = int(db.infer_session_turn(db.get_session(session_id) or {}))
+                            if climax_r != prev_c:
+                                db.append_dossier_state_event(session_id, qid_rec, eff_t, "climax_spec", prev_c, climax_r)
+                            db.upsert_quest_dossier(session_id, qid_rec, climax_spec=climax_r, engaged_flag=1)
+                        unlocked_opts_r = []
+                        try:
+                            from game_engine.quests.quest_turn_resolver import unlock_hidden_quest_optional
+                            unlocked_opts_r = unlock_hidden_quest_optional(session_id, quest_id=qid_rec, trigger_source="clue_found")
+                        except Exception:
+                            pass
+                        cur_ch_r = int(db.get_session_chapter(session_id) or 1)
+                        title_r = f"Folklore Recognition: {canon_nm}"
+                        detail_r = f"Prior Codex knowledge immediately identified {canon_nm}'s signature from a single field clue!"
+                        synth_r = db.synthesize_deduction_clue(session_id, [int(clue_a_id)], title_r, detail_r, chapter=cur_ch_r)
+                        for uid_r in uids_rec:
+                            try:
+                                db.add_xp(int(uid_r), 50, session_id=session_id)
+                            except Exception:
+                                pass
+                        return {
+                            "is_valid": True,
+                            "folklore_recognition": True,
+                            "quest_id": qid_rec,
+                            "synthesized_clue_id": synth_r,
+                            "title": title_r,
+                            "detail_text": detail_r,
+                            "climax_unlocked": True,
+                            "unlocked_optionals": unlocked_opts_r,
+                            "xp_awarded": 50,
+                        }
+            except Exception:
+                pass
+
+    if clue_a and clue_a.get("is_consumed"):
+        return {
+            "is_valid": False,
+            "title": "Lead Already Consumed",
+            "detail_text": "This evidence lead was already consumed in a prior breakthrough.",
+        }
+
+    if not clue_b_id or (clue_b_id and int(clue_a_id) == int(clue_b_id)):
+        return {
+            "is_valid": False,
+            "title": "Folklore Recognition Required",
+            "detail_text": "Single-clue deduction requires prior Folklore Recognition (verified in Codex) for this entity.",
+        }
+
+    clue_b = db.get_session_clue_by_id(int(clue_b_id))
+    if not clue_a or not clue_b:
+        return {"is_valid": False, "title": "Missing Evidence", "detail_text": "One or both evidence records were not found."}
+    if clue_a.get("is_consumed") or clue_b.get("is_consumed"):
+        return {"is_valid": False, "title": "Already Synthesized", "detail_text": "One or both leads have already been consumed."}
+
+    qids_to_check = [q for q in (clue_a.get("quest_id"), clue_b.get("quest_id")) if q]
+    dossiers = (
+        [d for qid in dict.fromkeys(qids_to_check) if (d := db.get_quest_dossier(session_id, str(qid)))]
+        or db.get_session_quest_dossiers(session_id, status_stage="compiled")
+    )
+
+    for dos in dossiers:
+        cg = _normalize_clue_graph_list(dos.get("clue_graph"))
+        if not cg:
+            continue
+
+        def _match_node(clue_row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+            c_qid = str(clue_row.get("quest_id") or "").strip()
+            if c_qid and c_qid != str(dos.get("quest_id") or "").strip():
+                return None
+            raw_id = clue_row.get("id")
+            c_title = str(clue_row.get("title") or "").strip().lower()
+            for n in cg:
+                if _safe_int_eq(n.get("clue_id"), raw_id):
+                    return n
+                if str(n.get("title") or "").strip().lower() == c_title and c_title:
+                    return n
+            return None
+
+        node_a = _match_node(clue_a)
+        node_b = _match_node(clue_b)
+        if node_a or node_b:
+            is_a_rh = bool(node_a and (node_a.get("is_red_herring") or str(node_a.get("clue_tier") or "").lower() == "red_herring"))
+            is_b_rh = bool(node_b and (node_b.get("is_red_herring") or str(node_b.get("clue_tier") or "").lower() == "red_herring"))
+            if is_a_rh or is_b_rh:
+                return {
+                    "is_valid": False,
+                    "is_red_herring": True,
+                    "title": "Red Herring Rejected",
+                    "detail_text": "Cross-referencing exposes one of these items as an uncorroborated plant. Genuine leads remain unconsumed.",
+                    "xp_awarded": 0,
+                }
+            def _nodes_paired(na: Dict[str, Any], nb: Dict[str, Any], other_cid: Any) -> bool:
+                pw_raw = na.get("paired_with") if na.get("paired_with") is not None else na.get("pairs_with")
+                pw_list = pw_raw if isinstance(pw_raw, list) else ([pw_raw] if pw_raw is not None else [])
+                pw_strs = {str(x).strip() for x in pw_list if x is not None and str(x).strip()}
+                cand_strs = {
+                    str(nb.get("clue_key") or "").strip(),
+                    str(nb.get("clue_id") or "").strip(),
+                    str(other_cid or "").strip(),
+                } - {""}
+                return bool(pw_strs & cand_strs)
+
+            if node_a and node_b:
+                same_ck = bool(node_a.get("clue_key") and node_a.get("clue_key") == node_b.get("clue_key"))
+                if same_ck or node_a is node_b:
+                    continue
+                grp_a = str(node_a.get("corroboration_group") or dos["quest_id"]).strip()
+                grp_b = str(node_b.get("corroboration_group") or dos["quest_id"]).strip()
+                same_group = bool(grp_a and grp_b and grp_a == grp_b)
+                tier_a = str(node_a.get("clue_tier") or "").strip().lower()
+                tier_b = str(node_b.get("clue_tier") or "").strip().lower()
+                legacy_paired = _nodes_paired(node_a, node_b, clue_b_id) or _nodes_paired(node_b, node_a, clue_a_id)
+
+                if tier_a == "key_clue" and tier_b == "key_clue" and same_group and not legacy_paired:
+                    climax_ro = dos.get("climax_spec") or {}
+                    twist_ro = dos.get("twist_spec") or {}
+                    clk_ro = climax_ro.get("threat_clock") or {}
+                    return {
+                        "is_valid": True,
+                        "partial_corroboration": True,
+                        "shortcut_unlocked": False,
+                        "threat_clock_paused": bool(clk_ro.get("paused_by_breakthrough") or clk_ro.get("paused")),
+                        "quest_id": str(dos["quest_id"]),
+                        "title": "Corroborating Lead Confirmed",
+                        "detail_text": (
+                            "Both stage findings align along the same investigation chain. "
+                            "Pair either Key Clue with a Bonus or Optional corroborating lead to trigger a direct Breakthrough shortcut."
+                        ),
+                        "climax_unlocked": bool(climax_ro.get("is_unlocked")),
+                        "twist_revealed": bool(twist_ro.get("is_discovered")),
+                        "xp_awarded": 0,
+                    }
+
+                has_corroborator = same_group and ("corroborating" in (tier_a, tier_b))
+                if not (has_corroborator or legacy_paired):
+                    continue
+
+                qid = str(dos["quest_id"])
+                prev_climax = copy.deepcopy(dos.get("climax_spec") or {})
+                prev_twist = copy.deepcopy(dos.get("twist_spec") or {})
+                climax = copy.deepcopy(prev_climax)
+                twist = copy.deepcopy(prev_twist)
+                if has_corroborator or node_a.get("unlocks_climax") or node_b.get("unlocks_climax"):
+                    climax["is_unlocked"] = True
+                    climax["shortcut_unlocked"] = True
+                    climax["bypass_unlocked"] = True
+                    clr_locs = [str(x) for x in (climax.get("earned_clearance_locations") or []) if x]
+                    clx_l = str(climax.get("location") or "").strip()
+                    if clx_l and clx_l not in clr_locs:
+                        clr_locs.append(clx_l)
+                    climax["earned_clearance_locations"] = clr_locs
+                    m_stages = [dict(st) for st in (climax.get("main_stages") or []) if isinstance(st, dict)]
+                    has_explicit_climax = any(bool(s.get("is_climax_stage")) for s in m_stages)
+                    for idx_ms, st_item in enumerate(m_stages):
+                        is_clx = bool(st_item.get("is_climax_stage")) or (not has_explicit_climax and idx_ms == len(m_stages) - 1)
+                        if is_clx:
+                            st_item["status"] = "active"
+                        elif str(st_item.get("status") or "").lower() not in ("completed", "bypassed") and not st_item.get("completed"):
+                            st_item["status"] = "bypassed"
+                    climax["main_stages"] = m_stages
+                    clk_bt = dict(climax.get("threat_clock") or {})
+                    clk_bt["paused_by_breakthrough"] = True
+                    climax["threat_clock"] = clk_bt
+                    db.unlock_climax_waypoint(
+                        session_id,
+                        qid,
+                        str(climax.get("location") or ""),
+                        str(climax.get("true_culprit") or ""),
+                    )
+                if (has_corroborator or node_a.get("reveals_twist") or node_b.get("reveals_twist")) and twist.get("has_twist"):
+                    twist["is_discovered"] = True
+                sess_for_turn = db.get_session(session_id) or {}
+                eff_turn = int(db.infer_session_turn(sess_for_turn))
+                if climax != prev_climax:
+                    db.append_dossier_state_event(session_id, qid, eff_turn, "climax_spec", prev_climax, climax)
+                if twist != prev_twist:
+                    db.append_dossier_state_event(session_id, qid, eff_turn, "twist_spec", prev_twist, twist)
+                db.upsert_quest_dossier(
+                    session_id,
+                    qid,
+                    climax_spec=climax,
+                    twist_spec=twist,
+                    engaged_flag=1,
+                    sync_projection=True,
+                )
+                if twist.get("is_discovered") and twist.get("twist_type") == "client_culprit":
+                    cb_flip = dos.get("cast_bindings") or {}
+                    cli_flip = str((cb_flip.get("client") or {}).get("name") or "").strip() if isinstance(cb_flip.get("client"), dict) else ""
+                    if cli_flip and cli_flip.lower() != str(climax.get("true_culprit") or "").strip().lower():
+                        try:
+                            from mechanics.narrative.quests.chapter_plan import (
+                                apply_deterministic_downstream_restitch,
+                                schedule_restitch_downstream_quest_stages,
+                            )
+
+                            restitched_cb = apply_deterministic_downstream_restitch(
+                                session_id,
+                                qid,
+                                "twist_culprit_flip",
+                                {"new_culprit": cli_flip},
+                            )
+                            if restitched_cb:
+                                climax = dict(restitched_cb.get("climax_spec") or climax)
+                            schedule_restitch_downstream_quest_stages(
+                                session_id,
+                                qid,
+                                "twist_culprit_flip",
+                                {"new_culprit": cli_flip},
+                            )
+                        except Exception:
+                            pass
+                unlocked_opts = []
+                try:
+                    from game_engine.quests.quest_turn_resolver import unlock_hidden_quest_optional
+                    unlocked_opts = unlock_hidden_quest_optional(session_id, quest_id=qid, trigger_source="clue_found", turn_number=eff_turn)
+                except Exception:
+                    pass
+                q_chk_anom = db.get_quest_by_id(session_id, qid) or {}
+                if "anomaly_bp:" in str(q_chk_anom.get("quest_notes") or "") or "anomaly_blueprint:" in str(q_chk_anom.get("quest_notes") or ""):
+                    try:
+                        from mechanics.world.events.anomalous import reveal_anomaly_dossier
+                        reveal_anomaly_dossier(session_id, quest_id=qid)
+                    except Exception:
+                        pass
+
+                cur_ch = int(db.get_session_chapter(session_id) or 1)
+                conclusion = sanitize_dossier_prose(
+                    str(
+                        node_a.get("conclusion")
+                        or node_b.get("conclusion")
+                        or f"Corroborated evidence confirms the route to {climax.get('location') or 'the primary target'}."
+                    )
+                )
+                title_out = f"Breakthrough: {climax.get('true_culprit') or 'Confirmed Trail'}"
+                synth_id = db.synthesize_deduction_clue(
+                    session_id,
+                    [int(clue_a_id), int(clue_b_id)],
+                    title_out,
+                    conclusion,
+                    chapter=cur_ch,
+                )
+                for uid in (db.get_session_members(session_id) or ([int(user_id)] if user_id else [])):
+                    try:
+                        db.add_xp(int(uid), 50, session_id=session_id)
+                    except Exception:
+                        pass
+                clk_final = climax.get("threat_clock") or {}
+                return {
+                    "is_valid": True,
+                    "partial_corroboration": False,
+                    "shortcut_unlocked": bool(climax.get("shortcut_unlocked")),
+                    "threat_clock_paused": bool(clk_final.get("paused_by_breakthrough") or clk_final.get("paused")),
+                    "quest_id": qid,
+                    "synthesized_clue_id": synth_id,
+                    "title": title_out,
+                    "detail_text": conclusion,
+                    "climax_unlocked": bool(climax.get("is_unlocked")),
+                    "twist_revealed": bool(twist.get("is_discovered")),
+                    "unlocked_optionals": unlocked_opts,
+                    "xp_awarded": 50,
+                }
+
+    sess = db.get_session(session_id) or {}
+    scen_key = str(sess.get("scenario") or "fantasy")
+    is_valid, title, detail_text = evaluate_clue_deduction(clue_a, clue_b, scen_key=scen_key)
+    if not is_valid:
+        return {"is_valid": False, "title": title or "No Logical Link", "detail_text": detail_text, "xp_awarded": 0}
+
+    cur_ch = int(db.get_session_chapter(session_id) or 1)
+    synth_id = db.synthesize_deduction_clue(
+        session_id,
+        [int(clue_a_id), int(clue_b_id)],
+        title,
+        detail_text,
+        chapter=cur_ch,
+    )
+    for uid in (db.get_session_members(session_id) or ([int(user_id)] if user_id else [])):
+        try:
+            db.add_xp(int(uid), 50, session_id=session_id)
+        except Exception:
+            pass
+    return {
+        "is_valid": True,
+        "synthesized_clue_id": synth_id,
+        "title": title,
+        "detail_text": detail_text,
+        "xp_awarded": 50,
+    }
+
+
+def resolve_suspect_accusation(
+    session_id: int,
+    quest_id: str,
+    suspect_name: str,
+    mode: str = "private",
+    user_id: Optional[int] = None,
+    turn_number: Optional[int] = None,
+) -> Dict[str, Any]:
+    """
+    Private Confrontation vs. Formal Public Accusation (Decision 16):
+    - Correct culprit -> unlocks Climax confrontation + reveals twist if client/accomplice.
+    - Wrong suspect (`mode == 'private'`) -> `-5` rapport with suspect + `+1` `alert_level` (quest stays Active unless Alert maxes).
+    - Wrong suspect (`mode == 'formal'`) -> Quest `Failed` immediately + persistent `WorldScar`!
+    """
+    from game_engine.quests.quest_engine import apply_quest_failure_consequences
+
+    q = db.get_quest_by_id(session_id, quest_id)
+    dossier = db.get_quest_dossier(session_id, quest_id)
+    if not q or not dossier:
+        return {"success": False, "status_code": 404, "reason": "Quest dossier not found."}
+
+    sess = db.get_session(session_id) or {}
+    eff_turn = int(turn_number if turn_number is not None else db.infer_session_turn(sess))
+    climax = dict(dossier.get("climax_spec") or {})
+    twist = dict(dossier.get("twist_spec") or {})
+    true_culprit = str(climax.get("true_culprit") or "").strip()
+    accused_clean = str(suspect_name or "").strip()
+
+    if true_culprit and accused_clean.lower() == true_culprit.lower():
+        climax["is_unlocked"] = True
+        db.unlock_climax_waypoint(session_id, quest_id, str(climax.get("location") or ""), true_culprit)
+        if twist.get("has_twist"):
+            twist["is_discovered"] = True
+        db.upsert_quest_dossier(session_id, quest_id, engaged_flag=1, climax_spec=climax, twist_spec=twist)
+        return {
+            "success": True,
+            "correct": True,
+            "suspect": true_culprit,
+            "mode": mode,
+            "climax_unlocked": True,
+            "twist_discovered": bool(twist.get("is_discovered")),
+            "message": f"Confirmed! {true_culprit} is the true culprit—final confrontation unlocked.",
+        }
+
+    if str(mode or "private").strip().lower() == "private":
+        if accused_clean:
+            try:
+                db.update_relationship_score(session_id, accused_clean, delta_score=-5)
+            except Exception:
+                pass
+        prev_alert = int(dossier.get("alert_level") or 0)
+        max_alert = int(dossier.get("max_alert") or 4)
+        new_alert = min(max_alert, prev_alert + 1)
+        db.append_dossier_state_event(session_id, quest_id, eff_turn, "alert_level", prev_alert, new_alert)
+        db.upsert_quest_dossier(session_id, quest_id, engaged_flag=1, alert_level=new_alert)
+
+        if new_alert >= max_alert:
+            is_story = bool(q.get("is_story_quest"))
+            uids = [int(user_id)] if user_id else (db.get_session_members(session_id) or [])
+            if not is_story:
+                fail_res = apply_quest_failure_consequences(
+                    session_id, q, uids, reason="alert_peaked_wrong_accusations", session=sess
+                )
+                venue = str(climax.get("location") or sess.get("current_location") or "Underground Den")
+                scar_ev = spawn_quest_world_scar(
+                    session_id=session_id,
+                    source_quest_id=quest_id,
+                    scar_spec=render_world_scar_spec(
+                        engine=str(dossier.get("engine") or "SOCIAL_BROKERAGE"), venue_name=venue
+                    ),
+                    location_name=venue,
+                    turn_number=eff_turn,
+                )
+                db.append_dossier_state_event(session_id, quest_id, eff_turn, "quest_status", "Active", "Failed")
+                db.append_dossier_state_event(
+                    session_id, quest_id, eff_turn, "outcome_tier", str(dossier.get("outcome_tier") or ""), "failure"
+                )
+                db.upsert_quest_dossier(session_id, quest_id, engaged_flag=1, outcome_tier="failure")
+                return {
+                    "success": True,
+                    "correct": False,
+                    "mode": "private",
+                    "quest_status": "Failed",
+                    "outcome_tier": "failure",
+                    "alert_level": new_alert,
+                    "max_alert": max_alert,
+                    "rapport_delta": -5,
+                    "world_scar": scar_ev,
+                    "failure_details": fail_res,
+                    "message": (
+                        f"{accused_clean} angrily denies the private accusation (-5 Rapport). Alert has peaked "
+                        f"({new_alert}/{max_alert})! The true culprit was tipped off and fled the district—investigation collapsed!"
+                    ),
+                }
+            else:
+                db.append_dossier_state_event(
+                    session_id, quest_id, eff_turn, "outcome_tier", str(dossier.get("outcome_tier") or ""), "pyrrhic"
+                )
+                db.upsert_quest_dossier(session_id, quest_id, engaged_flag=1, outcome_tier="pyrrhic")
+                return {
+                    "success": True,
+                    "correct": False,
+                    "mode": "private",
+                    "quest_status": "Active",
+                    "outcome_tier": "pyrrhic",
+                    "alert_level": new_alert,
+                    "max_alert": max_alert,
+                    "rapport_delta": -5,
+                    "message": (
+                        f"{accused_clean} denies the accusation (-5 Rapport). Alert has peaked ({new_alert}/{max_alert})! "
+                        f"The culprit has heavily fortified their position—the confrontation will be perilous!"
+                    ),
+                }
+
+        return {
+            "success": True,
+            "correct": False,
+            "mode": "private",
+            "quest_status": "Active",
+            "alert_level": new_alert,
+            "max_alert": max_alert,
+            "rapport_delta": -5,
+            "message": f"{accused_clean} angrily denies the private accusation (-5 Rapport, +1 Alert).",
+        }
+
+    uids = [int(user_id)] if user_id else (db.get_session_members(session_id) or [])
+    fail_res = apply_quest_failure_consequences(session_id, q, uids, reason="false_public_accusation", session=sess)
+    venue = str(climax.get("location") or sess.get("current_location") or "Tribunal")
+    scar_ev = spawn_quest_world_scar(
+        session_id=session_id,
+        source_quest_id=quest_id,
+        scar_spec=render_world_scar_spec(engine="SOCIAL_BROKERAGE", venue_name=venue),
+        location_name=venue,
+        turn_number=eff_turn,
+    )
+    db.append_dossier_state_event(session_id, quest_id, eff_turn, "quest_status", "Active", "Failed")
+    db.append_dossier_state_event(session_id, quest_id, eff_turn, "outcome_tier", dossier.get("outcome_tier", ""), "failure")
+    db.upsert_quest_dossier(session_id, quest_id, engaged_flag=1, outcome_tier="failure")
+    return {
+        "success": True,
+        "correct": False,
+        "mode": "formal",
+        "quest_status": "Failed",
+        "outcome_tier": "failure",
+        "world_scar": scar_ev,
+        "failure_details": fail_res,
+        "message": f"False formal accusation against {accused_clean} collapsed the case in public scandal!",
+    }
+
+
+def acquire_quest_macguffin(
+    session_id: int,
+    quest_id: str,
+    user_id: int,
+) -> Optional[Dict[str, Any]]:
+    """Spawns the quest's tangible `[ITEM_JSON]`/`[GEAR_JSON]` MacGuffin into player inventory with `is_quest_locked=1`."""
+    dossier = db.get_quest_dossier(session_id, quest_id)
+    if not dossier:
+        return None
+    t_item = dict(dossier.get("tangible_item") or {})
+    if not t_item.get("has_item") or t_item.get("disposition") not in ("unclaimed", None, ""):
+        return t_item
+
+    item_id = db.add_item(
+        int(user_id),
+        str(t_item["name"]),
+        str(t_item.get("item_type") or "Quest Item"),
+        str(t_item.get("effect_payload") or "[ITEM_JSON]{\"category\":\"artifact\"}"),
+        force=True,
+        is_quest_locked=1,
+        linked_quest_id=quest_id,
+    )
+    t_item["disposition"] = "acquired"
+    t_item["inventory_id"] = item_id
+    db.upsert_quest_dossier(session_id, quest_id, engaged_flag=1, tangible_item=t_item)
+    return t_item
+
+
+def resolve_quest_turn_in_or_betrayal(
+    session_id: int,
+    quest_id: str,
+    user_id: int,
+    disposition: str = "deliver",
+    party_user_ids: Optional[List[int]] = None,
+    current_location: str = "",
+    turn_number: Optional[int] = None,
+) -> Dict[str, Any]:
+    """
+    Context-Smart Turn-In, `2x` Twist Blackmail, Side-Switching & Tangible MacGuffin Agency (Decisions 12 & 17):
+    Supported `disposition`:
+    - `'deliver'`: Standard completion (`in_field` vs `direct_client` check).
+    - `'side_switch'`: Side with uncovered twist target (`twist_resolution`, `1.25x` gold).
+    - `'blackmail_client'`: Leverage uncovered client twist for `2x` hush-money gold.
+    - `'keep'`: Unlock & keep/equip/consume tangible MacGuffin (`is_quest_locked=0` + client betrayal fallout).
+    - `'destroy'`: Destroy dangerous MacGuffin.
+    - `'fence'`: Sell MacGuffin to black market (`fencing_gold` + `pending_retaliation` + `WorldScar`).
+    """
+    from game_engine.quests.quest_engine import apply_quest_failure_consequences
+
+    q = db.get_quest_by_id(session_id, quest_id)
+    dossier = db.get_quest_dossier(session_id, quest_id)
+    if not q or not dossier:
+        return {"success": False, "status_code": 404, "reason": "Quest or dossier not found."}
+
+    sess = db.get_session(session_id) or {}
+    eff_turn = int(turn_number if turn_number is not None else db.infer_session_turn(sess))
+    uids = list(party_user_ids or db.get_session_members(session_id) or [int(user_id)])
+    prev_item = dict(dossier.get("tangible_item") or {})
+    prev_twist = dict(dossier.get("twist_spec") or {})
+    prev_status = str(q.get("status") or "Active")
+    prev_tier = str(dossier.get("outcome_tier") or "")
+    prev_alert = int(dossier.get("alert_level") or 0)
+    t_item = dict(prev_item)
+    twist = dict(prev_twist)
+    econ = dict(dossier.get("contract_economy") or {})
+    t_rules = dict(dossier.get("turn_in_rules") or {})
+    climax = dict(dossier.get("climax_spec") or {})
+    client_npc = str(q.get("client_npc") or (dossier.get("cast_bindings") or {}).get("client", {}).get("name") or "")
+    base_gold = int(econ.get("base_gold") or q.get("reward_gold") or 50)
+    adv_paid = int(econ.get("upfront_advance_gold") or 0) if econ.get("advance_taken") else 0
+    base_xp = int(q.get("reward_xp") or 100)
+    disp = str(disposition or "deliver").strip().lower()
+
+    if prev_status.lower() in ("completed", "failed", "abandoned") or int(q.get("reward_claimed") or 0) == 1:
+        return {"success": False, "status_code": 400, "reason": "This contract has already been completed or closed."}
+
+    if disp == "deliver":
+        if q.get("is_story_quest"):
+            m_stages_chk = [ms for ms in (climax.get("main_stages") or []) if isinstance(ms, dict)]
+            non_climax_pending = any(
+                not ms.get("is_climax_stage") and str(ms.get("status") or "").lower() not in ("completed", "bypassed")
+                for ms in m_stages_chk
+            )
+            sub_objs_chk = q.get("sub_objectives") or []
+            sub_pending = bool(sub_objs_chk) and not db.is_quest_main_objectives_complete(sub_objs_chk)
+            if not climax.get("completed") and (non_climax_pending or sub_pending):
+                return {
+                    "success": False,
+                    "status_code": 400,
+                    "reason": "Main story stages must be completed before turning in this chapter objective.",
+                }
+        eff_loc = (current_location or str(sess.get("current_location") or "")).strip()
+        if t_rules.get("mode") == "direct_client" and eff_loc:
+            req_loc = str(q.get("client_location") or "").strip()
+            sess_npcs = [str(x).strip().lower() for x in (sess.get("current_npcs") or []) if x]
+            client_norm = client_npc.strip().lower() if client_npc else ""
+            client_present = bool(client_norm and any(client_norm in x or x in client_norm for x in sess_npcs))
+            if not client_present and req_loc and req_loc.lower() not in eff_loc.lower() and eff_loc.lower() not in req_loc.lower():
+                return {
+                    "success": False,
+                    "status_code": 400,
+                    "requires_client_return": True,
+                    "client_location": req_loc,
+                    "reason": f"Direct handoff required: return to {client_npc or 'the client'} at {req_loc}.",
+                }
+        if (
+            str(q.get("required_item") or "").strip()
+            and t_item.get("has_item")
+            and str(t_item.get("disposition") or "unclaimed").strip().lower() not in ("acquired", "delivered")
+        ):
+            return {
+                "success": False,
+                "status_code": 400,
+                "reason": "You must recover the quest item before delivering this contract.",
+            }
+        if t_item.get("has_item") and t_item.get("name"):
+            db.set_item_quest_lock(int(user_id), quest_id, locked=0, session_id=session_id)
+            db.remove_item_by_name(int(user_id), str(t_item["name"]), session_id=session_id)
+            t_item["disposition"] = "delivered"
+
+        net_gold = max(0, base_gold - adv_paid)
+        try:
+            from content.scenario_data import is_anomalous_incursions_scenario
+            from services.anomalous_containment_service import persist_anomalous_quest_containment
+            if is_anomalous_incursions_scenario(str(sess.get("scenario") or "")):
+                res_tax = persist_anomalous_quest_containment(session_id, q, int(user_id), party_user_ids=uids)
+                if res_tax.get("confiscate_gold"):
+                    net_gold = 0
+        except Exception:
+            pass
+        prev_climax = dict(climax)
+        if climax.get("main_stages"):
+            m_stages = [dict(ms) for ms in (climax.get("main_stages") or [])]
+            for ms in m_stages:
+                ms["status"] = "completed"
+                ms["completed"] = True
+            climax["main_stages"] = m_stages
+            climax["completed"] = True
+        with db.get_conn() as conn:
+            conn.execute("UPDATE quests SET status='Completed', reward_claimed=1, updated_at=? WHERE session_id=? AND quest_id=?", (time.time(), session_id, quest_id))
+        for uid in uids:
+            db.apply_hp_mp_delta(int(uid), gold_delta=net_gold, session_id=session_id)
+            db.add_xp(int(uid), base_xp, session_id=session_id)
+        if t_item != prev_item:
+            db.append_dossier_state_event(session_id, quest_id, eff_turn, "tangible_item", prev_item, t_item)
+        if climax != prev_climax:
+            db.append_dossier_state_event(session_id, quest_id, eff_turn, "climax_spec", prev_climax, climax)
+        db.append_dossier_state_event(session_id, quest_id, eff_turn, "quest_status", prev_status, "Completed")
+        db.append_dossier_state_event(session_id, quest_id, eff_turn, "outcome_tier", prev_tier, "clean_success")
+        saved_del = db.upsert_quest_dossier(session_id, quest_id, climax_spec=climax, tangible_item=t_item, outcome_tier="clean_success")
+        if climax.get("main_stages") or any(l.get("is_optional") for l in (dossier.get("leads_graph") or [])):
+            db.sync_quest_projection_from_dossier(session_id, quest_id, dossier=saved_del)
+        lifted_scars = complete_remediation_bounty_if_linked(session_id, quest_id, turn_number=eff_turn)
+        if not q.get("is_story_quest"):
+            evaluate_skipped_threatened_optionals(session_id, quest_id, dossier=saved_del, turn_number=eff_turn)
+        ch_res = resolve_chapter_transition(session_id, q, status="Completed", party_user_ids=uids) if q.get("is_story_quest") else None
+        return {
+            "success": True,
+            "disposition": "deliver",
+            "quest_status": "Completed",
+            "outcome_tier": "clean_success",
+            "gold_awarded": net_gold,
+            "xp_awarded": base_xp,
+            "lifted_world_scars": lifted_scars,
+            "chapter_transition": ch_res,
+        }
+
+    if disp == "side_switch":
+        if not (twist.get("has_twist") and twist.get("is_discovered") and twist.get("side_switch_available")):
+            return {"success": False, "status_code": 400, "reason": "No uncovered side-switch twist is available on this contract."}
+        if t_item.get("has_item") and t_item.get("name"):
+            db.set_item_quest_lock(int(user_id), quest_id, locked=0, session_id=session_id)
+            db.remove_item_by_name(int(user_id), str(t_item["name"]), session_id=session_id)
+            t_item["disposition"] = "delivered_to_twist_ally"
+        twist["sided_with_twist"] = True
+        payout = max(0, int(round(base_gold * 1.25)) - adv_paid)
+        try:
+            from content.scenario_data import is_anomalous_incursions_scenario
+            from services.anomalous_containment_service import persist_anomalous_quest_containment
+            if is_anomalous_incursions_scenario(str(sess.get("scenario") or "")):
+                res_tax = persist_anomalous_quest_containment(session_id, q, int(user_id), party_user_ids=uids)
+                if res_tax.get("confiscate_gold"):
+                    payout = 0
+        except Exception:
+            pass
+        xp_out = int(round(base_xp * 1.15))
+        with db.get_conn() as conn:
+            conn.execute("UPDATE quests SET status='Completed', reward_claimed=1, updated_at=? WHERE session_id=? AND quest_id=?", (time.time(), session_id, quest_id))
+        for uid in uids:
+            db.apply_hp_mp_delta(int(uid), gold_delta=payout, session_id=session_id)
+            db.add_xp(int(uid), xp_out, session_id=session_id)
+        if client_npc:
+            try:
+                db.update_relationship_score(session_id, client_npc, delta_score=-15)
+            except Exception:
+                pass
+        prev_climax_sw = dict(climax)
+        if climax.get("main_stages"):
+            m_stages_sw = [dict(ms) for ms in (climax.get("main_stages") or [])]
+            for ms in m_stages_sw:
+                ms["status"] = "completed"
+                ms["completed"] = True
+            climax["main_stages"] = m_stages_sw
+            climax["completed"] = True
+        if t_item != prev_item:
+            db.append_dossier_state_event(session_id, quest_id, eff_turn, "tangible_item", prev_item, t_item)
+        if climax != prev_climax_sw:
+            db.append_dossier_state_event(session_id, quest_id, eff_turn, "climax_spec", prev_climax_sw, climax)
+        db.append_dossier_state_event(session_id, quest_id, eff_turn, "twist_spec", prev_twist, twist)
+        db.append_dossier_state_event(session_id, quest_id, eff_turn, "quest_status", prev_status, "Completed")
+        db.append_dossier_state_event(session_id, quest_id, eff_turn, "outcome_tier", prev_tier, "twist_resolution")
+        saved_sw = db.upsert_quest_dossier(session_id, quest_id, climax_spec=climax, twist_spec=twist, tangible_item=t_item, outcome_tier="twist_resolution")
+        if climax.get("main_stages") or any(l.get("is_optional") for l in (dossier.get("leads_graph") or [])):
+            db.sync_quest_projection_from_dossier(session_id, quest_id, dossier=saved_sw)
+        ch_res_sw = None
+        if not q.get("is_story_quest"):
+            evaluate_skipped_threatened_optionals(session_id, quest_id, dossier=saved_sw, turn_number=eff_turn)
+        else:
+            update_campaign_ending_axes(session_id, turn_number=eff_turn, faction_pillar="reform", truth_stance="exposed")
+            ch_res_sw = resolve_chapter_transition(session_id, q, status="Completed", party_user_ids=uids)
+        return {
+            "success": True,
+            "disposition": "side_switch",
+            "quest_status": "Completed",
+            "outcome_tier": "twist_resolution",
+            "gold_awarded": payout,
+            "xp_awarded": xp_out,
+            "chapter_transition": ch_res_sw,
+        }
+
+    if disp == "blackmail_client":
+        if not (twist.get("has_twist") and twist.get("is_discovered") and twist.get("blackmail_available")):
+            return {"success": False, "status_code": 400, "reason": "Uncover incriminating client twist evidence before attempting blackmail."}
+        char = db.get_character(int(user_id), session_id=session_id) or {}
+        cha_val = int(char.get("cha", 5) or 5)
+        chk = skill_check.resolve_check(stat_name="CHA", stat_value=cha_val, requirement=6)
+        if chk.succeeded:
+            hush_gold = max(0, int(round(base_gold * float(twist.get("blackmail_multiplier") or 2.0))) - adv_paid)
+            twist["hush_money_claimed"] = True
+            prev_climax_bm = dict(climax)
+            if climax.get("main_stages"):
+                m_stages_bm = [dict(ms) for ms in (climax.get("main_stages") or [])]
+                for ms in m_stages_bm:
+                    ms["status"] = "completed"
+                    ms["completed"] = True
+                climax["main_stages"] = m_stages_bm
+                climax["completed"] = True
+            with db.get_conn() as conn:
+                conn.execute("UPDATE quests SET status='Completed', reward_claimed=1, updated_at=? WHERE session_id=? AND quest_id=?", (time.time(), session_id, quest_id))
+            db.apply_hp_mp_delta(int(user_id), gold_delta=hush_gold, session_id=session_id)
+            db.add_xp(int(user_id), base_xp, session_id=session_id)
+            if climax != prev_climax_bm:
+                db.append_dossier_state_event(session_id, quest_id, eff_turn, "climax_spec", prev_climax_bm, climax)
+            db.append_dossier_state_event(session_id, quest_id, eff_turn, "twist_spec", prev_twist, twist)
+            db.append_dossier_state_event(session_id, quest_id, eff_turn, "quest_status", prev_status, "Completed")
+            db.append_dossier_state_event(session_id, quest_id, eff_turn, "outcome_tier", prev_tier, "twist_resolution")
+            saved_bm = db.upsert_quest_dossier(session_id, quest_id, climax_spec=climax, twist_spec=twist, outcome_tier="twist_resolution")
+            if climax.get("main_stages") or any(l.get("is_optional") for l in (dossier.get("leads_graph") or [])):
+                db.sync_quest_projection_from_dossier(session_id, quest_id, dossier=saved_bm)
+            ch_res_bm = None
+            if not q.get("is_story_quest"):
+                evaluate_skipped_threatened_optionals(session_id, quest_id, dossier=saved_bm, turn_number=eff_turn)
+            else:
+                update_campaign_ending_axes(session_id, turn_number=eff_turn, faction_pillar="shadow", truth_stance="buried", lock_golden=True)
+                ch_res_bm = resolve_chapter_transition(session_id, q, status="Completed", party_user_ids=uids)
+            return {
+                "success": True,
+                "disposition": "blackmail_client",
+                "blackmail_succeeded": True,
+                "quest_status": "Completed",
+                "outcome_tier": "twist_resolution",
+                "gold_awarded": hush_gold,
+                "xp_awarded": base_xp,
+                "chapter_transition": ch_res_bm,
+            }
+        db.update_session(
+            session_id,
+            extra={
+                "pending_retaliation": {
+                    "quest_id": quest_id,
+                    "quest_title": q.get("title", "Contract"),
+                    "enemy_name": f"{client_npc or 'Client'}'s Enforcer",
+                    "origin_location": str(sess.get("current_location") or ""),
+                }
+            },
+        )
+        new_alert = min(int(dossier.get("max_alert") or 4), prev_alert + 2)
+        db.append_dossier_state_event(session_id, quest_id, eff_turn, "alert_level", prev_alert, new_alert)
+        db.upsert_quest_dossier(session_id, quest_id, alert_level=new_alert, engaged_flag=1)
+        return {
+            "success": True,
+            "disposition": "blackmail_client",
+            "blackmail_succeeded": False,
+            "quest_status": "Active",
+            "alert_level": new_alert,
+            "retaliation_queued": True,
+        }
+
+    if disp in ("keep", "fence", "destroy"):
+        if not t_item.get("has_item"):
+            return {"success": False, "status_code": 400, "reason": "This contract has no tangible MacGuffin item."}
+        if str(t_item.get("disposition") or "unclaimed").strip().lower() != "acquired":
+            return {"success": False, "status_code": 400, "reason": "Acquire the quest item before deciding how to dispose of it."}
+        item_name = str(t_item["name"])
+        db.set_item_quest_lock(int(user_id), quest_id, locked=0, session_id=session_id)
+
+        fenced_gold = 0
+        if disp == "fence":
+            db.remove_item_by_name(int(user_id), item_name, session_id=session_id)
+            fenced_gold = int(t_item.get("fencing_gold") or round(base_gold * 1.5))
+            db.apply_hp_mp_delta(int(user_id), gold_delta=fenced_gold, session_id=session_id)
+            t_item["disposition"] = "fenced"
+            t_item["pending_retaliation"] = True
+        elif disp == "destroy":
+            db.remove_item_by_name(int(user_id), item_name, session_id=session_id)
+            t_item["disposition"] = "destroyed"
+        else:
+            t_item["disposition"] = "kept"
+            t_item["is_quest_locked"] = 0
+            t_item["pending_retaliation"] = True
+
+        if disp == "destroy" and twist.get("twist_type") == "cursed_payload":
+            with db.get_conn() as conn:
+                conn.execute("UPDATE quests SET status='Completed', reward_claimed=1, updated_at=? WHERE session_id=? AND quest_id=?", (time.time(), session_id, quest_id))
+            db.add_xp(int(user_id), base_xp, session_id=session_id)
+            db.append_dossier_state_event(session_id, quest_id, eff_turn, "tangible_item", prev_item, t_item)
+            db.append_dossier_state_event(session_id, quest_id, eff_turn, "quest_status", prev_status, "Completed")
+            db.append_dossier_state_event(session_id, quest_id, eff_turn, "outcome_tier", prev_tier, "twist_resolution")
+            db.upsert_quest_dossier(session_id, quest_id, tangible_item=t_item, outcome_tier="twist_resolution")
+            return {
+                "success": True,
+                "disposition": "destroy",
+                "quest_status": "Completed",
+                "outcome_tier": "twist_resolution",
+                "gold_awarded": 0,
+                "xp_awarded": base_xp,
+            }
+
+        apply_quest_failure_consequences(session_id, q, uids, reason=f"macguffin_{disp}", session=sess)
+        if client_npc:
+            try:
+                db.update_relationship_score(session_id, client_npc, delta_score=-20)
+            except Exception:
+                pass
+        db.update_session(
+            session_id,
+            extra={
+                "pending_retaliation": {
+                    "quest_id": quest_id,
+                    "quest_title": q.get("title", "Contract"),
+                    "enemy_name": f"{client_npc or 'Syndicate'}'s Bounty Hunter",
+                    "origin_location": str(sess.get("current_location") or ""),
+                }
+            },
+        )
+        venue = str(climax.get("location") or sess.get("current_location") or "District")
+        scar_ev = spawn_quest_world_scar(
+            session_id=session_id,
+            source_quest_id=quest_id,
+            scar_spec=render_world_scar_spec(engine=str(dossier.get("engine") or "ACQUISITION_EXCHANGE"), venue_name=venue),
+            location_name=venue,
+            turn_number=eff_turn,
+        )
+        db.append_dossier_state_event(session_id, quest_id, eff_turn, "tangible_item", prev_item, t_item)
+        db.append_dossier_state_event(session_id, quest_id, eff_turn, "quest_status", prev_status, "Failed")
+        db.append_dossier_state_event(session_id, quest_id, eff_turn, "outcome_tier", prev_tier, "failure")
+        db.upsert_quest_dossier(session_id, quest_id, tangible_item=t_item, outcome_tier="failure")
+        return {
+            "success": True,
+            "disposition": disp,
+            "quest_status": "Failed",
+            "outcome_tier": "failure",
+            "gold_awarded": fenced_gold,
+            "retaliation_queued": True,
+            "world_scar": scar_ev,
+        }
+
+    return {"success": False, "status_code": 400, "reason": f"Unsupported disposition '{disposition}'."}
+
+
+def evaluate_schedule_curfew_and_coop_precedence(
+    session_id: int,
+    session: Optional[Dict[str, Any]],
+    actions: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """
+    Live NPC Schedules, Curfew Stealth Pivot, Phone Meetup Luring & Co-op Conflict Precedence (Decision 18):
+    - Detects `curfew_active` / `is_trespassing` via `access_gate` to unlock after-hours stealth (`HEIST_BREACH`).
+    - Detects active `commitments` Phone meetup luring for quest targets.
+    - Resolves simultaneous Co-op conflicts: destructive/attack actions break simultaneous dialogue negotiations
+      unless an ally explicitly intervenes and wins a `CHA`/`AGI` check.
+    """
+    sess = session or db.get_session(session_id) or {}
+    cur_node = str(sess.get("current_node_id") or sess.get("current_location") or "")
+    cur_day = int(sess.get("current_day", 1) or 1)
+    cur_min = int(sess.get("current_minute", 480) or 480)
+    scen = str(sess.get("scenario") or "")
+    access_info = (
+        get_node_effective_access_info(session_id, cur_node, current_day=cur_day, current_minute=cur_min, scen_key=scen)
+        if (session_id and cur_node)
+        else {}
+    )
+    curfew_stealth_open = bool(access_info.get("curfew_active") or access_info.get("is_trespassing"))
+
+    lured_npcs: List[str] = []
+    if session_id:
+        try:
+            for cm in (db.get_active_commitments(session_id) or []):
+                if str(cm.get("status") or "").lower() in ("active", "accepted", "arrived") and cm.get("npc_name"):
+                    lured_npcs.append(str(cm["npc_name"]))
+        except Exception:
+            pass
+
+    negotiation_broken = False
+    ally_intervened = False
+    if len(actions or []) > 1:
+        destructive_acts = [
+            a for a in actions
+            if isinstance(a, dict)
+            and (
+                str(a.get("intent") or "").lower() in ("combat", "attack", "hostile")
+                or any(w in str(a.get("label") or "").lower() for w in ("attack", "strike", "shoot", "stab", "smash", "detonate", "ambush"))
+            )
+        ]
+        social_acts = [
+            a for a in actions
+            if isinstance(a, dict)
+            and (
+                str(a.get("stat") or "").upper() == "CHA"
+                or str(a.get("intent") or "").lower() in ("dialogue", "persuade", "negotiate")
+            )
+        ]
+        if destructive_acts and social_acts:
+            intervention_acts = [
+                a for a in actions
+                if isinstance(a, dict)
+                and any(w in str(a.get("label") or "").lower() for w in ("intervene", "restrain", "hold back", "defuse", "stop"))
+                and (
+                    (hasattr(a.get("check"), "succeeded") and a["check"].succeeded)
+                    or (isinstance(a.get("check"), dict) and a["check"].get("succeeded"))
+                )
+            ]
+            if intervention_acts:
+                ally_intervened = True
+            else:
+                negotiation_broken = True
+
+    return {
+        "curfew_stealth_open": curfew_stealth_open,
+        "access_info": access_info,
+        "lured_meetup_npcs": lured_npcs,
+        "coop_negotiation_broken": negotiation_broken,
+        "coop_ally_intervened": ally_intervened,
+    }
+
+
+def redact_quest_for_fog_of_war(
+    session_id: int,
+    quest: Dict[str, Any],
+    reveal_all: bool = False,
+) -> Dict[str, Any]:
+    """
+    Diegetic Fog-of-War Quest Dict Sanitizer for REST/WebSocket/Discord adapters:
+    - Filters `is_discovered == False` Optionals out of BOTH `optional_objectives` and `sub_objectives`.
+    - Strips internal JSON tags and raw `DC`/`HP`/`MP` leaks via `sanitize_dossier_prose`.
+    - Hides locked `secret`-gate `true_culprit` and secret climax venue from `stages` / `main_objective`.
+    - Attaches `fow` (`build_fog_of_war_quest_payload`) and removes raw internal `dossier` blob.
+    """
+    q_out = dict(quest or {})
+    q_out.pop("_split_brain_checked", None)
+    dos = q_out.get("dossier")
+    fow = build_fog_of_war_quest_payload(session_id, q_out, dossier=dos, reveal_all=reveal_all)
+    q_out["fow"] = fow
+    q_out.pop("dossier", None)
+    q_out.pop("quest_notes", None)
+    q_out.pop("sub_objectives_json", None)
+    q_out.pop("anomaly_blueprint", None)
+    q_out.pop("anomaly_blueprint_json", None)
+
+    q_out["title"] = sanitize_dossier_prose(str(q_out.get("title") or ""))
+    q_out["objective"] = sanitize_dossier_prose(str(q_out.get("objective") or ""))
+    q_out["is_peak_chapter"] = bool(fow.get("is_peak_chapter"))
+    if q_out.get("is_story_quest"):
+        q_out["deadline_day"] = None
+        q_out["deadline_minute"] = None
+
+    raw_subs = list(q_out.get("sub_objectives") or [])
+    filtered_subs: List[Dict[str, Any]] = []
+    climax_unlocked = bool((fow.get("climax") or {}).get("is_unlocked", True))
+    sess_red = db.get_session(session_id) or {} if session_id else {}
+    lang_red = str(sess_red.get("narration_language") or sess_red.get("language") or "en").strip().lower() or "en"
+    masked_teaser_red = get_masked_climax_teaser(
+        str((dos or {}).get("engine") or q_out.get("engine") or "MYSTERY_CASE"),
+        (dos or {}).get("climax_spec") or {},
+        lang=lang_red,
+    )
+
+    for so in raw_subs:
+        if not isinstance(so, dict):
+            continue
+        if not reveal_all and bool(so.get("is_optional")) and not bool(so.get("is_discovered", True)):
+            continue
+        so_clean = dict(so)
+        so_clean["text"] = sanitize_dossier_prose(str(so_clean.get("text") or so_clean.get("label") or ""))
+        if so_clean.get("stakes_hint"):
+            so_clean["stakes_hint"] = sanitize_dossier_prose(str(so_clean["stakes_hint"]))
+        if so_clean.get("stages"):
+            clean_st: List[Dict[str, Any]] = []
+            tot_st = len(so_clean["stages"])
+            for idx_s, st in enumerate(so_clean["stages"]):
+                st_c = dict(st)
+                is_final_secret = (
+                    not bool(so_clean.get("is_optional"))
+                    and not climax_unlocked
+                    and not reveal_all
+                    and idx_s == tot_st - 1
+                )
+                if is_final_secret:
+                    st_c["stage_label"] = masked_teaser_red
+                    st_c["text"] = masked_teaser_red
+                    st_c["target_location"] = "Hidden Lair"
+                    if "static_target_location" in st_c:
+                        st_c["static_target_location"] = "Hidden Lair"
+                    if "effective_location" in st_c:
+                        st_c["effective_location"] = "Hidden Lair"
+                    st_c.pop("live_scheduled_location", None)
+                    st_c["target_npc"] = ""
+                    st_c["clue_sources"] = []
+                else:
+                    st_c["stage_label"] = sanitize_dossier_prose(str(st_c.get("stage_label") or st_c.get("text") or ""))
+                    st_c["text"] = st_c["stage_label"]
+                clean_st.append(st_c)
+            so_clean["stages"] = clean_st
+        so_clean.pop("waypoints", None)
+        filtered_subs.append(so_clean)
+
+    q_out["sub_objectives"] = filtered_subs
+    if fow.get("has_structured_objectives"):
+        q_out["has_structured_objectives"] = True
+        q_out["main_objective"] = fow.get("main_objective")
+        q_out["optional_objectives"] = fow.get("optional_objectives") or []
+        if fow.get("main_objective") and (fow["main_objective"].get("stages") or []):
+            q_out["stages"] = fow["main_objective"]["stages"]
+    elif q_out.get("stages"):
+        q_out["stages"] = [
+            {
+                **dict(st),
+                "stage_label": sanitize_dossier_prose(str(st.get("stage_label") or st.get("text") or "")),
+                "text": sanitize_dossier_prose(str(st.get("text") or st.get("stage_label") or "")),
+            }
+            for st in q_out["stages"]
+            if isinstance(st, dict)
+        ]
+
+    if not climax_unlocked and not reveal_all:
+        climax_loc_raw = str(((dos or {}).get("climax_spec") or {}).get("location") or "").strip()
+        cur_tloc = str(q_out.get("target_location") or "").strip()
+        if cur_tloc and (
+            (climax_loc_raw and cur_tloc.lower() == climax_loc_raw.lower())
+            or not climax_unlocked
+            and not q_out.get("climax_ready")
+            and q_out.get("has_structured_objectives")
+            and len((fow.get("main_objective") or {}).get("stages") or []) > 0
+            and str(((fow.get("main_objective") or {}).get("stages") or [])[-1].get("status") or "").lower() == "active"
+        ):
+            q_out["target_location"] = "Hidden Lair"
+            if "static_target_location" in q_out:
+                q_out["static_target_location"] = "Hidden Lair"
+            if "effective_location" in q_out:
+                q_out["effective_location"] = "Hidden Lair"
+            q_out.pop("live_scheduled_location", None)
+            q_out["target_npc"] = ""
+        elif climax_loc_raw:
+            for loc_k in ("static_target_location", "effective_location"):
+                if str(q_out.get(loc_k) or "").strip().lower() == climax_loc_raw.lower():
+                    q_out[loc_k] = "Hidden Lair"
+            if str(q_out.get("live_scheduled_location") or "").strip().lower() == climax_loc_raw.lower():
+                q_out.pop("live_scheduled_location", None)
+
+    if q_out.get("waypoints"):
+        climax_loc_cmp = str(((dos or {}).get("climax_spec") or {}).get("location") or "").strip().lower()
+        total_main_st = len((fow.get("main_objective") or {}).get("stages") or [])
+        cleaned_wps: List[Dict[str, Any]] = []
+        for w in q_out["waypoints"]:
+            if not isinstance(w, dict):
+                continue
+            if not reveal_all and any(
+                isinstance(s, dict)
+                and int(s.get("id", -99)) == int(w.get("sub_obj_id", -98) if w.get("sub_obj_id") is not None else -98)
+                and not bool(s.get("is_discovered", True))
+                for s in raw_subs
+            ):
+                continue
+            w_c = dict(w)
+            is_locked_secret_wp = bool(
+                not climax_unlocked
+                and not reveal_all
+                and total_main_st > 0
+                and int(w_c.get("sub_obj_id", -1) if w_c.get("sub_obj_id") is not None else -1) == 0
+                and int(w_c.get("stage_index") or 0) >= total_main_st
+            )
+            leaks_climax_loc = bool(
+                not climax_unlocked
+                and not reveal_all
+                and climax_loc_cmp
+                and any(
+                    str(w_c.get(k) or "").strip().lower() == climax_loc_cmp
+                    for k in ("target_location", "static_target_location", "effective_location", "live_scheduled_location")
+                )
+            )
+            if is_locked_secret_wp or leaks_climax_loc:
+                if is_locked_secret_wp:
+                    w_c["stage_label"] = masked_teaser_red
+                w_c["target_location"] = "Hidden Lair"
+                w_c["static_target_location"] = "Hidden Lair"
+                w_c["effective_location"] = "Hidden Lair"
+                w_c.pop("live_scheduled_location", None)
+                w_c["target_npc"] = ""
+            cleaned_wps.append(w_c)
+        q_out["waypoints"] = cleaned_wps
+    return q_out
+
+
+def build_fog_of_war_quest_payload(
+    session_id: int,
+    quest: Dict[str, Any],
+    dossier: Optional[Dict[str, Any]] = None,
+    reveal_all: bool = False,
+    session: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Progressive Fog-of-War Serializer (Decision 10):
+    Exposes Main Objective stages, discovered `(Optional)` objectives (with role badge & 1-line `stakes_hint`),
+    Alert meter, Burned approaches, and Turn-In mode while hiding `is_discovered == False` optionals,
+    un-scouted enemy rosters, secret climax culprits, ending math, and undiscovered twists.
+    """
+    qid = str(quest.get("quest_id") or "")
+    dos = dossier if dossier is not None else (quest.get("dossier") or (db.get_quest_dossier(session_id, qid) if session_id and qid else None))
+    if not dos:
+        return {"dossier_stage": quest.get("dossier_stage") or "legacy", "has_structured_objectives": False}
+
+    stage = str(dos.get("status_stage") or quest.get("dossier_stage") or "pitch")
+    if stage == "pitch":
+        stub = dict(dos.get("pitch_stub") or {})
+        return {
+            "dossier_stage": "pitch",
+            "has_structured_objectives": False,
+            "engine": dos.get("engine") or stub.get("engine") or "",
+            "danger_tier": int(dos.get("danger_tier") or stub.get("danger_tier") or 1),
+            "public_pitch": sanitize_dossier_prose(str(stub.get("public_pitch") or quest.get("objective") or "")),
+            "client_npc": stub.get("client_npc") or quest.get("client_npc") or "",
+            "client_location": stub.get("client_location") or quest.get("client_location") or "",
+            "allows_upfront_advance": True,
+        }
+
+    climax = dict(dos.get("climax_spec") or {})
+    twist = dict(dos.get("twist_spec") or {})
+    t_item = dict(dos.get("tangible_item") or {})
+    t_rules = dict(dos.get("turn_in_rules") or {})
+    econ = dict(dos.get("contract_economy") or {})
+    burned_map = dict(dos.get("burned_approaches") or {})
+    climax_unlocked = bool(reveal_all or climax.get("gate_type") == "open" or climax.get("is_unlocked"))
+    twist_visible = bool(twist.get("has_twist") and (reveal_all or twist.get("is_discovered")))
+    raw_leads = list(dos.get("leads_graph") or [])
+    has_structured = bool(climax.get("main_stages") or any(isinstance(l, dict) and l.get("is_optional") for l in raw_leads))
+
+    visible_leads: List[Dict[str, Any]] = []
+    optional_objectives: List[Dict[str, Any]] = []
+    for ld in raw_leads:
+        if not reveal_all and not ld.get("is_discovered", True):
+            continue
+        t_key = _normalize_lead_target_key(ld)
+        burned_here = [str(x).upper() for x in (burned_map.get(t_key) or [])]
+        scouted = bool(reveal_all or ld.get("roster_scouted") or ld.get("roster_cleared"))
+        roster = list(ld.get("encounter_roster") or [])
+        approaches_out = [
+            {
+                "approach_id": a.get("approach_id"),
+                "stat": a.get("stat"),
+                "label": sanitize_dossier_prose(str(a.get("label") or "")),
+                "gold_cost": a.get("gold_cost", 0),
+                "after_hours_pivot": bool(a.get("after_hours_pivot")),
+                "burned": str(a.get("stat") or "").upper() in burned_here
+                or str(a.get("approach_id") or "").upper() in burned_here,
+            }
+            for a in (ld.get("approaches") or [])
+        ]
+        clean_title = sanitize_dossier_prose(str(ld.get("title") or ld.get("label") or ""))
+        clean_hint = sanitize_dossier_prose(str(ld.get("stakes_hint") or ""))
+        ld_status = str(ld.get("status") or "active")
+        lead_entry = {
+            "lead_id": ld.get("lead_id"),
+            "optional_id": ld.get("optional_id") or ld.get("lead_id"),
+            "sub_obj_id": ld.get("sub_obj_id"),
+            "is_optional": bool(ld.get("is_optional")),
+            "role": ld.get("role") or "aid",
+            "badge": sanitize_dossier_prose(str(ld.get("badge") or "")),
+            "stakes_hint": clean_hint,
+            "title": clean_title,
+            "flavor_note": sanitize_dossier_prose(str(ld.get("flavor_note") or "")),
+            "status": ld_status,
+            "lockout_reason": str(ld.get("lockout_reason") or ""),
+            "bonus_claimed": bool(ld.get("bonus_claimed")),
+            "target_npc": ld.get("target_npc") or "",
+            "target_location": ld.get("target_location") or "",
+            "approaches": approaches_out,
+            "has_combat_pack": len(roster) > 0,
+            "roster_scouted": scouted,
+            "roster_cleared": bool(ld.get("roster_cleared")),
+            "scouted_enemies": (
+                [{"name": sanitize_dossier_prose(str(e.get("name") or "")), "role": e.get("archetype") or e.get("tier_label") or "Hostile"} for e in roster]
+                if scouted and roster
+                else []
+            ),
+            "supports_phone_lure": bool(ld.get("supports_phone_lure")),
+        }
+        visible_leads.append(lead_entry)
+        if ld.get("is_optional"):
+            optional_objectives.append(
+                {
+                    "id": int(ld.get("sub_obj_id") or len(optional_objectives) + 1),
+                    "optional_id": ld.get("optional_id") or ld.get("lead_id"),
+                    "lead_id": ld.get("lead_id"),
+                    "is_optional": True,
+                    "role": str(ld.get("role") or "aid"),
+                    "badge": sanitize_dossier_prose(str(ld.get("badge") or f"Optional — {str(ld.get('role') or 'aid').title()}")),
+                    "title": clean_title,
+                    "text": clean_title,
+                    "stakes_hint": clean_hint,
+                    "flavor_note": sanitize_dossier_prose(str(ld.get("flavor_note") or "")),
+                    "status": ld_status,
+                    "completed": ld_status == "completed",
+                    "failed": ld_status == "failed",
+                    "bypassed": ld_status == "bypassed",
+                    "locked_out": ld_status == "locked_out",
+                    "lockout_reason": str(ld.get("lockout_reason") or ""),
+                    "bonus_claimed": bool(ld.get("bonus_claimed")),
+                    "target_npc": ld.get("target_npc") or "",
+                    "target_location": ld.get("target_location") or "",
+                    "approaches": approaches_out,
+                }
+            )
+
+    main_objective: Optional[Dict[str, Any]] = None
+    if has_structured:
+        raw_main_stages = list(climax.get("main_stages") or [])
+        wp_status_by_idx = {}
+        if session_id:
+            try:
+                for wp_row in (db.get_quest_waypoints(session_id, qid, sub_obj_id=0) or []):
+                    wp_status_by_idx[int(wp_row.get("stage_index") or 1)] = str(wp_row.get("status") or "").lower()
+            except Exception:
+                pass
+
+        fow_main_stages: List[Dict[str, Any]] = []
+        eff_sess_fow = session if session is not None else (db.get_session(session_id) if session_id else {})
+        cur_loc_fow = str((eff_sess_fow or {}).get("current_location") or "").strip()
+        lang_fow_ms = str((eff_sess_fow or {}).get("narration_language") or (eff_sess_fow or {}).get("language") or "en").strip().lower() or "en"
+        masked_climax_teaser = get_masked_climax_teaser(
+            str(dos.get("engine") or quest.get("engine") or "MYSTERY_CASE"),
+            climax,
+            lang=lang_fow_ms,
+        )
+        for idx_ms, ms in enumerate(raw_main_stages):
+            st_idx = int(ms.get("stage_index", idx_ms + 1) or (idx_ms + 1))
+            live_wp_stat = wp_status_by_idx.get(st_idx)
+            is_secret_climax = bool(ms.get("is_climax_stage") and not climax_unlocked and not reveal_all)
+            ms_stat = str(ms.get("status") or "locked")
+            if live_wp_stat in ("completed", "bypassed"):
+                ms_stat = live_wp_stat
+            elif live_wp_stat == "active" and ms_stat == "locked" and (not is_secret_climax or climax_unlocked):
+                ms_stat = "active"
+            ms_done = ms_stat.lower() in ("completed", "bypassed") or bool(ms.get("completed"))
+            ms_lbl = (
+                masked_climax_teaser
+                if is_secret_climax
+                else sanitize_dossier_prose(str(ms.get("stage_label") or ms.get("label") or ""))
+            )
+            sanitized_sources: List[Dict[str, Any]] = []
+            if not is_secret_climax and (ms_stat.lower() == "active" or ms_done or reveal_all):
+                for raw_src in (ms.get("clue_sources") or []):
+                    if not isinstance(raw_src, dict):
+                        continue
+                    src_stat = str(raw_src.get("status") or "open").lower()
+                    is_bonus = bool(raw_src.get("bonus"))
+                    if ms_done and not reveal_all and src_stat != "claimed" and not is_bonus:
+                        continue
+                    src_loc = str(raw_src.get("location") or "").strip()
+                    loc_disp = (
+                        format_venue_display(src_loc, style="badge")
+                        if src_loc and src_loc != "Hidden Lair"
+                        else src_loc
+                    )
+                    src_npc = str(raw_src.get("npc_name") or raw_src.get("npc") or "").strip()
+                    off_hours_fb = bool(raw_src.get("off_hours_fallback"))
+                    if (
+                        not off_hours_fb
+                        and src_stat == "open"
+                        and str(raw_src.get("kind") or "").lower() == "witness"
+                        and src_npc
+                        and session_id
+                        and cur_loc_fow
+                        and src_loc
+                    ):
+                        try:
+                            from mechanics.world.waypoints.matching import (
+                                check_location_matches_waypoint,
+                                is_waypoint_npc_present_in_scene,
+                            )
+                            if (
+                                check_location_matches_waypoint(cur_loc_fow, src_loc, session_id=session_id)
+                                and not is_waypoint_npc_present_in_scene(session_id, src_npc, session=eff_sess_fow)
+                            ):
+                                off_hours_fb = True
+                        except Exception:
+                            pass
+                    sanitized_sources.append(
+                        {
+                            "source_id": str(raw_src.get("source_id") or ""),
+                            "kind": str(raw_src.get("kind") or "item"),
+                            "location": src_loc,
+                            "location_display": loc_disp,
+                            "npc": src_npc,
+                            "label": sanitize_dossier_prose(str(raw_src.get("label") or "")),
+                            "approach_hint": sanitize_dossier_prose(str(raw_src.get("approach_hint") or "")),
+                            "stat": str(raw_src.get("stat") or ""),
+                            "status": src_stat,
+                            "bonus": is_bonus,
+                            "off_hours_fallback": off_hours_fb,
+                        }
+                    )
+            stage_payload: Dict[str, Any] = {
+                "stage_index": int(ms.get("stage_index", idx_ms + 1) or (idx_ms + 1)),
+                "stage_label": ms_lbl,
+                "text": ms_lbl,
+                "target_location": "Hidden Lair" if is_secret_climax else str(ms.get("target_location") or ""),
+                "target_npc": "" if is_secret_climax else str(ms.get("target_npc") or ""),
+                "status": ms_stat,
+                "completed": ms_done,
+                "bypassed": ms_stat.lower() == "bypassed",
+                "completion_trigger": str(ms.get("completion_trigger") or "action"),
+                "clue_sources": sanitized_sources,
+            }
+            if (ms_done or reveal_all) and ms.get("key_clue"):
+                raw_kc = ms.get("key_clue")
+                if isinstance(raw_kc, dict):
+                    kc_title = sanitize_dossier_prose(
+                        str(raw_kc.get("title") or raw_kc.get("label") or raw_kc.get("name") or "")
+                    )
+                    kc_lead = sanitize_dossier_prose(
+                        str(raw_kc.get("lead_text") or raw_kc.get("clue_text") or "")
+                    )
+                    stage_payload["key_clue"] = (
+                        f"{kc_title} — {kc_lead}"
+                        if (kc_title and kc_lead and kc_lead.lower() != kc_title.lower())
+                        else (kc_title or kc_lead)
+                    )
+                    stage_payload["key_clue_meta"] = {
+                        "title": kc_title,
+                        "lead_text": kc_lead,
+                        "clue_id": str(raw_kc.get("clue_id") or ""),
+                    }
+                else:
+                    stage_payload["key_clue"] = sanitize_dossier_prose(str(raw_kc or ""))
+            fow_main_stages.append(stage_payload)
+        cur_stage_obj = next((s for s in fow_main_stages if not s["completed"]), fow_main_stages[-1] if fow_main_stages else None)
+        all_main_done = bool(
+            climax.get("completed")
+            or climax.get("boss_defeated")
+            or (fow_main_stages and all(s["completed"] for s in fow_main_stages))
+        )
+        main_title = sanitize_dossier_prose(
+            str(climax.get("main_objective_text") or climax.get("label") or quest.get("objective") or quest.get("title") or "")
+        )
+        main_objective = {
+            "id": 0,
+            "is_optional": False,
+            "title": main_title,
+            "text": main_title,
+            "stages": fow_main_stages,
+            "current_stage": int(cur_stage_obj["stage_index"]) if cur_stage_obj else 1,
+            "total_stages": len(fow_main_stages),
+            "completed_stages": sum(1 for s in fow_main_stages if s["completed"]),
+            "completed": all_main_done,
+            "aid_dc_reduction": int(climax.get("aid_dc_reduction") or 0),
+            "bypass_unlocked": bool(climax.get("bypass_unlocked")),
+        }
+
+    suspect_pool: List[str] = []
+    cb = dos.get("cast_bindings") or {}
+    if reveal_all or climax_unlocked or twist_visible:
+        for r_key in ("target", "accomplice", "client", "informant"):
+            nm = (cb.get(r_key) or {}).get("name") if isinstance(cb.get(r_key), dict) else ""
+            if nm and nm not in suspect_pool:
+                suspect_pool.append(str(nm))
+    else:
+        known_npcs = set()
+        client_nm = (cb.get("client") or {}).get("name") if isinstance(cb.get("client"), dict) else ""
+        if client_nm:
+            known_npcs.add(str(client_nm).strip().lower())
+        for c in (db.get_session_clues(session_id) or []):
+            if c.get("linked_npc"):
+                known_npcs.add(str(c["linked_npc"]).strip().lower())
+        for ld in raw_leads:
+            if ld.get("is_discovered", True) and (
+                ld.get("status") in ("unlocked", "active", "completed") or ld.get("roster_cleared")
+            ):
+                tn = ld.get("target_npc")
+                if tn:
+                    known_npcs.add(str(tn).strip().lower())
+        for r_key in ("client", "informant", "target", "accomplice"):
+            nm = (cb.get(r_key) or {}).get("name") if isinstance(cb.get(r_key), dict) else ""
+            if nm and (r_key == "client" or str(nm).strip().lower() in known_npcs) and nm not in suspect_pool:
+                suspect_pool.append(str(nm))
+
+    sess_for_tc = session if isinstance(session, dict) else ((db.get_session(session_id) or {}) if session_id else {})
+    lang_for_tc = (
+        str(sess_for_tc.get("narration_language") or sess_for_tc.get("language") or "en").strip().lower()
+        or "en"
+    )
+    threat_clock_view = get_threat_clock_view(dos, session=sess_for_tc, quest=quest, lang=lang_for_tc)
+    climax_teaser_out = get_masked_climax_teaser(str(dos.get("engine") or quest.get("engine") or "MYSTERY_CASE"), climax, lang=lang_for_tc)
+
+    return {
+        "dossier_stage": "compiled",
+        "has_structured_objectives": has_structured,
+        "is_peak_chapter": bool(climax.get("is_peak_chapter")),
+        "engine": dos.get("engine") or "",
+        "family_tier": dos.get("family_tier") or "bounty",
+        "danger_tier": int(dos.get("danger_tier") or 1),
+        "alert_level": int(dos.get("alert_level") or 0),
+        "max_alert": int(dos.get("max_alert") or 4),
+        "threat_clock": threat_clock_view,
+        "engaged_flag": int(dos.get("engaged_flag") or 0),
+        "rescue_shield_used": int(dos.get("rescue_shield_used") or 0),
+        "outcome_tier": dos.get("outcome_tier") or "",
+        "main_objective": main_objective,
+        "optional_objectives": optional_objectives,
+        "leads": visible_leads,
+        "climax": {
+            "gate_type": climax.get("gate_type") or "open",
+            "is_unlocked": climax_unlocked,
+            "location": climax.get("location") if climax_unlocked else climax_teaser_out,
+            "masked_climax_teaser": climax_teaser_out,
+            "true_culprit": climax.get("true_culprit") if climax_unlocked else "",
+            "has_boss_encounter": climax.get("boss_sheet") is not None,
+            "boss_name": sanitize_dossier_prose(str((climax.get("boss_sheet") or {}).get("name") or "")) if climax_unlocked and climax.get("boss_sheet") else "",
+            "reinforcements_count": len(climax.get("reinforcements") or []),
+            "aid_dc_reduction": int(climax.get("aid_dc_reduction") or 0),
+            "bypass_unlocked": bool(climax.get("bypass_unlocked")),
+        },
+        "twist": (
+            {
+                "is_discovered": True,
+                "twist_type": twist.get("twist_type"),
+                "summary": sanitize_dossier_prose(str(twist.get("summary") or "")),
+                "side_switch_available": bool(twist.get("side_switch_available")),
+                "blackmail_available": bool(twist.get("blackmail_available")),
+            }
+            if twist_visible
+            else {"is_discovered": False}
+        ),
+        "tangible_item": (
+            {
+                "has_item": True,
+                "name": sanitize_dossier_prose(str(t_item.get("name") or "")),
+                "disposition": t_item.get("disposition"),
+                "is_quest_locked": int(t_item.get("is_quest_locked") or 0),
+                "fencing_gold": int(t_item.get("fencing_gold") or 0),
+            }
+            if t_item.get("has_item")
+            else {"has_item": False}
+        ),
+        "turn_in_rules": t_rules,
+        "contract_economy": {
+            "base_gold": int(econ.get("base_gold") or quest.get("reward_gold") or 0),
+            "advance_taken": bool(econ.get("advance_taken")),
+            "upfront_advance_gold": int(econ.get("upfront_advance_gold") or 0),
+            "bribes_spent_gold": int(econ.get("bribes_spent_gold") or 0),
+        },
+        "suspect_pool": suspect_pool,
+        "clue_pair_hints_available": len(dos.get("clue_graph") or []) >= 2,
+    }
+
+
+def build_fog_of_war_quest_prompt_block(
+    session_id: int,
+    session: Optional[Dict[str, Any]] = None,
+    in_intimate_scene: bool = False,
+) -> str:
+    """
+    Builds a compact, stat-leak-free narrator context block for active `QuestDossier` & `CampaignSpine`.
+    Strictly suppresses mid-act waypoint reminders during intimate acts (`in_intimate_scene=True`).
+    """
+    if not session_id or in_intimate_scene:
+        return ""
+
+    lines: List[str] = []
+    spine = db.get_campaign_spine(session_id)
+    cur_ch = int(db.get_session_chapter(session_id) or 1)
+    if spine:
+        ch_bp = (spine.get("chapters_blueprint") or {}).get(str(cur_ch)) or {}
+        pacing = sanitize_dossier_prose(str(ch_bp.get("pacing_directive") or ""))
+        peak_tag = " [PEAK SET-PIECE CHAPTER]" if ch_bp.get("is_peak") else ""
+        if pacing:
+            lines.append(f"[CAMPAIGN CHAPTER {cur_ch}{peak_tag} FOCUS]: {pacing}")
+
+    sess_obj = session if isinstance(session, dict) else ((db.get_session(session_id) or {}) if session_id else {})
+    lang_val = (
+        str(sess_obj.get("narration_language") or sess_obj.get("language") or "en").strip().lower()
+        or "en"
+    )
+
+    for q in (db.get_session_quests(session_id, status="Active") or [])[:4]:
+        dos = q.get("dossier")
+        if not dos or dos.get("status_stage") != "compiled":
+            continue
+        if dos.get("engine") == "INTIMATE_LIAISON" and in_intimate_scene:
+            continue
+        fow = build_fog_of_war_quest_payload(session_id, q, dossier=dos, reveal_all=False, session=sess_obj)
+        if fow.get("has_structured_objectives") and fow.get("main_objective"):
+            mo = fow["main_objective"]
+            cur_st_obj = next((s for s in (mo.get("stages") or []) if not s.get("completed")), None)
+            cur_st_lbl = (
+                cur_st_obj.get("stage_label")
+                if isinstance(cur_st_obj, dict) and cur_st_obj.get("stage_label")
+                else (mo.get("title") or "Final resolution")
+            )
+            open_src_hints: List[str] = []
+            if isinstance(cur_st_obj, dict):
+                for raw_src in (cur_st_obj.get("clue_sources") or []):
+                    if not isinstance(raw_src, dict) or str(raw_src.get("status") or "").lower() != "open":
+                        continue
+                    hint_txt = str(raw_src.get("approach_hint") or raw_src.get("label") or "").strip()
+                    prose_loc = format_venue_display(str(raw_src.get("location") or ""), style="prose")
+                    if hint_txt and prose_loc:
+                        open_src_hints.append(f"{hint_txt} ({prose_loc})")
+                    elif hint_txt:
+                        open_src_hints.append(hint_txt)
+            leads_part = f" | Open Clue Avenues: {'; '.join(open_src_hints[:3])}" if open_src_hints else ""
+            disc_opts = [
+                f"{opt['title']} [{str(opt.get('role') or 'aid').upper()}]"
+                for opt in (fow.get("optional_objectives") or [])
+                if opt.get("status") == "active"
+            ]
+            opt_part = f" | Optional Routes: {'; '.join(disc_opts[:2])}" if disc_opts else ""
+            twist_note = f" | Uncovered Twist: {fow['twist']['summary']}" if (fow.get("twist") or {}).get("is_discovered") else ""
+            lines.append(
+                f"- {sanitize_dossier_prose(q.get('title', 'Contract'))} "
+                f"(Main Stage: {cur_st_lbl}{leads_part}{opt_part}{twist_note})"
+            )
+            tc = fow.get("threat_clock")
+            if isinstance(tc, dict) and tc.get("enabled"):
+                filled = int(tc.get("filled") or 0)
+                if tc.get("engaged") and not tc.get("paused") and filled >= 2:
+                    hit_seg = 6 if filled >= 6 else (4 if filled >= 4 else 2)
+                    th_info = get_threat_threshold_text(hit_seg, lang_val)
+                    th_title = sanitize_dossier_prose(re.sub(r"\b\d+/\d+\b", "", str(th_info.get("title") or "")).strip())
+                    raw_dir = re.sub(r"^\[[^\]]+\]\s*:?\s*", "", str(th_info.get("directive") or "")).strip()
+                    clean_dir = sanitize_dossier_prose(re.sub(r"\b\d+/\d+\b", "", raw_dir).strip())
+                    lines.append(
+                        f"  [OPPOSITION PRESSURE — {th_title}]: {clean_dir}"
+                    )
+        else:
+            active_titles = [ld["title"] for ld in (fow.get("leads") or []) if ld.get("status") == "active"]
+            lead_summary = "; ".join(active_titles[:2]) if active_titles else "Ready for final resolution"
+            twist_note = f" | Uncovered Twist: {fow['twist']['summary']}" if (fow.get("twist") or {}).get("is_discovered") else ""
+            lines.append(
+                f"- {sanitize_dossier_prose(q.get('title', 'Contract'))} ({dos.get('engine')}): {lead_summary}{twist_note}"
+            )
+
+    return "\n".join(lines)
+
+
+format_fow_dossier_for_narrator = build_fog_of_war_quest_prompt_block
+
+
+def prune_completed_stage_choices(
+    choices: List[Dict[str, Any]],
+    waypoint_notices: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """Prunes choices targeting waypoint stages marked completed in waypoint_notices."""
+    if not choices or not waypoint_notices:
+        return choices
+
+    completed_stages = set()
+    for wn in waypoint_notices:
+        if isinstance(wn, dict):
+            wq = str(wn.get("quest_id") or "")
+            raw_wso = wn.get("sub_obj_id")
+            wso = str(raw_wso) if raw_wso is not None else ""
+            wst = wn.get("stage_completed") if wn.get("stage_completed") is not None else wn.get("completed_stage_index")
+            if wst is not None:
+                completed_stages.add((wq, wso, int(wst)))
+
+    if not completed_stages:
+        return choices
+
+    pruned = []
+    for c in choices:
+        if isinstance(c, dict):
+            cq = str(c.get("quest_id") or "")
+            raw_cso = c.get("sub_obj_id")
+            cso = str(raw_cso) if raw_cso is not None else ""
+            cst = c.get("stage_index")
+            if cst is not None and (cq, cso, int(cst)) in completed_stages:
+                continue
+        pruned.append(c)
+    return pruned
+

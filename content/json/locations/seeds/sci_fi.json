@@ -1,0 +1,939 @@
+{
+  "realms": [
+    {
+      "id": "realm_scifi_station",
+      "name": "{session_station}",
+      "realm_kind": "station",
+      "is_primary_realm": true,
+      "is_hidden": false,
+      "has_local_safe_hub": true,
+      "portal_icon": "🛰️",
+      "dock_node_id": "sub_hangar_deck",
+      "zones": [
+        {
+          "id": "zone_orbital_station",
+          "name": "Central Orbital Station",
+          "is_hub": true,
+          "theme": "Deep-Space Modular Orbital Station",
+          "features": "Multi-tiered circular promenade rings, reinforced titanium airlock bulkheads, busy commercial docking bays, and panoramic viewing cupolas overlooking the nebula.",
+          "sensory": "Low rhythmic vibration of life-support grav-plating, distant hum of sub-light thrusters, sanitized recycled air, and brilliant purple nebula glow streaming through transparent viewports.",
+          "primary_locations": [
+            {
+              "id": "loc_station_promenade",
+              "name": "Station Central Promenade",
+              "sub_locations": [
+                {
+                  "id": "sub_station_checkpoint",
+                  "name": "Customs Concourse & Security Arch",
+                  "props": [
+                    "Station Security Checkpoint",
+                    "Zero-Contraband Bioscanner",
+                    "Holomap Directory Spire",
+                    "earth-View Curved Viewport"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_station_bazaar",
+                  "name": "Galactic Trading Kiosks & Cantina",
+                  "props": [
+                    "Holographic Currency Converter",
+                    "Zero-G Spicers' Stalls",
+                    "Panoramic Curved Banquette",
+                    "Automated Synth-Drink Dispenser"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "loc_ship_dock",
+              "name": "Docking Ring Hangar Bay 4",
+              "sub_locations": [
+                {
+                  "id": "sub_hangar_deck",
+                  "name": "Pressurized Mag-Shield Landing Deck",
+                  "props": [
+                    "Blue Magnetic Containment Field",
+                    "Automated Fuel & Coolant Umbilicals",
+                    "Cargo Loader Mech",
+                    "Starship Mooring Clamps"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_dock_control",
+                  "name": "Flight-Deck Customs & Bay Control",
+                  "props": [
+                    "Elevated Transparisteel Control Pod",
+                    "Docking Clearance Console",
+                    "Spare Hyper-Coil Cage",
+                    "EVA Tool Locker"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "realm_scifi_vanguard",
+      "name": "The Vanguard Starship",
+      "realm_kind": "vessel",
+      "is_primary_realm": false,
+      "is_hidden": false,
+      "is_mobile_vessel": true,
+      "has_local_safe_hub": true,
+      "portal_icon": "🚀",
+      "bridge_node_id": "loc_bridge",
+      "airlock_node_id": "sub_vanguard_airlock",
+      "docked_realm_id": "realm_scifi_station",
+      "docked_node_id": "sub_hangar_deck",
+      "primary_locations": [
+        {
+          "id": "deck_vanguard_command",
+          "name": "Command & Flight Deck",
+          "sub_locations": [
+            {
+              "id": "loc_bridge",
+              "name": "Command Bridge",
+              "props": [
+                "Captain's Chair",
+                "Navigation Helm",
+                "Forward Armored Viewport",
+                "Tactical Threat Holotable"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_vanguard_astrogation",
+              "name": "Astrogation & Sensor Suite",
+              "props": [
+                "3D Sector Star-Chart Projector",
+                "Deep-Space Long-Range Scanner",
+                "Jump-Plot Computer",
+                "Probe Telemetry Rack"
+              ]
+            },
+            {
+              "id": "sub_vanguard_comms",
+              "name": "Communications & Turret Alcove",
+              "props": [
+                "Subspace Tight-Beam Array",
+                "Dorsal Turret Gunnery Seat",
+                "Encrypted Distress Beacon",
+                "Shield Harmonic Console"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "deck_vanguard_habitation",
+          "name": "Crew Habitation & Medbay Deck",
+          "sub_locations": [
+            {
+              "id": "sub_vanguard_lounge",
+              "name": "Crew Recreation Lounge & Galley",
+              "props": [
+                "Crew Recreation Lounge & Sofa",
+                "Food & Caf Ration Synthesizer",
+                "Holo-Chess Table",
+                "Starfield Blister Window"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "loc_crew_quarters",
+              "name": "Captain's Cabin & Crew Bunks",
+              "props": [
+                "Recessed Sonic Shower Head",
+                "Modular Bunk Slats",
+                "Footlocker Stash Pods",
+                "Vibration-Damping Bulkhead Pads"
+              ]
+            },
+            {
+              "id": "sub_vanguard_medbay",
+              "name": "Medbay & Cryo-Stasis Pods",
+              "props": [
+                "Automated Surgical Biobed",
+                "Frosted Cryo-Stasis Tubes",
+                "Med-Gel & Stim Dispensary",
+                "Quarantine Glass Partition"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "deck_vanguard_engineering",
+          "name": "Engineering & Hangar Deck",
+          "sub_locations": [
+            {
+              "id": "sub_vanguard_airlock",
+              "name": "Docking Airlock & Cargo Hold",
+              "props": [
+                "Dual-Seal Boarding Airlock",
+                "Mag-Clamped Cargo Crates",
+                "Smuggler's Deckplate Cache",
+                "Grav-Sled Jack"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "loc_engineering",
+              "name": "Hyperdrive Engineering Bay",
+              "props": [
+                "Hyperdrive Core",
+                "Mechanic's Workbench",
+                "Plasma Coolant Conduits",
+                "Diagnostic Oscilloscope"
+              ]
+            },
+            {
+              "id": "sub_vanguard_armory",
+              "name": "Armory & EVA Suit Locker Room",
+              "props": [
+                "Armored Zero-G EVA Suits",
+                "Biometric Pulse-Rifle Rack",
+                "Energy Cell Charger",
+                "Hull-Breach Patch Kit"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "realm_scifi_homeworld",
+      "name": "Homeworld Prime",
+      "realm_kind": "planet",
+      "is_primary_realm": false,
+      "is_hidden": false,
+      "has_local_safe_hub": true,
+      "portal_icon": "🌍",
+      "dock_node_id": "sub_spaceport_pad",
+      "zones": [
+        {
+          "id": "zone_homeworld_capital",
+          "name": "Homeworld Capital Metropolis",
+          "is_hub": true,
+          "theme": "Utopian Planetary Megacity & Senate Spire",
+          "features": "Towering crystalline spires rising above cloud layers, anti-gravity traffic lanes, grand planetary senate plazas, and vast terraformed botanical domes.",
+          "sensory": "Hum of repulsorlift engines, clean oxygenated air, warm golden sunlight reflecting off solar-glass monoliths, and chiming transit announcements.",
+          "primary_locations": [
+            {
+              "id": "loc_senate_plaza",
+              "name": "Planetary Senate Plaza",
+              "sub_locations": [
+                {
+                  "id": "sub_senate_esplanade",
+                  "name": "Marble Sky-Esplanade & Fountain",
+                  "props": [
+                    "Vaulted Marble Arcade",
+                    "Transcendent Plasma Fountain",
+                    "Polished Column Promenade",
+                    "Holographic Fleet Memorial"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_senate_rotunda",
+                  "name": "Grand Assembly Rotunda",
+                  "props": [
+                    "Floating Delegation Repulsor-Pods",
+                    "Chancellor's Central Podium",
+                    "Acoustic Projection Dome",
+                    "Diplomatic Gallery"
+                  ]
+                },
+                {
+                  "id": "sub_senate_reception",
+                  "name": "Diplomatic Envoy Salon",
+                  "props": [
+                    "Curved Synth-Silk Diplomatic Sofas",
+                    "Translucent Privacy Screen Partition",
+                    "Anti-Surveillance Damping Field",
+                    "Polished Platinum Refreshment Bar"
+                  ]
+                },
+                {
+                  "id": "sub_senate_sky_terrace",
+                  "name": "Sky-Garden Terrace",
+                  "privacy_level": "semi_private",
+                  "is_discreet": true,
+                  "is_enclosed": 0,
+                  "parent_sub_id": "sub_senate_reception",
+                  "props": [
+                    "Crystalline Sky-Garden Parapet",
+                    "Suspended Hydroponic Planters",
+                    "Heated Diplomatic Bench",
+                    "Panoramic Capital Telescope"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "loc_spaceport_central",
+              "name": "Planetary Gateway Spaceport",
+              "sub_locations": [
+                {
+                  "id": "sub_spaceport_customs",
+                  "name": "Interstellar Arrivals & Customs Hall",
+                  "props": [
+                    "Customs Holographic Inspection Terminal",
+                    "Luggage Bio-Scanner Conveyor",
+                    "Armored Security Turret Array",
+                    "Transit Stamp Validator"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_spaceport_pad",
+                  "name": "Heavy Orbital Landing Pad 9",
+                  "props": [
+                    "Scorched Ferrocrete Blast Pad",
+                    "Orbital Shuttle Boarding Ramp",
+                    "Fuel-Cell Bowser Rig",
+                    "Blast-Deflector Vanes"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "zone_homeworld_bio_preserve",
+          "name": "Homeworld Emerald Bio-Preserve",
+          "theme": "Floating biosphere domes spanning temperate rainforest terraces and orbital botanical reservoirs",
+          "features": "Terraced Arboretum Walkways, Orbital Sun-Mirrors, Hydroponic Aqueducts",
+          "atmosphere": "Warm misted canopy air scented with rain-soaked ferns and gentle circulation chimes",
+          "is_hub": false,
+          "primary_locations": [
+            {
+              "id": "loc_xenobotany_dome",
+              "name": "Xenobotany Conservatory Dome",
+              "is_entrance": true,
+              "sensory": "Filtered sunlight streams through pressurized glass ribs onto tiered misting basins.",
+              "sub_locations": [
+                {
+                  "id": "sub_conservatory_atrium",
+                  "name": "Spiral Canopy Atrium",
+                  "is_entrance": true,
+                  "props": [
+                    "Brass Hydrometer Stand",
+                    "Bioluminescent Fern Basin",
+                    "Glass Nutrient Piping",
+                    "Terraced Moss Benches"
+                  ]
+                },
+                {
+                  "id": "sub_seed_vault_lab",
+                  "name": "Cryo-Seed Lab Deck",
+                  "props": [
+                    "Frost-Rimmed Specimen Tray",
+                    "Centrifuge Analyzer Rack",
+                    "Amber Vial Cabinet",
+                    "Hydroponic Telemetry Console"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "loc_orbital_aqueduct",
+              "name": "Cascade Reservoir Station",
+              "sensory": "Cool spray drifts across suspended alloy catwalks beside luminous filtration pools.",
+              "sub_locations": [
+                {
+                  "id": "sub_filter_catwalk",
+                  "name": "Upper Filtration Catwalk",
+                  "is_entrance": true,
+                  "props": [
+                    "Turbine Gauge Panel",
+                    "Mineral Sluice Valve",
+                    "Alloy Safety Railings",
+                    "Sonar Flow Display"
+                  ]
+                },
+                {
+                  "id": "sub_aqueduct_basin",
+                  "name": "Deep Oxygenation Basin",
+                  "props": [
+                    "Submerged Glow-Reeds",
+                    "Dissolved Gas Sensor",
+                    "Maintenance Skiff Mooring",
+                    "Crystalline Salt Crust"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "realm_scifi_desert",
+      "name": "Dune-World Kharak Prime",
+      "realm_kind": "planet",
+      "is_primary_realm": false,
+      "is_hidden": true,
+      "has_local_safe_hub": true,
+      "portal_icon": "🪐",
+      "dock_node_id": "sub_crawler_deck",
+      "zones": [
+        {
+          "id": "zone_desert_planet",
+          "name": "Desert Mining Planet",
+          "is_frontier": true,
+          "hazard": "heat",
+          "theme": "Arid Sand Dune World & Spice Mining Rigs",
+          "features": "Vast sand oceans with giant crawler mining rigs, rocky canyons, underground moisture farms, and trading outposts.",
+          "sensory": "Scorching twin-sun heat, howling grit-laden sandstorms, rhythmic clatter of heavy mineral extractors, and bone-dry air.",
+          "primary_locations": [
+            {
+              "id": "loc_mining_outpost",
+              "name": "Crawler Mining Outpost",
+              "sub_locations": [
+                {
+                  "id": "sub_crawler_deck",
+                  "name": "Sand-Crawler Extraction Deck",
+                  "props": [
+                    "Dust-Sealed Ramp Hatch",
+                    "Rotary Spice/Ore Auger Controls",
+                    "Heat-Haze Observation Rail",
+                    "Sandstorm Siren"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_moisture_cistern",
+                  "name": "Subterranean Moisture Cistern",
+                  "props": [
+                    "Cool Rock-Cut Water Tank",
+                    "Condenser Vapor Vanes",
+                    "Shaded Miner Cots",
+                    "Ration & Canteen Locker"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "loc_canyon_cantina",
+              "name": "Red-Mesa Spacefarer Cantina",
+              "sub_locations": [
+                {
+                  "id": "sub_mesa_bar",
+                  "name": "Rock-Carved Dome Bar & Booths",
+                  "props": [
+                    "Beaded Radiation-Shield Screen",
+                    "Chiseled Sandstone Bar",
+                    "Fermented Cactus-Brew Barrel",
+                    "Dust-Coated Holo-Jukebox"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_mesa_skiff_yard",
+                  "name": "Skiff Garage & Scrap Bazaar",
+                  "props": [
+                    "Hovering Repulsor-Skiff",
+                    "Jawa-Style Droid Parts Stall",
+                    "Moisture-Vaporator Spares",
+                    "Sun-Bleached Tarpaulin"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "realm_scifi_ice",
+      "name": "Cryo-World Borealis VII",
+      "realm_kind": "planet",
+      "is_primary_realm": false,
+      "is_hidden": true,
+      "has_local_safe_hub": true,
+      "portal_icon": "🪐",
+      "dock_node_id": "sub_cryo_hab",
+      "zones": [
+        {
+          "id": "zone_ice_planet",
+          "name": "Ice & Tundra Planet",
+          "is_frontier": true,
+          "hazard": "cold",
+          "theme": "Glacial Cryo World & Thermal Research Domes",
+          "features": "Vast frozen nitrogen plains, deep glacial crevasses, heated dome habitats, and ancient ice-covered alien ruins.",
+          "sensory": "Sub-zero blizzard winds howling outside thermal glass, crunch of frozen ground under exo-suits, and shimmering auroras across starry skies.",
+          "primary_locations": [
+            {
+              "id": "loc_research_base",
+              "name": "Cryo Research Station",
+              "sub_locations": [
+                {
+                  "id": "sub_cryo_hab",
+                  "name": "Heated Geodesic Habitat Dome",
+                  "props": [
+                    "Thermal De-Icing Airlock",
+                    "Hydroponic Coffee & Mess Table",
+                    "Thermal Bunk Alcoves",
+                    "Blizzard Radar Screen"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_glacial_drill",
+                  "name": "Sub-Glacial Deep Core Shaft",
+                  "props": [
+                    "Heated Borehole Gantry",
+                    "Ancient Ice-Core Sample Tubes",
+                    "Sub-Ice Sonar Console",
+                    "Tracked Snow-Cat Bay"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "loc_frozen_xeno_wreck",
+              "name": "Glacier-Entombed Precursor Wreck",
+              "sub_locations": [
+                {
+                  "id": "sub_wreck_breach",
+                  "name": "Laser-Cut Glacier Tunnel & Hull",
+                  "props": [
+                    "Floodlit Blue-Ice Trench",
+                    "Crystalline Alien Hull Breach",
+                    "Portable Fusion Heaters",
+                    "Frozen Survey Beacon"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_wreck_vault",
+                  "name": "Zero-Kelvin Relic Chamber",
+                  "props": [
+                    "Dormant Geometric Monolith",
+                    "Gravity-Freezing Floating Ice",
+                    "Xeno-Glyph Console",
+                    "Containment Crate"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "realm_scifi_jungle",
+      "name": "Viridia Bio-Wilds",
+      "realm_kind": "planet",
+      "is_primary_realm": false,
+      "is_hidden": true,
+      "has_local_safe_hub": true,
+      "portal_icon": "🪐",
+      "dock_node_id": "sub_canopy_deck",
+      "zones": [
+        {
+          "id": "zone_jungle_planet",
+          "name": "Bioluminescent Jungle Planet",
+          "is_frontier": true,
+          "theme": "Lush Alien Rainforest with Bioluminescent Flora",
+          "features": "Gigantic alien canopy trees, glowing violet spore groves, predatory alien fauna, and canopy research platforms.",
+          "sensory": "Humming ambient bio-resonance, neon cyan and magenta glow in the perpetual twilight, rich humid air, and alien beast calls echoing through trees.",
+          "primary_locations": [
+            {
+              "id": "loc_canopy_platform",
+              "name": "Canopy Research Platform",
+              "sub_locations": [
+                {
+                  "id": "sub_canopy_deck",
+                  "name": "Suspended Treetop Walkway & Lift",
+                  "props": [
+                    "Cable-Lift Boarding Cage",
+                    "Bioluminescent Canopy Rail",
+                    "Sonic Predator Repeller",
+                    "Rain-Slick Composite Deck"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_canopy_lab",
+                  "name": "Xenobotany Scanner Pod",
+                  "props": [
+                    "Bio-Scanner Specimen Table",
+                    "Spore-Filter Airlock",
+                    "Glowing Flora Terrariums",
+                    "Field Med-Locker"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "loc_overgrown_comms_relay",
+              "name": "Vine-Strangled Orbital Relay",
+              "sub_locations": [
+                {
+                  "id": "sub_relay_perimeter",
+                  "name": "Fungal Clearing & Perimeter Fence",
+                  "props": [
+                    "Shorted Electric Perimeter Fence",
+                    "Luminescent Spore Vents",
+                    "Rusted Cargo Drop-Pod",
+                    "Motion-Tracker Tripod"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_relay_dish",
+                  "name": "Auxiliary Dish Bunker",
+                  "props": [
+                    "Claw-Marked Armored Bulkhead",
+                    "Massive Parabolic Sensor Dish",
+                    "Tangled Jungle Creeper Vines",
+                    "Burnt Copper Coil Array"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "comms_isolated": true
+    },
+    {
+      "id": "realm_scifi_volcanic",
+      "name": "Pyros Foundry World",
+      "realm_kind": "planet",
+      "is_primary_realm": false,
+      "is_hidden": true,
+      "has_local_safe_hub": true,
+      "portal_icon": "🪐",
+      "dock_node_id": "sub_ash_hangar",
+      "zones": [
+        {
+          "id": "zone_volcanic_planet",
+          "name": "Volcanic Foundry Planet",
+          "is_frontier": true,
+          "hazard": "heat",
+          "theme": "Molten Igneous World & Deep Core Refineries",
+          "features": "Rivers of flowing molten rock, active volcanic calderas, heat-shielded geothermal siphons, and heavy industrial foundries.",
+          "sensory": "Intense furnace heat radiating through thermo-suits, deafening roar of lava fountains, acrid sulfur gas, and rumbling planetary quakes.",
+          "primary_locations": [
+            {
+              "id": "loc_core_refinery",
+              "name": "Geothermal Core Refinery",
+              "sub_locations": [
+                {
+                  "id": "sub_refinery_catwalk",
+                  "name": "Heat-Shielded Magma Catwalk",
+                  "props": [
+                    "Refractive Force-Field Walkway",
+                    "Churning Magma Siphon Pipe",
+                    "Coolant-Suit Locker",
+                    "Thermal Warning Klaxon"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_refinery_core",
+                  "name": "Plasma Siphon Control Room",
+                  "props": [
+                    "Armored Slag-Glass Viewport",
+                    "Thermal Siphon Regulator",
+                    "Refined Tibanna/Plasma Cylinders",
+                    "Emergency Vent Lever"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "loc_obsidian_landing_bunker",
+              "name": "Ash-Shielded Smuggler Bunker",
+              "sub_locations": [
+                {
+                  "id": "sub_ash_hangar",
+                  "name": "Retractable Basalt Hangar Bay",
+                  "props": [
+                    "Overhead Lava-Rock Blast Shield",
+                    "Thermal Heat-Tiles Floor",
+                    "Dropship Hydraulic Piston Crane",
+                    "Refueling Hose Assembly"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_ash_quarters",
+                  "name": "Cooled Sub-Basalt Bunkroom",
+                  "props": [
+                    "Chilled Recirculated-Air Vents",
+                    "Bolted Metal Bunks",
+                    "Locked Syndicate Safe",
+                    "Ration Warmer"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "realm_scifi_ocean",
+      "name": "Pelagia Ocean World",
+      "realm_kind": "planet",
+      "is_primary_realm": false,
+      "is_hidden": true,
+      "has_local_safe_hub": true,
+      "portal_icon": "🪐",
+      "dock_node_id": "sub_ocean_pad",
+      "zones": [
+        {
+          "id": "zone_ocean_planet",
+          "name": "Ocean Planet",
+          "is_frontier": true,
+          "hazard": "coastal",
+          "theme": "Endless Water World & Floating Seafloor Rigs",
+          "features": "Endless blue oceans without natural landmasses, floating pontoon platform cities, and deep-sea submersible docking bays.",
+          "sensory": "Rhythmic ocean swell beneath floating decks, salty spray in the wind, humming submersible turbines, and brilliant blue skies.",
+          "primary_locations": [
+            {
+              "id": "loc_floating_platform",
+              "name": "Floating Platform City",
+              "sub_locations": [
+                {
+                  "id": "sub_ocean_pad",
+                  "name": "Wave-Lashed Landing & Market Deck",
+                  "props": [
+                    "Gale-Shielded Shuttle Pad",
+                    "Kelp & Sea-Harvest Market Stalls",
+                    "Desalination Tower",
+                    "Storm-Wave Breakwater"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_submersible_bay",
+                  "name": "Moon-Pool Submersible Bay",
+                  "props": [
+                    "Glowing Open-Water Moon Pool",
+                    "Tethered Deep-Sea Bathysphere",
+                    "Dive-Suit & Harpoon Rack",
+                    "Depth-Sonar Bridge"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "loc_abyssal_trench_dome",
+              "name": "Benthic Seafloor Pressure Dome",
+              "sub_locations": [
+                {
+                  "id": "sub_benthic_lock",
+                  "name": "Bathyscaphe Docking Tube",
+                  "props": [
+                    "Hydrostatic Pressure Gauge",
+                    "Decompression Chamber Seating",
+                    "Submersible Docking Clamps",
+                    "Emergency Breathing Masks"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_benthic_core",
+                  "name": "Deep-Vent Geothermal Lab",
+                  "props": [
+                    "Geothermal Turbine Core",
+                    "Bioluminescent Vent Samples",
+                    "Superheated Water Radiators",
+                    "Recessed Crew Sleep Pods"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "realm_scifi_asteroid",
+      "name": "Ceres-Belt Drift Cluster",
+      "realm_kind": "planet",
+      "is_primary_realm": false,
+      "is_hidden": true,
+      "has_local_safe_hub": true,
+      "portal_icon": "🪐",
+      "dock_node_id": "sub_asteroid_berth",
+      "zones": [
+        {
+          "id": "zone_asteroid_belt",
+          "name": "Asteroid Belt Mining Colony",
+          "is_frontier": true,
+          "theme": "Hollowed Asteroid Base & Zero-G Mining Field",
+          "features": "Tunnels drilled deep into iron-rich asteroids, zero-gravity ore processing chutes, pressurized miner habitats, and docking clamps.",
+          "sensory": "Complete silent vacuum outside viewing ports, vibration of heavy rock crushers through the deck, smell of recycled air and metal dust.",
+          "primary_locations": [
+            {
+              "id": "loc_asteroid_colony",
+              "name": "Hollow Asteroid Hab",
+              "sub_locations": [
+                {
+                  "id": "sub_asteroid_berth",
+                  "name": "Zero-G Magnetic Clamping Berth",
+                  "props": [
+                    "Spin-Gravity Transition Ring",
+                    "Magnetic Tug-Grapple Controls",
+                    "Ore-Barge Unloading Chute",
+                    "Vacuum Warning Strobe"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_drift_cantina",
+                  "name": "The Drift-Lock Miners' Cantina",
+                  "props": [
+                    "Reinforced Plastisteel Bar",
+                    "Magnetic Dice Tumbler Table",
+                    "Hydraulic Piston Stools",
+                    "Sizzling Nutrient-Griddle"
+                  ]
+                },
+                {
+                  "id": "sub_asteroid_bunks",
+                  "name": "Centrifuge Habitation Tunnels",
+                  "props": [
+                    "Curved Spin-Deck Corridor",
+                    "Compact Miner Sleep-Coffins",
+                    "Hydroponic Algae Wall",
+                    "Shared Locker Bay"
+                  ]
+                },
+                {
+                  "id": "sub_driftlock_dice_booths",
+                  "name": "Shadowed Belter Dice Booths",
+                  "privacy_level": "semi_private",
+                  "is_discreet": true,
+                  "is_enclosed": 1,
+                  "parent_sub_id": "sub_drift_cantina",
+                  "props": [
+                    "Belter Dice Seating Booth",
+                    "Cracked Rock-Wall Banquette",
+                    "Dim Halogen Recessed Lamp",
+                    "Scratch-Etched Steel Tabletop"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "loc_claim_beacon_wreck",
+              "name": "Contested Ore-Claim & Corsair Wreck",
+              "sub_locations": [
+                {
+                  "id": "sub_claim_tether",
+                  "name": "Tethered Rock-Crusher Rig",
+                  "props": [
+                    "Laser-Bore Mining Rig",
+                    "Floating Platinum-Ore Chunks",
+                    "Claim-Transponder Beacon",
+                    "Anchor Cable"
+                  ],
+                  "is_entrance": 1
+                },
+                {
+                  "id": "sub_corsair_hull",
+                  "name": "Gutted Pirate Corvette Hull",
+                  "props": [
+                    "Pried Boarding Bulkhead",
+                    "Zero-G Floating Debris",
+                    "Intact Nav-Core Safe",
+                    "Emergency O2 Cylinder"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "realm_portals": [
+    {
+      "from_node_id": "sub_vanguard_airlock",
+      "to_node_id": "sub_hangar_deck",
+      "edge_type": "shuttle_route",
+      "travel_minutes": 5,
+      "is_bidirectional": 1,
+      "is_locked": 0,
+      "label": "Board Shuttle / Airlock to {session_station}"
+    },
+    {
+      "from_node_id": "sub_hangar_deck",
+      "to_node_id": "sub_spaceport_pad",
+      "edge_type": "shuttle_route",
+      "travel_minutes": 25,
+      "is_bidirectional": 1,
+      "is_locked": 0,
+      "label": "Board Orbital Shuttle to Homeworld Prime"
+    },
+    {
+      "from_node_id": "sub_hangar_deck",
+      "to_node_id": "sub_crawler_deck",
+      "edge_type": "ftl_jump",
+      "travel_minutes": 40,
+      "is_bidirectional": 1,
+      "is_locked": 0,
+      "is_hidden_portal": true,
+      "label": "Long-Range Charter Jump to Dune-World Kharak Prime"
+    },
+    {
+      "from_node_id": "sub_hangar_deck",
+      "to_node_id": "sub_cryo_hab",
+      "edge_type": "ftl_jump",
+      "travel_minutes": 40,
+      "is_bidirectional": 1,
+      "is_locked": 0,
+      "is_hidden_portal": true,
+      "label": "Long-Range Charter Jump to Cryo-World Borealis VII"
+    },
+    {
+      "from_node_id": "sub_hangar_deck",
+      "to_node_id": "sub_canopy_deck",
+      "edge_type": "ftl_jump",
+      "travel_minutes": 40,
+      "is_bidirectional": 1,
+      "is_locked": 0,
+      "is_hidden_portal": true,
+      "label": "Long-Range Charter Jump to Viridia Bio-Wilds"
+    },
+    {
+      "from_node_id": "sub_hangar_deck",
+      "to_node_id": "sub_ash_hangar",
+      "edge_type": "ftl_jump",
+      "travel_minutes": 40,
+      "is_bidirectional": 1,
+      "is_locked": 0,
+      "is_hidden_portal": true,
+      "label": "Long-Range Charter Jump to Pyros Foundry World"
+    },
+    {
+      "from_node_id": "sub_hangar_deck",
+      "to_node_id": "sub_ocean_pad",
+      "edge_type": "ftl_jump",
+      "travel_minutes": 40,
+      "is_bidirectional": 1,
+      "is_locked": 0,
+      "is_hidden_portal": true,
+      "label": "Long-Range Charter Jump to Pelagia Ocean World"
+    },
+    {
+      "from_node_id": "sub_hangar_deck",
+      "to_node_id": "sub_asteroid_berth",
+      "edge_type": "ftl_jump",
+      "travel_minutes": 40,
+      "is_bidirectional": 1,
+      "is_locked": 0,
+      "is_hidden_portal": true,
+      "label": "Long-Range Charter Jump to Ceres-Belt Drift Cluster"
+    }
+  ]
+}

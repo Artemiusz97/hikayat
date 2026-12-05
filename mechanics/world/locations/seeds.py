@@ -1,30 +1,55 @@
 from __future__ import annotations
 from .constants import *
+import functools
 import hashlib
 import json
 import re
-from pathlib import Path
 from typing import Dict, Any, List, Mapping, Optional, Tuple
+from content.data_paths import (
+    LOCATIONS_SEED_DIR as _SEED_PATH,
+    load_locations_seed_catalog,
+    register_catalog_cache_clear_hook,
+)
 import db
 
 
-_SEED_PATH = Path(__file__).resolve().parent.parent.parent.parent / "data" / "locations_seed.json"
 _LOCATION_SEEDS_CACHE: Dict[str, Any] = {}
 _SEED_PROP_SLUG_CACHE: Dict[str, Dict[str, str]] = {}
 
+
+def _clear_location_seeds_caches() -> None:
+    _LOCATION_SEEDS_CACHE.clear()
+    _SEED_PROP_SLUG_CACHE.clear()
+
+
+register_catalog_cache_clear_hook(_clear_location_seeds_caches)
+
 def _load_seeds() -> Dict[str, Any]:
     global _LOCATION_SEEDS_CACHE
-    if not _LOCATION_SEEDS_CACHE and _SEED_PATH.exists():
+    if not _LOCATION_SEEDS_CACHE and _SEED_PATH.is_dir():
         try:
-            with open(_SEED_PATH, "r", encoding="utf-8") as f:
-                _LOCATION_SEEDS_CACHE = json.load(f)
+            _LOCATION_SEEDS_CACHE = load_locations_seed_catalog()
         except Exception:
             _LOCATION_SEEDS_CACHE = {}
     return _LOCATION_SEEDS_CACHE
 
+_SLUG_STRIP_RE = re.compile(r"[^\w\s-]")
+_SLUG_SPACE_RE = re.compile(r"[-\s]+")
+_PROP_SPLIT_RE = re.compile(r"[\s_-]+")
+_CTRL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]+")
+_WS_COLLAPSE_RE = re.compile(r"\s+")
+
+
+@functools.lru_cache(maxsize=8192)
+def _slugify_location_cached(low_text: str) -> str:
+    cleaned = _SLUG_STRIP_RE.sub("", low_text).strip()
+    return _SLUG_SPACE_RE.sub("_", cleaned) or "loc"
+
+
 def slugify_location(text: str) -> str:
-    cleaned = re.sub(r"[^\w\s-]", "", str(text or "").lower()).strip()
-    return re.sub(r"[-\s]+", "_", cleaned) or "loc"
+    if not text:
+        return "loc"
+    return _slugify_location_cached(str(text).lower())
 
 _slugify = slugify_location
 
@@ -46,7 +71,7 @@ def _looks_like_prop_slug(text: str) -> bool:
 
 def _format_prop_slug_display(fp_clean: str) -> str:
     all_upper = fp_clean.isupper()
-    words = [w for w in re.split(r"[\s_-]+", fp_clean.strip()) if w]
+    words = [w for w in _PROP_SPLIT_RE.split(fp_clean.strip()) if w]
     out: list[str] = []
     for w in words:
         stem, sep, tail = w.partition("'")
@@ -89,7 +114,12 @@ def _get_seed_prop_slug_map(scenario_key: str = "") -> Dict[str, str]:
         scen_data = get_scenario_seed_data(scenario_key)
         _collect_props_from_seed_obj(scen_data, slug_map)
     if not slug_map:
-        _collect_props_from_seed_obj(seeds, slug_map)
+        all_cached = _SEED_PROP_SLUG_CACHE.get("__all__")
+        if all_cached is None:
+            all_cached = {}
+            _collect_props_from_seed_obj(seeds, all_cached)
+            _SEED_PROP_SLUG_CACHE["__all__"] = all_cached
+        slug_map = all_cached
     _SEED_PROP_SLUG_CACHE[cache_key] = slug_map
     return slug_map
 
@@ -104,8 +134,8 @@ def humanize_focal_point(
     char_name: str = "",
 ) -> str:
     """Resolve raw prop slugs to their canonical display labels while preserving prose focal points."""
-    raw_clean = re.sub(r"[\x00-\x1f\x7f]+", " ", str(raw_value or ""))
-    raw_clean = re.sub(r"\s+", " ", raw_clean).strip()[:100].strip()
+    raw_clean = _CTRL_CHAR_RE.sub(" ", str(raw_value or ""))
+    raw_clean = _WS_COLLAPSE_RE.sub(" ", raw_clean).strip()[:100].strip()
     if not raw_clean:
         return ""
 
@@ -309,7 +339,7 @@ def get_scenario_seed_data(scenario_key: str) -> dict:
     data = _load_seeds()
     allow_nsfw = False
     try:
-        import scenario_data
+        from content import scenario_data
         allow_nsfw = bool(scenario_data.is_nsfw_scenario(scenario_key or ""))
     except Exception:
         allow_nsfw = "nsfw" in str(scenario_key or "").lower()
@@ -322,7 +352,7 @@ def get_scenario_seed_data(scenario_key: str) -> dict:
     scen_data = data.get(resolved_key) if resolved_key else None
     if not scen_data:
         try:
-            from scenario_data import get_scenario
+            from content.scenario_data import get_scenario
             scen = get_scenario(scenario_key)
             base = scen.get("base_scenario")
             if base and base in data:
@@ -391,7 +421,7 @@ def get_scenario_seed_data(scenario_key: str) -> dict:
 def get_seed_node_metadata(node_id_or_name: str, scenario_key: str = "high_school_drama") -> Dict[str, Any]:
     """
     Returns static metadata flags (`is_discreet`, `is_private_intimate`, `gender_restriction`,
-    `grade_exclusive`, `suite_fee`, `nsfw_only`) for a facility or sub-location from `locations_seed.json`.
+    `grade_exclusive`, `suite_fee`, `nsfw_only`) for a facility or sub-location from `content/json/locations/seeds/`.
     """
     target = str(node_id_or_name or "").strip().lower()
     if not target:
@@ -532,7 +562,7 @@ def is_school_scenario(scenario_key: str) -> bool:
     if any(k in scen for k in ("high_school", "school", "furry_high_school", "academy")):
         return True
     try:
-        from scenario_data import has_tag
+        from content.scenario_data import has_tag
         return bool(
             has_tag(scen, "high_school")
             or has_tag(scen, "high_school_drama")
@@ -588,7 +618,7 @@ def get_session_school_name(session_id: int = 0, scenario_key: str = "high_schoo
                 ):
                     return z
 
-    from namegen import generate_school_name
+    from content.namegen import generate_school_name
     h_val = int(session_id) if session_id else None
     return generate_school_name(scenario=scenario_key, hash_val=h_val)
 
@@ -601,7 +631,7 @@ def get_session_classroom_name(session_id: int = 0, scenario_key: str = "high_sc
                 if val and val != "Homeroom Classroom" and "Homeroom" in val and "Desk" not in val:
                     return val
 
-    from namegen import generate_classroom_name
+    from content.namegen import generate_classroom_name
     h_val = int(session_id) if session_id else None
     return generate_classroom_name(scenario=scenario_key, hash_val=h_val)
 
@@ -614,7 +644,7 @@ def get_session_park_name(session_id: int = 0, scenario_key: str = "high_school_
             if p and p not in ("Neighborhood Park", "Local Park", "loc_local_park") and "university" not in p.lower() and ("Park" in p or "Gardens" in p or "Grove" in p or ("Commons" in p and "campus" not in p.lower())):
                 return p
 
-    from namegen import generate_park_name
+    from content.namegen import generate_park_name
     h_val = int(session_id) if session_id else None
     return generate_park_name(scenario=scenario_key, hash_val=h_val)
 
@@ -627,7 +657,7 @@ def get_session_cafe_name(session_id: int = 0, scenario_key: str = "high_school_
             if p and p not in ("Local Café", "Sunny Days Café", "loc_cafe") and "cafeteria" not in p.lower() and re.search(r"\b(?:caf[eé]|bakery|tea)\b", p, re.IGNORECASE):
                 return p
 
-    from namegen import generate_cafe_name
+    from content.namegen import generate_cafe_name
     h_val = int(session_id) if session_id else None
     return generate_cafe_name(scenario=scenario_key, hash_val=h_val)
 
@@ -640,7 +670,7 @@ def get_session_arcade_name(session_id: int = 0, scenario_key: str = "high_schoo
             if p and p not in ("Game Arcade", "Pixel Paradise Arcade", "loc_arcade") and ("Arcade" in p or "Game Center" in p or "Lounge" in p):
                 return p
 
-    from namegen import generate_arcade_name
+    from content.namegen import generate_arcade_name
     h_val = int(session_id) if session_id else None
     return generate_arcade_name(scenario=scenario_key, hash_val=h_val)
 
@@ -653,110 +683,110 @@ def get_session_ripperdoc_name(session_id: int = 0, scenario_key: str = "cyberpu
             if p and p not in ("Ripperdoc Clinic", "loc_ripperdoc_clinic") and ("Ripperdoc" in p or "Clinic" in p or "Augmentation" in p or "Surgery" in p):
                 return p
 
-    from namegen import generate_ripperdoc_name
+    from content.namegen import generate_ripperdoc_name
     h_val = int(session_id) if session_id else None
     return generate_ripperdoc_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_kingdom_name(session_id: int = 0, scenario_key: str = "fantasy") -> str:
     """Generates a dynamic kingdom name."""
-    from namegen import generate_kingdom_name
+    from content.namegen import generate_kingdom_name
     h_val = int(session_id) if session_id else None
     return generate_kingdom_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_forest_name(session_id: int = 0, scenario_key: str = "fantasy") -> str:
     """Generates a dynamic regular forest / woods name."""
-    from namegen import generate_forest_name
+    from content.namegen import generate_forest_name
     h_val = int(session_id) if session_id else None
     return generate_forest_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_ancient_forest_name(session_id: int = 0, scenario_key: str = "fantasy") -> str:
     """Generates a dynamic primeval ancient forest name."""
-    from namegen import generate_ancient_forest_name
+    from content.namegen import generate_ancient_forest_name
     h_val = int(session_id) if session_id else None
     return generate_ancient_forest_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_plains_name(session_id: int = 0, scenario_key: str = "fantasy") -> str:
     """Generates a dynamic farmlands / plains biome name."""
-    from namegen import generate_plains_name
+    from content.namegen import generate_plains_name
     h_val = int(session_id) if session_id else None
     return generate_plains_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_harbor_name(session_id: int = 0, scenario_key: str = "fantasy") -> str:
     """Generates a dynamic coastal harbor town name."""
-    from namegen import generate_harbor_name
+    from content.namegen import generate_harbor_name
     h_val = int(session_id) if session_id else None
     return generate_harbor_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_tundra_name(session_id: int = 0, scenario_key: str = "fantasy") -> str:
     """Generates a dynamic frozen snow / tundra biome name."""
-    from namegen import generate_tundra_name
+    from content.namegen import generate_tundra_name
     h_val = int(session_id) if session_id else None
     return generate_tundra_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_volcano_name(session_id: int = 0, scenario_key: str = "fantasy") -> str:
     """Generates a dynamic volcanic ashlands biome name."""
-    from namegen import generate_volcano_name
+    from content.namegen import generate_volcano_name
     h_val = int(session_id) if session_id else None
     return generate_volcano_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_shadowlands_name(session_id: int = 0, scenario_key: str = "fantasy") -> str:
     """Generates a dynamic cursed shadowlands biome name."""
-    from namegen import generate_shadowlands_name
+    from content.namegen import generate_shadowlands_name
     h_val = int(session_id) if session_id else None
     return generate_shadowlands_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_caves_name(session_id: int = 0, scenario_key: str = "fantasy") -> str:
     """Generates a dynamic deep cave network biome name."""
-    from namegen import generate_caves_name
+    from content.namegen import generate_caves_name
     h_val = int(session_id) if session_id else None
     return generate_caves_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_chasm_name(session_id: int = 0, scenario_key: str = "fantasy") -> str:
     """Generates a dynamic underworld chasm biome name."""
-    from namegen import generate_chasm_name
+    from content.namegen import generate_chasm_name
     h_val = int(session_id) if session_id else None
     return generate_chasm_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_dungeon_name(session_id: int = 0, scenario_key: str = "fantasy") -> str:
     """Generates a dynamic ancient dungeon complex biome name."""
-    from namegen import generate_dungeon_name
+    from content.namegen import generate_dungeon_name
     h_val = int(session_id) if session_id else None
     return generate_dungeon_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_mountain_name(session_id: int = 0, scenario_key: str = "fantasy") -> str:
     """Generates a dynamic mountain range name."""
-    from namegen import generate_mountain_name
+    from content.namegen import generate_mountain_name
     h_val = int(session_id) if session_id else None
     return generate_mountain_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_desert_name(session_id: int = 0, scenario_key: str = "fantasy") -> str:
     """Generates a dynamic desert biome name."""
-    from namegen import generate_desert_name
+    from content.namegen import generate_desert_name
     h_val = int(session_id) if session_id else None
     return generate_desert_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_swamp_name(session_id: int = 0, scenario_key: str = "fantasy") -> str:
     """Generates a dynamic swamp biome name."""
-    from namegen import generate_swamp_name
+    from content.namegen import generate_swamp_name
     h_val = int(session_id) if session_id else None
     return generate_swamp_name(scenario=scenario_key, hash_val=h_val)
 
 
 def get_session_agency_name(session_id: int = 0, scenario_key: str = "urban_anomalies") -> str:
     """Generates a dynamic agency organization name."""
-    from namegen import generate_agency_name
+    from content.namegen import generate_agency_name
     h_val = int(session_id) if session_id else None
     return generate_agency_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_agency_hq_name(session_id: int = 0, scenario_key: str = "urban_anomalies") -> str:
     """Generates a dynamic agency headquarters facility name."""
-    from namegen import generate_agency_hq_name
+    from content.namegen import generate_agency_hq_name
     h_val = int(session_id) if session_id else None
     return generate_agency_hq_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_agency_residence_name(session_id: int = 0, scenario_key: str = "anomalous_incursions") -> str:
     """Generates a dynamic agency residential hall facility name matching the agency acronym."""
-    from namegen import generate_agency_name, format_org_acronym
+    from content.namegen import generate_agency_name, format_org_acronym
     h_val = int(session_id) if session_id else None
     agency = generate_agency_name(scenario=scenario_key, hash_val=h_val)
     acronym = format_org_acronym(agency)
@@ -765,7 +795,7 @@ def get_session_agency_residence_name(session_id: int = 0, scenario_key: str = "
 
 def get_session_private_agency_name(session_id: int = 0, scenario_key: str = "anomalous_incursions", agency_index: int = 1) -> str:
     """Deterministically resolves the private agency organization name for a session."""
-    from namegen import generate_private_agency_name
+    from content.namegen import generate_private_agency_name
     h_val = int(session_id) if session_id else 1
     if agency_index == 2:
         priv_1_name = generate_private_agency_name(scenario_key, hash_val=h_val, agency_index=1)
@@ -786,7 +816,7 @@ def get_session_private_agency_hq_name(session_id: int = 0, scenario_key: str = 
                 return str(node["name"])
         except Exception:
             pass
-    from namegen import format_org_acronym
+    from content.namegen import format_org_acronym
     p_name = get_session_private_agency_name(session_id, scenario_key, agency_index=agency_index)
     p_acr = format_org_acronym(p_name)
     if agency_index == 2:
@@ -800,7 +830,7 @@ def is_urban_anomalous_scenario(scenario_key: str = "") -> bool:
     if any(k in s for k in ("anomalous", "incursion", "urban_anomalies", "urban_fantasy", "scp", "control")):
         return True
     try:
-        from scenario_data import has_tag
+        from content.scenario_data import has_tag
         return bool(has_tag(s, "urban_fantasy") or has_tag(s, "anomalous_incursions"))
     except Exception:
         return False
@@ -808,14 +838,14 @@ def is_urban_anomalous_scenario(scenario_key: str = "") -> bool:
 
 def get_session_city_name(session_id: int = 0, scenario_key: str = "anomalous_incursions") -> str:
     """Deterministically resolves the cohesive regional metropolis city name for a session."""
-    from namegen import generate_urban_city_name
+    from content.namegen import generate_urban_city_name
     h_val = int(session_id) if session_id else 1
     return generate_urban_city_name(scenario=scenario_key, hash_val=h_val)
 
 
 def get_session_urban_zone_name(session_id: int, z_id: str, raw_zone_name: str, scenario_key: str = "anomalous_incursions") -> str:
     """Deterministically generates a procedural Tier-1 Zone name for a session."""
-    from namegen import generate_urban_zone_name
+    from content.namegen import generate_urban_zone_name
     h_val = int(session_id) if session_id else 1
     return generate_urban_zone_name(z_id=z_id, raw_zone_name=raw_zone_name, hash_val=h_val, scenario=scenario_key)
 
@@ -829,7 +859,7 @@ def get_session_urban_facility_name(
     char_name: str = "",
 ) -> str:
     """Deterministically generates a procedural Tier-2 Primary Facility name for a session."""
-    from namegen import generate_urban_facility_name
+    from content.namegen import generate_urban_facility_name
     h_val = int(session_id) if session_id else 1
     return generate_urban_facility_name(
         z_id=z_id,
@@ -919,13 +949,13 @@ def inject_anomalous_faction_hq_facilities(zones: list[dict], session_id: int = 
     the Occult Cult, and the Clandestine Syndicate into their assigned city zones.
     """
     try:
-        from scenario_data import is_anomalous_incursions_scenario
+        from content.scenario_data import is_anomalous_incursions_scenario
         if not is_anomalous_incursions_scenario(scenario_key):
             return zones
     except Exception:
         return zones
 
-    from namegen import (
+    from content.namegen import (
         format_org_acronym,
         generate_private_agency_name,
         generate_occult_cult_name,
@@ -1241,31 +1271,31 @@ def inject_anomalous_faction_hq_facilities(zones: list[dict], session_id: int = 
 
 def get_session_cyber_city_name(session_id: int = 0, scenario_key: str = "cyberpunk") -> str:
     """Generates a dynamic cyberpunk city name."""
-    from namegen import generate_cyber_city_name
+    from content.namegen import generate_cyber_city_name
     h_val = int(session_id) if session_id else None
     return generate_cyber_city_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_planet_name(session_id: int = 0, biome_type: str = "") -> str:
     """Generates a dynamic planet name."""
-    from namegen import generate_planet_name
+    from content.namegen import generate_planet_name
     h_val = int(session_id) if session_id else None
     return generate_planet_name(biome_type=biome_type, hash_val=h_val)
 
 def get_session_station_name(session_id: int = 0) -> str:
     """Generates a dynamic space station name."""
-    from namegen import generate_space_station_name
+    from content.namegen import generate_space_station_name
     h_val = int(session_id) if session_id else None
     return generate_space_station_name(hash_val=h_val)
 
 def get_session_seaside_name(session_id: int = 0, scenario_key: str = "high_school_drama") -> str:
     """Generates a dynamic seaside / coastal bay name."""
-    from namegen import generate_seaside_name
+    from content.namegen import generate_seaside_name
     h_val = int(session_id) if session_id else None
     return generate_seaside_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_recreation_park_name(session_id: int = 0, scenario_key: str = "high_school_drama") -> str:
     """Generates a dynamic recreational park name."""
-    from namegen import generate_recreation_park_name
+    from content.namegen import generate_recreation_park_name
     h_val = int(session_id) if session_id else None
     return generate_recreation_park_name(scenario=scenario_key, hash_val=h_val)
 
@@ -1281,7 +1311,7 @@ def get_session_commercial_district_name(session_id: int = 0, scenario_key: str 
                 if any(k in z for k in ("Downtown", "Commercial", "Shopping", "Promenade", "Arcade", "Avenue", "Strip", "Market", "Square")):
                     return z
 
-    from namegen import generate_commercial_district_name
+    from content.namegen import generate_commercial_district_name
     h_val = int(session_id) if session_id else None
     return generate_commercial_district_name(scenario=scenario_key, hash_val=h_val)
 
@@ -1294,7 +1324,7 @@ def get_session_residential_neighborhood_name(session_id: int = 0, scenario_key:
             if z and z != "Residential Neighborhood" and "Recreational" not in z and any(k in z for k in ("Residential", "Suburban", "Quarter", "Heights", "Miyamae", "Sakura Hill", "Midori-cho")):
                 return z
 
-    from namegen import generate_residential_neighborhood_name
+    from content.namegen import generate_residential_neighborhood_name
     h_val = int(session_id) if session_id else None
     return generate_residential_neighborhood_name(scenario=scenario_key, hash_val=h_val)
 
@@ -1307,7 +1337,7 @@ def get_session_athletics_complex_name(session_id: int = 0, scenario_key: str = 
                 if val and any(k in val.lower() for k in ("athletics", "grounds", "sports complex", "stadium")):
                     return val
 
-    from namegen import generate_school_athletics_name
+    from content.namegen import generate_school_athletics_name
     h_val = int(session_id) if session_id else None
     return generate_school_athletics_name(scenario=scenario_key, hash_val=h_val)
 
@@ -1322,7 +1352,7 @@ def get_session_student_commons_name(session_id: int = 0, scenario_key: str = "h
                 if val and "university" not in val.lower() and "metropolitan" not in val.lower() and any(k in val.lower() for k in ("student commons", "central plaza", "courtyard & dining", "promenade & commons")):
                     return val
 
-    from namegen import generate_school_commons_name
+    from content.namegen import generate_school_commons_name
     h_val = int(session_id) if session_id else None
     return generate_school_commons_name(scenario=scenario_key, hash_val=h_val)
 
@@ -1335,7 +1365,7 @@ def get_session_cultural_arts_name(session_id: int = 0, scenario_key: str = "hig
                 if val and any(k in val.lower() for k in ("cultural arts", "student union", "creative arts", "activities center", "arts & union")):
                     return val
 
-    from namegen import generate_school_arts_wing_name
+    from content.namegen import generate_school_arts_wing_name
     h_val = int(session_id) if session_id else None
     return generate_school_arts_wing_name(scenario=scenario_key, hash_val=h_val)
 
@@ -1348,13 +1378,13 @@ def get_session_abandoned_campus_name(session_id: int = 0, scenario_key: str = "
                 if val and any(k in val.lower() for k in ("abandoned old campus", "decaying clock tower", "old showa campus", "derelict old campus")):
                     return val
 
-    from namegen import generate_school_abandoned_wing_name
+    from content.namegen import generate_school_abandoned_wing_name
     h_val = int(session_id) if session_id else None
     return generate_school_abandoned_wing_name(scenario=scenario_key, hash_val=h_val)
 
 def get_session_airship_name(session_id: int = 0, scenario_key: str = "steampunk") -> str:
     """Generates a dynamic steampunk airship name."""
-    from namegen import generate_airship_name
+    from content.namegen import generate_airship_name
     h_val = int(session_id) if session_id else None
     return generate_airship_name(scenario=scenario_key, hash_val=h_val)
 
@@ -1365,13 +1395,13 @@ def get_session_player_house_name(session_id: int = 0, char_name: str = "", scen
         try:
             members = db.get_session_members(session_id)
             if members:
-                char = db.get_character(members[0])
+                char = db.get_character(members[0], include_overrides=False)
                 if char and char.get("name"):
                     clean_name = char["name"].strip()
             if not clean_name:
-                sess = db.get_session(session_id)
+                sess = db.get_session_meta(session_id)
                 if sess and sess.get("host_user_id"):
-                    char = db.get_character(sess["host_user_id"])
+                    char = db.get_character(sess["host_user_id"], include_overrides=False)
                     if char and char.get("name"):
                         clean_name = char["name"].strip()
         except Exception:
@@ -1387,7 +1417,7 @@ def get_session_player_house_name(session_id: int = 0, char_name: str = "", scen
                 if clean_name and (clean_name.split()[0].lower() in p.lower() or clean_name.split()[-1].lower() in p.lower()):
                     return p
 
-    from namegen import generate_player_residence_name
+    from content.namegen import generate_player_residence_name
     h_val = int(session_id) if session_id else None
     return generate_player_residence_name(char_name=clean_name, scenario=scenario_key, hash_val=h_val)
 
@@ -1401,7 +1431,7 @@ def get_session_zone_by_tag(session_id: int = 0, tag: str = "residential", scena
     elif tag_clean == "commercial":
         return get_session_commercial_district_name(session_id, scenario_key)
     elif tag_clean in ("campus", "school"):
-        import scenario_data
+        from content import scenario_data
         return get_session_school_name(session_id, scenario_key) if (is_school_scenario(scenario_key) or scenario_data.has_school_campus_mechanics(scenario_key)) else ""
     return ""
 
@@ -1418,7 +1448,7 @@ def resolve_npc_residence(session_id: int, npc_name: str, scenario_key: str = "h
         try:
             from .realty_catalog import is_anomalous_realty_scenario
             if is_anomalous_realty_scenario(scenario_key):
-                from mechanics.social.agent_roster import find_special_agent_by_name
+                from mechanics.characters.rosters.agent_roster import find_special_agent_by_name
                 from .residences import ensure_npc_residence_materialized
                 ag = find_special_agent_by_name(int(session_id), clean_name, scen_key=scenario_key)
                 if ag:
@@ -1572,7 +1602,7 @@ def resolve_npc_residence(session_id: int, npc_name: str, scenario_key: str = "h
 
 def get_npc_residence_name(npc_name: str, scenario_key: str = "high_school_drama") -> str:
     """Retrieves a formatted dynamic residence name for an NPC."""
-    from namegen import generate_npc_residence_name
+    from content.namegen import generate_npc_residence_name
     return generate_npc_residence_name(npc_name=npc_name, scenario=scenario_key)
 
 def get_session_player_desk_name(session_id: int = 0, char_name: str = "") -> str:
@@ -1582,13 +1612,13 @@ def get_session_player_desk_name(session_id: int = 0, char_name: str = "") -> st
         try:
             members = db.get_session_members(session_id)
             if members:
-                char = db.get_character(members[0])
+                char = db.get_character(members[0], include_overrides=False)
                 if char and char.get("name"):
                     clean_name = char["name"].strip()
             if not clean_name:
-                sess = db.get_session(session_id)
+                sess = db.get_session_meta(session_id)
                 if sess and sess.get("host_user_id"):
-                    char = db.get_character(sess["host_user_id"])
+                    char = db.get_character(sess["host_user_id"], include_overrides=False)
                     if char and char.get("name"):
                         clean_name = char["name"].strip()
         except Exception:
@@ -1675,7 +1705,7 @@ def ensure_school_club_topology_in_zones(
         return []
     scen = str(scenario_key or "")
     try:
-        import scenario_data
+        from content import scenario_data
         is_school = is_school_scenario(scen) or scenario_data.is_anomalous_high_school_scenario(scen)
         is_anom_hs = scenario_data.is_anomalous_high_school_scenario(scen)
         if allow_nsfw is None:
@@ -1779,8 +1809,8 @@ def provision_faction_hq_tier2_location(session_id: int, faction_name: str, scen
     in SQLite for a newly discovered or created faction HQ.
     Returns the clean Tier 2 Primary Location name.
     """
-    from scenario_data import has_tag
-    from mechanics.social.factions import infer_default_hq_location
+    from content.scenario_data import has_tag
+    from mechanics.social.factions.factions_engine import infer_default_hq_location
     
     primary_hq = (hq_name or "").strip() or infer_default_hq_location(faction_name, scen_key)
     hq_low = primary_hq.lower()
@@ -2288,7 +2318,7 @@ def get_room_contextual_props(room_name: str, primary_name: str = "") -> list[st
 
 
 def _parse_seed_node_state_json(node: Mapping[str, Any] | None) -> dict[str, Any]:
-    from mechanics.world.anomalous_sites.catalog import parse_node_state
+    from mechanics.world.anomalies.sites.catalog import parse_node_state
     return parse_node_state(node)
 
 
@@ -2380,7 +2410,7 @@ def get_node_props(
     Returns the list of interactive micro-location props for a given spatial node.
     Checks:
       1. Custom runtime state (`world_nodes.state_json["props"]`)
-      2. Authored `"props"` in `data/locations_seed.json` (with session personalization)
+      2. Authored `"props"` in `content/json/locations/seeds/` (with session personalization)
       3. Deterministic archetype props via `get_room_contextual_props`
     """
     nid = str(node_id or "").strip()
@@ -2595,14 +2625,14 @@ def compute_node_active_quest_signature(
         pass
 
     try:
-        with db.get_conn() as conn:
-            q_rows = conn.execute(
-                "SELECT quest_id, sub_objectives_json FROM quests WHERE session_id = ? AND status = 'Active'",
-                (int(session_id),),
-            ).fetchall()
-        for qr in q_rows:
-            qid = str(qr["quest_id"] or "")
-            raw_subs = qr["sub_objectives_json"] or "[]"
+        active_quests = db.get_session_quests(int(session_id), status="Active", resolve_schedule=False) or []
+        for qr in active_quests:
+            if not isinstance(qr, Mapping):
+                continue
+            qid = str(qr.get("quest_id") or "")
+            raw_subs = qr.get("sub_objectives")
+            if raw_subs is None:
+                raw_subs = qr.get("sub_objectives_json") or "[]"
             try:
                 subs = json.loads(raw_subs) if isinstance(raw_subs, str) else list(raw_subs or [])
             except Exception:

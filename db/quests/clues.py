@@ -8,7 +8,7 @@ import time
 from typing import Any, Optional
 
 import db
-from ..core import UnitOfWork, get_conn
+from ..core import UnitOfWork, get_conn, uow_cache_get, uow_cache_set, uow_fast_copy
 from .core import append_quest_note_flag_in_db, get_session_quests
 from .epilogue import advance_waypoint
 
@@ -154,6 +154,18 @@ def get_session_clues(
     is_verified: int = None,
 ) -> list[dict]:
     """Retrieves evidence records from session_clues with optional filters."""
+    cache_key = (
+        "session_clues",
+        int(session_id or 0),
+        chapter,
+        str(linked_npc or "").strip().lower(),
+        str(category or "").strip().lower(),
+        int(is_verified) if is_verified is not None else None,
+    )
+    if session_id:
+        hit, cached = uow_cache_get(cache_key)
+        if hit:
+            return uow_fast_copy(cached)
     query = "SELECT * FROM session_clues WHERE session_id=?"
     params = [session_id]
     if chapter is not None:
@@ -188,6 +200,8 @@ def get_session_clues(
                 d["deduction_parents"] = []
             d["is_consumed"] = bool(d.get("is_consumed")) or (d["id"] in consumed_ids)
             results.append(d)
+        if session_id:
+            uow_cache_set(cache_key, uow_fast_copy(results), conn=conn)
         return results
 
 

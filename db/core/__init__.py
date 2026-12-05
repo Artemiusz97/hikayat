@@ -1,6 +1,23 @@
+"""SQLite connection pooling, schema DDL, versioned migrations, table registry, and DB isolation.
+
+Belongs here: `UnitOfWork`, `SCHEMA`, `SCHEMA_MIGRATIONS`, `SESSION_TABLE_REGISTRY`, `install_submodule_proxy`, and `use_temporary_db`. Does not belong here: domain query helpers (`db/{sessions,characters,world,social,quests,dossiers}/`) or game rules (`mechanics/`).
+"""
 from __future__ import annotations
 
 from config import DB_PATH
+from .registry import (
+    FTS5_VIRTUAL_TABLES,
+    GLOBAL_TABLES,
+    SESSION_TABLE_MAP,
+    SESSION_TABLE_REGISTRY,
+    SessionTableSpec,
+    get_load_specs,
+    get_purge_specs,
+    get_save_specs,
+    get_session_child_table_names,
+    get_simple_rollback_specs,
+    get_snapshot_prune_specs,
+)
 from .schema import (
     CREATE_SESSION_LOCKS_TABLE,
     DEFAULT_SNAPSHOT_KEEP_LAST,
@@ -33,10 +50,13 @@ from .connection import (
     _release_pooled_conn,
     _restore_session_table_rows,
     _uow_added_table_groups_var,
+    _uow_cache_epoch_var,
     _uow_conn_var,
     _uow_db_path_var,
     _uow_explicit_var,
     _uow_is_readonly_var,
+    _uow_read_cache_var,
+    _uow_rollback_savepoint_depth_var,
     _uow_savepoint_seq,
     _uow_strict_readonly_var,
     acquire_distributed_lock,
@@ -45,11 +65,16 @@ from .connection import (
     ensure_table_group_once,
     get_conn,
     get_main_event_loop,
+    invalidate_uow_cache,
     is_in_readonly_uow,
+    is_in_rollback_savepoint,
     is_in_uow,
     release_distributed_lock,
     savepoint,
     set_db_path,
+    uow_cache_get,
+    uow_cache_set,
+    uow_fast_copy,
 )
 from .migrations_backfills import (
     _backfill_campaign_spines_from_legacy_sessions,
@@ -69,19 +94,6 @@ from .migrations_backfills import (
     _migrate_world_edges_propagation_v65,
     _migrate_zone_split_and_hidden_villages_v49,
     _strip_legacy_session_fk_constraints,
-)
-from .migrations import (
-    CURRENT_SCHEMA_VERSION,
-    SCHEMA_MIGRATIONS,
-    _LIVING_WORLD_V55_DDL,
-    _NARRATION_PACING_V58_DDL,
-    _WARDROBE_V56_DDL,
-    _all_migrations_recorded,
-    _exec_schema_with_legacy_fallback,
-    _get_user_version,
-    _set_user_version,
-    init_db,
-    run_schema_migrations,
 )
 from .lifecycle import (
     _ISOLATED_PREV_DB_PATHS,
@@ -107,6 +119,19 @@ from .lifecycle import (
     use_temporary_db,
     vacuum_database,
 )
+from .migrations import (
+    CURRENT_SCHEMA_VERSION,
+    SCHEMA_MIGRATIONS,
+    _LIVING_WORLD_V55_DDL,
+    _NARRATION_PACING_V58_DDL,
+    _WARDROBE_V56_DDL,
+    _all_migrations_recorded,
+    _exec_schema_with_legacy_fallback,
+    _get_user_version,
+    _set_user_version,
+    init_db,
+    run_schema_migrations,
+)
 
 __all__ = [
     "CREATE_SESSION_LOCKS_TABLE",
@@ -114,12 +139,17 @@ __all__ = [
     "DB_PATH",
     "DEFAULT_SNAPSHOT_KEEP_LAST",
     "DISCORD_SNOWFLAKE_MIN",
+    "FTS5_VIRTUAL_TABLES",
+    "GLOBAL_TABLES",
     "MAX_CONNECTIONS",
     "ReadUnitOfWork",
     "SCHEMA",
     "SCHEMA_MIGRATIONS",
     "SESSION_CHILD_TABLES",
+    "SESSION_TABLE_MAP",
+    "SESSION_TABLE_REGISTRY",
     "STAT_COLUMN",
+    "SessionTableSpec",
     "UnitOfWork",
     "WAL_MAINTENANCE_TURN_INTERVAL",
     "acquire_distributed_lock",
@@ -131,10 +161,18 @@ __all__ = [
     "create_database_snapshot",
     "ensure_table_group_once",
     "get_conn",
+    "get_load_specs",
     "get_main_event_loop",
+    "get_purge_specs",
+    "get_save_specs",
+    "get_session_child_table_names",
+    "get_simple_rollback_specs",
+    "get_snapshot_prune_specs",
     "init_db",
+    "invalidate_uow_cache",
     "is_discord_snowflake",
     "is_in_readonly_uow",
+    "is_in_rollback_savepoint",
     "is_in_uow",
     "isolate_simulation_db",
     "maybe_run_wal_maintenance",
@@ -146,6 +184,9 @@ __all__ = [
     "run_schema_migrations",
     "savepoint",
     "set_db_path",
+    "uow_cache_get",
+    "uow_cache_set",
+    "uow_fast_copy",
     "use_temporary_db",
     "vacuum_database",
 ]
@@ -155,6 +196,7 @@ from . import (
     lifecycle as _mod_lifecycle,
     migrations as _mod_migrations,
     migrations_backfills as _mod_migrations_backfills,
+    registry as _mod_registry,
     schema as _mod_schema,
 )
 from .module_proxy import (
@@ -164,14 +206,15 @@ from .module_proxy import (
 )
 
 _SUBMODULES = (
+    _mod_registry,
     _mod_schema,
     _mod_connection,
     _mod_migrations_backfills,
-    _mod_migrations,
     _mod_lifecycle,
+    _mod_migrations,
 )
 _SUBMODULE_NAMES = frozenset(
-    {"schema", "connection", "migrations_backfills", "migrations", "lifecycle", "module_proxy"}
+    {"registry", "schema", "connection", "migrations_backfills", "migrations", "lifecycle", "module_proxy"}
 )
 
 _install_submodule_proxy(__name__, _SUBMODULES, _SUBMODULE_NAMES, cls_name="_CorePackageModule")

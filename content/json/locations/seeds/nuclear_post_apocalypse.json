@@ -1,0 +1,517 @@
+{
+  "zones": [
+    {
+      "id": "zone_underground_vault",
+      "name": "Underground Vault Shelter",
+      "is_hub": true,
+      "theme": "Subterranean Sealed Pre-War Concrete Bunker",
+      "features": "Heavy steel cog-shaped blast doors, yellow fluorescent-lit metal corridors, hydroponic food bays, and overseer command suites.",
+      "sensory": "Persistent hum of air filtration turbines, sterile recycled ozone, buzzing fluorescent lighting, and echoing metal grating underfoot.",
+      "primary_locations": [
+        {
+          "id": "sector_vault_entrance",
+          "name": "Blast Door & Security Sector",
+          "sub_locations": [
+            {
+              "id": "loc_vault_airlock",
+              "name": "Heavy Gear Blast Airlock",
+              "props": [
+                "Decompressed Blast Seal Flange",
+                "Airlock Control Console",
+                "Pneumatic Decon Sensor Array",
+                "Rotating Amber Klaxon"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_vault_decon",
+              "name": "Decontamination & Security Post",
+              "props": [
+                "Chemical Washdown Spray Nozzles",
+                "Armored Glass Guard Booth",
+                "Lead-Lined Hazmat Suit Rack",
+                "Riot Shotgun Locker"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "sector_vault_command",
+          "name": "Atrium & Overseer Command Sector",
+          "sub_locations": [
+            {
+              "id": "sub_vault_atrium",
+              "name": "Central Vault Atrium & Commissary",
+              "props": [
+                "Two-Tiered Steel Atrium Walkway",
+                "Ration & Canned-Water Dispenser",
+                "Vault Duty Roster Board",
+                "Fluorescent Planter Tubs"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "loc_overseer_office",
+              "name": "Overseer's Command Office",
+              "props": [
+                "Circular Observation Window",
+                "Mainframe Terminal Desk",
+                "Reinforced Armory Lockbox",
+                "Pneumatic Directive Tube"
+              ],
+              "access_tier": "restricted"
+            },
+            {
+              "id": "sub_vault_clinic",
+              "name": "Vault Medbay & Hydroponics Lab",
+              "props": [
+                "Auto-Doc Surgical Table",
+                "Rad-Away & Stimpak Cabinet",
+                "UV Hydroponic Tray Racks",
+                "Microscope & Blood Analyzer"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "sector_vault_habitation",
+          "name": "Habitation & Reactor Sector",
+          "sub_locations": [
+            {
+              "id": "sub_vault_quarters",
+              "name": "Resident Bunk Quarters",
+              "props": [
+                "Recessed Steel Bunk Beds",
+                "Blue-Jumpsuit Footlocker",
+                "Cracked Vanity Mirror",
+                "Wall Intercom Speaker"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_vault_reactor",
+              "name": "Geothermal Reactor & Water Hall",
+              "props": [
+                "Humming Fusion-Reactor Core",
+                "Water-Purification Chip Mainframe",
+                "Hissing Steam-Valve Catwalk",
+                "Pipe-Wrench Pegboard"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_scavenger_market",
+      "name": "Scrap-Town Settlement",
+      "is_hub": true,
+      "theme": "Fortified Wasteland Scavenger Bastion",
+      "features": "Corrugated iron shanties, perimeter walls made of rusted automobile shells, water purification windmill rigs, and lively barter stalls.",
+      "sensory": "The smell of roasting mystery meat over oil drums, clinking bottle caps and shell casings, shouting merchants, and churning water pumps.",
+      "primary_locations": [
+        {
+          "id": "loc_scavenger_bazaar",
+          "name": "Barter Market Plaza",
+          "sub_locations": [
+            {
+              "id": "sub_bazaar_gate",
+              "name": "Corrugated Scrap Gate & Water Rig",
+              "props": [
+                "Weighted Tire-Rim Barricade Post",
+                "Jury-Rigged Water Purifier Rig",
+                "Bottle-Cap Exchange Scale",
+                "Bounty Wanted Plywood"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_barter_row",
+              "name": "Scavenger Salvage & Gunsmith Row",
+              "props": [
+                "Scavenger's Pre-War Tech Stand",
+                "Gunsmith Reloading Workbench",
+                "Crates of Ammo & Scrap Brass",
+                "Brahmin-Hide Canopy"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_saloon",
+          "name": "Rusty Canteen Saloon",
+          "sub_locations": [
+            {
+              "id": "sub_saloon_bar",
+              "name": "Oil-Drum Taproom & Grill",
+              "props": [
+                "Beaded Scavenger Bottle-Cap Screen",
+                "Welded Oil-Drum Bar Counter",
+                "Mutant-Jerky Skewer Grill",
+                "Vacuum-Tube Radio Jukebox"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_saloon_poker",
+              "name": "Backroom Dice & Poker Parlor",
+              "props": [
+                "Bullet-Pocked Poker & Dice Table",
+                "Bullet-Scored Poker Dice Cup",
+                "Home-Brew Moonshine Still",
+                "Rusted Floor Safe"
+              ]
+            },
+            {
+              "id": "sub_saloon_bunks",
+              "name": "Upstairs Caravan Bunkhouse",
+              "props": [
+                "Patched Army Cots",
+                "Padlocked Gear Footlockers",
+                "Corrugated Tin Roof Window",
+                "Kerosene Heater"
+              ]
+            },
+            {
+              "id": "sub_saloon_corner_booths",
+              "name": "Curtained Caravan Seating Booths",
+              "privacy_level": "semi_private",
+              "is_discreet": true,
+              "is_enclosed": 1,
+              "parent_sub_id": "sub_saloon_poker",
+              "props": [
+                "Torn Leather Bus-Seat Benches",
+                "Burlap Sack Privacy Curtain",
+                "Welded Sheet-Metal Table",
+                "Flickering Kerosene Lantern"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_irradiated_crater",
+      "name": "Irradiated Crater Basin",
+      "is_frontier": true,
+      "hazard": "radiation",
+      "theme": "Glowing Green Radioactive Ground Zero",
+      "features": "Vitrified radioactive glass craters, glowing toxic slurry pools, warped skeletonized skyscrapers, and mutant beast nests.",
+      "sensory": "Frantic clicking of Geiger counters, eerie green phosphorescent glow in the gloom, ozone and burning rubber smell, and howling ash dust.",
+      "primary_locations": [
+        {
+          "id": "loc_ground_zero",
+          "name": "Ground Zero Crater Rim",
+          "sub_locations": [
+            {
+              "id": "sub_crater_overlook",
+              "name": "Vitrified Glass Rim Overlook",
+              "props": [
+                "Fused Green Trinitite Glass Ledge",
+                "Ticking Geiger Warning Sign",
+                "Lead-Lined Field Bunker",
+                "Acid-Green Fog Vent"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_warhead_pit",
+              "name": "Slurry Basin & Unexploded Warhead",
+              "props": [
+                "Glowing Toxic Slurry Pool",
+                "Unexploded Pre-War Warhead Casing",
+                "Twisted Rebar Skeletons",
+                "Collapsed Hazmat Tent"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_buried_missile_silo",
+          "name": "Cracked ICBM Launch Silo",
+          "sub_locations": [
+            {
+              "id": "sub_silo_hatch",
+              "name": "Sheared Blast-Cap Surface Entry",
+              "props": [
+                "Bent Five-Foot Concrete Hatch",
+                "Rusted Maintenance Ladder",
+                "Faded Military Stencil Wall",
+                "Dead Radiation Dosimeter"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_silo_control",
+              "name": "Flooded Launch Control Capsule",
+              "props": [
+                "Dual-Key Launch Console",
+                "Cracked Defcon World Map",
+                "Flickering Backup Battery Bank",
+                "Skeletal Officer's Chair"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_highway_badlands",
+      "name": "Highway Badlands & Scrapyards",
+      "is_frontier": true,
+      "theme": "Cracked Desert Asphalt & Wrecked Vehicle Graveyard",
+      "features": "Multi-lane cracked highway overpasses, miles of stripped car wrecks, roadside sniper towers, and billboard sniper perches.",
+      "sensory": "Blistering dry heat, the roar of motorized raider buggies in the distance, howling wind through rusted steel, and blowing sand.",
+      "primary_locations": [
+        {
+          "id": "loc_overpass_camp",
+          "name": "Highway Overpass Outpost",
+          "sub_locations": [
+            {
+              "id": "sub_overpass_ramp",
+              "name": "Barricaded On-Ramp & Bus Shelter",
+              "props": [
+                "Wrecked Sedan Barricade",
+                "Hollowed School-Bus Bunkhouse",
+                "Barrel-Fire Watch Drum",
+                "Rainwater Tarp Collector"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_sniper_billboard",
+              "name": "Upper Deck & Billboard Nest",
+              "props": [
+                "Faded Pre-War Soda Billboard",
+                "Sandbagged Rifleman's Nest",
+                "Pulley Rope Basket",
+                "Binocular Highway View"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_red_rocket_truckstop",
+          "name": "Fortified Red-Star Truck Stop",
+          "sub_locations": [
+            {
+              "id": "sub_truckstop_forecourt",
+              "name": "Rusted Fuel-Pump Forecourt",
+              "props": [
+                "Iconic Rusted Rocket Canopy",
+                "Dry Gas-Pump Island",
+                "Spiked Tow-Truck Wreck",
+                "Scrap-Tire Perimeter"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_truckstop_garage",
+              "name": "Grease-Pit Repair Bay & Diner",
+              "props": [
+                "Hydraulic Vehicle Lift",
+                "Welding Torch & Parts Bench",
+                "Checkered-Tile Diner Counter",
+                "Locked Cash-Register Safe"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_megacity_ruins",
+      "name": "Ruined Megacity Ruins",
+      "is_frontier": true,
+      "theme": "Colossal Decaying Concrete & Rebar Monoliths",
+      "features": "Crumbling skyscraper canyons, collapsed subway tunnels, overgrown commercial plazas, and scavenged corporate towers.",
+      "sensory": "Eerie echoes through concrete canyons, sudden clatter of falling rubble, smell of wet dust and rust, and prowling feral beasts.",
+      "primary_locations": [
+        {
+          "id": "loc_subway_terminal",
+          "name": "Collapsed Subway Terminal",
+          "sub_locations": [
+            {
+              "id": "sub_turnstile_concourse",
+              "name": "Shattered Turnstile Concourse",
+              "props": [
+                "Rubble-Choked Escalator Mouth",
+                "Commuter Token Coin Hopper",
+                "Glowing Mushroom Planters",
+                "Scavenger Campfire Barrel"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_derailed_tracks",
+              "name": "Derailed Metro Car & Tunnel",
+              "props": [
+                "Jackknifed Stainless Railcar",
+                "makeshift Railcar Sleeping Berths",
+                "Flooded Third-Rail Track",
+                "Pried Railcar Bulkhead"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_leaning_skyscraper",
+          "name": "The Leaning Pre-War Tower",
+          "sub_locations": [
+            {
+              "id": "sub_tower_lobby",
+              "name": "Crumbling Art-Deco Lobby",
+              "props": [
+                "Polished Brass Guide Railing",
+                "Toppled Bronze Atlas Statue",
+                "Elevator Shaft Climbing Rope",
+                "Sandbagged Scavenger Blind"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_tower_exec_floor",
+              "name": "Tilted Executive Floor & Sky-Bridge",
+              "props": [
+                "15-Degree Sloped Carpet Floor",
+                "Intact Pre-War Wall Safe",
+                "Open Shattered Curtain-Wall",
+                "Salvaged Radio Repeater"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_raider_fortress",
+      "name": "Iron Raider Stronghold",
+      "is_frontier": true,
+      "theme": "Fortified Industrial Scrap Citadel & Combat Pit",
+      "features": "Towering sheet-metal barricades topped with barbed wire, scrap-iron arena cages, heavy vehicle repair garages, and slave pens.",
+      "sensory": "Roaring diesel engines, screaming raider warbands, heavy metal music blaring from salvaged PA horns, and burning tire bonfires.",
+      "primary_locations": [
+        {
+          "id": "loc_gladiator_pit",
+          "name": "Scrap-Metal Gladiator Pit",
+          "sub_locations": [
+            {
+              "id": "sub_pit_gates",
+              "name": "Skull-Welded Gate & Bleachers",
+              "props": [
+                "Skull-Mounted Warning Stake",
+                "Chain-Link Spectator Catwalk",
+                "Betting Cage & Gong",
+                "Flaming Oil-Drum Torches"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_combat_arena",
+              "name": "Blood-Slicked Pit & Overboss Dais",
+              "props": [
+                "Spiked Combat Arena Floor",
+                "Overboss Scrap-Car Throne",
+                "Winch-Pulley Steel Winch Mount",
+                "Hanging loudspeakers"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_raider_chop_shop",
+          "name": "Foundry Armory & War-Rig Garage",
+          "sub_locations": [
+            {
+              "id": "sub_war_rig_bay",
+              "name": "Armored War-Rig Assembly Bay",
+              "props": [
+                "Up-Armored V8 Interceptor Rig",
+                "Chain-Hoist Engine Crane",
+                "Welding Sparks & Fuel Drums",
+                "Harpoon Turret Mount"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_overboss_stash",
+              "name": "Padlocked Spoils & Chem Stash",
+              "props": [
+                "Reinforced Shipping-Container Vault",
+                "Crates of Tribute & Munitions",
+                "Jury-Rigged Chem Stills",
+                "Stained Velvet Couch"
+              ],
+              "access_tier": "restricted"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_toxic_swamp",
+      "name": "Toxic Chemical Swamplands",
+      "is_frontier": true,
+      "hazard": "radiation",
+      "theme": "Flooded Industrial Chemical Basin & Mutant Marsh",
+      "features": "Corrosive chemical pools glowing dull amber, dead bleached tree trunks, rusted oil refinery pipes, and floating mutant carcasses.",
+      "sensory": "Acrid burning chemical fumes, hissing corrosive acid bubbles, suffocating oily smog, and the splash of heavy submerged mutant horrors.",
+      "primary_locations": [
+        {
+          "id": "loc_refinery_rig",
+          "name": "Submerged Refinery Rig",
+          "sub_locations": [
+            {
+              "id": "sub_rig_catwalk",
+              "name": "Rusted Pontoon & Lower Catwalk",
+              "props": [
+                "Floating Oil-Drum Causeway",
+                "Barnacle-Rusted Grating Catwalk",
+                "Bubbling Sludge Sump",
+                "flare-Stack Pipe"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_siphon_deck",
+              "name": "Upper Cracking Tower & Siphon",
+              "props": [
+                "High-Pressure Chemical Siphon Valve",
+                "Corroded Control Shack",
+                "Distilled Fuel Drum Stash",
+                "Zipline Escape Cable"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_mire_boat_shanty",
+          "name": "Grounded Tugboat Haven",
+          "sub_locations": [
+            {
+              "id": "sub_tug_deck",
+              "name": "Moss-Draped Tugboat Deck",
+              "props": [
+                "Wooden Gangplank over Bog",
+                "Mounted Harpoon Floodlight",
+                "Drying Mutant-Catfish Nets",
+                "Tin-Can Perimeter Chimes"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_tug_wheelhouse",
+              "name": "Wheelhouse & Dry Bilge Cabin",
+              "props": [
+                "Brass Ship's Wheel & Radio",
+                "Dry Hammock & Salvage Bunk",
+                "Moonshine & Antitoxin Shelf",
+                "Wood-Burning Galley Stove"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -5,11 +5,11 @@ description: "Use this skill whenever modifying LLM prompts, KV-cache prompt ord
 
 # Hikayat LLM Orchestration, Prose Guardrails & Image Prompt Runbook
 
-Use this guide whenever working on `llm_client/`, `game_engine/prompts.py`, `game_engine/prompt_layout.py`, `game_engine/turn/narration.py`, `game_engine/pronoun_resolver.py`, `game_engine/choices_cleaner/`, `models/llm_schemas.py`, or `mechanics/narrative/image_prompt_composer.py`.
+Use this guide whenever working on `llm_client/`, `game_engine/prompts/system_prompts.py`, `game_engine/prompts/prompt_layout.py`, `game_engine/turn/narration.py`, `game_engine/text/pronoun_resolver.py`, `game_engine/choices_cleaner/`, `models/llm_schemas.py`, `media/image_client.py`, or `media/image_prompt_composer.py`.
 
 ---
 
-## 1. Cache-Ordered Prompt Layout (`game_engine/prompt_layout.py`)
+## 1. Cache-Ordered Prompt Layout (`game_engine/prompts/prompt_layout.py`)
 
 Hikayat orders prompt blocks strictly from **least volatile to most volatile** so OpenAI/Gemini/DeepSeek/Anthropic KV prefix caches hit across turns:
 
@@ -27,7 +27,7 @@ Hikayat orders prompt blocks strictly from **least volatile to most volatile** s
 
 - **Client Isolation (`llm_client/`)**:
   - Standard scenarios route through `_client` (`LLM_MODEL` + `LLM_FALLBACK_MODELS`).
-  - Mature scenarios (`scenario_data.uses_nsfw_model(scen_key)`) route through `_nsfw_client` (`NSFW_LLM_*`) when configured, falling back cleanly when unset.
+  - Mature scenarios (`content.scenario_data.uses_nsfw_model(scen_key)`) route through `_nsfw_client` (`NSFW_LLM_*`) when configured, falling back cleanly when unset.
   - Per-model health uses `trip_model_circuit(model_name, cooldown_sec)` and `is_model_healthy(model_name)` so rate-limited or down models fail over without stalling every turn.
   - Live gameplay turns and retries stream unescaped prose through `call_llm_narrator_stream()` / `DualModeStreamingExtractor` (`@@TITLE:`, `@@OUTCOME`, `@@NEXT`, pipe `@@CHOICES`, `@@META`), with split TTFT/chunk-idle timers (`LLM_TTFT_TIMEOUT`, `LLM_CHUNK_IDLE_TIMEOUT`), CoT suppression (`LLM_SUPPRESS_NARRATION_COT`), and transparent JSON fallback.
   - Raw responses strip `<think>...</think>` blocks (`_THINK_TAG_RE`), unwrap markdown fences, and repair malformed JSON via `json_repair` (with assistant `'{'` prefill and corrective error-feedback retries when `json_mode` is unsupported) before Pydantic validation.
@@ -49,7 +49,7 @@ When a turn produces empty/emergency fallback prose (`_is_fallback_narrative`), 
 1. **Zero Stat & Tag Leakage**:
    - Player-facing prose (`outcome_narrative`, `next_narrative`, choice labels) must **never** expose raw HP/MP numbers, dice `%`, `DC` integers, or `[ITEM_JSON]` / `[GEAR_JSON]` / `[SPELLBOOK_JSON]` envelopes.
    - Always pass prose through `sanitize_comparative_cliches` and enemy encounter guards (`ensure_enemy_encounter_narrative` when hostile enemies are present; no phantom combat when `nearby_enemies` is empty).
-2. **Pronoun Resolution (`game_engine/pronoun_resolver.py`)**:
+2. **Pronoun Resolution (`game_engine/text/pronoun_resolver.py`)**:
    - Wraps resolved 3rd-person pronouns in `<ref char="Name" role="Role">pronoun</ref>` using `build_actor_registry()`.
    - Always call `strip_pronoun_tags()` / `format_pronouns_for_prompt()` before injecting stored history back into LLM prompts so `<ref>` markup never leaks into future completions.
 3. **Hybrid Choice Pipeline (`game_engine/choices_cleaner/`)**:
@@ -60,7 +60,7 @@ When a turn produces empty/emergency fallback prose (`_is_fallback_narrative`), 
 
 ---
 
-## 5. Deterministic Image Prompt Composer (`mechanics/narrative/image_prompt_composer.py`)
+## 5. Deterministic Image Prompt Composer (`media/image_prompt_composer.py`)
 
 - Converts structured state (scenario style tokens, `format_species_tags`, canonical appearance, garment/undergarment layers including commando/bra-less fidelity, posture/holding props, 24h clock lighting, and room features) into Danbooru/SDXL/Illustrious tag strings (`DIMENSION_PORTRAIT = "832x1216"`, `DIMENSION_WIDE = "1216x832"`).
 - Never leak unrevealed hidden intimate traits into visual tags or third-person narration prior to in-scene disclosure/undressing.

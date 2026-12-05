@@ -1,5 +1,8 @@
+"""Multi-realm graph boundaries, portal transitions, travel vessels, and realm lifecycle summary.
+
+Belongs here: cross-realm portal rules, vessel transit constants, and isolated realm hierarchies. Does not belong here: standard 3-tier venue seeding (`mechanics/world/venues/`) or HTTP handlers (`api/`).
+"""
 from __future__ import annotations
-"""Package root facade for REALM boundaries, hierarchy, portals, vessels, lifecycle, and summary."""
 
 from .choices import get_portal_choices_at_node
 from .constants import (

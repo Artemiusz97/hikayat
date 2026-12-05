@@ -3,7 +3,7 @@ import random
 import discord
 import db
 from db import adb
-from character_data import (
+from content.character_data import (
     STATS,
     STAT_NAMES,
     STAT_EMOJI,
@@ -15,7 +15,7 @@ from character_data import (
 )
 from cogs.character import build_character_sheet_embed
 from db import STAT_COLUMN
-from mechanics.social.persona import (
+from mechanics.intimacy import (
     FEMALE_ASSET_TEXTURES,
     FEMALE_TIER_INCOMPATIBLE_TEXTURES,
     MALE_ASSET_TEXTURES,
@@ -27,12 +27,12 @@ from mechanics.social.persona import (
     get_species_surface_profile,
     heal_rear_texture_for_context,
     is_feral_rear_excluded,
-    is_male_gender,
     normalize_asset_texture,
     normalize_rear_texture,
     roll_dynamic_asset_texture,
     roll_dynamic_rear_texture,
 )
+from mechanics.characters.persona import is_male_gender
 
 class StatPointView(discord.ui.View):
     """Shown when a character has unspent stat points from leveling up.
@@ -125,7 +125,7 @@ class LoadoutCustomClassModal(discord.ui.Modal, title="Describe Your Profession"
         c_name = str(self.class_name).strip()
         c_desc = str(self.description).strip()
         scenario = self.session_config.get("scenario", "fantasy")
-        from scenario_data import is_non_combat_scenario
+        from content.scenario_data import is_non_combat_scenario
         if is_non_combat_scenario(scenario):
             await interaction.response.defer(ephemeral=True)
             view = await LoadoutEquipmentPreviewView.create(
@@ -138,7 +138,7 @@ class LoadoutCustomClassModal(discord.ui.Modal, title="Describe Your Profession"
             )
             return
 
-        from scenario_data import is_anomalous_incursions_scenario
+        from content.scenario_data import is_anomalous_incursions_scenario
         if is_anomalous_incursions_scenario(scenario):
             view = AnomalousAttunementView(self.cog, self.user_id, self.session_config, c_name, c_desc)
             await interaction.response.send_message(
@@ -168,9 +168,9 @@ class LoadoutClassSelectView(discord.ui.View):
     def _build_selects(self):
         self.clear_items()
         scenario = self.session_config.get("scenario", "fantasy")
-        from scenario_data import is_anomalous_incursions_scenario
+        from content.scenario_data import is_anomalous_incursions_scenario
         is_anom = is_anomalous_incursions_scenario(scenario)
-        import scenario_data
+        from content import scenario_data
         is_ahs = scenario_data.is_anomalous_high_school_scenario(scenario)
         current_row = 0
         if is_ahs:
@@ -270,7 +270,7 @@ class LoadoutClassSelectView(discord.ui.View):
             fac_select.callback = self._on_faction_select
             self.add_item(fac_select)
 
-        from character_data import localize_class_template
+        from content.character_data import localize_class_template
         user_settings = db.get_settings(self.user_id) if self.user_id else {}
         ui_lang = str((user_settings or {}).get("ui_language") or "en")
         templates = get_class_templates(scenario, starting_faction=starting_faction)
@@ -331,7 +331,7 @@ class LoadoutClassSelectView(discord.ui.View):
         else:
             scenario = self.session_config.get("scenario", "fantasy")
             starting_faction = self.session_config.get("starting_faction", "public_agency")
-            from scenario_data import is_non_combat_scenario
+            from content.scenario_data import is_non_combat_scenario
             templates = get_class_templates(scenario, starting_faction=starting_faction)
             cls_desc = templates.get(val, {}).get("description", "")
             if is_non_combat_scenario(scenario):
@@ -346,7 +346,7 @@ class LoadoutClassSelectView(discord.ui.View):
                 )
                 return
 
-            from scenario_data import is_anomalous_incursions_scenario
+            from content.scenario_data import is_anomalous_incursions_scenario
             if is_anomalous_incursions_scenario(scenario):
                 view = AnomalousAttunementView(self.cog, self.user_id, self.session_config, val, cls_desc)
                 await interaction.response.edit_message(
@@ -389,7 +389,7 @@ class AnomalousAttunementView(discord.ui.View):
 
     def _build_controls(self):
         self.clear_items()
-        from mechanics.combat.spells.awakened_kits import (
+        from mechanics.magic.spells.awakened_kits import (
             ATTRIBUTE_META,
             ARCHETYPE_META,
             MEDIUM_META,
@@ -562,7 +562,7 @@ class TelemetryCalibrationView(discord.ui.View):
 
     def _build_items(self):
         self.clear_items()
-        from mechanics.combat.spells.awakened_kits import ATTRIBUTE_META, ARCHETYPE_META, MEDIUM_META
+        from mechanics.magic.spells.awakened_kits import ATTRIBUTE_META, ARCHETYPE_META, MEDIUM_META
 
         attr_sel = discord.ui.Select(
             placeholder="Choose Recalibrated Attribute (9)...",
@@ -706,7 +706,7 @@ class LoadoutWeaponSelectView(discord.ui.View):
         scenario = session_config.get("scenario", "fantasy")
         starting_faction = session_config.get("starting_faction", "public_agency")
 
-        from character_data import get_localized_starting_weapons_map
+        from content.character_data import get_localized_starting_weapons_map
         user_settings = db.get_settings(self.user_id) if self.user_id else {}
         ui_lang = str((user_settings or {}).get("ui_language") or "en")
         weapons = get_starting_weapons(scenario, starting_faction=starting_faction)
@@ -714,9 +714,9 @@ class LoadoutWeaponSelectView(discord.ui.View):
         options = []
         for w in weapons[:24]:
             try:
-                from mechanics.combat.items.weapons import generate_random_equipment as gen_weapon
-                from mechanics.combat.items.tags import is_narrative_item
-                from scenario_data import is_non_combat_scenario
+                from mechanics.items.weapons import generate_random_equipment as gen_weapon
+                from mechanics.items.tags import is_narrative_item
+                from content.scenario_data import is_non_combat_scenario
                 w_item = gen_weapon(scenario=scenario, slot="Weapon", tier=3, name=w)
                 w_meta = w_item.get("metadata", {})
                 arch = w_meta.get("archetype", "Weapon").replace("_", " ").title()
@@ -812,7 +812,7 @@ class LoadoutEquipmentPreviewView(discord.ui.View):
     def _is_nsfw(self) -> bool:
         scenario = self.session_config.get("scenario", "fantasy")
         tags = str(self.session_config.get("tags") or "")
-        from scenario_data import is_nsfw_scenario
+        from content.scenario_data import is_nsfw_scenario
         return is_nsfw_scenario(scenario) or "nsfw" in tags.lower() or (isinstance(scenario, str) and "nsfw" in scenario.lower())
 
     def _build_components(self):
@@ -1114,10 +1114,10 @@ class LoadoutEquipmentPreviewView(discord.ui.View):
             show_enemy_hp=cfg.get("show_enemy_hp", 1),
             show_enemy_intent=cfg.get("show_enemy_intent", 1),
         )
-        import scenario_data
+        from content import scenario_data
         if scenario_data.is_anomalous_incursions_scenario(cfg.get("scenario", "")):
             try:
-                from mechanics.world.anomalous_events import bootstrap_anomalous_session
+                from mechanics.world.events.anomalous import bootstrap_anomalous_session
                 char_row = (await adb(db.get_character, self.user_id)) or {}
                 await adb(
                     bootstrap_anomalous_session,
@@ -1157,9 +1157,9 @@ class LoadoutEquipmentPreviewView(discord.ui.View):
                 race=race,
                 weapon_name=self.weapon_name
             )
-            from scenario_data import is_anomalous_incursions_scenario
+            from content.scenario_data import is_anomalous_incursions_scenario
             if isinstance(gear_map, dict) and is_anomalous_incursions_scenario(scenario):
-                from mechanics.combat.items.anomalous_gear import apply_anomalous_faction_starter_theme
+                from mechanics.items.anomalous_gear import apply_anomalous_faction_starter_theme
                 gear_map = apply_anomalous_faction_starter_theme(
                     gear_map,
                     scenario=scenario,
@@ -1170,7 +1170,7 @@ class LoadoutEquipmentPreviewView(discord.ui.View):
                     starting_weapon=self.weapon_name,
                 )
         else:
-            from mechanics.combat.items import generate_starter_equipment_loadout
+            from mechanics.items import generate_starter_equipment_loadout
             try:
                 gear_map = generate_starter_equipment_loadout(
                     scenario=scenario,
@@ -1186,8 +1186,8 @@ class LoadoutEquipmentPreviewView(discord.ui.View):
             except Exception:
                 gear_map = get_starter_gear_by_class(scenario, self.char_class, gender=gender, race=race)
 
-        from scenario_data import is_non_combat_scenario, is_school_scenario
-        from mechanics.combat.items.clothing import can_equip_item_in_scenario
+        from content.scenario_data import is_non_combat_scenario, is_school_scenario
+        from mechanics.items.clothing import can_equip_item_in_scenario
         if is_non_combat_scenario(scenario) and isinstance(gear_map, dict):
             gear_map["Weapon"] = None
             gear_map["Shield"] = None
@@ -1231,11 +1231,16 @@ class LoadoutEquipmentPreviewView(discord.ui.View):
     def build_embed(self) -> discord.Embed:
         char = getattr(self, "_char", None) or db.get_character(self.user_id)
         equipment = getattr(self, "_equipment", None) or db.get_equipment(self.user_id)
+        session_ctx = {
+            "scenario": self.session_config.get("scenario", (char or {}).get("scenario", "fantasy")),
+            "origin_mode": self.session_config.get("origin_mode"),
+        }
         embed = build_character_sheet_embed(
             char,
             equipment,
             title_prefix="⚔️ Adventure Loadout: ",
             is_nsfw=self._is_nsfw(),
+            session=session_ctx,
         )
         if self._is_nsfw():
             surf = get_species_surface_profile(

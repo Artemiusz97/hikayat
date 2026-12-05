@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from contextlib import nullcontext
+import db
+from db import adb
 import game_engine
 from config import LLM_PASS2_TIMEOUT, LLM_STREAM_TOTAL_DEADLINE
 from game_engine.core import uses_nsfw_model
@@ -37,7 +40,7 @@ async def assemble_and_call_turn_llm(
     mode = pre_state.mode
     new_partners = pre_state.new_partners
     phys_prompt_block = pre_state.phys_prompt_block
-    import game_engine.prompt_layout as prompt_layout
+    import game_engine.prompts.prompt_layout as prompt_layout
     raw_scene_ctx = pre_state.raw_scene_ctx
     scene_loc = pre_state.scene_loc
     scene_npcs_for_prompt = pre_state.scene_npcs_for_prompt
@@ -46,6 +49,19 @@ async def assemble_and_call_turn_llm(
     time_prompt_block = pre_state.time_prompt_block
     world_bundle = pre_state.world_bundle
     wp_block = pre_state.wp_block
+    _child_blocked_npcs = [
+        str(a.get("_child_romance_blocked_npc") or "a child character").strip()
+        for a in (actions or [])
+        if isinstance(a, dict) and a.get("_child_romance_blocked")
+    ]
+    _has_child_romance_block = bool(_child_blocked_npcs)
+    if _has_child_romance_block:
+        _blocked_names = ", ".join(dict.fromkeys(_child_blocked_npcs))
+        directive_note += (
+            f"\n[PRE-TURN CHILD SAFETY BLOCK]: The player's romantic or intimate advance involving a child character ({_blocked_names}) "
+            "was BLOCKED by the engine. Narrate an immediate, firm, strictly platonic deflection or mundane interruption. "
+            "NEVER depict romantic, flirtatious, suggestive, or intimate behavior with a child, and generate only strictly platonic/exploration choices.\n"
+        )
     # --- DYNAMIC TOKEN BUDGETING ---
     trimmed_scene_ctx = budget.trim(raw_scene_ctx, "lore")
     quest_board_text = ""
@@ -119,56 +135,79 @@ async def assemble_and_call_turn_llm(
     schedule_transition_choice = None
     schedule_stay_choice = None
     departing_for_schedule = []
-    if (new_partners or has_exited_convo) and not _in_intimate_for_core and not is_in_combat(session):
-        try:
-            from mechanics.social.conversation_choices import (
+    if pre_state.precomputed_departure_bundle is not None:
+        _dep_dir_delta, departing_for_schedule, new_partners, _clear_dlg = pre_state.precomputed_departure_bundle
+        if _dep_dir_delta:
+            directive_note += _dep_dir_delta
+        if _clear_dlg:
+            dialogue_prompt_block = ""
+            trimmed_dialogue = ""
+    elif (new_partners or has_exited_convo) and not _in_intimate_for_core and not is_in_combat(session):
+        def _eval_departure_and_directive_bundle() -> tuple[str, list, list[str], bool]:
+            from mechanics.social.conversation.conversation_choices import (
                 build_conversation_prompt_directive,
                 evaluate_conversation_departure_turn,
             )
-            dep_eval = evaluate_conversation_departure_turn(
-                session=session,
-                actions=actions,
-                new_partners=new_partners,
-                has_exited_convo=has_exited_convo,
-                party=party,
-                stage_info=stage_info,
-            )
-            if dep_eval.get("directive_note"):
-                directive_note += dep_eval["directive_note"]
-            departing_for_schedule = list(dep_eval.get("departing_for_schedule") or [])
-            new_partners = list(dep_eval.get("active_partners") or [])
-            if cast_plan is not None:
-                cast_plan.dialogue_partners = [
-                    p for p in cast_plan.dialogue_partners
-                    if any(p.strip().lower() == np.strip().lower() for np in new_partners)
-                ]
-                for dep_rec in departing_for_schedule:
-                    dep_nm = str(dep_rec.get("name") or "").strip()
-                    if dep_nm and dep_nm not in cast_plan.departing_npcs:
-                        cast_plan.departing_npcs.append(dep_nm)
-            if new_partners:
-                if isinstance(session.get("_dealt_social_seeds"), list) and session.get("_dealt_social_seeds"):
-                    _valid_np_low = {str(np).strip().lower() for np in new_partners if str(np).strip()}
-                    _kept_seeds = [
-                        s for s in session["_dealt_social_seeds"]
-                        if isinstance(s, dict) and str(s.get("target_npc") or "").strip().lower() in _valid_np_low
+            with db.UnitOfWork() if session.get("id") else nullcontext():
+                dep_eval = evaluate_conversation_departure_turn(
+                    session=session,
+                    actions=actions,
+                    new_partners=new_partners,
+                    has_exited_convo=has_exited_convo,
+                    party=party,
+                    stage_info=stage_info,
+                )
+                dep_dir_note = str(dep_eval.get("directive_note") or "")
+                dep_list = list(dep_eval.get("departing_for_schedule") or [])
+                active_p = list(dep_eval.get("active_partners") or [])
+                dep_profiles = dep_eval.get("partner_profiles") or {}
+                if cast_plan is not None:
+                    cast_plan.dialogue_partners = [
+                        p for p in cast_plan.dialogue_partners
+                        if any(p.strip().lower() == np.strip().lower() for np in active_p)
                     ]
-                    if not _kept_seeds:
-                        try:
-                            from mechanics.social import deck as _core_deck
-                            _kept_seeds = _core_deck.deal_social_deck_seeds(
-                                session=session,
-                                partners=new_partners,
-                                party=party,
-                                current_npcs=session.get("pre_turn_stage_npcs") or session.get("current_npcs") or [],
-                                desired_count=5,
-                            )
-                        except Exception:
-                            _kept_seeds = []
-                    session["_dealt_social_seeds"] = _kept_seeds
-                directive_note += build_conversation_prompt_directive(session, new_partners, party=party)
-            else:
+                    for dep_rec in dep_list:
+                        dep_nm = str(dep_rec.get("name") or "").strip()
+                        if dep_nm and dep_nm not in cast_plan.departing_npcs:
+                            cast_plan.departing_npcs.append(dep_nm)
+                if active_p:
+                    if isinstance(session.get("_dealt_social_seeds"), list) and session.get("_dealt_social_seeds"):
+                        _valid_np_low = {str(np).strip().lower() for np in active_p if str(np).strip()}
+                        _kept_seeds = [
+                            s for s in session["_dealt_social_seeds"]
+                            if isinstance(s, dict) and str(s.get("target_npc") or "").strip().lower() in _valid_np_low
+                        ]
+                        if not _kept_seeds:
+                            try:
+                                from mechanics.social.conversation import deck as _core_deck
+                                _kept_seeds = _core_deck.deal_social_deck_seeds(
+                                    session=session,
+                                    partners=active_p,
+                                    party=party,
+                                    current_npcs=session.get("pre_turn_stage_npcs") or session.get("current_npcs") or [],
+                                    desired_count=5,
+                                )
+                            except Exception:
+                                _kept_seeds = []
+                        session["_dealt_social_seeds"] = _kept_seeds
+                    lead_p_low = str(active_p[0]).strip().lower()
+                    dep_dir_note += build_conversation_prompt_directive(
+                        session,
+                        active_p,
+                        party=party,
+                        preloaded_profile=dep_profiles.get(lead_p_low),
+                    )
+                    return dep_dir_note, dep_list, active_p, False
                 session.pop("_dealt_social_seeds", None)
+                return dep_dir_note, dep_list, active_p, True
+
+        try:
+            _dep_dir_delta, departing_for_schedule, new_partners, _clear_dlg = await adb(
+                _eval_departure_and_directive_bundle
+            )
+            if _dep_dir_delta:
+                directive_note += _dep_dir_delta
+            if _clear_dlg:
                 dialogue_prompt_block = ""
                 trimmed_dialogue = ""
         except Exception as _conv_dep_err:
@@ -190,16 +229,28 @@ async def assemble_and_call_turn_llm(
     zone_0 = prompt_layout.build_static_core(mode, "turn")
     zone_1 = prompt_layout.build_session_zone(session)
     zone_1b = prompt_layout.build_world_canon_zone(session, world=world_bundle)
-    _we_nsfw = uses_nsfw_model(session.get("scenario"))
+    _we_nsfw = False if _has_child_romance_block else uses_nsfw_model(session.get("scenario"))
     _we_lang = str(session.get("narration_language") or session.get("language") or "en")
-    from mechanics.world.world_events.formatting import format_macro_events_for_z2, format_rumors_for_z3
+    from mechanics.world.events.formatting import format_macro_events_for_z2, format_rumors_for_z3
     _pa_realm_id = ""
     if session.get("id") and session.get("current_node_id"):
-        try:
-            from mechanics.world.locations.realms import get_node_realm_id
-            _pa_realm_id = get_node_realm_id(int(session["id"]), str(session["current_node_id"]))
-        except Exception:
-            _pa_realm_id = ""
+        _pa_nid_str = str(session["current_node_id"])
+        _pa_realm_resolved = False
+        _pa_ctx = pre_state.ctx
+        if _pa_ctx is not None:
+            try:
+                _pa_sg = _pa_ctx.spatial_graph
+                if _pa_sg is not None and _pa_sg.nodes_by_id and _pa_nid_str in _pa_sg.nodes_by_id:
+                    _pa_realm_id = _pa_sg.realm_id_by_node.get(_pa_nid_str, "")
+                    _pa_realm_resolved = True
+            except Exception:
+                _pa_realm_id = ""
+        if not _pa_realm_resolved:
+            try:
+                from mechanics.world.locations.realms import get_node_realm_id
+                _pa_realm_id = await adb(get_node_realm_id, int(session["id"]), _pa_nid_str)
+            except Exception:
+                _pa_realm_id = ""
     macro_events_z2 = format_macro_events_for_z2(
         _we_snap, lang=_we_lang, is_nsfw_enabled=_we_nsfw, current_realm_id=_pa_realm_id
     )
@@ -208,7 +259,7 @@ async def assemble_and_call_turn_llm(
     )
     # Z2 ordered least -> most volatile; the clock changes every turn so it goes last.
     fresh_zone_2 = "\n".join(p for p in [
-        f"CHARACTER SHEET(S):\n{game_engine._party_sheet_text(party)}",
+        f"CHARACTER SHEET(S):\n{game_engine._party_sheet_text(party, session=session)}",
         f"{prompt_layout.SCENE_CONTEXT_HEADER}\n{trimmed_scene_ctx}",
         enemies_str.strip(),
         f"PHYSICAL CONTINUITY ANCHOR:\n{phys_prompt_block}",
@@ -226,12 +277,15 @@ async def assemble_and_call_turn_llm(
         for nm in (game_engine._get_npc_name(e) for e in (enemies_list or []))
         if nm and nm.lower() != "none"
     ]
-    _hist_tail = list(session.get("history") or [])[-1:]
-    _last_turn_summary = (
-        game_engine._history_text(_hist_tail, session_id=session.get("id"))
-        if _hist_tail
-        else ""
-    )
+    if pre_state.last_turn_summary is not None:
+        _last_turn_summary = pre_state.last_turn_summary
+    else:
+        _hist_tail = list(session.get("history") or [])[-1:]
+        _last_turn_summary = (
+            game_engine._history_text(_hist_tail, session_id=session.get("id"))
+            if _hist_tail
+            else ""
+        )
     zone_2, user_prompt_prefix, _next_prompt_epoch = prompt_layout.resolve_prompt_epoch(
         session=session,
         mode=mode,
@@ -264,7 +318,7 @@ async def assemble_and_call_turn_llm(
               prompt_layout.zone_fingerprints(zone_0, zone_1, zone_1b, zone_2),
               [len(z) for z in (zone_0, zone_1, zone_1b, zone_2)])
 
-    is_nsfw_flag = uses_nsfw_model(session.get("scenario"))
+    is_nsfw_flag = False if _has_child_romance_block else uses_nsfw_model(session.get("scenario"))
     response_schema = DeterministicCombatNarration if mode == "combat" else DeterministicTurnNarration
 
     result = None

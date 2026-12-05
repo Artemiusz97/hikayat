@@ -1,0 +1,755 @@
+{
+  "Reincarnated Hero": {
+    "description": "A transferred soul bestowed with cheat-like potential and high adaptability.",
+    "starting_items": [
+      [
+        "Status Card",
+        "Quest",
+        "Appraisal card revealing attributes and skills.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Gilded Hero's Circlet",
+        "Radiant gold circlet bestowed by the goddess.",
+        2
+      ],
+      "Weapon": [
+        "Cheat Sword",
+        "Unusually sharp blade gifted upon reincarnation.",
+        2
+      ],
+      "Top": [
+        "Adventurer Coat",
+        "Standard beginner adventurer tunic from the guild.",
+        2
+      ],
+      "Bottom": [
+        "Traveler Trousers",
+        "Comfortable pants suitable for long journeys.",
+        1
+      ],
+      "Gloves": [
+        "Leather Gloves",
+        "Basic adventurer gloves.",
+        1
+      ],
+      "Shoes": [
+        "Guild Boots",
+        "Standard leather boots issued to recruits.",
+        1
+      ],
+      "Shield": [
+        "Beginner Shield",
+        "Simple wooden shield.",
+        2
+      ]
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Wira Reinkarnasi",
+        "description": "Jiwa yang dijelmakan semula dengan potensi luar biasa seperti kuasa muslihat dan daya penyesuaian tinggi.",
+        "starter_gear": {
+          "Head": [
+            "Tiara Emas Sang Wira",
+            "Tiara emas bersinar yang dianugerahkan oleh sang dewi.",
+            2
+          ],
+          "Weapon": [
+            "Pedang Sakti Luar Biasa",
+            "Mata pedang luar biasa tajam yang dihadiahkan sewaktu reinkarnasi.",
+            2
+          ],
+          "Top": [
+            "Kot Pengembara",
+            "Tunik pengembara permulaan standard daripada persatuan.",
+            2
+          ],
+          "Bottom": [
+            "Seluar Pengembara",
+            "Seluar selesa yang sesuai untuk perjalanan jauh.",
+            1
+          ],
+          "Gloves": [
+            "Sarung Tangan Kulit",
+            "Sarung tangan pengembara asas.",
+            1
+          ],
+          "Shoes": [
+            "But Persatuan",
+            "But kulit standard yang diedarkan kepada rekrut baharu persatuan.",
+            1
+          ],
+          "Shield": [
+            "Perisai Pemula",
+            "Perisai kayu ringkas untuk pemula.",
+            2
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Odrodzony bohater",
+        "description": "Przeniesiona dusza obdarzona niewiarygodnym potencjałem i ogromną zdolnością adaptacji.",
+        "starter_gear": {
+          "Head": [
+            "Pozłacany Diadem Bohatera",
+            "Lśniący złoty diadem podarowany przez boginię.",
+            2
+          ],
+          "Weapon": [
+            "Miecz z Kodami",
+            "Nadzwyczajnie ostra klinga podarowana przy odrodzeniu w nowym świecie.",
+            2
+          ],
+          "Top": [
+            "Płaszcz Poszukiwacza Przygód",
+            "Standardowa tunika początkującego poszukiwacza przygód z gildii.",
+            2
+          ],
+          "Bottom": [
+            "Spodnie Wędrowca",
+            "Wygodne spodnie idealne na długie wyprawy.",
+            1
+          ],
+          "Gloves": [
+            "Skórzane Rękawice",
+            "Podstawowe rękawice poszukiwacza przygód.",
+            1
+          ],
+          "Shoes": [
+            "Buty Gildyjne",
+            "Standardowe skórzane buty wydawane rekrutom.",
+            1
+          ],
+          "Shield": [
+            "Tarcza Początkującego",
+            "Prosta drewniana tarcza.",
+            2
+          ]
+        }
+      }
+    }
+  },
+  "Cheat Spellcaster": {
+    "description": "An otherworldly individual with boundless mana reserves and fast chant casting.",
+    "starting_items": [
+      [
+        "Grimoire of Modern Knowledge",
+        "Quest",
+        "Notes applying Earth science to fantasy magic.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Witch's Star Hat",
+        "Wide-brimmed pointed hat adorned with celestial stars.",
+        2
+      ],
+      "Weapon": [
+        "Goddess Staff",
+        "Increases spell efficiency.",
+        1
+      ],
+      "Top": [
+        "Beginner Robe",
+        "Clean robe given by the summoning temple.",
+        2
+      ],
+      "Bottom": [
+        "Robe Bottoms",
+        "Simple cloth lower garments.",
+        1
+      ],
+      "Gloves": null,
+      "Shoes": [
+        "Cloth Shoes",
+        "Lightweight footwear.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Ahli Sihir Mutlak",
+        "description": "Individu dari dunia lain dengan rizab mana tanpa batas dan seruan jampi sekelip mata.",
+        "starter_gear": {
+          "Head": [
+            "Topi Bintang Penyihir",
+            "Topi runcing bertepi lebar yang dihiasi taburan bintang cakerawala.",
+            2
+          ],
+          "Weapon": [
+            "Tongkat Sang Dewi",
+            "Meningkatkan kecekapan dan keberkesanan jampi sihir.",
+            1
+          ],
+          "Top": [
+            "Jubah Pemula",
+            "Jubah bersih yang diberikan oleh kuil penyeruan.",
+            2
+          ],
+          "Bottom": [
+            "Kain Bawah Jubah",
+            "Pakaian bawah kain ringkas untuk jubah.",
+            1
+          ],
+          "Shoes": [
+            "Kasut Kain",
+            "Alas kaki kain yang ringan.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Czarodziej z kodami",
+        "description": "Przybysz z innego świata dysponujący niewyczerpanymi pokładami many i błyskawicznym rzucaniem czarów.",
+        "starter_gear": {
+          "Head": [
+            "Gwiezdny Kapelusz Wiedźmy",
+            "Szpiczasty kapelusz z szerokim rondem ozdobiony ciałami niebieskimi.",
+            2
+          ],
+          "Weapon": [
+            "Kostur Bogini",
+            "Zwiększa skuteczność rzucanych czarów.",
+            1
+          ],
+          "Top": [
+            "Szata Nowicjusza",
+            "Czysta szata ofiarowana przez świątynię przyzwań.",
+            2
+          ],
+          "Bottom": [
+            "Dół Szaty",
+            "Proste dolne odzienie z tkaniny.",
+            1
+          ],
+          "Shoes": [
+            "Płócienne Buty",
+            "Lekkie tekstylne obuwie.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Summoned Student": {
+    "description": "A former high schooler forced into a hero role, relying on quick thinking and modern knowledge.",
+    "starting_items": [
+      [
+        "Modern Smartphone (No Signal)",
+        "Quest",
+        "Useful for notes, flashlight, and calculator.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Student Uniform Cap",
+        "Familiar school cap from the world left behind.",
+        1
+      ],
+      "Weapon": [
+        "Iron Shortsword",
+        "Standard issue self-defense blade.",
+        1
+      ],
+      "Top": [
+        "School Blazer Over Tunic",
+        "Slightly altered school uniform jacket.",
+        1
+      ],
+      "Bottom": [
+        "Uniform Pants",
+        "Sturdy school pants.",
+        1
+      ],
+      "Gloves": [
+        "Fingerless Work Gloves",
+        "Bought at the starting town market.",
+        1
+      ],
+      "Shoes": [
+        "School Loafers",
+        "Slightly worn school shoes.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Pelajar Diseru",
+        "description": "Bekas pelajar sekolah menengah yang terpaksa memikul peranan wira, bergantung pada kepantasan berfikir dan ilmu moden.",
+        "starter_gear": {
+          "Head": [
+            "Topi Pakaian Seragam Pelajar",
+            "Topi sekolah yang dikenali dari dunia yang ditinggalkan.",
+            1
+          ],
+          "Weapon": [
+            "Pedang Pendek Besi",
+            "Bilah pertahanan diri edaran standard.",
+            1
+          ],
+          "Top": [
+            "Blazer Sekolah Atas Tunik",
+            "Jaket pakaian seragam sekolah yang diubah suai sedikit.",
+            1
+          ],
+          "Bottom": [
+            "Seluar Seragam",
+            "Seluar seragam sekolah yang kukuh.",
+            1
+          ],
+          "Gloves": [
+            "Sarung Tangan Kerja Tanpa Jari",
+            "Dibeli di pasar pekan permulaan.",
+            1
+          ],
+          "Shoes": [
+            "Kasut Sarung Sekolah",
+            "Kasut sekolah yang sedikit haus tapaknya.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Przyzwany uczeń",
+        "description": "Były licealista zmuszony do wejścia w rolę bohatera, polegający na sprycie i współczesnej wiedzy.",
+        "starter_gear": {
+          "Head": [
+            "Szkolna Rogatywka Mundurkowa",
+            "Dobrze znana czapka szkolna ze świata pozostawionego za sobą.",
+            1
+          ],
+          "Weapon": [
+            "Żelazny Krótki Miecz",
+            "Standardowa broń boczna do samoobrony.",
+            1
+          ],
+          "Top": [
+            "Szkolna Marynarka na Tunice",
+            "Lekko przerobiona marynarka od szkolnego mundurka.",
+            1
+          ],
+          "Bottom": [
+            "Spodnie Mundurkowe",
+            "Wytrzymałe spodnie od szkolnego mundurka.",
+            1
+          ],
+          "Gloves": [
+            "Robocze Rękawice bez Palców",
+            "Kupione na targu w miasteczku startowym.",
+            1
+          ],
+          "Shoes": [
+            "Szkolne Mokasyny",
+            "Lekko znoszone półbuty szkolne.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Beast Tamer": {
+    "description": "Specialist in bonding with magical beasts and monsters.",
+    "starting_items": [
+      [
+        "Beast Whistle",
+        "Quest",
+        "Attracts wild creatures.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Fur-Lined Beast Hood",
+        "Pelt hood crafted from mountain wolf fur.",
+        1
+      ],
+      "Weapon": [
+        "Tamer's Whip",
+        "Flexible leather whip used to guide beasts.",
+        1
+      ],
+      "Armor": [
+        "Fur-Trimmed Vest",
+        "Warm leather vest comfortable around animals.",
+        2
+      ],
+      "Top": [
+        "Linen Shirt",
+        "A simple comfortable shirt.",
+        1
+      ],
+      "Bottom": [
+        "Rugged Trousers",
+        "Tough pants built to withstand claws.",
+        1
+      ],
+      "Gloves": [
+        "Thick Beast Gloves",
+        "Heavy leather gloves preventing animal scratches.",
+        1
+      ],
+      "Shoes": [
+        "Wilderness Boots",
+        "Durable boots built for forest tracking.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Penenang Haiwan Ajaib",
+        "description": "Pakar dalam menjalinkan ikatan jiwa dengan binatang ajaib dan raksasa.",
+        "starter_gear": {
+          "Head": [
+            "Kowl Haiwan Berlapik Bulu",
+            "Kowl kulit binatang yang ditempa daripada bulu serigala gunung.",
+            1
+          ],
+          "Weapon": [
+            "Cemeti Jinak Haiwan",
+            "Cemeti kulit fleksibel yang digunakan untuk membimbing binatang buas.",
+            1
+          ],
+          "Armor": [
+            "Ves Hiasan Bulu",
+            "Ves kulit hangat yang selesa dipakai di samping haiwan liar.",
+            2
+          ],
+          "Top": [
+            "Kemeja Linen",
+            "Kemeja ringkas yang selesa.",
+            1
+          ],
+          "Bottom": [
+            "Seluar Kasar Tahan Cakaran",
+            "Seluar lasak yang direka untuk menahan cakaran kuku haiwan.",
+            1
+          ],
+          "Gloves": [
+            "Sarung Tangan Tebal Pawang Haiwan",
+            "Sarung tangan kulit tebal menghalang cakaran dan gigitan haiwan.",
+            1
+          ],
+          "Shoes": [
+            "But Belantara",
+            "But tahan lasak yang dibina khas untuk penjejakan di hutan belantara.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Władca bestii",
+        "description": "Specjalista w nawiązywaniu więzi z magicznymi bestiami i potworami.",
+        "starter_gear": {
+          "Head": [
+            "Ocieplany Futrem Kaptur Bestii",
+            "Kaptur ze skóry wilka górskiego.",
+            1
+          ],
+          "Weapon": [
+            "Bicz Poskramiacza",
+            "Elastyczny skórzany bicz używany do kierowania bestiami.",
+            1
+          ],
+          "Armor": [
+            "Kamizelka z Futrzanym Obszyciem",
+            "Ciepła skórzana kamizelka, w której wygodnie przebywa się ze zwierzętami.",
+            2
+          ],
+          "Top": [
+            "Lniana Koszula",
+            "Prosta, wygodna koszula.",
+            1
+          ],
+          "Bottom": [
+            "Wytrzymałe Spodnie w Teren",
+            "Solidne spodnie odporne na ostre pazury.",
+            1
+          ],
+          "Gloves": [
+            "Grube Rękawice Poskramiacza",
+            "Ciężkie skórzane rękawice zapobiegające zadrapaniom przez zwierzęta.",
+            1
+          ],
+          "Shoes": [
+            "Buty w Dzicz",
+            "Wytrzymałe buty stworzone do tropienia w głębokim lesie.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Production Crafter": {
+    "description": "Transferred artisan who uses cheat-level crafting menus to forge legendary gear and items from scrap.",
+    "starting_items": [
+      [
+        "Infinite Blueprint Codex",
+        "Quest",
+        "Magical notebook that appraises and recipes unknown materials.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Artisan's Leather Cap",
+        "Sturdy work cap fitted with magnifying loupes.",
+        1
+      ],
+      "Weapon": [
+        "Divine Smithing Hammer",
+        "Enchanted lightweight warhammer that doubles as a forge tool.",
+        2
+      ],
+      "Armor": [
+        "Artisan's Guild Vest",
+        "Sturdy canvas vest equipped with endless utility pockets.",
+        2
+      ],
+      "Top": [
+        "Linen Shirt",
+        "A simple comfortable shirt.",
+        1
+      ],
+      "Bottom": [
+        "Work Apron Trousers",
+        "Heavy canvas work pants reinforced at the knees.",
+        1
+      ],
+      "Gloves": [
+        "Flame-Resistant Smithing Gloves",
+        "Enchanted gloves allowing the handling of molten ore.",
+        1
+      ],
+      "Shoes": [
+        "Reinforced Crafter Boots",
+        "Durable leather boots with iron-capped toes.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Tukang Cipta Luar Biasa",
+        "description": "Pengrajin rentas dimensi yang memanfaatkan menu pertukangan mutlak untuk menempa peralatan lagenda daripada sisa buangan.",
+        "starter_gear": {
+          "Head": [
+            "Topi Kulit Tukang Cipta",
+            "Topi kerja kukuh dilengkapi kanta pembesar tukang.",
+            1
+          ],
+          "Weapon": [
+            "Tukul Tempa Ilahi",
+            "Tukul perang ringan berjampi yang juga berfungsi sebagai alatan bengkel tempa.",
+            2
+          ],
+          "Armor": [
+            "Ves Persatuan Tukang",
+            "Ves kanvas kukuh yang dilengkapi saku utiliti tiada henti.",
+            2
+          ],
+          "Top": [
+            "Kemeja Linen",
+            "Kemeja ringkas yang selesa.",
+            1
+          ],
+          "Bottom": [
+            "Seluar Apron Kerja",
+            "Seluar kerja kanvas berat yang bertetulang pada bahagian lutut.",
+            1
+          ],
+          "Gloves": [
+            "Sarung Tangan Tempa Kalis Api",
+            "Sarung tangan berjampi yang membolehkan pengendalian bijih besi lebur panas.",
+            1
+          ],
+          "Shoes": [
+            "But Tukang Diperkukuh",
+            "But kulit tahan lasak dengan hujung bertutup besi.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Rzemieślnik wytwórca",
+        "description": "Przeniesiony rzemieślnik używający potężnych menu wytwarzania, by wykuwać legendarny rynsztunek ze złomu.",
+        "starter_gear": {
+          "Head": [
+            "Skórzany Kaszkiet Rzemieślnika",
+            "Solidna czapka robocza wyposażona w lupy powiększające.",
+            1
+          ],
+          "Weapon": [
+            "Boski Młot Kowalski",
+            "Zaczarowany lekki młot bojowy służący jednocześnie za narzędzie kuźnicze.",
+            2
+          ],
+          "Armor": [
+            "Kamizelka Cechu Rzemieślników",
+            "Mocna płócienna kamizelka z niezliczoną liczbą praktycznych kieszeni.",
+            2
+          ],
+          "Top": [
+            "Lniana Koszula",
+            "Prosta, wygodna koszula.",
+            1
+          ],
+          "Bottom": [
+            "Spodnie z Fartuchem Roboczym",
+            "Ciężkie płócienne spodnie robocze wzmocnione na kolanach.",
+            1
+          ],
+          "Gloves": [
+            "Ognioodporne Rękawice Kowalskie",
+            "Zaczarowane rękawice pozwalające na bezpieczną pracę z roztopioną rudą.",
+            1
+          ],
+          "Shoes": [
+            "Wzmocnione buty rzemieślnika",
+            "Wytrzymałe skórzane buty z noskami wzmocnionymi żelazem.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Shadow Assassin": {
+    "description": "Summoned covert operative with stealth blessing, instant concealment, and lethal critical strikes.",
+    "starting_items": [
+      [
+        "Cloak of Hidden Presence",
+        "Quest",
+        "Magical shroud completely masking sound and scent.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Night-Stalker Mask",
+        "Silk face wrap that conceals identity in darkness.",
+        1
+      ],
+      "Weapon": [
+        "Obsidian Kunai Set",
+        "Throwing blades forged from enchanted dark crystal.",
+        2
+      ],
+      "Armor": [
+        "Nightshade Bodysuit",
+        "Form-fitting black leather tunic dampening kinetic noise.",
+        2
+      ],
+      "Top": [
+        "Linen Shirt",
+        "A simple comfortable shirt.",
+        1
+      ],
+      "Bottom": [
+        "Ninja Shinobi Pants",
+        "Flexible dark pants with concealed sheath holsters.",
+        1
+      ],
+      "Gloves": [
+        "Shadow Grip Gloves",
+        "Leather gloves ensuring firm grip on climbable surfaces.",
+        1
+      ],
+      "Shoes": [
+        "Silent Tabi Boots",
+        "Split-toe stealth boots for silent roof running.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Pembunuh Bayang",
+        "description": "Operatif rahsia yang diseru dengan berkat halimunan, penyamaran pantas, dan tetakan maut berimpak tinggi.",
+        "starter_gear": {
+          "Head": [
+            "Topeng Pemburu Malam",
+            "Kain penutup muka sutera yang menyembunyikan identiti dalam kegelapan.",
+            1
+          ],
+          "Weapon": [
+            "Set Kunai Obsidian",
+            "Bilah lontar yang ditempa daripada kristal gelap berkuasa sihir.",
+            2
+          ],
+          "Armor": [
+            "Baju Sendat Bayang Malam",
+            "Baju kulit hitam sendat yang meredam bunyi kinetik.",
+            2
+          ],
+          "Top": [
+            "Kemeja Linen",
+            "Kemeja ringkas yang selesa.",
+            1
+          ],
+          "Bottom": [
+            "Seluar Shinobi Ninja",
+            "Seluar gelap fleksibel dengan sarung tersembunyi untuk senjata.",
+            1
+          ],
+          "Gloves": [
+            "Sarung Tangan Cengkaman Bayang",
+            "Sarung tangan kulit yang memastikan cengkaman kukuh pada permukaan panjatan.",
+            1
+          ],
+          "Shoes": [
+            "But Tabi Senyap",
+            "But senyap berhujung terbelah untuk berlari di atas bumbung tanpa bunyi.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Zabójca cienia",
+        "description": "Przyzwany agent operacyjny obdarzony błogosławieństwem kamuflażu, natychmiastowym ukryciem i zabójczymi ciosami krytycznymi.",
+        "starter_gear": {
+          "Head": [
+            "Maska nocnego łowcy",
+            "Jedwabna chusta na twarz skrywająca tożsamość w mroku.",
+            1
+          ],
+          "Weapon": [
+            "Zestaw obsydianowych kunai",
+            "Noże do rzucania wykute z zaklętego mrocznego kryształu.",
+            2
+          ],
+          "Armor": [
+            "Kombinezon z psianki",
+            "Dopasowana tunika z czarnej skóry tłumiąca dźwięki ruchu.",
+            2
+          ],
+          "Top": [
+            "Lniana Koszula",
+            "Prosta, wygodna koszula.",
+            1
+          ],
+          "Bottom": [
+            "Spodnie shinobi ninja",
+            "Elastyczne ciemne spodnie z ukrytymi pochwami na broń.",
+            1
+          ],
+          "Gloves": [
+            "Rękawice chwytu cienia",
+            "Skórzane rękawice zapewniające pewny chwyt na powierzchniach wspinaczkowych.",
+            1
+          ],
+          "Shoes": [
+            "Ciche buty tabi",
+            "Buty z rozdzielonymi palcami do bezgłośnego biegania po dachach.",
+            1
+          ]
+        }
+      }
+    }
+  }
+}

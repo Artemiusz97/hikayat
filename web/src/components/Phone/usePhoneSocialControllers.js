@@ -367,6 +367,10 @@ export function usePhoneSocialControllers({
         is_blocked_contact: Boolean(c.is_blocked_contact || scoreVal <= -50),
         spirit_relay_unlocked: Boolean(c.spirit_relay_unlocked || c.basic_info?.spirit_relay_unlocked),
         anomalous_npc_tag: c.anomalous_npc_tag || c.basic_info?.anomalous_npc_tag || null,
+        age_group: c.age_group || c.basic_info?.age_group || '',
+        is_child_contact: Boolean(
+          c.is_child_contact || String(c.age_group || c.basic_info?.age_group || '').toLowerCase() === 'child'
+        ),
         deceased: Boolean(c.deceased || c.basic_info?.deceased),
       });
     }

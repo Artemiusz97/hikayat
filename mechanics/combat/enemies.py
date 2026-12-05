@@ -403,7 +403,7 @@ def generate_scenario_enemy(scenario: str, location: str, chapter: int, custom_n
         name, arch_name = template["name"], template["archetype"]
         if scenario_lower == "anomalous_incursions":
             try:
-                import namegen
+                from content import namegen
                 anom_tags = [c for c in (template.get("category") or []) if c in ("cognitohazard", "spatial_warp", "bio_aberration", "cursed_relic", "spectral_echo")]
                 cat_tag = anom_tags[0] if anom_tags else "spatial_warp"
                 name = namegen.generate_anomalous_entity_name(category_tag=cat_tag)
@@ -512,7 +512,7 @@ def generate_scenario_enemy(scenario: str, location: str, chapter: int, custom_n
             or (arch_name in ("Corporate Operative",) and "aberration" not in (category or []))
         )
         if is_human_op:
-            from mechanics.world.anomaly_engine import ANOMALOUS_ELEMENTS
+            from mechanics.world.anomalies.anomaly_engine import ANOMALOUS_ELEMENTS
             elem_pick = random.choice(list(ANOMALOUS_ELEMENTS))
             enemy_dict["is_human_operative"] = True
             enemy_dict["physicality"] = "corporeal"
@@ -521,7 +521,7 @@ def generate_scenario_enemy(scenario: str, location: str, chapter: int, custom_n
             enemy_dict["element"] = elem_pick
         else:
             try:
-                from mechanics.world.anomaly_engine import (
+                from mechanics.world.anomalies.anomaly_engine import (
                     generate_anomaly_blueprint,
                     instantiate_enemy_from_blueprint,
                 )
@@ -646,7 +646,7 @@ def generate_balanced_encounter(party_members: list, scenario: str, location: st
         )
         if scenario_lower == "anomalous_incursions" and not e_obj.get("anomaly_blueprint") and not e_obj.get("is_human_operative"):
             try:
-                import namegen
+                from content import namegen
                 anom_tags = [c for c in (category or []) if c in ("cognitohazard", "spatial_warp", "bio_aberration", "cursed_relic", "spectral_echo")]
                 cat_tag = anom_tags[0] if anom_tags else "spatial_warp"
                 e_obj["name"] = namegen.generate_anomalous_entity_name(category_tag=cat_tag)

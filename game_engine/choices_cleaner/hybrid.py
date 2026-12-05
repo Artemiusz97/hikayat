@@ -1,6 +1,7 @@
 """Phase 5 Hybrid Turn Choice Slot Builder (combat override, priority buttons, 3-band dialogue, utilities)."""
 from __future__ import annotations
 
+from contextlib import nullcontext
 from typing import Any
 
 import db
@@ -42,9 +43,10 @@ def _build_active_combat_override(
     eff_npcs: list,
     session_id: int | None,
     eff_departed: list,
+    deferred_writes: list | None = None,
 ) -> list[dict] | None:
     """Generate 100% Python tactical combat buttons when hostile monsters are active."""
-    from mechanics.narrative.choice_generator import generate_categorized_combat_actions
+    from mechanics.narrative.scene.choice_generator import generate_categorized_combat_actions
 
     cat = generate_categorized_combat_actions(
         party=party or ([(lead_char, [])] if isinstance(lead_char, dict) else []),
@@ -52,6 +54,7 @@ def _build_active_combat_override(
         location=eff_loc or "area",
         scenario=scen_key,
         session=session,
+        deferred_writes=deferred_writes,
     )
     enemy_target_name = (
         str(active_monsters[0].get("name") or "Enemy").strip()
@@ -118,13 +121,13 @@ def _collect_priority_engine_buttons(
     party: list | None,
 ) -> tuple[list[dict], list[dict], bool]:
     """Assemble priority buttons (Access Gate, Schedule, Privacy Nudge, Caseboard Deduce, Smartphone Contact)."""
-    from mechanics.narrative.clues import evaluate_clue_deduction
-    from mechanics.social.relationships import (
+    from mechanics.narrative.quests.clues import evaluate_clue_deduction
+    from mechanics.social.relationships.relationships_engine import (
         calculate_contact_exchange_dc,
         can_player_dm_contact,
         is_contact_eligible,
     )
-    from mechanics.system.phone import scenario_has_smartphone
+    from mechanics.phone import scenario_has_smartphone
     from mechanics.world.locations.access_gate import get_privacy_nudge_choice
 
     priority_buttons: list[dict] = []
@@ -431,13 +434,42 @@ def build_hybrid_turn_choices(
     stage_info: dict = None,
     schedule_transition_choice: Any = None,
     schedule_stay_choice: Any = None,
+    *,
+    deferred_writes: list | None = None,
 ) -> list[dict]:
     """Single-pass deterministic Hybrid Choice Slot Builder (Phase 5)."""
-    from mechanics.social.conversation_choices import (
+    session_dict = session if isinstance(session, dict) else {}
+    with (db.ReadUnitOfWork() if session_dict.get("id") else nullcontext()):
+        return _build_hybrid_turn_choices_impl(
+            raw_choices,
+            session_dict,
+            party=party,
+            result=result,
+            actions=actions,
+            stage_info=stage_info,
+            schedule_transition_choice=schedule_transition_choice,
+            schedule_stay_choice=schedule_stay_choice,
+            deferred_writes=deferred_writes,
+        )
+
+
+def _build_hybrid_turn_choices_impl(
+    raw_choices: list,
+    session: dict,
+    party: list = None,
+    result: dict = None,
+    actions: list = None,
+    stage_info: dict = None,
+    schedule_transition_choice: Any = None,
+    schedule_stay_choice: Any = None,
+    *,
+    deferred_writes: list | None = None,
+) -> list[dict]:
+    from mechanics.social.conversation.conversation_choices import (
         enforce_conversation_choice_bands,
         pin_dialogue_exit_last,
     )
-    from mechanics.social.physical_state import (
+    from mechanics.characters.physical_state import (
         _match_actor_key,
         detect_intimate_disengagement,
         is_erotic_intimate_contact,
@@ -510,6 +542,7 @@ def build_hybrid_turn_choices(
             eff_npcs=eff_npcs,
             session_id=session_id,
             eff_departed=eff_departed,
+            deferred_writes=deferred_writes,
         )
         if combat_override:
             return combat_override

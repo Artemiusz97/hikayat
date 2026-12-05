@@ -1,15 +1,16 @@
 from __future__ import annotations
 from .constants import *
 import db
-import scenario_data
+from content import scenario_data
 from mechanics.world.locations import *
-from mechanics.social.persona import *
+from mechanics.characters.persona import *
+from mechanics.intimacy import *
 import game_engine
 
 def _build_quest_and_bounty_directives(session: dict, ctx, include_fow: bool = True) -> tuple[str, str]:
     """Extracted Phase 2A Builder for Story Quests and Bounties."""
     try:
-        from mechanics.social.physical_state import is_erotic_intimate_contact
+        from mechanics.characters.physical_state import is_erotic_intimate_contact
         _ps_q = (session.get("physical_state") if isinstance(session, dict) else None) or {}
         _ic_q = str(_ps_q.get("intimate_contact", "") if isinstance(_ps_q, dict) else "")
         if is_erotic_intimate_contact(_ic_q):
@@ -230,7 +231,7 @@ def _build_quest_and_bounty_directives(session: dict, ctx, include_fow: bool = T
 
     if include_fow and session and session.get("id"):
         try:
-            from game_engine.quest_agency import build_fog_of_war_quest_prompt_block
+            from game_engine.quests.quest_agency import build_fog_of_war_quest_prompt_block
             fow_block = build_fog_of_war_quest_prompt_block(
                 int(session["id"]),
                 session=session,
@@ -254,8 +255,8 @@ def _is_social_or_non_combat_action(a: dict, session: dict | None = None) -> boo
     if cat in ("dialogue", "disclosure_inquiry", "affection", "social_invite", "romantic_confession", "party_recruit", "social", "conversation", "chat", "flirt"):
         return True
 
-    from mechanics.social.intimate_excitement import is_intimate_action_label, matches_boundary
-    from mechanics.social.physical_state import is_erotic_intimate_contact
+    from mechanics.intimacy.intimate_excitement import is_intimate_action_label, matches_boundary
+    from mechanics.characters.physical_state import is_erotic_intimate_contact
     lbl = str(a.get("label") or "").lower()
     if is_intimate_action_label(lbl):
         return True
@@ -264,7 +265,7 @@ def _is_social_or_non_combat_action(a: dict, session: dict | None = None) -> boo
         if is_erotic_intimate_contact(str(phys.get("intimate_contact", ""))):
             return True
 
-    from mechanics.world.mobility import get_session_dialogue_partners
+    from mechanics.world.venues.mobility import get_session_dialogue_partners
     dp = get_session_dialogue_partners(session) if isinstance(session, dict) else []
     if dp and matches_boundary(lbl, ("talk", "speak", "ask", "tell", "say", "flirt", "tease", "confess", "whisper", "joke", "challenge", "inquire", "chat", "greet")):
         return True
@@ -306,7 +307,7 @@ def _build_player_actions_text(actions: list, session: dict | None = None) -> st
                     f"Express failure through sharp conversational awkwardness, NPC suspicion or walking away, clue complications, or social friction in `@@OUTCOME` (affinity/reputation changes are resolved server-side; never output JSON fields)."
                 )
             else:
-                from skill_check import calculate_hazard_damage
+                from mechanics.system.skill_check import calculate_hazard_damage
 
                 req = getattr(a["check"], "requirement", 10)
 
@@ -330,7 +331,7 @@ def _build_player_actions_text(actions: list, session: dict | None = None) -> st
                     f"Express failure through conversational awkwardness, defensive NPC reactions, clue ambiguity, or social friction in `@@OUTCOME` (affinity deltas are resolved server-side; never output JSON fields)."
                 )
             else:
-                from skill_check import calculate_hazard_damage
+                from mechanics.system.skill_check import calculate_hazard_damage
 
                 req = getattr(a["check"], "requirement", 10)
 
@@ -400,7 +401,7 @@ def _build_player_actions_text(actions: list, session: dict | None = None) -> st
         )
         if is_recruit_act:
             try:
-                from mechanics.social.relationships import (
+                from mechanics.social.relationships.relationships_engine import (
                     get_scenario_recruitment_phrasing,
                     normalize_recruitment_choice_label,
                 )
@@ -436,7 +437,7 @@ def _build_player_actions_text(actions: list, session: dict | None = None) -> st
 
     return "\n".join(action_lines)
 
-async def _build_history_context(
+def _build_history_context_sync(
     session: dict,
     ctx,
     budget=None,
@@ -484,5 +485,24 @@ async def _build_history_context(
         current_location=q_loc,
         active_quest_ids=active_quest_ids,
         epistemic_matrix=getattr(ctx, "epistemic_matrix", None) if ctx else None,
+    )
+
+
+async def _build_history_context(
+    session: dict,
+    ctx,
+    budget=None,
+    actions: list | None = None,
+    effective_location: str = "",
+    pre_turn_stage_npcs: list | None = None,
+) -> str:
+    """Async compatibility wrapper around `_build_history_context_sync`."""
+    return _build_history_context_sync(
+        session,
+        ctx,
+        budget=budget,
+        actions=actions,
+        effective_location=effective_location,
+        pre_turn_stage_npcs=pre_turn_stage_npcs,
     )
 

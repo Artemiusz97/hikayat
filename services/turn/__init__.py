@@ -1,3 +1,7 @@
+"""Headless turn lifecycle stages: embarkation, action preparation, resolution, and response models.
+
+Belongs here: turn pipeline coordinators (`embark.py`, `prepare.py`, `resolve.py`, `models.py`). Does not belong here: deterministic combat/social formulas (`mechanics/`), SQLite repositories (`db/`), or HTTP/Discord adapters (`api/`, `cogs/`).
+"""
 from __future__ import annotations
 
 from .models import (

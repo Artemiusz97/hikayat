@@ -1,0 +1,484 @@
+"""Deterministic pre-turn quest, clue deduction, reward claim, and chapter climax orchestration.
+
+Belongs here: savepoint-guarded dry-run wrapper (`persist_db=False`), dossier turn-in deferral check, and `_resolve_pre_turn_quests_impl` composing `pre_turn_waypoints`.
+Does not belong here: per-waypoint traversal loops (`pre_turn_waypoints.py`) or story quest generation (`story_generation.py`).
+"""
+from __future__ import annotations
+
+import logging
+import time
+
+import db
+from content import scenario_data
+from .consequences import (
+    check_and_expire_overdue_quests,
+    trigger_pending_retaliation_if_eligible,
+)
+from .items_comms import (
+    consume_quest_delivery_item_if_needed,
+    trigger_stage2_midquest_comms_if_eligible,
+)
+from .pre_turn_waypoints import (
+    _PreTurnWaypointContext,
+    resolve_sub_objective_waypoints,
+    resolve_top_level_quest_waypoint,
+)
+from .story_generation import sync_deterministic_campaign_goals
+from .updates import evaluate_quest_state_predicates
+
+logger = logging.getLogger(__name__)
+
+
+def resolve_pre_turn_quests_and_clues(
+    session: dict,
+    party: list = None,
+    actions: list = None,
+    persist_db: bool = True,
+) -> dict:
+    """
+    Deterministic pre-turn quest, clue, and chapter climax resolution engine.
+    When persist_db=False (live turn pipeline), executes inside a rolled-back SQLite SAVEPOINT
+    so LLM failures never mutate DB state, and commits atomically inside apply_outcome (D3).
+    """
+    session_id = (session.get("id") or 0) if isinstance(session, dict) else 0
+    if not persist_db and session_id:
+        pre_ch = session.get("chapter", 1) if isinstance(session, dict) else 1
+        eff_loc = session.get("current_location") or ""
+        with db.UnitOfWork() as uow_conn:
+            with db.savepoint(uow_conn, "sp_pre_turn_quests", rollback_always=True):
+                res = _resolve_pre_turn_quests_impl(session, party=party, actions=actions, persist_db=False)
+        res["_needs_db_commit"] = True
+        res["_pre_chapter"] = pre_ch
+        res["_effective_location"] = eff_loc
+        res["_party_snapshot"] = party
+        if isinstance(session, dict):
+            session["_pre_turn_quest_res"] = res
+        return res
+    return _resolve_pre_turn_quests_impl(session, party=party, actions=actions, persist_db=persist_db)
+
+
+def _should_defer_dossier_turn_in(session_id: int, quest: dict) -> bool:
+    """Prevents legacy waypoint auto-claim from bypassing direct_client handoff, advance deduction, twists, or MacGuffin choices."""
+    if not session_id or not isinstance(quest, dict):
+        return False
+    if quest.get("is_story_quest") or quest.get("quest_type") in ("Story Quest", "Main Quest"):
+        return False
+    qid = str(quest.get("quest_id") or "")
+    if not qid:
+        return False
+    dos = db.get_quest_dossier(session_id, qid)
+    if not dos or dos.get("status_stage") != "compiled":
+        return False
+    t_rules = dos.get("turn_in_rules") or {}
+    t_item = dos.get("tangible_item") or {}
+    econ = dos.get("contract_economy") or {}
+    twist = dos.get("twist_spec") or {}
+    return bool(
+        t_rules.get("mode") == "direct_client"
+        or (t_item.get("has_item") and t_item.get("disposition") in ("unclaimed", "acquired"))
+        or econ.get("advance_taken")
+        or (twist.get("has_twist") and twist.get("is_discovered"))
+    )
+
+
+def _resolve_pre_turn_quests_impl(
+    session: dict,
+    party: list = None,
+    actions: list = None,
+    persist_db: bool = True,
+) -> dict:
+    from mechanics.world.waypoints import get_story_quest_climax_location
+    from mechanics.narrative.quests.blueprints import classify_choice_approach
+    from mechanics.system.skill_check import is_check_success
+
+    session_id = session.get("id") or 0
+    cur_loc = session.get("current_location") or ""
+
+    action_str = ""
+    is_success = False
+    fa = {}
+    if actions:
+        # D15 Multiplayer Co-op: prefer any action explicitly targeting a quest, climax, or clue deduction
+        selected_raw = actions[0]
+        for cand_a in actions:
+            if isinstance(cand_a, dict) and (
+                cand_a.get("is_quest_action")
+                or cand_a.get("quest_id")
+                or cand_a.get("is_climax_action")
+                or str(cand_a.get("sub_intent") or "").lower() == "deduce_clues"
+                or "story climax" in str(cand_a.get("label") or cand_a.get("action") or "").lower()
+                or "⚡" in str(cand_a.get("label") or "")
+            ):
+                selected_raw = cand_a
+                break
+        fa = selected_raw if isinstance(selected_raw, dict) else {}
+        if isinstance(selected_raw, dict):
+            action_str = str(fa.get("label") or fa.get("action") or "")
+            is_success = is_check_success(fa.get("check"), default_if_none=True)
+        else:
+            action_str = str(selected_raw or "")
+            is_success = True
+    act_low = action_str.lower()
+
+    check_obj = fa.get("check") if isinstance(fa, dict) else None
+    raw_tier = getattr(check_obj, "result_tier", None) or getattr(check_obj, "tier", None) if check_obj else None
+    if raw_tier is None and isinstance(check_obj, dict):
+        raw_tier = check_obj.get("result_tier") or check_obj.get("tier")
+    check_tier = str(raw_tier or ("success" if is_success else "failure")).lower()
+    is_quest_action = bool(fa.get("is_quest_action"))
+    action_quest_id = str(fa.get("quest_id") or "")
+    action_sub_obj_id = fa.get("sub_obj_id")
+    act_approach = str(fa.get("approach") or classify_choice_approach(action_str))
+    act_intent = str(fa.get("intent") or "").strip().lower()
+    act_contract_type = str(fa.get("contract_type") or "").strip().lower()
+    act_gold_cost = int(fa.get("gold_cost") or 0)
+    act_wait_minutes = int(fa.get("wait_minutes") or 0)
+
+    party_list = party or []
+    party_uids = [
+        (c[0]["user_id"] if isinstance(c, (tuple, list)) else c["user_id"])
+        for c in party_list if isinstance(c, dict) or (isinstance(c, (tuple, list)) and isinstance(c[0], dict))
+    ]
+    if not party_uids and session.get("host_user_id"):
+        party_uids = [session["host_user_id"]]
+    if not party_uids and session.get("user_id"):
+        party_uids = [session["user_id"]]
+    if not party_uids:
+        party_uids = [1]
+
+    # Pre-turn evaluate quest state predicates (inventory pre-completion, etc.)
+    if session_id:
+        evaluate_quest_state_predicates(session_id=session_id, user_id=party_uids[0] if party_uids else None)
+
+    directives = []
+
+    # Fast-forward time if wait action selected
+    if act_approach in ("wait_for_window", "wait_until_morning") and act_wait_minutes > 0 and session_id:
+        try:
+            from mechanics.system.time_engine import advance_time, format_clock, get_time_of_day_phase
+            time_adv = advance_time(session_id, delta_minutes=act_wait_minutes, party_uids=party_uids)
+            new_day = time_adv.get("new_day", 1)
+            new_min = time_adv.get("new_minute", 480)
+            if isinstance(session, dict):
+                session["current_day"] = new_day
+                session["current_minute"] = new_min
+            clock_str = format_clock(new_min)
+            phase_name, emoji, _ = get_time_of_day_phase(new_min)
+            directives.append(f"⏳ Time passed: waited {act_wait_minutes} minutes ({clock_str}, {phase_name} {emoji}).")
+        except Exception as e:
+            logger.warning("Failed to advance time for wait action: %s", e)
+
+    # Check and expire overdue quests (grace period protected)
+    if session_id:
+        exp_res = check_and_expire_overdue_quests(session_id, party_user_ids=party_uids, session=session)
+        if exp_res.get("directives"):
+            directives.extend(exp_res["directives"])
+
+    # Check for pending travel retaliation ambush
+    retaliation_res = trigger_pending_retaliation_if_eligible(session_id, cur_loc, session=session)
+    if retaliation_res and retaliation_res.get("directive"):
+        directives.append(retaliation_res["directive"])
+
+    active_quests = db.get_session_quests(session_id, status="Active") if session_id else []
+    completed_quests = []
+    advanced_stages = []
+    advanced_keys = []
+    quests_advanced_this_turn: list[str] = []
+    waypoint_notices = []
+    completed_sub_quests = []
+    staged_advances = {}
+
+    resolves_so_id = None
+    if actions and isinstance(actions[0], dict):
+        resolves_so_id = actions[0].get("resolves_sub_obj_id")
+
+    wp_ctx = _PreTurnWaypointContext(
+        session_id=session_id,
+        session=session,
+        cur_loc=cur_loc,
+        party_uids=party_uids,
+        persist_db=persist_db,
+        fa=fa,
+        action_str=action_str,
+        is_success=is_success,
+        check_tier=check_tier,
+        is_quest_action=is_quest_action,
+        action_quest_id=action_quest_id,
+        action_sub_obj_id=action_sub_obj_id,
+        act_approach=act_approach,
+        act_intent=act_intent,
+        act_contract_type=act_contract_type,
+        act_gold_cost=act_gold_cost,
+        resolves_so_id=resolves_so_id,
+        should_defer_turn_in=_should_defer_dossier_turn_in,
+        directives=directives,
+        completed_quests=completed_quests,
+        advanced_stages=advanced_stages,
+        advanced_keys=advanced_keys,
+        quests_advanced_this_turn=quests_advanced_this_turn,
+        waypoint_notices=waypoint_notices,
+        completed_sub_quests=completed_sub_quests,
+        staged_advances=staged_advances,
+    )
+
+    for q in active_quests:
+        qid = q.get("quest_id")
+        if not qid:
+            continue
+        dm_dir = trigger_stage2_midquest_comms_if_eligible(session_id, q, session=session)
+        if dm_dir:
+            directives.append(dm_dir)
+
+        sub_objs = q.get("sub_objectives") or []
+        has_structured_main = bool(isinstance(sub_objs, list) and any(isinstance(so, dict) and so.get("id") == 0 for so in sub_objs))
+        if resolve_top_level_quest_waypoint(wp_ctx, q, qid, has_structured_main):
+            continue
+        resolve_sub_objective_waypoints(wp_ctx, q, qid)
+
+        # Check if climax action was executed for a story quest (standard or premature per A11)
+        if q.get("is_story_quest"):
+            sq, climax_loc = get_story_quest_climax_location(session_id, allow_premature=True)
+            if sq and sq.get("quest_id") == qid:
+                if ("story climax" in act_low or "⚡" in action_str or bool(fa.get("is_climax_action")) or int(fa.get("stage_index") or 0) == 99):
+                    sub_objs_done = db.is_quest_main_objectives_complete(q.get("sub_objectives") or [])
+                    if is_success:
+                        _clx_dos_def = db.get_quest_dossier(session_id, qid) if session_id else None
+                        _clx_spec_def = (
+                            (_clx_dos_def.get("climax_spec") or {})
+                            if isinstance(_clx_dos_def, dict) and str(_clx_dos_def.get("status_stage") or "") == "compiled"
+                            else {}
+                        )
+                        _scen_k_def = str((session or {}).get("scenario") or "fantasy")
+                        _defer_for_climax_boss = bool(
+                            _clx_spec_def
+                            and _clx_spec_def.get("is_unlocked")
+                            and not _clx_spec_def.get("boss_defeated")
+                            and isinstance(_clx_spec_def.get("boss_sheet"), dict)
+                            and scenario_data.is_mechanic_enabled(_scen_k_def, "tactical_combat")
+                            and (
+                                bool(fa.get("rush_climax"))
+                                or not _clx_spec_def.get("boss_escalation_only")
+                                or _clx_spec_def.get("escalated")
+                                or _clx_spec_def.get("ambush_unlocked")
+                            )
+                        )
+                        if not _defer_for_climax_boss:
+                            # Auto-mark Main (non-optional) sub-objectives as cleared on successful climax; keep skipped/failed Optionals truthful!
+                            for s in (q.get("sub_objectives") or []):
+                                if isinstance(s, dict) and not bool(s.get("is_optional")):
+                                    s["completed"] = True
+                                    s["status"] = "completed"
+                            if q not in completed_quests:
+                                completed_quests.append(q)
+                    else:
+                        if not sub_objs_done:
+                            # Phase 5 A11: Premature confrontation failure -> immediate escape/escalation +2 strikes
+                            strike_res = db.increment_quest_strikes(session_id, qid, delta=2)
+                            directives.append(
+                                f"[PREMATURE CLIMAX FAILED - {strike_res['strikes']}/{strike_res['max_strikes']} STRIKES]: Confronting the threat without full evidence backfired! The suspect evaded capture and opposition is on alert."
+                            )
+                        else:
+                            strike_res = db.increment_quest_strikes(session_id, qid, delta=2 if check_tier == "critical_failure" else 1)
+                            if strike_res["failed"] or check_tier == "critical_failure":
+                                db.set_quest_resolution_approach(session_id, qid, "pyrrhic_climax")
+                                q["resolution_approach"] = "pyrrhic_climax"
+                                q["reward_xp"] = max(25, int(int(q.get("reward_xp") or 100) * 0.5))
+                                q["reward_gold"] = max(10, int(int(q.get("reward_gold") or 30) * 0.5))
+                                db.apply_hp_mp_delta(party_uids[0], hp_delta=-10, session_id=session_id)
+                                directives.append(
+                                    f"[MANDATORY PYRRHIC CLIMAX RESOLUTION]: The Chapter Climax '{q.get('title')}' concluded with bittersweet compromise and dark consequences! Complete the climax and narrate the heavy toll."
+                                )
+                                if q not in completed_quests:
+                                    completed_quests.append(q)
+                            else:
+                                directives.append(
+                                    f"[QUEST COMPLICATION - {strike_res['strikes']}/{strike_res['max_strikes']} STRIKES]: The Story Climax check met unexpected resistance! The stakes escalate for the final push."
+                                )
+
+    # Award rewards deterministically for newly completed quests
+    reward_notices = []
+    for cq in completed_quests:
+        cq_id = cq["quest_id"]
+        consume_quest_delivery_item_if_needed(
+            session_id=session_id,
+            quest=cq,
+            party_user_ids=party_uids,
+        )
+
+        claim_res = None
+        try:
+            claim_res = db.claim_quest_reward(session_id, cq_id, party_uids)
+        except Exception:
+            try:
+                with db.get_conn() as _conn:
+                    _conn.execute("UPDATE quests SET status='Completed', updated_at=? WHERE session_id=? AND quest_id=?", (time.time(), session_id, cq_id))
+            except Exception:
+                pass
+
+        xp = int(cq.get("reward_xp") or 100)
+        gold = int(cq.get("reward_gold") or 30)
+        ritem = cq.get("reward_item") or ""
+        notice = {
+            "claimed": True,
+            "title": cq.get("title", "Quest"),
+            "quest_type": cq.get("quest_type") or ("Story Quest" if cq.get("is_story_quest") else "Side Bounty"),
+            "is_story_quest": bool(cq.get("is_story_quest") or cq.get("quest_type") in ("Story Quest", "Main Quest")),
+            "xp": xp,
+            "gold": gold,
+            "item": ritem,
+            "quest_id": cq_id,
+            "levels_gained": (claim_res or {}).get("levels_gained", {}) if isinstance(claim_res, dict) else {},
+            "_item_granted_in_db": bool(isinstance(claim_res, dict) and claim_res.get("_item_granted_in_db")),
+        }
+        reward_notices.append(notice)
+        try:
+            from mechanics.world.events import on_quest_or_bounty_completed
+            c_day, c_min, _ = db.get_session_time(session_id)
+            sess_snap = db.get_session(session_id) or {}
+            on_quest_or_bounty_completed(
+                session_id=session_id,
+                quest_id=cq_id,
+                current_day=c_day,
+                current_minute=c_min,
+                turn_number=db.infer_session_turn(sess_snap),
+                quest_type=str(cq.get("quest_type") or "bounty"),
+                is_story_quest=bool(cq.get("is_story_quest")),
+            )
+        except Exception:
+            pass
+        directives.append(
+            f"[MANDATORY QUEST OBJECTIVE COMPLETE]: Quest '{cq.get('title')}' is completed! Narrate the breakthrough/success vividly."
+        )
+
+    # Interactive Caseboard Deductive Synthesis via explicit turn action (D18: no silent 0-XP auto-consumption)
+    deduction_xp_bonus = 0
+    is_deduce_action = (
+        str(fa.get("sub_intent") or "").lower() == "deduce_clues"
+        or str(fa.get("intent") or "").lower() == "deduce_clues"
+        or "[synthesize leads]" in act_low
+    )
+    if session_id and is_deduce_action:
+        if is_success:
+            try:
+                from mechanics.narrative.quests.clues import evaluate_clue_deduction
+                scen_k = session.get("scenario", "fantasy") if session else "fantasy"
+                matched_deduction = None
+                explicit_pair = fa.get("clue_pair_ids")
+                if isinstance(explicit_pair, list) and len(explicit_pair) == 2:
+                    ca = db.get_session_clue_by_id(int(explicit_pair[0]))
+                    cb = db.get_session_clue_by_id(int(explicit_pair[1]))
+                    if ca and cb and not ca.get("is_consumed") and not cb.get("is_consumed"):
+                        ok_d, b_title, b_text = evaluate_clue_deduction(ca, cb, scen_key=scen_k)
+                        if ok_d:
+                            matched_deduction = (ca, cb, b_title, b_text)
+                if not matched_deduction:
+                    open_clues = [
+                        c for c in (db.get_session_clues(session_id, is_verified=0) or [])
+                        if not c.get("is_consumed") and c.get("category") != "deduction"
+                    ]
+                    for i in range(len(open_clues)):
+                        for j in range(i + 1, len(open_clues)):
+                            ca, cb = open_clues[i], open_clues[j]
+                            ok_d, b_title, b_text = evaluate_clue_deduction(ca, cb, scen_key=scen_k)
+                            if ok_d:
+                                matched_deduction = (ca, cb, b_title, b_text)
+                                break
+                        if matched_deduction:
+                            break
+                if matched_deduction:
+                    ca, cb, b_title, b_text = matched_deduction
+                    db.synthesize_deduction_clue(
+                        session_id,
+                        [ca["id"], cb["id"]],
+                        b_title,
+                        b_text,
+                        chapter=int(session.get("current_chapter") or session.get("chapter") or 1) if session else 1,
+                    )
+                    for uid in party_uids:
+                        try:
+                            db.add_xp(uid, 50, session_id=session_id)
+                        except Exception:
+                            pass
+                    deduction_xp_bonus = 50
+                    directives.append(
+                        f"[STAGE DIRECTION — BREAKTHROUGH SYNTHESIZED]: Synthesized '{b_title}' from caseboard evidence (+50 XP)! {b_text}"
+                    )
+            except Exception as e:
+                logger.warning("Failed during interactive caseboard deductive synthesis: %s", e)
+        else:
+            directives.append(
+                "[STAGE DIRECTION — DEDUCTION INCONCLUSIVE]: You cross-referenced the evidence leads, but couldn't quite connect the full picture yet (leads remain unconsumed)."
+            )
+
+    # Two-Phase Chapter Climax System (Phase 5 Q4)
+    chapter_climax = False
+    cur_ch = int(session.get("current_chapter") or session.get("chapter") or 1) if session else 1
+    has_completed_sq = bool(completed_quests and any(q.get("is_story_quest") for q in completed_quests))
+
+    if has_completed_sq and session_id:
+        from game_engine.quests.quest_lifecycle import resolve_chapter_transition
+        sq_item = next((q for q in (completed_quests or []) if q.get("is_story_quest")), None) or {}
+        ch_res = resolve_chapter_transition(
+            session_id=session_id,
+            quest=sq_item,
+            status="Completed",
+            party_user_ids=party_uids,
+            outcome=session if isinstance(session, dict) else None,
+        )
+        if ch_res.get("epilogue_ready"):
+            if isinstance(session, dict):
+                session["epilogue_ready"] = True
+                session["epilogue_choices"] = ch_res.get("epilogue_choices") or []
+                session["chronicle_tapestry"] = ch_res.get("chronicle_tapestry") or {}
+                session["chapter_climax_phase"] = "resolved"
+            directives.append(
+                str(
+                    ch_res.get("directive")
+                    or "[MANDATORY CAMPAIGN EPILOGUE RESOLUTION]: Chapter 11 playable epilogue completed! Present the 4-Slide Chronicle Tapestry and Post-Game Epilogue choice."
+                )
+            )
+            chapter_climax = True
+        else:
+            next_ch = int(ch_res.get("next_chapter") or ch_res.get("chapter") or (cur_ch + 1))
+            if isinstance(session, dict):
+                session["chapter"] = next_ch
+                session["chapter_climax_phase"] = "resolved"
+            if ch_res.get("directive"):
+                directives.append(str(ch_res["directive"]))
+            else:
+                directives.append(
+                    f"[MANDATORY CHAPTER CLIMAX RESOLUTION]: Chapter {cur_ch} climax successfully concluded! Transition into Chapter {next_ch}."
+                )
+            chapter_climax = True
+    elif session_id:
+        active_sq = db.get_active_story_quest(session_id)
+        if active_sq:
+            sq_subs = active_sq.get("sub_objectives", []) or []
+            if sq_subs and db.is_quest_main_objectives_complete(sq_subs):
+                if isinstance(session, dict):
+                    session["chapter_climax_phase"] = "setup" 
+
+    if session_id:
+        try:
+            sync_deterministic_campaign_goals(session_id)
+        except Exception:
+            pass
+
+    for ak_qid, ak_so in advanced_keys:
+        if ak_qid and ak_so in (None, 0) and ak_qid not in quests_advanced_this_turn:
+            quests_advanced_this_turn.append(ak_qid)
+
+    res = {
+        "completed_quests": [q.get("quest_id") for q in completed_quests],
+        "reward_notices": reward_notices,
+        "waypoint_notices": waypoint_notices,
+        "completed_sub_quests": completed_sub_quests,
+        "advanced_keys": advanced_keys,
+        "quests_advanced_this_turn": quests_advanced_this_turn,
+        "directives": directives,
+        "chapter_climax": chapter_climax,
+        "deduction_xp_bonus": deduction_xp_bonus,
+        "staged_advances": staged_advances,
+    }
+    session["_pre_turn_quest_res"] = res
+    return res

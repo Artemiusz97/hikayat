@@ -2,14 +2,15 @@ from __future__ import annotations
 
 import db
 import game_engine
-import namegen
-import scenario_data
-from typing import Any, Optional
+from content import namegen
+from content import scenario_data
+from typing import Any, Callable, Optional
 from contextlib import nullcontext
 from db import adb
 from mechanics.combat import is_in_combat
-from mechanics.narrative.intent import is_movement_intent
-from mechanics.social.relationships import safe_get_contacts
+from mechanics.narrative.scene.intent import is_movement_intent
+from mechanics.social.relationships.relationships_engine import safe_get_contacts
+from mechanics.system.concurrency import await_uninterruptible as _await_uninterruptible_post
 from mechanics.system.time_engine import calculate_action_time_cost, is_sleep_action
 from mechanics.world.locations import humanize_focal_point, resolve_player_actor_key
 from models.llm_schemas import TurnOutcome
@@ -28,6 +29,7 @@ async def run_post_turn_phase(
     *,
     stream_callback=None,
     is_retry: bool = False,
+    post_llm_hook: Optional[Callable[[Any, Any, list], Any]] = None,
 ) -> TurnOutcome:
     _anom_domain_res = pre_state._anom_domain_res
     _in_intimate_for_core = pre_state._in_intimate_for_core
@@ -74,6 +76,9 @@ async def run_post_turn_phase(
     # Safety coercion: llm_client now returns dicts, but guard against Pydantic objects leaking through
     if getattr(result, "model_dump", None):
         result = result.model_dump(exclude_unset=False)
+
+    outcome_narrative = ""
+    next_narrative = ""
 
     if isinstance(result, dict):
         # Guarantee all list-expected fields on `result` (including LLM extra fields) are actual lists
@@ -174,7 +179,7 @@ async def run_post_turn_phase(
                     # DoT kills must honour the 2-Stage Vessel Tether exactly like direct damage:
                     # Stage 1 reforms at 25% HP; Stage 2 unsealed dispersal blocks Vault capture (60% rewards).
                     try:
-                        from mechanics.world.folklore_mechanics import get_enemy_tether_state, try_resolve_zero_hp_tether
+                        from mechanics.world.folklore.folklore_mechanics import get_enemy_tether_state, try_resolve_zero_hp_tether
                         if get_enemy_tether_state(monster):
                             _dot_teth = try_resolve_zero_hp_tether(monster)
                             if _dot_teth.get("outcome") == "unsealed_dispersion":
@@ -227,7 +232,7 @@ async def run_post_turn_phase(
                 local_confiscated = False
                 if dot_killed_non_hostile and session.get("id"):
                     try:
-                        from mechanics.world.anomalous_events import handle_killed_non_hostile_entity
+                        from mechanics.world.events.anomalous import handle_killed_non_hostile_entity
                         party_uids_dot = [
                             p[0].get("user_id")
                             for p in (party or [])
@@ -250,7 +255,7 @@ async def run_post_turn_phase(
 
                 if scenario_data.is_anomalous_incursions_scenario(scen_key):
                     try:
-                        from mechanics.narrative.bounty import should_confiscate_anomalous_combat_loot
+                        from mechanics.narrative.quests.bounty import should_confiscate_anomalous_combat_loot
                         lead_dot_uid = party[0][0].get("user_id") if (party and party[0] and isinstance(party[0][0], dict)) else session.get("host_user_id")
                         local_confiscated = should_confiscate_anomalous_combat_loot(
                             int(session.get("id") or 0),
@@ -328,7 +333,7 @@ async def run_post_turn_phase(
                     with db.UnitOfWork() as dot_uow_conn:
                         try:
                             if dot_inc_flags and session.get("id"):
-                                from mechanics.world.anomalous_events import mark_hostile_incursion_resolved_on_victory
+                                from mechanics.world.events.anomalous import mark_hostile_incursion_resolved_on_victory
                                 lead_dot_uid = party[0][0].get("user_id") if (party and party[0] and isinstance(party[0][0], dict)) else session.get("host_user_id")
                                 for d_inc_id, d_prevent in dot_inc_flags.items():
                                     inc_done_res = mark_hostile_incursion_resolved_on_victory(
@@ -337,7 +342,7 @@ async def run_post_turn_phase(
                                     if inc_done_res and inc_done_res.get("message"):
                                         extra_msgs.append(inc_done_res["message"])
                             if dot_locus_bosses and session.get("id"):
-                                from mechanics.world.anomalous_sites import complete_site_pacification
+                                from mechanics.world.anomalies.sites import complete_site_pacification
                                 lead_dot_uid_sb = party[0][0].get("user_id") if (party and party[0] and isinstance(party[0][0], dict)) else session.get("host_user_id")
                                 seen_dot_sites: set[str] = set()
                                 for d_sb in dot_locus_bosses:
@@ -360,7 +365,7 @@ async def run_post_turn_phase(
                             pass
 
                         if dot_dead_dicts:
-                            from mechanics.social.epistemic_engine import neutralize_witnesses_from_combat_or_skill
+                            from mechanics.social.epistemic.epistemic_engine import neutralize_witnesses_from_combat_or_skill
                             _b17_dot_ko = [
                                 d for d in dot_dead_dicts
                                 if isinstance(d, dict) and d.get("requires_non_lethal_subdue")
@@ -429,9 +434,9 @@ async def run_post_turn_phase(
 
 
 
-    import character_data
+    from content import character_data
 
-    from mechanics.social.relationships import safe_clamp_delta
+    from mechanics.social.relationships.relationships_engine import safe_clamp_delta
 
     outcome_narrative = ""
     next_narrative = ""
@@ -445,8 +450,8 @@ async def run_post_turn_phase(
         active_enemies = (game_engine.get_active_enemies(result) or game_engine.get_active_enemies(session)) if result else []
         is_combat_turn = bool(active_enemies or (result and (result.get("_combat_log") or result.get("_enemy_attack_notice"))))
 
-        from mechanics.social.intimate_excitement import is_intimate_action_label, matches_boundary
-        from mechanics.social.physical_state import is_erotic_intimate_contact
+        from mechanics.intimacy.intimate_excitement import is_intimate_action_label, matches_boundary
+        from mechanics.characters.physical_state import is_erotic_intimate_contact
         _sess_phys = (session.get("physical_state") if isinstance(session, dict) else None) or {}
         _res_phys_upd = (result.get("physical_updates") if isinstance(result, dict) else None) or {}
         _is_intimate_turn = (
@@ -641,8 +646,8 @@ async def run_post_turn_phase(
 
             # Enforce that failed checks in social/non-combat scenes impact relationship affinity rather than physical HP
             if (is_non_combat_scen or is_social_turn) and has_failed_check:
-                from mechanics.world.mobility import get_session_dialogue_partners
-                from game_engine.matching import matches_keyword_boundary
+                from mechanics.world.venues.mobility import get_session_dialogue_partners
+                from game_engine.text.matching import matches_keyword_boundary
                 dp_list = get_session_dialogue_partners(session) if isinstance(session, dict) else []
                 target_npc = None
                 if actions:
@@ -668,7 +673,7 @@ async def run_post_turn_phase(
                 _is_anom_rel_skip = False
                 if target_npc:
                     try:
-                        from mechanics.world.anomalous_events import is_anomalous_scene_entity
+                        from mechanics.world.events.anomalous import is_anomalous_scene_entity
                         _is_anom_rel_skip = bool(is_anomalous_scene_entity(target_npc, session=session))
                     except Exception:
                         pass
@@ -855,154 +860,160 @@ async def run_post_turn_phase(
 
 
 
-    result = namegen.resolve_tokens_deep(result, scenario=scen_key)
+    def _exec_bundle_1(
+        b1_partners: list,
+        *,
+        deferred_writes: list | None = None,
+    ) -> tuple[Any, bool, str, Any, Any, bool, list]:
+        b1_res = namegen.resolve_tokens_deep(result, scenario=scen_key)
+        game_engine._sanitize_outcome_person_names(b1_res, session["id"], scen_key)
+        b1_loc_enabled = bool(isinstance(b1_res, dict) and is_location_engine_enabled(scen_key))
+        b1_old_loc = session.get("current_location", "")
+        b1_new_loc: Any = b1_old_loc
+        b1_new_node_id: Any = session.get("current_node_id")
+        b1_has_exited = bool(has_exited_convo)
+        if not b1_loc_enabled:
+            return b1_res, False, b1_old_loc, b1_new_loc, b1_new_node_id, b1_has_exited, b1_partners
 
-    game_engine._sanitize_outcome_person_names(result, session["id"], scen_key)
-
-    if isinstance(result, dict) and is_location_engine_enabled(scen_key):
-        old_loc = session.get("current_location", "")
-        if result.get("_anomalous_extracted") or result.get("_realm_extracted") or result.get("_spirit_warden_rescued"):
-            new_loc = result.get("location") or old_loc
-            new_node_id = result.get("current_node_id") or session.get("current_node_id")
-            focal_point = None
+        b1_fp = None
+        if b1_res.get("_anomalous_extracted") or b1_res.get("_realm_extracted") or b1_res.get("_spirit_warden_rescued"):
+            b1_new_loc = b1_res.get("location") or b1_old_loc
+            b1_new_node_id = b1_res.get("current_node_id") or session.get("current_node_id")
+            b1_fp = None
             stage_info.pop("focal_point", None)
         else:
-            def _resolve_post_llm_location() -> tuple[str, Any, Any, Optional[str]]:
-                with db.ReadUnitOfWork() if session.get("id") else nullcontext():
-                    from mechanics.world.locations.realms import get_node_realm_id
-                    _gv_post = (
-                        ctx.spatial_graph
-                        if (ctx is not None and session.get("id") and hasattr(ctx, "spatial_graph"))
-                        else None
+            from mechanics.world.locations.realms import get_node_realm_id
+            _gv_post = (
+                ctx.spatial_graph
+                if (ctx is not None and session.get("id") and hasattr(ctx, "spatial_graph"))
+                else None
+            )
+            if _gv_post is not None and not _gv_post.nodes_by_id:
+                _gv_post = None
+            curr_nid = session.get("current_node_id") or (
+                db.resolve_node_id_from_location(session["id"], b1_old_loc) if session.get("id") else None
+            )
+            curr_realm_id = (
+                (
+                    _gv_post.realm_id_by_node.get(str(curr_nid), "")
+                    if _gv_post is not None
+                    else get_node_realm_id(session["id"], str(curr_nid))
+                )
+                if session.get("id") and curr_nid
+                else ""
+            )
+            has_graph = bool(curr_nid)
+            eff_nid_ov: Optional[str] = None
+            if stage_info.get("is_movement"):
+                r_loc = effective_location or b1_old_loc
+            elif has_graph:
+                r_loc = b1_old_loc
+                cand_post_nid = b1_res.get("destination_node_id") or (
+                    db.resolve_node_id_from_location(
+                        session["id"],
+                        b1_res.get("location"),
+                        preferred_realm_id=curr_realm_id,
                     )
-                    if _gv_post is not None and not _gv_post.nodes_by_id:
-                        _gv_post = None
-                    curr_nid = session.get("current_node_id") or (
-                        db.resolve_node_id_from_location(session["id"], old_loc) if session.get("id") else None
+                    if session.get("id") and b1_res.get("location") and b1_res.get("location") != b1_old_loc
+                    else None
+                )
+                # Anti-hallucination teleport wall: never cross realms without a pre-staged portal traversal
+                if cand_post_nid and curr_realm_id and not stage_info.get("crossed_realm"):
+                    cand_realm_id = (
+                        _gv_post.realm_id_by_node.get(str(cand_post_nid), "")
+                        if _gv_post is not None
+                        else get_node_realm_id(session["id"], str(cand_post_nid))
                     )
-                    curr_realm_id = (
-                        (
-                            _gv_post.realm_id_by_node.get(str(curr_nid), "")
-                            if _gv_post is not None
-                            else get_node_realm_id(session["id"], str(curr_nid))
+                    if cand_realm_id and cand_realm_id != curr_realm_id:
+                        cand_post_nid = None
+                if cand_post_nid and cand_post_nid != curr_nid and session.get("id"):
+                    try:
+                        from mechanics.world.locations.pathfinding import find_spatial_path
+                        from mechanics.world.locations.movement import is_movement_action
+                        has_move_or_quest_trigger = any(
+                            (isinstance(a, dict) and (a.get("is_quest_action") or a.get("quest_id") or a.get("target_location") or a.get("target_node_id") or is_movement_intent(a.get("intent")) or a.get("intent") == "social_invite"))
+                            or is_movement_action(a.get("label", "") if isinstance(a, dict) else str(a))
+                            for a in (actions or [])
                         )
-                        if session.get("id") and curr_nid
-                        else ""
-                    )
-                    has_graph = bool(curr_nid)
-                    eff_nid_ov: Optional[str] = None
-                    if stage_info.get("is_movement"):
-                        r_loc = effective_location or old_loc
-                    elif has_graph:
-                        r_loc = old_loc
-                        cand_post_nid = result.get("destination_node_id") or (
-                            db.resolve_node_id_from_location(
-                                session["id"],
-                                result.get("location"),
-                                preferred_realm_id=curr_realm_id,
-                            )
-                            if session.get("id") and result.get("location") and result.get("location") != old_loc
-                            else None
-                        )
-                        # Anti-hallucination teleport wall: never cross realms without a pre-staged portal traversal
-                        if cand_post_nid and curr_realm_id and not stage_info.get("crossed_realm"):
-                            cand_realm_id = (
-                                _gv_post.realm_id_by_node.get(str(cand_post_nid), "")
-                                if _gv_post is not None
-                                else get_node_realm_id(session["id"], str(cand_post_nid))
-                            )
-                            if cand_realm_id and cand_realm_id != curr_realm_id:
-                                cand_post_nid = None
-                        if cand_post_nid and cand_post_nid != curr_nid and session.get("id"):
-                            try:
-                                from mechanics.world.locations.pathfinding import find_spatial_path
-                                from mechanics.world.locations.movement import is_movement_action
-                                has_move_or_quest_trigger = any(
-                                    (isinstance(a, dict) and (a.get("is_quest_action") or a.get("quest_id") or a.get("target_location") or a.get("target_node_id") or is_movement_intent(a.get("intent")) or a.get("intent") == "social_invite"))
-                                    or is_movement_action(a.get("label", "") if isinstance(a, dict) else str(a))
-                                    for a in (actions or [])
+                        if has_move_or_quest_trigger and find_spatial_path(
+                            session["id"], curr_nid, cand_post_nid, graph_view=_gv_post
+                        ):
+                            r_loc = (
+                                db.format_node_tiered_location(
+                                    session["id"],
+                                    cand_post_nid,
+                                    nodes_by_id=_gv_post.nodes_by_id if _gv_post is not None else None,
                                 )
-                                if has_move_or_quest_trigger and find_spatial_path(
-                                    session["id"], curr_nid, cand_post_nid, graph_view=_gv_post
-                                ):
-                                    r_loc = (
-                                        db.format_node_tiered_location(
-                                            session["id"],
-                                            cand_post_nid,
-                                            nodes_by_id=_gv_post.nodes_by_id if _gv_post is not None else None,
-                                        )
-                                        or result.get("location")
-                                        or old_loc
-                                    )
-                                    eff_nid_ov = cand_post_nid
-                            except Exception:
-                                pass
-                    else:
-                        r_loc = result.get("location") or old_loc
-                    r_nid = (
-                        eff_nid_ov
-                        or stage_info.get("effective_node_id")
-                        or (db.resolve_node_id_from_location(session["id"], r_loc, preferred_realm_id=curr_realm_id) if session.get("id") and r_loc else None)
-                        or session.get("current_node_id")
-                    )
-                    r_fp = stage_info.get("focal_point") if stage_info.get("focal_point") is not None else result.get("focal_point")
-                    return r_loc, r_nid, r_fp, eff_nid_ov
+                                or b1_res.get("location")
+                                or b1_old_loc
+                            )
+                            eff_nid_ov = cand_post_nid
+                    except Exception:
+                        pass
+            else:
+                r_loc = b1_res.get("location") or b1_old_loc
+            r_nid = (
+                eff_nid_ov
+                or stage_info.get("effective_node_id")
+                or (db.resolve_node_id_from_location(session["id"], r_loc, preferred_realm_id=curr_realm_id) if session.get("id") and r_loc else None)
+                or session.get("current_node_id")
+            )
+            r_fp = stage_info.get("focal_point") if stage_info.get("focal_point") is not None else b1_res.get("focal_point")
+            if eff_nid_ov:
+                stage_info["effective_node_id"] = eff_nid_ov
+            b1_new_loc, b1_new_node_id, b1_fp = r_loc, r_nid, r_fp
 
-            new_loc, new_node_id, focal_point, _eff_nid_ov = await adb(_resolve_post_llm_location)
-            if _eff_nid_ov:
-                stage_info["effective_node_id"] = _eff_nid_ov
-
-        result["location"] = new_loc
-        result["current_node_id"] = new_node_id
-        if focal_point is not None:
-            focal_point = await adb(
-                humanize_focal_point,
-                focal_point,
+        b1_res["location"] = b1_new_loc
+        b1_res["current_node_id"] = b1_new_node_id
+        if b1_fp is not None:
+            b1_fp = humanize_focal_point(
+                b1_fp,
                 session_id=int(session.get("id") or 0),
-                node_id=str(new_node_id or ""),
+                node_id=str(b1_new_node_id or ""),
                 scenario_key=scen_key,
                 char_name=_lead_fp_cname,
             )
-            result["focal_point"] = focal_point
-        if new_loc != old_loc:
-            if effective_location == new_loc:
+            b1_res["focal_point"] = b1_fp
+        if b1_new_loc != b1_old_loc:
+            if effective_location == b1_new_loc:
                 staged_seed = [dict(n) if isinstance(n, dict) else {"name": str(n)} for n in (pre_turn_stage_npcs or [])]
             else:
                 # Filter old room bystanders out when location changed post-stage
                 try:
-                    t_comps, _ = game_engine.classify_scene_npcs(session, actions, old_primary=old_loc, dest_primary=new_loc)
+                    t_comps, _ = game_engine.classify_scene_npcs(session, actions, old_primary=b1_old_loc, dest_primary=b1_new_loc)
                     staged_seed = [dict(n) if isinstance(n, dict) else {"name": str(n)} for n in (t_comps or [])]
                 except Exception:
                     staged_seed = []
         else:
-            staged_seed = [dict(n) if isinstance(n, dict) else {"name": str(n)} for n in (pre_turn_stage_npcs or result.get("npcs_present") or [])]
+            staged_seed = [dict(n) if isinstance(n, dict) else {"name": str(n)} for n in (pre_turn_stage_npcs or b1_res.get("npcs_present") or [])]
         try:
-            result["npcs_present"] = game_engine.process_scene_npcs(
-                result,
+            b1_res["npcs_present"] = game_engine.process_scene_npcs(
+                b1_res,
                 session,
-                new_loc=new_loc,
-                old_loc=old_loc,
+                new_loc=b1_new_loc,
+                old_loc=b1_old_loc,
                 actions=actions,
                 staged_npcs=staged_seed,
                 party=party,
                 stage_info=stage_info,
+                deferred_writes=deferred_writes,
             )
         except Exception:
-            result["npcs_present"] = staged_seed
-        session["current_location"] = new_loc
-        if new_node_id:
-            session["current_node_id"] = new_node_id
+            b1_res["npcs_present"] = staged_seed
+        session["current_location"] = b1_new_loc
+        if b1_new_node_id:
+            session["current_node_id"] = b1_new_node_id
 
         # Rendezvous Convergence on Arrival (staged for atomic commit in apply_outcome)
         completed_appt_npc_ids = []
-        if session.get("id") and new_loc:
+        if session.get("id") and b1_new_loc:
             try:
                 from mechanics.system.commitments_engine import (
                     _canon_key,
                     get_active_rendezvous_at_node,
                 )
                 eff_day = int(
-                    result.get("_staged_day")
+                    b1_res.get("_staged_day")
                     or session.get("_staged_day")
                     or (ctx.clock.staged_day if ctx is not None else None)
                     or session.get("current_day")
@@ -1018,54 +1029,46 @@ async def run_post_turn_phase(
                     )
                 )
                 probes = []
-                for p_probe in (new_node_id, new_loc):
+                for p_probe in (b1_new_node_id, b1_new_loc):
                     if p_probe and str(p_probe) not in probes:
                         probes.append(str(p_probe))
 
-                def _load_rendezvous_bundle() -> tuple[list[dict], dict[str, dict], dict[str, dict]]:
-                    w_appts: list[dict] = []
-                    seen_cids: set = set()
-                    c_by_k: dict[str, dict] = {}
-                    pa_by_k: dict[str, dict] = {}
-                    with db.ReadUnitOfWork():
-                        for loc_probe in probes:
-                            for r in get_active_rendezvous_at_node(
-                                session["id"],
-                                loc_probe,
-                                current_day=eff_day,
-                                current_minute=eff_min,
-                                enforce_window=True,
-                            ):
-                                cid = r.get("id") or r.get("commitment_key")
-                                if cid not in seen_cids:
-                                    seen_cids.add(cid)
-                                    w_appts.append(r)
-
-                        if w_appts:
-                            contacts_now = safe_get_contacts(session["id"], ensure_scene=False)
-                            for kc in contacts_now:
-                                k_nm = str(kc.get("name") or "").strip()
-                                k_id = str(kc.get("npc_id") or "").strip()
-                                for kk in (k_id, k_nm, _canon_key(k_nm) if k_nm else ""):
-                                    if kk:
-                                        c_by_k[str(kk).strip().lower()] = kc
-
-                            try:
-                                for pa in (db.get_active_rendezvous_appointments(session["id"]) or []):
-                                    for pak in (pa.get("npc_id"), pa.get("npc_name"), _canon_key(str(pa.get("npc_name") or ""))):
-                                        if pak:
-                                            pa_by_k[str(pak).strip().lower()] = pa
-                            except Exception:
-                                pass
-                    return w_appts, c_by_k, pa_by_k
-
-                window_appts, contact_by_key, phone_appts_by_key = await adb(_load_rendezvous_bundle)
+                window_appts: list[dict] = []
+                seen_cids: set = set()
+                contact_by_key: dict[str, dict] = {}
+                phone_appts_by_key: dict[str, dict] = {}
+                for loc_probe in probes:
+                    for r in get_active_rendezvous_at_node(
+                        session["id"],
+                        loc_probe,
+                        current_day=eff_day,
+                        current_minute=eff_min,
+                        enforce_window=True,
+                    ):
+                        cid = r.get("id") or r.get("commitment_key")
+                        if cid not in seen_cids:
+                            seen_cids.add(cid)
+                            window_appts.append(r)
 
                 if window_appts:
+                    contacts_now = safe_get_contacts(session["id"], ensure_scene=False)
+                    for kc in contacts_now:
+                        k_nm = str(kc.get("name") or "").strip()
+                        k_id = str(kc.get("npc_id") or "").strip()
+                        for kk in (k_id, k_nm, _canon_key(k_nm) if k_nm else ""):
+                            if kk:
+                                contact_by_key[str(kk).strip().lower()] = kc
+                    try:
+                        for pa in (db.get_active_rendezvous_appointments(session["id"]) or []):
+                            for pak in (pa.get("npc_id"), pa.get("npc_name"), _canon_key(str(pa.get("npc_name") or ""))):
+                                if pak:
+                                    phone_appts_by_key[str(pak).strip().lower()] = pa
+                    except Exception:
+                        pass
 
                     departed_lows = {
                         str(d.get("name") if isinstance(d, dict) else (d or "")).strip().lower()
-                        for d in (result.get("npc_departures") or [])
+                        for d in (b1_res.get("npc_departures") or [])
                         if (d.get("name") if isinstance(d, dict) else d)
                     }
                     for appt in window_appts:
@@ -1096,81 +1099,93 @@ async def run_post_turn_phase(
                                 continue
                             already_present = any(
                                 game_engine.is_dialogue_partner(a_name, [game_engine._get_npc_name(n)])
-                                for n in result["npcs_present"]
+                                for n in b1_res["npcs_present"]
                             )
-                            if not already_present and (new_loc != old_loc):
-                                result["npcs_present"].append({"name": a_name, "role": "Rendezvous Partner", "status_effects": ["Present"]})
+                            if not already_present and (b1_new_loc != b1_old_loc):
+                                b1_res["npcs_present"].append({"name": a_name, "role": "Rendezvous Partner", "status_effects": ["Present"]})
                                 already_present = True
                             if already_present:
                                 if a_npc_id and a_npc_id not in completed_appt_npc_ids:
                                     completed_appt_npc_ids.append(a_npc_id)
-                                if a_name not in new_partners:
-                                    new_partners.append(a_name)
-                                has_exited_convo = False
+                                if a_name not in b1_partners:
+                                    b1_partners.append(a_name)
+                                b1_has_exited = False
             except Exception:
                 pass
         if completed_appt_npc_ids:
-            result["_completed_appointment_npc_ids"] = completed_appt_npc_ids
+            b1_res["_completed_appointment_npc_ids"] = completed_appt_npc_ids
 
         if session.get("id") and scenario_data.is_anomalous_incursions_scenario(scen_key):
             try:
-                from mechanics.world.anomalous_events import sync_non_hostile_anomaly_scene_presence as _sync_nh_pre_cast
-                _tmp_anom_sess = dict(session, current_npcs=list(result.get("npcs_present") or []))
-                result["npcs_present"] = await adb(
-                    _sync_nh_pre_cast,
+                from mechanics.world.events.anomalous import sync_non_hostile_anomaly_scene_presence as _sync_nh_pre_cast
+                _tmp_anom_sess = dict(session, current_npcs=list(b1_res.get("npcs_present") or []))
+                b1_res["npcs_present"] = _sync_nh_pre_cast(
                     int(session["id"]),
                     session=_tmp_anom_sess,
-                    location_str=str(new_loc or ""),
-                    node_id=str(new_node_id or ""),
+                    location_str=str(b1_new_loc or ""),
+                    node_id=str(b1_new_node_id or ""),
                     persist_db=False,
                 )
             except Exception:
                 pass
 
         if cast_plan is not None:
-            cast_plan.present_npcs = list(result.get("npcs_present") or [])
+            cast_plan.present_npcs = list(b1_res.get("npcs_present") or [])
             # If the player explicitly traveled to meet / speak with a named NPC and that NPC is present on arrival,
             # deterministically engage them in dialogue (unless stealth is active or player exited conversation)
-            if not has_exited_convo and not cast_plan.has_exited_convo and not cast_plan.stealth_active:
-                from mechanics.world.mobility import is_action_targeting_present_npc_meetup
+            if not b1_has_exited and not cast_plan.has_exited_convo and not cast_plan.stealth_active:
+                from mechanics.world.venues.mobility import is_action_targeting_present_npc_meetup
                 for _pn_obj in cast_plan.present_npcs:
                     _pn_nm = game_engine._get_npc_name(_pn_obj).strip()
-                    if _pn_nm and _pn_nm not in new_partners:
+                    if _pn_nm and _pn_nm not in b1_partners:
                         if is_action_targeting_present_npc_meetup(_pn_nm, actions=actions):
-                            new_partners.append(_pn_nm)
-            if new_partners:
-                for np_nm in new_partners:
+                            b1_partners.append(_pn_nm)
+            if b1_partners:
+                for np_nm in b1_partners:
                     if np_nm and np_nm not in cast_plan.dialogue_partners:
                         cast_plan.dialogue_partners.append(np_nm)
-            # Stage-plan cast contract: register on-screen people the narrator depicted without
-            # an arrive event (one bounded utility repair call; never spawns from prose alone).
-            if not is_in_combat(session):
-                try:
-                    from game_engine.npcs.cast_contract import repair_cast_contract_violations
-                    await repair_cast_contract_violations(
-                        result,
-                        present_npcs=cast_plan.present_npcs,
-                        party=party,
-                        session=session,
-                        scenario_label=str(session.get("scenario") or ""),
-                    )
-                except Exception as _cc_err:
-                    log.warning("Cast contract check failed: %s", _cc_err)
-            raw_cast_events = result.get("cast_events") or []
-            final_plan, cast_rejections = apply_cast_events(
-                cast_plan,
-                raw_cast_events,
-                session=session,
-                party=party,
-                stage_info=stage_info,
-                persist_db=False,
-                narrative_text=f"{result.get('outcome_narrative') or ''}\n\n{result.get('next_narrative') or ''}",
-            )
-            new_partners = final_plan.dialogue_partners
-            result["_cast_rejections"] = cast_rejections
-            if has_exited_convo or cast_plan.has_exited_convo:
-                new_partners = []
-                for n in final_plan.present_npcs:
+        return b1_res, True, b1_old_loc, b1_new_loc, b1_new_node_id, b1_has_exited, b1_partners
+
+    def _exec_bundle_2(
+        b2_res: Any,
+        b2_partners: list,
+        b2_has_exited: bool,
+        b2_out_nar: str,
+        b2_nxt_nar: str,
+        post_loc_enabled: bool,
+        new_node_id_arg: Any,
+        reloc_deferred_writes: list | None = None,
+    ) -> tuple[Any, list, bool, str, str, str]:
+        b2_appended = ""
+        if post_loc_enabled and isinstance(b2_res, dict):
+            if cast_plan is not None:
+                raw_cast_events = b2_res.get("cast_events") or []
+                final_plan, cast_rejections = apply_cast_events(
+                    cast_plan,
+                    raw_cast_events,
+                    session=session,
+                    party=party,
+                    stage_info=stage_info,
+                    persist_db=False,
+                    narrative_text=f"{b2_res.get('outcome_narrative') or ''}\n\n{b2_res.get('next_narrative') or ''}",
+                )
+                b2_partners = final_plan.dialogue_partners
+                b2_res["_cast_rejections"] = cast_rejections
+                if b2_has_exited or cast_plan.has_exited_convo:
+                    b2_partners = []
+                    for n in final_plan.present_npcs:
+                        if isinstance(n, dict):
+                            if n.get("stage_role") == "active_partner":
+                                n["stage_role"] = "room_bystander"
+                            if n.get("attention_ring") == "ring_1_partner":
+                                n["attention_ring"] = "ring_3_bystander"
+                            if isinstance(n.get("micro_blocking"), dict) and n["micro_blocking"].get("proximity") == "conversational_distance":
+                                n["micro_blocking"]["proximity"] = "across_room"
+                b2_res["npcs_present"] = final_plan.present_npcs
+                session["current_npcs"] = final_plan.present_npcs
+            elif b2_has_exited and b2_res.get("npcs_present"):
+                b2_partners = []
+                for n in b2_res["npcs_present"]:
                     if isinstance(n, dict):
                         if n.get("stage_role") == "active_partner":
                             n["stage_role"] = "room_bystander"
@@ -1178,216 +1193,187 @@ async def run_post_turn_phase(
                             n["attention_ring"] = "ring_3_bystander"
                         if isinstance(n.get("micro_blocking"), dict) and n["micro_blocking"].get("proximity") == "conversational_distance":
                             n["micro_blocking"]["proximity"] = "across_room"
-            result["npcs_present"] = final_plan.present_npcs
-            session["current_npcs"] = final_plan.present_npcs
-        elif has_exited_convo and result.get("npcs_present"):
-            new_partners = []
-            for n in result["npcs_present"]:
-                if isinstance(n, dict):
-                    if n.get("stage_role") == "active_partner":
-                        n["stage_role"] = "room_bystander"
-                    if n.get("attention_ring") == "ring_1_partner":
-                        n["attention_ring"] = "ring_3_bystander"
-                    if isinstance(n.get("micro_blocking"), dict) and n["micro_blocking"].get("proximity") == "conversational_distance":
-                        n["micro_blocking"]["proximity"] = "across_room"
 
-        if result.get("npcs_present") and new_partners:
-            pres_names = [game_engine._get_npc_name(n) for n in result["npcs_present"] if game_engine._get_npc_name(n)]
-            new_partners = [p for p in new_partners if any(game_engine.is_dialogue_partner(p, [pn]) for pn in pres_names)]
-        else:
-            new_partners = []
-
-        result["dialogue_partners"] = new_partners
-        result["dialogue_partner"] = new_partners[0] if new_partners else None
-        result["has_exited_convo"] = has_exited_convo
-
-        if departing_for_schedule:
-            try:
-                from mechanics.social.conversation_choices import relocate_departed_schedule_npcs
-                relocate_departed_schedule_npcs(session, result, departing_for_schedule, stage_info=stage_info)
-                new_partners = list(result.get("dialogue_partners") or [])
-                has_exited_convo = bool(has_exited_convo or (not new_partners))
-                result["has_exited_convo"] = has_exited_convo
-            except Exception as _reloc_err:
-                log.warning("Failed relocating departed schedule NPCs: %s", _reloc_err)
-
-        if session.get("cast_state"):
-            result["_staged_cast_state"] = session["cast_state"]
-        _ctx_q_enc = session.get("_active_quest_encounter") or (ctx.combat.active_quest_encounter if ctx is not None else None)
-        if _ctx_q_enc:
-            result["_active_quest_encounter"] = _ctx_q_enc
-        if session.get("nearby_enemies") and not result.get("nearby_enemies"):
-            result["nearby_enemies"] = session["nearby_enemies"]
-        if stage_info.get("unlocked_edges") or stage_info.get("unlocked_nodes") or stage_info.get("consumed_key_items"):
-            result["_staged_spatial_mutations"] = {
-                "unlocked_edges": stage_info.get("unlocked_edges") or [],
-                "unlocked_nodes": stage_info.get("unlocked_nodes") or [],
-                "consumed_key_items": stage_info.get("consumed_key_items") or [],
-            }
-        if session.get("id") and (new_node_id or stage_info.get("departed_node_id")):
-            result["_staged_scene_residue"] = {
-                "node_id": str(new_node_id or ""),
-                "departed_node_id": str(stage_info.get("departed_node_id") or ""),
-                "unlocked_by": stage_info.get("access_gate", {}).get("unlocked_by", ""),
-            }
-        if stage_info.get("pending_folklore_ops"):
-            fk_ops_copy = dict(stage_info["pending_folklore_ops"])
-            if is_retry:
-                fk_ops_copy["is_retry"] = True
-            result["_staged_folklore_ops"] = fk_ops_copy
-        if stage_info.get("pending_roster_ops"):
-            from game_engine.npcs.stage_manager import _merge_staged_roster_ops
-            _merge_staged_roster_ops(
-                result.setdefault("_staged_roster_ops", {}),
-                stage_info["pending_roster_ops"],
-            )
-
-    if isinstance(result, dict):
-        result["_llm_system_prompt_list"] = final_system_prompt_list
-        game_engine.sanitize_narrator_prose(
-            result,
-            session=session,
-            party=party,
-            actions=actions,
-            present_npcs=result.get("npcs_present"),
-        )
-        outcome_narrative = (result.get("outcome_narrative") or outcome_narrative).strip()
-        next_narrative = (result.get("next_narrative") or next_narrative).strip()
-
-    if isinstance(result, dict):
-        result["_llm_system_prompt_list"] = final_system_prompt_list
-        result["_llm_user_prompt"] = user_prompt
-        if _next_prompt_epoch is not None and not result.get("_is_fallback_narrative"):
-            session["prompt_epoch"] = _next_prompt_epoch
-            result["_prompt_epoch"] = _next_prompt_epoch
-        result = game_engine.reconcile_implied_hostile_encounter(
-            result,
-            session,
-            actions=actions,
-        )
-        result, appended_encounter_text = ensure_enemy_encounter_narrative(
-            result,
-            session,
-            party,
-            actions=actions,
-            pre_turn_enemy_names=pre_turn_enemy_names,
-        )
-        if appended_encounter_text:
-            next_narrative = str(result.get("next_narrative") or "").strip()
-            if stream_callback:
-                try:
-                    if getattr(stream_callback, "_accepts_field", False):
-                        await stream_callback(f"\n\n{appended_encounter_text}", "next_narrative")
-                    else:
-                        await stream_callback(f"\n\n{appended_encounter_text}")
-                except Exception:
-                    pass
-
-    res = result
-    if isinstance(res, dict) and (stage_info.get("pending_folklore_ops") or {}).get("treaty_violation_village"):
-        if stage_info.get("effective_location"):
-            res["location"] = stage_info["effective_location"]
-            session["current_location"] = stage_info["effective_location"]
-        if stage_info.get("effective_node_id"):
-            res["current_node_id"] = stage_info["effective_node_id"]
-            session["current_node_id"] = stage_info["effective_node_id"]
-        res["nearby_enemies"] = []
-        session["nearby_enemies"] = []
-
-
-
-    # --- ATTACH ADVANCED IN-GAME TIME & DAY/NIGHT PROGRESSION ---
-    if isinstance(res, dict) and _staged_domain_vitals is not None:
-        res["_staged_domain_vitals"] = _staged_domain_vitals
-    if not is_retry:
-        if isinstance(res, dict) and _staged_time_op is not None:
-            res["_staged_time_op"] = _staged_time_op
-        if _pre_turn_sleep_info is not None:
-            if isinstance(res, dict):
-                res["_sleep_info"] = _pre_turn_sleep_info
-                c_name = (party[0][0].get("name") if party and party[0] else "You") if isinstance(party[0], (tuple, list)) else "You"
-                surf_lbl = _pre_turn_sleep_info.get("surface_label", "bed").lower()
-                wake_str = _pre_turn_sleep_info.get("clock_display", "07:00")
-                if "nap_minutes" in _pre_turn_sleep_info:
-                    nap_m = _pre_turn_sleep_info["nap_minutes"]
-                    res["outcome_narrative"] = f"{c_name} took a {nap_m}-minute rest on the {surf_lbl}. Energy is partially restored."
-                else:
-                    res["outcome_narrative"] = f"{c_name} turned in for the night on the {surf_lbl}, resting until {wake_str} AM. Vitals and energy are restored."
-        elif _pre_turn_time_info is not None:
-            if isinstance(res, dict):
-                res["_time_info"] = _pre_turn_time_info
-        elif _staged_time_op is None and session.get("id"):
-            party_uids = [
-                (char["user_id"] if isinstance(char, dict) else char[0]["user_id"])
-                for char in party if char
-            ]
-            if actions and any(is_sleep_action(a.get("label", "")) for a in actions if isinstance(a, dict)):
-                sleep_info = await adb(apply_sleep_rest, session["id"], party_uids, scen_key=scen_key)
-                if isinstance(res, dict):
-                    res["_sleep_info"] = sleep_info
-                    # Ensure outcome narrative reflects a refreshing sleep
-                    if not res.get("outcome_narrative") or "sleep" not in res.get("outcome_narrative", "").lower():
-                        c_name = (party[0][0].get("name") if party and party[0] else "You") if isinstance(party[0], (tuple, list)) else "You"
-                        wake_str = sleep_info.get("clock_display", "07:00")
-                        res["outcome_narrative"] = f"{c_name} turned in for the night, resting deeply until morning light broke across the horizon at {wake_str} AM. Vitals and energy are fully restored."
+            if b2_res.get("npcs_present") and b2_partners:
+                pres_names = [game_engine._get_npc_name(n) for n in b2_res["npcs_present"] if game_engine._get_npc_name(n)]
+                b2_partners = [p for p in b2_partners if any(game_engine.is_dialogue_partner(p, [pn]) for pn in pres_names)]
             else:
-                first_act = actions[0] if actions else {}
-                is_dialogue_active = bool(new_partners)
-                is_combat_active = bool(game_engine.get_active_enemies(session) or (isinstance(res, dict) and game_engine.get_active_enemies(res)))
-                old_loc_val = session.get("current_location", "")
-                new_loc_val = (res.get("location") if isinstance(res, dict) else None) or old_loc_val
-                time_delta = await adb(
-                    calculate_action_time_cost,
-                    first_act,
-                    scen_key=scen_key,
-                    old_loc=old_loc_val,
-                    new_loc=new_loc_val,
-                    is_dialogue=is_dialogue_active,
-                    is_combat=is_combat_active,
-                    session_id=session["id"],
+                b2_partners = []
+
+            b2_res["dialogue_partners"] = b2_partners
+            b2_res["dialogue_partner"] = b2_partners[0] if b2_partners else None
+            b2_res["has_exited_convo"] = b2_has_exited
+
+            if departing_for_schedule:
+                try:
+                    from mechanics.social.conversation.conversation_choices import relocate_departed_schedule_npcs
+                    relocate_departed_schedule_npcs(
+                        session,
+                        b2_res,
+                        departing_for_schedule,
+                        stage_info=stage_info,
+                        deferred_writes=reloc_deferred_writes,
+                    )
+                    b2_partners = list(b2_res.get("dialogue_partners") or [])
+                    b2_has_exited = bool(b2_has_exited or (not b2_partners))
+                    b2_res["has_exited_convo"] = b2_has_exited
+                except Exception as _reloc_err:
+                    log.warning("Failed relocating departed schedule NPCs: %s", _reloc_err)
+
+            if session.get("cast_state"):
+                b2_res["_staged_cast_state"] = session["cast_state"]
+            _ctx_q_enc = session.get("_active_quest_encounter") or (ctx.combat.active_quest_encounter if ctx is not None else None)
+            if _ctx_q_enc:
+                b2_res["_active_quest_encounter"] = _ctx_q_enc
+            if session.get("nearby_enemies") and not b2_res.get("nearby_enemies"):
+                b2_res["nearby_enemies"] = session["nearby_enemies"]
+            if stage_info.get("unlocked_edges") or stage_info.get("unlocked_nodes") or stage_info.get("consumed_key_items"):
+                b2_res["_staged_spatial_mutations"] = {
+                    "unlocked_edges": stage_info.get("unlocked_edges") or [],
+                    "unlocked_nodes": stage_info.get("unlocked_nodes") or [],
+                    "consumed_key_items": stage_info.get("consumed_key_items") or [],
+                }
+            if session.get("id") and (new_node_id_arg or stage_info.get("departed_node_id")):
+                b2_res["_staged_scene_residue"] = {
+                    "node_id": str(new_node_id_arg or ""),
+                    "departed_node_id": str(stage_info.get("departed_node_id") or ""),
+                    "unlocked_by": stage_info.get("access_gate", {}).get("unlocked_by", ""),
+                }
+            if stage_info.get("pending_folklore_ops"):
+                fk_ops_copy = dict(stage_info["pending_folklore_ops"])
+                if is_retry:
+                    fk_ops_copy["is_retry"] = True
+                b2_res["_staged_folklore_ops"] = fk_ops_copy
+            if stage_info.get("pending_roster_ops"):
+                from game_engine.npcs.stage_manager import _merge_staged_roster_ops
+                _merge_staged_roster_ops(
+                    b2_res.setdefault("_staged_roster_ops", {}),
+                    stage_info["pending_roster_ops"],
                 )
-                time_delta += int(_anom_domain_res.get("time_slip_min") or 0)
-                from mechanics.world.locations.realms import get_realm_time_scale
-                _fb_nid = (res.get("current_node_id") if isinstance(res, dict) else None) or session.get("current_node_id")
-                _fb_scale = await adb(get_realm_time_scale, session["id"], _fb_nid)
-                if _fb_scale <= 0.0:
-                    time_delta = 0
-                elif _fb_scale != 1.0:
-                    time_delta = max(1, int(round(time_delta * _fb_scale))) if time_delta > 0 else 0
-                time_report = await adb(advance_time, session["id"], time_delta, party_uids=party_uids)
-                if isinstance(res, dict):
-                    res["_time_info"] = time_report
 
+        if isinstance(b2_res, dict):
+            b2_res["_llm_system_prompt_list"] = final_system_prompt_list
+            game_engine.sanitize_narrator_prose(
+                b2_res,
+                session=session,
+                party=party,
+                actions=actions,
+                present_npcs=b2_res.get("npcs_present"),
+            )
+            b2_out_nar = (b2_res.get("outcome_narrative") or b2_out_nar).strip()
+            b2_nxt_nar = (b2_res.get("next_narrative") or b2_nxt_nar).strip()
 
+            b2_res["_llm_system_prompt_list"] = final_system_prompt_list
+            b2_res["_llm_user_prompt"] = user_prompt
+            if _next_prompt_epoch is not None and not b2_res.get("_is_fallback_narrative"):
+                session["prompt_epoch"] = _next_prompt_epoch
+                b2_res["_prompt_epoch"] = _next_prompt_epoch
+            b2_res = game_engine.reconcile_implied_hostile_encounter(
+                b2_res,
+                session,
+                actions=actions,
+            )
+            b2_res, b2_appended = ensure_enemy_encounter_narrative(
+                b2_res,
+                session,
+                party,
+                actions=actions,
+                pre_turn_enemy_names=pre_turn_enemy_names,
+            )
+            if b2_appended:
+                b2_nxt_nar = str(b2_res.get("next_narrative") or "").strip()
 
-    # Subsystem 3: Deterministic Invariant Verifier (Hallucination Guardrail)
+        return b2_res, b2_partners, b2_has_exited, b2_out_nar, b2_nxt_nar, b2_appended
 
-    if isinstance(res, dict):
+    def _exec_mid_sync_steps(cur_res: Any, cur_partners: list) -> None:
+        if isinstance(cur_res, dict) and (stage_info.get("pending_folklore_ops") or {}).get("treaty_violation_village"):
+            if stage_info.get("effective_location"):
+                cur_res["location"] = stage_info["effective_location"]
+                session["current_location"] = stage_info["effective_location"]
+            if stage_info.get("effective_node_id"):
+                cur_res["current_node_id"] = stage_info["effective_node_id"]
+                session["current_node_id"] = stage_info["effective_node_id"]
+            cur_res["nearby_enemies"] = []
+            session["nearby_enemies"] = []
+
+        # --- ATTACH ADVANCED IN-GAME TIME & DAY/NIGHT PROGRESSION ---
+        if isinstance(cur_res, dict) and _staged_domain_vitals is not None:
+            cur_res["_staged_domain_vitals"] = _staged_domain_vitals
+        if not is_retry:
+            if isinstance(cur_res, dict) and _staged_time_op is not None:
+                cur_res["_staged_time_op"] = _staged_time_op
+            if _pre_turn_sleep_info is not None:
+                if isinstance(cur_res, dict):
+                    cur_res["_sleep_info"] = _pre_turn_sleep_info
+                    c_name = (party[0][0].get("name") if party and party[0] else "You") if isinstance(party[0], (tuple, list)) else "You"
+                    surf_lbl = _pre_turn_sleep_info.get("surface_label", "bed").lower()
+                    wake_str = _pre_turn_sleep_info.get("clock_display", "07:00")
+                    if "nap_minutes" in _pre_turn_sleep_info:
+                        nap_m = _pre_turn_sleep_info["nap_minutes"]
+                        cur_res["outcome_narrative"] = f"{c_name} took a {nap_m}-minute rest on the {surf_lbl}. Energy is partially restored."
+                    else:
+                        cur_res["outcome_narrative"] = f"{c_name} turned in for the night on the {surf_lbl}, resting until {wake_str} AM. Vitals and energy are restored."
+            elif _pre_turn_time_info is not None:
+                if isinstance(cur_res, dict):
+                    cur_res["_time_info"] = _pre_turn_time_info
+            elif _staged_time_op is None and session.get("id"):
+                party_uids = [
+                    (char["user_id"] if isinstance(char, dict) else char[0]["user_id"])
+                    for char in party if char
+                ]
+                if actions and any(is_sleep_action(a.get("label", "")) for a in actions if isinstance(a, dict)):
+                    sleep_info = apply_sleep_rest(session["id"], party_uids, scen_key=scen_key)
+                    if isinstance(cur_res, dict):
+                        cur_res["_sleep_info"] = sleep_info
+                        # Ensure outcome narrative reflects a refreshing sleep
+                        if not cur_res.get("outcome_narrative") or "sleep" not in cur_res.get("outcome_narrative", "").lower():
+                            c_name = (party[0][0].get("name") if party and party[0] else "You") if isinstance(party[0], (tuple, list)) else "You"
+                            wake_str = sleep_info.get("clock_display", "07:00")
+                            cur_res["outcome_narrative"] = f"{c_name} turned in for the night, resting deeply until morning light broke across the horizon at {wake_str} AM. Vitals and energy are fully restored."
+                else:
+                    first_act = actions[0] if actions else {}
+                    is_dialogue_active = bool(cur_partners)
+                    is_combat_active = bool(game_engine.get_active_enemies(session) or (isinstance(cur_res, dict) and game_engine.get_active_enemies(cur_res)))
+                    old_loc_val = session.get("current_location", "")
+                    new_loc_val = (cur_res.get("location") if isinstance(cur_res, dict) else None) or old_loc_val
+                    time_delta = calculate_action_time_cost(
+                        first_act,
+                        scen_key=scen_key,
+                        old_loc=old_loc_val,
+                        new_loc=new_loc_val,
+                        is_dialogue=is_dialogue_active,
+                        is_combat=is_combat_active,
+                        session_id=session["id"],
+                    )
+                    time_delta += int(_anom_domain_res.get("time_slip_min") or 0)
+                    from mechanics.world.locations.realms import get_realm_time_scale
+                    _fb_nid = (cur_res.get("current_node_id") if isinstance(cur_res, dict) else None) or session.get("current_node_id")
+                    _fb_scale = get_realm_time_scale(session["id"], _fb_nid)
+                    if _fb_scale <= 0.0:
+                        time_delta = 0
+                    elif _fb_scale != 1.0:
+                        time_delta = max(1, int(round(time_delta * _fb_scale))) if time_delta > 0 else 0
+                    time_report = advance_time(session["id"], time_delta, party_uids=party_uids)
+                    if isinstance(cur_res, dict):
+                        cur_res["_time_info"] = time_report
+
+        # Subsystem 3: Deterministic Invariant Verifier (Hallucination Guardrail)
+        if not isinstance(cur_res, dict):
+            return
 
         dead_list = session.get("dead_characters", [])
-
-        if res.get("deceased_characters"):
-
-            dead_list.extend(res["deceased_characters"])
-
-        
+        if cur_res.get("deceased_characters"):
+            dead_list.extend(cur_res["deceased_characters"])
 
         # Cross-reference speaking characters against known dead
-
-        if res.get("speaking_characters"):
-
-            speakers = [s.strip().lower() for s in res["speaking_characters"]]
-
+        if cur_res.get("speaking_characters"):
+            speakers = [s.strip().lower() for s in cur_res["speaking_characters"]]
             for dead in dead_list:
-
                 d_lower = dead.strip().lower()
-
                 if d_lower in speakers:
-
                     log.warning(f"Invariant Violation caught: Deceased NPC '{dead}' spoke. Applying hallucination mask.")
-
-                    if res.get("next_narrative"):
-                        res["next_narrative"] += f"\n\n*(A cold wind blows. The words of {dead} echo in your mind, but they are gone. It is merely a memory...)*"
+                    if cur_res.get("next_narrative"):
+                        cur_res["next_narrative"] += f"\n\n*(A cold wind blows. The words of {dead} echo in your mind, but they are gone. It is merely a memory...)*"
 
         # Register contact request cooldown before building next turn choices if attempt failed
         if session.get("id") and actions:
@@ -1407,7 +1393,7 @@ async def run_post_turn_phase(
                         tgt = a.get("target_npc") or a.get("combat_target")
                         if not tgt:
                             tgt_partners = (
-                                res.get("dialogue_partners")
+                                cur_res.get("dialogue_partners")
                                 or stage_info.get("new_partners")
                                 or session.get("dialogue_partners")
                                 or []
@@ -1416,55 +1402,64 @@ async def run_post_turn_phase(
                                 tgt = tgt_partners[0]
                         if tgt:
                             try:
-                                await adb(db.set_contact_request_cooldown, session["id"], str(tgt), hours=24, until_next_day=True)
+                                db.set_contact_request_cooldown(session["id"], str(tgt), hours=24, until_next_day=True)
                                 log.info("[ContactCooldown] Registered failed contact exchange cooldown for '%s' in session %s until next day.", tgt, session["id"])
                             except Exception:
                                 pass
 
-        if not is_retry and new_partners and not _in_intimate_for_core and not game_engine.get_active_enemies(res):
+        if not is_retry and cur_partners and not _in_intimate_for_core and not game_engine.get_active_enemies(cur_res):
             try:
-                from mechanics.social.conversation_choices import record_partner_conversation_turn
-                lead_p_rec = str(new_partners[0]).strip()
+                from mechanics.social.conversation.conversation_choices import record_partner_conversation_turn
+                lead_p_rec = str(cur_partners[0]).strip()
                 was_partner_before = lead_p_rec.lower() in _pre_turn_dialogue_partners
-                await adb(
-                    record_partner_conversation_turn,
+                record_partner_conversation_turn(
                     session,
                     lead_p_rec,
                     actions,
                     party=party,
-                    current_npcs=res.get("npcs_present") or session.get("current_npcs"),
+                    current_npcs=cur_res.get("npcs_present") or session.get("current_npcs"),
                     was_already_partner=was_partner_before,
                     persist_db=True,
                 )
             except Exception as _led_err:
                 log.warning("Failed recording partner conversation turn ledger: %s", _led_err)
 
-        raw_turn_choices = result.get("next_choices") if result.get("next_choices") is not None else result.get("choices")
-        hybrid_choices = await adb(
-            game_engine.build_hybrid_turn_choices,
-            raw_turn_choices or [],
-            session=session,
-            party=party,
-            result=res,
-            actions=actions,
-            stage_info=stage_info,
-            schedule_transition_choice=schedule_transition_choice,
-            schedule_stay_choice=schedule_stay_choice,
-        )
-        # Universal Chapter 11 Post-Game Epilogue & Endless Mode Choice Handling (All Scenarios)
-        _ep_intents = {
-            str(a.get("intent") or "").strip().lower()
-            for a in (actions or []) if isinstance(a, dict)
-        }
+    _ep_intents = {
+        str(a.get("intent") or "").strip().lower()
+        for a in (actions or []) if isinstance(a, dict)
+    }
+
+    def _exec_bundle_3(cur_res: dict, cur_partners: list, deferred_writes: Optional[list] = None) -> dict:
         _is_epilogue_turn = bool(
             session.get("epilogue_ready")
-            or res.get("epilogue_ready")
+            or cur_res.get("epilogue_ready")
             or int(session.get("chapter") or 1) >= 11
             or ("epilogue_conclude_campaign" in _ep_intents)
             or ("epilogue_endless_mode" in _ep_intents)
         )
+        raw_turn_choices = cur_res.get("next_choices") if cur_res.get("next_choices") is not None else cur_res.get("choices")
+        hybrid_kwargs: dict[str, Any] = {
+            "session": session,
+            "party": party,
+            "result": cur_res,
+            "actions": actions,
+            "stage_info": stage_info,
+            "schedule_transition_choice": schedule_transition_choice,
+            "schedule_stay_choice": schedule_stay_choice,
+        }
+        if deferred_writes is not None:
+            import inspect
+            _htc_sig = inspect.signature(game_engine.build_hybrid_turn_choices)
+            if "deferred_writes" in _htc_sig.parameters or any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in _htc_sig.parameters.values()
+            ):
+                hybrid_kwargs["deferred_writes"] = deferred_writes
+        hybrid_choices = game_engine.build_hybrid_turn_choices(
+            raw_turn_choices or [],
+            **hybrid_kwargs,
+        )
         if _is_epilogue_turn:
-            from game_engine.quest_lifecycle import build_universal_epilogue_choices, resolve_epilogue_choice
+            from game_engine.quests.quest_lifecycle import build_universal_epilogue_choices, resolve_epilogue_choice
             act_lbl_joined = " ".join(
                 str(a.get("label") or a.get("action") or "").lower()
                 for a in (actions or []) if isinstance(a, dict)
@@ -1484,494 +1479,701 @@ async def run_post_turn_phase(
                 session["endless_mode_unlocked"] = True
                 if session.get("id"):
                     try:
-                        await adb(resolve_epilogue_choice, int(session["id"]), "epilogue_endless_mode", db.infer_session_turn(session))
+                        resolve_epilogue_choice(int(session["id"]), "epilogue_endless_mode", db.infer_session_turn(session))
                     except Exception:
                         pass
                 endless_note = (
                     "\n\n♾️ **[ENDLESS SANDBOX MODE UNLOCKED]**: Though the overarching campaign climax has concluded, "
                     "your journey continues freely across the living world with side contracts, relationships, and regional events."
                 )
-                res["next_narrative"] = (str(res.get("next_narrative") or "") + endless_note).strip()
+                cur_res["next_narrative"] = (str(cur_res.get("next_narrative") or "") + endless_note).strip()
             elif _chose_archive:
                 session["epilogue_ready"] = False
                 session["campaign_archived"] = True
                 session["chronicle_archived"] = True
                 if session.get("id"):
                     try:
-                        await adb(resolve_epilogue_choice, int(session["id"]), "epilogue_conclude_campaign", db.infer_session_turn(session))
+                        resolve_epilogue_choice(int(session["id"]), "epilogue_conclude_campaign", db.infer_session_turn(session))
                     except Exception:
                         pass
                 archive_note = (
                     "\n\n🏁 **[CHRONICLE ARCHIVED — CAMPAIGN COMPLETE]**: Your party's deeds and legacy "
                     "have been permanently sealed into the annals of the chronicle."
                 )
-                res["next_narrative"] = (str(res.get("next_narrative") or "") + archive_note).strip()
-            elif session.get("epilogue_ready") or res.get("epilogue_ready"):
+                cur_res["next_narrative"] = (str(cur_res.get("next_narrative") or "") + archive_note).strip()
+            elif session.get("epilogue_ready") or cur_res.get("epilogue_ready"):
                 epilogue_opts = build_universal_epilogue_choices(scen_key)
                 existing_lbls = {str(c.get("label") or "") for c in hybrid_choices if isinstance(c, dict)}
                 hybrid_choices = [o for o in epilogue_opts if o["label"] not in existing_lbls] + hybrid_choices[:3]
 
-        if scenario_data.is_anomalous_incursions_scenario(scen_key):
-            # Daily Anomalous Incursions & Quest Non-Hostile Containment Choices
-            dp_end = ""
-            try:
-                from mechanics.world.anomalous_events import (
-                    get_active_incursion_at_location,
-                    is_non_hostile_entity_containment_waypoint,
-                    extract_non_hostile_entity_name,
-                    get_non_hostile_entity_temperament,
-                    get_temperament_scene_hint,
-                    build_non_hostile_narrative_choices,
-                    build_sapient_anomaly_dialogue_choices,
-                    sync_non_hostile_anomaly_scene_presence,
-                    is_anomalous_scene_entity,
-                )
-                if session.get("id"):
-                    eff_loc_sync = str(res.get("location") or session.get("current_location") or "")
-                    eff_nid_sync = str(res.get("current_node_id") or session.get("current_node_id") or "")
-                    synced_npcs = await adb(
-                        sync_non_hostile_anomaly_scene_presence,
-                        int(session["id"]),
-                        session=session,
-                        location_str=eff_loc_sync,
-                        node_id=eff_nid_sync,
-                        persist_db=True,
-                    )
-                    res["npcs_present"] = synced_npcs
-                cur_enemies_end = session.get("nearby_enemies") or []
-                lead_char_end = (party[0][0] if isinstance(party[0], (tuple, list)) else party[0]) if (party and party[0]) else None
-                if res.get("has_exited_convo"):
+        if True:
+            # Anomalous incursions & interactive site choices apply only in anomalous scenarios
+            if True:
+                if scenario_data.is_anomalous_incursions_scenario(scen_key):
+                    # Daily Anomalous Incursions & Quest Non-Hostile Containment Choices
                     dp_end = ""
-                elif "dialogue_partner" in res:
-                    dp_end = str(res.get("dialogue_partner") or "").strip()
-                else:
-                    dp_end = str(session.get("dialogue_partner") or "").strip()
-                if not cur_enemies_end and dp_end and is_anomalous_scene_entity(dp_end, session=session, current_npcs=res.get("npcs_present")):
-                    hybrid_choices = build_sapient_anomaly_dialogue_choices(
-                        dp_end,
-                        session_id=int(session["id"]) if session.get("id") else None,
-                        session=session,
-                        char=lead_char_end if isinstance(lead_char_end, dict) else None,
-                    )
-                elif cur_enemies_end:
-                    for e_sub in cur_enemies_end:
-                        if isinstance(e_sub, dict) and (e_sub.get("requires_non_lethal_subdue") or e_sub.get("is_anomalous_manifestation")) and int(e_sub.get("hp", 0) or 0) > 0:
-                            e_hp = int(e_sub.get("hp", 10) or 10)
-                            e_max = max(1, int(e_sub.get("max_hp", 40) or 40))
-                            e_sap = str(e_sub.get("sapience") or ("sapient" if e_sub.get("requires_non_lethal_subdue") else "instinctual")).strip().lower()
-                            def_sub_pct = 0.50 if (not e_sub.get("requires_non_lethal_subdue") and e_sap == "instinctual") else 0.35
-                            sub_pct = float(e_sub.get("subdue_threshold_pct") or def_sub_pct)
-                            ent_disp = e_sub.get("name", "Entity")
-                            is_tb_exp = bool(e_sub.get("taboo_exploited") or e_sub.get("taboo_seal_unlocked"))
-                            is_dos_rev = bool(
-                                e_sub.get("dossier_revealed")
-                                or (isinstance(e_sub.get("anomaly_blueprint"), dict) and e_sub["anomaly_blueprint"].get("dossier_revealed"))
-                            )
-                            is_compulsive_ready = bool(e_sap == "compulsive" and (is_dos_rev or is_tb_exp))
-                            persuade_dc = 6 if (e_hp <= max(1, int(e_max * 0.50)) or is_tb_exp) else 8
-                            if is_dos_rev:
-                                persuade_dc = max(4, persuade_dc - 2)
-                            persuade_lbl = (
-                                f"🗣️ Enact Counter-Rite / Calm {ent_disp}"
-                                if e_sap == "compulsive"
-                                else f"🗣️ Persuade / Calm {ent_disp} (De-escalate)"
-                            )
-                            combat_nh_opts = []
-                            if e_hp <= max(1, int(e_max * sub_pct)) or bool(e_sub.get("is_breached")) or is_tb_exp:
-                                sub_lbl = f"🛡️ Subdue & Contain {ent_disp}"
-                                if not any(sub_lbl.lower() in str(c.get("label", "")).lower() for c in hybrid_choices if isinstance(c, dict)):
-                                    combat_nh_opts.append({
-                                        "label": sub_lbl,
-                                        "stat": "FREE",
-                                        "requirement": 0,
-                                        "mp_cost": 0,
-                                        "intent": "anomalous_incursion_action",
-                                        "incursion_action": "subdue",
-                                        "incursion_id": e_sub.get("incursion_id", ""),
-                                        "quest_id": e_sub.get("linked_quest_id", ""),
-                                    })
-                            if (e_sub.get("requires_non_lethal_subdue") or e_sap == "sapient" or is_compulsive_ready) and not any(persuade_lbl.lower() in str(c.get("label", "")).lower() for c in hybrid_choices if isinstance(c, dict)):
-                                combat_nh_opts.append({
-                                    "label": persuade_lbl,
-                                    "stat": "CHA",
-                                    "requirement": persuade_dc,
-                                    "mp_cost": 0,
-                                    "intent": "anomalous_incursion_action",
-                                    "incursion_action": "combat_persuade",
-                                    "incursion_id": e_sub.get("incursion_id", ""),
-                                    "quest_id": e_sub.get("linked_quest_id", ""),
-                                })
-                            if combat_nh_opts:
-                                hybrid_choices = combat_nh_opts + hybrid_choices
-                elif session.get("id"):
-                    eff_loc_end = str(res.get("location") or session.get("current_location") or "")
-                    eff_nid_end = str(res.get("current_node_id") or session.get("current_node_id") or "")
-                    from mechanics.world.waypoints.core import get_active_local_quest_hooks
-                    lead_uid_ch = party[0][0].get("user_id") if (party and party[0] and isinstance(party[0][0], dict)) else session.get("host_user_id")
-
-                    def _load_incursion_choice_context() -> tuple[Any, list[dict], Any, list[dict], list[dict]]:
-                        with db.ReadUnitOfWork():
-                            local_q_hooks = get_active_local_quest_hooks(int(session["id"]), eff_loc_end) or []
-                            nh_wp = next(
-                                (
-                                    w for w in local_q_hooks
-                                    if is_non_hostile_entity_containment_waypoint(
-                                        w,
-                                        all_wps=db.get_quest_waypoints(int(session["id"]), str(w.get("quest_id") or ""), w.get("sub_obj_id")) or [],
-                                    )
-                                ),
-                                None,
-                            )
-                            if nh_wp:
-                                q_id_r = str(nh_wp.get("quest_id") or "")
-                                so_id_r = nh_wp.get("sub_obj_id")
-                                ent_r = extract_non_hostile_entity_name(nh_wp)
-                                nh_c = build_non_hostile_narrative_choices(
-                                    ent_r,
-                                    mode="quest",
-                                    char=lead_char_end if isinstance(lead_char_end, dict) else None,
-                                    quest_id=q_id_r,
-                                    sub_obj_id=so_id_r,
-                                    stage_index=int(nh_wp.get("stage_index", 2) or 2),
-                                    is_story_quest=bool(nh_wp.get("is_story_quest")),
-                                    contract_type=str(nh_wp.get("completion_trigger") or "skill_check"),
-                                    session_id=int(session["id"]),
-                                    include_converse=True,
-                                )
-                                return nh_wp, nh_c, None, [], []
-                            act_inc = get_active_incursion_at_location(
+                    try:
+                        from mechanics.world.events.anomalous import (
+                            get_active_incursion_at_location,
+                            is_non_hostile_entity_containment_waypoint,
+                            extract_non_hostile_entity_name,
+                            get_non_hostile_entity_temperament,
+                            get_temperament_scene_hint,
+                            build_non_hostile_narrative_choices,
+                            build_sapient_anomaly_dialogue_choices,
+                            sync_non_hostile_anomaly_scene_presence,
+                            is_anomalous_scene_entity as _is_anomalous_scene_entity_b3,
+                        )
+                        if session.get("id"):
+                            eff_loc_sync = str(cur_res.get("location") or session.get("current_location") or "")
+                            eff_nid_sync = str(cur_res.get("current_node_id") or session.get("current_node_id") or "")
+                            synced_npcs = sync_non_hostile_anomaly_scene_presence(
                                 int(session["id"]),
-                                location_str=eff_loc_end,
-                                node_id=eff_nid_end,
+                                session=session,
+                                location_str=eff_loc_sync,
+                                node_id=eff_nid_sync,
+                                persist_db=True,
                             )
-                            inc_nh_c: list[dict] = []
-                            lrn_sp: list[dict] = []
-                            if act_inc and not act_inc.get("resolved"):
-                                if act_inc.get("subtype") == "non_hostile_entity":
-                                    inc_nh_c = build_non_hostile_narrative_choices(
-                                        act_inc["entity_name"],
-                                        mode="incursion",
+                            cur_res["npcs_present"] = synced_npcs
+                        cur_enemies_end = session.get("nearby_enemies") or []
+                        lead_char_end = (party[0][0] if isinstance(party[0], (tuple, list)) else party[0]) if (party and party[0]) else None
+                        if cur_res.get("has_exited_convo"):
+                            dp_end = ""
+                        elif "dialogue_partner" in cur_res:
+                            dp_end = str(cur_res.get("dialogue_partner") or "").strip()
+                        else:
+                            dp_end = str(session.get("dialogue_partner") or "").strip()
+                        if not cur_enemies_end and dp_end and _is_anomalous_scene_entity_b3(dp_end, session=session, current_npcs=cur_res.get("npcs_present")):
+                            hybrid_choices = build_sapient_anomaly_dialogue_choices(
+                                dp_end,
+                                session_id=int(session["id"]) if session.get("id") else None,
+                                session=session,
+                                char=lead_char_end if isinstance(lead_char_end, dict) else None,
+                            )
+                        elif cur_enemies_end:
+                            for e_sub in cur_enemies_end:
+                                if isinstance(e_sub, dict) and (e_sub.get("requires_non_lethal_subdue") or e_sub.get("is_anomalous_manifestation")) and int(e_sub.get("hp", 0) or 0) > 0:
+                                    e_hp = int(e_sub.get("hp", 10) or 10)
+                                    e_max = max(1, int(e_sub.get("max_hp", 40) or 40))
+                                    e_sap = str(e_sub.get("sapience") or ("sapient" if e_sub.get("requires_non_lethal_subdue") else "instinctual")).strip().lower()
+                                    def_sub_pct = 0.50 if (not e_sub.get("requires_non_lethal_subdue") and e_sap == "instinctual") else 0.35
+                                    sub_pct = float(e_sub.get("subdue_threshold_pct") or def_sub_pct)
+                                    ent_disp = e_sub.get("name", "Entity")
+                                    is_tb_exp = bool(e_sub.get("taboo_exploited") or e_sub.get("taboo_seal_unlocked"))
+                                    is_dos_rev = bool(
+                                        e_sub.get("dossier_revealed")
+                                        or (isinstance(e_sub.get("anomaly_blueprint"), dict) and e_sub["anomaly_blueprint"].get("dossier_revealed"))
+                                    )
+                                    is_compulsive_ready = bool(e_sap == "compulsive" and (is_dos_rev or is_tb_exp))
+                                    persuade_dc = 6 if (e_hp <= max(1, int(e_max * 0.50)) or is_tb_exp) else 8
+                                    if is_dos_rev:
+                                        persuade_dc = max(4, persuade_dc - 2)
+                                    persuade_lbl = (
+                                        f"🗣️ Enact Counter-Rite / Calm {ent_disp}"
+                                        if e_sap == "compulsive"
+                                        else f"🗣️ Persuade / Calm {ent_disp} (De-escalate)"
+                                    )
+                                    combat_nh_opts = []
+                                    if e_hp <= max(1, int(e_max * sub_pct)) or bool(e_sub.get("is_breached")) or is_tb_exp:
+                                        sub_lbl = f"🛡️ Subdue & Contain {ent_disp}"
+                                        if not any(sub_lbl.lower() in str(c.get("label", "")).lower() for c in hybrid_choices if isinstance(c, dict)):
+                                            combat_nh_opts.append({
+                                                "label": sub_lbl,
+                                                "stat": "FREE",
+                                                "requirement": 0,
+                                                "mp_cost": 0,
+                                                "intent": "anomalous_incursion_action",
+                                                "incursion_action": "subdue",
+                                                "incursion_id": e_sub.get("incursion_id", ""),
+                                                "quest_id": e_sub.get("linked_quest_id", ""),
+                                            })
+                                    if (e_sub.get("requires_non_lethal_subdue") or e_sap == "sapient" or is_compulsive_ready) and not any(persuade_lbl.lower() in str(c.get("label", "")).lower() for c in hybrid_choices if isinstance(c, dict)):
+                                        combat_nh_opts.append({
+                                            "label": persuade_lbl,
+                                            "stat": "CHA",
+                                            "requirement": persuade_dc,
+                                            "mp_cost": 0,
+                                            "intent": "anomalous_incursion_action",
+                                            "incursion_action": "combat_persuade",
+                                            "incursion_id": e_sub.get("incursion_id", ""),
+                                            "quest_id": e_sub.get("linked_quest_id", ""),
+                                        })
+                                    if combat_nh_opts:
+                                        hybrid_choices = combat_nh_opts + hybrid_choices
+                        elif session.get("id"):
+                            eff_loc_end = str(cur_res.get("location") or session.get("current_location") or "")
+                            eff_nid_end = str(cur_res.get("current_node_id") or session.get("current_node_id") or "")
+                            from mechanics.world.waypoints.core import get_active_local_quest_hooks
+                            lead_uid_ch = party[0][0].get("user_id") if (party and party[0] and isinstance(party[0][0], dict)) else session.get("host_user_id")
+
+                            def _load_incursion_choice_context() -> tuple[Any, list[dict], Any, list[dict], list[dict]]:
+                                local_q_hooks = get_active_local_quest_hooks(int(session["id"]), eff_loc_end) or []
+                                nh_wp = next(
+                                    (
+                                        w for w in local_q_hooks
+                                        if is_non_hostile_entity_containment_waypoint(
+                                            w,
+                                            all_wps=db.get_quest_waypoints(int(session["id"]), str(w.get("quest_id") or ""), w.get("sub_obj_id")) or [],
+                                        )
+                                    ),
+                                    None,
+                                )
+                                if nh_wp:
+                                    q_id_r = str(nh_wp.get("quest_id") or "")
+                                    so_id_r = nh_wp.get("sub_obj_id")
+                                    ent_r = extract_non_hostile_entity_name(nh_wp)
+                                    nh_c = build_non_hostile_narrative_choices(
+                                        ent_r,
+                                        mode="quest",
                                         char=lead_char_end if isinstance(lead_char_end, dict) else None,
-                                        incursion_id=act_inc["incursion_id"],
-                                        breach_id=act_inc["incursion_id"],
+                                        quest_id=q_id_r,
+                                        sub_obj_id=so_id_r,
+                                        stage_index=int(nh_wp.get("stage_index", 2) or 2),
+                                        is_story_quest=bool(nh_wp.get("is_story_quest")),
+                                        contract_type=str(nh_wp.get("completion_trigger") or "skill_check"),
                                         session_id=int(session["id"]),
                                         include_converse=True,
                                     )
-                                if lead_uid_ch and act_inc.get("subtype") != "hostile_breach":
-                                    lrn_sp = db.get_learned_spells(
-                                        lead_uid_ch,
-                                        char=lead_char_end if isinstance(lead_char_end, dict) else None,
-                                        session_id=int(session["id"]),
-                                    ) or []
-                            return None, [], act_inc, inc_nh_c, lrn_sp
-
-                    nh_q_wp, nh_q_choices, active_inc, inc_nh_choices, learned_sp = await adb(_load_incursion_choice_context)
-                    if nh_q_wp:
-                        q_id_nh = str(nh_q_wp.get("quest_id") or "")
-                        ent_nm_q = extract_non_hostile_entity_name(nh_q_wp)
-                        temp_q = get_non_hostile_entity_temperament(seed_key=q_id_nh, quest_notes=str(nh_q_wp.get("quest_notes") or ""))
-                        existing_apps = {
-                            str(c.get("approach") or "")
-                            for c in hybrid_choices
-                            if isinstance(c, dict) and c.get("quest_id") == q_id_nh
-                        }
-                        missing_q_opts = [o for o in nh_q_choices if o.get("approach") not in existing_apps]
-                        if missing_q_opts:
-                            non_nh = [
-                                c for c in hybrid_choices
-                                if not (isinstance(c, dict) and c.get("quest_id") == q_id_nh)
-                            ]
-                            present_nh = [
-                                c for c in hybrid_choices
-                                if isinstance(c, dict) and c.get("quest_id") == q_id_nh
-                            ]
-                            hybrid_choices = (present_nh + missing_q_opts)[:5] + non_nh[:2]
-                        temp_hint_q = get_temperament_scene_hint(ent_nm_q, temp_q)
-                        if ent_nm_q.lower() not in str(res.get("next_narrative") or "").lower():
-                            res["next_narrative"] = (
-                                str(res.get("next_narrative") or "")
-                                + f"\n\n🕊️ **[NON-HOSTILE ENTITY ENCOUNTER]**: {temp_hint_q}"
-                            ).strip()
-                    else:
-                        if active_inc and not active_inc.get("resolved"):
-                            inc_id = active_inc["incursion_id"]
-                            ent_nm = active_inc["entity_name"]
-                            pref_stat = str(active_inc.get("preferred_stat") or "INT").upper()
-                            inc_opts = []
-                            if isinstance(active_inc.get("anomaly_blueprint"), dict) and not active_inc.get("dossier_revealed"):
-                                inc_opts.append({
-                                    "label": f"🔍 Scan Anomaly Dossier: {ent_nm} (Optional)",
-                                    "stat": "PER",
-                                    "requirement": 5,
-                                    "mp_cost": 0,
-                                    "intent": "anomalous_incursion_action",
-                                    "incursion_action": "reveal_dossier",
-                                    "incursion_id": inc_id,
-                                    "breach_id": inc_id,
-                                })
-                            if active_inc.get("subtype") == "hostile_breach":
-                                inc_opts.append({
-                                    "label": f"⚔️ Engage Anomaly Breach: {ent_nm} (Optional)",
-                                    "stat": "STR",
-                                    "requirement": 6,
-                                    "mp_cost": 0,
-                                    "intent": "anomalous_incursion_action",
-                                    "incursion_action": "attack",
-                                    "incursion_id": inc_id,
-                                    "breach_id": inc_id,
-                                })
-                            elif active_inc.get("subtype") == "non_hostile_entity":
-                                inc_opts.extend(inc_nh_choices)
-                            else:
-                                inc_opts.append({
-                                    "label": f"🔬 Analyze & Seal {ent_nm} (Optional)",
-                                    "stat": pref_stat,
-                                    "requirement": 7,
-                                    "mp_cost": 0,
-                                    "intent": "anomalous_incursion_action",
-                                    "incursion_action": "analyze",
-                                    "incursion_id": inc_id,
-                                    "breach_id": inc_id,
-                                })
-                            # Offer Sacred/Sealing Ability option if operative knows any ability
-                            if lead_uid_ch and active_inc.get("subtype") != "hostile_breach" and learned_sp:
-                                inc_opts.append({
-                                    "label": f"✨ Use Sealing Ability on {ent_nm} (Optional)",
-                                    "stat": "INT",
-                                    "requirement": 5,
-                                    "mp_cost": 8,
-                                    "intent": "anomalous_incursion_action",
-                                    "incursion_action": "seal_ability",
-                                    "incursion_id": inc_id,
-                                    "breach_id": inc_id,
-                                })
-                            existing_lbls_inc = {str(c.get("label") or "") for c in hybrid_choices if isinstance(c, dict)}
-                            hybrid_choices = [o for o in inc_opts if o["label"] not in existing_lbls_inc] + hybrid_choices[:3]
-                            if ent_nm.lower() not in str(res.get("next_narrative") or "").lower():
-                                extra_temp_note = ""
-                                if active_inc.get("subtype") == "non_hostile_entity":
-                                    inc_temp = get_non_hostile_entity_temperament(
-                                        seed_key=inc_id,
-                                        explicit=str(active_inc.get("temperament") or ""),
-                                    )
-                                    extra_temp_note = " " + get_temperament_scene_hint(ent_nm, inc_temp)
-                                inc_callout = (
-                                    f"\n\n🌀 **[ACTIVE ANOMALY BREACH — OPTIONAL]**: {active_inc.get('description', '')}{extra_temp_note} "
-                                    f"*(Manifestation: **{ent_nm}** — you may choose to engage/contain it for bonus rewards or bypass it safely.)*"
+                                    return nh_wp, nh_c, None, [], []
+                                act_inc = get_active_incursion_at_location(
+                                    int(session["id"]),
+                                    location_str=eff_loc_end,
+                                    node_id=eff_nid_end,
                                 )
-                                res["next_narrative"] = (str(res.get("next_narrative") or "") + inc_callout).strip()
-            except Exception as _inc_ch_err:
-                log.warning("Failed anomalous incursion choice injection: %s", _inc_ch_err)
+                                inc_nh_c: list[dict] = []
+                                lrn_sp: list[dict] = []
+                                if act_inc and not act_inc.get("resolved"):
+                                    if act_inc.get("subtype") == "non_hostile_entity":
+                                        inc_nh_c = build_non_hostile_narrative_choices(
+                                            act_inc["entity_name"],
+                                            mode="incursion",
+                                            char=lead_char_end if isinstance(lead_char_end, dict) else None,
+                                            incursion_id=act_inc["incursion_id"],
+                                            breach_id=act_inc["incursion_id"],
+                                            session_id=int(session["id"]),
+                                            include_converse=True,
+                                        )
+                                    if lead_uid_ch and act_inc.get("subtype") != "hostile_breach":
+                                        lrn_sp = db.get_learned_spells(
+                                            lead_uid_ch,
+                                            char=lead_char_end if isinstance(lead_char_end, dict) else None,
+                                            session_id=int(session["id"]),
+                                        ) or []
+                                return None, [], act_inc, inc_nh_c, lrn_sp
 
-            try:
-                if (
-                    session.get("id")
-                    and not game_engine.get_active_enemies(res)
-                    and not game_engine.get_active_enemies(session)
-                    and not dp_end
+                            nh_q_wp, nh_q_choices, active_inc, inc_nh_choices, learned_sp = _load_incursion_choice_context()
+                            if nh_q_wp:
+                                q_id_nh = str(nh_q_wp.get("quest_id") or "")
+                                ent_nm_q = extract_non_hostile_entity_name(nh_q_wp)
+                                temp_q = get_non_hostile_entity_temperament(seed_key=q_id_nh, quest_notes=str(nh_q_wp.get("quest_notes") or ""))
+                                existing_apps = {
+                                    str(c.get("approach") or "")
+                                    for c in hybrid_choices
+                                    if isinstance(c, dict) and c.get("quest_id") == q_id_nh
+                                }
+                                missing_q_opts = [o for o in nh_q_choices if o.get("approach") not in existing_apps]
+                                if missing_q_opts:
+                                    non_nh = [
+                                        c for c in hybrid_choices
+                                        if not (isinstance(c, dict) and c.get("quest_id") == q_id_nh)
+                                    ]
+                                    present_nh = [
+                                        c for c in hybrid_choices
+                                        if isinstance(c, dict) and c.get("quest_id") == q_id_nh
+                                    ]
+                                    hybrid_choices = (present_nh + missing_q_opts)[:5] + non_nh[:2]
+                                temp_hint_q = get_temperament_scene_hint(ent_nm_q, temp_q)
+                                if ent_nm_q.lower() not in str(cur_res.get("next_narrative") or "").lower():
+                                    cur_res["next_narrative"] = (
+                                        str(cur_res.get("next_narrative") or "")
+                                        + f"\n\n🕊️ **[NON-HOSTILE ENTITY ENCOUNTER]**: {temp_hint_q}"
+                                    ).strip()
+                            else:
+                                if active_inc and not active_inc.get("resolved"):
+                                    inc_id = active_inc["incursion_id"]
+                                    ent_nm = active_inc["entity_name"]
+                                    pref_stat = str(active_inc.get("preferred_stat") or "INT").upper()
+                                    inc_opts = []
+                                    if isinstance(active_inc.get("anomaly_blueprint"), dict) and not active_inc.get("dossier_revealed"):
+                                        inc_opts.append({
+                                            "label": f"🔍 Scan Anomaly Dossier: {ent_nm} (Optional)",
+                                            "stat": "PER",
+                                            "requirement": 5,
+                                            "mp_cost": 0,
+                                            "intent": "anomalous_incursion_action",
+                                            "incursion_action": "reveal_dossier",
+                                            "incursion_id": inc_id,
+                                            "breach_id": inc_id,
+                                        })
+                                    if active_inc.get("subtype") == "hostile_breach":
+                                        inc_opts.append({
+                                            "label": f"⚔️ Engage Anomaly Breach: {ent_nm} (Optional)",
+                                            "stat": "STR",
+                                            "requirement": 6,
+                                            "mp_cost": 0,
+                                            "intent": "anomalous_incursion_action",
+                                            "incursion_action": "attack",
+                                            "incursion_id": inc_id,
+                                            "breach_id": inc_id,
+                                        })
+                                    elif active_inc.get("subtype") == "non_hostile_entity":
+                                        inc_opts.extend(inc_nh_choices)
+                                    else:
+                                        inc_opts.append({
+                                            "label": f"🔬 Analyze & Seal {ent_nm} (Optional)",
+                                            "stat": pref_stat,
+                                            "requirement": 7,
+                                            "mp_cost": 0,
+                                            "intent": "anomalous_incursion_action",
+                                            "incursion_action": "analyze",
+                                            "incursion_id": inc_id,
+                                            "breach_id": inc_id,
+                                        })
+                                    # Offer Sacred/Sealing Ability option if operative knows any ability
+                                    if lead_uid_ch and active_inc.get("subtype") != "hostile_breach" and learned_sp:
+                                        inc_opts.append({
+                                            "label": f"✨ Use Sealing Ability on {ent_nm} (Optional)",
+                                            "stat": "INT",
+                                            "requirement": 5,
+                                            "mp_cost": 8,
+                                            "intent": "anomalous_incursion_action",
+                                            "incursion_action": "seal_ability",
+                                            "incursion_id": inc_id,
+                                            "breach_id": inc_id,
+                                        })
+                                    existing_lbls_inc = {str(c.get("label") or "") for c in hybrid_choices if isinstance(c, dict)}
+                                    hybrid_choices = [o for o in inc_opts if o["label"] not in existing_lbls_inc] + hybrid_choices[:3]
+                                    if ent_nm.lower() not in str(cur_res.get("next_narrative") or "").lower():
+                                        extra_temp_note = ""
+                                        if active_inc.get("subtype") == "non_hostile_entity":
+                                            inc_temp = get_non_hostile_entity_temperament(
+                                                seed_key=inc_id,
+                                                explicit=str(active_inc.get("temperament") or ""),
+                                            )
+                                            extra_temp_note = " " + get_temperament_scene_hint(ent_nm, inc_temp)
+                                        inc_callout = (
+                                            f"\n\n🌀 **[ACTIVE ANOMALY BREACH — OPTIONAL]**: {active_inc.get('description', '')}{extra_temp_note} "
+                                            f"*(Manifestation: **{ent_nm}** — you may choose to engage/contain it for bonus rewards or bypass it safely.)*"
+                                        )
+                                        cur_res["next_narrative"] = (str(cur_res.get("next_narrative") or "") + inc_callout).strip()
+                    except Exception as _inc_ch_err:
+                        log.warning("Failed anomalous incursion choice injection: %s", _inc_ch_err)
+
+                    try:
+                        if (
+                            session.get("id")
+                            and not game_engine.get_active_enemies(cur_res)
+                            and not game_engine.get_active_enemies(session)
+                            and not dp_end
+                        ):
+                            from mechanics.world.anomalies.sites import (
+                                build_site_harvest_choices,
+                                build_site_puzzle_choices,
+                                has_quest_or_breach_priority_at_node,
+                            )
+                            _site_loc_end = str(cur_res.get("location") or session.get("current_location") or "")
+                            _site_nid_end = str(cur_res.get("current_node_id") or session.get("current_node_id") or "")
+                            _site_inv_end = (party[0][1] if (party and isinstance(party[0], (tuple, list)) and len(party[0]) > 1) else [])
+
+                            def _build_site_post_choices_bundle() -> list[dict]:
+                                try:
+                                    _site_day_end, _site_min_end, _ = db.get_session_time(int(session["id"]))
+                                except Exception:
+                                    _site_day_end = int(session.get("current_day", 1) or 1)
+                                    _site_min_end = int(session.get("current_minute", 720) or 720)
+                                _has_site_prio = has_quest_or_breach_priority_at_node(
+                                    int(session["id"]),
+                                    location_str=_site_loc_end,
+                                    node_id=_site_nid_end,
+                                )
+                                if _has_site_prio:
+                                    return []
+                                _puz_opts = build_site_puzzle_choices(
+                                    int(session["id"]),
+                                    location_str=_site_loc_end,
+                                    node_id=_site_nid_end,
+                                    scen_key=scen_key,
+                                    current_day=int(_site_day_end or 1),
+                                    current_minute=int(_site_min_end or 720),
+                                    inventory=_site_inv_end,
+                                    has_priority_event=False,
+                                    session=session,
+                                )
+                                _har_opts = build_site_harvest_choices(
+                                    int(session["id"]),
+                                    location_str=_site_loc_end,
+                                    node_id=_site_nid_end,
+                                    scen_key=scen_key,
+                                    current_day=int(_site_day_end or 1),
+                                    has_priority_event=False,
+                                )
+                                return _puz_opts + _har_opts
+
+                            _site_opts = _build_site_post_choices_bundle()
+                            if _site_opts:
+                                _existing_site_lbls = {str(c.get("label") or "") for c in hybrid_choices if isinstance(c, dict)}
+                                _new_site_opts = [o for o in _site_opts if o.get("label") not in _existing_site_lbls]
+                                if _new_site_opts:
+                                    hybrid_choices = _new_site_opts + hybrid_choices[: max(1, 5 - len(_new_site_opts))]
+                    except Exception as _site_ch_err:
+                        log.warning("Failed anomalous site choice injection: %s", _site_ch_err)
+
+                if hs_turn_events:
+                    if hs_turn_events.get("override_location"):
+                        cur_res["location"] = hs_turn_events["override_location"]
+                    if hs_turn_events.get("override_node_id"):
+                        cur_res["current_node_id"] = hs_turn_events["override_node_id"]
+                    if hs_turn_events.get("choices"):
+                        existing_hs_lbls = {str(c.get("label") or "") for c in hybrid_choices if isinstance(c, dict)}
+                        hs_prep = [c for c in hs_turn_events["choices"] if c.get("label") not in existing_hs_lbls]
+                        hybrid_choices = hs_prep + hybrid_choices[: max(1, 5 - len(hs_prep))]
+                    if hs_turn_events.get("callout") and hs_turn_events["callout"].strip() not in str(cur_res.get("next_narrative") or ""):
+                        cur_res["next_narrative"] = (str(cur_res.get("next_narrative") or "") + hs_turn_events["callout"]).strip()
+
+                try:
+                    from mechanics.stealth import inject_covert_exploration_choices
+                    hybrid_choices = inject_covert_exploration_choices(hybrid_choices, session)
+                except Exception as _st_ch_err:
+                    log.warning("Failed covert choice injection: %s", _st_ch_err)
+
+                if cur_partners and not _in_intimate_for_core and not game_engine.get_active_enemies(cur_res):
+                    try:
+                        from mechanics.social.conversation.conversation_choices import pin_dialogue_exit_last
+                        hybrid_choices = pin_dialogue_exit_last(
+                            hybrid_choices,
+                            cur_partners,
+                            max_total=8,
+                        )
+                    except Exception as _pin_err:
+                        log.warning("Failed pinning dialogue exit choice: %s", _pin_err)
+
+                _pres_and_party_low = {
+                    game_engine._get_npc_name(n).strip().lower()
+                    for n in (cur_res.get("npcs_present") or session.get("current_npcs") or [])
+                    if game_engine._get_npc_name(n)
+                } | {
+                    str(enm.get("name") or "").strip().lower()
+                    for enm in (cur_res.get("nearby_enemies") or session.get("nearby_enemies") or [])
+                    if isinstance(enm, dict) and enm.get("name")
+                }
+                if isinstance(session, dict) and session.get("character_name"):
+                    _pres_and_party_low.add(str(session["character_name"]).strip().lower())
+                for _pm_ch in (party or []):
+                    _p_obj_ch = _pm_ch[0] if isinstance(_pm_ch, (tuple, list)) and _pm_ch else _pm_ch
+                    if isinstance(_p_obj_ch, dict) and _p_obj_ch.get("name"):
+                        _pres_and_party_low.add(str(_p_obj_ch["name"]).strip().lower())
+                _rej_target_low: set[str] = {
+                    str(rj.get("npc") or "").strip().lower()
+                    for rj in (cur_res.get("_cast_rejections") or [])
+                    if isinstance(rj, dict) and rj.get("npc")
+                }
+                _present_objs_for_pose = list(
+                    cur_res.get("npcs_present") or session.get("current_npcs") or []
+                ) + list(cur_res.get("nearby_enemies") or session.get("nearby_enemies") or [])
+                for _ap_nm in (cur_res.get("actor_poses") or {}):
+                    _ap_str = str(_ap_nm or "").strip()
+                    _ap_low = _ap_str.lower()
+                    if _ap_low and _ap_low not in ("player", "you") and _ap_low not in _pres_and_party_low:
+                        if not resolve_present_pose_actor(
+                            _ap_str,
+                            _present_objs_for_pose,
+                            party_names=_pres_and_party_low | {"player", "you"},
+                        ):
+                            _rej_target_low.add(_ap_low)
+                for _ag_r in (
+                    session.get("anomalous_agent_roster")
+                    or ((session.get("extra") or {}).get("anomalous_agent_roster") if isinstance(session.get("extra"), dict) else None)
+                    or []
                 ):
-                    from mechanics.world.anomalous_sites import (
-                        build_site_harvest_choices,
-                        build_site_puzzle_choices,
-                        has_quest_or_breach_priority_at_node,
-                    )
-                    _site_loc_end = str(res.get("location") or session.get("current_location") or "")
-                    _site_nid_end = str(res.get("current_node_id") or session.get("current_node_id") or "")
-                    _site_inv_end = (party[0][1] if (party and isinstance(party[0], (tuple, list)) and len(party[0]) > 1) else [])
+                    if isinstance(_ag_r, dict) and _ag_r.get("name"):
+                        _ag_low = str(_ag_r["name"]).strip().lower()
+                        if _ag_low not in _pres_and_party_low:
+                            _rej_target_low.add(_ag_low)
+                if _rej_target_low:
+                    hybrid_choices = [
+                        ch for ch in hybrid_choices
+                        if not (
+                            isinstance(ch, dict)
+                            and not is_movement_intent(ch.get("intent"))
+                            and str(ch.get("intent") or "").strip().lower() != "phone_comm"
+                            and str(ch.get("target_npc") or "").strip().lower() in _rej_target_low
+                        )
+                    ]
 
-                    def _build_site_post_choices_bundle() -> list[dict]:
-                        with db.ReadUnitOfWork():
-                            try:
-                                _site_day_end, _site_min_end, _ = db.get_session_time(int(session["id"]))
-                            except Exception:
-                                _site_day_end = int(session.get("current_day", 1) or 1)
-                                _site_min_end = int(session.get("current_minute", 720) or 720)
-                            _has_site_prio = has_quest_or_breach_priority_at_node(
-                                int(session["id"]),
-                                location_str=_site_loc_end,
-                                node_id=_site_nid_end,
-                            )
-                            if _has_site_prio:
-                                return []
-                            _puz_opts = build_site_puzzle_choices(
-                                int(session["id"]),
-                                location_str=_site_loc_end,
-                                node_id=_site_nid_end,
-                                scen_key=scen_key,
-                                current_day=int(_site_day_end or 1),
-                                current_minute=int(_site_min_end or 720),
-                                inventory=_site_inv_end,
-                                has_priority_event=False,
-                                session=session,
-                            )
-                            _har_opts = build_site_harvest_choices(
-                                int(session["id"]),
-                                location_str=_site_loc_end,
-                                node_id=_site_nid_end,
-                                scen_key=scen_key,
-                                current_day=int(_site_day_end or 1),
-                                has_priority_event=False,
-                            )
-                            return _puz_opts + _har_opts
-
-                    _site_opts = await adb(_build_site_post_choices_bundle)
-                    if _site_opts:
-                        _existing_site_lbls = {str(c.get("label") or "") for c in hybrid_choices if isinstance(c, dict)}
-                        _new_site_opts = [o for o in _site_opts if o.get("label") not in _existing_site_lbls]
-                        if _new_site_opts:
-                            hybrid_choices = _new_site_opts + hybrid_choices[: max(1, 5 - len(_new_site_opts))]
-            except Exception as _site_ch_err:
-                log.warning("Failed anomalous site choice injection: %s", _site_ch_err)
-
-        if hs_turn_events:
-            if hs_turn_events.get("override_location"):
-                res["location"] = hs_turn_events["override_location"]
-            if hs_turn_events.get("override_node_id"):
-                res["current_node_id"] = hs_turn_events["override_node_id"]
-            if hs_turn_events.get("choices"):
-                existing_hs_lbls = {str(c.get("label") or "") for c in hybrid_choices if isinstance(c, dict)}
-                hs_prep = [c for c in hs_turn_events["choices"] if c.get("label") not in existing_hs_lbls]
-                hybrid_choices = hs_prep + hybrid_choices[: max(1, 5 - len(hs_prep))]
-            if hs_turn_events.get("callout") and hs_turn_events["callout"].strip() not in str(res.get("next_narrative") or ""):
-                res["next_narrative"] = (str(res.get("next_narrative") or "") + hs_turn_events["callout"]).strip()
-
-        try:
-            from mechanics.stealth import inject_covert_exploration_choices
-            hybrid_choices = inject_covert_exploration_choices(hybrid_choices, session)
-        except Exception as _st_ch_err:
-            log.warning("Failed covert choice injection: %s", _st_ch_err)
-
-        if new_partners and not _in_intimate_for_core and not game_engine.get_active_enemies(res):
-            try:
-                from mechanics.social.conversation_choices import pin_dialogue_exit_last
-                hybrid_choices = pin_dialogue_exit_last(
+                hybrid_choices = game_engine.order_choices_canonically(
                     hybrid_choices,
-                    new_partners,
-                    max_total=8,
+                    in_dialogue=bool(cur_partners and not _in_intimate_for_core),
+                    in_combat=bool(game_engine.get_active_enemies(cur_res) or game_engine.get_active_enemies(session)),
+                    in_intimate=bool(_in_intimate_for_core),
                 )
-            except Exception as _pin_err:
-                log.warning("Failed pinning dialogue exit choice: %s", _pin_err)
+                cur_res["choices"] = hybrid_choices
+                cur_res["next_choices"] = hybrid_choices
+                cur_res["_hybrid_choices_built"] = True
 
-        _pres_and_party_low = {
-            game_engine._get_npc_name(n).strip().lower()
-            for n in (res.get("npcs_present") or session.get("current_npcs") or [])
-            if game_engine._get_npc_name(n)
-        } | {
-            str(enm.get("name") or "").strip().lower()
-            for enm in (res.get("nearby_enemies") or session.get("nearby_enemies") or [])
-            if isinstance(enm, dict) and enm.get("name")
-        }
-        if isinstance(session, dict) and session.get("character_name"):
-            _pres_and_party_low.add(str(session["character_name"]).strip().lower())
-        for _pm_ch in (party or []):
-            _p_obj_ch = _pm_ch[0] if isinstance(_pm_ch, (tuple, list)) and _pm_ch else _pm_ch
-            if isinstance(_p_obj_ch, dict) and _p_obj_ch.get("name"):
-                _pres_and_party_low.add(str(_p_obj_ch["name"]).strip().lower())
-        _rej_target_low: set[str] = {
-            str(rj.get("npc") or "").strip().lower()
-            for rj in (res.get("_cast_rejections") or [])
-            if isinstance(rj, dict) and rj.get("npc")
-        }
-        _present_objs_for_pose = list(
-            res.get("npcs_present") or session.get("current_npcs") or []
-        ) + list(res.get("nearby_enemies") or session.get("nearby_enemies") or [])
-        for _ap_nm in (res.get("actor_poses") or {}):
-            _ap_str = str(_ap_nm or "").strip()
-            _ap_low = _ap_str.lower()
-            if _ap_low and _ap_low not in ("player", "you") and _ap_low not in _pres_and_party_low:
-                if not resolve_present_pose_actor(
-                    _ap_str,
-                    _present_objs_for_pose,
-                    party_names=_pres_and_party_low | {"player", "you"},
-                ):
-                    _rej_target_low.add(_ap_low)
-        for _ag_r in (
-            session.get("anomalous_agent_roster")
-            or ((session.get("extra") or {}).get("anomalous_agent_roster") if isinstance(session.get("extra"), dict) else None)
-            or []
-        ):
-            if isinstance(_ag_r, dict) and _ag_r.get("name"):
-                _ag_low = str(_ag_r["name"]).strip().lower()
-                if _ag_low not in _pres_and_party_low:
-                    _rej_target_low.add(_ag_low)
-        if _rej_target_low:
-            hybrid_choices = [
-                ch for ch in hybrid_choices
-                if not (
-                    isinstance(ch, dict)
-                    and not is_movement_intent(ch.get("intent"))
-                    and str(ch.get("intent") or "").strip().lower() != "phone_comm"
-                    and str(ch.get("target_npc") or "").strip().lower() in _rej_target_low
-                )
-            ]
+                if _pre_turn_site_items_by_uid and isinstance(cur_res, dict):
+                    cur_res["_site_items_gained"] = _pre_turn_site_items_by_uid
 
-        hybrid_choices = game_engine.order_choices_canonically(
-            hybrid_choices,
-            in_dialogue=bool(new_partners and not _in_intimate_for_core),
-            in_combat=bool(game_engine.get_active_enemies(res) or game_engine.get_active_enemies(session)),
-            in_intimate=bool(_in_intimate_for_core),
-        )
-        res["choices"] = hybrid_choices
-        res["next_choices"] = hybrid_choices
-        res["_hybrid_choices_built"] = True
+                if isinstance(cur_res, dict):
+                    _end_nid_fp = str(cur_res.get("current_node_id") or session.get("current_node_id") or "")
+                    _end_sid_fp = int(session.get("id") or 0) if isinstance(session, dict) else 0
+                    _llm_pose_fp = session.pop("_llm_pose_focal_point", None) if isinstance(session, dict) else None
+                    _anchored_end = set(stage_info.get("anchored_actor_keys") or ())
+                    _lead_end_key = resolve_player_actor_key(actions[0] if actions else None, session=session, party=party)
+                    _lead_took_struct = (
+                        (_lead_end_key in _anchored_end)
+                        if _anchored_end
+                        else bool(stage_info.get("player_took_prop_anchor_this_turn"))
+                    )
+                    if _llm_pose_fp and not _lead_took_struct:
+                        _clean_llm_fp = humanize_focal_point(
+                            _llm_pose_fp,
+                            session_id=_end_sid_fp,
+                            node_id=_end_nid_fp,
+                            scenario_key=scen_key,
+                            char_name=_lead_fp_cname,
+                        )
+                        cur_res["focal_point"] = _clean_llm_fp
+                        session["focal_point"] = _clean_llm_fp
+                    elif "focal_point" in stage_info:
+                        _raw_stage_fp = stage_info["focal_point"]
+                        _clean_stage_fp = (
+                            humanize_focal_point(
+                                _raw_stage_fp,
+                                session_id=_end_sid_fp,
+                                node_id=_end_nid_fp,
+                                scenario_key=scen_key,
+                                char_name=_lead_fp_cname,
+                            )
+                            if _raw_stage_fp
+                            else _raw_stage_fp
+                        )
+                        cur_res["focal_point"] = _clean_stage_fp
+                        session["focal_point"] = _clean_stage_fp
+                    if session.get("id"):
+                        if "previous_node_id" in session:
+                            cur_res["_staged_previous_node_id"] = session["previous_node_id"]
+                        if stage_info.get("waiting_outside_companions_dirty"):
+                            cur_res["_staged_waiting_outside_companions"] = list(
+                                stage_info.get("waiting_outside_companions") or []
+                            )
+                        if isinstance(stage_info.get("pending_realm_ops"), dict) and stage_info["pending_realm_ops"]:
+                            cur_res["_staged_realm_ops"] = dict(stage_info["pending_realm_ops"])
+                    if stage_info.get("schedule_departed_npcs"):
+                        cur_res["schedule_departed_npcs"] = stage_info["schedule_departed_npcs"]
 
-    if _pre_turn_site_items_by_uid and isinstance(res, dict):
-        res["_site_items_gained"] = _pre_turn_site_items_by_uid
+                    try:
+                        from game_engine.text.pronoun_resolver import annotate_turn_pronouns
+                        cur_res = annotate_turn_pronouns(cur_res, session=session, party=party)
+                    except Exception:
+                        pass
 
-    if isinstance(res, dict):
-        _end_nid_fp = str(res.get("current_node_id") or session.get("current_node_id") or "")
-        _end_sid_fp = int(session.get("id") or 0) if isinstance(session, dict) else 0
-        _llm_pose_fp = session.pop("_llm_pose_focal_point", None) if isinstance(session, dict) else None
-        _anchored_end = set(stage_info.get("anchored_actor_keys") or ())
-        _lead_end_key = resolve_player_actor_key(actions[0] if actions else None, session=session, party=party)
-        _lead_took_struct = (
-            (_lead_end_key in _anchored_end)
-            if _anchored_end
-            else bool(stage_info.get("player_took_prop_anchor_this_turn"))
-        )
-        if _llm_pose_fp and not _lead_took_struct:
-            _clean_llm_fp = await adb(
-                humanize_focal_point,
-                _llm_pose_fp,
-                session_id=_end_sid_fp,
-                node_id=_end_nid_fp,
-                scenario_key=scen_key,
-                char_name=_lead_fp_cname,
+        return cur_res
+
+    def _run_post_llm_unified_sync() -> dict[str, Any]:
+        hook_ran_in_uow = False
+        with (db.UnitOfWork() if session.get("id") else nullcontext()) as uow_conn:
+            post_deferred_writes: list = []
+            b1_res, post_loc_on, o_loc, n_loc, n_nid, b1_has_exited, b1_partners = _exec_bundle_1(
+                list(new_partners),
+                deferred_writes=post_deferred_writes,
             )
-            res["focal_point"] = _clean_llm_fp
-            session["focal_point"] = _clean_llm_fp
-        elif "focal_point" in stage_info:
-            _raw_stage_fp = stage_info["focal_point"]
-            _clean_stage_fp = (
-                await adb(
-                    humanize_focal_point,
-                    _raw_stage_fp,
-                    session_id=_end_sid_fp,
-                    node_id=_end_nid_fp,
-                    scenario_key=scen_key,
-                    char_name=_lead_fp_cname,
-                )
-                if _raw_stage_fp
-                else _raw_stage_fp
-            )
-            res["focal_point"] = _clean_stage_fp
-            session["focal_point"] = _clean_stage_fp
-        if session.get("id"):
-            if "previous_node_id" in session:
-                res["_staged_previous_node_id"] = session["previous_node_id"]
-            if stage_info.get("waiting_outside_companions_dirty"):
-                res["_staged_waiting_outside_companions"] = list(
-                    stage_info.get("waiting_outside_companions") or []
-                )
-            if isinstance(stage_info.get("pending_realm_ops"), dict) and stage_info["pending_realm_ops"]:
-                res["_staged_realm_ops"] = dict(stage_info["pending_realm_ops"])
-        if stage_info.get("schedule_departed_npcs"):
-            res["schedule_departed_npcs"] = stage_info["schedule_departed_npcs"]
+            if post_loc_on and cast_plan is not None and not is_in_combat(session):
+                try:
+                    from game_engine.npcs.cast_contract import evaluate_cast_contract_precheck
+                    cc_violations, need_llm_repair = evaluate_cast_contract_precheck(
+                        b1_res,
+                        present_npcs=cast_plan.present_npcs,
+                        party=party,
+                        session=session,
+                    )
+                    if need_llm_repair:
+                        for _pw_fn in post_deferred_writes:
+                            _pw_fn()
+                        return {
+                            "stage": "need_cast_repair",
+                            "result": b1_res,
+                            "post_loc_enabled": post_loc_on,
+                            "old_loc": o_loc,
+                            "new_loc": n_loc,
+                            "new_node_id": n_nid,
+                            "has_exited_convo": b1_has_exited,
+                            "new_partners": b1_partners,
+                            "violations": cc_violations,
+                        }
+                except Exception as _cc_err:
+                    log.warning("Cast contract check failed: %s", _cc_err)
 
+            b2_res, b2_partners, b2_has_exited, b2_out_nar, b2_nxt_nar, app_enc_txt = _exec_bundle_2(
+                b1_res, b1_partners, b1_has_exited, outcome_narrative, next_narrative, post_loc_on, n_nid,
+                reloc_deferred_writes=post_deferred_writes,
+            )
+            if app_enc_txt and stream_callback:
+                for _pw_fn in post_deferred_writes:
+                    _pw_fn()
+                return {
+                    "stage": "need_stream_append",
+                    "result": b2_res,
+                    "post_loc_enabled": post_loc_on,
+                    "old_loc": o_loc,
+                    "new_loc": n_loc,
+                    "new_node_id": n_nid,
+                    "has_exited_convo": b2_has_exited,
+                    "new_partners": b2_partners,
+                    "outcome_narrative": b2_out_nar,
+                    "next_narrative": b2_nxt_nar,
+                    "appended_encounter_text": app_enc_txt,
+                }
+
+            _exec_mid_sync_steps(b2_res, b2_partners)
+            if isinstance(b2_res, dict):
+                b2_res = _exec_bundle_3(b2_res, b2_partners, deferred_writes=post_deferred_writes)
+            if post_llm_hook is not None:
+                post_llm_hook(b2_res, uow_conn, post_deferred_writes)
+                hook_ran_in_uow = True
+            else:
+                for _pw_fn in post_deferred_writes:
+                    _pw_fn()
+        if hook_ran_in_uow:
+            try:
+                db.maybe_run_wal_maintenance()
+            except Exception as _wal_err:
+                log.warning("WAL maintenance check failed: %s", _wal_err)
+        return {
+            "stage": "done",
+            "result": b2_res,
+            "post_loc_enabled": post_loc_on,
+            "old_loc": o_loc,
+            "new_loc": n_loc,
+            "new_node_id": n_nid,
+            "has_exited_convo": b2_has_exited,
+            "new_partners": b2_partners,
+            "outcome_narrative": b2_out_nar,
+            "next_narrative": b2_nxt_nar,
+            "appended_encounter_text": app_enc_txt,
+        }
+
+    def _run_post_llm_from_b2(
+        b2_in_res: Any,
+        b2_partners: list,
+        b2_has_exited: bool,
+        b2_out_nar: str,
+        b2_nxt_nar: str,
+        post_loc_on: bool,
+        n_nid: Any,
+    ) -> dict[str, Any]:
+        hook_ran_in_uow = False
+        with (db.UnitOfWork() if session.get("id") else nullcontext()) as uow_conn:
+            reloc_deferred_writes_b2: list = []
+            b2_res, out_partners, out_exited, out_nar, nxt_nar, app_enc_txt = _exec_bundle_2(
+                b2_in_res, b2_partners, b2_has_exited, b2_out_nar, b2_nxt_nar, post_loc_on, n_nid,
+                reloc_deferred_writes=reloc_deferred_writes_b2,
+            )
+            if app_enc_txt and stream_callback:
+                for _reloc_fn in reloc_deferred_writes_b2:
+                    _reloc_fn()
+                return {
+                    "stage": "need_stream_append",
+                    "result": b2_res,
+                    "new_partners": out_partners,
+                    "has_exited_convo": out_exited,
+                    "outcome_narrative": out_nar,
+                    "next_narrative": nxt_nar,
+                    "appended_encounter_text": app_enc_txt,
+                }
+            _exec_mid_sync_steps(b2_res, out_partners)
+            if isinstance(b2_res, dict):
+                b2_res = _exec_bundle_3(b2_res, out_partners)
+            if post_llm_hook is not None:
+                post_llm_hook(b2_res, uow_conn, reloc_deferred_writes_b2)
+                hook_ran_in_uow = True
+            else:
+                for _reloc_fn in reloc_deferred_writes_b2:
+                    _reloc_fn()
+        if hook_ran_in_uow:
+            try:
+                db.maybe_run_wal_maintenance()
+            except Exception as _wal_err:
+                log.warning("WAL maintenance check failed: %s", _wal_err)
+        return {
+            "stage": "done",
+            "result": b2_res,
+            "new_partners": out_partners,
+            "has_exited_convo": out_exited,
+            "outcome_narrative": out_nar,
+            "next_narrative": nxt_nar,
+            "appended_encounter_text": app_enc_txt,
+        }
+
+    def _run_post_llm_from_mid(cur_res: Any, cur_partners: list) -> Any:
+        hook_ran_in_uow = False
+        with (db.UnitOfWork() if session.get("id") else nullcontext()) as uow_conn:
+            _exec_mid_sync_steps(cur_res, cur_partners)
+            if isinstance(cur_res, dict):
+                cur_res = _exec_bundle_3(cur_res, cur_partners)
+            if post_llm_hook is not None:
+                post_llm_hook(cur_res, uow_conn, [])
+                hook_ran_in_uow = True
+        if hook_ran_in_uow:
+            try:
+                db.maybe_run_wal_maintenance()
+            except Exception as _wal_err:
+                log.warning("WAL maintenance check failed: %s", _wal_err)
+        return cur_res
+
+    sync_res = await (
+        _await_uninterruptible_post(adb(_run_post_llm_unified_sync))
+        if post_llm_hook is not None
+        else adb(_run_post_llm_unified_sync)
+    )
+    result = sync_res["result"]
+    _post_loc_enabled = sync_res["post_loc_enabled"]
+    old_loc = sync_res["old_loc"]
+    new_loc = sync_res["new_loc"]
+    new_node_id = sync_res["new_node_id"]
+    has_exited_convo = sync_res["has_exited_convo"]
+    new_partners = sync_res["new_partners"]
+
+    if sync_res["stage"] == "need_cast_repair":
         try:
-            from game_engine.pronoun_resolver import annotate_turn_pronouns
-            res = annotate_turn_pronouns(res, session=session, party=party)
-        except Exception:
-            pass
+            from game_engine.npcs.cast_contract import repair_cast_contract_violations
+            await repair_cast_contract_violations(
+                result,
+                present_npcs=cast_plan.present_npcs,
+                party=party,
+                session=session,
+                scenario_label=str(session.get("scenario") or ""),
+                prechecked_violations=sync_res.get("violations"),
+            )
+        except Exception as _cc_err:
+            log.warning("Cast contract check failed: %s", _cc_err)
+        _b2_coro = adb(
+            _run_post_llm_from_b2,
+            result,
+            new_partners,
+            has_exited_convo,
+            outcome_narrative,
+            next_narrative,
+            _post_loc_enabled,
+            new_node_id,
+        )
+        sync_res = await (
+            _await_uninterruptible_post(_b2_coro) if post_llm_hook is not None else _b2_coro
+        )
+        result = sync_res["result"]
+        new_partners = sync_res["new_partners"]
+        has_exited_convo = sync_res["has_exited_convo"]
 
-    return res
+    if sync_res["stage"] == "need_stream_append":
+        appended_encounter_text = sync_res.get("appended_encounter_text") or ""
+        if appended_encounter_text and stream_callback:
+            try:
+                if getattr(stream_callback, "_accepts_field", False):
+                    await stream_callback(f"\n\n{appended_encounter_text}", "next_narrative")
+                else:
+                    await stream_callback(f"\n\n{appended_encounter_text}")
+            except Exception:
+                pass
+        _mid_coro = adb(_run_post_llm_from_mid, result, new_partners)
+        result = await (_await_uninterruptible_post(_mid_coro) if post_llm_hook is not None else _mid_coro)
+
+    return result

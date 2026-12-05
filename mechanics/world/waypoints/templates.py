@@ -304,7 +304,7 @@ def ensure_multi_stage_waypoints(
     Prevents single-turn instant completions, enforces multi-location routing (>= 2 distinct locations),
     and tags target NPCs with live schedule tracking."""
     try:
-        from mechanics.narrative.blueprints import is_single_location_allowed
+        from mechanics.narrative.quests.blueprints import is_single_location_allowed
         if is_single_location_allowed(archetype):
             secondary_loc = default_loc
             tertiary_loc = default_loc
@@ -443,14 +443,14 @@ def ensure_multi_stage_waypoints(
         validated = [stage1, expanded_stage2, expanded_stage3]
 
     # Post-validation: Multi-location distribution rule (>= 2 distinct locations)
-    from mechanics.narrative.blueprints import is_single_location_allowed, get_blueprint_for_archetype
+    from mechanics.narrative.quests.blueprints import is_single_location_allowed, get_blueprint_for_archetype
     single_allowed = is_single_location_allowed(archetype)
     if not single_allowed and secondary_loc and len(validated) >= 2:
         distinct_locs = {v.get("target_location") for v in validated if v.get("target_location")}
         if len(distinct_locs) <= 1:
             validated[1]["target_location"] = secondary_loc
             if len(validated) >= 3:
-                from mechanics.narrative.dossier_compiler import is_safe_sanctuary_location
+                from mechanics.narrative.scene.dossier_compiler import is_safe_sanctuary_location
                 is_safe_client = is_safe_sanctuary_location(client_location)
                 is_combat_or_check = validated[2].get("completion_trigger") in ("skill_check", "combat", "action")
                 if client_location and client_location != secondary_loc and not (is_safe_client and is_combat_or_check):
@@ -461,7 +461,7 @@ def ensure_multi_stage_waypoints(
                     validated[2]["target_location"] = default_loc
 
     # Post-validation: Client NPC, schedule tagging & time phase inference
-    from mechanics.narrative.blueprints import infer_valid_time_phases_for_stage
+    from mechanics.narrative.quests.blueprints import infer_valid_time_phases_for_stage
     bp_id = get_blueprint_for_archetype(archetype)
     total_st = len(validated)
     for st in validated:

@@ -21,10 +21,10 @@ def persist_anomalous_quest_containment(
     Evaluates pure rules via `evaluate_anomalous_quest_containment`, then idempotently persists
     Vault logs, account-wide codex progression, object-relic conversion, and `vault_logged:1`.
     """
-    from mechanics.narrative.bounty import parse_anomalous_quest_board_source
-    from mechanics.social.factions import get_anomalous_faction_state
-    from mechanics.world.anomaly_engine import evaluate_anomalous_quest_containment
-    from mechanics.world.anomalous_events import (
+    from mechanics.narrative.quests.bounty import parse_anomalous_quest_board_source
+    from mechanics.social.factions.factions_engine import get_anomalous_faction_state
+    from mechanics.world.anomalies.anomaly_engine import evaluate_anomalous_quest_containment
+    from mechanics.world.events.anomalous import (
         handle_secured_object_anomaly_conversion,
         record_contained_anomaly_to_vault_log,
     )

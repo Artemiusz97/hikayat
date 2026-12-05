@@ -265,7 +265,7 @@ def infer_access_tier(
         return "open"
     # Special Condition: Abandoned School Building zone is always accessible 24/7
     # (nobody bothers to lock the doors or check the area for anyone)
-    from mechanics.world.world_schedule import is_abandoned_school_node
+    from mechanics.world.presence.world_schedule import is_abandoned_school_node
     _is_ahs_occult_clubroom = (node_id == "loc_old_storage_3b" and z_id == "zone_school_campus")
     if not _is_ahs_occult_clubroom and is_abandoned_school_node(node_id=node_id, location_str=f"{z_id} {name}"):
         return "open"
@@ -297,7 +297,7 @@ def infer_curfew_window(node_type: str, z_id: str, node_id: str, name: str, cate
         return explicit_start, explicit_end
     low = f"{z_id} {node_id} {name}".lower()
     # Special Condition: Abandoned School Building zone has no curfew or lock checks
-    from mechanics.world.world_schedule import is_abandoned_school_node
+    from mechanics.world.presence.world_schedule import is_abandoned_school_node
     _is_ahs_occult_clubroom = (node_id == "loc_old_storage_3b" and z_id == "zone_school_campus")
     if not _is_ahs_occult_clubroom and is_abandoned_school_node(node_id=node_id, location_str=low):
         return None, None
@@ -493,7 +493,7 @@ def _seed_facility_and_rooms_tx(
     """Seeds one FACILITY node, its child ROOM nodes, and internal doors/hallways."""
     p_id = primary.get("id") or f"fac_{_slugify(primary.get('name', 'facility'))}"
     if p_id == "fac_suburbs_townhouse":
-        from mechanics.social.origin_mode import is_student_operative
+        from mechanics.characters.rosters.origin_mode import is_student_operative
         if not is_student_operative(session_id):
             return
     raw_primary_name = str(primary.get("name") or "Main Area")
@@ -529,7 +529,7 @@ def _seed_facility_and_rooms_tx(
         primary_name = agency_res_name
     elif primary_name == "Player's House" or p_id == "loc_player_house":
         from .realty_catalog import is_anomalous_realty_scenario
-        from mechanics.social.origin_mode import is_student_operative
+        from mechanics.characters.rosters.origin_mode import is_student_operative
         primary_name = "Tree-Lined Suburban House" if (is_anomalous_realty_scenario(scenario_key) and not is_student_operative(session_id)) else player_house
     elif park_name and (primary_name == "Neighborhood Park" or p_id == "loc_local_park"):
         primary_name = park_name
@@ -1069,7 +1069,7 @@ def _seed_session_spatial_graph_tx(session_id: int, scenario_key: str = "high_sc
                 zone_name = residential_name
 
             if r_id == "realm_veiled_spirit_world" and z_id in ("zone_spirit_kitsune", "zone_spirit_bunian", "zone_spirit_ghoul"):
-                from .folklore_spirit_naming import ensure_session_spirit_procedural_names
+                from .spirit_realm.folklore_spirit_naming import ensure_session_spirit_procedural_names
                 _proc_names = ensure_session_spirit_procedural_names(session_id, persist_db=True, sync_world_nodes=False)
                 _v_key_proc = {"zone_spirit_kitsune": "kitsune", "zone_spirit_bunian": "bunian", "zone_spirit_ghoul": "ghoul"}[z_id]
                 zone_name = str((_proc_names.get(_v_key_proc) or {}).get("zone_title") or zone_name)

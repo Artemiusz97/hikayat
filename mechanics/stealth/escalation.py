@@ -572,7 +572,7 @@ def reduce_stealth_turn_outcome(
 
     # 5. Inject covert exploration choices when Stealth remains active outside combat
     elif not is_combat and any_actor_hidden(session) and not outcome.get("nearby_enemies"):
-        from mechanics.social.physical_state import is_erotic_intimate_contact
+        from mechanics.characters.physical_state import is_erotic_intimate_contact
         phys_d = outcome.get("_physical_state") if isinstance(outcome.get("_physical_state"), dict) else {}
         ic_str = str(phys_d.get("intimate_contact") or "")
         if not is_erotic_intimate_contact(ic_str):

@@ -5,7 +5,7 @@ import db
 from models.llm_schemas import DeterministicTurnNarration, DeterministicCombatNarration
 import llm_client
 from llm_client import GM_SHARED_RULES, call_llm_json, call_llm_json_stream
-from scenario_data import is_nsfw_scenario, uses_nsfw_model
+from content.scenario_data import is_nsfw_scenario, uses_nsfw_model
 import game_engine
 
 log = logging.getLogger(__name__)
@@ -171,8 +171,8 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
         action_lines.append(f"[{tier_label}] {a.get('label')}")
     actions_text = "\n".join(action_lines)
 
-    from mechanics.social.genealogy import build_topic_aware_npc_context
-    from mechanics.social.physical_state import build_physical_prompt_block
+    from mechanics.characters.genealogy import build_topic_aware_npc_context
+    from mechanics.characters.physical_state import build_physical_prompt_block
 
     style_str = game_engine._style_block(session, kind="turn")
     scenario_str = game_engine._scenario_block(session)
@@ -219,11 +219,15 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
             try:
                 lead_char_obj = actions[0].get("char") if actions and isinstance(actions[0], dict) else None
                 party_for_phys = [(lead_char_obj, [])] if isinstance(lead_char_obj, dict) else []
+                _retry_child_blocked = any(
+                    isinstance(a, dict) and a.get("_child_romance_blocked")
+                    for a in (actions or [])
+                )
                 phys_block = build_physical_prompt_block(
                     session,
                     party_for_phys,
                     is_combat=is_combat_retry,
-                    is_nsfw=is_nsfw_scenario(session.get("scenario")),
+                    is_nsfw=(False if _retry_child_blocked else is_nsfw_scenario(session.get("scenario"))),
                     actions=actions,
                 )
                 if phys_block:
@@ -258,7 +262,7 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
                         inv = db.get_inventory(int(inv_uid))
                     except Exception:
                         inv = []
-                ch_sheet_str = f"\n\nPROTAGONIST CHARACTER SHEET:\n{game_engine._character_sheet_text(lead_char_obj, inv)}"
+                ch_sheet_str = f"\n\nPROTAGONIST CHARACTER SHEET:\n{game_engine._character_sheet_text(lead_char_obj, inv, session=session)}"
 
             return h_str, kw_str, c_block, p_block_str, ch_sheet_str, resolved_gender
 
@@ -314,12 +318,12 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
         elif resolved_lead_gender:
             session["lead_character_gender"] = resolved_lead_gender
 
-    from game_engine.prompt_layout import (
+    from game_engine.prompts.prompt_layout import (
         build_anomalous_resonance_directive,
         build_language_directive,
         build_scenario_genre_zone_rules,
     )
-    from mechanics.combat.merchant import merchant_prompt_note
+    from mechanics.economy.merchant import merchant_prompt_note
     genre_rules = build_scenario_genre_zone_rules(session, kind="turn")
     anom_dir = build_anomalous_resonance_directive(session)
     merch_note = merchant_prompt_note(scen_key=session.get("scenario"))
@@ -332,7 +336,7 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
     sys_prompt = "\n\n".join(sys_zones)
 
     # Check for conversational exit intent in retry pass
-    from mechanics.narrative.intent import is_dialogue_exit_action
+    from mechanics.narrative.scene.intent import is_dialogue_exit_action
     has_exited_convo = any(is_dialogue_exit_action(a) for a in actions)
     departure_directive = ""
     if has_exited_convo:
@@ -345,6 +349,21 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
             "- In `@@CHOICES`, generate OPEN EXPLORATION, room inspection, or travel choices. DO NOT generate active dialogue choices."
         )
 
+    _child_blocked_npcs = [
+        str(a.get("_child_romance_blocked_npc") or "a child character").strip()
+        for a in (actions or [])
+        if isinstance(a, dict) and a.get("_child_romance_blocked")
+    ]
+    _has_child_romance_block = bool(_child_blocked_npcs)
+    child_block_directive = ""
+    if _has_child_romance_block:
+        _blocked_names = ", ".join(dict.fromkeys(_child_blocked_npcs))
+        child_block_directive = (
+            f"\n\n[PRE-TURN CHILD SAFETY BLOCK]: The player's romantic or intimate advance involving a child character ({_blocked_names}) "
+            "was BLOCKED by the engine. Narrate an immediate, firm, strictly platonic deflection or mundane interruption. "
+            "NEVER depict romantic, flirtatious, suggestive, or intimate behavior with a child, and generate only strictly platonic/exploration choices."
+        )
+
     frozen_block = (
         f"## FROZEN STATE (Authoritative Facts)\n"
         f"The player took the following action(s):\n{actions_text}\n\n"
@@ -353,11 +372,11 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
     closing_tail = game_engine.build_closing_reminder(session)
     user_prompt = (
         f"Context & Lore:\n{context_str}\n\n{frozen_block}"
-        f"Please generate the narration and next choices now based strictly on the frozen mechanics.{departure_directive}\n\n"
+        f"Please generate the narration and next choices now based strictly on the frozen mechanics.{departure_directive}{child_block_directive}\n\n"
         f"{closing_tail}"
     )
 
-    is_nsfw = uses_nsfw_model(session.get("scenario"))
+    is_nsfw = False if _has_child_romance_block else uses_nsfw_model(session.get("scenario"))
     profile_params = llm_client.resolve_narration_sampling_params(session, is_nsfw=is_nsfw)
     # Temperature bump for manual retries (attempt 1 uses style profile temperature, attempt 2+ bumps above profile)
     retry_temp = None if attempt <= 1 else min(1.2, round(profile_params["temperature"] + (attempt - 1) * 0.15, 2))
@@ -413,7 +432,7 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
     )
 
     try:
-        from game_engine.pronoun_resolver import tag_narrative_pronouns
+        from game_engine.text.pronoun_resolver import tag_narrative_pronouns
         retry_npcs = applied.get("npcs_present") or session.get("current_npcs")
         retry_dp = applied.get("dialogue_partner") or session.get("dialogue_partner")
         for _p_key in ("outcome_narrative", "next_narrative"):

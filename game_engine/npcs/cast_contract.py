@@ -69,20 +69,19 @@ def find_cast_contract_violations(
     )
 
 
-async def repair_cast_contract_violations(
+def evaluate_cast_contract_precheck(
     result: Dict[str, Any],
     present_npcs: Optional[List[Any]],
     party: Any = None,
     session: Optional[Dict[str, Any]] = None,
-    scenario_label: str = "",
-) -> List[Dict[str, Any]]:
+) -> tuple[List[Dict[str, Any]], bool]:
     """
-    Detects stage-plan violations and, if any, makes one utility-model call to register them as
-    ``arrive`` cast events (marked ``_contract_confirmed``). Returns the events appended.
+    Synchronous pre-check for stage-plan violations inside an existing DB context.
+    Returns `(violations, needs_llm_repair)`.
     """
     violations = find_cast_contract_violations(result, present_npcs, party=party, session=session)
     if not violations:
-        return []
+        return [], False
 
     result["_cast_contract_violations"] = violations
     log.warning("[CastContract] Unregistered on-screen actors detected: %s", [v["mention"] for v in violations])
@@ -93,13 +92,10 @@ async def repair_cast_contract_violations(
     is_closed_world = False
     if sess_id:
         try:
-            def _check_closed_world(sid_i: int) -> bool:
-                return bool(
-                    db.get_session_world_nodes(sid_i)
-                    or db.get_world_roster(sid_i, include_legacy_rosters=False)
-                )
-
-            is_closed_world = await db.adb(_check_closed_world, int(sess_id))
+            is_closed_world = bool(
+                db.get_session_world_nodes(int(sess_id))
+                or db.get_world_roster(int(sess_id), include_legacy_rosters=False)
+            )
         except Exception:
             is_closed_world = False
     has_crowd_directive = any(
@@ -108,7 +104,57 @@ async def repair_cast_contract_violations(
     )
     if is_closed_world or has_crowd_directive:
         log.info("[CastContract] Closed-world/crowd-flavor mode active; skipping unscheduled arrival synthesis.")
-        return []
+        return violations, False
+    return violations, True
+
+
+async def repair_cast_contract_violations(
+    result: Dict[str, Any],
+    present_npcs: Optional[List[Any]],
+    party: Any = None,
+    session: Optional[Dict[str, Any]] = None,
+    scenario_label: str = "",
+    *,
+    prechecked_violations: Optional[List[Dict[str, Any]]] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Detects stage-plan violations and, if any, makes one utility-model call to register them as
+    ``arrive`` cast events (marked ``_contract_confirmed``). Returns the events appended.
+    """
+    if prechecked_violations is not None:
+        violations = list(prechecked_violations)
+        if not violations:
+            return []
+    else:
+        violations = find_cast_contract_violations(result, present_npcs, party=party, session=session)
+        if not violations:
+            return []
+
+        result["_cast_contract_violations"] = violations
+        log.warning("[CastContract] Unregistered on-screen actors detected: %s", [v["mention"] for v in violations])
+
+        # Closed-world enforcement: never invent brand-new personal names for background crowd figures
+        # or unscheduled hallucinations when spatial world_nodes / world_roster governance is active.
+        sess_id = session.get("id") if isinstance(session, dict) else None
+        is_closed_world = False
+        if sess_id:
+            try:
+                def _check_closed_world(sid_i: int) -> bool:
+                    return bool(
+                        db.get_session_world_nodes(sid_i)
+                        or db.get_world_roster(sid_i, include_legacy_rosters=False)
+                    )
+
+                is_closed_world = await db.adb(_check_closed_world, int(sess_id))
+            except Exception:
+                is_closed_world = False
+        has_crowd_directive = any(
+            "[AMBIENT CROWD FLAVOR" in str(d)
+            for d in (result.get("_stage_directives") or (session.get("stage_directives") if isinstance(session, dict) else []) or [])
+        )
+        if is_closed_world or has_crowd_directive:
+            log.info("[CastContract] Closed-world/crowd-flavor mode active; skipping unscheduled arrival synthesis.")
+            return []
 
     narrative = f"{result.get('outcome_narrative') or ''}\n\n{result.get('next_narrative') or ''}".strip()
     user_prompt = (
@@ -120,7 +166,7 @@ async def repair_cast_contract_violations(
     scen_key = (session.get("scenario") if isinstance(session, dict) else None) or scenario_label or ""
     try:
         from llm_client import call_llm_json
-        from scenario_data import uses_nsfw_model
+        from content.scenario_data import uses_nsfw_model
         raw = await call_llm_json(
             _REPAIR_SYSTEM_PROMPT,
             user_prompt,

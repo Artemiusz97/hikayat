@@ -8,7 +8,7 @@ from services.turn_service import TurnService
 from .embeds import *
 from .views.choices import ChoiceView, SyncChoiceView, GameOverView
 from .embeds import _format_items_gained, _format_items_gained_multi, _get_choice_skill_emoji
-from mechanics.combat.merchant import apply_merchant_encounter_result as _apply_merchant_encounter_result
+from mechanics.economy.merchant import apply_merchant_encounter_result as _apply_merchant_encounter_result
 from mechanics.system.concurrency import distributed_session_lock, LockAcquisitionError
 import logging
 logger = logging.getLogger(__name__)
@@ -36,7 +36,7 @@ class GameLoopMixin:
                     pass
 
             try:
-                async with distributed_session_lock(session_id, raise_http_error=False):
+                async with distributed_session_lock(session_id):
                     user_id = interaction.user.id
                     session = await adb(db.get_session, session_id)
                     if not session or session["status"] != "active":
@@ -130,9 +130,9 @@ class GameLoopMixin:
 
 
                     if new_char["hp"] <= 0:
-                        import scenario_data
+                        from content import scenario_data
                         if scenario_data.is_anomalous_incursions_scenario(session.get("scenario", "")):
-                            from mechanics.world.anomalous_events import resolve_anomalous_emergency_extraction
+                            from mechanics.world.events.anomalous import resolve_anomalous_emergency_extraction
                             await adb(resolve_anomalous_emergency_extraction, session_id, user_id)
                             new_char = await adb(db.get_character, user_id)
                             session = await adb(db.get_session, session_id)
@@ -196,7 +196,7 @@ class GameLoopMixin:
                 except (discord.NotFound, discord.HTTPException):
                     pass
             try:
-                async with distributed_session_lock(session_id, raise_http_error=False):
+                async with distributed_session_lock(session_id):
                     session = await adb(db.get_session, session_id)
                     if not session or session.get("status") != "active":
                         await self._safe_send(interaction, content="This adventure isn't active anymore.", ephemeral=True)
@@ -213,7 +213,7 @@ class GameLoopMixin:
 
                     # If Turn 0 (opening scene, no action history yet), regenerate opening scene
                     if not history:
-                        import scenario_data as _sd_retry
+                        from content import scenario_data as _sd_retry
                         _retry_scen = str(session.get("scenario") or "fantasy")
                         _prev_fac_state = session.get("anomalous_faction_state") if isinstance(session.get("anomalous_faction_state"), dict) else {}
                         _prev_origin = str(session.get("origin_mode") or "")
@@ -225,7 +225,7 @@ class GameLoopMixin:
                         )
                         await adb(db.reset_session_for_opening_retry, session_id, uid)
                         if _sd_retry.is_anomalous_incursions_scenario(_retry_scen):
-                            from mechanics.world.anomalous_events import bootstrap_anomalous_session
+                            from mechanics.world.events.anomalous import bootstrap_anomalous_session
                             await adb(
                                 bootstrap_anomalous_session,
                                 session_id,
@@ -437,10 +437,19 @@ class GameLoopMixin:
             except Exception:
                 pick_to_store = pick
 
-            async with distributed_session_lock(session_id):
-                await adb(db.set_pending_pick, session_id, user_id, pick_to_store)
-                session = await adb(db.get_session, session_id)
-                waiting_on = [uid for uid in member_ids if str(uid) not in session["pending_picks"]]
+            waiting_on: list[int] = []
+            try:
+                async with distributed_session_lock(session_id):
+                    await adb(db.set_pending_pick, session_id, user_id, pick_to_store)
+                    session = await adb(db.get_session, session_id)
+                    waiting_on = [uid for uid in member_ids if str(uid) not in session["pending_picks"]]
+            except LockAcquisitionError:
+                msg = "⏳ Turn resolution is currently in progress. Please wait a moment and try again."
+                if interaction.response.is_done():
+                    await interaction.followup.send(msg, ephemeral=True)
+                else:
+                    await interaction.response.send_message(msg, ephemeral=True)
+                return
 
             if waiting_on:
                 mentions = ", ".join(f"<@{uid}>" for uid in waiting_on)
@@ -461,7 +470,7 @@ class GameLoopMixin:
 
     async def _check_party_ready_and_resolve(self, session_id: int, interaction: discord.Interaction):
             try:
-                async with distributed_session_lock(session_id, raise_http_error=False):
+                async with distributed_session_lock(session_id):
                     session = await adb(db.get_session, session_id)
                     picks = session["pending_picks"]
                     member_ids = session["turn_order"]

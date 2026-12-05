@@ -1,0 +1,587 @@
+{
+  "zones": [
+    {
+      "id": "zone_clocktower_center",
+      "name": "Grand Clockwork Aerodrome & City Center",
+      "is_hub": true,
+      "theme": "Victorian Industrial Clockwork Megacity",
+      "features": "Gargantuan wrought-iron clocktowers, elevated pneumatic airship docking gantries, labyrinthine copper pipe networks, and bustling brass streetcar plazas.",
+      "sensory": "Continuous hiss of high-pressure steam valves, rhythmic heavy thud of piston machinery, sulfurous coal smoke hanging in the air, and the clanking of giant brass cogs.",
+      "primary_locations": [
+        {
+          "id": "loc_aerodrome",
+          "name": "Airship Docking Terminal",
+          "sub_locations": [
+            {
+              "id": "sub_aero_concourse",
+              "name": "Brass Ticket Rotunda & Concourse",
+              "props": [
+                "Wrought-Iron Grand Arcade",
+                "Polished Brass Ticket Counter",
+                "Brass Flight Schedule Drum",
+                "Pneumatic Mail Chute"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_aero_mast",
+              "name": "High Mooring Mast & Boarding Pier",
+              "props": [
+                "Towering Lattice Mooring Mast",
+                "Telescoping Boarding Gangway",
+                "Hydrogen & Aether Hose Winches",
+                "Wind-Sock Signal Lamp"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_alchemist_guild",
+          "name": "Alchemists' Guild Hall",
+          "sub_locations": [
+            {
+              "id": "sub_alch_rotunda",
+              "name": "Fume-Sweet Marble Foyer",
+              "props": [
+                "Heavy Copper-Relief Wall Frieze",
+                "Marble Foyer Flagstones",
+                "Apothecary Scale Monument",
+                "Sweet-Fuming Brass Censers"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_alch_lab",
+              "name": "Grand Retort & Brewing Laboratory",
+              "props": [
+                "Coiling Copper Alembic Stills",
+                "Bunsen & Phlogiston Burners",
+                "Lead-Glass Reagent Cabinets",
+                "Slate Formula Chalkboard"
+              ]
+            },
+            {
+              "id": "sub_alch_archive",
+              "name": "Chain-Bound Treatise Library",
+              "props": [
+                "Spiral Cast-Iron Bookcases",
+                "Locked Forbidden-Folio Cage",
+                "Brass Reading Magnifier Desk",
+                "Ticking Orrery Globe"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_mechanist_vaults",
+          "name": "Mechanists' Archive Vaults",
+          "sub_locations": [
+            {
+              "id": "sub_mech_dispatch",
+              "name": "Pneumatic Dispatch & Gear Foyer",
+              "props": [
+                "Interlocking Cogwheel Bulkhead",
+                "Pneumatic Capsule Tube Bank",
+                "Brass Dial Switchboard",
+                "Perforated Punch-Card Racks"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_mech_blueprints",
+              "name": "Classified Blueprint & Prototype Hall",
+              "props": [
+                "Cyanotype Blueprint Map Drawers",
+                "Articulated Brass Automaton Frame",
+                "Aether-Battery Test Rig",
+                "Draftsman's Caliper Bench"
+              ],
+              "access_tier": "restricted"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_airship_cruiser",
+      "name": "Grand Zeppelin Cruiser",
+      "is_hub": true,
+      "theme": "Luxurious Armored Passenger & Expedition Airship",
+      "features": "Colossal rigid gasbag envelope, polished mahogany decks, panoramic observation gondola, roaring steam turbine engines, and pressurized crew quarters.",
+      "sensory": "Gentle swaying through cloud banks, deep rhythmic thrum of propeller turbines, smell of polished brass and pipe tobacco, and breathtaking vistas of the world below.",
+      "primary_locations": [
+        {
+          "id": "deck_airship_command",
+          "name": "Upper Command & Observation Deck",
+          "sub_locations": [
+            {
+              "id": "loc_airship_bridge",
+              "name": "Command Bridge & Pilot Helm",
+              "props": [
+                "Spoked Brass Steering Helm",
+                "Engine Order Telegraph",
+                "Cartographer's Navigation Desk",
+                "Armored Forward Windscreen"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "loc_observation_deck",
+              "name": "Panoramic Observation Deck",
+              "props": [
+                "Bow Observation Railing",
+                "Velvet Lounge Armchairs",
+                "Brass Cloud-Spyglass",
+                "Crystal Decanter Table"
+              ]
+            },
+            {
+              "id": "loc_bow_lookout",
+              "name": "Bow Lookout Platform",
+              "props": [
+                "Heavy Arc Spotlight",
+                "Windscreen Crow's Nest",
+                "Brass Speaking Tube",
+                "Cloud-Anchor Winch"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "deck_airship_promenade",
+          "name": "Grand Passenger Promenade & Staterooms",
+          "sub_locations": [
+            {
+              "id": "loc_passenger_salon",
+              "name": "Grand Passenger Salon & Dining Hall",
+              "props": [
+                "Crystal Chandelier Banquet Table",
+                "Mahogany Spirits Bar",
+                "Self-Playing Clockwork Piano",
+                "Slanted Promenade Windows"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "loc_airship_quarters",
+              "name": "Captain's Stateroom & Officers' Berths",
+              "props": [
+                "Captain's Brass Bed & Stateroom",
+                "Officer's Velvet Divan & Salon",
+                "Locked Sextant & Logbook Desk",
+                "Porcelain Washstand"
+              ]
+            },
+            {
+              "id": "sub_airship_crew_mess",
+              "name": "Crew Mess & Companionway",
+              "props": [
+                "Bolted Pine Mess Tables",
+                "Swinging Crew Hammocks & Bunks",
+                "Spiral Iron Deck Companionway",
+                "Copper Galley Tea Urn"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "deck_airship_engineering",
+          "name": "Lower Engineering & Cargo Hold",
+          "sub_locations": [
+            {
+              "id": "loc_cargo_armory",
+              "name": "Cargo Bay & Armory Hold",
+              "props": [
+                "Cargo Lift Platform",
+                "Pneumatic Harpoon Battery",
+                "Strapped Aether-Cask Crates",
+                "Padlocked Rifle & Sabre Rack"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "loc_airship_engine_room",
+              "name": "Engine & Boiler Room",
+              "props": [
+                "Twin Steam Turbines",
+                "Pressure Relief Station",
+                "Riveted Brass Catwalk",
+                "Roaring Aether-Coal Firebox"
+              ]
+            },
+            {
+              "id": "sub_airship_gangway",
+              "name": "Gondola Boarding Gangway",
+              "props": [
+                "Retractable Boarding Gangplank",
+                "Mooring Cable Winch",
+                "Ventral Hatch Lever",
+                "Storm-Lantern Rack"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_upper_promenade",
+      "name": "Upper Brass Promenade",
+      "theme": "High Society Clockwork Boulevard & Salons",
+      "features": "Gilded gas-lamp lit streets, ornate brass opera houses, exclusive inventors' clubs, and pristine carriage avenues.",
+      "sensory": "Soft waltz music drifting from ballrooms, clinking champagne flutes, sweet pipe tobacco, and gentle hiss of ornamental gas fixtures.",
+      "primary_locations": [
+        {
+          "id": "loc_gentlemans_club",
+          "name": "Inventors' Society Club",
+          "sub_locations": [
+            {
+              "id": "sub_club_parlor",
+              "name": "Walnut Foyer & Smoking Parlor",
+              "props": [
+                "Liveried Doorman Portico",
+                "Tufted Leather Wingback Chairs",
+                "Brandy & Cigar Humidor Trolley",
+                "Roaring Marble Hearth"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_club_exhibit",
+              "name": "Clockwork Patent & Billiards Gallery",
+              "props": [
+                "Green-Baize Billiards Table",
+                "Glass-Domed Patent Models",
+                "High-Back Leather Chesterfield Sofa",
+                "Stuffed Aether-Beast Head"
+              ]
+            },
+            {
+              "id": "sub_club_reading_alcove",
+              "name": "Velvet-Draped Reading Alcove",
+              "privacy_level": "semi_private",
+              "is_discreet": true,
+              "is_enclosed": 1,
+              "parent_sub_id": "sub_club_exhibit",
+              "props": [
+                "Velvet-Draped Reading Armchair",
+                "Brass Goose-Neck Reading Lamp",
+                "Carved Mahogany Sideboard",
+                "Gilded Society Member Register"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_grand_conservatory_steam",
+          "name": "Royal Steam-Heated Glasshouse",
+          "sub_locations": [
+            {
+              "id": "sub_steam_rotunda",
+              "name": "Cast-Iron Palm & Fountain Rotunda",
+              "props": [
+                "Cast-Iron Palm Pavilion",
+                "Tiered Brass Fountain Basin",
+                "Ornate Wrought-Iron Stanchion",
+                "Cobblestone Pathway Borders"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_steam_tea_terrace",
+              "name": "High-Society Tea & Pastry Mezzanine",
+              "props": [
+                "White-Wicker Tea Tables & Linens",
+                "Ironwork Balustrade & Planters",
+                "Polished Silver Samovar Service",
+                "Three-Tier Pastry Trolley"
+              ]
+            },
+            {
+              "id": "sub_steam_overlook_balcony",
+              "name": "Promenade Overlook Balcony",
+              "privacy_level": "semi_private",
+              "is_discreet": true,
+              "is_enclosed": 1,
+              "parent_sub_id": "sub_steam_tea_terrace",
+              "props": [
+                "Cast-Iron Palm Overlook Railing",
+                "Marble Bistro Table",
+                "Velvet-Padded Wicker Armchairs",
+                "Ornate Brass Opera Glasses"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_boiler_foundries",
+      "name": "Underbelly Boiler Foundries",
+      "is_hub": true,
+      "theme": "Subterranean Heavy Smelting & Forge Complex",
+      "features": "Roaring blast furnaces, rivers of molten brass and iron, labyrinthine steam pipes, and soot-stained catwalks.",
+      "sensory": "Intense radiant heat, deafening clang of hydraulic forging hammers, thick sulfur fumes, and showering sparks of molten metal.",
+      "primary_locations": [
+        {
+          "id": "loc_furnace_complex",
+          "name": "Great Blast Furnace",
+          "sub_locations": [
+            {
+              "id": "sub_furnace_floor",
+              "name": "Slag-Channel Casting Floor",
+              "props": [
+                "Soot-Blackened Iron Hearth Barrier",
+                "Bubbling Molten Slag Channels",
+                "Overhead Ingot Pouring Ladles",
+                "Stoker's Iron Shovel & Tongs"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_valve_basin",
+              "name": "Lower Valve Basin & Core Catwalk",
+              "props": [
+                "Blast Furnace Core View-Slit",
+                "Labyrinth of Hissing Pressure Valves",
+                "Riveted Iron Grating Bridge",
+                "Foreman's Whistle Lever"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_automaton_yard",
+          "name": "Guild Clockwork Assembly Works",
+          "sub_locations": [
+            {
+              "id": "sub_assembly_gantry",
+              "name": "Steam-Gantry Chassis Hall",
+              "props": [
+                "Clanking Overhead Chain Gantry",
+                "Half-Riveted Iron Labor-Golems",
+                "Bins of Brass Gears & Mainsprings",
+                "Arc-Welder Bench"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_strikers_canteen",
+              "name": "Foundry Workers' Pie & Ale Canteen",
+              "props": [
+                "Long Grease-Polished Trestle Tables",
+                "Steaming Mutton-Pie Counter",
+                "Union Strike Pamphlet Stash",
+                "Coal-Belly Stove"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_subterranean_canals",
+      "name": "Subterranean Canals & Alleys",
+      "theme": "Underground Waterways & Smuggler Siphons",
+      "features": "Arched brick sewers with flowing canal waters, hidden illicit gambling dens, steam-pipe conduits, and clandestine dock landings.",
+      "sensory": "Echoing drips in vaulted brick tunnels, smell of stagnant water and lamp oil, muffled shouts from secret dens, and low chugging steam launches.",
+      "primary_locations": [
+        {
+          "id": "loc_smuggler_dock",
+          "name": "Hidden Waterway Pier",
+          "sub_locations": [
+            {
+              "id": "sub_canal_quay",
+              "name": "Gaslit Brick Towpath & Pier",
+              "props": [
+                "Dripping Brick Lintel Span",
+                "Gaslit Towpath Cobblestones",
+                "Moored Coal-Barge Cleats",
+                "Fog-Shrouded Lantern"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_siphon_stash",
+              "name": "Locked Sluice-Gate Contraband Vault",
+              "props": [
+                "Rusted Sluice-Wheel Mechanism",
+                "Crates of Unstamped Aether Vials",
+                "Smuggler's Ledger Table",
+                "Hidden Escape Grate"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_undertown_gin_palace",
+          "name": "The Drowned Gear Gin-Palace",
+          "sub_locations": [
+            {
+              "id": "sub_gin_taproom",
+              "name": "Copper-Mirrored Absinthe & Gin Bar",
+              "props": [
+                "Heavy Timber Canal Bulkhead",
+                "Green-Lit Absinthe Drip Fountain",
+                "Player-Piano & Sawdust Floor",
+                "Spill-Stained Mahogany Bar"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_gin_pit",
+              "name": "Backroom Clockwork-Beetle Pit",
+              "props": [
+                "Chalked Wager Ring",
+                "Tinkerers' Fighting-Automata Table",
+                "Bookmaker's Brass Cashbox",
+                "Padlocked Iron Floor Safe"
+              ]
+            },
+            {
+              "id": "sub_gin_corner_booths",
+              "name": "Curtained Absinthe Booths",
+              "privacy_level": "semi_private",
+              "is_discreet": true,
+              "is_enclosed": 1,
+              "parent_sub_id": "sub_gin_taproom",
+              "props": [
+                "Cutthroat Corner Seating Booth",
+                "Tarnished Brass Call-Bell",
+                "Flickering Paraffin Lantern",
+                "Slotted Dice Tumbler"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_rust_outskirts",
+      "name": "Rust & Scrap Outskirts",
+      "is_frontier": true,
+      "theme": "Industrial Wasteland & Scavenger Graveyard",
+      "features": "Hulking skeletons of decommissioned steam-titans, acidic canal locks with wooden piers, scrap metal salvage dumps, and hidden smuggler depots.",
+      "sensory": "Heavy sulfuric fog rolling over brackish waterways, the metallic creak of corroded iron girders in the wind, damp rust scent, and the distant drip of condensation.",
+      "primary_locations": [
+        {
+          "id": "loc_scrap_graveyard",
+          "name": "Scrap-Titan Graveyard",
+          "sub_locations": [
+            {
+              "id": "sub_titan_field",
+              "name": "Canyon of Rusted War-Titans",
+              "props": [
+                "Barbed Scrap-Iron Perimeter Fence",
+                "Felled Automaton Torso Hub",
+                "Pitted Cogwheel Mountain",
+                "Scavenger's Oxygen Acetylene Torch"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_titan_hull",
+              "name": "Hollowed Titan-Chest Encampment",
+              "props": [
+                "Ribbed Boiler-Plate Shelter",
+                "Jury-Rigged Aether Stove",
+                "Salvager Hammocks & Cots",
+                "Tinker's Blueprint Table"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_outskirts_rail_depot",
+          "name": "Derelict Steam-Spur Railhead",
+          "sub_locations": [
+            {
+              "id": "sub_spur_platform",
+              "name": "Weed-Cracked Timber Platform",
+              "props": [
+                "Shattered Station Clock",
+                "Armored Coal-Tender Wreck",
+                "Water-Tower Spout",
+                "Signalman's Lever Box"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_roundhouse_shed",
+              "name": "Abandoned Locomotive Roundhouse",
+              "props": [
+                "Rusted Turntable Pit",
+                "Half-Stripped Iron Steam Engine",
+                "Smuggler's Coal-Bunker Cache",
+                "Oil-Rag Workbench"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_smog_moors",
+      "name": "Outlying Smog Moors",
+      "is_frontier": true,
+      "theme": "Bleak Peat Moors Choked in Industrial Acid Smog",
+      "features": "Rolling heather hills smothered in heavy coal fog, abandoned railway viaducts, old coal mine entrances, and lone stone watchtowers.",
+      "sensory": "Muffled silence in dense yellow smog, distant mournful train whistles, damp peat earth smell, and howling cold winds.",
+      "primary_locations": [
+        {
+          "id": "loc_moor_mine",
+          "name": "Abandoned Coal & Aether Colliery",
+          "sub_locations": [
+            {
+              "id": "sub_colliery_yard",
+              "name": "Rusted Pithead Winding-Gear Yard",
+              "props": [
+                "Rusted Winch Machinery Housing",
+                "Slack-Heap Coal Car Track",
+                "Pit-Head Frame Derrick",
+                "Sooty Brick Chimney Stubs"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_mine_shaft",
+              "name": "Gas-Seeping Deep Shaft Entry",
+              "props": [
+                "Timbered Mine-Cage Lift",
+                "Canary Cage & Davy Safety Lamps",
+                "Glowing Raw Aether-Seam",
+                "Flooded Cross-Cut Tunnel"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_moor_waystation",
+          "name": "Fogbound Coaching Waystation",
+          "sub_locations": [
+            {
+              "id": "sub_waystation_yard",
+              "name": "Lantern-Lit Steam-Coach Stable",
+              "props": [
+                "Muddy Cobblestone Coach Yard",
+                "Hissing Steam-Carriage Boiler Pump",
+                "Iron-Shod Hitching Posts",
+                "Peat-Smoke Chimney"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_waystation_parlor",
+              "name": "Peat-Fire Taproom & Traveler Rooms",
+              "props": [
+                "Crackling Peat Hearth",
+                "Hot Spiced Cider Kettle",
+                "Quilted Traveler Beds Upstairs",
+                "Mounted Moor-Hound Skull"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import json
-import character_data as cd
+from content import character_data as cd
 import db
 from db import adb
 import game_engine
-import scenario_data
-from mechanics.combat.merchant import apply_merchant_encounter_result
+from content import scenario_data
+from mechanics.economy.merchant import apply_merchant_encounter_result
 from typing import Any, Callable, Dict, List, Optional
 from .models import _get_turn_service, log, logger
 
@@ -86,7 +86,7 @@ async def start_adventure(
     raw_scen = scenario or (char.get("scenario") if isinstance(char, dict) else None)
     scenario_key = scenario_data.resolve_scenario_key(raw_scen)
     if tags:
-        from scenario_data import resolve_scenario_or_custom_key
+        from content.scenario_data import resolve_scenario_or_custom_key
         scenario_key = resolve_scenario_or_custom_key(tags)
 
     session_id: Optional[int] = None
@@ -253,7 +253,7 @@ async def start_adventure(
         await adb(db.set_session_active, session_id, [canonical_id])
 
         if is_anomalous_scen:
-            from mechanics.world.anomalous_events import bootstrap_anomalous_session
+            from mechanics.world.events.anomalous import bootstrap_anomalous_session
             await adb(
                 bootstrap_anomalous_session,
                 session_id,
@@ -271,14 +271,14 @@ async def start_adventure(
         session_row = await adb(db.get_session, session_id)
         session = dict(session_row)
 
-        from mechanics.social.factions import ensure_session_factions_seeded
+        from mechanics.social.factions.factions_engine import ensure_session_factions_seeded
         await adb(ensure_session_factions_seeded, session_id, scenario_key)
-        from mechanics.world.world_forge.seeder import forge_world_state
+        from mechanics.world.venues.world_forge_seeder import forge_world_state
         await forge_world_state(session, party)
 
         async def _run_eager_ch1_plan(sq_qid: str) -> Any:
             try:
-                from mechanics.narrative.chapter_plan import compile_or_apply_eager_quest_plan
+                from mechanics.narrative.quests.chapter_plan import compile_or_apply_eager_quest_plan
                 return await compile_or_apply_eager_quest_plan(
                     session_id, sq_qid, timeout_seconds=25.0, defer_apply=True
                 )
@@ -300,7 +300,7 @@ async def start_adventure(
                         await asyncio.gather(eager_task, return_exceptions=True)
                 if eager_plan:
                     try:
-                        from mechanics.narrative.chapter_plan import apply_chapter_plan_to_dossier
+                        from mechanics.narrative.quests.chapter_plan import apply_chapter_plan_to_dossier
                         await adb(apply_chapter_plan_to_dossier, session_id, sq_qid, eager_plan)
                     except Exception as _apply_plan_err:
                         log.debug("Ch.1 eager ChapterPlan apply skipped: %s", _apply_plan_err)

@@ -1,0 +1,2319 @@
+{
+  "zones": [
+    {
+      "id": "zone_school_main",
+      "name": "Main Academy Campus",
+      "is_hub": true,
+      "theme": "Modern Multistory High School Academic Campus",
+      "features": "Polished linoleum corridors, grade-level classroom wings, school infirmary, faculty staff room, comprehensive library, athletic facilities, student commons, cultural arts union, and a derelict old campus annex.",
+      "sensory": "Echoes of rhythmic school bells, muffled lectures from classroom doors, crisp scent of cedar chalkboards and textbook paper, and bright daylight streaming through tall windows.",
+      "primary_locations": [
+        {
+          "id": "bld_school_academic",
+          "name": "Main Campus Building",
+          "sub_locations": [
+            {
+              "id": "loc_homeroom",
+              "name": "Homeroom Classroom",
+              "grade_exclusive": "Junior_Homeroom",
+              "props": [
+                "Player's Desk",
+                "Friend's Desk",
+                "Teacher's Podium",
+                "Back Window"
+              ]
+            },
+            {
+              "id": "loc_freshman_class",
+              "name": "Freshman Classroom 1-A",
+              "grade_exclusive": "Freshman",
+              "props": [
+                "Chalkboard Timetable",
+                "Freshman Student Desks",
+                "Teacher's Podium",
+                "Orientation Bulletin Board"
+              ],
+              "sensory": "Crisp chalkboard dust, clean varnish, and bright morning chatter between desk rows."
+            },
+            {
+              "id": "loc_sophomore_class",
+              "name": "Sophomore Classroom 2-A",
+              "grade_exclusive": "Sophomore",
+              "props": [
+                "Front Blackboard & Chime",
+                "Sophomore Student Desks",
+                "Teacher's Podium",
+                "Window Sill Planters"
+              ],
+              "sensory": "Warm afternoon sunlight, faint wooden pencil shavings, and muffled courtyard breeze."
+            },
+            {
+              "id": "loc_junior_class",
+              "name": "Junior Classroom 3-B",
+              "grade_exclusive": "Junior",
+              "props": [
+                "College Prep Bulletin Wall",
+                "Junior Student Desks",
+                "Teacher's Podium",
+                "Rear Locker Cubbies"
+              ],
+              "sensory": "Focused rustle of cram-notes, warm radiator air, and steady wall-clock ticks."
+            },
+            {
+              "id": "loc_senior_class",
+              "name": "Senior Classroom 4-A",
+              "grade_exclusive": "Senior",
+              "props": [
+                "Graduation Countdown Calendar",
+                "Senior Exam-Prep Desks",
+                "Teacher's Podium",
+                "University Countdown Chalkboard"
+              ],
+              "sensory": "Quiet studious stillness broken by crisp page turns and sunlit window drafts."
+            },
+            {
+              "id": "loc_empty_class",
+              "name": "Empty Classroom",
+              "is_discreet": true,
+              "props": [
+                "Stacked Unused Wooden Desks",
+                "Front Row Desks",
+                "Back Corner",
+                "Supply Closet Alcove"
+              ],
+              "sensory": "Floating sunlit dust motes over stacked desks in quiet deserted classroom stillness."
+            },
+            {
+              "id": "loc_under_stairwell",
+              "name": "Under-Stairwell Utility Alcove",
+              "is_discreet": true,
+              "props": [
+                "Shadowed Stairwell Landing",
+                "Custodial Mop & Bucket Nook",
+                "Frosted Corner Window",
+                "Hidden Concrete Bench"
+              ],
+              "sensory": "Cool shaded concrete stair-belly scented faintly with floor wax and quiet shadows."
+            },
+            {
+              "id": "loc_school_infirmary",
+              "name": "School Infirmary",
+              "props": [
+                "Partition Privacy Screen",
+                "Curtained Rest Beds",
+                "Nurse's Consultation Desk",
+                "Locked Medicine & First-Aid Cabinet"
+              ],
+              "sensory": "Mild eucalyptus antiseptic, clean starched cotton curtains, and gentle quiet."
+            },
+            {
+              "id": "loc_male_restroom",
+              "name": "Boys' Restroom",
+              "gender_restriction": "male",
+              "props": [
+                "Row of Porcelain Sinks",
+                "Fogged Wall Mirror Strip",
+                "Slate Urinal Privacy Divider",
+                "Locked Corner Cubicle"
+              ],
+              "sensory": "Cold porcelain tile echoes, brisk tap water splash, and faint pine cleaner."
+            },
+            {
+              "id": "loc_female_restroom",
+              "name": "Girls' Restroom",
+              "gender_restriction": "female",
+              "props": [
+                "Full-Length Vanity Mirrors",
+                "Marble Washbasin Counter",
+                "Powder & Hairpin Tray Ledge",
+                "Private Corner Cubicle"
+              ],
+              "sensory": "Sweet floral hand-soap mist, bright vanity bulbs, and crisp tile acoustics."
+            },
+            {
+              "id": "loc_school_hallway",
+              "name": "School Hallways",
+              "props": [
+                "Behind the Stairwell",
+                "Locker Row",
+                "Hallway Bulletin Board",
+                "Cleaning Duty Broom Closet"
+              ],
+              "sensory": "Cool waxed linoleum echoes, clanking locker latches, and sweeping window light."
+            },
+            {
+              "id": "loc_staff_room",
+              "name": "Teachers' Staff Room",
+              "props": [
+                "Faculty Tea & Coffee Counter",
+                "Homeroom Teacher's Desk",
+                "Print Room",
+                "Guidance Counselor Corner"
+              ],
+              "sensory": "Strong dark roast coffee, warm laser-printer ozone, and hushed faculty murmur."
+            },
+            {
+              "id": "loc_library",
+              "name": "School Library",
+              "props": [
+                "Librarian Card Catalog Desk",
+                "Study Tables",
+                "Book Aisles",
+                "Librarian Counter"
+              ]
+            },
+            {
+              "id": "loc_science_lab",
+              "name": "Chemistry & Science Lab",
+              "props": [
+                "Chemical Eye-Wash Basin",
+                "Lab Workbenches",
+                "Chemical Storage Closet",
+                "Fume Hood Station"
+              ],
+              "sensory": "Cool slate lab benches, faint Bunsen gas trace, and clean glass reagent chill."
+            },
+            {
+              "id": "loc_rooftop",
+              "name": "School Rooftop",
+              "props": [
+                "Chain-Link Perimeter Fence",
+                "Rooftop Benches",
+                "Behind Water Tank",
+                "Rooftop Fence Line"
+              ]
+            },
+            {
+              "id": "loc_school_gate",
+              "name": "School Main Gates",
+              "is_entrance": 1,
+              "props": [
+                "Main Academy Stone Walkway",
+                "Campus Security Guard Post",
+                "Notice Board & Club Banners",
+                "Front Bicycle Racks"
+              ]
+            },
+            {
+              "id": "loc_entrance_foyer",
+              "name": "Entrance Foyer & Shoe Lockers",
+              "props": [
+                "Shoe Lockers",
+                "Visitor Umbrella Stands",
+                "Campus Announcement Board",
+                "Outdoor Footwear Mats"
+              ]
+            }
+          ],
+          "topology": "floorplan",
+          "corridor_hub": "loc_school_hallway",
+          "room_edges": [
+            {
+              "from": "loc_school_gate",
+              "to": "loc_entrance_foyer",
+              "edge_type": "archway",
+              "travel_minutes": 1
+            },
+            {
+              "from": "loc_entrance_foyer",
+              "to": "loc_school_hallway",
+              "edge_type": "archway",
+              "travel_minutes": 1
+            },
+            {
+              "from": "loc_school_hallway",
+              "to": "loc_homeroom",
+              "edge_type": "door",
+              "travel_minutes": 1
+            },
+            {
+              "from": "loc_school_hallway",
+              "to": "loc_freshman_class",
+              "edge_type": "door",
+              "travel_minutes": 1
+            },
+            {
+              "from": "loc_school_hallway",
+              "to": "loc_sophomore_class",
+              "edge_type": "door",
+              "travel_minutes": 1
+            },
+            {
+              "from": "loc_school_hallway",
+              "to": "loc_junior_class",
+              "edge_type": "door",
+              "travel_minutes": 1
+            },
+            {
+              "from": "loc_school_hallway",
+              "to": "loc_senior_class",
+              "edge_type": "door",
+              "travel_minutes": 1
+            },
+            {
+              "from": "loc_school_hallway",
+              "to": "loc_empty_class",
+              "edge_type": "door",
+              "travel_minutes": 1
+            },
+            {
+              "from": "loc_school_hallway",
+              "to": "loc_school_infirmary",
+              "edge_type": "door",
+              "travel_minutes": 1
+            },
+            {
+              "from": "loc_school_hallway",
+              "to": "loc_male_restroom",
+              "edge_type": "door",
+              "travel_minutes": 1
+            },
+            {
+              "from": "loc_school_hallway",
+              "to": "loc_female_restroom",
+              "edge_type": "door",
+              "travel_minutes": 1
+            },
+            {
+              "from": "loc_school_hallway",
+              "to": "loc_staff_room",
+              "edge_type": "door",
+              "travel_minutes": 1
+            },
+            {
+              "from": "loc_school_hallway",
+              "to": "loc_library",
+              "edge_type": "door",
+              "travel_minutes": 1
+            },
+            {
+              "from": "loc_school_hallway",
+              "to": "loc_science_lab",
+              "edge_type": "door",
+              "travel_minutes": 1
+            },
+            {
+              "from": "loc_school_hallway",
+              "to": "loc_under_stairwell",
+              "edge_type": "stairs",
+              "travel_minutes": 1
+            },
+            {
+              "from": "loc_school_hallway",
+              "to": "loc_rooftop",
+              "edge_type": "door",
+              "travel_minutes": 2
+            }
+          ]
+        },
+        {
+          "id": "bld_school_athletics",
+          "name": "Varsity Athletic Directorate & Gymnasium",
+          "sub_locations": [
+            {
+              "id": "loc_athletics_foyer",
+              "name": "Trophy Hall & Gymnasium Foyer",
+              "is_entrance": 1,
+              "props": [
+                "Illuminated Silver Trophy Case",
+                "Varsity Championship Banners",
+                "Equipment Check-Out Counter",
+                "Rubber-Matted Athletics Foyer"
+              ],
+              "sensory": "Fresh varnish gleam over silver trophy cases and crisp gym hallway breeze."
+            },
+            {
+              "id": "loc_gymnasium",
+              "name": "Main Gymnasium & Varsity Court",
+              "is_faction_hq": true,
+              "club_tier": "major",
+              "faction_name": "Varsity Athletic Directorate",
+              "props": [
+                "Polished Hardwood Basketball Court",
+                "Scoreboard Control Table",
+                "Equipment & Gym Storeroom",
+                "Upper Concourse Bleachers"
+              ],
+              "sensory": "Vast echoing hardwood floor, chalk rosin dust, and warm high-rafter light."
+            },
+            {
+              "id": "loc_athletics_board",
+              "name": "Tournament Roster & Challenge Board",
+              "has_bounty_board": true,
+              "club_tier": "major",
+              "faction_name": "Varsity Athletic Directorate",
+              "props": [
+                "Inter-School Match Bracket Board",
+                "Varsity Time-Trial Leaderboard",
+                "Coach's Conditioning Noticeboard",
+                "Sign-Up Clipboard Bench"
+              ],
+              "sensory": "Dry corkboard paper rustle mixed with clean cotton sweatbands and floor wax."
+            },
+            {
+              "id": "loc_athletics_equipment",
+              "name": "Varsity Gear & Training Quartermaster",
+              "has_merchant_shop": true,
+              "club_tier": "major",
+              "faction_name": "Varsity Athletic Directorate",
+              "props": [
+                "Varsity Apparel & Gear Rack",
+                "Sports Electrolyte Chiller",
+                "Protective Tape & Brace Shelf",
+                "Quartermaster Issue Window"
+              ],
+              "sensory": "Heavy leather pads, cool electrolyte chillers, and rubber medicine-ball musk."
+            },
+            {
+              "id": "loc_athletics_hydro_room",
+              "name": "Locked Physio & Hydrotherapy Suite",
+              "is_discreet": true,
+              "privacy_level": "private",
+              "is_enclosed": true,
+              "props": [
+                "Stainless Hydrotherapy Tub",
+                "Padded Sports Massage Table",
+                "Frosted Medical Glass Partition",
+                "Towel & Ice-Pack Warmer"
+              ],
+              "sensory": "Cool stainless water mist, menthol liniment balm, and quiet tiled walls."
+            },
+            {
+              "id": "loc_sports_field",
+              "name": "Athletic Field",
+              "props": [
+                "Running Track",
+                "Field Bleachers",
+                "Soccer Goal Posts",
+                "Under the Bleachers"
+              ]
+            },
+            {
+              "id": "loc_pool",
+              "name": "Swimming Pool Facility",
+              "props": [
+                "Numbered Dive Starting Blocks",
+                "Warm Chlorinated Tile Poolside Deck",
+                "Elevated Brass Lifeguard Chair",
+                "Swim-Team Kickboard Rack"
+              ],
+              "sensory": "Warm echoing chlorine steam shimmering over glassy blue lane lines."
+            },
+            {
+              "id": "loc_martial_arts_dojo",
+              "name": "Martial Arts Dojo",
+              "props": [
+                "Bamboo Shinai Weapons Rack",
+                "Woven Central Tatami Training Mat",
+                "Vertical Kanji Calligraphy Scroll",
+                "Cedar Kamidana Meditation Altar"
+              ],
+              "sensory": "Crisp woven rush-grass tatami, oiled oak shinai wood, and solemn breathless calm."
+            },
+            {
+              "id": "loc_male_shower_room",
+              "name": "Men's Locker & Shower Room",
+              "gender_restriction": "male",
+              "props": [
+                "Stainless Steel Shower Stalls",
+                "Steel Bench & Locker Aisles",
+                "Tiled Open Shower Stalls",
+                "Fogged Mirror Sinks"
+              ],
+              "sensory": "Warm steam fogging locker steel, cold tiled benches, and brisk shower drip."
+            },
+            {
+              "id": "loc_female_shower_room",
+              "name": "Women's Locker & Shower Room",
+              "gender_restriction": "female",
+              "props": [
+                "Tiled Shower Stalls & Shelves",
+                "Wooden Changing Benches & Lockers",
+                "Curtained Partition Showers",
+                "Vanity Hair-Dryer Counter"
+              ],
+              "sensory": "Warm shampoo mist rising over clean cedar duckboards and frosted glass."
+            },
+            {
+              "id": "loc_gym_equipment_vault",
+              "name": "Gym Mat & Equipment Vault",
+              "is_discreet": true,
+              "props": [
+                "Stacked Foam High-Jump Landing Mats",
+                "Heavy Leather Vaulting Horse",
+                "Coiled Volleyball Net & Post Cart",
+                "Dimly Lit Rear Ball-Cage Corner"
+              ],
+              "sensory": "Thick dusty canvas foam mats, faint leather grease, and dim storage hush."
+            },
+            {
+              "id": "loc_behind_gym_sheds",
+              "name": "Behind Gym Storage Sheds",
+              "is_discreet": true,
+              "privacy_level": "semi_private",
+              "is_faction_hq": true,
+              "is_minor_club_hq": true,
+              "has_bounty_board": true,
+              "has_merchant_shop": true,
+              "club_tier": "minor",
+              "props": [
+                "Exterior Concrete Buttress",
+                "Brawler Hangout Benches",
+                "Behind Equipment Shed",
+                "Graffiti Brick Wall"
+              ],
+              "sensory": "Sun-warmed quiet brick wall, crushed dry weeds, and sheltered back-yard breeze."
+            }
+          ],
+          "is_faction_hq": true,
+          "club_tier": "major",
+          "faction_name": "Varsity Athletic Directorate",
+          "topology": "floorplan",
+          "corridor_hub": "loc_athletics_foyer",
+          "room_edges": [
+            {
+              "from": "loc_athletics_foyer",
+              "to": "loc_gymnasium",
+              "edge_type": "archway",
+              "travel_minutes": 1
+            },
+            {
+              "from": "loc_athletics_foyer",
+              "to": "loc_athletics_board",
+              "edge_type": "archway",
+              "travel_minutes": 1
+            },
+            {
+              "from": "loc_athletics_foyer",
+              "to": "loc_athletics_equipment",
+              "edge_type": "door",
+              "travel_minutes": 2
+            },
+            {
+              "from": "loc_athletics_foyer",
+              "to": "loc_athletics_hydro_room",
+              "edge_type": "door",
+              "travel_minutes": 2
+            },
+            {
+              "from": "loc_athletics_foyer",
+              "to": "loc_sports_field",
+              "edge_type": "pathway",
+              "travel_minutes": 2
+            },
+            {
+              "from": "loc_athletics_foyer",
+              "to": "loc_pool",
+              "edge_type": "hallway",
+              "travel_minutes": 2
+            },
+            {
+              "from": "loc_athletics_foyer",
+              "to": "loc_martial_arts_dojo",
+              "edge_type": "hallway",
+              "travel_minutes": 2
+            },
+            {
+              "from": "loc_athletics_foyer",
+              "to": "loc_male_shower_room",
+              "edge_type": "door",
+              "travel_minutes": 2
+            },
+            {
+              "from": "loc_athletics_foyer",
+              "to": "loc_female_shower_room",
+              "edge_type": "door",
+              "travel_minutes": 2
+            },
+            {
+              "from": "loc_gymnasium",
+              "to": "loc_gym_equipment_vault",
+              "edge_type": "door",
+              "travel_minutes": 1
+            },
+            {
+              "from": "loc_sports_field",
+              "to": "loc_behind_gym_sheds",
+              "edge_type": "pathway",
+              "sound_transmission": "open",
+              "has_sightline": 0,
+              "travel_minutes": 2
+            }
+          ]
+        },
+        {
+          "id": "bld_school_commons",
+          "name": "Student Commons & Central Plaza",
+          "sub_locations": [
+            {
+              "id": "loc_courtyard",
+              "name": "Central Courtyard",
+              "is_entrance": 1,
+              "props": [
+                "Courtyard Cobblestone Walkway",
+                "Courtyard Fountain",
+                "Old Cherry Tree",
+                "Sunlit Brick Steps"
+              ]
+            },
+            {
+              "id": "loc_cafeteria",
+              "name": "Campus Dining Hall & Cafeteria",
+              "props": [
+                "Tray Line Metal Stanchions",
+                "Hot Lunch Order Counter",
+                "Central Dining Tables",
+                "Tray Return Carousel & Dish Station"
+              ]
+            },
+            {
+              "id": "loc_vending_pavilion",
+              "name": "Vending Machine Pavilion",
+              "props": [
+                "Canopy Overhead Shelter",
+                "Vending Machines Area",
+                "Shaded Picnic Benches",
+                "Recycle Can Alcove"
+              ]
+            },
+            {
+              "id": "loc_greenhouse",
+              "name": "Botanical Glasshouse",
+              "props": [
+                "Central Humidifier Mister",
+                "Orchid Nursery & Planter Beds",
+                "Potting Bench & Tool Shed",
+                "Interior Greenery Path"
+              ],
+              "sensory": "Warm humid moss soil, blooming orchid sweetness, and rhythmic glass-roof mist."
+            },
+            {
+              "id": "loc_gardening_shed",
+              "name": "Botanical Gardening Shed",
+              "is_discreet": true,
+              "props": [
+                "Hanging Gardening Shears Rack",
+                "Soil & Terracotta Pot Shelves",
+                "Galvanized Copper Watering Cans",
+                "Shaded Cedar Worktable"
+              ],
+              "sensory": "Loamy potting peat, cool oiled iron shears, and warm cedar plank dryness."
+            },
+            {
+              "id": "loc_courtyard_trellis",
+              "name": "Overgrown Wisteria Trellis Nook",
+              "is_discreet": true,
+              "props": [
+                "Draped Wisteria Vine Curtain",
+                "Hidden Stone Bench",
+                "Mossy Garden Wall",
+                "Dappled Sunbeam Path"
+              ],
+              "sensory": "Dappled violet wisteria blossoms swaying softly over cool shaded garden stone."
+            },
+            {
+              "id": "loc_cafeteria_balcony",
+              "name": "Sunroom Terrace Balcony",
+              "is_discreet": true,
+              "privacy_level": "semi_private",
+              "props": [
+                "White Iron Terrace Railing",
+                "Glass Sunroom Enclosure",
+                "Sun-Drenched Bistro Table",
+                "Overhead Plant Trellis"
+              ],
+              "sensory": "Warm sunlight over iron veranda rails with soft lunch chatter drifting below."
+            },
+            {
+              "id": "loc_cafeteria_booths",
+              "name": "Corner Seating Booths",
+              "is_discreet": true,
+              "privacy_level": "semi_private",
+              "props": [
+                "Plush High-Back Cushioned Booth",
+                "Laminated Oak Table",
+                "Wooden Privacy Partition",
+                "Far Corner Window View"
+              ],
+              "sensory": "Muted oak partition quiet beside rain-spattered courtyard glass."
+            }
+          ],
+          "topology": "floorplan",
+          "corridor_hub": "loc_courtyard",
+          "room_edges": [
+            {
+              "from": "loc_courtyard",
+              "to": "loc_cafeteria",
+              "edge_type": "archway",
+              "sound_transmission": "open",
+              "has_sightline": 1,
+              "travel_minutes": 1
+            },
+            {
+              "from": "loc_courtyard",
+              "to": "loc_vending_pavilion",
+              "edge_type": "pathway",
+              "sound_transmission": "open",
+              "has_sightline": 1,
+              "travel_minutes": 1
+            },
+            {
+              "from": "loc_courtyard",
+              "to": "loc_greenhouse",
+              "edge_type": "pathway",
+              "sound_transmission": "open",
+              "has_sightline": 1,
+              "travel_minutes": 2
+            },
+            {
+              "from": "loc_courtyard",
+              "to": "loc_courtyard_trellis",
+              "edge_type": "pathway",
+              "sound_transmission": "open",
+              "has_sightline": 0,
+              "travel_minutes": 2
+            },
+            {
+              "from": "loc_greenhouse",
+              "to": "loc_gardening_shed",
+              "edge_type": "door",
+              "travel_minutes": 1
+            },
+            {
+              "from": "loc_cafeteria",
+              "to": "loc_cafeteria_balcony",
+              "edge_type": "archway",
+              "sound_transmission": "open",
+              "has_sightline": 1,
+              "travel_minutes": 1
+            },
+            {
+              "from": "loc_cafeteria",
+              "to": "loc_cafeteria_booths",
+              "edge_type": "internal",
+              "sound_transmission": "open",
+              "has_sightline": 1,
+              "travel_minutes": 1
+            }
+          ]
+        },
+        {
+          "id": "bld_school_arts",
+          "name": "Cultural & Student Clubroom Wing",
+          "sub_locations": [
+            {
+              "id": "loc_old_east_music_room",
+              "name": "Old East Wing Music Room",
+              "props": [
+                "Ebony Upright Grand Piano",
+                "Brass Conductor & Sheet-Music Stands",
+                "Worn Velvet Rehearsal Sofa",
+                "Acoustic Instrument Case Alcove"
+              ],
+              "sensory": "Rich aged spruce piano varnish hanging inside quiet sunlit practice dust."
+            },
+            {
+              "id": "loc_fine_arts_studio",
+              "name": "Fine Arts Studio",
+              "props": [
+                "Row of Paint-Spattered Easels",
+                "Easel & Drafting Desks",
+                "Pottery Wheel Corner",
+                "Gallery Display Wall"
+              ],
+              "sensory": "Turpentine linseed oil, wet clay terracotta, and bright north-facing glass glare."
+            },
+            {
+              "id": "loc_broadcasting_room",
+              "name": "Campus Media & Broadcasting Room",
+              "props": [
+                "Audio Mixing Control Console",
+                "PA Announcement Console",
+                "Newspaper Layout Desk",
+                "Interview Recording Booth"
+              ],
+              "sensory": "Warm vacuum-tube console glow, felt-padded quiet, and muffled intercom static."
+            },
+            {
+              "id": "loc_clubroom_corridor",
+              "name": "Student Clubroom Corridor",
+              "is_entrance": 1,
+              "props": [
+                "Club Activity Poster Wall",
+                "Club Meeting Room 101",
+                "Shared Club Noticeboard",
+                "AV & Esports Lounge"
+              ]
+            },
+            {
+              "id": "loc_soundproof_booth",
+              "name": "Soundproof Practice Booth",
+              "is_discreet": true,
+              "props": [
+                "Pyramid-Cut Acoustic Foam Walls",
+                "Studio Upright Practice Piano",
+                "Suspended Condenser Vocal Mic",
+                "Double-Glazed Engineer Glass"
+              ],
+              "sensory": "Dense foam-deadened acoustic stillness tasting faintly of warm piano felt."
+            },
+            {
+              "id": "loc_old_storage_3b",
+              "name": "Old Storage Room 3-B",
+              "is_discreet": true,
+              "privacy_level": "semi_private",
+              "is_faction_hq": true,
+              "is_minor_club_hq": true,
+              "has_bounty_board": true,
+              "has_merchant_shop": true,
+              "club_tier": "minor",
+              "faction_name": "Occult & Mystery Club",
+              "props": [
+                "Chalk-Traced Ritual Worktable",
+                "Cork Board of Urban Legends",
+                "Locked Curio & Talisman Trunk",
+                "Cardboard Stacks of Old Yearbooks"
+              ],
+              "sensory": "Dry cardboard archives, faint beeswax candle trace, and quiet shaded shelving."
+            },
+            {
+              "id": "loc_gaming_clubroom",
+              "name": "Esports & Gaming Clubroom",
+              "privacy_level": "public",
+              "is_faction_hq": true,
+              "is_minor_club_hq": true,
+              "has_bounty_board": true,
+              "has_merchant_shop": true,
+              "club_tier": "minor",
+              "faction_name": "Esports & Gaming Club",
+              "props": [
+                "Glow-Lit LAN Rig Desks",
+                "Retro Arcade & Console Corner",
+                "Tournament Bracket Whiteboard",
+                "Snack Fridge & Hardware Counter"
+              ],
+              "sensory": "Warm RGB fan hum, energy-drink citrus, and brisk mechanical keyboard clacks."
+            }
+          ],
+          "topology": "floorplan",
+          "corridor_hub": "loc_clubroom_corridor",
+          "room_edges": [
+            {
+              "from": "loc_clubroom_corridor",
+              "to": "loc_old_east_music_room",
+              "edge_type": "door",
+              "travel_minutes": 1
+            },
+            {
+              "from": "loc_clubroom_corridor",
+              "to": "loc_fine_arts_studio",
+              "edge_type": "glass_partition",
+              "sound_transmission": "open",
+              "has_sightline": 1,
+              "travel_minutes": 1
+            },
+            {
+              "from": "loc_clubroom_corridor",
+              "to": "loc_broadcasting_room",
+              "edge_type": "glass_partition",
+              "sound_transmission": "muffled",
+              "has_sightline": 1,
+              "travel_minutes": 1
+            },
+            {
+              "from": "loc_clubroom_corridor",
+              "to": "loc_old_storage_3b",
+              "edge_type": "door",
+              "travel_minutes": 2
+            },
+            {
+              "from": "loc_clubroom_corridor",
+              "to": "loc_gaming_clubroom",
+              "edge_type": "door",
+              "travel_minutes": 1
+            },
+            {
+              "from": "loc_old_east_music_room",
+              "to": "loc_soundproof_booth",
+              "edge_type": "soundproof",
+              "sound_transmission": "blocked",
+              "has_sightline": 0,
+              "travel_minutes": 1
+            }
+          ]
+        },
+        {
+          "id": "loc_student_council_facility",
+          "name": "Student Council Office",
+          "is_faction_hq": true,
+          "club_tier": "major",
+          "faction_name": "Student Council",
+          "theme": "Executive Student Governance Suite & Council Chambers",
+          "features": "Glass notice cases, polished oak council desks, petition boxes, requisition window",
+          "sensory": "Quiet scratch of fountain pens, muffled printer hum, faint scent of cedar polish",
+          "sub_locations": [
+            {
+              "id": "loc_stuco_foyer",
+              "name": "Council Office Reception Foyer",
+              "is_entrance": 1,
+              "props": [
+                "Polished Bulletin Glass Case",
+                "Receptionist Counter Desk",
+                "Framed Charter of Student Governance",
+                "Velvet Rope Waiting Bench"
+              ],
+              "sensory": "Quiet executive carpet, crisp stationery paper, and faint cedar wax."
+            },
+            {
+              "id": "loc_student_council",
+              "name": "Executive Council Chamber",
+              "is_faction_hq": true,
+              "club_tier": "major",
+              "faction_name": "Student Council",
+              "props": [
+                "Presidential Oak Desk",
+                "Council Conference Table",
+                "Campus Budget Ledger Cabinet",
+                "Crest-Carved Dais"
+              ],
+              "sensory": "Polished oak desk shine, quiet fountain-pen scratches, and crisp cedar stationery."
+            },
+            {
+              "id": "loc_stuco_notice_board",
+              "name": "Campus Directive & Petition Board",
+              "has_bounty_board": true,
+              "club_tier": "major",
+              "faction_name": "Student Council",
+              "props": [
+                "Cork Directive Board",
+                "Club Charter Petition Box",
+                "Disciplinary Docket Clipboard",
+                "Brass Stamp Carousel"
+              ],
+              "sensory": "Fresh mimeograph toner, crisp corkboard notes, and soft brass bell chime."
+            },
+            {
+              "id": "loc_stuco_quartermaster",
+              "name": "Council Requisition & Supply Counter",
+              "has_merchant_shop": true,
+              "club_tier": "major",
+              "faction_name": "Student Council",
+              "props": [
+                "Locked Supply Cage",
+                "Stationery & Permit Ledger",
+                "Campus Event Permit Terminal",
+                "Requisition Stamp Press"
+              ],
+              "sensory": "Neat cardboard boxes, fresh fountain ink, and steady pneumatic stamp clunk."
+            },
+            {
+              "id": "loc_stuco_archive_vault",
+              "name": "Soundproof Presidential Archive Vault",
+              "is_discreet": true,
+              "privacy_level": "private",
+              "is_enclosed": true,
+              "props": [
+                "Steel Combination Filing Vault",
+                "Confidential Student Dossiers",
+                "Leather Corner Settee",
+                "Heavy Acoustic Oak Partition"
+              ],
+              "sensory": "Thick acoustic oak silence smelling faintly of bound leather ledgers."
+            }
+          ]
+        },
+        {
+          "id": "loc_drama_club_facility",
+          "name": "Campus Auditorium & Drama Theater",
+          "is_faction_hq": true,
+          "club_tier": "major",
+          "faction_name": "Drama Club",
+          "theme": "Grand Collegiate Proscenium Theater & Backstage Wing",
+          "features": "Crimson stage curtains, footlight troughs, backstage callboards, costume racks",
+          "sensory": "Warm dust in spotlight beams, faint greasepaint and cedarwood scent, hushed stage echoes",
+          "sub_locations": [
+            {
+              "id": "loc_drama_foyer",
+              "name": "Theater Box-Office & Velvet Foyer",
+              "is_entrance": 1,
+              "props": [
+                "Brass Box-Office Window",
+                "Framed Premiere Playbills",
+                "Crimson Velvet Rope Barrier",
+                "Ornate Lobby Chandelier"
+              ],
+              "sensory": "Warm brass sconce glow, sweet popcorn hint, and hushed crimson velvet carpet."
+            },
+            {
+              "id": "loc_auditorium_stage",
+              "name": "Main Auditorium Stage & Orchestra Pit",
+              "is_faction_hq": true,
+              "club_tier": "major",
+              "faction_name": "Drama Club",
+              "props": [
+                "Stage Footlight Troughs",
+                "Heavy Velvet Proscenium Curtains",
+                "Director's Blocking Chair",
+                "Tiered Velvet Seating"
+              ],
+              "sensory": "Hot spotlight beam dust hanging over wide resonant empty pine boards."
+            },
+            {
+              "id": "loc_drama_callboard",
+              "name": "Backstage Casting & Production Callboard",
+              "has_bounty_board": true,
+              "club_tier": "major",
+              "faction_name": "Drama Club",
+              "props": [
+                "Cork Callboard with Audition Slips",
+                "Rehearsal Call-Sheet Clipboard",
+                "Stage Crew Task Schedule",
+                "Script Revision Shelf"
+              ],
+              "sensory": "Crisp greasepaint tubes, rustling audition slips, and distant backstage clangs."
+            },
+            {
+              "id": "loc_drama_wardrobe",
+              "name": "Costume Wardrobe & Prop Quartermaster",
+              "has_merchant_shop": true,
+              "club_tier": "major",
+              "faction_name": "Drama Club",
+              "props": [
+                "Rolling Period Costume Racks",
+                "Theatrical Makeup & Wig Counter",
+                "Stage-Prop Workbench",
+                "Tailoring Mannequins"
+              ],
+              "sensory": "Moth-balled velvet brocade, warm steam iron mist, and cedar hanger clinks."
+            },
+            {
+              "id": "loc_drama_dressing_room",
+              "name": "Starlet Private Dressing Suite",
+              "is_discreet": true,
+              "privacy_level": "private",
+              "is_enclosed": true,
+              "props": [
+                "Bulb-Lit Vanity Mirror",
+                "Velvet Chaise Lounge",
+                "Full-Length Tri-Fold Screen",
+                "Lockable Brass Dressing Latch"
+              ],
+              "sensory": "Hot vanity bulb glow, soft talcum rice-powder, and velvet chaise quiet."
+            },
+            {
+              "id": "loc_backstage_loft",
+              "name": "Auditorium Backstage Prop Loft",
+              "is_discreet": true,
+              "props": [
+                "Catwalk Ladder Access",
+                "Velvet Stage Curtain Folds",
+                "Antique Sofa Prop",
+                "Spotlight Rigging Railing"
+              ],
+              "sensory": "Dry theatrical hemp ropes, dusty crimson velvet drapes, and faint warm stage bulbs."
+            }
+          ]
+        },
+        {
+          "id": "loc_nsfw_club_facility",
+          "name": "Velvet Basement Salon",
+          "is_faction_hq": true,
+          "club_tier": "major",
+          "nsfw_only": true,
+          "is_hidden": true,
+          "discovered": false,
+          "access_tier": "restricted",
+          "theme": "Hidden Underground Velvet Salon & After-Hours Boudoir",
+          "features": "Soundproof iron cellar doors, brass sconces, chandelier lounge, curtained alcoves",
+          "sensory": "Velvet-muffled music, amber perfume and spiced tea, warm candlelit haze",
+          "sub_locations": [
+            {
+              "id": "loc_nsfw_boiler_stair",
+              "name": "Locked Cellar Door & Velvet Stairwell",
+              "is_entrance": 1,
+              "nsfw_only": true,
+              "access_tier": "restricted",
+              "props": [
+                "Concealed Riveted Iron Partition",
+                "Crimson Stairwell Carpet",
+                "Brass Keyhole Escutcheon",
+                "Dim Amber Wall Sconce"
+              ],
+              "sensory": "Cool iron cellar dampness descending swiftly into amber candlelight stillness."
+            },
+            {
+              "id": "loc_nsfw_faction_hq",
+              "name": "Main Velvet Salon & Chandelier Lounge",
+              "is_faction_hq": true,
+              "club_tier": "major",
+              "nsfw_only": true,
+              "access_tier": "restricted",
+              "is_private_intimate": true,
+              "privacy_level": "private",
+              "props": [
+                "Concealed Rotating Bookcase",
+                "Plush Crimson Velvet Loungers",
+                "Candelabra Refreshment Bar",
+                "Low Smoked-Glass Table"
+              ],
+              "sensory": "Spiced bergamot incense, velvet-damped cello notes, and warm candle glow."
+            },
+            {
+              "id": "loc_nsfw_request_board",
+              "name": "Whispered Favors & Secret Ledger",
+              "has_bounty_board": true,
+              "nsfw_only": true,
+              "is_discreet": true,
+              "access_tier": "restricted",
+              "props": [
+                "Wax-Sealed Velvet Request Board",
+                "Leatherbound Pledge Ledger",
+                "Scented Invitation Parchments",
+                "Privacy Bell Chime"
+              ],
+              "sensory": "Sealed beeswax parchment beside hushed burgundy drapery and brass bell chime."
+            },
+            {
+              "id": "loc_nsfw_boutique",
+              "name": "Silk & Curio Apothecary Counter",
+              "has_merchant_shop": true,
+              "nsfw_only": true,
+              "access_tier": "restricted",
+              "props": [
+                "Display Cabinet of Silk Goods",
+                "Amber Apothecary Phials",
+                "Perfume & Massage Oil Tray",
+                "Discrete Counter Screen"
+              ],
+              "sensory": "Warm sandalwood oil, delicate shimmering silk, and low amber glass gleam."
+            },
+            {
+              "id": "loc_nsfw_alcoves",
+              "name": "Soundproof Curtain Boudoir Alcoves",
+              "is_discreet": true,
+              "is_private_intimate": true,
+              "privacy_level": "private",
+              "is_enclosed": true,
+              "nsfw_only": true,
+              "access_tier": "restricted",
+              "props": [
+                "Floor-to-Ceiling Velvet Drapes",
+                "Tufted Satin Daybeds",
+                "Warm Indirect Candlelight",
+                "Acoustic-Padded Alcove Walls"
+              ],
+              "sensory": "Hushed satin stillness cushioned inside thick candlelit soundproof drapery."
+            }
+          ]
+        },
+        {
+          "id": "bld_abandoned_school",
+          "name": "Abandoned Old Campus Building",
+          "sub_locations": [
+            {
+              "id": "loc_derelict_gym",
+              "name": "Derelict Old Gymnasium",
+              "props": [
+                "Warped Rotting Floorboards",
+                "Rotting Wooden Stage",
+                "Dark Storage Room",
+                "Collapsed Concourse Balcony"
+              ],
+              "sensory": "Cold hollow hardwood echoes under dust shafts and sagging dark rafters."
+            },
+            {
+              "id": "loc_clock_tower",
+              "name": "Decaying Clock Tower",
+              "props": [
+                "Massive Iron Cog Mechanism",
+                "Attic Gearworks Chamber",
+                "Spiral Wooden Stairwell",
+                "Clockface Glass Overlook"
+              ]
+            },
+            {
+              "id": "loc_old_infirmary",
+              "name": "Boarded Old Infirmary",
+              "is_discreet": true,
+              "props": [
+                "Rusty Spring Cot Frame",
+                "Rusted Gurney Beds",
+                "Dusty Medicine Cabinet",
+                "Shadowed Examination Nook"
+              ],
+              "sensory": "Musty stale gauze, rusted spring squeaks, and pale light through boarded slats."
+            },
+            {
+              "id": "loc_sealed_custodian_closet",
+              "name": "Sealed Boiler-Hall Supply Closet",
+              "is_discreet": true,
+              "props": [
+                "Rusted Mop-Wringer Cart",
+                "Chemical Floor-Wax Drums",
+                "Coiled Spare Breaker Wire",
+                "Chalk-Marked Fuse Panel"
+              ],
+              "sensory": "Sharp floor-wax resin, damp cold mop bristles, and dusty dead electrical silence."
+            },
+            {
+              "id": "loc_ruined_hallway",
+              "name": "Overgrown Hallway Wing",
+              "is_entrance": 1,
+              "props": [
+                "Cracked Linoleum Floor Tiles",
+                "Rusted Lockers",
+                "Ivy-Choked Window Alcove",
+                "Fallen Ceiling Plaster"
+              ],
+              "sensory": "Wet cracked plaster, creeping wild ivy sap, and quiet drafts in hollow lockers."
+            },
+            {
+              "id": "loc_delinquent_boiler_den",
+              "name": "Abandoned Wing Boiler-Room Den",
+              "is_discreet": true,
+              "privacy_level": "semi_private",
+              "is_faction_hq": true,
+              "is_minor_club_hq": true,
+              "has_bounty_board": true,
+              "has_merchant_shop": true,
+              "club_tier": "minor",
+              "props": [
+                "Idle Cast-Iron Boiler Tank",
+                "Crate & Carpet Hangout Sofas",
+                "Chalk-Marked Turf & Favor Board",
+                "Hidden Contraband Locker"
+              ],
+              "sensory": "Warm cast-iron pipe radiance blended with worn wool rugs and cheap clove smoke."
+            }
+          ],
+          "topology": "floorplan",
+          "corridor_hub": "loc_ruined_hallway",
+          "room_edges": [
+            {
+              "from": "loc_ruined_hallway",
+              "to": "loc_derelict_gym",
+              "edge_type": "archway",
+              "travel_minutes": 2
+            },
+            {
+              "from": "loc_ruined_hallway",
+              "to": "loc_clock_tower",
+              "edge_type": "stairs",
+              "travel_minutes": 2
+            },
+            {
+              "from": "loc_ruined_hallway",
+              "to": "loc_old_infirmary",
+              "edge_type": "door",
+              "travel_minutes": 2
+            },
+            {
+              "from": "loc_ruined_hallway",
+              "to": "loc_sealed_custodian_closet",
+              "edge_type": "door",
+              "travel_minutes": 2
+            },
+            {
+              "from": "loc_ruined_hallway",
+              "to": "loc_delinquent_boiler_den",
+              "edge_type": "stairs",
+              "travel_minutes": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_downtown",
+      "name": "Downtown",
+      "is_hub": true,
+      "theme": "Bustling Urban Downtown, City Square & Nightlife Strip",
+      "features": "Lively pedestrian city square, trendy fashion boutiques, cozy cafés and sit-down restaurants, glowing arcades, evening lantern bazaars, and neon entertainment venues.",
+      "sensory": "Upbeat arcade melodies, aroma of espresso and sizzling street-market skewers, fountain spray in the square, and warm neon signs illuminating evening sidewalks.",
+      "primary_locations": [
+        {
+          "id": "loc_city_square",
+          "name": "City Square",
+          "sub_locations": [
+            {
+              "id": "sub_bus_shelter",
+              "name": "Bus Terminal & Commuter Shelter",
+              "is_entrance": 1,
+              "props": [
+                "Bus Route Timetable Board",
+                "Covered Waiting Bench",
+                "IC Transit Fare Reader",
+                "Vending & Newspaper Stand"
+              ]
+            },
+            {
+              "id": "sub_square_fountain",
+              "name": "Central Fountain & Street Stage",
+              "props": [
+                "Tiered Stone Fountain",
+                "Acoustic Busker Riser",
+                "Paved Civic Promenade",
+                "Wrought-Iron Plaza Benches"
+              ]
+            },
+            {
+              "id": "sub_koban_police_box",
+              "name": "Neighborhood Kōban Police Box",
+              "props": [
+                "Officer Service Counter",
+                "Community Lost-and-Found Board",
+                "Duty Officer's Desk",
+                "Patrol Bicycle Rack"
+              ]
+            },
+            {
+              "id": "sub_shopping_crosswalk",
+              "name": "Pedestrian Crosswalk & Station Kiosk",
+              "props": [
+                "Scramble Pedestrian Crosswalk",
+                "Paperback & Stationery Kiosk",
+                "Streetlamp Clock Pillar",
+                "Commuter Sidewalk Railing"
+              ]
+            },
+            {
+              "id": "sub_square_underpass",
+              "name": "Pedestrian Underpass & Service Alley",
+              "is_discreet": true,
+              "props": [
+                "Tiled Underpass Steps",
+                "Flickering Fluorescent Alcove",
+                "Graffiti Concrete Pillar",
+                "Concrete Pedestrian Ramp"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_cafe",
+          "name": "Local Café",
+          "sub_locations": [
+            {
+              "id": "sub_cafe_patio",
+              "name": "Sidewalk Patio & Entryway",
+              "is_entrance": 1,
+              "props": [
+                "Patio Glass Windbreak",
+                "Chalkboard Specials Sign",
+                "Bistro Patio Tables",
+                "Striped Canvas Awning"
+              ]
+            },
+            {
+              "id": "sub_cafe_lounge",
+              "name": "Main Espresso & Seating Lounge",
+              "props": [
+                "Window Seat Table",
+                "Ordering Counter & Espresso Bar",
+                "Pastry Display Case",
+                "Plush Corner Booth"
+              ]
+            },
+            {
+              "id": "sub_cafe_breakroom",
+              "name": "Back Kitchen & Staff Breakroom",
+              "access_tier": "restricted",
+              "props": [
+                "Commercial Coffee Roaster",
+                "Staff Breakroom Table",
+                "Apron & Personal Lockers",
+                "Dry Goods Supply Rack"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_restaurant",
+          "name": "Downtown Diner & Family Restaurant",
+          "sub_locations": [
+            {
+              "id": "sub_rest_host",
+              "name": "Restaurant Foyer & Host Stand",
+              "is_entrance": 1,
+              "props": [
+                "Hostess Greeting Podium",
+                "Sample Dish Display Case",
+                "Host Podium & Menus",
+                "Padded Waiting Bench"
+              ]
+            },
+            {
+              "id": "sub_rest_booths",
+              "name": "Main Dining Hall & Vinyl Booths",
+              "props": [
+                "Red Vinyl Window Booth",
+                "Sizzling Grill Table",
+                "Self-Serve Drink Bar",
+                "Table Call-Button & Menus"
+              ]
+            },
+            {
+              "id": "sub_rest_patio",
+              "name": "Lantern-Lit Courtyard Dining",
+              "props": [
+                "Warm String-Lit Tables",
+                "Potted Bamboo Partition",
+                "Corner Two-Top Table",
+                "Service Pass-Through Counter"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_arcade",
+          "name": "Game Arcade",
+          "sub_locations": [
+            {
+              "id": "sub_arcade_foyer",
+              "name": "Neon Entryway & Prize Floor",
+              "is_entrance": 1,
+              "props": [
+                "Rhythm Game Showcase Pod",
+                "Crane Game Corner",
+                "Coin & Token Exchange Machine",
+                "Plush Prize Redemption Counter"
+              ]
+            },
+            {
+              "id": "sub_arcade_cabinets",
+              "name": "Fighting & Rhythm Cabinet Hall",
+              "props": [
+                "Fighting Game Cabinets",
+                "Dance & Rhythm Game Stage",
+                "Co-Op Lightgun Pod",
+                "High Arcade Stools"
+              ]
+            },
+            {
+              "id": "sub_arcade_purikura",
+              "name": "Photo Booth & Gachapon Lounge",
+              "props": [
+                "Photo Sticker Booth",
+                "Capsule Toy Gachapon Wall",
+                "Cold Drink Vending Machine",
+                "Padded Waiting Bench"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_karaoke",
+          "name": "Karaoke Lounge",
+          "sub_locations": [
+            {
+              "id": "sub_karaoke_lobby",
+              "name": "Reception Lobby & Drink Bar",
+              "is_entrance": 1,
+              "props": [
+                "Reception Songbook Terminal",
+                "Check-In Desk",
+                "Self-Serve Soda & Soft-Serve Bar",
+                "Tambourine & Prop Rack"
+              ]
+            },
+            {
+              "id": "sub_karaoke_room",
+              "name": "Private Karaoke Room",
+              "is_private_intimate": true,
+              "props": [
+                "Wrap-Around Leather Booth Sofa",
+                "Touchscreen Song Tablet",
+                "Dual Wireless Microphones",
+                "Wall-Mounted Lyrics Screen"
+              ]
+            },
+            {
+              "id": "sub_karaoke_party_suite",
+              "name": "Group VIP Party Suite",
+              "is_private_intimate": true,
+              "props": [
+                "Mirrored Disco Ball Light",
+                "Mini Stage Riser",
+                "Low Glass Party Table",
+                "Acoustic Wall Paneling"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_convenience_store",
+          "name": "Convenience Store",
+          "sub_locations": [
+            {
+              "id": "sub_konbini_front",
+              "name": "Storefront & Checkout Counter",
+              "is_entrance": 1,
+              "props": [
+                "Electronic Chime Sensor",
+                "Cash Register & Hot Snack Case",
+                "Magazine & Manga Rack",
+                "ATM & Ticket Kiosk"
+              ]
+            },
+            {
+              "id": "sub_konbini_aisles",
+              "name": "Snack Aisles & Chilled Coolers",
+              "props": [
+                "Bento & Onigiri Open Cooler",
+                "Chilled Beverage Wall",
+                "Instant Noodle & Candy Aisle",
+                "Self-Serve Microwave Counter"
+              ]
+            },
+            {
+              "id": "sub_konbini_eatin",
+              "name": "Window Eat-In Nook",
+              "props": [
+                "Window Counter Stools",
+                "Hot Water Kettle Dispenser",
+                "Street-Facing Fluorescent Glass",
+                "Recycling Sorting Bins"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_clothing_store",
+          "name": "Casual Streetwear & Apparel Shop",
+          "sub_locations": [
+            {
+              "id": "sub_cloth_front",
+              "name": "Streetwear Display & Checkout",
+              "is_entrance": 1,
+              "props": [
+                "Mannequin Window Display",
+                "Graphic Tee & Hoodie Racks",
+                "Sneaker Wall",
+                "Checkout Counter"
+              ]
+            },
+            {
+              "id": "sub_cloth_aisles",
+              "name": "Seasonal Casual & Denim Floor",
+              "props": [
+                "Denim & Skirt Carousel",
+                "Full-Length Floor Mirrors",
+                "Clearance Rack",
+                "Stylist Display Table"
+              ]
+            },
+            {
+              "id": "sub_cloth_fitting",
+              "name": "Curtained Fitting Rooms",
+              "is_private_intimate": true,
+              "props": [
+                "Heavy Linen Fitting Curtain",
+                "Three-Way Dressing Mirror",
+                "Clothing Hook Rail",
+                "Padded Dressing Stool"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_brand_clothing_store",
+          "name": "Luxury Designer Boutique",
+          "sub_locations": [
+            {
+              "id": "sub_brand_atrium",
+              "name": "Marble Boutique Atrium & Concierge",
+              "is_entrance": 1,
+              "props": [
+                "Polished Brass Centerpiece",
+                "Velvet Rope Display Pedestal",
+                "Stylist Concierge Counter",
+                "Crystal Chandelier"
+              ]
+            },
+            {
+              "id": "sub_brand_salon",
+              "name": "Haute Couture & Tailored Salon",
+              "props": [
+                "Silk Dress & Blazer Gallery",
+                "Champagne-Tinted Lounge Sofa",
+                "Designer Footwear Showcase",
+                "Gilded Full-Length Mirror"
+              ]
+            },
+            {
+              "id": "sub_brand_fitting",
+              "name": "Private VIP Fitting Lounge",
+              "is_private_intimate": true,
+              "props": [
+                "Full-Length Gilded Mirror",
+                "Plush Velvet Chaise",
+                "Tri-Fold Illuminated Mirror",
+                "Garment Steamer Valet"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_accessories_store",
+          "name": "Accessories & Bijoux Emporium",
+          "sub_locations": [
+            {
+              "id": "sub_acc_counter",
+              "name": "Glass Jewelry & Watch Counter",
+              "is_entrance": 1,
+              "props": [
+                "Glass Jewelry Vitrine",
+                "Illuminated Ring & Pendant Case",
+                "Wristwatch Carousel",
+                "Gift-Wrapping Counter"
+              ]
+            },
+            {
+              "id": "sub_acc_gallery",
+              "name": "Bags, Hats & Hairpin Wall",
+              "props": [
+                "Leather Satchel Shelves",
+                "Ribbon & Hairpin Display",
+                "Sunglasses & Eyewear Mirror",
+                "Silk Scarf Rack"
+              ]
+            },
+            {
+              "id": "sub_acc_engraving",
+              "name": "Custom Charm & Engraving Nook",
+              "props": [
+                "Engraver's Workbench",
+                "Custom Friendship Charm Tray",
+                "Velvet Jewelry Boxes",
+                "Magnifying Loupe Lamp"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_gift_store",
+          "name": "Curio & Gift Shop",
+          "sub_locations": [
+            {
+              "id": "sub_gift_front",
+              "name": "Ribbon Storefront & Plushie Wall",
+              "is_entrance": 1,
+              "props": [
+                "Pastel Awning & Window Display",
+                "Giant Plushie Pyramid",
+                "Greeting Card Carousel",
+                "Ribbon & Wrapping Desk"
+              ]
+            },
+            {
+              "id": "sub_gift_sweets",
+              "name": "Artisanal Chocolates & Flower Corner",
+              "props": [
+                "Chilled Truffle & Macaron Case",
+                "Fresh Bouquet Cooler",
+                "Scented Candle Table",
+                "Music Box Shelf"
+              ]
+            },
+            {
+              "id": "sub_gift_curios",
+              "name": "Keepsake & Seasonal Trinket Aisle",
+              "props": [
+                "Snowglobe & Figurine Case",
+                "Aromatherapy Diffuser Stand",
+                "Couple Keychain Rack",
+                "Handwritten Tag Station"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_night_market",
+          "name": "Lantern Night Market & Bazaar",
+          "sub_locations": [
+            {
+              "id": "sub_bazaar_arch",
+              "name": "Paper-Lantern Bazaar Archway",
+              "is_entrance": 1,
+              "props": [
+                "Glowing Red Lantern Arch",
+                "Takoyaki & Yakitori Grills",
+                "Sizzling Street-Food Carts",
+                "Standing High Tables"
+              ]
+            },
+            {
+              "id": "sub_bazaar_stalls",
+              "name": "Artisan Trinket & Vintage Stalls",
+              "props": [
+                "Handmade Charm Canopy",
+                "Retro Vinyl & Poster Tent",
+                "Goldfish Scooping Basin",
+                "Canvas Stall Awnings"
+              ]
+            },
+            {
+              "id": "sub_bazaar_sweets",
+              "name": "Festival Sweets & Fortune Alley",
+              "props": [
+                "Candied Apple & Taiyaki Stand",
+                "Ramune Ice Barrel",
+                "Fortune-Teller Curtain",
+                "String-Lit Alley Benches"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_nightclub",
+          "name": "Neon Pulse Nightclub",
+          "nsfw_only": true,
+          "sub_locations": [
+            {
+              "id": "sub_club_bar",
+              "name": "Velvet Rope Foyer & Neon Cocktail Bar",
+              "is_entrance": 1,
+              "props": [
+                "Strobe-Lit Bar Counter",
+                "Backlit Onyx Bar Counter",
+                "High Chrome Barstools",
+                "Coat-Check Alcove"
+              ]
+            },
+            {
+              "id": "sub_club_floor",
+              "name": "Bass-Thumping Dancefloor & DJ Stage",
+              "props": [
+                "Strobe-Lit Dancefloor",
+                "Elevated DJ Booth",
+                "Laser Smoke Canopy",
+                "Speaker Stack Platform"
+              ]
+            },
+            {
+              "id": "sub_club_vip",
+              "name": "Curtained Mezzanine VIP Booths",
+              "is_private_intimate": true,
+              "props": [
+                "Velvet Privacy Curtains",
+                "Deep Leather Corner Sofa",
+                "Chilled Ice-Bucket Table",
+                "Dim Magenta Sconces"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_adult_store",
+          "name": "Velvet Curtain Adult Boutique",
+          "nsfw_only": true,
+          "sub_locations": [
+            {
+              "id": "sub_adult_front",
+              "name": "Discreet Noren Entry & Counter",
+              "is_entrance": 1,
+              "props": [
+                "Frosted Privacy Glass Screen",
+                "Beaded Noren Curtain",
+                "Plain-Bag Checkout Counter",
+                "Aromatherapy & Oil Display"
+              ]
+            },
+            {
+              "id": "sub_adult_lingerie",
+              "name": "Lace Lingerie & Costume Gallery",
+              "props": [
+                "Silk & Lace Mannequins",
+                "Roleplay Costume Racks",
+                "Satin Corset Display",
+                "Private Sizing Mirror"
+              ]
+            },
+            {
+              "id": "sub_adult_novelties",
+              "name": "Back Velvet Novelty Alcove",
+              "props": [
+                "Plush Restraint & Collar Wall",
+                "Adult Novelty Showcase",
+                "Dim Crimson Lighting",
+                "Discreet Browsing Partition"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_love_hotel",
+          "name": "Mirage Boutique Love Hotel",
+          "nsfw_only": true,
+          "sub_locations": [
+            {
+              "id": "sub_love_hotel_lobby",
+              "name": "Discreet Touchscreen Check-In Lobby",
+              "is_entrance": 1,
+              "props": [
+                "Bamboo Seclusion Partition",
+                "Glowing Suite-Selection Touchscreen",
+                "Automated Key-Drop Chute",
+                "Complimentary Amenity Shelf"
+              ]
+            },
+            {
+              "id": "sub_love_hotel_mirrored",
+              "name": "Mirrored Luxury Suite",
+              "is_private_intimate": true,
+              "suite_fee": 40,
+              "props": [
+                "Soundproofed Acoustic Walls",
+                "King-Size Canopy Bed",
+                "Ceiling & Wall Mirrors",
+                "Mood-Lighting Control Panel"
+              ]
+            },
+            {
+              "id": "sub_love_hotel_jacuzzi",
+              "name": "Rooftop Jacuzzi Suite",
+              "is_private_intimate": true,
+              "suite_fee": 80,
+              "props": [
+                "Frosted Balcony Windbreak",
+                "Steaming Jetted Jacuzzi Tub",
+                "Plush Round Velvet Bed",
+                "Complimentary Minibar"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_residential",
+      "name": "Residential Neighborhood",
+      "is_hub": true,
+      "theme": "Quiet Leafy Suburban Neighborhood",
+      "features": "Narrow paved streets with walled residences, tranquil neighborhood playground parks, utility poles strung with wires, and tidy front gardens.",
+      "sensory": "Warm ambient sunlight casting soft shadows, gentle rustle of leaves in the breeze, distant chime of neighborhood clocks, and a calm, peaceful quiet.",
+      "primary_locations": [
+        {
+          "id": "loc_player_house",
+          "name": "Player's House",
+          "sub_locations": [
+            {
+              "id": "sub_player_front_porch",
+              "name": "Front Porch",
+              "is_entrance": 1,
+              "props": [
+                "Covered Cedar Porch Railing",
+                "Keypad Brass Deadbolt Assembly",
+                "Painted Ceramic Umbrella Crock",
+                "Recessed Porch Motion Lamp"
+              ],
+              "sensory": "Cool neighborhood evening breeze, painted pine railings, and porch-lamp moth flutter."
+            },
+            {
+              "id": "sub_player_living_room",
+              "name": "Living Room",
+              "props": [
+                "Plush Fabric Sofa",
+                "Low Wooden Coffee Table",
+                "Wall Television & Console",
+                "Garden View Bay Window"
+              ],
+              "sensory": "Warm toasted coffee, soft cotton upholstery, and gentle sunlit hardwood glow."
+            },
+            {
+              "id": "sub_player_kitchen",
+              "name": "Kitchen",
+              "props": [
+                "Family Dining Table",
+                "Stovetop & Countertop",
+                "Refrigerator with Magnets",
+                "Electric Rice Cooker & Kettle"
+              ]
+            },
+            {
+              "id": "sub_player_bedroom",
+              "name": "Your Bedroom",
+              "is_private_intimate": true,
+              "props": [
+                "Single Bed & Comforter",
+                "Homework Study Desk & Lamp",
+                "Wardrobe Closet",
+                "Bookshelf & Alarm Clock"
+              ],
+              "sensory": "Fresh linen stillness, cedar wardrobe air, and quiet morning light past curtains."
+            }
+          ]
+        },
+        {
+          "id": "loc_local_park",
+          "name": "Neighborhood Park",
+          "sub_locations": [
+            {
+              "id": "sub_park_path",
+              "name": "Tree-Lined Park Promenade",
+              "is_entrance": 1,
+              "props": [
+                "Stone Boundary Steles",
+                "Park Bench Under the Trees",
+                "Public Drinking Fountain",
+                "Warm Evening Streetlamps"
+              ]
+            },
+            {
+              "id": "sub_park_playground",
+              "name": "Playground & Shaded Gazebo",
+              "props": [
+                "Swing Set",
+                "Timber Sandbox",
+                "Octagonal Wooden Gazebo",
+                "Clover Grass Lawn"
+              ]
+            },
+            {
+              "id": "sub_park_pond",
+              "name": "Duck Pond & Timber Footbridge",
+              "props": [
+                "Arching Cedar Footbridge Rail",
+                "Rippling Duck-Pond Stone Bank",
+                "Cast-Iron Lamp Over Water",
+                "Cattail Reed Water Margin"
+              ],
+              "sensory": "Rippling willow shade, quiet duck splashes, and damp moss along cedar rails."
+            },
+            {
+              "id": "sub_park_thicket",
+              "name": "Overgrown Willow Thicket & Secluded Bench",
+              "is_discreet": true,
+              "props": [
+                "Trailing Weeping Willow Curtain",
+                "Hidden Wooden Bench",
+                "Mossy Garden Lantern",
+                "Hedge-Screened Path"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_haunted_manor",
+          "name": "Rumored Haunted Hill Manor",
+          "curfew_start_min": 1320,
+          "curfew_end_min": 360,
+          "sub_locations": [
+            {
+              "id": "sub_manor_grounds",
+              "name": "Overgrown Front Gates & Grounds",
+              "is_entrance": 1,
+              "props": [
+                "Wrought-Iron Boundary Fence",
+                "Old Weeping Willow",
+                "Cracked Flagstone Driveway",
+                "Overgrown Ivy Stone Wall"
+              ]
+            },
+            {
+              "id": "loc_manor_foyer",
+              "name": "Grand Dusty Foyer",
+              "props": [
+                "Winding Mahogany Staircase",
+                "Cold Stone Fireplace",
+                "Dust-Sheeted Crystal Chandelier",
+                "Faded Crimson Runner Rug"
+              ]
+            },
+            {
+              "id": "sub_manor_study",
+              "name": "Upper Portrait Hallway & Study",
+              "props": [
+                "Faded Family Portraits",
+                "Locked Mahogany Writing Desk",
+                "Floor-to-Ceiling Dusty Bookcases",
+                "Velvet Window Drapes"
+              ]
+            },
+            {
+              "id": "sub_manor_cellar",
+              "name": "Occult Ritual Cellar",
+              "props": [
+                "Faded Chalk Sigil Circle",
+                "Wrought-Iron Candelabra",
+                "Rotted Oak Wine Racks",
+                "Cold Seeping Flagstones"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_seaside_bay",
+      "name": "Seaside & Coastal Bay",
+      "hazard": "coastal",
+      "theme": "Breezy Coastal Bay & Waterfront Promenade",
+      "features": "Expansive golden sand beach, wooden boardwalk pier, whitewashed coastal lighthouse, and breezy waterfront snack shacks.",
+      "sensory": "Rhythmic sound of crashing ocean waves, salty sea spray on the skin, wheeling seagulls calling overhead, and warm seaside sun.",
+      "primary_locations": [
+        {
+          "id": "loc_sandy_beach",
+          "name": "Sandy Beach & Coastline",
+          "sub_locations": [
+            {
+              "id": "sub_beach_boardwalk",
+              "name": "Dune Boardwalk & Lifeguard Post",
+              "is_entrance": 1,
+              "props": [
+                "Beach Access Boardwalk",
+                "Lifeguard Tower",
+                "Freshwater Foot-Rinse Tap",
+                "Tide Warning Flagpole"
+              ]
+            },
+            {
+              "id": "sub_beach_shore",
+              "name": "Sunlit White Sand & Surf Line",
+              "props": [
+                "Beach Towel Spot",
+                "Shallow Surf Line",
+                "Striped Parasol Umbrellas",
+                "Beach Volleyball Net"
+              ]
+            },
+            {
+              "id": "sub_beach_tidepools",
+              "name": "Sheltered Rocky Tidepool Cove",
+              "is_discreet": true,
+              "props": [
+                "Wave-Carved Basalt Rocks",
+                "Clear Starfish Tidepools",
+                "Sun-Bleached Driftwood Log",
+                "Quiet Cliff Overhang"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_coastal_pier",
+          "name": "Boardwalk Pier & Lighthouse",
+          "sub_locations": [
+            {
+              "id": "sub_pier_promenade",
+              "name": "Timber Boardwalk Promenade",
+              "is_entrance": 1,
+              "props": [
+                "Weathered Timber Boardwalk",
+                "String-Lit Timber Planks",
+                "Coin-Operated Sea Binoculars",
+                "Salt-Weathered Benches"
+              ]
+            },
+            {
+              "id": "sub_pier_lookout",
+              "name": "End-of-Pier Lookout Deck",
+              "props": [
+                "Pier Railing Lookout",
+                "Angler's Wooden Bench",
+                "Iron Mooring Bollards",
+                "Orange Lifebuoy Post"
+              ]
+            },
+            {
+              "id": "sub_lighthouse_base",
+              "name": "Whitewashed Lighthouse Promontory",
+              "props": [
+                "Lighthouse Base",
+                "Spiral Iron Staircase Base",
+                "Wave-Swept Sea Breakwater",
+                "Brass Maritime Plaque"
+              ]
+            },
+            {
+              "id": "sub_lighthouse_alcove",
+              "name": "Behind-the-Lighthouse Sea-Wall Alcove",
+              "is_discreet": true,
+              "props": [
+                "Curved Whitewashed Tower Wall",
+                "Sheltered Stone Ledge",
+                "Driftwood Windbreak",
+                "Hidden Sea-Spray Lookout"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_seaside_cafe",
+          "name": "Seaside Beach Shack",
+          "sub_locations": [
+            {
+              "id": "sub_shack_counter",
+              "name": "Walk-Up Shaved Ice & Grill Bar",
+              "is_entrance": 1,
+              "props": [
+                "Shaved Ice Stand",
+                "Hand-Painted Surfboard Menu",
+                "Charcoal Corn & Skewer Grill",
+                "Bamboo Barstools"
+              ]
+            },
+            {
+              "id": "sub_shack_deck",
+              "name": "Open-Air Oceanview Patio",
+              "props": [
+                "Open-Air Patio Table",
+                "Tiki Thatch Umbrellas",
+                "String-Lit Ocean Deck Rail",
+                "Surfboard Rental Rack"
+              ]
+            },
+            {
+              "id": "sub_shack_cabana",
+              "name": "Dune Cabana & Surfboard Shed",
+              "is_discreet": true,
+              "props": [
+                "Woven Bamboo Privacy Screen",
+                "Stacked Rental Surfboards",
+                "Cushioned Daybed Lounger",
+                "Canvas Shade Curtain"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_recreational_park",
+      "name": "Recreational Park",
+      "theme": "Scenic Woodland Nature Reserve, Sakura Groves & Lakefront Park",
+      "features": "Leafy woodland walking trails, lakeside boathouse piers, blooming sakura groves, traditional park shrine steps, barbecue picnic lawns, campsite cabins, and a panoramic hilltop lookout.",
+      "sensory": "Crisp woodland breeze scented with cherry blossoms and cedar, gentle lapping of lake water, chirping songbirds, and sunlit valley views.",
+      "primary_locations": [
+        {
+          "id": "loc_campsite",
+          "name": "Woodland Campsite & Cabin Grounds",
+          "sub_locations": [
+            {
+              "id": "sub_camp_clearing",
+              "name": "Central Campfire Clearing",
+              "is_entrance": 1,
+              "props": [
+                "Campfire Circle",
+                "Split-Log Seating Benches",
+                "Pitched Canvas Tents",
+                "Cast-Iron Cooking Tripod"
+              ]
+            },
+            {
+              "id": "sub_camp_cabin",
+              "name": "Timber A-Frame Cabin",
+              "props": [
+                "Log Cabin Porch",
+                "Cedar Bunk Beds",
+                "Wood-Burning Iron Stove",
+                "Lantern Hook & Picnic Table"
+              ]
+            },
+            {
+              "id": "sub_camp_woodland_clearing",
+              "name": "Secluded Firewood & Woodland Clearing",
+              "is_discreet": true,
+              "props": [
+                "Stacked Cedar Firewood Shed",
+                "Moss-Covered Fallen Log",
+                "Fern-Ringed Glade",
+                "Canvas Tarp Lean-To"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_park_lake",
+          "name": "Park Lake & Boathouse Pier",
+          "sub_locations": [
+            {
+              "id": "sub_lake_boathouse",
+              "name": "Timber Boathouse & Rowboat Dock",
+              "is_entrance": 1,
+              "props": [
+                "Moored Rowboat Slips",
+                "Rowboat & Swan-Boat Dock",
+                "Wooden Oar & Lifejacket Rack",
+                "Misty Lake Waterline"
+              ]
+            },
+            {
+              "id": "sub_lake_shore",
+              "name": "Willow-Shaded Lakeshore Path",
+              "props": [
+                "Shaded Lakeside Bench",
+                "Pebble Skipping Shore",
+                "Towering Cedar Canopy",
+                "Carved Trail Signpost"
+              ]
+            },
+            {
+              "id": "sub_lake_boathouse_loft",
+              "name": "Enclosed Boathouse Storage Loft",
+              "is_discreet": true,
+              "props": [
+                "Wooden Loft Ladder & Latch",
+                "Coiled Mooring Ropes",
+                "Spare Boat Cushions",
+                "Gabled Lakeview Skylight"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_hilltop_lookout",
+          "name": "Hilltop Scenic Lookout",
+          "sub_locations": [
+            {
+              "id": "sub_summit_trail",
+              "name": "Winding Hilltop Approach Trail",
+              "is_entrance": 1,
+              "props": [
+                "Winding Woodland Trail",
+                "Stone Steps",
+                "Timber Safety Railing",
+                "Trail Distance Marker"
+              ]
+            },
+            {
+              "id": "sub_summit_deck",
+              "name": "Panoramic Hilltop Observation Deck",
+              "props": [
+                "Viewfinder Telescope",
+                "Town-Overlook Rail",
+                "Hilltop Pavilion Bench",
+                "Breezy Pergola Canopy"
+              ]
+            },
+            {
+              "id": "sub_hilltop_nook",
+              "name": "Hidden Hedgerow Overlook Nook",
+              "is_discreet": true,
+              "props": [
+                "Narrow Hedgerow Gap",
+                "Secluded Two-Person Stone Seat",
+                "Wildflower Grass Slope",
+                "Sunset Valley Vista"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_sakura_grove",
+          "name": "Sakura Blossom Grove",
+          "sub_locations": [
+            {
+              "id": "sub_sakura_path",
+              "name": "Cherry-Blossom Promenade",
+              "is_entrance": 1,
+              "props": [
+                "Arching Sakura Tree Tunnel",
+                "Petal-Dusted Flagstones",
+                "Paper Festival Lantern Posts",
+                "Carved Wooden Bench"
+              ]
+            },
+            {
+              "id": "sub_sakura_lawn",
+              "name": "Hanami Picnic Lawn",
+              "props": [
+                "Woven Blue Picnic Tarps",
+                "Dappled Blossom Shade",
+                "Low Folding Tea Table",
+                "Drinking Fountain"
+              ]
+            },
+            {
+              "id": "sub_sakura_glade",
+              "name": "Deep Blossom Canopy Glade",
+              "is_discreet": true,
+              "props": [
+                "Ancient Gnarled Sakura Trunk",
+                "Curtain of Low-Hanging Boughs",
+                "Soft Petal-Blanketed Grass",
+                "Mossy Boundary Stones"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_park_shrine",
+          "name": "Park Shrine & Bamboo Trail",
+          "sub_locations": [
+            {
+              "id": "sub_shrine_steps",
+              "name": "Torii Steps & Offering Hall",
+              "is_entrance": 1,
+              "props": [
+                "Vermilion Torii Post Pillars",
+                "Stone Purification Basin",
+                "Braided Bell Rope & Offering Box",
+                "Mossy Guardian Fox Statues"
+              ]
+            },
+            {
+              "id": "sub_shrine_pavilion",
+              "name": "Fortune-Slip & Ema Pavilion",
+              "props": [
+                "Wooden Ema Wish Rack",
+                "Omikuji Paper-Fortune Tying Pine",
+                "Amulet & Charm Window",
+                "Cedar Rest Veranda"
+              ]
+            },
+            {
+              "id": "sub_shrine_bamboo_thicket",
+              "name": "Quiet Bamboo Thicket",
+              "is_discreet": true,
+              "props": [
+                "Dense Whispering Bamboo Stalks",
+                "Stepping-Stone Detour Path",
+                "Weathered Stone Tea Bench",
+                "Trickling Bamboo Water Spout"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_picnic_pavilions",
+          "name": "Picnic Lawn & Barbecue Pavilions",
+          "sub_locations": [
+            {
+              "id": "sub_picnic_meadow",
+              "name": "Open Clover Meadow",
+              "is_entrance": 1,
+              "props": [
+                "Sunlit Clover Lawn",
+                "Park Trailhead Arch",
+                "Frisbee & Badminton Grass",
+                "Shaded Oak Tree"
+              ]
+            },
+            {
+              "id": "sub_picnic_grills",
+              "name": "Covered Stone Grill Pavilions",
+              "props": [
+                "Brick Charcoal Grill Pit",
+                "Long Cedar Picnic Tables",
+                "Outdoor Prep Sink",
+                "Timber Pavilion Roof"
+              ]
+            },
+            {
+              "id": "sub_picnic_wooded_alcove",
+              "name": "Wooded Trail-Edge Gazebo",
+              "is_discreet": true,
+              "props": [
+                "Ivy-Screened Lattice Gazebo",
+                "Secluded Corner Bench",
+                "Dense Woodland Hedge",
+                "Unlit Gravel Footpath"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

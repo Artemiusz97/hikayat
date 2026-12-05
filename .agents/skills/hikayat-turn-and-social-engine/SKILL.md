@@ -5,7 +5,7 @@ description: "Use this skill whenever modifying, extending, or debugging Hikayat
 
 # Hikayat Turn Pipeline & Normalized Social Engine
 
-Use this runbook when working on `services/turn_service.py`, `game_engine/`, `models/llm_schemas.py`, `mechanics/social/`, `mechanics/system/`, or `mechanics/stealth/` (for persistence schemas, migrations, saves, or rollbacks under `db/`, use `hikayat-db-lifecycle-checklist`).
+Use this runbook when working on `services/turn_service.py`, `game_engine/`, `models/llm_schemas.py`, `mechanics/characters/`, `mechanics/social/`, `mechanics/intimacy/`, `mechanics/system/`, or `mechanics/stealth/` (for persistence schemas, migrations, saves, or rollbacks under `db/`, use `hikayat-db-lifecycle-checklist`).
 
 ---
 
@@ -14,31 +14,31 @@ Use this runbook when working on `services/turn_service.py`, `game_engine/`, `mo
 1. **Pre-Turn Preparation (`services/turn_service.py` -> `TurnService.prepare_and_roll_action`)**
    - Hydrates session, character, settings, world-events snapshot, and inventory in one read envelope via `db.preload_prepare_action_bundle()` (reusing preloaded inventory across downstream item/stealth checks).
    - Normalizes inputs across Web and Discord (`choice_index`, `direct_choice`, `custom_action_text`, `combat_target`, `intent`, `skip_minutes`, `sleep_mode`, `is_stealth` / `stance == "stealth"`, `is_item_action` / `stat == "ITEM"`).
-   - Classifies custom text via `mechanics/narrative/intent.py` (`classify_action_intent`) into canonical `_VALID_INTENTS` and `_VALID_SUB_INTENTS` (`models/llm_schemas.py`).
-   - Applies trait DC modifiers (`mechanics/combat/traits`) and persona/intimacy DC modifiers (`mechanics/social/persona`), deducts MP/consumables/currency, and rolls `skill_check.CheckResult`.
+   - Classifies custom text via `mechanics/narrative/scene/intent.py` (`classify_action_intent`) into canonical `_VALID_INTENTS` and `_VALID_SUB_INTENTS` (`models/llm_schemas.py`).
+   - Applies trait DC modifiers (`mechanics/magic/traits`) and persona/intimacy DC modifiers (`mechanics/characters/persona/`, `mechanics/intimacy/`), deducts MP/consumables/currency, and rolls `mechanics.system.skill_check.CheckResult`.
    - **Idempotency Guard**: If `raw_pick` already carries a resolved `check` + `char`, `prepare_and_roll_action` coerces dict `check` back into `CheckResult` without double-rolling or double-charging MP.
 
-2. **Typed Execution Context & Transaction Envelopes (`game_engine/turn_context.py`, `services/turn_service.py`)**
-   - `TurnExecutionContext` (aliased as `TurnContext`) hydrates cached world/quest/contact/appointment snapshots inside `db.ReadUnitOfWork()` (`hydrate_snapshot()` / `load_snapshot()`) and carries typed sub-dataclasses (`TurnClockStage`, `CombatStageState`, `EpistemicAndWorldStage`, `TurnNotices`) across `TurnService`, `game_engine.resolve_turn()`, `game_engine.apply_outcome()`, and `game_engine/state/reducers.py` (with dict fallbacks when omitted). `TurnNotices.apply_to_outcome()` projects the 10 `_...` notice keys onto `outcome` for Discord cogs and tests.
+2. **Typed Execution Context & Transaction Envelopes (`game_engine/prompts/turn_context.py`, `services/turn_service.py`)**
+   - `TurnExecutionContext` (aliased as `TurnContext`) hydrates cached world/quest/contact/appointment snapshots inside `db.ReadUnitOfWork()` (`hydrate_snapshot()` / `load_snapshot()`) and carries typed sub-dataclasses (`TurnClockStage`, `CombatStageState`, `EpistemicAndWorldStage`, `TurnNotices`) across `TurnService`, `game_engine.resolve_turn()`, `game_engine.apply_outcome()`, and `game_engine/state/reducers/` (with dict fallbacks when omitted). `TurnNotices.apply_to_outcome()` projects the 10 `_...` notice keys onto `outcome` for Discord cogs and tests.
    - `_resolve_action_inner` loads party state via `db.preload_turn_party_bundle()`, batches pre-turn snapshot/events setup in one `db.UnitOfWork()`, keeps `game_engine.apply_outcome()` in its own `db.UnitOfWork()` call, and folds all post-`apply_outcome` sync hooks, single post-turn snapshot capture, choice enrichment, XP grants, history update, snapshot ring-buffer pruning, and readback into one `_post_turn_finalize_and_commit_bundle` inside `db.UnitOfWork()` (followed by `db.maybe_run_wal_maintenance()` outside commit).
 
 3. **Deterministic Phases 1–5 (`game_engine/turn/`, `game_engine/npcs/`, `game_engine/state/`)**
    *(Phase names below are conceptual labels for the pipeline, not code identifiers.)*
    - **Phase 1 — Cast & Dialogue Authority**:
-     - Managed by `game_engine/npcs/cast_planner.py` (`CastPlan`), `presence.py`, `stage_manager.py`, `dialogue_tracking.py`, and `reconciliation.py`.
+     - Managed by `game_engine/npcs/cast_planner.py` (`CastPlan`), `presence.py`, `stage_manager/`, `dialogue_tracking.py`, and `reconciliation.py`.
      - Python owns `present_npcs`, `dialogue_partners`, `bystander_npcs`, and `departing_npcs`. Never resurrect departed NPCs via prose quotation scraping; `dialogue_exit` closes active loops immediately.
    - **Phase 2 — Social, Intimacy & Physical State**:
      - Pre-turn disclosures and witness checks (`resolve_pre_turn_social_and_disclosures`, `evaluate_pre_turn_witness_detection`).
-     - Post-turn reductions in `game_engine/state/social.py` and `reducers.py` (`_reduce_social_and_milestones`, `_evaluate_npc_milestones`).
+     - Post-turn reductions in `game_engine/state/social/` and `game_engine/state/reducers/` (`_reduce_social_and_milestones`, `_evaluate_npc_milestones`).
    - **Phase 3 — Vitals, Economy, Combat & Inventory**:
-     - State reducers in `game_engine/state/reducers.py` + `mechanics/combat/` (`core.py`, `formulas.py`, `enemies.py`, `merchant.py`).
-     - Emits domain events on `mechanics/narrative/events.py` (`bus`: `LocationChangedEvent`, `NPCSpawnedEvent`, `ItemGainedEvent`, `QuestCompletedEvent`, etc.).
+     - State reducers in `game_engine/state/reducers/` + `mechanics/combat/` (`core.py`, `formulas.py`, `enemies.py`) + `mechanics/economy/merchant/`.
+     - Emits domain events on `mechanics/narrative/scene/events.py` (`bus`: `LocationChangedEvent`, `NPCSpawnedEvent`, `ItemGainedEvent`, `QuestCompletedEvent`, etc.).
    - **Phase 4 — Spatial Movement & Access Gating**:
      - Dijkstra/BFS graph routing and gate validation in `mechanics/world/locations/` (`movement.py`, `pathfinding.py`, `access_gate.py`, `hierarchy.py`).
      - Stealth state updates (`UNAWARE`, `SUSPICIOUS`, `SEARCHING`, `DETECTED`) in `mechanics/stealth/`.
    - **Phase 5 — Bounded Narration & Post-Sanitizers**:
      - Dual-model routing in `llm_client/` (`LLM_MODEL` for prose, `LLM_UTILITY_MODEL` for background tasks, `NSFW_LLM_*` isolation for mature scenarios, 3,500-token reasoning headroom).
-     - Post-generation passes: `ensure_enemy_encounter_narrative` (`game_engine/turn/core.py`), `pronoun_resolver.py`, `sanitize_comparative_cliches`, and `choices_cleaner/`.
+     - Post-generation passes: `ensure_enemy_encounter_narrative` (`game_engine/turn/encounter_narrative.py`), `pronoun_resolver.py`, `sanitize_comparative_cliches`, and `choices_cleaner/`.
 
 ---
 
@@ -46,16 +46,16 @@ Use this runbook when working on `services/turn_service.py`, `game_engine/`, `mo
 
 Hikayat persists complex social/world state in normalized SQLite tables rather than fragile JSON blobs (verified by `tests/test_five_normalized_models_cutover.py`):
 
-1. **Normalized Household & Genealogy Model** (`mechanics/social/genealogy.py`, `db/social/households_factions.py`)
+1. **Normalized Household & Genealogy Model** (`mechanics/characters/genealogy.py`, `db/social/households_factions.py`)
    - Tracks canonical family trees (parents, siblings, spouses), shared residences, and household concurrency.
-2. **Normalized Intimacy Ledger & Excitement Model** (`mechanics/social/persona/intimacy/ledger.py`, `mechanics/social/intimate_excitement.py`)
-   - Records structured intimate events (`record_intimate_event`, `get_intimate_events`), experience transitions, and immutable appearance profiles (`appearance.py`).
-3. **Normalized Social Graph & Relationship Network** (`mechanics/social/relationship_graph.py`, `relationships.py`, `affinity_engine.py`)
-   - Tracks multi-axis NPC-to-player and NPC-to-NPC ties, mutual friends (`mechanics/system/phone/social_graph.py`), and romance tracks.
-4. **Unified Commitments & Circadian Schedule Engine** (`mechanics/system/commitments_engine.py`, `mechanics/world/npc_schedule.py`, `time_engine.py`)
+2. **Normalized Intimacy Ledger & Excitement Model** (`mechanics/intimacy/ledger.py`, `mechanics/intimacy/intimate_excitement/`)
+   - Records structured intimate events (`record_intimate_event`, `get_intimate_events`), experience transitions, and immutable appearance profiles (`mechanics/intimacy/appearance.py`).
+3. **Normalized Social Graph & Relationship Network** (`mechanics/social/relationships/relationship_graph.py`, `relationships_engine.py`, `affinity_engine.py`)
+   - Tracks multi-axis NPC-to-player and NPC-to-NPC ties, mutual friends (`mechanics/phone/social_graph.py`), and romance tracks.
+4. **Unified Commitments & Circadian Schedule Engine** (`mechanics/system/commitments_engine.py`, `mechanics/world/presence/npc_schedule.py`, `mechanics/system/time_engine.py`)
    - Commitments track promises, dates, and rendezvous windows (`add_commitment`, `get_commitment`, `cancel_commitment`).
    - `npc_schedule.py` uses **5 daily minute blocks** (`0..1439`): `morning` (360–719), `lunch` (720–779), `afternoon` (780–1019), `evening` (1020–1199), `night` (1200–1439 & 0–359), with `BLOCK_BOUNDARIES` (`commute` 420, `extracurricular` 900) and weekday vs. weekend station rules.
-5. **Normalized Actor Physical State & Garment Layer Model** (`mechanics/social/physical_state.py`)
+5. **Normalized Actor Physical State & Garment Layer Model** (`mechanics/characters/physical_state/`)
    - Tracks posture, stance, composure, wetness, held props, and layered clothing/undergarment states per actor.
 
 ### Mandatory Lifecycle Hooks When Adding Normalized Tables/Columns
@@ -75,5 +75,5 @@ python scripts/run_tests.py impact
 - **Splitting rollback transactions**: Splitting `_rollback_turn_failure` (`services/turn/resolve.py`) across separate `db.UnitOfWork()` closures or calling helpers that open independent connections / commit mid-rollback leaves partial state behind on failure.
 - **Mutating DB state inside read projections**: Never perform silent repair writes inside pure read endpoints such as `GET /api/adventure/active-session/{user_id}`; keep projections read-only.
 - **Coercing stripped `approach` to `""`**: Preserving `None` (not `""`) when stripping non-combat `approach` in `services/turn/prepare.py` is required for downstream narrative routing.
-- **Omitting the `db.get_equipment()` fallback**: When callers pass an empty `inventory=[]` with a valid `user_id` to `game_engine/context.py` (`_character_sheet_text`), still hydrate equipment via `db.get_equipment()`.
+- **Omitting the `db.get_equipment()` fallback**: When callers pass an empty `inventory=[]` with a valid `user_id` to `game_engine/prompts/context.py` (`_character_sheet_text`), still hydrate equipment via `db.get_equipment()`.
 - **Resurrecting departed NPCs from prose**: Always trust `CastPlan` (`present_npcs`, `dialogue_partners`, `departing_npcs`); never re-add departed characters by scraping quoted dialogue.

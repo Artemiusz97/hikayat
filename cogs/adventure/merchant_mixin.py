@@ -3,16 +3,16 @@ import discord
 import db
 from db import adb
 import game_engine
-import scenario_data
-from skill_check import resolve_check
+from content import scenario_data
+from mechanics.system.skill_check import resolve_check
 from mechanics.world import evaluate_shop_staff_availability
-from mechanics.combat.merchant import (  # pylint: disable=no-name-in-module  # resolved lazily via mechanics.combat.merchant.__getattr__ (PEP 562)
-    build_merchant_embed as _merchant_embed,
-    compute_item_resale_payout,
-    MerchantView,
+from mechanics.economy.merchant import compute_item_resale_payout
+from .views.merchant import (
     BuySelectView,
-    SellSelectView,
+    MerchantView,
     RumorView,
+    SellSelectView,
+    build_merchant_embed as _merchant_embed,
 )
 from .embeds import scene_embed, sync_scene_embed
 from .views import ChoiceView, SyncChoiceView
@@ -68,7 +68,7 @@ class MerchantMixin:
               for uid in session["turn_order"]]
         ))
 
-        from mechanics.combat.merchant import (
+        from mechanics.economy.merchant import (
             MERCHANT_ARCHETYPES,
             compute_charisma_discount,
             get_anomalous_shop_faction_context,
@@ -77,7 +77,7 @@ class MerchantMixin:
             update_merchant_catalogue,
             validate_or_clear_faction_quartermaster,
         )
-        from mechanics.combat.online_store import (
+        from mechanics.economy.online_store import (
             SCHOOL_MART_STUDENT_DISCOUNT_PCT,
             STORE_MODE_ONLINE_GENERAL,
             STORE_MODE_SCHOOL_MART,
@@ -85,7 +85,7 @@ class MerchantMixin:
             is_school_mart_requested,
             normalize_phone_store_mode,
         )
-        from mechanics.social.origin_mode import resolve_player_age_profile
+        from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
 
         current_day, current_minute, _ = await adb(db.get_session_time, session_id)
         initiator_char = await _get_session_character(initiator_id, session_id)
@@ -280,11 +280,11 @@ class MerchantMixin:
     async def open_buy_menu(self, interaction: discord.Interaction, session_id: int):
         """Task 2's Buy -- ephemeral, no LLM call needed (stock was already
         generated at shop entry), so this responds instantly."""
-        from mechanics.combat.merchant import (
+        from mechanics.economy.merchant import (
             compute_effective_shop_item_price,
             get_anomalous_shop_faction_context,
         )
-        from mechanics.combat.online_store import STORE_MODE_SCHOOL_MART
+        from mechanics.economy.online_store import STORE_MODE_SCHOOL_MART
 
         session = await adb(db.get_session, session_id)
         merchant = session["merchant"]
@@ -345,7 +345,7 @@ class MerchantMixin:
         (first come, first served), which is a separate concern from
         personal gold/inventory and not something Task 3.2 asks to be
         per-player."""
-        from mechanics.combat.merchant import (
+        from mechanics.economy.merchant import (
             compute_charisma_discount,
             compute_effective_shop_item_price,
             get_anomalous_shop_faction_context,
@@ -353,15 +353,15 @@ class MerchantMixin:
             stamp_discounted_purchase_metadata,
             validate_or_clear_faction_quartermaster,
         )
-        from mechanics.combat.online_store import (
+        from mechanics.economy.online_store import (
             SCHOOL_MART_STUDENT_DISCOUNT_PCT,
             STORE_MODE_SCHOOL_MART,
         )
-        from mechanics.social.origin_mode import resolve_player_age_profile
+        from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
         from mechanics.system.concurrency import LockAcquisitionError, distributed_adventure_lock
 
         try:
-            async with distributed_adventure_lock(user_id, session_id, raise_http_error=False):
+            async with distributed_adventure_lock(user_id, session_id):
                 session = await adb(db.get_session, session_id)
                 if not session:
                     await interaction.response.send_message("Session not found.", ephemeral=True)
@@ -525,7 +525,7 @@ class MerchantMixin:
                     return
 
                 if shop_ctx.get("is_monastic_free_shop"):
-                    from mechanics.social.factions import get_anomalous_faction_state, save_anomalous_faction_state
+                    from mechanics.social.factions.factions_engine import get_anomalous_faction_state, save_anomalous_faction_state
                     a_state = await adb(get_anomalous_faction_state, session_id, user_id)
                     new_claims = int(a_state.get("shrine_free_claims_today", a_state.get("shrine_free_claimed_today", 0)) or 0) + 1
                     a_state["shrine_free_claims_today"] = new_claims
@@ -611,7 +611,7 @@ class MerchantMixin:
         if not session:
             await interaction.response.send_message("Session not found.", ephemeral=True)
             return
-        from mechanics.combat.merchant import validate_or_clear_faction_quartermaster
+        from mechanics.economy.merchant import validate_or_clear_faction_quartermaster
         merchant = dict(session.get("merchant") or {})
         is_qm_sell = False
         if bool(merchant.get("is_phone_shop")):
@@ -673,7 +673,7 @@ class MerchantMixin:
         from mechanics.system.concurrency import LockAcquisitionError, distributed_adventure_lock
 
         try:
-            async with distributed_adventure_lock(user_id, session_id, raise_http_error=False):
+            async with distributed_adventure_lock(user_id, session_id):
                 session = await adb(db.get_session, session_id)
                 if not session:
                     await interaction.response.send_message("Session not found.", ephemeral=True)
@@ -770,7 +770,7 @@ class MerchantMixin:
         stale_click = False
         result_text = ""
         try:
-            async with distributed_adventure_lock(user_id, session_id, raise_http_error=False):
+            async with distributed_adventure_lock(user_id, session_id):
                 session = await adb(db.get_session, session_id)
                 merchant = session["merchant"]
                 rumors = merchant.get("rumors", [])
@@ -804,7 +804,7 @@ class MerchantMixin:
                         linked_qid = str(rumor_entry.get("linked_quest_id") or "").strip()
                         linked_nid = str(rumor_entry.get("linked_node_id") or "").strip()
                         if linked_nid:
-                            from mechanics.combat.merchant import reveal_hidden_node_from_rumor
+                            from mechanics.economy.merchant import reveal_hidden_node_from_rumor
                             await adb(reveal_hidden_node_from_rumor, session_id, linked_nid)
                         if linked_qid or linked_nid:
                             cur_ch = (await adb(db.get_session_chapter, session_id)) or 1

@@ -1,0 +1,1644 @@
+"""
+media/image_prompt_composer.py
+Deterministic tag-based prompt composer for SDXL / Illustrious models.
+Converts structured game state (scenario, entities, appearances, poses, clothing, check results,
+location hierarchy, active room props, 24-hour clock lighting, weather, and atmospheric mood)
+into high-fidelity Danbooru-style prompts and determines optimal dimensions (Portrait vs Wide).
+"""
+from __future__ import annotations
+
+import re
+import logging
+from dataclasses import dataclass
+from typing import Any, Dict, List, Mapping, Optional, Tuple
+
+import db
+from mechanics.intimacy import (
+    classify_asset_size_tier,
+    classify_rear_size_tier,
+    is_feral_rear_excluded,
+    normalize_stature_tier,
+)
+from mechanics.characters.persona import (
+    heal_physique_for_context,
+    is_female_gender,
+    is_male_gender,
+    normalize_physique,
+)
+from mechanics.characters.rosters.roster_tags import (
+    AGE_GROUP_ADULT,
+    AGE_GROUP_CHILD,
+    AGE_GROUP_ELDER,
+    AGE_GROUP_MIDDLE_AGED,
+    is_child_age_group,
+    normalize_age_group,
+    resolve_record_age_group,
+)
+
+logger = logging.getLogger("hikayat.image_composer")
+
+# Standard SDXL / Illustrious Training Bucket Dimensions
+DIMENSION_PORTRAIT = "832x1216"
+DIMENSION_WIDE = "1216x832"
+
+# Curated universal negative prompt for Danbooru / SDXL / Illustrious
+DEFAULT_NEGATIVE_PROMPT = (
+    "lowres, bad anatomy, bad hands, missing fingers, extra digits, fewer digits, cropped, "
+    "text, error, watermark, signature, username, blurry, artist name, pov hand, disembodied hand, "
+    "extra limbs, mutated anatomy, worst quality, low quality, jpeg artifacts, normal quality"
+)
+
+# Base quality tokens always prepended
+BASE_QUALITY_TOKENS = "masterpiece, best quality, very aesthetic, absurdres"
+
+# Scenario-specific base style tokens (strictly aesthetic/style, NOT entity species)
+SCENARIO_STYLE_TOKENS = {
+    "high_school_drama": "anime, visual novel cg, cel shaded, clean lineart, vibrant anime colors, key visual",
+    "furry_high_school_drama": "anime, visual novel cg, cel shaded, clean lineart, vibrant anime colors, key visual",
+    "nsfw_high_school_drama": "anime, visual novel cg, cel shaded, clean lineart, vibrant anime colors, key visual",
+    "nsfw_furry_high_school_drama": "anime, visual novel cg, cel shaded, clean lineart, vibrant anime colors, key visual",
+    "fantasy": "fantasy anime, visual novel cg, digital media, clean lineart, atmospheric lighting, key visual",
+    "isekai_fantasy": "fantasy anime, visual novel cg, digital media, clean lineart, atmospheric lighting, key visual",
+    "nsfw_isekai_fantasy": "fantasy anime, visual novel cg, digital media, clean lineart, atmospheric lighting, key visual",
+    "dark_fantasy": "dark fantasy anime, visual novel cg, moody cinematic lighting, intricate shadows, clean lineart",
+    "cyberpunk": "cyberpunk anime, sci-fi anime, neon lighting, clean lineart, futuristic city visual novel cg",
+    "sci_fi": "sci-fi anime, space opera aesthetic, clean lineart, visual novel cg, futuristic lighting",
+    "steampunk": "steampunk anime, victorian aesthetic, brass and steam, visual novel cg, clean lineart",
+}
+DEFAULT_STYLE_TOKENS = "anime, visual novel cg, cel shaded, clean lineart, vibrant colors"
+
+
+@dataclass
+class ComposedImagePrompt:
+    prompt: str
+    negative_prompt: str
+    size: str
+    orientation: str  # "portrait" | "wide"
+    focal_npc: Optional[str] = None
+    character_count: int = 0
+
+
+def _clean_tag(tag: str) -> str:
+    """Cleans up redundant spaces and trailing punctuation for Danbooru tags."""
+    if not tag:
+        return ""
+    t = tag.strip().strip(",").strip(".").strip()
+    return t.lower()
+
+
+def _join_tags(*parts: Any) -> str:
+    """Joins non-empty tag strings with comma separators without duplicates."""
+    clean_parts: List[str] = []
+    for p in parts:
+        if not p:
+            continue
+        if isinstance(p, (list, tuple)):
+            for item in p:
+                ct = _clean_tag(str(item))
+                if ct and ct not in clean_parts:
+                    clean_parts.append(ct)
+        else:
+            ct = _clean_tag(str(p))
+            if ct and ct not in clean_parts:
+                clean_parts.append(ct)
+    return ", ".join(clean_parts)
+
+
+def format_species_tags(race: str = "", species: str = "", bio: str = "") -> str:
+    """
+    Formats the character species according to user specification:
+    - Full Beastfolk: 'anthro, kemono, <species>'
+    - Half Beast / Hybrid: 'human, <species> ears, <species> tail'
+    - Human: 'human'
+    - Elf: 'elf, pointy ears'
+    - Dwarf: 'dwarf'
+    - Goblin: 'goblin, green skin, pointy ears'
+    - Demon: 'demon horns, demon tail'
+    """
+    r_low = (race or "").strip().lower()
+    s_low = (species or "").strip().lower()
+    b_low = (bio or "").strip().lower()
+    combined = f"{r_low} {s_low} {b_low}"
+
+    if r_low == "orang_bunian" or "bunian" in r_low:
+        return "elf, pointy ears, luminous fair skin, slender graceful figure"
+    if r_low == "kitsune:myobu_fox":
+        return "feral, quadruped, spirit fox, multiple tails, foxfire wisps"
+    if r_low in ("kitsune:humanoid", "kitsune"):
+        return "human, kemonomimi, fox ears, multiple tails, fox tail"
+    if r_low in ("ghoul:canid", "al_ghul:canid"):
+        sp_tok = (s_low or "jackal").strip().replace(" ", "_")
+        from mechanics.characters.folklore_ghoul import CANID_SPECIES_SDXL_TAGS, normalize_canid_species
+        norm_sp = normalize_canid_species(sp_tok, seed=f"{s_low}:{b_low}")
+        return CANID_SPECIES_SDXL_TAGS.get(norm_sp, "feral, quadruped, dark canid hound, glowing pale eyes")
+    if r_low in ("ghoul:humanoid", "al_ghul:humanoid", "al_ghul"):
+        return "human, pale porcelain skin, subtle sharp fangs, glowing eyes"
+
+    # Extract animal species name if prefixed with beastfolk: or half_beast:
+    spec_target = ""
+    if ":" in r_low:
+        prefix, sub = r_low.split(":", 1)
+        spec_target = sub.strip()
+    elif s_low:
+        spec_target = s_low
+    else:
+        # Check known animal tokens in combined
+        for animal in ("cat", "fox", "wolf", "rabbit", "bunny", "tiger", "lion", "cheetah",
+                       "fennec", "mouse", "rat", "bear", "bird", "hawk", "raven", "snake",
+                       "reptile", "dragon", "dog", "canine", "feline", "panther"):
+            if re.search(rf"\b{animal}\b", combined):
+                spec_target = "cat" if animal in ("feline",) else ("wolf" if animal in ("dog", "canine") else animal)
+                break
+
+    is_half = (
+        r_low.startswith("half_beast")
+        or r_low.startswith("half-beast")
+        or r_low.startswith("hybrid")
+        or "kemonomimi" in combined
+        or "half-beast" in combined
+        or "half beast" in combined
+        or "nekomimi" in combined
+    )
+
+    is_beastfolk = (
+        r_low.startswith("beastfolk")
+        or "beastfolk" in combined
+        or "anthro" in combined
+        or "furry" in combined
+        or (spec_target and not is_half and ("fur" in combined or "coat" in combined or "paws" in combined))
+    )
+
+    if is_half and spec_target:
+        return f"human, {spec_target} ears, {spec_target} tail"
+    if is_beastfolk and spec_target:
+        return f"anthro, kemono, {spec_target}"
+    if is_half:
+        return "human, animal ears, animal tail"
+    if is_beastfolk:
+        return "anthro, kemono"
+
+    # Fantasy & human races
+    if "elf" in r_low or "elven" in r_low:
+        return "elf, pointy ears"
+    if "dwarf" in r_low or "dwarven" in r_low:
+        return "dwarf"
+    if "goblin" in r_low:
+        return "goblin, green skin, pointy ears"
+    if "demon" in r_low or "tiefling" in r_low:
+        return "demon horns, demon tail"
+
+    return "human"
+
+
+
+def _synthesize_sdxl_wardrobe_tags(
+    clothing_state: Mapping[str, Any] | Dict[str, Any],
+    active_preset: str,
+    fallback_outfit: str,
+    *,
+    intimate_context: bool = False,
+    gender: str = "",
+) -> list[str]:
+    """Converts 6-slot wardrobe state & preset key into clean Danbooru/SDXL visual tags."""
+    out: list[str] = []
+    if not isinstance(clothing_state, dict) or not clothing_state:
+        if fallback_outfit:
+            out.append(fallback_outfit)
+        return out
+
+    preset = str(active_preset or "").strip().lower()
+    outer = str(clothing_state.get("outerwear") or "").strip()
+    top = str(clothing_state.get("top") or "").strip()
+    bot = str(clothing_state.get("bottom") or "").strip()
+    utop = str(clothing_state.get("under_top") or "").strip()
+    ubot = str(clothing_state.get("under_bottom") or "").strip()
+    foot = str(clothing_state.get("footwear") or "").strip()
+
+    preset_tags = {
+        "activity:sport": "tracksuit, athletic sportswear, running shorts",
+        "activity:swim": "swimwear",
+        "activity:bath": "bath towel wrapped around body, bare shoulders",
+        "activity:dojo": "martial arts gi, hakama",
+        "activity:tactical": "tactical coat, combat harness",
+        "sleepwear": "pajamas, loungewear",
+    }
+    if preset in preset_tags:
+        out.append(preset_tags[preset])
+
+    for piece in (outer, top, bot, foot):
+        low = piece.lower()
+        if not piece or low in ("none", "clothed", "worn", "removed"):
+            continue
+        cleaned = piece.replace("[provocative]", "").replace("[dress_code_violation]", "").strip()
+        if cleaned and cleaned not in out:
+            out.append(cleaned)
+
+    if intimate_context:
+        g_low = str(gender or "").strip().lower()
+        is_male_g = g_low in ("male", "m", "man", "boy")
+        is_water_kit = preset in ("activity:swim", "activity:bath")
+        utop_low = utop.lower()
+        ubot_low = ubot.lower()
+        if not is_male_g and not is_water_kit and ("bra-less" in utop_low or ("none" in utop_low and "n/a" not in utop_low)):
+            out.append("no bra")
+        if not is_water_kit and ("commando" in ubot_low or ("none" in ubot_low and "n/a" not in ubot_low)):
+            out.append("no underwear" if is_male_g else "no panties")
+
+    if not out and fallback_outfit:
+        out.append(fallback_outfit)
+    return out
+
+def format_stature_tags(stature: str = "", race: str = "") -> str:
+    """Emit subtle Danbooru/SDXL solo stature tags for tall/towering figures (skipping feral myobu_fox)."""
+    if is_feral_rear_excluded(race):
+        return ""
+    norm_st = normalize_stature_tier(stature) if stature else ""
+    if norm_st == "towering":
+        return "towering height, tall, long legs, slight low angle"
+    if norm_st == "tall":
+        return "tall, long legs"
+    return ""
+
+
+def format_physique_tags(
+    physique: str,
+    gender: str = "",
+    race: str = "",
+    stature: str = "",
+) -> str:
+    """Maps canonical physique tiers and short/compact female statures to Danbooru/SDXL visual tags."""
+    r_low = str(race or "").strip().lower()
+    if r_low in ("kitsune:myobu_fox", "ghoul:canid"):
+        return ""
+    raw_canon = normalize_physique(physique)
+    if "bunian" in r_low and raw_canon in ("Chubby", "Stocky"):
+        return ""
+
+    canon = (
+        heal_physique_for_context(physique, gender=gender, stature=stature or "average", race=race)
+        if physique
+        else ""
+    )
+    g_low = str(gender or "").strip().lower()
+    is_male = is_male_gender(g_low)
+    is_female = is_female_gender(g_low)
+
+    norm_st = normalize_stature_tier(stature) if stature else ""
+    eff_phys = canon or "Average"
+    add_petite = is_female and (
+        (norm_st in ("miniature", "short") and eff_phys in ("Slim", "Average", "Athletic"))
+        or (norm_st == "below_average" and eff_phys == "Slim")
+    )
+
+    tag_map = {
+        "Slim": "slender",
+        "Athletic": "athletic, toned",
+        "Muscular": "muscular",
+        "Voluptuous": "voluptuous, curvy, thick thighs",
+        "Stocky": "broad shoulders, stocky" if is_male else "stocky, sturdy build",
+        "Chubby": "plump, chubby",
+    }
+    parts = []
+    if add_petite:
+        parts.append("petite")
+    phys_tag = tag_map.get(canon, "")
+    if phys_tag:
+        parts.append(phys_tag)
+    return ", ".join(parts)
+
+
+_CHILD_NEGATIVE_EXTRA = "nsfw, nude, nipples, explicit, underwear, lingerie, suggestive"
+_CHILD_SFW_STRIP_RE = re.compile(
+    r"\b(?:"
+    r"nsfw|explicit|erotic|lewd|suggestive|seductive|alluring|sensual|aroused|"
+    r"intimate\s+(?:atmosphere|lighting|mood)|romantic\s+mood|soft\s+bedroom\s+glow|"
+    r"nude|naked|nudity|topless|bottomless|bare\s+chest|bare\s+shoulders|"
+    r"nipples?|areolae?|lingerie|undergarments?|underwear|panties|"
+    r"no\s+panties|no\s+underwear|no\s+bra|bra-?less|bra|brassiere|thong|boxers|briefs|corset|garter|"
+    r"cleavage|sideboob|underboob|breasts?|boobs?|bust|busty|flat\s+chest|"
+    r"penis|phallus|cock|bulge|crotch|genitals?|vagina|pussy|vulva|"
+    r"ass|butt|buttocks|wide\s+hips|thick\s+thighs|voluptuous|curvy|"
+    r"provocative|revealing|disheveled\s+clothes|messy\s+outfit|"
+    r"bath\s+towel\s+wrapped\s+around\s+body|swimwear|bikini"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def _resolve_profile_age_group(profile: Mapping[str, Any] | None) -> str:
+    """Resolves normalized 6-tier age_group from NPC profile, appearance, basic_info, numeric age, or role/grade."""
+    if not isinstance(profile, Mapping) or not profile:
+        return ""
+    scen_val = str(profile.get("_scenario") or profile.get("scenario") or "")
+    raw_race = str(profile.get("raw_race") or "")
+    if not raw_race and isinstance(profile.get("basic_info"), Mapping):
+        raw_race = str(profile["basic_info"].get("raw_race") or "")
+    return resolve_record_age_group(
+        profile,
+        scen_key=scen_val,
+        raw_race=raw_race,
+        default_derive=True,
+    )
+
+
+def _strip_child_nsfw_tags(text: str) -> str:
+    """Strips NSFW, suggestive, undergarment, or intimate anatomy tokens while preserving BREAK markers."""
+    if not text:
+        return ""
+    kept: List[str] = []
+    seen_non_break: set[str] = set()
+    for raw_tok in str(text).split(","):
+        tok = raw_tok.strip()
+        if not tok:
+            continue
+        if tok.upper() == "BREAK":
+            kept.append("BREAK")
+            continue
+        if _CHILD_SFW_STRIP_RE.search(tok):
+            continue
+        low = tok.lower()
+        if low in seen_non_break:
+            continue
+        seen_non_break.add(low)
+        kept.append(tok)
+    return ", ".join(kept)
+
+
+def format_age_group_tags(age_group: str = "", gender: str = "", race: str = "") -> str:
+    """Maps 6-tier age_group to calibrated Danbooru age tags (skipping feral beastfolk & teen/young_adult)."""
+    r_low = str(race or "").strip().lower()
+    if r_low in ("kitsune:myobu_fox", "ghoul:canid"):
+        return ""
+    ag = normalize_age_group(age_group)
+    if ag == AGE_GROUP_CHILD:
+        return "young child"
+    if not ag or ag not in (AGE_GROUP_ADULT, AGE_GROUP_MIDDLE_AGED, AGE_GROUP_ELDER):
+        return ""
+    is_fem = is_female_gender(gender)
+    is_m = (not is_fem) and is_male_gender(gender)
+    if ag == AGE_GROUP_ADULT:
+        if is_fem:
+            return "mature female"
+        if is_m:
+            return "mature male"
+        return "mature adult"
+    if ag == AGE_GROUP_MIDDLE_AGED:
+        if is_fem:
+            return "mature female, older woman"
+        if is_m:
+            return "middle-aged man, mature male"
+        return "middle-aged, mature"
+    if ag == AGE_GROUP_ELDER:
+        if is_fem:
+            return "elderly, old woman, wrinkles"
+        if is_m:
+            return "elderly, old man, wrinkles"
+        return "elderly, wrinkles"
+    return ""
+
+
+def format_npc_appearance_tags(npc_data: Dict[str, Any], intimate_context: bool = False) -> str:
+    """Extracts physical Danbooru tags for an NPC from their appearance dictionary."""
+    app = npc_data.get("appearance") or {}
+    if not isinstance(app, dict):
+        app = {}
+
+    npc_age_group = _resolve_profile_age_group(npc_data)
+    is_child_npc = is_child_age_group(npc_age_group)
+    if is_child_npc:
+        intimate_context = False
+
+    tags: List[str] = []
+
+    r_low_npc = str(npc_data.get("race") or "").strip().lower()
+    is_myobu_fox = (r_low_npc == "kitsune:myobu_fox")
+    is_ghoul_canid = (r_low_npc == "ghoul:canid")
+    is_ghoul_humanoid = (r_low_npc in ("ghoul:humanoid", "al_ghul:humanoid", "al_ghul"))
+    is_folklore_beast = is_myobu_fox or is_ghoul_canid
+    is_kitsune_humanoid = r_low_npc in ("kitsune:humanoid", "kitsune")
+    is_bunian = (r_low_npc == "orang_bunian" or "bunian" in r_low_npc)
+    # 1. Species / Race
+    canid_sp_val = str(app.get("canid_species") or npc_data.get("species") or "").strip()
+    spec_tags = format_species_tags(
+        race=str(npc_data.get("race") or ""),
+        species=canid_sp_val,
+        bio=str(npc_data.get("description") or "")
+    )
+    if spec_tags:
+        tags.append(spec_tags)
+
+    age_tags = format_age_group_tags(
+        npc_age_group,
+        gender=str(npc_data.get("gender") or ""),
+        race=r_low_npc,
+    )
+    if age_tags:
+        tags.append(age_tags)
+
+    # 2. Eye Color
+    eye_col = app.get("eye_color") or ""
+    if eye_col:
+        clean_eye = eye_col.lower().replace("eyes", "").strip()
+        for kw, repl in (("emerald green", "green"), ("sapphire blue", "blue"), ("ruby red", "red"),
+                         ("emerald", "green"), ("sapphire", "blue"), ("ruby", "red"), ("amethyst", "purple")):
+            clean_eye = clean_eye.replace(kw, repl)
+        clean_eye = " ".join(dict.fromkeys(clean_eye.split()))  # deduplicate repeated words
+        tags.append(f"{clean_eye} eyes")
+
+    # 3. Hair (length, style, color)
+    hair_col = app.get("hair_color") or ""
+    hair_len = app.get("hair_length") or ""
+    hair_sty = app.get("hair_style") or ""
+    hair_parts = [] if is_folklore_beast else [p.lower().strip() for p in (hair_len, hair_sty, hair_col) if p and str(p).strip()]
+    if hair_parts:
+        h_str = " ".join(hair_parts)
+        if "hair" not in h_str:
+            h_str += " hair"
+        tags.append(h_str)
+
+    # 4. Coat / Fur / Skin Color
+    coat_col = app.get("coat_color") or ""
+    skin_col = app.get("skin_color") or ""
+    if coat_col:
+        c_low = coat_col.lower()
+        if "anthro" in spec_tags or "kemono" in spec_tags:
+            clean_coat = c_low.replace("fur", "").replace("coat", "").strip()
+            tags.append(f"{clean_coat} fur")
+        elif "fur" not in spec_tags:
+            clean_coat = c_low.replace("fur", "").replace("coat", "").strip()
+            tags.append(f"{clean_coat} fur")
+    elif skin_col:
+        tags.append(f"{skin_col.lower()} skin")
+    elif is_bunian:
+        tags.append("luminous fair skin")
+    tail_cnt_raw = app.get("tail_count")
+    if tail_cnt_raw is not None and (is_myobu_fox or is_kitsune_humanoid):
+        try:
+            tc_val = max(1, min(9, int(tail_cnt_raw)))
+            tags.append(f"{tc_val} tails" if tc_val != 1 else "1 tail")
+        except (TypeError, ValueError):
+            pass
+
+    # 5. Distinctive features (ears, tails, scars)
+    dist = app.get("distinctive_features") or ""
+    if dist:
+        for f in dist.split(","):
+            cf = f.strip().lower()
+            if cf and cf not in tags and cf not in spec_tags:
+                tags.append(cf)
+
+    # 6. Outfit & Clothing State
+    outfit = app.get("outfit_style") or ""
+    clothing_state = dict(npc_data.get("_clothing_state") or {})
+    active_preset = str(npc_data.get("_active_outfit_preset") or "")
+    if is_child_npc:
+        for slot_k in ("top", "bottom"):
+            slot_val = str(clothing_state.get(slot_k) or "").strip()
+            slot_low = slot_val.lower()
+            if (
+                not slot_val
+                or slot_low in ("none", "removed", "nude", "naked", "bare", "topless", "bottomless", "undressed")
+                or _CHILD_SFW_STRIP_RE.search(slot_val)
+            ):
+                clothing_state[slot_k] = "clothed"
+        clothing_state.pop("under_top", None)
+        clothing_state.pop("under_bottom", None)
+        if any(p in active_preset.lower() for p in ("bath", "swim")):
+            active_preset = ""
+    top_state = str(clothing_state.get("top", "clothed")).lower()
+    bot_state = str(clothing_state.get("bottom", "clothed")).lower()
+    live_wardrobe_tags = _synthesize_sdxl_wardrobe_tags(
+        clothing_state,
+        active_preset,
+        outfit,
+        intimate_context=intimate_context,
+        gender=str(npc_data.get("gender") or ""),
+    )
+
+    if is_myobu_fox:
+        if outfit and any(kw in outfit.lower() for kw in ("collar", "bell", "suzu", "shimenawa", "ribbon")):
+            tags.append(outfit)
+        else:
+            tags.append("shrine suzu bell collar")
+        _fox_joined = _join_tags(tags)
+        return _strip_child_nsfw_tags(_fox_joined) if is_child_npc else _fox_joined
+    if is_ghoul_canid:
+        if outfit and any(kw in outfit.lower() for kw in ("collar", "tag", "chain", "silver")):
+            tags.append(outfit)
+        else:
+            tags.append("iron-silver pack collar")
+        _canid_joined = _join_tags(tags)
+        return _strip_child_nsfw_tags(_canid_joined) if is_child_npc else _canid_joined
+
+    phys_tags = format_physique_tags(
+        str(app.get("physique") or ""),
+        gender=str(npc_data.get("gender") or ""),
+        race=r_low_npc,
+        stature=str(app.get("stature") or app.get("height") or ""),
+    )
+    if phys_tags:
+        tags.append(phys_tags)
+    stature_tags = format_stature_tags(
+        str(app.get("stature") or app.get("height") or ""),
+        race=r_low_npc,
+    )
+    if stature_tags:
+        tags.append(stature_tags)
+
+    if is_bunian:
+        tags = [
+            t for t in tags
+            if not any(bad_w in t.lower() for bad_w in ("chubby", "plump", "overweight", "fat", "heavy build"))
+        ]
+
+    if (not is_child_npc) and top_state in ("off", "removed") and bot_state in ("off", "removed"):
+        tags.append("nude")
+    elif (not is_child_npc) and ("disheveled" in top_state or "disheveled" in bot_state):
+        tags.append("disheveled clothes, messy outfit")
+        tags.extend(live_wardrobe_tags)
+    elif (not is_child_npc) and top_state in ("off", "removed"):
+        tags.append("topless, bare chest")
+        tags.extend(live_wardrobe_tags)
+    elif (not is_child_npc) and bot_state in ("off", "removed"):
+        tags.append("bottomless")
+        tags.extend(live_wardrobe_tags)
+    elif live_wardrobe_tags:
+        tags.extend(live_wardrobe_tags)
+    else:
+        if is_bunian:
+            is_male_b = str(npc_data.get("gender") or "").strip().lower() in ("male", "m", "man", "boy")
+            tags.append("ornate royal songket baju sikap, gold embroidery" if is_male_b else "ornate royal songket kebaya, gold embroidery")
+        elif is_kitsune_humanoid:
+            tags.append("ornate shrine kimono, haori, obijime")
+        elif is_ghoul_humanoid:
+            tags.append("dark tailored gothic coat, high collar, monochrome formalwear")
+        else:
+            tags.append("school uniform, collared shirt, pleated skirt" if "school" in str(npc_data.get("role", "")).lower() else "casual clothes")
+
+    if npc_data.get("pact_id"):
+        try:
+            from mechanics.magic.pacts import collect_pact_sdxl_tags
+            pact_sdxl = collect_pact_sdxl_tags(
+                [{"patron_id": npc_data["pact_id"], "tier": npc_data.get("pact_tier", 1), "status": "active"}],
+                scenario_or_key=str(npc_data.get("_scenario") or "anomalous_incursions"),
+            )
+            for p_tag in pact_sdxl:
+                if p_tag and p_tag not in tags:
+                    tags.append(p_tag)
+        except Exception:
+            pass
+
+    # 7. Assets (if intimate/NSFW context)
+    if intimate_context and (not is_child_npc) and not is_feral_rear_excluded(r_low_npc):
+        if str(npc_data.get("gender", "")).lower() in ("female", "f", "woman", "girl"):
+            raw_breast = str(app.get("breast_size") or "").strip()
+            if raw_breast and raw_breast.lower() not in ("none", "unknown", "n/a", ""):
+                b_tier = classify_asset_size_tier(raw_breast, gender="female")
+                bb_tag_map = {
+                    "flat": "flat chest",
+                    "small": "small breasts",
+                    "average": "medium breasts",
+                    "large": "large breasts",
+                    "huge": "huge breasts",
+                }
+                bb_tag = bb_tag_map.get(b_tier, "")
+                if bb_tag:
+                    tags.append(bb_tag)
+
+        raw_rear = str(app.get("rear_size") or "").strip()
+        if raw_rear and raw_rear.lower() not in ("none", "unknown", "n/a", ""):
+            r_tier = classify_rear_size_tier(raw_rear)
+            if r_tier == "flat":
+                tags.append("flat ass")
+            elif r_tier == "small":
+                tags.append("small ass")
+            elif r_tier == "large":
+                tags.append("curvy ass, wide hips" if is_bunian else "plump ass, wide hips")
+            elif r_tier == "huge":
+                tags.append("curvy ass, wide hips" if is_bunian else "huge ass, wide hips, thick thighs")
+
+    joined = _join_tags(tags)
+    if is_child_npc:
+        return _strip_child_nsfw_tags(joined)
+    return joined
+
+
+def format_expression_tags(check_tier: str = "", action_label: str = "", intimate_context: bool = False) -> str:
+    """Maps skill check tier and action context to Danbooru expression tags."""
+    if intimate_context:
+        return "blushing, flushed face, parted lips, heavy breathing, half-closed eyes, aroused"
+
+    tier_clean = (check_tier or "").lower()
+    if "crit_success" in tier_clean or "crit_pass" in tier_clean:
+        return "blushing, joyful smile, sparkling eyes, happy"
+    if "success" in tier_clean or "pass" in tier_clean:
+        return "calm, slight smile, confident expression, gentle gaze"
+    if "crit_fail" in tier_clean:
+        return "shocked, flustered, blushing deeply, wide eyes, embarrassed"
+    if "fail" in tier_clean:
+        return "annoyed, looking away, furrowed brow, pouting"
+
+    return "slight smile, neutral expression, looking at viewer"
+
+
+def format_pose_tags(pose_dict: Dict[str, Any], location: str = "", focal_point: str = "") -> str:
+    """Extracts posture and holding tags from actor_poses, enriched by room interaction."""
+    tags: List[str] = []
+    posture = ""
+    holding = ""
+    if isinstance(pose_dict, dict):
+        raw_sdxl_pose = pose_dict.get("sdxl_pose_tags")
+        if isinstance(raw_sdxl_pose, (list, tuple)):
+            sdxl_pose = ", ".join(str(x).strip() for x in raw_sdxl_pose if str(x or "").strip())
+        else:
+            sdxl_pose = str(raw_sdxl_pose or "").strip()
+        if sdxl_pose:
+            for _ptag in sdxl_pose.split(","):
+                _ptag_clean = _ptag.strip().lower()
+                if _ptag_clean and _ptag_clean not in tags:
+                    tags.append(_ptag_clean)
+        posture = str(pose_dict.get("posture") or "").lower().strip()
+        holding = str(pose_dict.get("holding") or "").lower().strip()
+
+    loc_focal = f"{location} {focal_point}".lower()
+
+    if posture:
+        if "seat" in posture or "sit" in posture:
+            tags.append("seated at desk" if ("class" in loc_focal or "desk" in loc_focal) else "sitting down")
+        elif "kneel" in posture:
+            tags.append("kneeling")
+        elif "lean" in posture:
+            tags.append("leaning back")
+        elif "prone" in posture or "lying" in posture:
+            tags.append("lying on back")
+        else:
+            tags.append(posture)
+    else:
+        # Dynamic contextual pose based on room focal anchors
+        if any(k in loc_focal for k in ("desk", "homeroom", "class")):
+            tags.append("seated at desk, upper body, hands on table")
+        elif any(k in loc_focal for k in ("infirmary", "clinic", "bed", "dorm", "bedroom")):
+            tags.append("sitting on edge of bed, relaxed posture, hands resting on mattress")
+        elif "window" in loc_focal:
+            tags.append("leaning against windowsill, looking at viewer")
+        elif any(k in loc_focal for k in ("rooftop", "roof", "railing", "balcony")):
+            tags.append("leaning against railing, looking at viewer")
+        elif any(k in loc_focal for k in ("hallway", "corridor", "locker")):
+            tags.append("leaning against wall, standing, casual posture")
+        else:
+            tags.append("standing, facing viewer")
+
+    if holding and holding not in ("none", "empty hands", "empty"):
+        tags.append(f"holding {holding}")
+
+    return _join_tags(tags) or "standing, facing viewer"
+
+
+def format_time_lighting_tags(
+    minute: Optional[int] = None,
+    is_indoor: bool = True,
+    time_desc: str = ""
+) -> Tuple[str, str]:
+    """
+    Derives time-of-day and dynamic lighting tags from the 24-hour simulation clock.
+    Returns (lighting_tags_string, time_phase_name).
+    """
+    try:
+        from mechanics.system.time_engine import get_time_of_day_phase
+    except Exception:
+        get_time_of_day_phase = None
+
+    safe_min = 600  # Default to 10:00 AM Morning
+    if minute is not None:
+        try:
+            safe_min = int(minute) % 1440
+        except Exception:
+            safe_min = 600
+    elif time_desc:
+        td_low = str(time_desc).lower()
+        if any(k in td_low for k in ("dawn", "early morning")):
+            safe_min = 360
+        elif "morning" in td_low:
+            safe_min = 600
+        elif "afternoon" in td_low:
+            safe_min = 840
+        elif any(k in td_low for k in ("evening", "sunset", "dusk", "twilight", "golden hour")):
+            safe_min = 1080
+        elif "midnight" in td_low:
+            safe_min = 60
+        elif "night" in td_low:
+            safe_min = 1260
+
+    phase_name = "Morning"
+    if get_time_of_day_phase:
+        try:
+            phase_name, _, _ = get_time_of_day_phase(safe_min)
+        except Exception:
+            phase_name = "Morning"
+    else:
+        if 300 <= safe_min < 480:
+            phase_name = "Early Morning"
+        elif 480 <= safe_min < 720:
+            phase_name = "Morning"
+        elif 720 <= safe_min < 1020:
+            phase_name = "Afternoon"
+        elif 1020 <= safe_min < 1200:
+            phase_name = "Evening"
+        elif 1200 <= safe_min < 1440:
+            phase_name = "Night"
+        else:
+            phase_name = "Midnight"
+
+    # Indoor vs Outdoor Lighting Specifications
+    if is_indoor:
+        if phase_name == "Early Morning":
+            tags = "indoor, soft dawn light through window, pale morning sky outside window, gentle morning shadows, early morning sunlight"
+        elif phase_name == "Morning":
+            tags = "indoor, large windows, bright morning sunlight through window, sunbeams, dust motes in sunlight, bright airy room"
+        elif phase_name == "Afternoon":
+            tags = "indoor, warm afternoon sunlight, bright room, sunlight patterns on floor, ambient daylight"
+        elif phase_name == "Evening":
+            tags = "indoor, sunset glow through blinds, golden hour light through window, warm orange rim lighting, long shadows, evening atmosphere"
+        elif phase_name == "Night":
+            tags = "indoor, dark outside window, warm interior room lights, incandescent lighting, glowing desk lamp, cozy night atmosphere"
+        else:  # Midnight
+            tags = "indoor, pitch black outside window, dim room lighting, solitary glowing lamp, deep dramatic shadows, late night stillness"
+    else:
+        if phase_name == "Early Morning":
+            tags = "early morning, dawn, sunrise, soft morning light, pale pink sky, gentle morning sun, long shadows"
+        elif phase_name == "Morning":
+            tags = "morning, bright daylight, clear sky, sunbeams, vibrant natural light, crisp morning air"
+        elif phase_name == "Afternoon":
+            tags = "afternoon, bright warm sunlight, clear blue sky, high sun, sun dappled, sunny day"
+        elif phase_name == "Evening":
+            tags = "evening, sunset, golden hour, twilight, orange sky, dusky sky, warm rim lighting, long shadows, evening glow"
+        elif phase_name == "Night":
+            tags = "night, dark sky, starry sky, crescent moon, moonlight, outdoor streetlights, glowing lights, night view"
+        else:  # Midnight
+            tags = "midnight, deep night, pitch black sky, full moon, dim moonlight, deep mysterious shadows, quiet night"
+
+    return tags, phase_name
+
+
+def format_scenery_archetype_tags(
+    location: str = "",
+    scene_title: str = "",
+    scenario: str = "",
+) -> Tuple[str, bool]:
+    """
+    Parses the full 3-tier spatial location string and scenario into rich,
+    architecturally specific Danbooru scenery tags and determines indoor vs outdoor context.
+    Returns (scenery_tags_string, is_indoor_boolean).
+    """
+    text = f"{location} {scene_title}".lower()
+
+    # Determine Outdoor vs Indoor
+    outdoor_signals = (
+        "rooftop", "roof", "courtyard", "quad", "campus grounds", "street", "sidewalk",
+        "park", "plaza", "garden", "forest", "woods", "grove", "mountain", "lake",
+        "beach", "field", "exterior", "outside", "open air", "balcony", "alley",
+        "terrace", "overlook", "crossroads", "trail", "bazaar", "market square"
+    )
+    indoor_signals = (
+        "class", "homeroom", "lab", "infirmary", "clinic", "library", "stacks",
+        "archives", "hallway", "corridor", "room", "bedroom", "dorm", "office",
+        "cafeteria", "dining", "gym", "music", "art", "dungeon", "crypt", "cell",
+        "tavern", "inn", "bar", "shop", "store", "station", "train", "cathedral",
+        "church", "throne", "vault", "interior", "counter", "booth", "den"
+    )
+
+    has_outdoor = any(sig in text for sig in outdoor_signals)
+    has_indoor = any(sig in text for sig in indoor_signals)
+
+    if has_outdoor and not has_indoor:
+        is_indoor = False
+    elif has_indoor and not has_outdoor:
+        is_indoor = True
+    elif "rooftop" in text or "courtyard" in text or "park" in text or "street" in text or "forest" in text:
+        is_indoor = False
+    else:
+        is_indoor = True  # Most narrative scenes take place in rooms
+
+    tags: List[str] = []
+
+    # --- School & Academy Archetypes ---
+    if any(k in text for k in ("chemistry", "science lab", "laboratory", "physics lab", "biology lab")):
+        tags.extend(["chemistry laboratory", "black resin lab benches", "glassware", "glass beakers", "test tubes in rack", "periodic table on wall", "fume hood", "indoor"])
+    elif any(k in text for k in ("infirmary", "nurse", "clinic", "hospital", "ward", "medical")):
+        tags.extend(["school infirmary", "medical clinic", "white partition curtains", "clinic bed with white sheets", "bedside table", "medicine cabinet", "indoor"])
+    elif any(k in text for k in ("library", "stacks", "archives", "study hall")):
+        tags.extend(["grand academy library", "towering wooden bookshelves", "endless rows of books", "polished study tables", "brass reading lamps", "vintage book spines", "indoor"])
+    elif any(k in text for k in ("student council", "headmaster", "principal", "faculty office", "executive room")):
+        tags.extend(["student council executive room", "polished mahogany conference table", "leather swivel chairs", "official documents", "wall clock", "indoor"])
+    elif any(k in text for k in ("music room", "music hall", "band room", "orchestra")):
+        tags.extend(["music classroom", "grand piano", "sheet music stands", "acoustic tiered flooring", "soundproof wall panels", "indoor"])
+    elif any(k in text for k in ("art room", "atelier", "painting studio")):
+        tags.extend(["art classroom", "wooden easels", "canvas paintings", "plaster busts", "paint-stained tables", "art supplies", "indoor"])
+    elif any(k in text for k in ("cafeteria", "canteen", "dining hall", "food court")):
+        tags.extend(["school cafeteria", "dining tables", "plastic chairs", "meal tray counter", "drink dispensers", "indoor"])
+    elif any(k in text for k in ("gymnasium", "gym", "dojo", "sports hall", "basketball court")):
+        tags.extend(["school gymnasium", "polished hardwood basketball court", "painted court lines", "folded bleachers", "basketball hoops", "indoor"])
+    elif any(k in text for k in ("locker room", "changing room", "shower room")):
+        tags.extend(["school locker room", "metal lockers", "wooden changing benches", "duffel bags", "indoor"])
+    elif any(k in text for k in ("hallway", "corridor", "stairwell", "passageway")):
+        tags.extend(["school hallway", "polished linoleum floor", "rows of lockers", "classroom sliding doors", "bulletin boards with club posters", "indoor"])
+    elif any(k in text for k in ("rooftop", "roof")):
+        tags.extend(["school rooftop", "chain-link wire fence", "open sky", "ventilation ducts", "concrete floor", "panoramic city view", "outdoor"])
+    elif any(k in text for k in ("courtyard", "quad", "campus grounds", "school yard")):
+        tags.extend(["academy courtyard", "stone paved walkways", "manicured green lawn", "stone fountain", "park benches", "flowering shrubs", "outdoor"])
+    elif any(k in text for k in ("class", "homeroom", "academy", "school")):
+        tags.extend(["school classroom", "wooden student desks", "green chalkboard", "large glass windows", "teacher's podium", "lockers at rear", "indoor"])
+
+    # --- Modern & Urban Archetypes ---
+    elif any(k in text for k in ("convenience store", "konbini", "mart")):
+        tags.extend(["convenience store interior", "brightly lit aisles", "shelves stocked with snacks and drinks", "illuminated beverage coolers", "checkout counter", "indoor"])
+    elif any(k in text for k in ("cafe", "coffee shop", "tea house")):
+        tags.extend(["cozy cafe", "wooden tables", "espresso machine on counter", "pastry display case", "chalkboard menu", "warm cafe ambiance", "indoor"])
+    elif any(k in text for k in ("train station", "station platform", "train tracks")):
+        tags.extend(["train station platform", "train tracks", "overhead signage", "yellow safety line", "commuter train", "glass waiting shelter", "outdoor"])
+    elif any(k in text for k in ("train interior", "subway car", "metro")):
+        tags.extend(["commuter train interior", "overhead hand straps", "cushioned passenger seats", "glass windows with passing city", "indoor"])
+    elif any(k in text for k in ("arcade", "game center")):
+        tags.extend(["video arcade", "glowing arcade cabinets", "neon lights", "claw machines", "colorful game screens", "indoor"])
+    elif any(k in text for k in ("bedroom", "dorm", "apartment", "living room", "personal room")):
+        tags.extend(["cozy bedroom", "neatly made bed", "warm duvet", "bedside table", "warm bedside lamp", "wardrobe", "personal study desk", "indoor"])
+    elif any(k in text for k in ("street", "sidewalk", "alleyway", "urban street")):
+        tags.extend(["city street", "pedestrian sidewalk", "asphalt road", "storefronts", "utility poles and overhead wires", "vending machines", "outdoor"])
+    elif any(k in text for k in ("park", "public plaza", "town square", "botanical garden")):
+        tags.extend(["city park", "lush green trees", "stone walking path", "park benches", "flowerbeds", "public plaza", "outdoor"])
+
+    # --- Fantasy & Medieval Archetypes ---
+    elif any(k in text for k in ("tavern", "inn", "pub", "bar")):
+        tags.extend(["fantasy medieval tavern", "sturdy oak tables", "wooden benches", "stone hearth with crackling fire", "ale mugs", "wooden barrels", "iron chandeliers", "indoor"])
+    elif any(k in text for k in ("guild hall", "guildhall", "adventurers guild")):
+        tags.extend(["adventurers guild hall", "grand wooden counter", "quest notice board with parchment flyers", "weapons mounted on wall", "guild banners", "indoor"])
+    elif any(k in text for k in ("dungeon", "crypt", "catacomb", "jail", "cell", "prison")):
+        tags.extend(["dark stone dungeon", "ancient mossy masonry", "iron-barred cells", "wall torch brackets", "chains and shackles", "damp cobblestone", "indoor"])
+    elif any(k in text for k in ("throne room", "castle", "palace", "grand hall")):
+        tags.extend(["grand palace throne room", "soaring vaulted ceiling", "stained glass arched windows", "red velvet carpet", "gilded marble pillars", "ornate chandeliers", "indoor"])
+    elif any(k in text for k in ("cathedral", "church", "chapel", "temple", "sanctuary")):
+        tags.extend(["gothic cathedral", "towering stained glass windows", "wooden pews", "high stone arches", "altar", "burning votive candles", "indoor"])
+    elif any(k in text for k in ("blacksmith", "forge", "armory")):
+        tags.extend(["blacksmith forge", "glowing hot coals", "heavy anvil", "forging hammers", "weapon racks", "whetstones", "indoor"])
+    elif any(k in text for k in ("alchemy", "apothecary", "herbalist")):
+        tags.extend(["alchemy apothecary", "glass flasks with glowing colored potions", "dried herbs hanging from ceiling", "brass scales", "mortar and pestle", "wooden apothecary drawers", "indoor"])
+    elif any(k in text for k in ("forest", "woods", "grove", "deepwood")):
+        tags.extend(["ancient enchanted forest", "towering moss-covered trees", "winding dirt pathway", "lush ferns", "dense forest canopy", "outdoor"])
+    elif any(k in text for k in ("cavern", "cave", "grotto")):
+        tags.extend(["natural underground cavern", "jagged stalactites", "glowing crystal formations", "underground pool", "damp rock walls", "indoor"])
+    elif any(k in text for k in ("ruins", "shrine", "monument")):
+        tags.extend(["ancient stone ruins", "overgrown ivy", "crumbling pillars", "weathered stone altar", "ancient stone engravings", "outdoor"])
+    elif any(k in text for k in ("market", "bazaar", "marketplace")):
+        tags.extend(["bustling fantasy marketplace", "colorful fabric awnings", "merchant wooden stalls", "crates of fruits and spices", "cobblestone plaza", "outdoor"])
+
+    # --- Cyberpunk & Sci-Fi Archetypes ---
+    elif any(k in text for k in ("cyberpunk", "neon alley", "back alley")):
+        tags.extend(["cyberpunk neon city", "glowing holographic signs in kanji", "rain-slicked asphalt with reflections", "steam vents", "tangled cables overhead", "outdoor"])
+    elif any(k in text for k in ("server room", "data center", "hacker den", "mainframe")):
+        tags.extend(["high-tech server room", "glowing LED server racks", "fiber optic cables", "holographic monitor arrays", "terminal consoles", "indoor"])
+    elif any(k in text for k in ("spaceship", "bridge", "cockpit", "command deck")):
+        tags.extend(["spaceship command bridge", "panoramic starfield viewport", "holographic navigation displays", "glowing instrument consoles", "indoor"])
+
+    # Fallbacks
+    else:
+        if is_indoor:
+            tags.extend(["detailed interior background", "architectural details", "decorative wall moldings", "ambient indoor lighting", "indoor"])
+        else:
+            tags.extend(["detailed outdoor scenery", "scenic landscape", "horizon view", "open air", "architectural backdrop", "outdoor"])
+
+    return _join_tags(tags), is_indoor
+
+
+def format_scenery_tags(location: str = "", scene_title: str = "") -> str:
+    """Backward-compatible wrapper returning scenery tags for location/scene_title."""
+    tags, _ = format_scenery_archetype_tags(location=location, scene_title=scene_title)
+    return tags
+
+
+def format_props_tags(
+    props_data: Any,
+    focal_point: str = "",
+    max_props: int = 3
+) -> str:
+    """Extracts and formats active interactive room props and focal anchors into Danbooru tags."""
+    tags: List[str] = []
+
+    # 1. Focal point anchor (prioritized first)
+    fp_clean = (focal_point or "").strip().lower()
+    if fp_clean and "outside the locked entrance" not in fp_clean:
+        if "desk" in fp_clean:
+            tags.append("wooden student desk, open textbook, notebook, stationery")
+        elif any(k in fp_clean for k in ("podium", "lectern")):
+            tags.append("teacher's podium, wooden lectern")
+        elif "window" in fp_clean:
+            tags.append("standing by window, window frame, curtains")
+        elif "bed" in fp_clean:
+            tags.append("sitting on bed, duvet, pillows")
+        elif "counter" in fp_clean:
+            tags.append("at counter, bar stools")
+        elif "fountain" in fp_clean:
+            tags.append("stone fountain, water basin")
+        elif any(k in fp_clean for k in ("railing", "fence")):
+            tags.append("at chain-link fence railing")
+        elif any(k in fp_clean for k in ("bookshelf", "bookshelves", "book aisle")):
+            tags.append("tall bookshelves with books, library aisle")
+        elif any(k in fp_clean for k in ("sofa", "couch", "booth")):
+            tags.append("cushioned booth seating, sofa")
+        elif "locker" in fp_clean:
+            tags.append("metal lockers, corridor wall")
+        elif "vending" in fp_clean:
+            tags.append("illuminated vending machines")
+        elif "bleacher" in fp_clean:
+            tags.append("wooden bleachers, gymnasium benches")
+        elif "curtain" in fp_clean:
+            tags.append("drawn privacy curtains")
+        elif "table" in fp_clean:
+            tags.append("wooden table, tabletop details")
+        else:
+            clean_fp = _clean_tag(fp_clean.replace("behind the ", "").replace("under the ", "").replace("the ", ""))
+            if clean_fp and len(clean_fp) < 40:
+                tags.append(clean_fp)
+
+    # 2. Extract prop names
+    extracted_names: List[str] = []
+    if isinstance(props_data, dict):
+        extracted_names = [str(k) for k in props_data.keys()]
+    elif isinstance(props_data, list):
+        for item in props_data:
+            if isinstance(item, dict) and item.get("name"):
+                extracted_names.append(str(item["name"]))
+            elif isinstance(item, str) and item.strip():
+                extracted_names.append(item.strip())
+
+    PROP_MAPPINGS = {
+        "desk": "wooden desks, stationery, scattered papers",
+        "chalkboard": "green chalkboard with notes, chalk dust",
+        "whiteboard": "whiteboard with markers",
+        "bulletin": "cork bulletin board with flyers and club posters",
+        "locker": "metal lockers",
+        "podium": "teacher's wooden podium",
+        "bookshelf": "tall bookshelves with books",
+        "books": "stacks of books, open textbook",
+        "microscope": "microscope, glassware",
+        "flask": "chemical flasks, test tubes",
+        "curtain": "fluttering window curtains",
+        "bed": "neatly made bed, white sheets",
+        "couch": "leather sofa",
+        "sofa": "leather sofa",
+        "hearth": "stone fireplace, crackling fire",
+        "fireplace": "stone fireplace, fire",
+        "torch": "flickering wall torches",
+        "candle": "glowing candles, candelabra",
+        "mug": "wooden mugs, ale tankards",
+        "piano": "grand piano",
+        "easel": "wooden art easel, canvas",
+        "barrel": "wooden barrels",
+        "crate": "wooden storage crates",
+        "fountain": "carved stone fountain",
+        "bench": "wooden park bench",
+        "statue": "carved stone statue",
+        "altar": "stone ritual altar",
+        "cage": "iron-barred cage",
+        "shackle": "chains and shackles",
+        "terminal": "glowing computer terminal, monitor",
+        "server": "server rack with flashing LED lights",
+        "vending": "illuminated vending machines",
+    }
+
+    added_count = 0
+    for name in extracted_names:
+        if added_count >= max_props:
+            break
+        nl = name.lower()
+        if any(ign in nl for ign in ("entrance", "door", "exit", "cubbies", "hall")):
+            continue
+        matched_tag = None
+        for kw, tag in PROP_MAPPINGS.items():
+            if kw in nl:
+                matched_tag = tag
+                break
+        if matched_tag and matched_tag not in tags:
+            tags.append(matched_tag)
+            added_count += 1
+        elif not matched_tag and len(nl) < 25 and added_count < max_props:
+            clean_p = _clean_tag(nl.replace("the ", "").replace("a ", ""))
+            if clean_p and clean_p not in tags:
+                tags.append(clean_p)
+                added_count += 1
+
+    return _join_tags(tags)
+
+
+def format_weather_and_atmosphere_tags(
+    session: Dict[str, Any],
+    outcome: Dict[str, Any],
+    is_indoor: bool,
+    time_phase: str
+) -> str:
+    """Extracts weather, seasonal cues, and ambient atmospheric particles."""
+    tags: List[str] = []
+    text_corpus = f"{outcome.get('scene_title', '')} {outcome.get('narrative', '')} {session.get('weather', '')} {session.get('season', '')}".lower()
+
+    if "rain" in text_corpus:
+        if is_indoor:
+            tags.append("rain, raindrops on window, rain reflections on glass, wet windowsill, moody rain atmosphere")
+        else:
+            tags.append("rain, falling raindrops, wet pavement, puddles with reflections, overcast sky")
+    elif "snow" in text_corpus:
+        if is_indoor:
+            tags.append("frost on window glass, snow outside window, winter chill, cozy warm indoor")
+        else:
+            tags.append("falling snowflakes, snow covered ground, winter atmosphere, cold breath, overcast winter sky")
+    elif "spring" in text_corpus or "sakura" in text_corpus or "cherry blossom" in text_corpus:
+        tags.append("falling cherry blossom petals, sakura petals drifting, gentle spring breeze")
+    elif "autumn" in text_corpus or "fall" in text_corpus:
+        tags.append("falling autumn leaves, golden ginkgo leaves, crisp autumn air")
+    else:
+        # Default scenario ambient particles
+        scen = str(session.get("scenario", "")).lower()
+        if "fantasy" in scen:
+            tags.append("floating glowing motes, subtle light particles")
+        elif "cyber" in scen:
+            tags.append("neon glow reflections, faint steam, futuristic haze")
+        elif is_indoor and time_phase in ("Morning", "Afternoon", "Early Morning"):
+            tags.append("floating dust motes in sunlight, soft light rays")
+        elif not is_indoor:
+            tags.append("gentle breeze, tranquil air")
+
+    return _join_tags(tags)
+
+
+def format_mood_tags(
+    action: Dict[str, Any],
+    outcome: Dict[str, Any],
+    is_intimate: bool = False,
+    is_combat: bool = False
+) -> str:
+    """Maps turn action, emotional intent, and check tier to visual mood and lighting tone."""
+    if is_intimate:
+        return "intimate atmosphere, romantic mood, soft warm lighting, delicate highlights, dreamy ambiance"
+    if is_combat:
+        return "dynamic lighting, dramatic high-contrast shadows, intense atmosphere, action scene, sparks, cinematic tension"
+
+    intent = str(action.get("intent") or "").lower()
+    if intent in ("stealth_covert", "eavesdrop", "pickpocket", "hide"):
+        return "dim lighting, deep shadows, moody chiaroscuro, suspenseful atmosphere, muted colors"
+
+    check = action.get("check")
+    tier = getattr(check, "tier", None) or (check.get("tier") if isinstance(check, dict) else None) or action.get("tier", "")
+    tier_clean = str(tier).lower()
+    if "crit_success" in tier_clean or "crit_pass" in tier_clean:
+        return "warm radiant lighting, cheerful atmosphere, bright highlights, uplifting mood"
+    if "crit_fail" in tier_clean:
+        return "dramatic shadows, high contrast, tense atmosphere, cinematic gloom"
+
+    return "peaceful atmosphere, clean lighting, clear details"
+
+
+def _get_npc_profile(session_id: int, npc_name: str, session: Dict[str, Any]) -> Dict[str, Any]:
+    """Retrieves or builds the NPC profile dict from DB contacts, world roster, or session current_npcs."""
+    clean_name = str(npc_name or "").strip()
+    profile = {"name": clean_name}
+
+    # 1. Check session current_npcs
+    curr_npcs = session.get("current_npcs") or []
+    for entry in curr_npcs:
+        if isinstance(entry, dict) and entry.get("name") and entry["name"].strip().lower() == clean_name.lower():
+            profile.update(entry)
+            _e_ag = _resolve_profile_age_group(entry)
+            if _e_ag and not profile.get("age_group"):
+                profile["age_group"] = _e_ag
+            break
+
+    # 2. Check DB contacts and world_roster fallback
+    if session_id:
+        try:
+            contact = db.get_contact(session_id, clean_name)
+            if contact:
+                if not profile.get("race") and contact.get("race"):
+                    profile["race"] = contact["race"]
+                if not profile.get("gender") and contact.get("gender"):
+                    profile["gender"] = contact["gender"]
+                if not profile.get("species") and contact.get("species"):
+                    profile["species"] = contact["species"]
+                if contact.get("appearance"):
+                    p_app = dict(profile.get("appearance") or {})
+                    p_app.update(contact["appearance"])
+                    profile["appearance"] = p_app
+                if not profile.get("description") and contact.get("basic_info"):
+                    profile["description"] = contact["basic_info"].get("description", "")
+                if not profile.get("age_group"):
+                    _c_ag = _resolve_profile_age_group(contact)
+                    if _c_ag:
+                        profile["age_group"] = _c_ag
+        except Exception as e:
+            logger.debug("Failed to fetch contact for %s: %s", clean_name, e)
+
+        try:
+            roster_row = db.get_world_roster_npc(session_id, clean_name)
+            if roster_row:
+                if not profile.get("race") and roster_row.get("race"):
+                    profile["race"] = roster_row["race"]
+                if not profile.get("gender") and roster_row.get("gender"):
+                    profile["gender"] = roster_row["gender"]
+                if not profile.get("species") and roster_row.get("species"):
+                    profile["species"] = roster_row["species"]
+                if not profile.get("role") and roster_row.get("role"):
+                    profile["role"] = roster_row["role"]
+                if isinstance(roster_row.get("appearance"), dict) and roster_row["appearance"]:
+                    p_app = dict(profile.get("appearance") or {})
+                    for _ak, _av in roster_row["appearance"].items():
+                        if _ak not in p_app or not p_app.get(_ak):
+                            p_app[_ak] = _av
+                    profile["appearance"] = p_app
+                _r_basic = roster_row.get("basic_info") if isinstance(roster_row.get("basic_info"), dict) else {}
+                if not profile.get("description") and _r_basic.get("description"):
+                    profile["description"] = _r_basic.get("description", "")
+                if not profile.get("age_group"):
+                    _r_ag = _resolve_profile_age_group(roster_row)
+                    if _r_ag:
+                        profile["age_group"] = _r_ag
+        except Exception as e:
+            logger.debug("Failed to fetch world_roster NPC for %s: %s", clean_name, e)
+
+    return profile
+
+
+def compose_turn_image_prompt(
+    session: Dict[str, Any],
+    outcome: Optional[Dict[str, Any]] = None,
+    action: Optional[Dict[str, Any]] = None,
+) -> ComposedImagePrompt:
+    """
+    Main entry point for assembling the SDXL / Illustrious prompt and resolution for a turn.
+    Dynamically blends location archetype, active room props, time-of-day clock lighting,
+    weather particles, and atmospheric mood.
+    """
+    outcome = outcome or {}
+    action = action or {}
+    session_id = session.get("id") or 0
+    scen_key = session.get("scenario", "fantasy")
+    style_tags = SCENARIO_STYLE_TOKENS.get(scen_key, DEFAULT_STYLE_TOKENS)
+
+    # 1. Spatial Location & Archetype
+    location = outcome.get("location") or session.get("current_location") or ""
+    scene_title = outcome.get("scene_title") or session.get("scene_title") or ""
+    focal_point = outcome.get("focal_point") or session.get("focal_point") or ""
+    if not focal_point and isinstance(session.get("scene_stage_state"), dict):
+        p_ancs = session["scene_stage_state"].get("player_anchors")
+        if isinstance(p_ancs, dict):
+            for _anc in p_ancs.values():
+                if isinstance(_anc, dict) and _anc.get("focal_point"):
+                    focal_point = str(_anc["focal_point"])
+                    break
+    scenery_archetype_tags, is_indoor = format_scenery_archetype_tags(
+        location=location,
+        scene_title=scene_title,
+        scenario=scen_key
+    )
+
+    # 2. In-Game 24-Hour Clock & Lighting
+    curr_min = outcome.get("current_minute") or session.get("current_minute")
+    time_desc = str(outcome.get("time_of_day") or session.get("time_of_day") or session.get("formatted_time") or "")
+    time_lighting_tags, time_phase = format_time_lighting_tags(
+        minute=curr_min,
+        is_indoor=is_indoor,
+        time_desc=time_desc
+    )
+
+    # 3. Active Room Props & Focal Anchors
+    physical_state = outcome.get("_physical_state") or session.get("physical_state") or {}
+    raw_props = outcome.get("props") or (physical_state.get("props") if isinstance(physical_state, dict) else None) or session.get("props")
+    curr_nid_img = str(outcome.get("current_node_id") or session.get("current_node_id") or "").strip()
+    if not raw_props and (curr_nid_img or location):
+        try:
+            from mechanics.world.locations.seeds import get_detailed_node_props, get_room_contextual_props
+            if curr_nid_img:
+                raw_props = get_detailed_node_props(int(session_id or 0), curr_nid_img, scenario_key=scen_key)
+            else:
+                raw_props = get_room_contextual_props(location)
+        except Exception:
+            raw_props = None
+    props_tags = format_props_tags(props_data=raw_props, focal_point=focal_point, max_props=3)
+
+    # 4. Weather, Seasonal Particles & Atmospheric Dust
+    weather_tags = format_weather_and_atmosphere_tags(
+        session=session,
+        outcome=outcome,
+        is_indoor=is_indoor,
+        time_phase=time_phase
+    )
+
+    # 5. Scene Emotional Mood & Lighting Highlights
+    act_intent = str(action.get("intent") or "").lower()
+    act_sub_intent = str(action.get("sub_intent") or "").lower()
+    is_intimate = (
+        act_intent == "intimate_act"
+        or any(k in act_sub_intent for k in ("kiss", "foreplay", "oral", "intercourse", "aftercare"))
+        or bool(outcome.get("intimate_update"))
+    )
+    nearby_enemies = outcome.get("nearby_enemies") or session.get("nearby_enemies") or []
+    mood_tags = format_mood_tags(
+        action=action,
+        outcome=outcome,
+        is_intimate=is_intimate,
+        is_combat=bool(nearby_enemies)
+    )
+
+    # 6. Authored Starting Hook Visual Cues
+    opening_cues = str(outcome.get("visual_cues") or session.get("opening_visual_cues") or "").strip()
+
+    # Full Combined Environmental Block
+    environment_tags = _join_tags(
+        scenery_archetype_tags,
+        props_tags,
+        time_lighting_tags,
+        weather_tags,
+        mood_tags,
+        opening_cues
+    )
+
+    # 7. Check tier & Action Context
+    check = action.get("check")
+    check_tier = getattr(check, "tier", None) or (check.get("tier") if isinstance(check, dict) else None) or action.get("tier", "")
+
+    # Combat Check (Monster / Enemy Confrontation)
+    if nearby_enemies:
+        enemy = nearby_enemies[0]
+        e_name = enemy.get("name", "Enemy") if isinstance(enemy, dict) else str(enemy)
+        e_species = _clean_tag(e_name.replace("Warrior", "").replace("Scout", "").replace("Leader", ""))
+        combat_camera = "dynamic combat angle, medium shot, action camera, dramatic depth of field, key visual"
+        pact_cast_tags_str = ""
+        if isinstance(action, dict) and (action.get("is_pact_skill") or str(action.get("spell_id") or "").startswith("pact_")):
+            try:
+                from mechanics.magic.pacts import collect_pact_sdxl_tags
+                _meta_img = action.get("_pact_cast_meta") if isinstance(action.get("_pact_cast_meta"), dict) else {}
+                _pid_img = str(_meta_img.get("patron_id") or action.get("patron_id") or "")
+                if _pid_img:
+                    pact_cast_tags_str = ", ".join(
+                        collect_pact_sdxl_tags(
+                            [{"patron_id": _pid_img, "tier": action.get("pact_tier", 1), "status": "active"}],
+                            active_cast_patron_id=_pid_img,
+                            scenario_or_key=scen_key,
+                        )
+                    )
+            except Exception:
+                pact_cast_tags_str = ""
+        combat_prompt = _join_tags(
+            BASE_QUALITY_TOKENS,
+            style_tags,
+            "1monster, combat scene, battle stance",
+            f"{e_species}, glowing eyes, aggressive expression, snarling",
+            "wielding weapon, action pose",
+            pact_cast_tags_str,
+            combat_camera,
+            environment_tags
+        )
+        return ComposedImagePrompt(
+            prompt=combat_prompt,
+            negative_prompt=DEFAULT_NEGATIVE_PROMPT,
+            size=DIMENSION_WIDE,
+            orientation="wide",
+            character_count=1
+        )
+
+    # Determine NPCs in the scene (excluding player)
+    dialogue_partner = outcome.get("dialogue_partner") or session.get("dialogue_partner")
+    npcs_present = outcome.get("npcs_present") or session.get("current_npcs") or []
+    raw_npc_names: List[str] = []
+
+    if dialogue_partner:
+        raw_npc_names.append(dialogue_partner)
+    for n in npcs_present:
+        n_name = n.get("name") if isinstance(n, dict) else str(n)
+        if n_name and n_name not in raw_npc_names:
+            raw_npc_names.append(n_name)
+
+    # Filter out player name / invalid entries
+    actor_char = action.get("char") or action.get("character") or {}
+    player_name = (actor_char.get("name") if isinstance(actor_char, dict) else "") or "adventurer"
+    valid_npcs = [
+        name for name in raw_npc_names
+        if name and name.lower() not in (player_name.lower(), "you", "party", "none", "null")
+    ]
+
+    actor_poses = outcome.get("actor_poses") or {}
+    actor_clothes = physical_state.get("actors", {}) if isinstance(physical_state, dict) else {}
+
+    # Case 0: No NPCs present -> Pure Scenery (Wide)
+    if not valid_npcs:
+        camera_tags = "wide angle, landscape orientation, establishing shot, highly detailed environment, depth of field, atmospheric perspective, rich architectural details, key visual"
+        scene_prompt = _join_tags(
+            BASE_QUALITY_TOKENS,
+            style_tags,
+            "scenery, no humans, landscape",
+            environment_tags,
+            camera_tags
+        )
+        return ComposedImagePrompt(
+            prompt=scene_prompt,
+            negative_prompt=DEFAULT_NEGATIVE_PROMPT,
+            size=DIMENSION_WIDE,
+            orientation="wide",
+            character_count=0
+        )
+
+    # Case 1: Exactly 1 NPC (or 1 focal NPC with no active partner) -> Portrait (832x1216)
+    if len(valid_npcs) == 1:
+        focal_name = valid_npcs[0]
+        profile = _get_npc_profile(session_id, focal_name, session)
+        _f_actor = actor_clothes.get(focal_name, {})
+        profile["_clothing_state"] = _f_actor.get("clothing", {})
+        profile["_active_outfit_preset"] = _f_actor.get("active_outfit_preset", "")
+
+        has_child_focal = is_child_age_group(_resolve_profile_age_group(profile))
+        eff_intimate = False if has_child_focal else is_intimate
+        eff_env = environment_tags
+        if has_child_focal:
+            eff_mood = format_mood_tags(
+                action=action,
+                outcome=outcome,
+                is_intimate=False,
+                is_combat=bool(nearby_enemies),
+            )
+            eff_env = _strip_child_nsfw_tags(
+                _join_tags(
+                    scenery_archetype_tags,
+                    props_tags,
+                    time_lighting_tags,
+                    weather_tags,
+                    eff_mood,
+                    opening_cues,
+                )
+            )
+
+        gender_raw = str(profile.get("gender") or "female").lower()
+        if str(profile.get("race") or "").strip().lower() in ("kitsune:myobu_fox", "ghoul:canid"):
+            gender_tag = "1animal, no humans"
+        else:
+            gender_tag = "1girl" if gender_raw in ("female", "f", "woman", "girl") else "1boy"
+        app_tags = format_npc_appearance_tags(profile, intimate_context=eff_intimate)
+        expr_tags = format_expression_tags(check_tier, action.get("label", ""), intimate_context=eff_intimate)
+        pose_tags = format_pose_tags(actor_poses.get(focal_name, {}), location=location, focal_point=focal_point)
+        camera_tags = "medium shot, upper body, facing viewer, eye level, looking at viewer, shallow depth of field, blurry background, bokeh, cinematic lighting, key visual"
+
+        solo_prompt = _join_tags(
+            BASE_QUALITY_TOKENS,
+            style_tags,
+            gender_tag,
+            app_tags,
+            expr_tags,
+            pose_tags,
+            camera_tags,
+            eff_env,
+        )
+        eff_neg = DEFAULT_NEGATIVE_PROMPT
+        if has_child_focal:
+            solo_prompt = _strip_child_nsfw_tags(solo_prompt)
+            eff_neg = _join_tags(DEFAULT_NEGATIVE_PROMPT, _CHILD_NEGATIVE_EXTRA)
+        return ComposedImagePrompt(
+            prompt=solo_prompt,
+            negative_prompt=eff_neg,
+            size=DIMENSION_PORTRAIT,
+            orientation="portrait",
+            focal_npc=focal_name,
+            character_count=1
+        )
+
+    # Case 2: Multi-character (2+ NPCs) -> Wide (1216x832) using Strategy B (BREAK) + Strategy C (Cap at 2)
+    npc1_name, npc2_name = valid_npcs[0], valid_npcs[1]
+    p1 = _get_npc_profile(session_id, npc1_name, session)
+    p2 = _get_npc_profile(session_id, npc2_name, session)
+    _a1 = actor_clothes.get(npc1_name, {})
+    _a2 = actor_clothes.get(npc2_name, {})
+    p1["_clothing_state"] = _a1.get("clothing", {})
+    p2["_clothing_state"] = _a2.get("clothing", {})
+    p1["_active_outfit_preset"] = _a1.get("active_outfit_preset", "")
+    p2["_active_outfit_preset"] = _a2.get("active_outfit_preset", "")
+
+    has_child_focal = (
+        is_child_age_group(_resolve_profile_age_group(p1))
+        or is_child_age_group(_resolve_profile_age_group(p2))
+        or any(
+            is_child_age_group(_resolve_profile_age_group(_get_npc_profile(session_id, _vn, session)))
+            for _vn in valid_npcs[2:]
+        )
+    )
+    eff_intimate = False if has_child_focal else is_intimate
+    eff_env = environment_tags
+    if has_child_focal:
+        eff_mood = format_mood_tags(
+            action=action,
+            outcome=outcome,
+            is_intimate=False,
+            is_combat=bool(nearby_enemies),
+        )
+        eff_env = _strip_child_nsfw_tags(
+            _join_tags(
+                scenery_archetype_tags,
+                props_tags,
+                time_lighting_tags,
+                weather_tags,
+                eff_mood,
+                opening_cues,
+            )
+        )
+
+    g1 = "girl" if str(p1.get("gender", "female")).lower() in ("female", "f", "woman", "girl") else "boy"
+    g2 = "girl" if str(p2.get("gender", "female")).lower() in ("female", "f", "woman", "girl") else "boy"
+
+    if g1 == "girl" and g2 == "girl":
+        count_tag = "2girls"
+    elif g1 == "boy" and g2 == "boy":
+        count_tag = "2boys"
+    else:
+        count_tag = "1boy, 1girl"
+
+    app1 = format_npc_appearance_tags(p1, intimate_context=eff_intimate)
+    app2 = format_npc_appearance_tags(p2, intimate_context=eff_intimate)
+    expr1 = format_expression_tags(check_tier, action.get("label", ""), intimate_context=eff_intimate)
+    expr2 = "gentle smile, calm, looking at viewer"
+    pose1 = format_pose_tags(actor_poses.get(npc1_name, {}), location=location, focal_point=focal_point)
+    pose2 = format_pose_tags(actor_poses.get(npc2_name, {}), location=location, focal_point=focal_point)
+
+    height_diff_tag = ""
+    if (
+        str(p1.get("race") or "").strip().lower() not in ("kitsune:myobu_fox", "ghoul:canid")
+        and str(p2.get("race") or "").strip().lower() not in ("kitsune:myobu_fox", "ghoul:canid")
+    ):
+        _app1_dict = p1.get("appearance") if isinstance(p1.get("appearance"), dict) else {}
+        _app2_dict = p2.get("appearance") if isinstance(p2.get("appearance"), dict) else {}
+        _raw_s1 = _app1_dict.get("stature") or _app1_dict.get("height") or ""
+        _raw_s2 = _app2_dict.get("stature") or _app2_dict.get("height") or ""
+        if _raw_s1 or _raw_s2:
+            _rank_map = {"miniature": 1, "short": 2, "below_average": 3, "average": 4, "tall": 5, "towering": 6}
+            _r1 = _rank_map.get(normalize_stature_tier(str(_raw_s1 or "average")), 4)
+            _r2 = _rank_map.get(normalize_stature_tier(str(_raw_s2 or "average")), 4)
+            if _r1 - _r2 >= 2:
+                height_diff_tag = "height difference"
+                if "tall" not in [t.strip().lower() for t in app1.split(",")]:
+                    app1 = _join_tags(app1, "tall")
+                if "short" not in [t.strip().lower() for t in app2.split(",")]:
+                    app2 = _join_tags(app2, "short")
+            elif _r2 - _r1 >= 2:
+                height_diff_tag = "height difference"
+                if "short" not in [t.strip().lower() for t in app1.split(",")]:
+                    app1 = _join_tags(app1, "short")
+                if "tall" not in [t.strip().lower() for t in app2.split(",")]:
+                    app2 = _join_tags(app2, "tall")
+
+    camera_tags = "talking to each other, medium shot, cowboy shot, shallow depth of field, slight bokeh, cinematic composition, key visual"
+    extra_ambient = "students in background, ambient crowd" if len(valid_npcs) > 2 else ""
+    if height_diff_tag:
+        count_tag = _join_tags(count_tag, height_diff_tag)
+
+    header_tags = _join_tags(
+        BASE_QUALITY_TOKENS,
+        style_tags,
+        count_tag,
+        camera_tags,
+        eff_env,
+        extra_ambient
+    )
+    multi_prompt = (
+        f"{header_tags}, BREAK, "
+        f"{g1} on the left, {app1}, {expr1}, {pose1}, BREAK, "
+        f"{g2} on the right, {app2}, {expr2}, {pose2}"
+    )
+    eff_neg = DEFAULT_NEGATIVE_PROMPT
+    if has_child_focal:
+        multi_prompt = _strip_child_nsfw_tags(multi_prompt)
+        eff_neg = _join_tags(DEFAULT_NEGATIVE_PROMPT, _CHILD_NEGATIVE_EXTRA)
+
+    return ComposedImagePrompt(
+        prompt=multi_prompt,
+        negative_prompt=eff_neg,
+        size=DIMENSION_WIDE,
+        orientation="wide",
+        focal_npc=npc1_name,
+        character_count=len(valid_npcs)
+    )
+
+
+def _sanitize_phone_caption_cues(caption: str) -> str:
+    """Extracts clean visual cues from a DM photo caption without leaking brackets or internal tags."""
+    raw = str(caption or "").strip()
+    if not raw:
+        return ""
+    raw = re.sub(r"\[(?:Attached|ITEM_JSON|GEAR_JSON|SPELLBOOK_JSON|DIGITAL_JSON)[^\]]*\]", " ", raw, flags=re.IGNORECASE)
+    raw = re.sub(r"<ref\b[^>]*>(.*?)</ref>", r"\1", raw, flags=re.IGNORECASE | re.DOTALL)
+    raw = re.sub(r"\b(?:HP|MP|DC|XP)\s*[:=]?\s*\d+(?:/\d+)?", " ", raw, flags=re.IGNORECASE)
+    raw = re.sub(r"[\[\]{}]", " ", raw)
+    raw = re.sub(r"\s+", " ", raw).strip(" .,:;\"'")
+    if not raw:
+        return ""
+    if len(raw) > 180:
+        raw = raw[:180].rsplit(" ", 1)[0].strip()
+    return raw
+
+
+def compose_phone_media_prompt(
+    session: Mapping[str, Any],
+    contact: Optional[Mapping[str, Any]] = None,
+    *,
+    media_type: str = "photo",
+    caption: str = "",
+    contact_name: str = "",
+) -> ComposedImagePrompt:
+    """Composes a deterministic 832x1216 portrait prompt for an NPC-sent smartphone DM photo or video thumbnail."""
+    sess_dict = dict(session or {})
+    session_id = int(sess_dict.get("id") or 0)
+    scen_key = str(sess_dict.get("scenario") or "fantasy")
+    style_tags = SCENARIO_STYLE_TOKENS.get(scen_key, DEFAULT_STYLE_TOKENS)
+
+    m_low = str(media_type or "photo").lower()
+    intimate_context = ("nsfw" in m_low) or ("intimate" in m_low)
+    is_video = "video" in m_low
+
+    contact_dict = dict(contact or {})
+    resolved_name = str(
+        contact_name
+        or contact_dict.get("name")
+        or contact_dict.get("npc_id")
+        or "Contact"
+    ).strip()
+
+    profile = _get_npc_profile(session_id, resolved_name, sess_dict)
+    for key in ("race", "gender", "species", "role", "age_group", "pact_id", "pact_tier"):
+        if contact_dict.get(key) and not profile.get(key):
+            profile[key] = contact_dict[key]
+    if isinstance(contact_dict.get("appearance"), Mapping):
+        merged_app = dict(profile.get("appearance") or {})
+        merged_app.update(contact_dict["appearance"])
+        profile["appearance"] = merged_app
+    b_info = contact_dict.get("basic_info")
+    if isinstance(b_info, Mapping):
+        for b_key in ("race", "gender", "species", "description", "role", "age_group"):
+            if b_info.get(b_key) and not profile.get(b_key):
+                profile[b_key] = b_info.get(b_key)
+        if isinstance(b_info.get("appearance"), Mapping):
+            merged_app = dict(profile.get("appearance") or {})
+            merged_app.update(b_info["appearance"])
+            profile["appearance"] = merged_app
+    profile["_scenario"] = scen_key
+
+    is_child_contact = is_child_age_group(_resolve_profile_age_group(profile))
+    if is_child_contact:
+        intimate_context = False
+
+    gender_raw = str(profile.get("gender") or "female").strip().lower()
+    if str(profile.get("race") or "").strip().lower() in ("kitsune:myobu_fox", "ghoul:canid"):
+        gender_tag = "1animal, no humans"
+    elif gender_raw in ("male", "m", "man", "boy"):
+        gender_tag = "1boy"
+    else:
+        gender_tag = "1girl"
+
+    app_tags = format_npc_appearance_tags(profile, intimate_context=intimate_context)
+    framing_tags = (
+        "solo, candid video still, handheld camera angle, upper body, looking at viewer, portrait framing"
+        if is_video
+        else "solo, smartphone selfie, candid portrait, upper body, looking at viewer, portrait framing"
+    )
+    mood_tags = (
+        "nsfw, suggestive, intimate lighting, soft bedroom glow, alluring expression"
+        if intimate_context
+        else "sfw, natural expression, warm smile, shallow depth of field, soft bokeh"
+    )
+
+    curr_min = sess_dict.get("current_minute")
+    time_desc = str(sess_dict.get("time_of_day") or sess_dict.get("formatted_time") or "")
+    time_lighting_tags, _ = format_time_lighting_tags(
+        minute=curr_min,
+        is_indoor=False,
+        time_desc=time_desc,
+    )
+    caption_cues = _sanitize_phone_caption_cues(caption)
+    if is_child_contact:
+        caption_cues = _strip_child_nsfw_tags(caption_cues)
+
+    prompt = _join_tags(
+        BASE_QUALITY_TOKENS,
+        style_tags,
+        gender_tag,
+        app_tags,
+        framing_tags,
+        mood_tags,
+        time_lighting_tags,
+        caption_cues,
+    )
+    if is_child_contact:
+        prompt = _strip_child_nsfw_tags(prompt)
+    negative_prompt = _join_tags(
+        DEFAULT_NEGATIVE_PROMPT,
+        "phone frame, smartphone bezel, ui, status bar, text overlay",
+        _CHILD_NEGATIVE_EXTRA if is_child_contact else ("" if intimate_context else "nsfw, nude, nipples, explicit"),
+    )
+    return ComposedImagePrompt(
+        prompt=prompt,
+        negative_prompt=negative_prompt,
+        size=DIMENSION_PORTRAIT,
+        orientation="portrait",
+        focal_npc=resolved_name,
+        character_count=1,
+    )

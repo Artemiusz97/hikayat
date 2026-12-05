@@ -1,0 +1,147 @@
+{
+  "loc_cult_sanctum_hq": {
+    "site_id": "loc_cult_sanctum_hq",
+    "zone_id": "zone_undercity",
+    "parent_facility_id": null,
+    "name": "The Crimson Veil Inner Sanctum",
+    "site_type": "hostile_hq",
+    "threat_grade": 4,
+    "threat_grade_roman": "IV",
+    "element": "aether",
+    "horror_subgenre": "Occult Sacrifice Stronghold",
+    "ahs_night_only": false,
+    "turn1_grace": false,
+    "entrance_id": "sub_cult_entrance",
+    "deepest_id": "sub_cult_sanctum",
+    "sub_ids": [
+      "sub_cult_entrance",
+      "sub_cult_cloister",
+      "sub_cult_altar",
+      "sub_cult_cells",
+      "sub_cult_reliquary",
+      "sub_cult_sanctum",
+      "sub_cult_armory",
+      "sub_cult_vestments",
+      "sub_cult_apotheca",
+      "sub_cult_quarters"
+    ],
+    "name_keywords": [
+      "crimson veil",
+      "cult sanctum",
+      "sacrificial altar",
+      "abyssal breach sanctum"
+    ],
+    "base_horror_sensory": "Coppery ritual smoke hangs thick across basalt catacombs beneath the city. Chanted cadences thrum straight through boot soles while sacrificial sigils bleed faint violet heat that sharpens cultist invocations and bleeds intruders' mental focus.",
+    "gore_horror_sensory": "Freshly emptied brass drain gutters snake dark blood slowly out from caged holding cells toward the central altar pit, while skinned ritual parchments flutter beside iron bone-hooks along the reliquary aisle.",
+    "pacified_sensory": "",
+    "crowd_stillness_prose": "Hooded initiates murmur liturgical cadence behind black basalt curtains; no civilian footstep ever strays near the outer seal.",
+    "domain_rule": {
+      "id": "sacrificial_rift_bleed",
+      "name": "Sacrificial Rift Bleed",
+      "hazard_type": "occult_bleed",
+      "hp_drain": 0,
+      "mp_drain": 5,
+      "spatial_loop_dc": 0,
+      "time_slip_min": 0,
+      "dc_penalty": 0,
+      "dc_penalty_stats": [],
+      "composure_shift": "",
+      "wet_flag": false,
+      "combat_enemy_element_amp": {
+        "aether": 0.15
+      },
+      "mitigation_elements": [
+        "aether"
+      ],
+      "mitigation_keywords": [
+        "aether",
+        "talisman",
+        "charm",
+        "purging",
+        "bell",
+        "ward"
+      ],
+      "hazard_cue": "Open sacrificial rifts siphon intruders' focus while feeding cultists' raw aether invocations.",
+      "ambient_element_amp": 0.15,
+      "ambient_res_pct": 15,
+      "ambient_stat_bonus": {},
+      "ambient_summary": "Volatile occult resonance amplifies raw aether output at steep psychic cost."
+    },
+    "room_props": {}
+  },
+  "loc_clandestine_syndicate_hq": {
+    "site_id": "loc_clandestine_syndicate_hq",
+    "zone_id": "zone_industrial",
+    "parent_facility_id": null,
+    "name": "The Pale Market Black Vault",
+    "site_type": "hostile_hq",
+    "threat_grade": 4,
+    "threat_grade_roman": "IV",
+    "element": "electric",
+    "horror_subgenre": "Black-Market Containment Horror",
+    "ahs_night_only": false,
+    "turn1_grace": false,
+    "entrance_id": "sub_synd_entrance",
+    "deepest_id": "sub_synd_vault",
+    "sub_ids": [
+      "sub_synd_entrance",
+      "sub_synd_guardroom",
+      "sub_synd_floor",
+      "sub_synd_pens",
+      "sub_synd_lab",
+      "sub_synd_vault",
+      "sub_synd_armory",
+      "sub_synd_outfitter",
+      "sub_synd_canteen",
+      "sub_synd_quarters"
+    ],
+    "name_keywords": [
+      "pale market",
+      "black vault",
+      "syndicate",
+      "smuggler"
+    ],
+    "base_horror_sensory": "Heavy sodium floodlights and directional jammer dishes blanket the fortified container vault in harsh white glare. Caged captured entities thrash behind electrified glass tanks while mercenary spotters sweep corridors with lethal precision.",
+    "gore_horror_sensory": "Stainless extraction troughs under the vivisection bay run thick with dark anomalous fluid and bone saws coated in iridescent marrow, while mutilated test specimens pound faintly from reinforced glass holding pens.",
+    "pacified_sensory": "",
+    "crowd_stillness_prose": "Electrified razor wire and directional jamming hiss softly across dead harbor shipping lanes; armed lookouts guard every gate.",
+    "domain_rule": {
+      "id": "black_budget_overwatch_jamming",
+      "name": "Black-Budget Overwatch Jamming",
+      "hazard_type": "tactical_overwatch",
+      "hp_drain": 0,
+      "mp_drain": 0,
+      "spatial_loop_dc": 0,
+      "time_slip_min": 0,
+      "dc_penalty": 1,
+      "dc_penalty_stats": [
+        "AGI",
+        "PER"
+      ],
+      "composure_shift": "",
+      "wet_flag": false,
+      "combat_stealth_penalty": 1,
+      "combat_enemy_element_amp": {
+        "physical": 0.15,
+        "electric": 0.15
+      },
+      "mitigation_elements": [
+        "electric"
+      ],
+      "mitigation_keywords": [
+        "faraday",
+        "electric",
+        "visor",
+        "optilink",
+        "cloak",
+        "stealth"
+      ],
+      "hazard_cue": "Directional jammers and tactical floodlights compromise stealth positioning while bolstering Syndicate enforcers.",
+      "ambient_element_amp": 0.15,
+      "ambient_res_pct": 15,
+      "ambient_stat_bonus": {},
+      "ambient_summary": "High-voltage containment power lines empower arc-discharge equipment."
+    },
+    "room_props": {}
+  }
+}

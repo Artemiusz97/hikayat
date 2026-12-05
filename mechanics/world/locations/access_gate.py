@@ -13,7 +13,7 @@ import re
 from typing import Any, Mapping
 
 import db
-import scenario_data
+from content import scenario_data
 from .constants import (
     ACADEMIC_FACULTY_TOKENS,
     ACADEMIC_STAGE_LOCATION_KEYWORDS,
@@ -132,7 +132,7 @@ def format_minute_to_hhmm(minute: int | None) -> str:
 
 def _parse_node_state_json(node: Mapping[str, Any] | None) -> dict[str, Any]:
     """Parse `world_nodes.state_json` safely into a dict without DB round-trips."""
-    from mechanics.world.anomalous_sites.catalog import parse_node_state
+    from mechanics.world.anomalies.sites.catalog import parse_node_state
     return parse_node_state(node)
 
 
@@ -443,9 +443,9 @@ def build_access_eval_context(
     faction_state: dict[str, Any] = {}
     session_quests: list[dict[str, Any]] = []
     try:
-        from scenario_data import is_anomalous_incursions_scenario
+        from content.scenario_data import is_anomalous_incursions_scenario
         if session_id and is_anomalous_incursions_scenario(resolved_scen):
-            from mechanics.social.factions import get_anomalous_faction_state
+            from mechanics.social.factions.factions_engine import get_anomalous_faction_state
             faction_state = get_anomalous_faction_state(session_id) or {}
             session_quests = db.get_session_quests(session_id) or []
     except Exception:
@@ -573,7 +573,7 @@ def get_node_effective_access_info(
     curfew_active = is_curfew_active(c_start, c_end, current_minute)
     curfew_label = f"{format_minute_to_hhmm(c_start)}–{format_minute_to_hhmm(c_end)}" if (c_start is not None and c_end is not None) else ""
 
-    from mechanics.world.world_schedule import evaluate_world_schedule_node_access, is_high_school_setting
+    from mechanics.world.presence.world_schedule import evaluate_world_schedule_node_access, is_high_school_setting
     sched_access = evaluate_world_schedule_node_access(
         node,
         fac_node,
@@ -642,8 +642,8 @@ def get_node_effective_access_info(
         _may_have_incursions = False
     if session_id and _may_have_incursions and not is_unlocked and (schedule_locked or curfew_active) and scenario_data.is_anomalous_high_school_scenario(scen_key):
         try:
-            from mechanics.world.anomalous_events import get_active_incursion_at_location
-            from mechanics.world.world_schedule import is_campus_node_or_location
+            from mechanics.world.events.anomalous import get_active_incursion_at_location
+            from mechanics.world.presence.world_schedule import is_campus_node_or_location
             active_inc = get_active_incursion_at_location(
                 session_id,
                 location_str=str(node.get("name") or ""),
@@ -701,7 +701,7 @@ def get_node_effective_access_info(
             pass
     elif session_id and not is_unlocked:
         try:
-            from mechanics.world.world_events.modifiers import is_node_locked_by_event
+            from mechanics.world.events.modifiers import is_node_locked_by_event
             sanctuary_nid = (
                 ctx_sanctuary_id
                 if ctx_sanctuary_id is not None
@@ -947,7 +947,7 @@ def evaluate_anomalous_hq_access(
     - Cult & Clandestine HQs are restricted unless unlocked by a Story/Bounty waypoint or breach check.
     """
     try:
-        from scenario_data import is_anomalous_incursions_scenario
+        from content.scenario_data import is_anomalous_incursions_scenario
         if not is_anomalous_incursions_scenario(scen_key):
             return {}
     except Exception:
@@ -961,7 +961,7 @@ def evaluate_anomalous_hq_access(
 
     required_arch = ""
     is_open_lobby_or_shop = False
-    from mechanics.world.anomalous_sites import is_outlaw_hq_subnode
+    from mechanics.world.anomalies.sites import is_outlaw_hq_subnode
 
     # 1. Public Agency HQ (`loc_agency_hq` / `zone_agency_hq` / `loc_hq_*`)
     if "loc_hq_" in combined or n_id in ("zone_agency_hq", "loc_agency_hq") or p_id in ("zone_agency_hq", "loc_agency_hq"):
@@ -1019,7 +1019,7 @@ def evaluate_anomalous_hq_access(
         return {}
 
     if faction_state is None:
-        from mechanics.social.factions import get_anomalous_faction_state
+        from mechanics.social.factions.factions_engine import get_anomalous_faction_state
         f_state = get_anomalous_faction_state(session_id)
     else:
         f_state = faction_state
@@ -1162,8 +1162,8 @@ def evaluate_node_access_gate(
     safe_min = curr_min % 1440
     scen_key = (session.get("scenario") if isinstance(session, dict) else "") or "high_school_drama"
 
-    from mechanics.world.schedules import get_time_block_key
-    from mechanics.world.world_schedule import (
+    from mechanics.world.presence.schedules import get_time_block_key
+    from mechanics.world.presence.world_schedule import (
         is_abandoned_school_node,
         is_campus_node_or_location,
         is_high_school_setting,
@@ -1267,7 +1267,7 @@ def evaluate_node_access_gate(
 
         # Preserve direct NPC private residence intercom tests while enforcing truancy on all other off-campus destinations
         is_npc_private_home = _is_npc_private_residence_node(node, fac_node, low_id, display_name)
-        from mechanics.social.origin_mode import is_adult_ahs_operative_fail_closed
+        from mechanics.characters.rosters.origin_mode import is_adult_ahs_operative_fail_closed
         _is_adult_in_ahs = is_adult_ahs_operative_fail_closed(session, session_id=session_id, scen_key=scen_key)
 
         if player_on_campus and not target_on_campus and not is_npc_private_home:
@@ -1552,7 +1552,7 @@ def evaluate_node_access_gate(
             return {"gated": False, "unlocked_by": unlock_reason}
 
     # 1d. Hidden Folklore Villages Veil Gate & Sanctuary Treaty (must run BEFORE Step 2 open check & Step 3 \bkey\b regex)
-    from .folklore_veil import evaluate_folklore_veil_gate
+    from .spirit_realm.folklore_veil import evaluate_folklore_veil_gate
     veil_gate_res = evaluate_folklore_veil_gate(
         session_id=session_id,
         target_node_id=target_node_id,
@@ -1741,7 +1741,7 @@ def evaluate_node_access_gate(
             )
             is_cohabitant = False
             if not has_spare_key:
-                from mechanics.world.presence_doorbell import is_verified_household_cohabitant
+                from mechanics.world.presence.presence_doorbell import is_verified_household_cohabitant
 
                 merged_res = {**(resident_contact or {}), **(roster_row or {})}
                 is_cohabitant = is_verified_household_cohabitant(
@@ -1759,7 +1759,7 @@ def evaluate_node_access_gate(
                         graph_view.clear_volatile_caches()
                 return {"gated": False, "unlocked_by": "spare_key", "resident_name": res_name}
 
-            from mechanics.world.presence_graph import is_deceased_or_arrested
+            from mechanics.world.presence.presence_graph import is_deceased_or_arrested
 
             merged_res_check = {**(resident_contact or {}), **(roster_row or {})}
             if is_deceased_or_arrested(merged_res_check):
@@ -1787,8 +1787,8 @@ def evaluate_node_access_gate(
                     )
                 )
                 if has_anchored_schedule and roster_row is not None:
-                    from mechanics.world.npc_autonomy import resolve_autonomy_node_override
-                    from mechanics.world.presence_doorbell import check_doorbell_etiquette
+                    from mechanics.world.presence.npc_autonomy import resolve_autonomy_node_override
+                    from mechanics.world.presence.presence_doorbell import check_doorbell_etiquette
 
                     ov = resolve_autonomy_node_override(
                         roster_row,
@@ -1902,8 +1902,8 @@ def evaluate_node_access_gate(
             patrol_npc = None
             chosen = None
             if patrol_confrontation:
-                from mechanics.social.epistemic_propagation import _is_watch_role
-                from mechanics.world.presence_graph import is_deceased_or_arrested
+                from mechanics.social.epistemic.epistemic_propagation import _is_watch_role
+                from mechanics.world.presence.presence_graph import is_deceased_or_arrested
 
                 world_roster = db.get_world_roster(session_id, include_legacy_rosters=False) or []
                 watch_cands: list[dict[str, Any]] = []
@@ -1952,7 +1952,7 @@ def evaluate_node_access_gate(
                         "status_effects": ["Alerted"],
                     }
                     if persist_db:
-                        from mechanics.social.epistemic_engine import detect_scene_witnesses
+                        from mechanics.social.epistemic.epistemic_engine import detect_scene_witnesses
 
                         witness_rec = dict(chosen)
                         witness_rec["stage_role"] = "patrol_authority"
@@ -2436,7 +2436,7 @@ def record_turn_scene_residue(
     priority = 1
 
     # 1. Romantic / Intimate Climax (Priority 3)
-    from mechanics.social.physical_state import is_erotic_intimate_contact
+    from mechanics.characters.physical_state import is_erotic_intimate_contact
     _pre_ic = str(((session.get("physical_state") or {}).get("intimate_contact") or "")).lower()
     _upd_ic = str(((result.get("physical_updates") or {}).get("intimate_contact") or "")).lower()
     lead_partner = result.get("dialogue_partner") or (result.get("dialogue_partners") or [None])[0] or "a partner"
@@ -2628,7 +2628,7 @@ def get_privacy_nudge_choice(
         if isinstance(c_app_pn, dict):
             raw_op_pn = c_app_pn.get("erotic_openness") or c_app_pn.get("openness")
             if raw_op_pn not in (None, ""):
-                from mechanics.social.persona import compute_with_you_comfort, normalize_openness_tier
+                from mechanics.intimacy import compute_with_you_comfort, normalize_openness_tier
 
                 op_t_pn = normalize_openness_tier(raw_op_pn)
                 sh_pn = len(contact.get("gameplay_intimate_events") or [])

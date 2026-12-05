@@ -1,0 +1,725 @@
+{
+  "Clockwork Artificer": {
+    "description": "Master craftsman who constructs automata and steam-powered contraptions.",
+    "starting_items": [
+      [
+        "Clockwork Toolkit",
+        "Quest",
+        "Brass tools for assembling steam devices.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Brass Multilens Goggles",
+        "Intricate goggles with telescoping aether lenses.",
+        2
+      ],
+      "Weapon": [
+        "Aether Musket",
+        "Steam-charged long-range rifle.",
+        2
+      ],
+      "Top": [
+        "Leather Apron",
+        "Heavy leather smithing apron with brass buckles.",
+        2
+      ],
+      "Bottom": [
+        "Pinstripe Trousers",
+        "Durable Victorian work trousers.",
+        1
+      ],
+      "Gloves": [
+        "Brass-Plated Gauntlets",
+        "Heavy mechanical gauntlets.",
+        1
+      ],
+      "Shoes": [
+        "Work Boots",
+        "Sturdy leather lace-up boots.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Pengrajin Gear Jam",
+        "description": "Tukang ulung yang membina automata mekanikal dan perkakas berkuasa wap.",
+        "starter_gear": {
+          "Head": [
+            "Gogal Loyang Pelbagai Kanta",
+            "Gogal rumit berteleskop dengan kanta pengesan eter.",
+            2
+          ],
+          "Weapon": [
+            "Musket Eter",
+            "Raifal jarak jauh berkuasa stim dan cas eter.",
+            2
+          ],
+          "Top": [
+            "Apron Kulit",
+            "Apron tempaan kulit tebal dengan gesper loyang.",
+            2
+          ],
+          "Bottom": [
+            "Seluar Jalur Halus",
+            "Seluar kerja era Victoria yang tahan lasak.",
+            1
+          ],
+          "Gloves": [
+            "Sarung Tangan Bersadur Loyang",
+            "Sarung tangan mekanikal berplat logam berat.",
+            1
+          ],
+          "Shoes": [
+            "But Kerja",
+            "But kulit bertali yang kukuh.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Mechaniczny rzemieślnik",
+        "description": "Mistrz rzemiosła konstruujący automaty i parowe urządzenia mechaniczne.",
+        "starter_gear": {
+          "Head": [
+            "Wielosoczewkowe Gogle Mosiężne",
+            "Kunsztowne gogle z wysuwanymi soczewkami eterycznymi.",
+            2
+          ],
+          "Weapon": [
+            "Muszkiet Eteryczny",
+            "Długodystansowy karabin zasilany parą i ładunkiem eteru.",
+            2
+          ],
+          "Top": [
+            "Skórzany Fartuch",
+            "Ciężki skórzany fartuch kowalski z mosiężnymi klamrami.",
+            2
+          ],
+          "Bottom": [
+            "Spodnie w Prążki",
+            "Wytrzymałe wiktoriańskie spodnie robocze.",
+            1
+          ],
+          "Gloves": [
+            "Mosiądzowane Rękawice",
+            "Ciężkie rękawice mechaniczne pokryte mosiężną blachą.",
+            1
+          ],
+          "Shoes": [
+            "Trzewiki Robocze",
+            "Solidne sznurowane buty skórzane.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Airship Privateer": {
+    "description": "Daring aeronaut skilled in sky navigation, grappling, and aerial combat.",
+    "starting_items": [
+      [
+        "Brass Goggles",
+        "Quest",
+        "Aeronautical vision-enhancer.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Pilot Leather Cap & Goggles",
+        "Fleece-lined leather flight cap with brass goggles.",
+        1
+      ],
+      "Weapon": [
+        "Steam Revolver",
+        "High-pressure brass sidearm.",
+        2
+      ],
+      "Top": [
+        "Aeronaut Coat",
+        "Double-breasted leather flight coat.",
+        2
+      ],
+      "Bottom": [
+        "Riding Breeches",
+        "Tough canvas pilot pants.",
+        1
+      ],
+      "Gloves": [
+        "Flight Gauntlets",
+        "Insulated sheepskin gauntlets.",
+        1
+      ],
+      "Shoes": [
+        "Knee-High Boots",
+        "Polished leather aeronaut boots.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Korsair Kapal Udara",
+        "description": "Juruterbang berani mati yang mahir dalam pandu arah angkasa, tali cangkuk, dan pertempuran udara.",
+        "starter_gear": {
+          "Head": [
+            "Topi Kulit & Gogal Juruterbang",
+            "Topi penerbangan kulit berlapis bulu dengan gogal loyang.",
+            1
+          ],
+          "Weapon": [
+            "Revolver Wap",
+            "Senjata sisi loyang bertekanan wap tinggi.",
+            2
+          ],
+          "Top": [
+            "Kot Juruterbang Udara",
+            "Kot penerbangan kulit dua baris butang.",
+            2
+          ],
+          "Bottom": [
+            "Seluar Penunggang Udara",
+            "Seluar penerbang kanvas tahan lasak.",
+            1
+          ],
+          "Gloves": [
+            "Sarung Tangan Penerbangan",
+            "Sarung tangan bulu biri-biri berpenebat haba.",
+            1
+          ],
+          "Shoes": [
+            "But Paras Lutut",
+            "But aeronaut kulit berkilat paras lutut.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Kaper powietrzny",
+        "description": "Śmiały aeronauta wyszkolony w żegludze podniebnej, abordażu na linach i walce powietrznej.",
+        "starter_gear": {
+          "Head": [
+            "Skórzana Pilotka z Goglami",
+            "Ocieplana polarem skórzana czapka lotnicza z mosiężnymi goglami.",
+            1
+          ],
+          "Weapon": [
+            "Rewolwer Parowy",
+            "Wysokociśnieniowy mosiężny rewolwer boczny.",
+            2
+          ],
+          "Top": [
+            "Płaszcz Aeronauty",
+            "Dwurzędowy skórzany płaszcz lotniczy.",
+            2
+          ],
+          "Bottom": [
+            "Bryczesy Lotnicze",
+            "Wytrzymałe płócienne spodnie pilota.",
+            1
+          ],
+          "Gloves": [
+            "Rękawice Lotnicze",
+            "Ocieplane rękawice z owczej skóry.",
+            1
+          ],
+          "Shoes": [
+            "Buty do Kolan",
+            "Wypolerowane skórzane buty aeronauty sięgające kolan.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Steam Engineer": {
+    "description": "Stout mechanic who overcharges boilers and wields heavy mechanical tools.",
+    "starting_items": [
+      [
+        "Pressure Gauge",
+        "Quest",
+        "Monitors boiler output and steam reserves.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Boiler-Tender Hardhat",
+        "Heavy riveted brass safety helmet.",
+        1
+      ],
+      "Weapon": [
+        "Heavy Spanner",
+        "Massive iron wrench turned crushing weapon.",
+        2
+      ],
+      "Top": [
+        "Boiler Suit",
+        "Heavy canvas overalls with heat shielding.",
+        2
+      ],
+      "Bottom": [
+        "Thick Canvas Pants",
+        "Soot-stained work trousers.",
+        1
+      ],
+      "Gloves": [
+        "Asbestos Gloves",
+        "Heat-proof heavy gloves.",
+        1
+      ],
+      "Shoes": [
+        "Reinforced Boots",
+        "Heavy iron-toed work boots.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Jurutera Wap",
+        "description": "Mekanik kental yang meningkatkan tekanan dandang lampau dan menghayun perkakas mekanikal berat.",
+        "starter_gear": {
+          "Head": [
+            "Topi Keras Penjaga Dandang",
+            "Topi keledar keselamatan loyang berivet kukuh.",
+            1
+          ],
+          "Weapon": [
+            "Sepana Berat",
+            "Sepana besi besar yang dijadikan senjata pemukul menghancurkan.",
+            2
+          ],
+          "Top": [
+            "Sut Dandang",
+            "Overall kanvas tebal dengan perisai penebat haba.",
+            2
+          ],
+          "Bottom": [
+            "Seluar Kanvas Tebal",
+            "Seluar kerja berlumuran jelaga dandang.",
+            1
+          ],
+          "Gloves": [
+            "Sarung Tangan Asbestos",
+            "Sarung tangan berat kalis api dan haba melampau.",
+            1
+          ],
+          "Shoes": [
+            "But Bertetulang",
+            "But kerja tebal berhujung besi tahan hentakan.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Inżynier parowy",
+        "description": "Krzepki mechanik przeciążający kotły i władający ciężkimi narzędziami warsztatowymi.",
+        "starter_gear": {
+          "Head": [
+            "Kask Palacza Kotłowego",
+            "Ciężki nitowany mosiężny kask ochronny.",
+            1
+          ],
+          "Weapon": [
+            "Ciężki Klucz Francuski",
+            "Masywny żelazny klucz używany jako miażdżąca broń obuchowa.",
+            2
+          ],
+          "Top": [
+            "Kombinezon Kotłowy",
+            "Gruby kombinezon płócienny z osłoną termiczną.",
+            2
+          ],
+          "Bottom": [
+            "Grube Spodnie Płócienne",
+            "Umorusane sadzą spodnie robocze.",
+            1
+          ],
+          "Gloves": [
+            "Rękawice Azbestowe",
+            "Żaroodporne ciężkie rękawice ochronne.",
+            1
+          ],
+          "Shoes": [
+            "Wzmocnione Buty",
+            "Ciężkie buty robocze z żelaznym noskiem.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Aether Specialist": {
+    "description": "Scholar of alchemical energy and aetheric pressure conductors.",
+    "starting_items": [
+      [
+        "Aether Condenser",
+        "Quest",
+        "Glass flask channeling ambient aether.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Aether-Resonance Diadem",
+        "Tuned copper band glowing with faint blue charge.",
+        2
+      ],
+      "Weapon": [
+        "Clockwork Rapier",
+        "Spring-loaded mechanized blade.",
+        1
+      ],
+      "Top": [
+        "Scholar Waistcoat",
+        "Velvet waistcoat with brass pocketwatch chain.",
+        1
+      ],
+      "Bottom": [
+        "Formal Trousers",
+        "Tailored wool trousers.",
+        1
+      ],
+      "Gloves": [
+        "Velvet Gloves",
+        "Fine gloves for delicate alchemical handling.",
+        1
+      ],
+      "Shoes": [
+        "Button Boots",
+        "Classic Victorian dress boots.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Pakar Eter",
+        "description": "Cendekiawan tenaga alkimia dan konduktor tekanan eterik mistik.",
+        "starter_gear": {
+          "Head": [
+            "Tiara Resonans Eter",
+            "Gelung tembaga tertala yang bersinar dengan cas biru samar.",
+            2
+          ],
+          "Weapon": [
+            "Rapier Gear Berpegas",
+            "Bilah pedang mekanikal berpacu spring.",
+            1
+          ],
+          "Top": [
+            "Ves Sarjana",
+            "Ves baldu berantai jam poket loyang.",
+            1
+          ],
+          "Bottom": [
+            "Seluar Formal",
+            "Seluar bulu bulpa kemas jahitan rapi.",
+            1
+          ],
+          "Gloves": [
+            "Sarung Tangan Baldu",
+            "Sarung tangan halus untuk pengendalian ramuan alkimia.",
+            1
+          ],
+          "Shoes": [
+            "But Berbutang",
+            "But formal klasik era Victoria berkancing butang.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Specjalista od eteru",
+        "description": "Uczony badający energię alchemiczną i eteryczne przewodniki ciśnieniowe.",
+        "starter_gear": {
+          "Head": [
+            "Diadem Eterycznego Rezonansu",
+            "Dostrojona miedziana opaska jarząca się słabym błękitnym ładunkiem.",
+            2
+          ],
+          "Weapon": [
+            "Zegarmistrzowski Rapier",
+            "Sprężynowe zmechanizowane ostrze szermiercze.",
+            1
+          ],
+          "Top": [
+            "Kamizelka Uczonego",
+            "Aksamitna kamizelka z mosiężnym łańcuszkiem do zegarka kieszonkowego.",
+            1
+          ],
+          "Bottom": [
+            "Spodnie Wizytowe",
+            "Eleganckie wełniane spodnie szyte na miarę.",
+            1
+          ],
+          "Gloves": [
+            "Aksamitne Rękawiczki",
+            "Delikatne rękawiczki do precyzyjnych prac alchemicznych.",
+            1
+          ],
+          "Shoes": [
+            "Trzewiki z Guzikami",
+            "Klasyczne wiktoriańskie buty wizytowe zapinane na guziki.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Occult Investigator": {
+    "description": "Inquisitive detective navigating gaslit alleys to uncover forbidden conspiracies and eldritch anomalies.",
+    "starting_items": [
+      [
+        "Magnifying Casebook",
+        "Quest",
+        "Leather dossier packed with case notes, runes, and forensics powder.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Deerstalker Cap",
+        "Classic tweed wool cap with dual ear flaps.",
+        1
+      ],
+      "Weapon": [
+        "Concealed Derringer",
+        "Compact double-barrel brass pocket pistol.",
+        1
+      ],
+      "Top": [
+        "Tweed Infiltration Coat",
+        "Tailored woolen trench coat with hidden pockets.",
+        2
+      ],
+      "Bottom": [
+        "Pressed Woolen Trousers",
+        "Smart Victorian trousers.",
+        1
+      ],
+      "Gloves": [
+        "Kidskin Search Gloves",
+        "Thin leather gloves allowing sensitive tactile investigation.",
+        1
+      ],
+      "Shoes": [
+        "Cobblestone Brogues",
+        "Sturdy leather walking shoes with silent rubber soles.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Penyiasat Okult",
+        "description": "Detektif pintar yang meredah lorong malap berlampu gas untuk membongkar konspirasi terlarang dan anomali purba.",
+        "starter_gear": {
+          "Head": [
+            "Topi Pemburu Rusa Deerstalker",
+            "Topi bulu twid klasik dengan dua kepak penutup telinga.",
+            1
+          ],
+          "Weapon": [
+            "Derringer Tersembunyi",
+            "Pistol poket loyang dua laras kompak.",
+            1
+          ],
+          "Top": [
+            "Kot Penyusup Twid",
+            "Kot parit bulu wol rekaan khas dengan saku tersembunyi.",
+            2
+          ],
+          "Bottom": [
+            "Seluar Bulu Seterika",
+            "Seluar bulu wol kemas era Victoria.",
+            1
+          ],
+          "Gloves": [
+            "Sarung Tangan Penggeledah Kulit Anak Kambing",
+            "Sarung tangan kulit nipis yang mengekalkan sensitiviti sentuhan siasatan.",
+            1
+          ],
+          "Shoes": [
+            "Kasut Brogue Lorong Batu",
+            "Kasut jalan kulit kukuh bertapak getah senyap.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Badacz okultyzmu",
+        "description": "Dociekliwy detektyw przemierzający rozświetlone gazem zaułki w poszukiwaniu zakazanych spisków i koszmarnych anomalii.",
+        "starter_gear": {
+          "Head": [
+            "Czapka Myśliwska Deerstalker",
+            "Klasyczna tweedowa czapka detektywistyczna z dwoma nausznikami.",
+            1
+          ],
+          "Weapon": [
+            "Ukryty Derringer",
+            "Kompaktowy dwulufowy mosiężny pistolecik kieszonkowy.",
+            1
+          ],
+          "Top": [
+            "Tweedowy Płaszcz Infiltracyjny",
+            "Szyty na miarę wełniany prochowiec z ukrytymi kieszeniami.",
+            2
+          ],
+          "Bottom": [
+            "Prasowane Spodnie Wełniane",
+            "Eleganckie wiktoriańskie spodnie zaprasowane w kant.",
+            1
+          ],
+          "Gloves": [
+            "Koźlęce Rękawiczki Śledcze",
+            "Cienkie skórzane rękawiczki zapewniające pełną czułość dotyku podczas śledztwa.",
+            1
+          ],
+          "Shoes": [
+            "Broguesy na Bruk",
+            "Solidne skórzane półbuty do chodzenia na bezgłośnej gumowej podeszwie.",
+            1
+          ]
+        }
+      }
+    }
+  },
+  "Alchemical Gunslinger": {
+    "description": "Crack shot who loads custom alchemical cartridges filled with phosphorus, acid, and freezing agents.",
+    "starting_items": [
+      [
+        "Alchemical Bandolier",
+        "Quest",
+        "Vials of volatile reagents and specialty powder mixtures.",
+        1
+      ]
+    ],
+    "starter_gear": {
+      "Head": [
+        "Officer Peaked Cap",
+        "Stiff wool peaked cap with gold wire insignia.",
+        1
+      ],
+      "Weapon": [
+        "Twin Brass Pistols",
+        "Matched pair of engraved, steam-assisted revolvers.",
+        2
+      ],
+      "Armor": [
+        "Reinforced Leather Duster",
+        "Long coat treated with fire-retardant alchemical wax.",
+        2
+      ],
+      "Top": [
+        "Linen Shirt",
+        "A simple comfortable shirt.",
+        1
+      ],
+      "Bottom": [
+        "Holstered Riding Breeches",
+        "Durable breeches fitted with dual thigh holsters.",
+        1
+      ],
+      "Gloves": [
+        "Shooter's Fingerless Gloves",
+        "Supple leather gloves with padded palms.",
+        1
+      ],
+      "Shoes": [
+        "Spurred Aeronaut Boots",
+        "High boots with polished brass buckles.",
+        1
+      ],
+      "Shield": null
+    },
+    "locales": {
+      "ms": {
+        "display_name": "Penembak Alkimia",
+        "description": "Penembak tepat yang mengisi kelongsong alkimia khas berisi fosforus, asid, dan agen pembeku.",
+        "starter_gear": {
+          "Head": [
+            "Kopiah Puncak Pegawai",
+            "Topi puncak bulu tegak dengan lencana dawai emas.",
+            1
+          ],
+          "Weapon": [
+            "Pistol Loyang Berkembar",
+            "Sepasang revolver berukir bantuan stim yang sepadan.",
+            2
+          ],
+          "Armor": [
+            "Kot Labuh Kulit Bertetulang",
+            "Kot panjang yang dirawat dengan lilin alkimia kalis api.",
+            2
+          ],
+          "Top": [
+            "Kemeja Linen",
+            "Kemeja ringkas yang selesa.",
+            1
+          ],
+          "Bottom": [
+            "Seluar Menunggang Bersarung Pistol",
+            "Seluar lasak dilengkapi sarung pistol berkembar di paha.",
+            1
+          ],
+          "Gloves": [
+            "Sarung Tangan Penembak Tanpa Jari",
+            "Sarung tangan kulit lembut dengan tapak berlapik kusyen.",
+            1
+          ],
+          "Shoes": [
+            "But Penerbang Bertaji",
+            "But tinggi dengan gesper loyang berkilat dan taji penerbangan.",
+            1
+          ]
+        }
+      },
+      "pl": {
+        "display_name": "Alchemiczny rewolwerowiec",
+        "description": "Wyborowy strzelec ładujący niestandardowe naboje alchemiczne wypełnione fosforem, kwasem i substancjami mrożącymi.",
+        "starter_gear": {
+          "Head": [
+            "Czapka Garnizonowa Oficera",
+            "Sztywna wełniana czapka z daszkiem i dystynkcjami ze złotego galonu.",
+            1
+          ],
+          "Weapon": [
+            "Bliźniacze Mosiężne Pistolety",
+            "Dobrana para grawerowanych rewolwerów ze wspomaganiem parowym.",
+            2
+          ],
+          "Armor": [
+            "Wzmocniony Skórzany Prochowiec",
+            "Długi płaszcz zaimpregnowany ogniotrwałym woskiem alchemicznym.",
+            2
+          ],
+          "Top": [
+            "Lniana Koszula",
+            "Prosta, wygodna koszula.",
+            1
+          ],
+          "Bottom": [
+            "Bryczesy do Jazdy z Kaburami",
+            "Wytrzymałe bryczesy z podwójnymi kaburami udowymi.",
+            1
+          ],
+          "Gloves": [
+            "Strzeleckie Rękawiczki bez Palców",
+            "Miękkie skórzane rękawice z wyściełaną stroną wewnętrzną dłoni.",
+            1
+          ],
+          "Shoes": [
+            "Buty Aeronauty z Ostrogami",
+            "Wysokie buty z polerowanymi mosiężnymi klamrami.",
+            1
+          ]
+        }
+      }
+    }
+  }
+}

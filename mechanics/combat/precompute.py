@@ -14,7 +14,7 @@ import re
 from typing import Any, Dict, List
 
 import db
-import scenario_data
+from content import scenario_data
 from mechanics.combat.awakened_resonance import (
     ensure_autonomous_construct,
     init_enemy_stability_profile,
@@ -23,7 +23,7 @@ from mechanics.combat.awakened_resonance import (
 from mechanics.combat.damage import apply_damage_to_combatant
 from mechanics.combat.enemies import build_companion_stat_sheet, build_enemy_stat_sheet
 from mechanics.stealth import clear_all_combat_vanished
-from scenario_data import is_mechanic_enabled
+from content.scenario_data import is_mechanic_enabled
 
 from .ally_turn import resolve_ally_combat_phase
 from .enemy_turn import resolve_enemy_combat_phase
@@ -229,7 +229,7 @@ def _hydrate_friendly_allies(
         if not p_name_c:
             continue
         if is_anom_combat:
-            from mechanics.social.anomalous_npc_tags import hydrate_anomalous_npc_profile
+            from mechanics.characters.rosters.anomalous_npc_tags import hydrate_anomalous_npc_profile
             prof = hydrate_anomalous_npc_profile(
                 p_comp, session_id=sess_id_cbt, scen_key=scen_cbt, player_level=lead_lvl_cbt, is_party_companion=True
             )
@@ -284,7 +284,7 @@ def _hydrate_friendly_allies(
             seen_ally_names.add(n_nm.lower())
             continue
         if is_anom_combat:
-            from mechanics.social.anomalous_npc_tags import (
+            from mechanics.characters.rosters.anomalous_npc_tags import (
                 TAG_CIVILIAN,
                 TAG_FOLKLORE_VILLAGER,
                 TAG_SPECIAL_AGENT,
@@ -477,7 +477,7 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
         (isinstance(session, dict) and session.get("non_lethal_mode"))
         or any(isinstance(a, dict) and a.get("is_non_lethal") for a in (actions or []))
     )
-    from mechanics.world.folklore_mechanics import get_enemy_tether_state, try_resolve_zero_hp_tether
+    from mechanics.world.folklore.folklore_mechanics import get_enemy_tether_state, try_resolve_zero_hp_tether
 
     def _register_kill(m: Dict[str, Any]) -> None:
         if m.get("hp", 0) <= 0 and m["name"] not in dead_enemies and m["name"] not in yielded_enemies and m["name"] not in fled_enemies:
@@ -588,7 +588,7 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
         isinstance(n, dict) and n.get("is_summon") and n.get("spirit_court")
         for n in (current_npcs or [])
     ):
-        from mechanics.combat.spells.spirit_court_perks import get_active_sworn_ally_courts
+        from mechanics.magic.spells.spirit_court_perks import get_active_sworn_ally_courts
         active_sworn_courts = set(get_active_sworn_ally_courts(int(sess_id_cbt)))
 
     surviving_npcs: List[Dict[str, Any]] = []

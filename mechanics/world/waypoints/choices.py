@@ -14,7 +14,7 @@ def has_caseboard_breakthrough_for_waypoint(
     session_id: int | dict, wp: dict, quest_obj: dict = None
 ) -> bool:
     """Checks if the quest associated with the waypoint has an active caseboard breakthrough tag."""
-    from mechanics.narrative.blueprints import has_quest_note_flag
+    from mechanics.narrative.quests.blueprints import has_quest_note_flag
     if quest_obj and has_quest_note_flag(quest_obj.get("quest_notes"), "caseboard_breakthrough"):
         return True
     if has_quest_note_flag(wp.get("quest_notes"), "caseboard_breakthrough"):
@@ -91,7 +91,7 @@ def get_active_companion_for_waypoint(session_id: int | dict, wp: dict) -> dict 
 
         if len(candidates) > 1 and wp:
             try:
-                from mechanics.narrative.blueprints import evaluate_companion_assist_for_blueprint, get_blueprint_for_archetype
+                from mechanics.narrative.quests.blueprints import evaluate_companion_assist_for_blueprint, get_blueprint_for_archetype
                 bp_id = wp.get("blueprint_id") or get_blueprint_for_archetype(wp.get("archetype", ""), wp.get("stage_label", ""))
                 for cand in candidates:
                     if evaluate_companion_assist_for_blueprint(cand, bp_id).get("is_role_match"):
@@ -155,7 +155,7 @@ def _build_clue_source_choice(
         if main_dc_adj != 0 or src.get("dc_offset"):
             src_req = max(2, min(14, src_req + main_dc_adj + dc_offset))
     if off_hours:
-        from mechanics.narrative.dossier_compiler import build_off_hours_trace_prose
+        from mechanics.narrative.scene.dossier_compiler import build_off_hours_trace_prose
         npc_for_prose = str(src.get("npc_name") or ("" if is_bonus else target_npc) or "")
         prose = build_off_hours_trace_prose(
             src.get("location") or current_location,
@@ -458,7 +458,7 @@ def generate_quest_action_choices(
 
         # Phase 3: Off-Duty Guard & Time Window Evaluation
         from .matching import get_waypoint_npc_schedule_info
-        from mechanics.narrative.blueprints import evaluate_waypoint_time_window, is_purely_time_locked_stage
+        from mechanics.narrative.quests.blueprints import evaluate_waypoint_time_window, is_purely_time_locked_stage
 
         curr_day, curr_min = _time_cache[0], _time_cache[1]
         sched_info = get_waypoint_npc_schedule_info(session_id, wp, session=_sess_cache, session_time=_time_cache) if session_id else {"is_off_duty": False}
@@ -565,9 +565,9 @@ def generate_quest_action_choices(
 
         # Special Case: Anomalous Incursions Out-of-Combat Non-Hostile Entity Containment (all 4 narrative approaches)
         try:
-            import scenario_data
+            from content import scenario_data
             if scenario_data.is_anomalous_incursions_scenario(scen_key):
-                from mechanics.world.anomalous_events import (
+                from mechanics.world.events.anomalous import (
                     is_non_hostile_entity_containment_waypoint,
                     extract_non_hostile_entity_name,
                     build_non_hostile_narrative_choices,
@@ -701,7 +701,7 @@ def generate_quest_action_choices(
         if len(quest_choices) < 3:
             active_companion = get_active_companion_for_waypoint(session_id, wp)
             if active_companion:
-                from mechanics.narrative.blueprints import evaluate_companion_assist_for_blueprint
+                from mechanics.narrative.quests.blueprints import evaluate_companion_assist_for_blueprint
                 assist_info = evaluate_companion_assist_for_blueprint(active_companion, bp_id)
                 comp_name = assist_info["companion_name"]
                 if assist_info["is_role_match"]:
@@ -740,7 +740,7 @@ def generate_quest_action_choices(
         # Multi-Approach Contrasting choices on active resolution stages (Stage >= 2 or single-stage action)
         if len(quest_choices) < 3 and (stage_idx >= 2 or total_stages == 1):
             try:
-                from mechanics.narrative.blueprints import build_stage_contrasting_approaches
+                from mechanics.narrative.quests.blueprints import build_stage_contrasting_approaches
                 from mechanics.stealth import is_stealth_context_warranted, is_stealth_choice_locked_out
                 sess_wp = db.get_session(session_id) if session_id else {"scenario": scen_key, "current_location": current_location}
                 if isinstance(sess_wp, dict) and current_location:
@@ -1037,9 +1037,9 @@ def _upgrade_or_insert_remote_travel_candidate(
 ) -> int:
     """Upgrades a matching LLM movement choice in-place or inserts a localized quest-travel choice; returns next offset."""
     from localization import format_quest_travel_label
-    from mechanics.narrative.intent import classify_action_intent, IntentCategory, is_conversational_exit
-    from mechanics.narrative.quest_engines import normalize_quest_locale
-    from mechanics.social.intimate_excitement import is_intimate_action_label
+    from mechanics.narrative.scene.intent import classify_action_intent, IntentCategory, is_conversational_exit
+    from mechanics.narrative.quests.quest_engines import normalize_quest_locale
+    from mechanics.intimacy.intimate_excitement import is_intimate_action_label
     from mechanics.world.locations.hierarchy import format_clean_location_badge
     from mechanics.world.locations.movement import extract_movement_destination, is_movement_action
 
@@ -1242,7 +1242,7 @@ def _inject_dialogue_handoff_choice(
     if not adv_qids or not active_dps:
         return
     from localization import format_quest_dialogue_handoff_label
-    from mechanics.narrative.quest_engines import normalize_quest_locale
+    from mechanics.narrative.quests.quest_engines import normalize_quest_locale
     from mechanics.world.locations.hierarchy import format_clean_location_badge
 
     candidates = _collect_remote_quest_candidates(
@@ -1321,19 +1321,19 @@ def tag_and_enrich_quest_choices(
     if not choices:
         choices = []
 
-    from mechanics.social.intimate_excitement import is_intimate_action_label
+    from mechanics.intimacy.intimate_excitement import is_intimate_action_label
     intimate_excl_words = (
         "climax", "orgasm", "rhythm", "thrust", "tongue", "fingers",
         "aftercare", "aftershocks", "tremors", "arousal", "pleasure", "lick",
         "fuck", "fucking", "fucked", "pussy", "cock", "clit", "straddle",
     )
 
-    session_row = db.get_session(session_id) if session_id else None
+    session_row = db.get_session_meta(session_id) if session_id else None
 
     is_restrained = False
     if session_id:
         try:
-            from mechanics.social.physical_state import (
+            from mechanics.characters.physical_state import (
                 is_erotic_intimate_contact,
                 check_venue_indecency_exposure,
                 find_player_actor_key,
@@ -1443,7 +1443,7 @@ def tag_and_enrich_quest_choices(
     )
 
     # Detect if characters are in active 1-on-1 or group dialogue
-    from mechanics.world.mobility import get_session_dialogue_partners
+    from mechanics.world.venues.mobility import get_session_dialogue_partners
     if dialogue_partner is not ...:
         if isinstance(dialogue_partner, list):
             active_dps = [str(p).strip() for p in dialogue_partner if str(p).strip()]
@@ -1603,7 +1603,7 @@ def tag_and_enrich_quest_choices(
                 if is_intimate_action_label(lbl) or any(iw in lbl for iw in intimate_excl_words):
                     continue
                 # Don't tag purely passive exits as the climax
-                from mechanics.narrative.intent import is_conversational_exit
+                from mechanics.narrative.scene.intent import is_conversational_exit
                 if c.get("stat") == "NONE" and c.get("requirement", 0) == 0 and (is_conversational_exit(lbl) or "look around" in lbl):
                     continue
                 score = sum(1 for kw in climax_keywords if kw in lbl)
@@ -1698,7 +1698,7 @@ def tag_and_enrich_quest_choices(
         prefix = "Story Quest" if is_story else "Bounty"
         icon = "⭐" if is_story else "🎯"
 
-        from mechanics.narrative.blueprints import classify_choice_approach, calculate_quest_buyout_cost
+        from mechanics.narrative.quests.blueprints import classify_choice_approach, calculate_quest_buyout_cost
 
         # Collect already tagged approaches for this quest
         tagged_approaches = set()
@@ -1826,7 +1826,7 @@ def tag_and_enrich_quest_choices(
                     unrelated_npc_tokens.add(tok)
 
         # Score candidate choices and tag up to 3 distinct approaches
-        from mechanics.narrative.intent import classify_action_intent, IntentCategory, is_conversational_exit
+        from mechanics.narrative.scene.intent import classify_action_intent, IntentCategory, is_conversational_exit
         target_loc_leaf = str(wp.get("target_location") or "").split("➔")[-1].split("->")[-1].strip().lower()
         clue_loc_leaves = {
             str(src.get("location") or "").split("➔")[-1].split("->")[-1].strip().lower()
@@ -1936,7 +1936,7 @@ def tag_and_enrich_quest_choices(
                 cand_choice["requirement"] = max(2, int(cand_choice.get("requirement") or 6) - 3)
                 cand_choice["dc_mod"] = -3
             else:
-                from mechanics.narrative.intent import classify_action_intent, IntentCategory
+                from mechanics.narrative.scene.intent import classify_action_intent, IntentCategory
                 is_travel_quest = classify_action_intent(lbl_low).category == IntentCategory.MOVEMENT
                 if not is_travel_quest:
                     if cand_choice.get("stat") in ("NONE", "FREE", None, "") or cand_choice.get("requirement", 0) <= 0:
@@ -1952,9 +1952,9 @@ def tag_and_enrich_quest_choices(
         # Anomalous Incursions Non-Hostile Containment: ensure all 4 narrative approaches are offered in open exploration
         if not in_active_dialogue and allow_fallback:
             try:
-                import scenario_data
+                from content import scenario_data
                 if scenario_data.is_anomalous_incursions_scenario(scen_key):
-                    from mechanics.world.anomalous_events import (
+                    from mechanics.world.events.anomalous import (
                         is_non_hostile_entity_containment_waypoint,
                         extract_non_hostile_entity_name,
                         build_non_hostile_narrative_choices,

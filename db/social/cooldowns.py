@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import time
-from ..core import (get_conn)
+from ..core import get_conn, uow_cache_get
 
 def get_recruitment_cooldown(session_id: int, npc_name: str) -> int:
     with get_conn() as conn:
@@ -73,6 +73,11 @@ def set_recruitment_cooldown(session_id: int, npc_name: str, turns: int = None, 
                      (json.dumps(cds), time.time(), session_id))
 
 def decrement_recruitment_cooldowns(session_id: int):
+    hit_cd, cached_cd = uow_cache_get(("session_cooldowns", int(session_id or 0)))
+    if hit_cd and isinstance(cached_cd, tuple) and len(cached_cd) == 4:
+        raw_party, _, curr_day, curr_min = cached_cd
+        if not raw_party or raw_party == "{}":
+            return
     with get_conn() as conn:
         row = conn.execute("SELECT party_recruit_cooldowns_json, current_day, current_minute FROM sessions WHERE id=?", (session_id,)).fetchone()
         if not row or not row["party_recruit_cooldowns_json"]:
@@ -97,6 +102,8 @@ def decrement_recruitment_cooldowns(session_id: int):
                 if curr_day < until_day and curr_total < until_total:
                     new_cds[k] = v
 
+        if new_cds == cds:
+            return
         conn.execute("UPDATE sessions SET party_recruit_cooldowns_json=?, updated_at=? WHERE id=?",
                      (json.dumps(new_cds), time.time(), session_id))
 
@@ -125,6 +132,11 @@ def set_confession_cooldown(session_id: int, npc_name: str, turns: int = 3):
                      (json.dumps(cds), time.time(), session_id))
 
 def decrement_confession_cooldowns(session_id: int):
+    hit_cd, cached_cd = uow_cache_get(("session_cooldowns", int(session_id or 0)))
+    if hit_cd and isinstance(cached_cd, tuple) and len(cached_cd) == 4:
+        _, raw_conf, _, _ = cached_cd
+        if not raw_conf or raw_conf == "{}":
+            return
     with get_conn() as conn:
         row = conn.execute("SELECT confession_cooldowns_json FROM sessions WHERE id=?", (session_id,)).fetchone()
         if not row or not row["confession_cooldowns_json"]:
@@ -134,6 +146,8 @@ def decrement_confession_cooldowns(session_id: int):
         except Exception:
             return
         new_cds = {k: v - 1 for k, v in cds.items() if v > 1}
+        if new_cds == cds:
+            return
         conn.execute("UPDATE sessions SET confession_cooldowns_json=?, updated_at=? WHERE id=?",
                      (json.dumps(new_cds), time.time(), session_id))
 
@@ -225,6 +239,11 @@ def set_contact_request_cooldown(session_id: int, npc_name: str, hours: int = 24
                      (json.dumps(extra), time.time(), session_id))
 
 def decrement_contact_request_cooldowns(session_id: int):
+    hit_ex, cached_ex = uow_cache_get(("session_extra_dict", int(session_id or 0)))
+    if hit_ex and isinstance(cached_ex, dict):
+        cds_chk = cached_ex.get("contact_request_cooldowns")
+        if not cds_chk:
+            return
     with get_conn() as conn:
         row = conn.execute("SELECT extra_json, current_day, current_minute FROM sessions WHERE id=?", (session_id,)).fetchone()
         if not row or not row["extra_json"]:

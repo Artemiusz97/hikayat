@@ -1,0 +1,1427 @@
+from __future__ import annotations
+
+import random
+from typing import Optional
+from fastapi import APIRouter, HTTPException, Request
+from ..security import (
+    extract_actor_token,
+    is_strict_auth_context,
+    is_trusted_tailscale_request,
+    issue_actor_token,
+    verify_actor_token,
+    verify_user_access,
+)
+
+import db
+from db import adb
+from content import scenario_data
+from content import scenario_variants
+from content import character_data as cd
+from ..deps import (
+    distributed_adventure_lock,
+    distributed_user_lock,
+    logger,
+    GuestAuthRequest,
+    DiscordAuthRequest,
+    CharacterCreateRequest,
+    PreviewGearRequest,
+    RegenerateGearRequest,
+    CharacterSwitchRequest,
+    SpendStatPointRequest,
+    CharacterAppearanceUpdateRequest,
+)
+
+
+
+
+
+async def _default_generate_class_starter_equipment(
+    char_class: str,
+    scenario: str = "fantasy",
+    stats: Optional[dict] = None,
+    class_description: str = "",
+    gender: str = "Male",
+    race: str = "Human",
+    force_dynamic: bool = False,
+    **kwargs,
+) -> dict:
+    """Generates starter equipment loadout with optional LLM dynamic generation and graceful fallback."""
+    raw_fac = str(kwargs.get("starting_faction") or "").strip()
+    if not raw_fac and scenario_data.is_anomalous_incursions_scenario(scenario):
+        from mechanics.items.anomalous_gear import infer_anomalous_faction_from_class
+        raw_fac = infer_anomalous_faction_from_class(char_class) or "public_agency"
+    starting_faction = raw_fac or "public_agency"
+    if force_dynamic or (class_description and len(class_description.strip()) > 3):
+        try:
+            import game_engine
+            if hasattr(game_engine, "generate_custom_starter_gear"):
+                res = await game_engine.generate_custom_starter_gear(
+                    char_class=char_class,
+                    class_description=class_description or "",
+                    scenario=scenario or "fantasy",
+                    gender=gender or "Male",
+                    race=race or "Human",
+                )
+                if isinstance(res, dict) and res:
+                    if scenario_data.is_anomalous_incursions_scenario(scenario):
+                        from mechanics.items.anomalous_gear import apply_anomalous_faction_starter_theme
+                        res = apply_anomalous_faction_starter_theme(
+                            res,
+                            scenario=scenario,
+                            starting_faction=starting_faction,
+                            gender=gender or "Male",
+                            race=race or "Human",
+                            char_class=char_class,
+                        )
+                    return res
+        except Exception as e:
+            logger.warning(f"Dynamic starter gear generation fallback: {e}")
+
+    try:
+        return cd.generate_starter_equipment_loadout(
+            scenario=scenario or "fantasy",
+            char_class=char_class or "Warrior",
+            gender=gender or "Male",
+            race=race or "Human",
+            tier=3,
+            starting_faction=starting_faction,
+        )
+    except Exception as e:
+        logger.warning(f"Standard starter equipment loadout fallback: {e}")
+        return {}
+
+
+async def _invoke_starter_equipment_generator(
+    chosen_class: str,
+    scen_key: str,
+    stats: dict,
+    class_description: str = "",
+    gender: str = "Male",
+    race: str = "Human",
+    starting_faction: str = "public_agency",
+    force_dynamic: bool = False,
+) -> dict:
+    try:
+        res = await _default_generate_class_starter_equipment(
+            chosen_class,
+            scen_key,
+            stats=stats,
+            class_description=class_description,
+            gender=gender,
+            race=race,
+            starting_faction=starting_faction,
+            force_dynamic=force_dynamic,
+        )
+        if isinstance(res, dict):
+            return res
+    except Exception as e:
+        logger.warning(f"Starter equipment generator failed, falling back: {e}")
+        try:
+            return cd.generate_starter_equipment_loadout(
+                scenario=scen_key,
+                char_class=chosen_class,
+                gender=gender,
+                race=race,
+                tier=3,
+                starting_faction=starting_faction,
+            )
+        except Exception:
+            pass
+    return {}
+
+
+def _resolve_slot_item_type(slot: str, raw_type: Optional[str] = None) -> str:
+    """Maps an equipment slot to the canonical item_type expected by db.equip_item."""
+    if slot == "Weapon":
+        return "Weapon"
+    if slot == "Shield":
+        return "Shield"
+    if slot in ("Top", "Bottom"):
+        return "Clothing"
+    if slot == "Armor":
+        return "Armor"
+    if slot == "Head":
+        return "Headwear"
+    if slot == "Gloves":
+        return "Gloves"
+    if slot == "Shoes":
+        return "Shoes"
+    if slot.startswith("Accessory"):
+        return "Accessory"
+    return raw_type or "Armor"
+
+
+def _normalize_loadout_dict(loadout: dict) -> dict:
+    """Normalizes any starter gear dictionary into slot -> {name, description, effect, slot_cost, item_type}."""
+    if not isinstance(loadout, dict):
+        return {}
+    normalized = {}
+    for slot, item_data in loadout.items():
+        if not item_data or slot not in cd.EQUIPMENT_SLOTS:
+            continue
+        canonical_type = _resolve_slot_item_type(slot)
+        if isinstance(item_data, dict):
+            it_name = str(item_data.get("name") or "").strip()
+            if not it_name:
+                continue
+            meta = item_data.get("metadata") or {}
+            desc = (
+                item_data.get("description")
+                or meta.get("description")
+                or ""
+            )
+            if not desc and isinstance(meta, dict):
+                arch = str(meta.get("archetype") or "").replace("_", " ").title()
+                tier_name = str(meta.get("tier_name") or "Standard")
+                mods = meta.get("stat_modifiers") or {}
+                mod_parts = [f"{k.upper().replace('_', ' ')} +{v}" for k, v in list(mods.items())[:3] if v]
+                if mod_parts:
+                    desc = f"{tier_name} {arch} ({', '.join(mod_parts)})".strip()
+                elif arch:
+                    desc = f"{tier_name} {arch} gear."
+            raw_eff = str(item_data.get("effect") or "")
+            if not desc and raw_eff and not raw_eff.startswith("["):
+                desc = raw_eff
+            it_effect = raw_eff or desc or "Starter gear"
+            it_cost = int(item_data.get("slot_cost", 1) or 1)
+            normalized[slot] = {
+                "name": it_name,
+                "description": desc or "Class-tailored starter equipment.",
+                "effect": it_effect,
+                "slot_cost": it_cost,
+                "item_type": canonical_type,
+            }
+        elif isinstance(item_data, (list, tuple)) and len(item_data) >= 1:
+            it_name = str(item_data[0] or "").strip()
+            if not it_name:
+                continue
+            desc = str(item_data[1]).strip() if len(item_data) >= 2 and item_data[1] else "Class starter gear."
+            it_cost = int(item_data[2]) if len(item_data) >= 3 and isinstance(item_data[2], (int, float)) else 1
+            normalized[slot] = {
+                "name": it_name,
+                "description": desc,
+                "effect": desc,
+                "slot_cost": it_cost,
+                "item_type": canonical_type,
+            }
+        elif isinstance(item_data, str) and item_data.strip():
+            normalized[slot] = {
+                "name": item_data.strip(),
+                "description": "Starter gear",
+                "effect": "Starter gear",
+                "slot_cost": 1,
+                "item_type": canonical_type,
+            }
+    return normalized
+
+
+def rebuild_verified_client_starter_loadout(
+    raw_loadout: Optional[dict],
+    scenario: str,
+    char_class: str = "Adventurer",
+    gender: str = "Male",
+    race: str = "Human",
+    starting_faction: str = "public_agency",
+) -> dict:
+    """Rebuilds untrusted HTTP client starter_loadout entries using authoritative server Tier-3 generators.
+
+    Preserves sanitized cosmetic item names and descriptions from EmbarkationModal previews while
+    discarding any client-supplied [ITEM_JSON]/[GEAR_JSON] stat overrides and clamping slot_cost to 1..3.
+    """
+    if not isinstance(raw_loadout, dict) or not raw_loadout:
+        return {}
+
+    from mechanics.system.input_sanitizer import sanitize_character_name, sanitize_prompt_lore
+    from mechanics.items.envelope import serialize_item
+    from mechanics.items.equipment import parse_equipment_metadata
+    from mechanics.items.weapons import generate_random_equipment as gen_weapon
+    from mechanics.items.armors import generate_random_equipment as gen_armor
+    from mechanics.items.clothing import generate_random_clothing
+    from mechanics.items.headwear import generate_random_equipment as gen_headwear
+    from mechanics.items.gloves import generate_random_equipment as gen_gloves
+    from mechanics.items.shoes import generate_random_equipment as gen_shoes
+    from mechanics.items.shields import generate_random_equipment as gen_shield
+    from mechanics.items.accessories import generate_random_equipment as gen_acc
+
+    baseline = {}
+    try:
+        baseline = cd.generate_starter_equipment_loadout(
+            scenario=scenario,
+            char_class=char_class,
+            gender=gender,
+            race=race,
+            tier=3,
+            starting_faction=starting_faction,
+        ) or {}
+    except Exception:
+        baseline = {}
+
+    slot_gens = {
+        "Weapon": lambda nm: gen_weapon(scenario=scenario, slot="Weapon", tier=3, name=nm),
+        "Head": lambda _nm: gen_headwear(scenario=scenario, slot="Head", tier=3, archetype=None),
+        "Armor": lambda _nm: gen_armor(scenario=scenario, slot="Armor", tier=3, archetype=None),
+        "Top": lambda _nm: generate_random_clothing(scenario=scenario, slot="Top", tier=3),
+        "Bottom": lambda _nm: generate_random_clothing(scenario=scenario, slot="Bottom", tier=3),
+        "Gloves": lambda _nm: gen_gloves(scenario=scenario, slot="Gloves", tier=3, archetype=None),
+        "Shoes": lambda _nm: gen_shoes(scenario=scenario, slot="Shoes", tier=3, archetype=None),
+        "Shield": lambda _nm: gen_shield(scenario=scenario, slot="Shield", tier=3, archetype=None),
+        "Accessory 1": lambda _nm: gen_acc(scenario=scenario, slot="Accessory 1", tier=3),
+        "Accessory 2": lambda _nm: gen_acc(scenario=scenario, slot="Accessory 2", tier=3),
+    }
+
+    verified: dict = {}
+    for slot, item_data in raw_loadout.items():
+        if not item_data or slot not in cd.EQUIPMENT_SLOTS:
+            continue
+        canonical_type = _resolve_slot_item_type(slot)
+        raw_name = ""
+        raw_desc = ""
+        raw_cost = 1
+        if isinstance(item_data, dict):
+            raw_name = str(item_data.get("name") or "")
+            raw_desc = str(item_data.get("description") or "")
+            if not raw_desc:
+                raw_eff = str(item_data.get("effect") or "")
+                if raw_eff and not raw_eff.lstrip().startswith("["):
+                    raw_desc = raw_eff
+            try:
+                raw_cost = int(item_data.get("slot_cost", 1) or 1)
+            except (TypeError, ValueError):
+                raw_cost = 1
+        elif isinstance(item_data, (list, tuple)) and len(item_data) >= 1:
+            raw_name = str(item_data[0] or "")
+            if len(item_data) >= 2 and item_data[1] and not str(item_data[1]).lstrip().startswith("["):
+                raw_desc = str(item_data[1])
+            if len(item_data) >= 3:
+                try:
+                    raw_cost = int(item_data[2])
+                except (TypeError, ValueError):
+                    raw_cost = 1
+        elif isinstance(item_data, str):
+            raw_name = item_data
+
+        clean_name = sanitize_character_name(raw_name, max_len=80, fallback="")
+        if not clean_name:
+            continue
+        clean_desc = sanitize_prompt_lore(raw_desc, max_len=300)
+        safe_cost = max(1, min(3, raw_cost))
+
+        base_entry = baseline.get(slot)
+        base_item = dict(base_entry) if isinstance(base_entry, dict) else None
+        # If client chose a different weapon name than baseline, generate fresh Tier-3 weapon profile for that name
+        if slot == "Weapon" or not base_item or not isinstance(base_item.get("metadata"), dict):
+            gen_fn = slot_gens.get(slot)
+            if gen_fn:
+                try:
+                    cand = gen_fn(clean_name)
+                    if isinstance(cand, dict):
+                        base_item = cand
+                except Exception:
+                    pass
+
+        if isinstance(base_item, dict):
+            meta = dict(base_item.get("metadata") or {})
+            if not meta:
+                meta = parse_equipment_metadata({"name": clean_name, "item_type": canonical_type, "slot": slot})
+            meta["name"] = clean_name
+            meta["tier"] = 3
+            meta["slot"] = slot
+            meta["item_type"] = canonical_type
+            if clean_desc:
+                meta["description"] = clean_desc
+            verified[slot] = {
+                "name": clean_name,
+                "description": clean_desc or str(meta.get("description") or "Starter gear"),
+                "effect": serialize_item(meta),
+                "slot_cost": safe_cost,
+                "item_type": canonical_type,
+                "metadata": meta,
+            }
+        else:
+            meta = parse_equipment_metadata({"name": clean_name, "item_type": canonical_type, "slot": slot})
+            meta["name"] = clean_name
+            meta["tier"] = 3
+            meta["slot"] = slot
+            meta["item_type"] = canonical_type
+            if clean_desc:
+                meta["description"] = clean_desc
+            verified[slot] = {
+                "name": clean_name,
+                "description": clean_desc or "Starter gear",
+                "effect": serialize_item(meta),
+                "slot_cost": safe_cost,
+                "item_type": canonical_type,
+                "metadata": meta,
+            }
+
+    return verified
+
+
+async def _equip_starter_loadout_dict(user_id: int, loadout: dict, skip_weapon: bool = False):
+    if not isinstance(loadout, dict):
+        return
+    for slot, item_data in loadout.items():
+        if skip_weapon and slot == "Weapon":
+            continue
+        if not item_data or slot not in cd.EQUIPMENT_SLOTS:
+            continue
+        canonical_type = _resolve_slot_item_type(slot)
+        if isinstance(item_data, dict):
+            it_name = (item_data.get("name") or "").strip()
+            it_type = canonical_type
+            it_effect = item_data.get("effect") or item_data.get("description") or "Starter gear"
+            it_cost = int(item_data.get("slot_cost", 1) or 1)
+        elif isinstance(item_data, (list, tuple)) and len(item_data) >= 1:
+            it_name = str(item_data[0] or "").strip()
+            it_type = canonical_type
+            it_effect = str(item_data[1]).strip() if len(item_data) >= 2 and item_data[1] else "Starter gear"
+            it_cost = int(item_data[2]) if len(item_data) >= 3 and isinstance(item_data[2], (int, float)) else 1
+        else:
+            it_name = str(item_data).strip()
+            it_type = canonical_type
+            it_effect = "Starter gear"
+            it_cost = 1
+        if not it_name:
+            continue
+        item_id = await adb(
+            db.add_item,
+            user_id,
+            it_name,
+            item_type=it_type,
+            effect=it_effect,
+            slot_cost=it_cost,
+            force=True,
+        )
+        await adb(db.equip_item, user_id, item_id, slot)
+
+
+def _build_starting_weapon_effect(weapon_name: str, weapon_desc: str, scen_key: str) -> str:
+    try:
+        import mechanics.items.equipment as eq_mod
+        if hasattr(eq_mod, "classify_weapon_profile") and hasattr(eq_mod, "format_gear_effect_string"):
+            prof = eq_mod.classify_weapon_profile(weapon_name, weapon_desc or "", scenario=scen_key)
+            return eq_mod.format_gear_effect_string(prof, description=weapon_desc or "Starting weapon")
+    except Exception:
+        pass
+    try:
+        from mechanics.items.weapons import generate_random_equipment as gen_weapon
+        from mechanics.items.envelope import serialize_item
+        w_item = gen_weapon(scenario=scen_key, slot="Weapon", tier=3, name=weapon_name)
+        if isinstance(w_item, dict) and w_item.get("metadata"):
+            meta = dict(w_item["metadata"])
+            if weapon_desc:
+                meta["description"] = weapon_desc
+            return serialize_item(meta)
+        if isinstance(w_item, dict) and w_item.get("effect"):
+            return w_item["effect"]
+    except Exception:
+        pass
+    return weapon_desc.strip() if (weapon_desc and weapon_desc.strip()) else "Starting weapon"
+
+
+router = APIRouter()
+
+
+@router.post("/api/auth/guest")
+async def auth_guest(req: GuestAuthRequest):
+    """Generates a random unique guest user_id for instant browser play."""
+    guest_id = random.randint(900_000_000_000_000_000, 999_000_000_000_000_000)
+    raw_name = (req.display_name or req.guest_name or "").strip()
+    name = (
+        raw_name
+        if (raw_name and raw_name != "Adventurer")
+        else f"Guest-{str(guest_id)[-4:]}"
+    )
+    return {
+        "user_id": int(guest_id),
+        "user_id_str": str(guest_id),
+        "username": name,
+        "display_name": name,
+        "auth_token": issue_actor_token(int(guest_id)),
+        "is_guest": True
+    }
+
+
+@router.post("/api/auth/discord")
+async def auth_discord(req: DiscordAuthRequest, request: Request = None):
+    """Authenticates or resolves a Discord User ID / Username to load existing Discord characters."""
+    val = (req.user_id_or_name or req.discord_id or "").strip()
+    if not val:
+        raise HTTPException(status_code=400, detail="Discord User ID or username is required")
+
+    clean_digits = "".join(ch for ch in val if ch.isdigit())
+    resolved_id = None
+    if val.isdigit() or (val.startswith("<@") and clean_digits and len(clean_digits) >= 15):
+        raw_num = int(clean_digits)
+        resolved_id = await adb(db.resolve_canonical_user_id, raw_num)
+    else:
+        resolved_id = await adb(db.find_user_id_by_name, val)
+        if not resolved_id and clean_digits and len(clean_digits) >= 15:
+            resolved_id = await adb(db.resolve_canonical_user_id, int(clean_digits))
+
+    if not resolved_id:
+        if clean_digits and len(clean_digits) >= 6:
+            resolved_id = int(clean_digits)
+        else:
+            resolved_id = abs(hash(val)) % (10**18)
+
+    user_id = resolved_id
+    if is_strict_auth_context(request) and not is_trusted_tailscale_request(request):
+        existing_tok = extract_actor_token(request)
+        if not verify_actor_token(existing_tok, int(user_id)):
+            raise HTTPException(
+                status_code=403,
+                detail="Unverified Discord ID sign-in is disabled on shared/public servers. Please continue as Guest.",
+            )
+    char = await adb(db.get_character, user_id)
+    discord_user = await adb(db.get_discord_user, user_id)
+
+    username = (discord_user.get("username") if discord_user else None) or (char["name"] if char else val)
+    display_name = (discord_user.get("display_name") if discord_user else None) or (char["name"] if char else val)
+
+    return {
+        "user_id": int(user_id),
+        "user_id_str": str(user_id),
+        "username": username,
+        "display_name": display_name,
+        "has_character": char is not None,
+        "character_name": char["name"] if char else None,
+        "auth_token": issue_actor_token(int(user_id)),
+        "is_guest": False
+    }
+
+
+async def _resolve_request_ui_lang(lang: Optional[str] = None, user_id: Optional[int] = None) -> str:
+    if lang and str(lang).strip():
+        return scenario_data.normalize_locale_code(lang)
+    if user_id:
+        try:
+            st = await adb(db.get_settings, int(user_id))
+            if isinstance(st, dict) and st.get("ui_language"):
+                return scenario_data.normalize_locale_code(st["ui_language"])
+        except Exception:
+            pass
+    return "en"
+
+
+@router.get("/api/scenarios")
+async def get_scenarios(lang: Optional[str] = None, user_id: Optional[int] = None):
+    """Returns available scenario templates, localized when `lang` or `user_id` specifies a non-English UI locale."""
+    try:
+        eff_lang = await _resolve_request_ui_lang(lang, user_id)
+        scenarios = scenario_data.get_localized_scenarios(eff_lang) if eff_lang != "en" else scenario_data.load_scenarios()
+        scenario_list = [
+            {
+                "key": k,
+                "name": v.get("display_name") or v.get("name", k),
+                "display_name": v.get("display_name") or v.get("name", k),
+                "dropdown_label": scenario_data.get_scenario_dropdown_label(v, lang=eff_lang),
+                "emoji": v.get("emoji", "🗺️"),
+                "tags": v.get("tags", []),
+                "description": v.get("description", ""),
+                "family_root": scenario_variants.get_scenario_family_root(k),
+                "variant_label": scenario_variants.get_variant_label(k, eff_lang),
+                "variant_tags": scenario_variants.get_variant_tags(k),
+            }
+            for k, v in (scenarios.items() if isinstance(scenarios, dict) else [])
+            if not k.startswith("custom_combinator_")
+        ]
+        return {"scenarios": scenarios, "scenario_list": scenario_list}
+    except Exception as e:
+        logger.error(f"Error loading scenarios: {e}")
+        return {
+            "scenarios": {"fantasy": {"name": "Realms of Myth & Magic", "display_name": "Realms of Myth & Magic", "description": "High fantasy realm"}},
+            "scenario_list": [{"key": "fantasy", "name": "Realms of Myth & Magic", "display_name": "Realms of Myth & Magic", "dropdown_label": "Realms of Myth & Magic [Fantasy]", "emoji": "⚔️", "description": "High fantasy realm"}],
+        }
+
+
+@router.get("/api/genres")
+async def get_genres(lang: Optional[str] = None, user_id: Optional[int] = None):
+    """Returns available genres dictionary with separated core genres and modifiers."""
+    try:
+        eff_lang = await _resolve_request_ui_lang(lang, user_id)
+        genres = scenario_data.get_localized_genres(eff_lang) if eff_lang != "en" else scenario_data.load_genres()
+        core_genres = [{"key": k, **v} for k, v in genres.items() if v.get("category") == "genre"]
+        modifiers = [{"key": k, **v} for k, v in genres.items() if v.get("category") == "modifier"]
+        genre_list = [{"key": k, **v} for k, v in genres.items()]
+        return {"genres": genres, "settings": core_genres, "modifiers": modifiers, "genre_list": genre_list}
+    except Exception as e:
+        logger.error(f"Error loading genres: {e}")
+        return {"genres": {}, "settings": [], "modifiers": [], "genre_list": []}
+
+
+@router.get("/api/class-templates")
+async def get_class_templates(
+    scenario: Optional[str] = None,
+    tags: Optional[str] = None,
+    starting_faction: Optional[str] = None,
+    lang: Optional[str] = None,
+    user_id: Optional[int] = None,
+):
+    """Returns preset class options and starting weapons, supporting custom multi-tag scenarios and all-genre browsing."""
+    raw_templates = cd.load_class_templates()
+    all_classes = {}
+    for s_key, cls_dict in raw_templates.items():
+        if isinstance(cls_dict, dict):
+            for c_name, c_info in cls_dict.items():
+                if isinstance(c_info, dict):
+                    all_classes[c_name] = {**c_info, "source_scenario": s_key}
+    try:
+        from mechanics.items.anomalous_gear import get_all_anomalous_faction_classes
+        all_classes.update(get_all_anomalous_faction_classes())
+    except Exception:
+        pass
+
+    all_starting_weapons = cd.get_all_starting_weapons()
+    resolved_scenario = scenario or "fantasy"
+    is_anom = scenario_data.is_anomalous_incursions_scenario(resolved_scenario)
+    faction_classes = {}
+    faction_starting_weapons = {}
+
+    if is_anom:
+        from mechanics.items.anomalous_gear import (
+            ANOMALOUS_FACTION_CLASSES,
+            ANOMALOUS_FACTION_WEAPONS,
+            get_anomalous_faction_classes,
+            get_anomalous_faction_weapons,
+        )
+        norm_fac = starting_faction or "public_agency"
+        classes = {
+            c_name: {**c_info, "source_scenario": resolved_scenario, "faction": norm_fac}
+            for c_name, c_info in get_anomalous_faction_classes(norm_fac).items()
+        }
+        starting_weapons = get_anomalous_faction_weapons(norm_fac)
+        faction_classes = {
+            f_key: {
+                c_name: {**c_info, "source_scenario": resolved_scenario, "faction": f_key}
+                for c_name, c_info in f_classes.items()
+            }
+            for f_key, f_classes in ANOMALOUS_FACTION_CLASSES.items()
+            if scenario_data.is_anomalous_high_school_scenario(resolved_scenario) or f_key != "student_freelancer"
+        }
+        faction_starting_weapons = {
+            f_key: wpns
+            for f_key, wpns in ANOMALOUS_FACTION_WEAPONS.items()
+            if scenario_data.is_anomalous_high_school_scenario(resolved_scenario) or f_key != "student_freelancer"
+        }
+    elif not scenario or scenario == "all":
+        classes = all_classes
+        starting_weapons = all_starting_weapons
+    elif scenario == "custom" or (tags and tags.strip()):
+        raw_tag_list = [t.strip() for t in (tags or "").split(",") if t.strip()]
+        valid_tags = scenario_data.resolve_tag_keys(raw_tag_list) if raw_tag_list else ["fantasy"]
+        resolved_scenario = scenario_data.resolve_scenario_or_custom_key(valid_tags)
+
+        matched_scen_keys = []
+        for t in valid_tags:
+            t_key = None
+            if t in raw_templates:
+                t_key = t
+            elif cd.TAG_TO_TEMPLATE_KEY.get(t) in raw_templates:
+                t_key = cd.TAG_TO_TEMPLATE_KEY[t]
+            else:
+                resolved_t = cd._resolve_template_scenario_key(t, raw_templates)
+                if resolved_t in raw_templates and (resolved_t != "fantasy" or t == "fantasy"):
+                    t_key = resolved_t
+            if t_key and t_key not in matched_scen_keys:
+                matched_scen_keys.append(t_key)
+
+        if not matched_scen_keys:
+            fallback_key = cd._resolve_template_scenario_key(resolved_scenario, raw_templates)
+            matched_scen_keys.append(fallback_key)
+
+        classes = {}
+        starting_weapons = []
+        seen_weapons = set()
+        for m_key in matched_scen_keys:
+            for c_name, c_info in (raw_templates.get(m_key) or {}).items():
+                if isinstance(c_info, dict) and c_name not in classes:
+                    classes[c_name] = {**c_info, "source_scenario": m_key}
+            for w in cd.get_starting_weapons(m_key):
+                w_name = w.get("name") if isinstance(w, dict) else w
+                if w_name and w_name not in seen_weapons:
+                    seen_weapons.add(w_name)
+                    starting_weapons.append(w)
+
+        if not classes:
+            classes = all_classes
+        if not starting_weapons:
+            starting_weapons = all_starting_weapons
+    else:
+        target_key = cd._resolve_template_scenario_key(scenario, raw_templates)
+        raw_scen_classes = cd.get_class_templates(scenario)
+        classes = {
+            c_name: ({**c_info, "source_scenario": target_key} if isinstance(c_info, dict) else c_info)
+            for c_name, c_info in (raw_scen_classes or {}).items()
+        }
+        starting_weapons = cd.get_starting_weapons(scenario)
+
+    is_non_combat = scenario_data.is_non_combat_scenario(resolved_scenario)
+    if is_non_combat:
+        starting_weapons = []
+
+    race_options = [
+        "Human", "Elf", "Dwarf", "Dark Elf", "Orc", "Goblin", "Gnome", "Halfling",
+        "Beastfolk / Anthro", "Half-Beast / Hybrid", "Cyborg", "Android / Synth",
+        "Mutant", "Alien", "Dragonkin", "Angel", "Demon", "Tiefling"
+    ]
+    is_anom_tpl = scenario_data.is_anomalous_incursions_scenario(resolved_scenario)
+    anom_attrs: list[str] = []
+    anom_archs: list[str] = []
+    anom_meds: list[str] = []
+    med_synergy: dict[str, list[str]] = {}
+    if is_anom_tpl:
+        from mechanics.magic.spells.awakened_kits import (
+            ANOMALOUS_ATTRIBUTES,
+            COMBAT_ARCHETYPES,
+            ABILITY_MEDIUMS,
+            MEDIUM_STAT_SYNERGY,
+        )
+        anom_attrs = list(ANOMALOUS_ATTRIBUTES)
+        anom_archs = list(COMBAT_ARCHETYPES)
+        anom_meds = list(ABILITY_MEDIUMS)
+        med_synergy = {k: list(v) for k, v in MEDIUM_STAT_SYNERGY.items()}
+
+    eff_lang = await _resolve_request_ui_lang(lang, user_id)
+    if eff_lang != "en":
+        classes = {
+            c_n: cd.localize_class_template(c_n, c_i, eff_lang) if isinstance(c_i, dict) else c_i
+            for c_n, c_i in classes.items()
+        }
+        all_classes = {
+            c_n: cd.localize_class_template(c_n, c_i, eff_lang) if isinstance(c_i, dict) else c_i
+            for c_n, c_i in all_classes.items()
+        }
+        faction_classes = {
+            f_k: {
+                c_n: cd.localize_class_template(c_n, c_i, eff_lang) if isinstance(c_i, dict) else c_i
+                for c_n, c_i in f_cls.items()
+            }
+            for f_k, f_cls in faction_classes.items()
+        }
+    starting_weapons_localized = cd.get_localized_starting_weapons_map(all_starting_weapons, eff_lang)
+
+    return {
+        "classes": classes,
+        "starting_weapons": starting_weapons,
+        "starting_weapons_localized": starting_weapons_localized,
+        "faction_classes": faction_classes,
+        "faction_starting_weapons": faction_starting_weapons,
+        "is_non_combat": is_non_combat,
+        "is_anomalous_incursions": is_anom_tpl,
+        "is_anomalous_high_school": scenario_data.is_anomalous_high_school_scenario(resolved_scenario),
+        "student_grades": ["Freshman", "Sophomore", "Junior", "Senior"] if scenario_data.is_anomalous_high_school_scenario(resolved_scenario) else [],
+        "anomalous_attributes": anom_attrs,
+        "combat_archetypes": anom_archs,
+        "ability_mediums": anom_meds,
+        "medium_stat_synergy": med_synergy,
+        "all_classes": all_classes,
+        "all_starting_weapons": all_starting_weapons,
+        "resolved_scenario": resolved_scenario,
+        "gender_options": cd.GENDER_OPTIONS,
+        "race_options": race_options,
+        "equipment_slots": cd.EQUIPMENT_SLOTS,
+        "stat_names": cd.STAT_NAMES,
+        "stat_effects": cd.STAT_EFFECTS,
+        "base_stat_value": cd.BASE_STAT_VALUE,
+        "point_buy_pool": cd.POINT_BUY_POOL,
+        "max_total_points": len(cd.STATS) * cd.BASE_STAT_VALUE + cd.POINT_BUY_POOL,
+    }
+
+
+@router.post("/api/character/preview-gear")
+async def preview_character_gear(req: PreviewGearRequest):
+    """Generates or retrieves a preview of starting equipment for Character Creation Studio without requiring an existing DB character."""
+    chosen_class = (req.char_class or "Warrior").strip()
+    scen_key = req.scenario or "fantasy"
+    if scen_key == "custom" or req.tags:
+        scen_key = scenario_data.resolve_scenario_or_custom_key(req.tags or "fantasy")
+
+    gender = req.gender or "Male"
+    race = req.race or "Human"
+    weapon_name = (req.starting_weapon or "").strip()
+    starting_faction = (req.starting_faction or "").strip()
+    if scenario_data.is_anomalous_high_school_scenario(scen_key) and (
+        getattr(req, "origin_mode", "") == "student" or starting_faction in ("student_freelancer", "student")
+    ):
+        starting_faction = "student_freelancer"
+
+    is_non_combat = scenario_data.is_non_combat_scenario(scen_key)
+    is_anomalous = scenario_data.is_anomalous_incursions_scenario(scen_key)
+    if is_non_combat:
+        weapon_name = ""
+
+    all_templates = cd.get_all_class_templates()
+    is_preset_class = chosen_class in all_templates
+
+    raw_loadout = {}
+    if not req.force_dynamic and is_preset_class and not is_anomalous:
+        raw_loadout = cd.get_starter_gear_by_class(scen_key, chosen_class, gender=gender, race=race)
+    else:
+        try:
+            raw_loadout = cd.generate_starter_equipment_loadout(
+                scenario=scen_key,
+                char_class=chosen_class,
+                gender=gender,
+                race=race,
+                weapon_name=weapon_name,
+                tier=3,
+                starting_faction=starting_faction or "public_agency",
+            )
+        except Exception as e:
+            logger.warning(f"Preview procedural loadout fallback: {e}")
+            if is_preset_class:
+                raw_loadout = cd.get_starter_gear_by_class(scen_key, chosen_class, gender=gender, race=race)
+
+    if weapon_name and not is_non_combat and isinstance(raw_loadout, dict) and not raw_loadout.get("Weapon"):
+        from mechanics.items.weapons import generate_random_equipment as _gen_w
+        raw_loadout["Weapon"] = _gen_w(scenario=scen_key, slot="Weapon", tier=3, name=weapon_name)
+
+    if is_non_combat and isinstance(raw_loadout, dict):
+        raw_loadout.pop("Weapon", None)
+        raw_loadout.pop("Shield", None)
+        raw_loadout.pop("Armor", None)
+    normalized = _normalize_loadout_dict(raw_loadout)
+    if is_non_combat and isinstance(normalized, dict):
+        from mechanics.items.clothing import can_equip_item_in_scenario
+        normalized.pop("Weapon", None)
+        normalized.pop("Shield", None)
+        normalized.pop("Armor", None)
+        is_school = scenario_data.is_school_scenario(scen_key)
+        if is_school:
+            normalized.pop("Head", None)
+            normalized.pop("Gloves", None)
+        else:
+            for slot in ("Head", "Gloves"):
+                item = normalized.get(slot)
+                if item and not can_equip_item_in_scenario(item, slot, scen_key)[0]:
+                    normalized.pop(slot, None)
+
+        shoes_item = normalized.get("Shoes")
+        if not shoes_item or not can_equip_item_in_scenario(shoes_item, "Shoes", scen_key)[0]:
+            normalized["Shoes"] = (
+                {
+                    "name": "Standard School Loafers",
+                    "description": "Polished uniform loafers suitable for daily academy wear.",
+                    "effect": "Polished uniform loafers suitable for daily academy wear.",
+                    "slot_cost": 1,
+                    "item_type": "Shoes",
+                }
+                if is_school
+                else {
+                    "name": "Comfortable Sneakers",
+                    "description": "Flexible and comfortable everyday walking sneakers.",
+                    "effect": "Flexible and comfortable everyday walking sneakers.",
+                    "slot_cost": 1,
+                    "item_type": "Shoes",
+                }
+            )
+    starting_items = [
+        {"name": item[0], "item_type": item[1], "effect": item[2], "description": item[2], "slot_cost": item[3]}
+        for item in (cd.get_starting_items(scen_key, chosen_class, starting_faction=starting_faction or "public_agency") or [])
+        if isinstance(item, (list, tuple)) and len(item) >= 4
+    ]
+    return {
+        "success": True,
+        "scenario": scen_key,
+        "loadout": normalized,
+        "starting_items": starting_items,
+    }
+
+
+def _resolve_validated_player_age_group(
+    raw_val: Optional[str],
+    *,
+    allow_default: bool = True,
+) -> Optional[str]:
+    """Validates and normalizes a player age_group against PLAYER_ADULT_AGE_GROUPS."""
+    from mechanics.characters.rosters.roster_tags import (
+        AGE_GROUP_YOUNG_ADULT,
+        PLAYER_ADULT_AGE_GROUPS,
+        normalize_age_group,
+    )
+
+    if raw_val is None or not str(raw_val).strip():
+        return AGE_GROUP_YOUNG_ADULT if allow_default else None
+    norm = normalize_age_group(raw_val)
+    if norm not in PLAYER_ADULT_AGE_GROUPS:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Invalid age_group '{raw_val}'. "
+                f"Allowed values: {', '.join(PLAYER_ADULT_AGE_GROUPS)}."
+            ),
+        )
+    return norm
+
+
+def _format_character_dict(char: dict | None, *, session: dict | None = None) -> dict | None:
+    if not char:
+        return None
+    d = dict(char)
+    if "user_id" in d and d["user_id"] is not None:
+        d["user_id_str"] = str(d["user_id"])
+        try:
+            d["user_id"] = int(d["user_id"])
+        except (ValueError, TypeError):
+            pass
+    if d.get("scenario"):
+        d["scenario_display_name"] = scenario_data.get_scenario_display_name(d["scenario"])
+
+    from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
+    from mechanics.characters.rosters.roster_tags import (
+        AGE_GROUP_YOUNG_ADULT,
+        PLAYER_ADULT_AGE_GROUPS,
+        normalize_age_group,
+    )
+
+    raw_age_src = (
+        d["appearance"].get("age_group")
+        if isinstance(d.get("appearance"), dict) and d["appearance"].get("age_group")
+        else d.get("age_group")
+    )
+    norm_age_src = normalize_age_group(raw_age_src)
+    eff_age_group = (
+        norm_age_src
+        if norm_age_src in PLAYER_ADULT_AGE_GROUPS
+        else AGE_GROUP_YOUNG_ADULT
+    )
+    sess_ctx = dict(session) if isinstance(session, dict) else {"scenario": d.get("scenario", "fantasy")}
+    if not sess_ctx.get("scenario") and d.get("scenario"):
+        sess_ctx["scenario"] = d["scenario"]
+    age_profile = resolve_player_age_profile(sess_ctx, d)
+    is_age_locked = bool(age_profile.get("age_locked_by_scenario"))
+    d["age_locked_by_scenario"] = is_age_locked
+    d["age_group"] = str(age_profile.get("age_group") or eff_age_group) if is_age_locked else eff_age_group
+
+    if isinstance(d.get("appearance"), dict):
+        from mechanics.intimacy import (
+            classify_asset_size_tier,
+            fuse_asset_size_and_texture,
+            heal_asset_texture_for_context,
+            heal_character_rear_appearance,
+            normalize_asset_texture,
+            normalize_stature_tier,
+        )
+        from mechanics.characters.persona import heal_physique_for_context
+        app_copy = dict(d["appearance"])
+        app_copy["age_group"] = eff_age_group
+        if app_copy.get("stature"):
+            app_copy["stature"] = normalize_stature_tier(str(app_copy["stature"]))
+        if app_copy.get("physique"):
+            norm_p = heal_physique_for_context(
+                str(app_copy["physique"]),
+                gender=str(d.get("gender", "")),
+                stature=str(app_copy.get("stature") or "average"),
+                race=str(d.get("race", "human")),
+            )
+            if norm_p:
+                app_copy["physique"] = norm_p
+        is_m = any(kw in str(d.get("gender", "")).lower() for kw in ("male", "man", "boy")) and "female" not in str(d.get("gender", "")).lower()
+        eff_g = "male" if is_m else "female"
+        sz_key = "penis_size" if is_m else "breast_size"
+        raw_sz = str(app_copy.get(sz_key) or "")
+        sz_tier = classify_asset_size_tier(raw_sz, eff_g) if raw_sz else "average"
+        old_tex = str(app_copy.get("asset_texture") or "")
+        healed_tex = ""
+        if old_tex:
+            healed_tex = heal_asset_texture_for_context(old_tex, gender=eff_g, size_tier=sz_tier)
+            if healed_tex:
+                app_copy["asset_texture"] = healed_tex
+        if raw_sz and ((healed_tex and old_tex != healed_tex) or " & " in raw_sz):
+            tex_for_fuse = healed_tex or normalize_asset_texture(raw_sz, gender=eff_g, size_tier=sz_tier)
+            if tex_for_fuse:
+                app_copy[sz_key] = fuse_asset_size_and_texture(raw_sz, tex_for_fuse, gender=eff_g)
+
+        heal_character_rear_appearance(app_copy, race=str(d.get("race") or ""))
+        d["appearance"] = app_copy
+    return d
+
+
+@router.get("/api/characters/{user_id}")
+async def get_user_characters(user_id: int, request: Request = None):
+    """Fetches all characters for a given user (up to 6 maximum)."""
+    await verify_user_access(request, user_id)
+    canonical_id = await adb(db.resolve_canonical_user_id, user_id)
+    chars = await adb(db.get_user_characters, canonical_id)
+    return {"characters": [_format_character_dict(c) for c in chars], "max_limit": 6}
+
+
+@router.post("/api/character/switch")
+async def switch_character(req: CharacterSwitchRequest, request: Request = None):
+    """Switches active character for a user by character_id."""
+    await verify_user_access(request, req.user_id)
+    canonical_id = await adb(db.resolve_canonical_user_id, req.user_id)
+    char = await adb(db.switch_character, canonical_id, req.character_id)
+    if not char:
+        raise HTTPException(status_code=404, detail="Character not found")
+    return {"success": True, "active_character": _format_character_dict(char)}
+
+
+@router.delete("/api/character/{user_id}/{character_id}")
+async def delete_character_endpoint(user_id: int, character_id: int, request: Request = None):
+    """Deletes a specific character by character_id and returns updated character roster."""
+    await verify_user_access(request, user_id)
+    canonical_id = await adb(db.resolve_canonical_user_id, user_id)
+
+    lock_sids = await adb(db.get_character_session_ids, character_id, canonical_id)
+    async with distributed_adventure_lock(canonical_id, lock_sids):
+        deleted = await adb(db.delete_character_by_id, canonical_id, character_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Character not found")
+    chars = await adb(db.get_user_characters, canonical_id)
+    active = await adb(db.get_character, canonical_id)
+    return {
+        "success": True,
+        "characters": [_format_character_dict(c) for c in chars],
+        "active_character": _format_character_dict(active),
+    }
+
+
+@router.get("/api/character/{user_id}")
+async def get_character(user_id: int, request: Request = None):
+    """Fetches full character sheet, stats, HP/MP, level, and unspent stat points."""
+    await verify_user_access(request, user_id)
+    canonical_id = await adb(db.resolve_canonical_user_id, user_id)
+    char = await adb(db.get_character, canonical_id)
+    if not char:
+        raise HTTPException(status_code=404, detail="Character not found")
+
+    active_sid = None
+    active_session = None
+    try:
+        active_sid = await adb(db.get_active_session_id_for_user, canonical_id)
+        if not active_sid and char.get("active_session_id"):
+            active_sid = int(char["active_session_id"])
+        if active_sid:
+            active_session = await adb(db.get_session, int(active_sid))
+    except Exception:
+        active_sid = None
+        active_session = None
+
+    char_dict = _format_character_dict(char, session=active_session)
+    try:
+        if active_sid:
+            phys_st = await adb(db.get_session_physical_state, active_sid)
+            if isinstance(phys_st, dict):
+                from mechanics.characters.physical_state import compute_clothing_summary_badge, match_actor_key, find_player_actor_key
+                phys_actors = phys_st.get("actors", {}) or {}
+                matched_key = find_player_actor_key(phys_actors, party=[(char_dict, [])], session_id=active_sid) or match_actor_key(char_dict.get("name", ""), phys_actors)
+                p_data = phys_actors.get(matched_key) or {}
+                char_dict["clothing_status"] = compute_clothing_summary_badge(p_data.get("clothing"), gender=char_dict.get("gender", "Male"))
+    except Exception:
+        pass
+    char_dict.setdefault("clothing_status", "Fully Clothed 👕")
+    capacity = await adb(db.get_character_inventory_capacity, canonical_id, char_dict, active_sid)
+    items = await adb(db.get_inventory, canonical_id)
+    used_slots = db.compute_inventory_used_slots(items)
+
+    equipment = await adb(db.get_equipment, canonical_id)
+    equipped_list = [item for item in equipment.values() if item] if equipment else None
+    from content.scenario_data import is_non_combat_scenario
+    char_scen = char_dict.get("scenario", "fantasy")
+    is_non_combat = is_non_combat_scenario(char_scen)
+    combat_attrs = cd.calculate_combat_attributes(char_dict, equipped_list, session_id=active_sid)
+
+    from mechanics.magic.spells.awakened_kits import get_actor_spell
+    known_sids = list(await adb(db.get_learned_spells, canonical_id))
+    if active_sid:
+        try:
+            from mechanics.magic.spells.spirit_court_perks import (
+                get_active_spirit_court_summon_spell_ids,
+                get_spirit_court_stat_bonuses,
+            )
+            _sc_bonuses = await adb(get_spirit_court_stat_bonuses, int(active_sid))
+            if _sc_bonuses:
+                char_dict["spirit_court_stat_bonuses"] = _sc_bonuses
+            for _sc_sid in await adb(get_active_spirit_court_summon_spell_ids, int(active_sid)):
+                if _sc_sid not in known_sids:
+                    known_sids.append(_sc_sid)
+        except Exception:
+            pass
+    skill_prog = db.get_skill_progress(char_dict)
+    known_spells = [sp for sid in known_sids if (sp := get_actor_spell(sid, skill_prog))]
+
+    return {
+        "character": char_dict,
+        "combat_attributes": combat_attrs,
+        "is_non_combat": is_non_combat,
+        "learned_spells": known_spells,
+        "inventory_capacity": capacity,
+        "used_inventory_slots": used_slots,
+        "equipment": equipment,
+        "stat_names": cd.STAT_NAMES,
+        "stat_effects": cd.STAT_EFFECTS
+    }
+
+
+@router.post("/api/character/create")
+async def create_character(req: CharacterCreateRequest, request: Request = None):
+    """Creates a new character in SQLite database."""
+    await verify_user_access(request, req.user_id)
+    total_stats = req.str_val + req.per + req.end + req.cha + req.int_val + req.agi + req.luk
+    if total_stats > 12:
+        raise HTTPException(status_code=400, detail="Stat allocation exceeds maximum allowed points!")
+
+    stats = {
+        "STR": req.str_val,
+        "PER": req.per,
+        "END": req.end,
+        "CHA": req.cha,
+        "INT": req.int_val,
+        "AGI": req.agi,
+        "LUK": req.luk
+    }
+    chosen_class = (req.class_name or req.char_class or "Warrior").strip()
+    scen_key = req.scenario or "fantasy"
+    if scen_key == "custom" or req.tags:
+        scen_key = scenario_data.resolve_scenario_or_custom_key(req.tags or "fantasy")
+
+    leftover_points = max(0, 12 - total_stats)
+    try:
+        user_id = await adb(db.resolve_canonical_user_id, req.user_id)
+        async with distributed_user_lock(user_id):
+            appearance_payload = dict(req.appearance or {})
+            raw_req_age = req.age_group if req.age_group is not None else appearance_payload.get("age_group")
+            appearance_payload["age_group"] = _resolve_validated_player_age_group(
+                raw_req_age,
+                allow_default=True,
+            )
+            is_req_m = any(kw in str(req.gender or "Male").lower() for kw in ("male", "man", "boy")) and "female" not in str(req.gender or "Male").lower()
+            if is_req_m:
+                if req.penis_size:
+                    appearance_payload["penis_size"] = req.penis_size
+                appearance_payload.pop("breast_size", None)
+            else:
+                if req.breast_size:
+                    appearance_payload["breast_size"] = req.breast_size
+                appearance_payload.pop("penis_size", None)
+            if req.asset_texture:
+                appearance_payload["asset_texture"] = req.asset_texture
+            if getattr(req, "rear_size", None):
+                appearance_payload["rear_size"] = req.rear_size
+            if getattr(req, "rear_texture", None):
+                appearance_payload["rear_texture"] = req.rear_texture
+            if getattr(req, "stature", None) and str(req.stature).strip().lower() not in ("auto", "__auto__"):
+                appearance_payload["stature"] = str(req.stature).strip()
+            if getattr(req, "physique", None) and str(req.physique).strip().lower() not in ("auto", "__auto__"):
+                appearance_payload["physique"] = str(req.physique).strip()
+            if getattr(req, "origin_mode", None):
+                appearance_payload["origin_mode"] = str(req.origin_mode).strip().lower()
+            if getattr(req, "student_grade", None):
+                appearance_payload["student_grade"] = str(req.student_grade).strip()
+
+            from mechanics.system.input_sanitizer import sanitize_character_name, sanitize_prompt_lore
+            clean_gender = sanitize_character_name(req.gender or "Male", max_len=50, fallback="Male")
+            clean_race = sanitize_character_name(req.race or "Human", max_len=60, fallback="Human")
+            clean_race_desc = sanitize_prompt_lore(req.race_description or "", max_len=600)
+            clean_class_desc = sanitize_prompt_lore(req.class_description or "", max_len=1500)
+            chosen_class = sanitize_character_name(chosen_class, max_len=60, fallback="Warrior")
+
+            await adb(
+                db.create_character,
+                user_id=user_id,
+                name=sanitize_character_name(req.name, max_len=60, fallback="Adventurer"),
+                char_class=chosen_class,
+                class_description=clean_class_desc,
+                stats=stats,
+                pending_stat_points=leftover_points,
+                gender=clean_gender,
+                scenario=scen_key,
+                race=clean_race,
+                race_description=clean_race_desc,
+                appearance=appearance_payload if appearance_payload else None,
+                attribute=req.attribute,
+                combat_archetype=req.combat_archetype,
+                ability_medium=req.ability_medium,
+            )
+
+            req_starting_fac = str(getattr(req, "starting_faction", "") or "public_agency").strip()
+            if scenario_data.is_anomalous_high_school_scenario(scen_key) and (
+                getattr(req, "origin_mode", "") == "student" or req_starting_fac in ("student_freelancer", "student")
+            ):
+                req_starting_fac = "student_freelancer"
+            if isinstance(req.starter_loadout, dict) and len(req.starter_loadout) > 0:
+                starter_loadout = await adb(
+                    rebuild_verified_client_starter_loadout,
+                    req.starter_loadout,
+                    scen_key,
+                    chosen_class,
+                    clean_gender,
+                    clean_race,
+                    req_starting_fac,
+                )
+            else:
+                starter_loadout = await _invoke_starter_equipment_generator(
+                    chosen_class,
+                    scen_key,
+                    stats=stats,
+                    class_description=clean_class_desc,
+                    gender=clean_gender,
+                    race=clean_race,
+                    starting_faction=req_starting_fac,
+                    force_dynamic=False,
+                )
+            is_non_combat = scenario_data.is_non_combat_scenario(scen_key)
+            is_anomalous_create = scenario_data.is_anomalous_incursions_scenario(scen_key)
+            skip_w = bool(req.starting_weapon) or is_non_combat
+            await _equip_starter_loadout_dict(
+                user_id,
+                starter_loadout,
+                skip_weapon=skip_w,
+            )
+
+            if not is_non_combat and (req.starting_weapon or not starter_loadout.get("Weapon")):
+                clean_start_w = sanitize_character_name(req.starting_weapon or "", max_len=80, fallback="")
+                clean_start_w_desc = sanitize_prompt_lore(req.starting_weapon_description or "", max_len=300)
+                if is_anomalous_create:
+                    from mechanics.items.anomalous_gear import get_anomalous_faction_weapons
+                    fac_w = get_anomalous_faction_weapons(req_starting_fac)
+                    default_anom_w = fac_w[0] if fac_w else "Bureau Issue Service Pistol"
+                    starting_weapon = clean_start_w or default_anom_w
+                else:
+                    starting_weapon = clean_start_w or "Rusty Sword"
+                if is_anomalous_create:
+                    from mechanics.items.weapons import generate_random_equipment as _gen_anom_w
+                    w_obj = await adb(_gen_anom_w, scenario=scen_key, slot="Weapon", tier=3, name=starting_weapon)
+                    w_name_final = w_obj.get("name", starting_weapon) if isinstance(w_obj, dict) else starting_weapon
+                    weapon_effect = (w_obj.get("effect") if isinstance(w_obj, dict) else None) or _build_starting_weapon_effect(
+                        starting_weapon, clean_start_w_desc, scen_key
+                    )
+                else:
+                    w_name_final = starting_weapon
+                    weapon_effect = _build_starting_weapon_effect(
+                        starting_weapon,
+                        clean_start_w_desc,
+                        scen_key,
+                    )
+                weapon_id = await adb(
+                    db.add_item,
+                    user_id,
+                    w_name_final,
+                    item_type="Weapon",
+                    effect=weapon_effect,
+                    slot_cost=1,
+                    force=True,
+                )
+                await adb(db.equip_item, user_id, weapon_id, "Weapon")
+
+            if is_anomalous_create:
+                # Ensure starting consumables & 5 Innate Special Abilities are present immediately on character creation
+                try:
+                    s_items = await adb(cd.get_starting_items, scen_key, chosen_class, req_starting_fac)
+                    for s_it in (s_items or []):
+                        if isinstance(s_it, (list, tuple)) and len(s_it) >= 4:
+                            await adb(db.add_item, user_id, s_it[0], item_type=s_it[1], effect=s_it[2], slot_cost=int(s_it[3] or 1), force=True)
+                except Exception:
+                    pass
+                try:
+                    from mechanics.magic.spells.kits import get_anomalous_starting_innate_abilities
+                    from mechanics.magic.spells.awakened_kits import build_awakened_kit_ids
+                    from mechanics.items.anomalous_gear import sync_equipped_anomalous_spells
+                    ch_cur = await adb(db.get_character, user_id)
+                    prog = db.get_skill_progress(ch_cur) if ch_cur else {}
+                    if not prog.get("innate_spells"):
+                        c_attr = (ch_cur or {}).get("attribute") or getattr(req, "attribute", None)
+                        c_arch = (ch_cur or {}).get("combat_archetype") or getattr(req, "combat_archetype", None)
+                        c_med = (ch_cur or {}).get("ability_medium") or getattr(req, "ability_medium", None)
+                        if c_attr and c_arch and c_med:
+                            innate_ids = list(build_awakened_kit_ids(c_attr, c_arch, c_med))
+                        else:
+                            innate_ids = await adb(
+                                get_anomalous_starting_innate_abilities,
+                                chosen_class,
+                                scen_key,
+                                req.class_description or "",
+                            )
+                        if innate_ids and isinstance(innate_ids, list):
+                            prog["innate_spells"] = list(innate_ids)
+                            await adb(db.set_skill_progress, user_id, prog)
+                            cur_learned = await adb(db.get_learned_spells, user_id) or []
+                            merged = list(dict.fromkeys(list(innate_ids) + list(cur_learned)))
+                            await adb(db.set_learned_spells, user_id, merged)
+                    await adb(sync_equipped_anomalous_spells, user_id)
+                except Exception as e:
+                    logger.warning(f"Failed setting anomalous innate spells for user {user_id}: {e}")
+
+            created = await adb(db.get_character, user_id)
+        return {"success": True, "character": _format_character_dict(created), "resolved_scenario": scen_key}
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        logger.error(f"Error creating character: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/api/character/regenerate-gear")
+async def regenerate_character_gear(req: RegenerateGearRequest, request: Request = None):
+    """Regenerates and equips a fresh class-tailored starter outfit for the active character."""
+    await verify_user_access(request, req.user_id)
+    canonical_id = await adb(db.resolve_canonical_user_id, req.user_id)
+    char = await adb(db.get_character, canonical_id)
+    if not char:
+        raise HTTPException(status_code=404, detail="Character not found")
+
+    char_dict = dict(char)
+    stats = {
+        "STR": char_dict.get("str_", 1),
+        "PER": char_dict.get("per_", 1),
+        "END": char_dict.get("end_", 1),
+        "CHA": char_dict.get("cha", 1),
+        "INT": char_dict.get("int_", 1),
+        "AGI": char_dict.get("agi", 1),
+        "LUK": char_dict.get("luk", 1),
+    }
+    chosen_class = char_dict.get("char_class") or "Warrior"
+    scen_key = char_dict.get("scenario") or "fantasy"
+    class_desc = char_dict.get("class_description") or ""
+    gender = char_dict.get("gender") or "Male"
+
+    resolved_faction = (req.starting_faction or "").strip()
+    if not resolved_faction and scenario_data.is_anomalous_incursions_scenario(scen_key):
+        active_sid = char_dict.get("active_session_id")
+        if active_sid:
+            try:
+                from mechanics.social.factions.factions_engine import get_anomalous_faction_state
+                f_state = await adb(get_anomalous_faction_state, int(active_sid), canonical_id)
+                cand_fac = str(f_state.get("faction_archetype_key") or "").strip()
+                if cand_fac in ("public_agency", "private_agency_1", "private_agency_2", "monastic_order", "cult_faction", "clandestine_faction", "freelancer"):
+                    resolved_faction = cand_fac
+            except Exception:
+                pass
+        if not resolved_faction:
+            from mechanics.items.anomalous_gear import infer_anomalous_faction_from_class
+            resolved_faction = infer_anomalous_faction_from_class(chosen_class) or "public_agency"
+
+    loadout = await _invoke_starter_equipment_generator(
+        chosen_class,
+        scen_key,
+        stats=stats,
+        class_description=class_desc,
+        gender=gender,
+        race=char_dict.get("race") or "Human",
+        starting_faction=resolved_faction or "public_agency",
+        force_dynamic=True,
+    )
+    # Remove old equipped starter items so inventory does not fill with orphaned gear
+    try:
+        old_eq = await adb(db.get_equipment, canonical_id)
+        for _slot_k, old_it in (old_eq or {}).items():
+            if isinstance(old_it, dict) and old_it.get("id"):
+                await adb(db.remove_item, canonical_id, int(old_it["id"]))
+    except Exception:
+        pass
+    await _equip_starter_loadout_dict(canonical_id, loadout, skip_weapon=False)
+
+    updated_char = await adb(db.get_character, canonical_id)
+    updated_equipment = await adb(db.get_equipment, canonical_id)
+    return {
+        "success": True,
+        "character": _format_character_dict(updated_char) if updated_char else _format_character_dict(char_dict),
+        "equipment": updated_equipment,
+    }
+
+
+@router.post("/api/character/allocate")
+async def spend_stat_point(req: SpendStatPointRequest, request: Request = None):
+    """Allocates 1 pending stat point into a stat."""
+    await verify_user_access(request, req.user_id)
+    stat = req.stat.upper()
+    if stat not in cd.STATS:
+        raise HTTPException(status_code=400, detail="Invalid stat name")
+
+    canonical_id = await adb(db.resolve_canonical_user_id, req.user_id)
+    res = await adb(db.spend_stat_point, canonical_id, stat)
+    if res == "no_points":
+        raise HTTPException(status_code=400, detail="No unspent stat points available")
+    elif res == "capped":
+        raise HTTPException(status_code=400, detail=f"{stat} is already at maximum level")
+
+    char = await adb(db.get_character, canonical_id)
+    return {"success": True, "character": _format_character_dict(char)}
+
+
+@router.post("/api/character/appearance")
+async def update_character_appearance(req: CharacterAppearanceUpdateRequest, request: Request = None):
+    """Updates appearance attributes (breast_size, penis_size, asset_texture, etc.) for the character."""
+    await verify_user_access(request, req.user_id)
+    canonical_id = await adb(db.resolve_canonical_user_id, req.user_id)
+    char = await adb(db.get_character, canonical_id)
+    if req.character_id is not None:
+        target_char = await adb(db.get_character_by_id, int(req.character_id))
+        if not target_char:
+            raise HTTPException(status_code=404, detail="Character not found")
+        if int(target_char.get("user_id") or 0) != int(canonical_id):
+            raise HTTPException(status_code=403, detail="Forbidden: character belongs to another user")
+    else:
+        if not char:
+            raise HTTPException(status_code=404, detail="Character not found")
+        target_char = char
+
+    from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
+    from mechanics.characters.rosters.roster_tags import normalize_age_group
+
+    is_active_char = bool(char and int(target_char["id"]) == int(char["id"])) or bool(target_char.get("is_active"))
+    eff_sid = target_char.get("active_session_id")
+    if not eff_sid and is_active_char:
+        eff_sid = await adb(db.get_active_session_id_for_user, canonical_id)
+    active_session = await adb(db.get_session, int(eff_sid)) if eff_sid else None
+    sess_ctx = dict(active_session) if isinstance(active_session, dict) else {"scenario": target_char.get("scenario", "fantasy")}
+    if not sess_ctx.get("scenario") and target_char.get("scenario"):
+        sess_ctx["scenario"] = target_char["scenario"]
+    age_profile = resolve_player_age_profile(sess_ctx, target_char)
+
+    appearance_update = dict(req.appearance or {})
+    raw_age = req.age_group if req.age_group is not None else appearance_update.get("age_group")
+    if raw_age is not None:
+        validated_age = _resolve_validated_player_age_group(raw_age, allow_default=False)
+        if age_profile.get("age_locked_by_scenario"):
+            cur_stored_age = normalize_age_group(
+                (target_char.get("appearance") or {}).get("age_group")
+                if isinstance(target_char.get("appearance"), dict)
+                else target_char.get("age_group")
+            )
+            if req.age_group is not None or (validated_age is not None and validated_age != cur_stored_age):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Age Group is locked to Teen in the active school scenario.",
+                )
+            appearance_update.pop("age_group", None)
+        elif validated_age is not None:
+            appearance_update["age_group"] = validated_age
+        else:
+            appearance_update.pop("age_group", None)
+    char_gen = target_char.get("gender", "male")
+    is_char_m = any(kw in str(char_gen).lower() for kw in ("male", "man", "boy")) and "female" not in str(char_gen).lower()
+    if is_char_m:
+        if req.penis_size is not None:
+            appearance_update["penis_size"] = req.penis_size
+        appearance_update.pop("breast_size", None)
+    else:
+        if req.breast_size is not None:
+            appearance_update["breast_size"] = req.breast_size
+        appearance_update.pop("penis_size", None)
+    if req.asset_texture is not None:
+        appearance_update["asset_texture"] = req.asset_texture
+    if getattr(req, "rear_size", None) is not None:
+        appearance_update["rear_size"] = req.rear_size
+    if getattr(req, "rear_texture", None) is not None:
+        appearance_update["rear_texture"] = req.rear_texture
+    if getattr(req, "stature", None) is not None:
+        appearance_update["stature"] = str(req.stature).strip()
+    if getattr(req, "physique", None) is not None:
+        appearance_update["physique"] = str(req.physique).strip()
+
+    target_char_id = int(target_char["id"])
+    updated = await adb(db.update_character_appearance, target_char_id, appearance_update)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Character not found or update failed")
+
+    formatted_updated = _format_character_dict(updated, session=active_session)
+    return {
+        "success": True,
+        "character": formatted_updated,
+        "appearance": (formatted_updated or {}).get("appearance", {}),
+    }

@@ -11,13 +11,13 @@ from discord.ext import commands
 
 import db
 from db import adb
-from character_data import (
+from content.character_data import (
     EQUIPMENT_SLOTS,
     EQUIPMENT_SLOT_EMOJI,
     DEFAULT_EQUIP_SLOT_FOR_ITEM_TYPE,
     get_item_icon,
 )
-from mechanics.combat.items import apply_item_to_target, parse_item_effect
+from mechanics.items import apply_item_to_target, parse_item_effect
 
 
 def build_inventory_embed(user_id: int, feedback_notice: str = "") -> discord.Embed:
@@ -72,7 +72,7 @@ def build_inventory_embed(user_id: int, feedback_notice: str = "") -> discord.Em
         icon = get_item_icon(name, item_type, effect, slot if is_equipped else "")
         count_str = f" **(x{count})**" if count > 1 else ""
         if effect.startswith("[GEAR_JSON]") or effect.startswith("[ITEM_JSON]"):
-            from mechanics.combat.equipment import parse_equipment_metadata
+            from mechanics.items.equipment import parse_equipment_metadata
             meta = parse_equipment_metadata(item)
             stats = meta.get("stat_modifiers", {})
             social_mods = meta.get("social_modifiers", {})
@@ -86,8 +86,8 @@ def build_inventory_embed(user_id: int, feedback_notice: str = "") -> discord.Em
                 if sv > 0: stat_parts.append(f"{sk.upper()} +{sv}")
             effect_str = f"\n└ *{' • '.join(stat_parts)}*" if stat_parts else ""
         elif effect.startswith("[SPELLBOOK_JSON]"):
-            from mechanics.combat.equipment import parse_equipment_metadata
-            from mechanics.combat.spells import get_spell
+            from mechanics.items.equipment import parse_equipment_metadata
+            from mechanics.magic.spells import get_spell
             meta_spell = parse_equipment_metadata(item)
             sp = get_spell(meta_spell.get("spell_id")) if meta_spell.get("spell_id") else meta_spell.get("spell_data")
             if sp:
@@ -98,12 +98,12 @@ def build_inventory_embed(user_id: int, feedback_notice: str = "") -> discord.Em
             else:
                 effect_str = f"\n└ *Teaches {meta_spell.get('spell_name', 'Spell')}*"
         elif effect.startswith("[DIGITAL_JSON]"):
-            from mechanics.combat.items import parse_digital_item_metadata
+            from mechanics.items import parse_digital_item_metadata
             d_meta = parse_digital_item_metadata(item) or {}
             cap = d_meta.get("caption", "")[:80]
             effect_str = f"\n└ *\"{cap}\"* [📱 Digital Media]" if cap else "\n└ *[📱 Digital Media]*"
         elif effect.startswith("[CONSUMABLE_JSON]"):
-            from mechanics.combat.items.consumables import parse_consumable_metadata
+            from mechanics.items.consumables import parse_consumable_metadata
             c_meta = parse_consumable_metadata(item) or {}
             desc = c_meta.get("effect_desc") or c_meta.get("description") or c_meta.get("desc") or ""
             if not desc:
@@ -124,7 +124,7 @@ def build_inventory_embed(user_id: int, feedback_notice: str = "") -> discord.Em
         else:
             raw_cost = int(item["slot_cost"]) if item.get("slot_cost") is not None else 1
             total_cost = (math.ceil(count / 5) * raw_cost) if (str(item_type or "").strip().lower() in db.STACKABLE_CONSUMABLE_TYPES and raw_cost > 0) else (raw_cost * count)
-            from mechanics.combat.items import is_digital_item
+            from mechanics.items import is_digital_item
             if is_digital_item(item) or total_cost == 0:
                 cost_str = " `[Digital]`"
             else:
@@ -183,8 +183,8 @@ class InventoryDashboardView(discord.ui.View):
 
     @discord.ui.button(label="Equip", style=discord.ButtonStyle.primary, emoji="⚔️", row=0)
     async def equip_button(self, interaction: discord.Interaction, button: discord.ui.Button):
-        from mechanics.combat.items import is_key_item, is_digital_item
-        from mechanics.combat.equipment import parse_equipment_metadata
+        from mechanics.items import is_key_item, is_digital_item
+        from mechanics.items.equipment import parse_equipment_metadata
 
         inv = await adb(db.get_inventory, self.user_id)
         non_gear_types = {"potion", "food", "drink", "consumable", "misc", "gift", "key item", "quest", "spellbook"}
@@ -232,7 +232,7 @@ class InventoryDashboardView(discord.ui.View):
 
     @discord.ui.button(label="Drop", style=discord.ButtonStyle.danger, emoji="🗑️", row=1)
     async def drop_button(self, interaction: discord.Interaction, button: discord.ui.Button):
-        from mechanics.combat.items import is_key_item
+        from mechanics.items import is_key_item
         inv = await adb(db.get_inventory, self.user_id)
         carried = [i for i in inv if not i.get("equipped") and not is_key_item(i)]
         if not carried:
@@ -310,10 +310,10 @@ class EquipSlotSelectDropdown(discord.ui.Select):
         session_id = db.get_active_session_id_for_user(user_id)
         session = db.get_session(session_id) if session_id else {}
         scenario = session.get("scenario", char.get("scenario", "fantasy") if char else "fantasy")
-        from scenario_data import is_non_combat_scenario
+        from content.scenario_data import is_non_combat_scenario
         is_non_combat = is_non_combat_scenario(scenario)
 
-        from mechanics.combat.equipment import is_two_handed
+        from mechanics.items.equipment import is_two_handed
         item_is_2h = is_two_handed(item)
 
         inv = db.get_inventory(user_id)
@@ -323,13 +323,13 @@ class EquipSlotSelectDropdown(discord.ui.Select):
 
         default_slot = DEFAULT_EQUIP_SLOT_FOR_ITEM_TYPE.get(item.get("item_type", ""), "Weapon")
 
-        from mechanics.combat.equipment import parse_equipment_metadata
+        from mechanics.items.equipment import parse_equipment_metadata
         item_meta = parse_equipment_metadata(item) or {}
         item_type = str(item.get("item_type") or item_meta.get("item_type") or "").strip().title()
         archetype = str(item_meta.get("archetype") or "").strip().lower()
 
-        from mechanics.combat.items.clothing import CLOTHING_TOPS, CLOTHING_BOTTOMS
-        from mechanics.combat.items.headwear import HEADWEAR_ARCHETYPES
+        from mechanics.items.clothing import CLOTHING_TOPS, CLOTHING_BOTTOMS
+        from mechanics.items.headwear import HEADWEAR_ARCHETYPES
 
         # Slot filtering
         is_clothing = (item_type == "Clothing") or (archetype in CLOTHING_TOPS or archetype in CLOTHING_BOTTOMS)
@@ -357,7 +357,7 @@ class EquipSlotSelectDropdown(discord.ui.Select):
             if valid_slots and slot not in valid_slots:
                 continue
             if is_non_combat:
-                from mechanics.combat.items import can_equip_item_in_scenario
+                from mechanics.items import can_equip_item_in_scenario
                 allowed, _ = can_equip_item_in_scenario(item, slot, scenario)
                 if not allowed:
                     continue
@@ -402,14 +402,14 @@ class EquipSlotSelectDropdown(discord.ui.Select):
         session_id = await adb(db.get_active_session_id_for_user, self.user_id)
         session = (await adb(db.get_session, session_id)) if session_id else {}
         scenario = session.get("scenario", char.get("scenario", "fantasy") if char else "fantasy")
-        from mechanics.combat.items import can_equip_item_in_scenario
+        from mechanics.items import can_equip_item_in_scenario
         allowed, reason = can_equip_item_in_scenario(self.item, slot, scenario)
         if not allowed:
             await interaction.response.send_message(reason, ephemeral=True)
             return
 
         inv = await adb(db.get_inventory, self.user_id)
-        from mechanics.combat.equipment import is_two_handed
+        from mechanics.items.equipment import is_two_handed
         mutual_unequipped = None
         if slot == "Weapon" and is_two_handed(self.item):
             mutual_unequipped = next((i for i in inv if i.get("equipped") and i.get("slot") == "Shield"), None)
@@ -496,7 +496,7 @@ class UseItemSelectDropdown(discord.ui.Select):
             if name in seen:
                 continue
             seen.add(name)
-            from mechanics.combat.items import format_clean_item_summary
+            from mechanics.items import format_clean_item_summary
             parsed = parse_item_effect(item)
             icon = get_item_icon(name, item.get("item_type", ""), item.get("effect", ""))
             desc = format_clean_item_summary(item, fallback=f"Category: {parsed['category'].capitalize()}")
@@ -519,7 +519,7 @@ class UseItemSelectDropdown(discord.ui.Select):
         session_id = await adb(db.get_active_session_id_for_user, self.user_id)
         session = (await adb(db.get_session, session_id)) if session_id else None
 
-        from mechanics.combat.items import is_digital_item
+        from mechanics.items import is_digital_item
         if is_digital_item(match):
             ok, msg = apply_item_to_target(self.user_id, match, target_type="self", target_name="Yourself", session=session)
             await interaction.response.edit_message(content=msg, view=None)
@@ -551,7 +551,7 @@ class UseItemSelectDropdown(discord.ui.Select):
                         })
 
             # Contacts & NPCs (for Gifting)
-            from mechanics.combat.items import is_giftable_item
+            from mechanics.items import is_giftable_item
             if is_giftable_item(match):
                 char = (await adb(db.get_character, self.user_id)) or {}
                 char_id = char.get("id", 0)
@@ -650,7 +650,7 @@ class DropItemSelectDropdown(discord.ui.Select):
         super().__init__(placeholder="Choose an item to discard...", min_values=1, max_values=1, options=options)
 
     async def callback(self, interaction: discord.Interaction):
-        from mechanics.combat.items import is_digital_item, is_key_item
+        from mechanics.items import is_digital_item, is_key_item
         item_name = self.values[0]
         inv = await adb(db.get_inventory, self.user_id)
         match = next((i for i in inv if i.get("name") == item_name), None)
@@ -685,7 +685,7 @@ class DropItemSelectView(discord.ui.View):
 
 def build_item_inspect_embed(item: dict, user_id: int) -> discord.Embed:
     """Builds a rich inspect embed displaying equipment stats card, category, and lore."""
-    from mechanics.combat.items import is_digital_item, parse_digital_item_metadata, is_key_item
+    from mechanics.items import is_digital_item, parse_digital_item_metadata, is_key_item
     icon = get_item_icon(item["name"], item.get("item_type", ""), item.get("effect", ""), item.get("slot", ""))
     parsed = parse_item_effect(item)
     effect_raw = str(item.get("effect", "") or "")
@@ -758,20 +758,20 @@ def build_item_inspect_embed(item: dict, user_id: int) -> discord.Embed:
     if is_spellbook:
         spell_id = None
         if effect_raw.startswith("[SPELLBOOK_JSON]"):
-            from mechanics.combat.equipment import parse_equipment_metadata
+            from mechanics.items.equipment import parse_equipment_metadata
             meta = parse_equipment_metadata(item)
             spell_id = meta.get("spell_id")
         elif any(item.get("name", "").lower().startswith(p) for p in ["spellbook:", "grimoire:", "tome:", "scroll:"]):
             parts = item["name"].split(":", 1)
             if len(parts) > 1:
                 sp_name = parts[1].strip()
-                from mechanics.combat.spells import get_all_spells
+                from mechanics.magic.spells import get_all_spells
                 for sid, sp in get_all_spells().items():
                     if sp["name"].lower() == sp_name.lower():
                         spell_id = sid
                         break
 
-        from mechanics.combat.spells import get_spell
+        from mechanics.magic.spells import get_spell
         sp = get_spell(spell_id) if spell_id else None
         if sp:
             tier_str = sp.get("tier_name", "Basic")
@@ -822,14 +822,14 @@ def build_item_inspect_embed(item: dict, user_id: int) -> discord.Embed:
 
     char = db.get_character(user_id)
     char_scen = char.get("scenario", "fantasy") if char else "fantasy"
-    from scenario_data import is_non_combat_scenario
-    from mechanics.combat.items.tags import is_narrative_item
+    from content.scenario_data import is_non_combat_scenario
+    from mechanics.items.tags import is_narrative_item
     is_non_combat = is_non_combat_scenario(char_scen)
 
     effect_raw = str(item.get("effect", "") or "")
 
-    from mechanics.combat.equipment import parse_equipment_metadata
-    from mechanics.combat.items import format_equipment_card
+    from mechanics.items.equipment import parse_equipment_metadata
+    from mechanics.items import format_equipment_card
     item_type = item.get("item_type", "")
     slot = item.get("slot") or ""
 
@@ -964,7 +964,7 @@ def build_item_inspect_embed(item: dict, user_id: int) -> discord.Embed:
                     inline=False
                 )
     elif effect_raw.startswith("[SPELLBOOK_JSON]"):
-        from mechanics.combat.spells import get_spell
+        from mechanics.magic.spells import get_spell
         meta_spell = parse_equipment_metadata(item)
         sp_id = meta_spell.get("spell_id")
         sp = get_spell(sp_id) if sp_id else meta_spell.get("spell_data")
@@ -992,7 +992,7 @@ def build_item_inspect_embed(item: dict, user_id: int) -> discord.Embed:
         elif effect_raw:
             embed.add_field(name="Description / Effect", value=effect_raw, inline=False)
     elif effect_raw.startswith("[CONSUMABLE_JSON]"):
-        from mechanics.combat.items.consumables import parse_consumable_metadata
+        from mechanics.items.consumables import parse_consumable_metadata
         c_meta = parse_consumable_metadata(item) or {}
         desc = c_meta.get("effect_desc") or c_meta.get("description") or ""
         tier_num = c_meta.get("tier", 3)
@@ -1129,7 +1129,7 @@ class InventoryCog(commands.Cog):
             await interaction.response.send_message(f"❌ You don't have an item called '{item_name}'.", ephemeral=True)
             return
 
-        from mechanics.combat.items import can_equip_item_in_scenario
+        from mechanics.items import can_equip_item_in_scenario
         allowed, reason = can_equip_item_in_scenario(match, slot.value, scenario)
         if not allowed:
             await interaction.response.send_message(reason, ephemeral=True)
@@ -1176,7 +1176,7 @@ class InventoryCog(commands.Cog):
     @inventory_group.command(name="drop", description="Drop/discard an item by name")
     @app_commands.describe(item_name="The item to drop")
     async def drop(self, interaction: discord.Interaction, item_name: str):
-        from mechanics.combat.items import is_key_item
+        from mechanics.items import is_key_item
         inv = await adb(db.get_inventory, interaction.user.id)
         match = next((i for i in inv if str(i.get("name") or "").lower() == item_name.strip().lower()), None)
         if match and is_key_item(match):

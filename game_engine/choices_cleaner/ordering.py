@@ -190,7 +190,7 @@ def _append_utility_free_actions(
     phys: dict,
 ) -> list[dict]:
     """Append Redress, Put Down Burden, and Dropped-Item Pickup utility actions."""
-    from mechanics.social.physical_state import _match_actor_key
+    from mechanics.characters.physical_state import _match_actor_key
 
     for entry in party or []:
         char_obj = entry[0] if isinstance(entry, (tuple, list)) else entry

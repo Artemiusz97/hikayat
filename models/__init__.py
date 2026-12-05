@@ -1,3 +1,7 @@
+"""Pydantic data models for LLM structured outputs, trackers, and world events.
+
+Belongs here: dual-access Pydantic schemas (`llm_schemas.py`), entity/outcome trackers (`trackers.py`), and world-event payloads (`world_events.py`). Does not belong here: DB queries (`db/`), HTTP routes (`api/`), or LLM transport calls (`llm_client/`).
+"""
 from .trackers import (
     TrackerEntity,
     CharacterOutcome,
@@ -22,6 +26,7 @@ from .llm_schemas import (
     SubQuestDefinition,
     PhysicalUpdate,
     AgeGroup,
+    DemographicTier,
     CharacterBadges,
     DossierEnrichment,
     ChapterPlan,
@@ -62,6 +67,7 @@ __all__ = [
     "SubQuestDefinition",
     "PhysicalUpdate",
     "AgeGroup",
+    "DemographicTier",
     "CharacterBadges",
     "DossierEnrichment",
     "ChapterPlan",

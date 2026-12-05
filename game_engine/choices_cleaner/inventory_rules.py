@@ -376,7 +376,7 @@ def infer_choice_stat_and_dc(
         "undergarment secret",
     )
     if any(k in lbl for k in intimate_inquiry_keywords):
-        from mechanics.social.relationships import get_disclosure_check_requirement
+        from mechanics.social.relationships.relationships_engine import get_disclosure_check_requirement
 
         aff = 0
         if isinstance(char, dict):
@@ -616,12 +616,12 @@ def is_exempt_free_action(choice: dict, in_dialogue_mode: bool = False, context=
     raw_label = str(choice.get("label") or choice.get("text") or choice.get("action") or "").strip()
     lbl = raw_label.lower()
 
-    from mechanics.narrative.intent import (
+    from mechanics.narrative.scene.intent import (
         IntentCategory,
         classify_action_intent,
         is_conversational_exit,
     )
-    from mechanics.social.intimate_excitement import INTIMATE_EXIT_KEYWORDS
+    from mechanics.intimacy.intimate_excitement import INTIMATE_EXIT_KEYWORDS
 
     parsed_intent = classify_action_intent(raw_label, context)
 

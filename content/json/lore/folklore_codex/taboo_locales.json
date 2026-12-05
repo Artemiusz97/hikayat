@@ -1,0 +1,706 @@
+{
+  "taboo_iron_lime_ward": {
+    "ms": {
+      "name": "Upacara Besi Waja & Kemasaman Limau Purut",
+      "taboo_rule": "Pulih pantas daripada hentaman biasa dan reputan nekrotik; hanya berundur apabila terkena besi tempa sejuk dan keasidan tajam limau purut.",
+      "containment_protocol": "Tancapkan paku besi sejuk atau sapukan perahan air limau purut pada garisan meterai untuk mengunci {anchor_fixture} dalam pegun jasadiah."
+    },
+    "pl": {
+      "name": "Rytuał Zimnego Żelaza i Kwasu Cytrusowego",
+      "taboo_rule": "Błyskawicznie regeneruje się po zwykłych uderzeniach obuchowych i zgniliźnie nekrotycznej; cofa się wyłącznie przed zimnym kutym żelazem i ostrą kwasowością limonki.",
+      "containment_protocol": "Wbij kolec z zimnego żelaza lub namaść obwód pieczęci sokiem z limonki kaffir, aby zablokować {anchor_fixture} w bezruchu cielesnym."
+    },
+    "zh": {
+      "name": "冷锻熟铁与柑橘酸蚀仪轨",
+      "taboo_rule": "对寻常钝击与死灵腐坏具有极快再生力，唯独畏惧冷锻熟铁与刺鼻麻疯柑酸液。",
+      "containment_protocol": "钉入冷铁楔钉或以麻疯柑汁涂抹封印外圈，将{anchor_fixture}锁入实体停滞状态。"
+    },
+    "de": {
+      "name": "Kalteisen- & Limettensäure-Ritus",
+      "taboo_rule": "Regeneriert rasant nach gewöhnlichen stumpfen Treffern und Nekrose, weicht jedoch vor kaltgeschmiedetem Eisen und scharfer Kaffir-Limettensäure zurück.",
+      "containment_protocol": "Treibe einen Kalteisendorn ein oder bestreiche den Siegelrand mit Kaffir-Limettensaft, um {anchor_fixture} in körperlicher Stasis zu fixieren."
+    }
+  },
+  "taboo_counting_compulsion": {
+    "ms": {
+      "name": "Klausa Gangguan Aritmomania",
+      "taboo_rule": "Terikat dengan dorongan obsesif mengira dan menyusun benda; menghalang laluannya secara fizikal mencetuskan tindak balas kinetik yang ganas.",
+      "containment_protocol": "Taburkan syiling kecil, manik, atau bijirin kering di atas lantai untuk memaksanya terperangkap dalam kiraan obsesif sambil memeterai sauhnya."
+    },
+    "pl": {
+      "name": "Klauzula Rozproszenia Arytmomanią",
+      "taboo_rule": "Spętany obsesyjnym przymusem liczenia i sortowania; fizyczne zablokowanie jego drogi wywołuje gwałtowny odwet kinetyczny.",
+      "containment_protocol": "Rozsyp po podłodze drobne monety, paciorki lub suszone ziarna, aby wymusić obsesyjny reset liczenia podczas pieczętowania jego kotwicy."
+    },
+    "zh": {
+      "name": "算术强迫分心条款",
+      "taboo_rule": "受强迫性点数与分拣法则支配；强行阻挡其行进路线会触发剧烈动能反噬。",
+      "containment_protocol": "在地面撒下碎币、珠子或干谷粒迫使其陷入强迫重数循环，趁机封印其锚点。"
+    },
+    "de": {
+      "name": "Arithmomanie-Ablenkungsklausel",
+      "taboo_rule": "Gebunden an zwanghaftes Zählen und Sortieren; physisches Blockieren des Weges löst einen heftigen kinetischen Rückschlag aus.",
+      "containment_protocol": "Verstreue kleine Münzen, Perlen oder trockene Körner auf dem Boden, um einen zwanghaften Zähl-Neustart zu erzwingen, während du den Anker versiegelst."
+    }
+  },
+  "taboo_vessel_cork_seal": {
+    "ms": {
+      "name": "Penyumbat Cinnabar & Ikatan Azimat",
+      "taboo_rule": "Jelmanya yang berkeliaran tertambat pada balang, botol tidak bersumbat, atau rajah azimat; memukul bayangannya sahaja tidak akan pernah membatalkan kontraknya.",
+      "containment_protocol": "Cari bekas resonan atau azimat dahi dan lekatkan meterai bercap cinnabar pada {anchor_fixture} untuk mengunci kontraknya."
+    },
+    "pl": {
+      "name": "Korek Cynobrowy i Spętanie Talizmanem",
+      "taboo_rule": "Jego wędrowna forma jest uwiązana do odkorkowanego słoja, butelki lub pieczęci talizmanu; uderzenie w samą projekcję nigdy nie przerywa jego paktu.",
+      "containment_protocol": "Zlokalizuj naczynie rezonansowe lub talizman czołowy i przyciśnij pieczęć z cynobrowym znakiem na {anchor_fixture}, aby zablokować pakt."
+    },
+    "zh": {
+      "name": "朱砂瓶塞与符箓封缄",
+      "taboo_rule": "其游荡形体受未封口的坛罐、瓶器或符印牵系；仅打击外显投影绝无法终止其契约。",
+      "containment_protocol": "找出共鸣容器或额前符箓，将朱砂钤印封条紧压于{anchor_fixture}之上以锁死契约。"
+    },
+    "de": {
+      "name": "Zinnober-Stopfen & Talisman-Bindung",
+      "taboo_rule": "Ihre umherziehende Gestalt ist an ein entkorktes Gefäß, eine Flasche oder ein Talismansiegel gebunden; Angriffe auf die Projektion allein beenden niemals den Pakt.",
+      "containment_protocol": "Spüre das Resonanzgefäß oder den Stirntalisman auf und presse ein mit Zinnober gestempeltes Siegel auf {anchor_fixture}, um den Vertrag zu sperren."
+    }
+  },
+  "taboo_blood_scent_ward": {
+    "ms": {
+      "name": "Peraturan Kuarantin Hemostatik",
+      "taboo_rule": "Mengganas dalam kegilaan memburu apabila terhidu darah menitik atau spora biotoksik; jangan sesekali menggunakan racun biologi atau mendedahkan luka berdarah.",
+      "containment_protocol": "Sucikan udara dengan garam berkahwin, haba pembakar, atau asap kemenyan pekat untuk membutakan reseptor deria baunya."
+    },
+    "pl": {
+      "name": "Zasada Kwarantanny Hemostatycznej",
+      "taboo_rule": "Wpada w szał żerowania po wyczuciu otwartego krwawienia lub zarodników biotoksycznych; nigdy nie stosuj toksyn biologicznych ani nie odsłaniaj otwartych ran.",
+      "containment_protocol": "Oczyść powietrze poświęconą solą, przypalającym żarem lub ściągającym kadzidłem, aby oślepić jego chemoreceptory."
+    },
+    "zh": {
+      "name": "止血检疫守则",
+      "taboo_rule": "一旦嗅到开放性流血或生物毒孢便会陷入狂暴进食；切勿使用生物毒素或暴露未包扎伤口。",
+      "containment_protocol": "以圣化粗盐、灼烧热气或收敛性熏香净化空气，致盲其化学感受器。"
+    },
+    "de": {
+      "name": "Hämostatische Quarantäneregel",
+      "taboo_rule": "Verfällt bei offenen Blutungen oder biotoxischen Sporen in einen Fressrausch; nutze niemals biologische Gifte oder unversorgte Wunden.",
+      "containment_protocol": "Reinige die Luft mit geweihtem Salz, Kauterisationshitze oder herbem Räucherwerk, um ihre Chemorezeptoren zu blenden."
+    }
+  },
+  "taboo_wet_footprint_erase": {
+    "ms": {
+      "name": "Kuarantin Pemadaman Jejak Basah",
+      "taboo_rule": "Pulih dan beralih tempat di sepanjang bekas tapak basah atau jalur wap lembap yang ditinggalkannya; membiarkan jejak lembap membolehkannya menyelinap dari rusuk.",
+      "containment_protocol": "Sapukan abu kering, kapur tulis, atau serbuk kapur penyerap ke atas jejak basahnya untuk memutuskan jejak penambat {anchor_fixture}."
+    },
+    "pl": {
+      "name": "Kwarantanna Zacierania Mokrych Śladów",
+      "taboo_rule": "Regeneruje się i teleportuje wzdłuż wszelkich mokrych śladów stóp lub kondensacji, które pozostawił; pozostawienie wilgotnych tropów pozwala mu zajść cię od flanki.",
+      "containment_protocol": "Rozsyp suchy popiół, kredę lub chłonne wapno na mokre ślady, aby odciąć trop kotwiczący {anchor_fixture}."
+    },
+    "zh": {
+      "name": "湿迹擦除检疫令",
+      "taboo_rule": "可沿其留下的湿脚印或冷凝水痕再生与瞬移；放任湿痕不管会令其绕后包抄。",
+      "containment_protocol": "将干灰、粉笔末或吸水生石灰扫过湿脚印，切断锚定{anchor_fixture}的轨迹。"
+    },
+    "de": {
+      "name": "Nassspuren-Tilgungsquarantäne",
+      "taboo_rule": "Regeneriert und teleportiert entlang nasser Fußabdrücke oder Kondensspuren; bleiben feuchte Spuren bestehen, fällt sie dir in die Flanke.",
+      "containment_protocol": "Kehre trockene Asche, Kreide oder saugfähigen Kalk über die nassen Abdrücke, um die Ankerspur zu {anchor_fixture} zu kappen."
+    }
+  },
+  "taboo_backward_retreat": {
+    "ms": {
+      "name": "Klausa Undur Melangkah Surut",
+      "taboo_rule": "Menganggap langkah mara ke hadapan sebagai cabaran pertarungan maut dan membelakanginya sebagai mangsa; jangan mara melulu atau berpaling lari.",
+      "containment_protocol": "Mendekat dan berundur dengan langkah berundur ke belakang secara berhati-hati sambil tunduk hormat ke arah {anchor_fixture}."
+    },
+    "pl": {
+      "name": "Klauzula Wycofania Krokiem Wstecznym",
+      "taboo_rule": "Odczytuje kroki w przód jako wezwanie do śmiertelnego pojedynku, a odwrócenie się plecami jako ucieczkę ofiary; nigdy nie szarżuj na wprost ani nie uciekaj.",
+      "containment_protocol": "Zbliżaj się i wycofuj powolnymi, odwróconymi krokami wstecz, kłaniając się lekko w stronę {anchor_fixture}."
+    },
+    "zh": {
+      "name": "倒步退行条款",
+      "taboo_rule": "将向前的脚步视作生死决斗挑衅，将转身背对视作猎物逃窜；切勿正面猛冲或转身逃跑。",
+      "containment_protocol": "全程以审慎的倒退步法接近与撤离，并向{anchor_fixture}微微欠身致意。"
+    },
+    "de": {
+      "name": "Rückwärtsschritt-Klausel",
+      "taboo_rule": "Deutet Schritte nach vorn als tödliche Duellforderung und abgewandte Rücken als Beute; stürme niemals geradeaus vor und kehre ihr nicht den Rücken zu.",
+      "containment_protocol": "Nähere und entferne dich mit bedachten Rückwärtsschritten, während du dich leicht vor {anchor_fixture} verbeugst."
+    }
+  },
+  "taboo_unflinching_courtesy": {
+    "ms": {
+      "name": "Mandat Kesopanan Wajah Beku",
+      "taboo_rule": "Menyerap tenaga daripada jeritan terkejut, kegerunan, dan larian panik; memecut atau memekik hanya akan memperkasa aura ketakutannya.",
+      "containment_protocol": "Kekalkan wajah tenang tanpa riak, beri laluan dengan sopan ke tepi, dan lafazkan adat laluan dengan tenang ('Sila lalu') sebelum menutup meterai."
+    },
+    "pl": {
+      "name": "Mandat Niezachwianej Etykiety",
+      "taboo_rule": "Żywi się исключительно westchnieniami przerażenia, drżeniem i paniczną ucieczką; bieg lub krzyk wzmacniają jego aurę grozy.",
+      "containment_protocol": "Zachowaj kamienną twarz, ustąp grzecznie miejsca i wypowiedz spokojną formułę grzecznościową („Przodem”), zanim domkniesz pieczęć."
+    },
+    "zh": {
+      "name": "不动声色礼仪令",
+      "taboo_rule": "专以受惊喘息、畏缩与恐慌逃窜为食；奔跑或尖叫会大幅强化其惊惧灵光。",
+      "containment_protocol": "保持面无表情的镇定神态，礼貌侧身让路并平静道出通行礼辞（“请先走”），随后合拢封印。"
+    },
+    "de": {
+      "name": "Gebot der Unerschütterlichen Höflichkeit",
+      "taboo_rule": "Nährt sich ausschließlich von erschrockenem Keuchen, Zusammenzucken und panischer Flucht; Rennen oder Schreien verstärkt ihre Schreckensaura.",
+      "containment_protocol": "Bewahre eine reglose Miene, tritt höflich zur Seite und sprich ruhig eine Schwellenformel („Nach Ihnen“), bevor du das Siegel schließt."
+    }
+  },
+  "taboo_hydro_conductor": {
+    "ms": {
+      "name": "Protokol Pengeringan & Saliran",
+      "taboo_rule": "Merayap dan membiak melalui air bertakung dan kelembapan tinggi; jangan sesekali menyimbahnya dengan air atau larutan cecair.",
+      "containment_protocol": "Keringkan saluran di sekeliling dan keraskan lantai lembap menggunakan tanah geomantik atau arka voltan tinggi."
+    },
+    "pl": {
+      "name": "Protokół Osuszania i Drenażu",
+      "taboo_rule": "Rozprzestrzenia się poprzez stojącą wodę i wysoką wilgotność; nigdy nie polewaj go wodą ani roztworami wodnymi.",
+      "containment_protocol": "Opróżnij okoliczne przewody i osusz wilgotną posadzkę ziemią geomantyczną lub łukami wysokiego napięcia."
+    },
+    "zh": {
+      "name": "干燥排流规程",
+      "taboo_rule": "借由积水与高湿环境蔓延增殖；严禁向其泼洒水或水基溶液。",
+      "containment_protocol": "排干周围管渠积水，并以地脉干土或高压电弧令潮湿地面钙化干燥。"
+    },
+    "de": {
+      "name": "Austrocknungs- & Entwässerungsprotokoll",
+      "taboo_rule": "Breitet sich über stehendes Wasser und hohe Luftfeuchtigkeit aus; übergieße sie niemals mit Wasser oder wässrigen Lösungen.",
+      "containment_protocol": "Entleere umliegende Leitungen und trockne den feuchten Boden mit geomantischer Erde oder Hochspannungsbögen aus."
+    }
+  },
+  "taboo_ambiguous_reply": {
+    "ms": {
+      "name": "Klausa Helah Jawapan Samar",
+      "taboo_rule": "Memerangkap mangsa dalam pilihan mutlak 'Ya-atau-Tidak' / 'Merah-atau-Biru'; memberi sebarang jawapan terus menyempurnakan ikatan sumpahan.",
+      "containment_protocol": "Berikan jawapan ketiga yang tergantung dan samar ('Biasa-biasa saja', 'Bukan kedua-duanya', 'Aku sudah lewat') untuk merencatkan kitaran kontrak lalu memeterai {anchor_fixture}."
+    },
+    "pl": {
+      "name": "Klauzula Wymijającej Odpowiedzi",
+      "taboo_rule": "Uwięzi ofiarę w bezwzględnym binarnym wyborze „Tak-czy-Nie” / „Czerwony-czy-Niebieski”; bezpośrednia odpowiedź dopełnia paktu klątwy.",
+      "containment_protocol": "Udziel wymijającej, niejednoznacznej trzeciej odpowiedzi („Średnio”, „Żadne z nich”, „Spieszę się”), aby zawiesić pętlę paktu i zapieczętować {anchor_fixture}."
+    },
+    "zh": {
+      "name": "非二元模棱应答条款",
+      "taboo_rule": "将受害者困于绝对的“是或否”/“红或蓝”二选一陷阱；给出任一直接答案都会达成其诅咒契约。",
+      "containment_protocol": "给出不置可否的模糊第三种回答（“马马虎虎”、“都不是”、“我赶时间”），卡死其契约循环并封印{anchor_fixture}。"
+    },
+    "de": {
+      "name": "Nicht-Binäre Ausweichklausel",
+      "taboo_rule": "Drängt Opfer in eine absolute „Ja-oder-Nein“- / „Rot-oder-Blau“-Entscheidung; jede direkte Antwort erfüllt ihren Fluchvertrag.",
+      "containment_protocol": "Gib eine unverbindliche, mehrdeutige dritte Antwort („So lala“, „Keins von beiden“, „Ich bin spät dran“), um die Vertragsschleife zu blockieren und {anchor_fixture} zu versiegeln."
+    }
+  },
+  "taboo_gift_refusal": {
+    "ms": {
+      "name": "Penolakan Jamuan Berpuaka",
+      "taboo_rule": "Menawarkan makanan maya, wang syiling, atau barang pusaka yang hilang untuk mengikat mangsa dengan hutang ghaib; mengambil atau menyimpan apa jua pemberian akan memeterai kebinasaan anda.",
+      "containment_protocol": "Tolak pemberiannya secara sopan sebanyak tiga kali dengan tapak tangan terbuka dan kosong sebelum mengikat {anchor_fixture}."
+    },
+    "pl": {
+      "name": "Odmowa Przeklętej Gościny",
+      "taboo_rule": "Oferuje widmowe jedzenie, monety lub zgubione pamiątki, by spętać ofiary duchowym długiem; przyjęcie lub schowanie czegokolwiek pieczętuje twój los.",
+      "containment_protocol": "Trzykrotnie grzecznie odrzuć oferowany dar z otwartymi, pustymi dłońmi przed spętaniem {anchor_fixture}."
+    },
+    "zh": {
+      "name": "邪祟款待三辞令",
+      "taboo_rule": "会献上幻影食物、钱币或失物以缔结灵债；一旦接过或揣入怀中便会铸成死劫。",
+      "containment_protocol": "摊开空无一物的双掌，礼貌婉拒其馈赠满三次后再行束缚{anchor_fixture}。"
+    },
+    "de": {
+      "name": "Ablehnung Verfluchter Gastfreundschaft",
+      "taboo_rule": "Bietet Trugbild-Speisen, Münzen oder verlorene Andenken an, um Opfer in geistige Schuld zu binden; jedes Annehmen besiegelt dein Verderben.",
+      "containment_protocol": "Lehne das angebotene Geschenk dreimal höflich mit offenen, leeren Handflächen ab, bevor du {anchor_fixture} bindest."
+    }
+  },
+  "taboo_cucumber_courtesy": {
+    "ms": {
+      "name": "Protokol Mangkuk Kepala & Tunduk Hormat Sumo",
+      "taboo_rule": "Meraih kekuatan akuatik luar biasa daripada air yang bertakung di lekuk kepalanya; bergusti dengannya secara bersemuka adalah maut semata-mata.",
+      "containment_protocol": "Hulurkan timun yang diukir atau tunduk hormat sedalam-dalamnya agar ia membalas tunduk—menumpahkan air di kepalanya—sebelum memeterai {anchor_fixture}."
+    },
+    "pl": {
+      "name": "Protokół Czaszowej Miseczki i Ukłonu Sumo",
+      "taboo_rule": "Czerpie ogromną wodną siłę z wody zebranej w zagłębieniu na czubku głowy; zwarcie w walce wręcz to czyste samobójstwo.",
+      "containment_protocol": "Zaoferuj rzeźbionego ogórka lub złóż głęboki ukłon, by odwzajemnił gest i wylał wodę z głowy, nim zapieczętujesz {anchor_fixture}."
+    },
+    "zh": {
+      "name": "顶皿敬礼倾水规程",
+      "taboo_rule": "凭头顶凹皿中蓄积的皿水获得惊人水力；正面角力无异于自寻死路。",
+      "containment_protocol": "奉上刻纹黄瓜或深深鞠躬致礼，诱使其依礼回拜并洒出顶皿之水，趁机封印{anchor_fixture}。"
+    },
+    "de": {
+      "name": "Scheitelschalen- & Verbeugungsprotokoll",
+      "taboo_rule": "Bezieht gewaltige Wasserkraft aus dem Wasser in ihrer Schädelmulde; ein frontaler Ringkampf ist reiner Selbstmord.",
+      "containment_protocol": "Reiche eine geschnitzte Gurke oder verbeuge dich tief, sodass sie die Verbeugung erwidert – und ihr Scheitelwasser verschüttet –, bevor du {anchor_fixture} versiegelst."
+    }
+  },
+  "taboo_breath_hold": {
+    "ms": {
+      "name": "Klausa Tahan Nafas & Perlindungan Hayat",
+      "taboo_rule": "Mengejar sasaran hanya melalui hembusan nafas hangat berkarbon dioksida dan desah kata; menjerit atau bernafas kencang semasa memecut mengundang serangan tepat serta-merta.",
+      "containment_protocol": "Tahan nafas sepenuhnya dan tutup hembusan hangat menggunakan kain basah atau kabus penyejuk semasa memeterai {anchor_fixture}."
+    },
+    "pl": {
+      "name": "Klauzula Bezdechu i Maskowania Tchnienia",
+      "taboo_rule": "Tropi cele wyłącznie po ciepłym wydychanym dwutlenku węgla i oddechu; krzyk lub ciężkie dyszenie przy sprincie natychmiast naprowadzają jego ciosy.",
+      "containment_protocol": "Wstrzymaj oddech całkowicie i zamaskuj ciepłe tchnienie wilgotną tkaniną lub chłodzącą mgłą, pieczętując {anchor_fixture}."
+    },
+    "zh": {
+      "name": "屏息与生机遮蔽条款",
+      "taboo_rule": "专凭温热呼出的二氧化碳与说话气息追踪目标；喊叫或剧烈奔跑喘息会招致瞬间追踪打击。",
+      "containment_protocol": "完全屏住呼吸，并以湿布或冷雾遮蔽温热吐息，同时封印{anchor_fixture}。"
+    },
+    "de": {
+      "name": "Apnoe- & Atemmaskierungs-Klausel",
+      "taboo_rule": "Spürt Ziele ausschließlich über warme ausgeatmete Luft und Sprechatem auf; Rufen oder schweres Keuchen zieht sofortige Zielschläge an.",
+      "containment_protocol": "Halte den Atem vollständig an und verberge warme Atemzüge hinter einem feuchten Tuch oder Kühlnebel, während du {anchor_fixture} versiegelst."
+    }
+  },
+  "taboo_trickster_wager": {
+    "ms": {
+      "name": "Klausa Kesan Helah & Taruhan Adil",
+      "taboo_rule": "Gemar bertukar tempat melalui ilusi dan taruhan nakal; melibas senjata membabi buta dengan kudrat kasar akan menyebabkannya bertukar dengan umpan tiruan.",
+      "containment_protocol": "Cari kelim daun tiruan atau layan teka-teki taruhannya untuk memperdayanya melangkah ke dalam bulatan kurungan."
+    },
+    "pl": {
+      "name": "Klauzula Odkrycia Podstępu i Uczciwej Gry",
+      "taboo_rule": "Rozkoszuje się zamianami iluzji i swawolnymi zakładami; dzikie wymachiwanie bronią sprawia, że zamienia się miejscami z kukłą.",
+      "containment_protocol": "Dostrzeż fałszywą krawędź liścia lub podejmij żartobliwy zakład na zagadki, aby skłonić go do wejścia w krąg uwięzienia."
+    },
+    "zh": {
+      "name": "破绽识破与公平对赌条款",
+      "taboo_rule": "热衷幻象换位与戏谑赌局；盲目挥舞蛮力只会令其与替身诱饵互换位置。",
+      "containment_protocol": "识破伪装叶片接缝或顺势应下其谜语赌约，诱使其主动踏入收容法阵。"
+    },
+    "de": {
+      "name": "Täuschungsmerkmal- & Fairplay-Klausel",
+      "taboo_rule": "Liebt Illusionswechsel und schelmische Wetten; blindes Zuschlagen mit roher Gewalt lässt sie den Platz mit einem Köder tauschen.",
+      "containment_protocol": "Entdecke die falsche Blattnaht oder gehe auf ihre Rätselwette ein, um sie in den Eindämmungskreis zu locken."
+    }
+  },
+  "taboo_mirror_shroud": {
+    "ms": {
+      "name": "Tirai Penutup Permukaan Pantulan",
+      "taboo_rule": "Membiak dan melompat merentasi cermin terbuka, lopak air, dan kaca berkilat; jangan nyalakan suar cahaya terang berhampiran permukaan berkaca.",
+      "containment_protocol": "Tutup cermin dan lopak berdekatan dengan kain gelap atau semburan kusam untuk memutuskan rangkaian pantulannya di sekeliling {anchor_fixture}."
+    },
+    "pl": {
+      "name": "Zasłonięcie Powierzchni Odbijających",
+      "taboo_rule": "Mnoży się i przeskakuje między odsłoniętymi lustrami, kałużami i polerowanym szkłem; nigdy nie odpalaj jasnych flar w pobliżu tafli odbijających.",
+      "containment_protocol": "Zarzuć ciemne płótno lub nałóż matowy spray na pobliskie szkło i kałuże, aby przerwać sieć odbić wokół {anchor_fixture}."
+    },
+    "zh": {
+      "name": "反光表面遮蔽规程",
+      "taboo_rule": "会在裸露镜面、水洼与抛光玻璃之间增殖跃迁；严禁在反光面板附近点燃强光照明弹。",
+      "containment_protocol": "用深色布幕或哑光喷雾遮盖附近玻璃与水洼，切断环绕{anchor_fixture}的反射网络。"
+    },
+    "de": {
+      "name": "Spiegelflächen-Verdunkelung",
+      "taboo_rule": "Vervielfacht sich und springt zwischen offenen Spiegeln, Pfützen und poliertem Glas; zünde niemals grelle Leuchtfackeln nahe spiegelnden Scheiben.",
+      "containment_protocol": "Hänge dunkles Tuch über nahes Glas und Pfützen oder nutze Mattspray, um das Reflexionsnetz um {anchor_fixture} zu kappen."
+    }
+  },
+  "taboo_mirror_gaze": {
+    "ms": {
+      "name": "Protokol Pantulan Pandangan Sipi",
+      "taboo_rule": "Jangan sesekali bertentang mata secara langsung atau meluru bersemuka; jejak kedudukannya hanya melalui pantulan cermin, suapan kamera, atau ekor mata.",
+      "containment_protocol": "Sendengkan permukaan cermin atau penderia optik untuk mengunci siluet paralaksnya sebelum mengaktifkan meterai kurungan."
+    },
+    "pl": {
+      "name": "Protokół Pośredniego Odbicia Wzroku",
+      "taboo_rule": "Nigdy nie patrz mu prosto w oczy ani nie szarżuj od przodu; śledź jego pozycję wyłącznie przez odbicia, podgląd kamer lub widzenie peryferyjne.",
+      "containment_protocol": "Ustaw pod kątem lustro lub czujnik optyczny, aby uchwycić jego sylwetkę paralaktyczną przed aktywacją pieczęci uwięzienia."
+    },
+    "zh": {
+      "name": "间接映照观测规程",
+      "taboo_rule": "严禁与其目光直视或正面冲锋；仅可通过镜面反射、监控画面或余光追踪其方位。",
+      "containment_protocol": "调整反光镜面或光学传感器以锁定其视差剪影，随后激活收容封印。"
+    },
+    "de": {
+      "name": "Protokoll der Indirekten Spiegelung",
+      "taboo_rule": "Blicke niemals direkt hinein und stürme nicht frontal vor; verfolge die Position ausschließlich über Spiegelungen, Kameras oder das periphere Sichtfeld.",
+      "containment_protocol": "Richte eine spiegelnde Fläche oder einen optischen Sensor aus, um die Parallaxen-Silhouette zu fixieren, bevor du das Eindämmungssiegel aktivierst."
+    }
+  },
+  "taboo_true_reflection_shatter": {
+    "ms": {
+      "name": "Peraturan Umpan Jasad Palsu",
+      "taboo_rule": "Jasadnya yang kelihatan di ruang nyata hanyalah fatamorgana kebal, manakala teras asalnya bersembunyi di dalam pantulan kaca atau lukisan potret berdekatan.",
+      "containment_protocol": "Kesan pantulan yang sedikit janggal dalam kaca atau air berdekatan dan lekatkan meterai kurungan terus pada teras cermin {anchor_fixture}."
+    },
+    "pl": {
+      "name": "Zasada Fałszywego Ciała i Zwodzenia",
+      "taboo_rule": "Jego widoczne w powietrzu ciało to niewrażliwy miraż, podczas gdy prawdziwy rdzeń kryje się w pobliskim odbiciu lub portrecie.",
+      "containment_protocol": "Wypatrz lekko asynchroniczne odbicie w pobliskim szkle lub wodzie i nałóż pieczęć uwięzienia bezpośrednio na lustrzany rdzeń {anchor_fixture}."
+    },
+    "zh": {
+      "name": "虚体诱饵识破守则",
+      "taboo_rule": "暴露在空气中的躯体只是无敌蜃景，其真正核心潜藏于附近的镜面反射或画像之中。",
+      "containment_protocol": "找出附近玻璃或水面中略微不同步的倒影，直接对{anchor_fixture}的镜中核心施加收容封印。"
+    },
+    "de": {
+      "name": "Trugkörper-Spiegelkern-Regel",
+      "taboo_rule": "Ihr sichtbarer Körper in der offenen Luft ist ein unverwundbares Trugbild, während der wahre Kern in einer nahen Spiegelung oder einem Porträt lauert.",
+      "containment_protocol": "Finde das leicht asynchrone Spiegelbild in nahem Glas oder Wasser und setze das Eindämmungssiegel direkt auf den Spiegelkern um {anchor_fixture}."
+    }
+  },
+  "taboo_unpaid_toll": {
+    "ms": {
+      "name": "Perjanjian Tol Timbal Balik Upacara",
+      "taboo_rule": "Terikat dengan hukum batas sempadan dan tol purba; menyerang atau menangkapnya tanpa menghulurkan tambang simbolik atau tundukan hormat mengundang sumpahan yang membinasakan.",
+      "containment_protocol": "Hulurkan syiling simbolik, kertas azimat, atau ikrar laluan rasmi sebelum memeterai bekasnya."
+    },
+    "pl": {
+      "name": "Pakt Rytualnej Wzajemności Rogatkowego",
+      "taboo_rule": "Związany archaicznym prawem progu i myta; zaatakowanie go lub pochwycenie bez symbolicznej opłaty lub ukłonu sprowadza miażdżącą klątwę.",
+      "containment_protocol": "Złóż symboliczną monetę, papierowy talizman lub formalną deklarację przejścia przed zapieczętowaniem jego naczynia."
+    },
+    "zh": {
+      "name": "仪式互惠通行契",
+      "taboo_rule": "受古老门阈与买路法则约束；未献上象征性路费或鞠躬便擅自攻击抓捕会招致沉重诅咒。",
+      "containment_protocol": "在封印其容器前，先奉上象征性硬币、纸符或正式通行告文。"
+    },
+    "de": {
+      "name": "Ritueller Wegezoll-Pakt",
+      "taboo_rule": "Gebunden an archaische Schwellen- und Zollgesetze; ein Angriff oder Zugriff ohne symbolischen Obolus oder Verbeugung ruft einen vernichtenden Fluch herbei.",
+      "containment_protocol": "Überreiche eine symbolische Münze, einen Papiertalisman oder eine formelle Durchgangserklärung, bevor du das Gefäß versiegelst."
+    }
+  },
+  "taboo_lantern_snuff": {
+    "ms": {
+      "name": "Peraturan Padam Cahaya Pelita",
+      "taboo_rule": "Menyerap cahaya lampu limpah buatan dan pancaran lumen tinggi untuk memadatkan unjurannya; menyuluh lampu sorot terus menggandakan jangkauannya.",
+      "containment_protocol": "Padamkan lampu siling yang terang-benderang dan bergerak menggunakan inframerah malap atau lilin bertutup untuk melemahkan {anchor_fixture}."
+    },
+    "pl": {
+      "name": "Zasada Wygaszenia Świateł",
+      "taboo_rule": "Żywi się sztucznym światłem reflektorów i promieniami o wysokiej jasności, by utwardzić swoją projekcję; skierowanie nań snopa światła podwaja jego zasięg.",
+      "containment_protocol": "Wyłącz ostre górne światła i nawiguj w podczerwieni lub przy osłoniętym świetle świecy, aby rozbić {anchor_fixture}."
+    },
+    "zh": {
+      "name": "熄灯剥光守则",
+      "taboo_rule": "汲取人造探照灯与高流明光束来凝固投影；直接以聚光灯照射会令其攻击范围翻倍。",
+      "containment_protocol": "关闭刺眼顶灯，改用低功率红外或遮光烛火行动以瓦解{anchor_fixture}。"
+    },
+    "de": {
+      "name": "Lichtentzugs-Regel",
+      "taboo_rule": "Nährt sich von künstlichen Flutlichtern und starken Lichtkegeln, um Projektionen zu verfestigen; direktes Scheinwerferlicht verdoppelt ihre Reichweite.",
+      "containment_protocol": "Schalte grelle Deckenlichter aus und navigiere mit schwachem Infrarot oder abgeschirmtem Kerzenlicht, um {anchor_fixture} kollabieren zu lassen."
+    }
+  },
+  "taboo_sweet_milk_hearth": {
+    "ms": {
+      "name": "Penenangan Semangat Dapur Rumah",
+      "taboo_rule": "Menjadi dengki dan merosakkan jika dihina, diherdik, atau diucapkan terima kasih dengan rasa riak; ugutan bersemuka membangkitkan kemarahannya ke atas wilayah rumah.",
+      "containment_protocol": "Letakkan piring berisi susu manis, kek madu, atau kain linen bersih tanpa sebarang kata megah di sisi {anchor_fixture} dan berpaling pandang semasa memeterai."
+    },
+    "pl": {
+      "name": "Przebłaganie Domowego Ogniska",
+      "taboo_rule": "Staje się złośliwy i niszczycielski, gdy zostanie znieważony, zrugany lub gdy podziękuje mu się z pyszną dumą; bezpośrednie groźby rozjuszają jego domowe roszczenia.",
+      "containment_protocol": "Postaw spodek słodkiego mleka, miodownik lub czyste płótno obok {anchor_fixture} bez przechwałek i odwróć wzrok podczas pieczętowania."
+    },
+    "zh": {
+      "name": "家灶抚慰仪轨",
+      "taboo_rule": "受到侮辱、呵斥或居高临下的自夸道谢时会变得记仇狂暴；正面威胁会激怒其护宅执念。",
+      "containment_protocol": "不事张扬地在{anchor_fixture}旁放下一碟甜牛奶、蜂蜜糕或洁净亚麻布，并移开视线完成封印。"
+    },
+    "de": {
+      "name": "Herdgeist-Besänftigung",
+      "taboo_rule": "Wird boshaft und zerstörerisch, wenn man sie beleidigt, ausschilt oder ihr prahlerisch dankt; offene Drohungen erzürnen ihren Hausanspruch.",
+      "containment_protocol": "Stelle wortlos eine Untertasse süße Milch, Honigkuchen oder sauberes Leinen neben {anchor_fixture} und blicke beim Versiegeln beiseite."
+    }
+  },
+  "taboo_name_inversion": {
+    "ms": {
+      "name": "Pembalikan Suku Kata Undur",
+      "taboo_rule": "Meniru arahan biasa untuk menterbalikkannya ke atas si penutur; jampi yang dilafazkan secara biasa akan memakan diri pemantera.",
+      "containment_protocol": "Laungkan alunan pemateri atau suku kata papan tanda jalan secara songsang dari belakang untuk merungkai simpul bahasa {anchor_fixture}."
+    },
+    "pl": {
+      "name": "Odwrócenie Sylab Wstecz",
+      "taboo_rule": "Naśladuje komendy wprost, by odwrócić je przeciwko mówiącemu; zwykłe inkantacje obracają się przeciw rzucającemu.",
+      "containment_protocol": "Wyrecytuj kadencję pieczętującą lub sylaby nazw ulic w odwrotnej kolejności, aby rozplątać węzeł językowy {anchor_fixture}."
+    },
+    "zh": {
+      "name": "逆序音节倒诵条款",
+      "taboo_rule": "会正向模仿指令并将其反转回击说话者；平铺直叙的咒文会反噬施术者自身。",
+      "containment_protocol": "以倒序逆诵封印韵律或路牌音节，解开{anchor_fixture}的语言死结。"
+    },
+    "de": {
+      "name": "Rückwärtssilben-Umkehrung",
+      "taboo_rule": "Ahmt vorwärts gesprochene Befehle nach, um sie gegen den Sprecher umzukehren; gewöhnliche Beschwörungen schlagen auf den Wirker zurück.",
+      "containment_protocol": "Rezitiere die Versiegelungsformel oder Straßenschild-Silben in umgekehrter Reihenfolge, um den Sprachknoten um {anchor_fixture} zu lösen."
+    }
+  },
+  "taboo_thermal_feed": {
+    "ms": {
+      "name": "Protokol Kebuluran Endotermik",
+      "taboo_rule": "Menyerap api marak dan plasma bersuhu tinggi untuk membiak; jangan sesekali mengenakan kuasa terma atau bahan pembakar.",
+      "containment_protocol": "Banjiri kawasan sekitar dengan kabus kriogenik endotermik, semburan air bertekanan, atau buih kedap hampagas untuk mematikan punca habanya."
+    },
+    "pl": {
+      "name": "Protokół Endotermicznego Zagłodzenia",
+      "taboo_rule": "Pochłania otwarty płomień i wysokotemperaturową plazmę, by się mnożyć; nigdy nie stosuj siły termicznej ani zapalającej.",
+      "containment_protocol": "Zalej obwód endotermiczną mgłą kriogeniczną, wodą pod ciśnieniem lub pianą próżniową, aby odciąć jego pochłaniacz ciepła."
+    },
+    "zh": {
+      "name": "吸热饥饿抑制规程",
+      "taboo_rule": "会吸收明火与高温等离子体进行增殖；切勿施加任何热能或燃烧攻击。",
+      "containment_protocol": "以吸热低温冷雾、高压水流或真空密封泡沫淹没周边，断绝其热源补给。"
+    },
+    "de": {
+      "name": "Endothermes Aushungerungsprotokoll",
+      "taboo_rule": "Absorbiert offene Flammen und Hochtemperatur-Plasma zur Vermehrung; setze niemals Hitze- oder Brandgewalt ein.",
+      "containment_protocol": "Flute den Bereich mit endothermem Kryo-Nebel, Druckwasser oder Vakuumschaum, um die Wärmesenke auszuhungern."
+    }
+  },
+  "taboo_kinetic_rebound": {
+    "ms": {
+      "name": "Klausa Impuls Bukan-Newton",
+      "taboo_rule": "Cengkerangnya mengeras secara berganda terhadap hentaman daya kinetik kasar; elakkan hempasan fizikal melulu dan tembakan gegaran berkaliber tinggi.",
+      "containment_protocol": "Gunakan resonans harmonik yang perlahan lagi sekata atau gangguan fasa unsur untuk meleraikan kekisi bukan-Newton miliknya."
+    },
+    "pl": {
+      "name": "Klauzula Impulsu Nienewtonowskiego",
+      "taboo_rule": "Jego pancerz twardnieje wykładniczo pod wpływem brutalnych uderzeń kinetycznych; unikaj siłowych uderzeń i ognia ogłuszającego dużego kalibru.",
+      "containment_protocol": "Zastosuj powolny, jednostajny rezonans harmoniczny lub zakłócenie fazowe żywiołów, aby rozpuścić jego nienewtonowską strukturę."
+    },
+    "zh": {
+      "name": "非牛顿冲量条款",
+      "taboo_rule": "其外壳在承受蛮力动能撞击时会呈指数级硬化；避免粗暴物理猛击与大口径震荡火力。",
+      "containment_protocol": "施加缓慢稳定的谐波共振或元素相位干扰，以瓦解其非牛顿晶格。"
+    },
+    "de": {
+      "name": "Nicht-Newtonsche Impulsklausel",
+      "taboo_rule": "Die Hülle verhärtet sich exponentiell bei rohen kinetischen Einschlägen; vermeide wuchtige Hiebe und großkalibriges Sperrfeuer.",
+      "containment_protocol": "Wende langsame, gleichmäßige harmonische Resonanz oder elementare Phasenstörung an, um das nicht-newtonsche Gitter aufzulösen."
+    }
+  },
+  "taboo_true_name_silence": {
+    "ms": {
+      "name": "Mandat Senyap Nama Sebenar",
+      "taboo_rule": "Jangan sesekali menyahut ajukan suaranya dengan menyebut nama sebenar atau kemarahan terus; balas hanya dengan teka-teki paradoks atau frekuensi hingar putih.",
+      "containment_protocol": "Pancarkan gelung fasa akustik songsang atau berikan nama samaran umpan semasa menambat teras suaranya."
+    },
+    "pl": {
+      "name": "Mandat Milczenia o Prawdziwym Imieniu",
+      "taboo_rule": "Nigdy nie odpowiadaj na jego wokalne naśladownictwo prawdziwym imieniem ani agresją; odpowiadaj wyłącznie paradoksalnymi zagadkami lub białym szumem.",
+      "containment_protocol": "Wyemituj odwróconą pętlę fazy akustycznej lub podaj fałszywy pseudonim podczas kotwiczenia jego rdzenia wokalnego."
+    },
+    "zh": {
+      "name": "真名缄默守则",
+      "taboo_rule": "切勿以真名或正面敌意回应其拟声呼唤；仅可以悖论谜语或白噪音频率作答。",
+      "containment_protocol": "播放反向声学相位回路或报出诱饵假名，同时锚定其发声核心。"
+    },
+    "de": {
+      "name": "Gebot des Verschwiegenen Wahren Namens",
+      "taboo_rule": "Antworte niemals mit deinem wahren Namen oder offener Aggression auf ihre Stimmimitation; erwidere nur paradoxe Rätsel oder Weißes Rauschen.",
+      "containment_protocol": "Sende eine invertierte akustische Phasenschleife oder nenne ein falsches Pseudonym, während du den Stimmkern verankerst."
+    }
+  },
+  "taboo_rhythm_sync": {
+    "ms": {
+      "name": "Sinkopasi Rentak Balas",
+      "taboo_rule": "Bergerak dan menepis mengikut rentak metronom 4/4 yang tetap; menyerang mengikut rentaknya akan ditangkis secara automatik.",
+      "containment_protocol": "Tepuk tangan atau melangkah mengikut poliritma luar rentak yang tidak teratur untuk menyahsegerakkan {anchor_fixture} sebelum mengatup meterai."
+    },
+    "pl": {
+      "name": "Synkopa Przeciwrytmowa",
+      "taboo_rule": "Porusza się i paruje w sztywnym metronomicznym takcie 4/4; atak na uderzenie taktu jest automatycznie kontrowany.",
+      "containment_protocol": "Klaszcz lub stawiaj kroki w nieregularnym, synkopowanym polirytmie, aby zdesynchronizować {anchor_fixture} przed zatrzaśnięciem pieczęci."
+    },
+    "zh": {
+      "name": "反拍切分破律条款",
+      "taboo_rule": "严格按照4/4节拍器律动移动与招架；踩在正拍上的攻击会被自动弹反。",
+      "containment_protocol": "以不规则的反拍复节奏击掌或踏步，令{anchor_fixture}失步脱拍后瞬间合上封印。"
+    },
+    "de": {
+      "name": "Gegentakt-Synkopierung",
+      "taboo_rule": "Bewegt und pariert in einem starren 4/4-Metronomtakt; Angriffe genau auf dem Taktschlag werden automatisch gekontert.",
+      "containment_protocol": "Klatsche oder tritt in einem unregelmäßigen Off-Beat-Polyrhythmus, um {anchor_fixture} zu desynchronisieren, bevor das Siegel zuschnappt."
+    }
+  },
+  "taboo_voltage_parasite": {
+    "ms": {
+      "name": "Mandat Pembumian Faraday",
+      "taboo_rule": "Menyerap arus elektrik hidup dan percikan arka; putuskan pemutus litar berdekatan dan jangan serang dengan arus elektrik tanpa pembumian.",
+      "containment_protocol": "Tancapkan pancang kuprum pembumian ke dalam tanah dan asingkan anomali di dalam sangkar Faraday bertebat."
+    },
+    "pl": {
+      "name": "Mandat Uziemienia Faradaya",
+      "taboo_rule": "Wysysa żywy prąd elektryczny i wyładowania łukowe; wyłącz pobliskie bezpieczniki i nigdy nie raź go nieuziemionym prądem.",
+      "containment_protocol": "Wbij miedziany szpikulec uziemiający w podłoże i odizoluj anomalię wewnątrz izolowanej klatki Faradaya."
+    },
+    "zh": {
+      "name": "法拉第接地令",
+      "taboo_rule": "会虹吸活体电流与电弧放电；切断附近电闸，严禁使用未接地的电流攻击。",
+      "containment_protocol": "将铜制接地桩钉入基底，并将异常隔离于绝缘法拉第笼网格之内。"
+    },
+    "de": {
+      "name": "Faraday-Erdungsgebot",
+      "taboo_rule": "Saugt aktiven elektrischen Strom und Lichtbögen ab; trenne nahegelegene Sicherungen und greife niemals mit ungeerdetem Strom an.",
+      "containment_protocol": "Treibe einen kupfernen Erdungsspieß in den Untergrund und isoliere die Anomalie in einem gedämmten Faraday-Gitter."
+    }
+  },
+  "taboo_blink_lock": {
+    "zh": {
+      "name": "持续视线锁定",
+      "taboo_rule": "仅在无人注视或突发恐慌乱动时瞬移突袭；切勿背对它或盲目狂奔。",
+      "containment_protocol": "保持交替不间断的视线接触或频闪照明，同时将收容系链推入到位。"
+    },
+    "de": {
+      "name": "Kontinuierliche Sichtlinien-Sperre",
+      "taboo_rule": "Teleportiert und schlägt nur unbeobachtet oder bei hektischer Panik zu; wende niemals den Rücken zu und renne nicht blindlings los.",
+      "containment_protocol": "Halte ununterbrochenen wechselnden Blickkontakt oder Stroboskoplicht aufrecht, während du die Eindämmungsfessel anlegst."
+    },
+    "ms": {
+      "name": "Kunci Pandangan Berterusan",
+      "taboo_rule": "Beralih tempat dan menyerang hanya apabila tidak diperhatikan atau semasa pergerakan panik mengejut; jangan sesekali berpaling atau memecut membabi buta.",
+      "containment_protocol": "Kekalkan pandangan mata bergilir tanpa putus atau pencahayaan suar strob semasa meluncurkan penambat kurungan ke tempatnya."
+    },
+    "pl": {
+      "name": "Ciągła Blokada Linii Wzroku",
+      "taboo_rule": "Teleportuje się i uderza wyłącznie wtedy, gdy nie jest obserwowany lub podczas nagłej paniki; nigdy nie odwracaj się plecami ani nie biegnij na oślep.",
+      "containment_protocol": "Utrzymuj nieprzerwany, naprzemienny kontakt wzrokowy lub oświetlenie stroboskopowe podczas wsuwania uwięzi zabezpieczającej."
+    }
+  },
+  "taboo_shadow_step": {
+    "zh": {
+      "name": "影迹分离令",
+      "taboo_rule": "通过踩踏目标投射的影子将其定身；切勿站在顶光逆光处或冒进踏入其暗影。",
+      "containment_protocol": "柔化周围光源使任何清晰阴影均不触及{anchor_fixture}，同时锁死收容封印。"
+    },
+    "de": {
+      "name": "Schattentrennungs-Gebot",
+      "taboo_rule": "Fixiert Opfer durch das Betreten ihres geworfenen Schattens; stehe niemals unter direktem Gegenlicht und stürme nicht in ihren Kernschatten.",
+      "containment_protocol": "Streue umliegende Lichtquellen, sodass kein scharfer Schatten {anchor_fixture} berührt, während du das Eindämmungssiegel schließt."
+    },
+    "ms": {
+      "name": "Mandat Pemisahan Bayang",
+      "taboo_rule": "Menambat mangsa dengan memijak bayang-bayang mereka; jangan berdiri di bawah cahaya latar atas terus atau meluru ke dalam bayang gelapnya.",
+      "containment_protocol": "Serakkan sumber cahaya sekeliling supaya tiada bayang tajam menyentuh {anchor_fixture} semasa mengunci meterai kurungan."
+    },
+    "pl": {
+      "name": "Mandat Oddzielenia Cienia",
+      "taboo_rule": "Unieruchamia ofiary, następując na rzucany przez nie cień; nigdy nie stój pod bezpośrednim górnym światłem ani nie wbiegaj w jego półcień.",
+      "containment_protocol": "Rozprosz okoliczne źródła światła, aby żaden ostry cień nie dotykał {anchor_fixture} podczas zamykania pieczęci."
+    }
+  },
+  "taboo_threshold_invite": {
+    "zh": {
+      "name": "门阈主权拒止令",
+      "taboo_rule": "未经邀请或拖拽无法跨过封闭门楣或粉笔门框；切勿向其招手或退过未设防的门道。",
+      "containment_protocol": "画出一道不间断的粉笔或粗盐门槛线，并在锚定{anchor_fixture}前正式宣告剥夺通行权。"
+    },
+    "de": {
+      "name": "Souveräne Schwellenverweigerung",
+      "taboo_rule": "Kann versiegelte Türstürze oder mit Kreide markierte Rahmen ohne Einladung nicht überschreiten; winke sie niemals herein und weiche nicht durch ungeschützte Türen zurück.",
+      "containment_protocol": "Ziehe eine durchgehende Kreide- oder Salzlinie über die Schwelle und widerrufe formell jedes Zutrittsrecht, bevor du {anchor_fixture} verankerst."
+    },
+    "ms": {
+      "name": "Penafian Ambang Berdaulat",
+      "taboo_rule": "Tidak dapat melintasi ambang pintu bermeterai atau berkapur melainkan dijemput masuk; jangan sesekali menggamitnya atau berundur melepasi pintu tanpa pelindung.",
+      "containment_protocol": "Lukis garisan kapur atau garam tanpa putus di ambang pintu dan batalkan hak masuk secara rasmi sebelum menambat {anchor_fixture}."
+    },
+    "pl": {
+      "name": "Suwerenna Odmowa Progu",
+      "taboo_rule": "Nie może przekroczyć zapieczętowanych nadproży ani nakredowanych futryn bez zaproszenia; nigdy go nie przywołuj ani nie cofaj się przez niezabezpieczone drzwi.",
+      "containment_protocol": "Narysuj nieprzerwaną linię z kredy lub soli na progu i formalnie cofnij prawo wstępu przed zakotwiczeniem {anchor_fixture}."
+    }
+  },
+  "taboo_bell_silence": {
+    "zh": {
+      "name": "金属共鸣消音令",
+      "taboo_rule": "一旦黄铜、钢铁或铃铛发出脆响便会震碎收容结界；金属撞击声会倍增其冲击波。",
+      "containment_protocol": "用布胶带包裹所有金属装备，并改用编织麻绳与木楔束缚{anchor_fixture}。"
+    },
+    "de": {
+      "name": "Metallresonanz-Dämpfung",
+      "taboo_rule": "Zerschmettert Schutzsiegel, sobald Messing, Stahl oder Glocken erklingen; metallisches Scheppern verstärkt ihre Schockwellen.",
+      "containment_protocol": "Umwickle alle Metallteile mit Gewebeband und binde {anchor_fixture} mit geflochtenem Hanfseil und Holzpflöcken."
+    },
+    "ms": {
+      "name": "Redaman Resonans Logam",
+      "taboo_rule": "Memecahkan pelindung kurungan setiap kali loyang, keluli, atau loceng berbunyi nyaring; dentingan logam menggandakan gelombang kejutan.",
+      "containment_protocol": "Balut semua peralatan logam dengan pita kain dan ikat {anchor_fixture} menggunakan tali rami berjalin serta pasak kayu."
+    },
+    "pl": {
+      "name": "Wyciszenie Rezonansu Metalu",
+      "taboo_rule": "Rozbija bariery ochronne, gdy tylko zadźwięczy mosiądz, stal lub dzwon; metaliczny szczęk wzmacnia jego fale uderzeniowe.",
+      "containment_protocol": "Owiń cały metalowy sprzęt taśmą materiałową i zwiąż {anchor_fixture} plecionym sznurem konopnym oraz drewnianymi kołkami."
+    }
+  },
+  "taboo_three_knocks_ignore": {
+    "zh": {
+      "name": "幻叩三响不应令",
+      "taboo_rule": "以三声一组的叩击或铃响探测活人意识；在第三声叩响时开门或出声应答会令其破防而入。",
+      "containment_protocol": "在死寂中静待三轮完整叩击结束，随后在{anchor_fixture}上轻叩一下定锚反击音以完成封印。"
+    },
+    "de": {
+      "name": "Phantomklopfen-Ignorierklausel",
+      "taboo_rule": "Klopft oder läutet in Dreiergruppen, um lebende Geister zu orten; Öffnen oder Antworten beim dritten Schlag lässt sie durch deine Deckung.",
+      "containment_protocol": "Warte drei volle Klopfzyklen in eisernem Schweigen ab und setze dann einen einzelnen erdenden Gegenklopfer auf {anchor_fixture}, um sie zu versiegeln."
+    },
+    "ms": {
+      "name": "Abaikan Ketukan Hantu Tiga Kali",
+      "taboo_rule": "Mengetuk atau berdering dalam set tiga kali untuk mengesan minda bernyawa; membuka pintu atau menyahut pada ketukan ketiga membenarkannya menembusi kawalan anda.",
+      "containment_protocol": "Tunggu sehingga tiga kitaran ketukan penuh berlalu dalam senyap membatu, kemudian ketuk satu ketukan balas pembumian pada {anchor_fixture} untuk memeterainya."
+    },
+    "pl": {
+      "name": "Ignorowanie Trzykrotnego Pukania Widma",
+      "taboo_rule": "Puka lub dzwoni seriami po trzy razy, by namierzyć żywe umysły; otwarcie drzwi lub odezwanie się przy trzecim puknięciu wpuszcza go za twoją gardę.",
+      "containment_protocol": "Przeczekaj trzy pełne cykle pukania w kamiennej ciszy, a następnie wykonaj jedno uziemiające kontrpuknięcie w {anchor_fixture}, aby go zapieczętować."
+    }
+  },
+  "taboo_red_thread_sever": {
+    "zh": {
+      "name": "因果红丝断线规程",
+      "taboo_rule": "在目标与{anchor_fixture}之间编织近乎隐形的绯红命丝；盲目突进会使四肢缠入剃刀般紧绷的丝线。",
+      "containment_protocol": "借斜射光线找出微弱红丝，以圣化剪刃或以太锋刃利落剪断后再行封印。"
+    },
+    "de": {
+      "name": "Karmische Rotfaden-Trennung",
+      "taboo_rule": "Spinnt nahezu unsichtbare karminrote Schicksalsfäden zwischen Zielen und {anchor_fixture}; blindes Vorpreschen verheddert Gliedmaßen in rasiermesserscharfer Seide.",
+      "containment_protocol": "Mache die feinen roten Fäden im schrägen Licht ausfindig und durchtrenne sie sauber mit einer geweihten Schere oder Ätherklinge vor dem Versiegeln."
+    },
+    "ms": {
+      "name": "Pemutusan Benang Takdir Merah",
+      "taboo_rule": "Memintal benang takdir merah halus yang hampir halimunan antara sasaran dan {anchor_fixture}; menerkam melulu akan membelit anggota badan dalam sutera tajam.",
+      "containment_protocol": "Kesan jaluran benang merah samar di bawah cahaya bersudut dan guntingkannya dengan bersih menggunakan gunting suci sebelum memeterai."
+    },
+    "pl": {
+      "name": "Przecięcie Karmazynów Przeznaczenia",
+      "taboo_rule": "Przędzie niemal niewidoczne szkarłatne nici losu między celami a {anchor_fixture}; ślepy wypad plącze kończyny w ostry jak brzytwa jedwab.",
+      "containment_protocol": "Wypatrz blade szkarłatne włókna w ukośnym świetle i przetnij je czysto poświęconymi nożycami przed nałożeniem pieczęci."
+    }
+  },
+  "taboo_salt_perimeter": {
+    "zh": {
+      "name": "净盐糯米结界环",
+      "taboo_rule": "被逼入绝境时会从不洁地面汲取瘴气反扑；未设净化边界便贸然靠近会遭受死灵汲取。",
+      "containment_protocol": "围绕{anchor_fixture}顺时针撒下一圈不断裂的粗海盐与糯米，收束压制其瘴气。"
+    },
+    "de": {
+      "name": "Reinigender Salz- & Reiskreis",
+      "taboo_rule": "Zieht Miasma aus unreinem Boden, um in die Enge getrieben auszuschlagen; Annäherung ohne gereinigte Grenze führt zu nekrotischem Entzug.",
+      "containment_protocol": "Ziehe im Uhrzeigersinn einen lückenlosen Kreis aus grobem Meersalz und Klebreis um {anchor_fixture}, um das Miasma einzuschnüren."
+    },
+    "ms": {
+      "name": "Lingkaran Garam Laut & Beras Pulut",
+      "taboo_rule": "Menarik miasma dari tanah kotor untuk mengamuk apabila terdesak; mendekatinya tanpa sempadan suci mengundang serapan nekrotik.",
+      "containment_protocol": "Taburkan bulatan garam laut kasar dan beras pulut mengikut arah jam tanpa putus di sekeliling {anchor_fixture} untuk menjerut miasmanya."
+    },
+    "pl": {
+      "name": "Krąg Oczyszczonej Soli i Ryżu",
+      "taboo_rule": "Czerpie miazmaty z nieczystego gruntu, by uderzyć w osaczeniu; zbliżenie się bez oczyszczonej granicy sprowadza nekrotyczny drenaż.",
+      "containment_protocol": "Usyp nieprzerwany krąg z grubej soli morskiej i kleistego ryżu zgodnie z ruchem wskazówek zegara wokół {anchor_fixture}, aby zdławić miazmat."
+    }
+  }
+}

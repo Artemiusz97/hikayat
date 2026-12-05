@@ -4,7 +4,7 @@ import db
 import json
 import sqlite3
 import time
-from ..core import (get_conn)
+from ..core import get_conn, is_in_uow, uow_cache_get, uow_cache_set, uow_fast_copy
 
 def create_household(
     session_id: int,
@@ -70,47 +70,62 @@ def get_household_by_id(household_id: int) -> dict | None:
     """Retrieves a household by its primary key ID."""
     if not household_id:
         return None
+    hit, cached = uow_cache_get(("household_by_id", int(household_id)))
+    if hit:
+        return uow_fast_copy(cached)
     with get_conn() as conn:
         row = conn.execute("SELECT * FROM households WHERE id = ?", (household_id,)).fetchone()
-        if not row:
-            return None
-        return _parse_household_row(row)
+        res = _parse_household_row(row) if row else None
+    uow_cache_set(("household_by_id", int(household_id)), uow_fast_copy(res))
+    return res
+
 
 def get_household_by_key(session_id: int, household_key: str) -> dict | None:
     """Retrieves a household by its session-unique key."""
     if not session_id or not household_key:
         return None
+    cache_key = ("household_by_key", int(session_id), str(household_key))
+    hit, cached = uow_cache_get(cache_key)
+    if hit:
+        return uow_fast_copy(cached)
     with get_conn() as conn:
         row = conn.execute(
             "SELECT * FROM households WHERE session_id = ? AND household_key = ?",
             (session_id, household_key)
         ).fetchone()
-        if not row:
-            return None
-        return _parse_household_row(row)
+        res = _parse_household_row(row) if row else None
+    uow_cache_set(cache_key, uow_fast_copy(res))
+    return res
+
+
+def _parse_contact_member_row(row: sqlite3.Row | dict) -> dict:
+    """Deserializes JSON columns on a contact row for household hydration."""
+    d = dict(row)
+    _list_json_cols = ("unlocked_traits_json", "preferences_json", "intimate_memories_json", "rel_history_json")
+    for jcol in ("basic_info_json", "relations_json", "appearance_json", *_list_json_cols):
+        plain = jcol.replace("_json", "")
+        try:
+            d[plain] = json.loads(d.get(jcol) or ("[]" if jcol in _list_json_cols else "{}"))
+        except Exception:
+            d[plain] = [] if jcol in _list_json_cols else {}
+    return d
+
 
 def get_household_members(household_id: int) -> list[dict]:
     """Retrieves all contact records assigned to the specified household."""
     if not household_id:
         return []
+    hit, cached = uow_cache_get(("household_members", int(household_id)))
+    if hit:
+        return uow_fast_copy(cached)
     with get_conn() as conn:
         rows = conn.execute(
             "SELECT * FROM contacts WHERE household_id = ? ORDER BY id ASC",
             (household_id,)
         ).fetchall()
-        members = []
-        _list_json_cols = ("unlocked_traits_json", "preferences_json", "intimate_memories_json", "rel_history_json")
-        for r in rows:
-            d = dict(r)
-            for jcol in ("basic_info_json", "relations_json", "appearance_json", *_list_json_cols):
-                plain = jcol.replace("_json", "")
-                default_val: list | dict = [] if jcol in _list_json_cols else {}
-                try:
-                    d[plain] = json.loads(d.get(jcol) or ("[]" if jcol in _list_json_cols else "{}"))
-                except Exception:
-                    d[plain] = list(default_val) if isinstance(default_val, list) else {}
-            members.append(d)
-        return members
+        members = [_parse_contact_member_row(r) for r in rows]
+    uow_cache_set(("household_members", int(household_id)), uow_fast_copy(members))
+    return members
 
 def assign_contact_household(
     session_id: int,
@@ -230,7 +245,7 @@ def upsert_faction(session_id: int, name: str, delta_score: int = 0, notes: str 
             return db._parse_faction_row(row)
         else:
             initial_score = max(-100, min(100, delta_score))
-            from mechanics.social.factions import guess_hierarchy_template
+            from mechanics.social.factions.factions_engine import guess_hierarchy_template
             cat = category or hierarchy_template or (guess_hierarchy_template(name) if name else "default")
             tmpl = hierarchy_template or category or cat
             eff_hq_loc = hq_location_id or ""
@@ -260,6 +275,10 @@ def upsert_faction(session_id: int, name: str, delta_score: int = 0, notes: str 
             return db._parse_faction_row(row)
 
 def get_factions(session_id: int) -> list[dict]:
+    if session_id:
+        hit, cached = uow_cache_get(("factions", int(session_id)))
+        if hit:
+            return uow_fast_copy(cached)
     with get_conn() as conn:
         rows = conn.execute(
             """SELECT f.*, COALESCE(NULLIF(w.name, ''), f.hq_location_id) AS hq_display_name
@@ -267,10 +286,18 @@ def get_factions(session_id: int) -> list[dict]:
                LEFT JOIN world_nodes w ON w.session_id = f.session_id AND w.node_id = f.hq_node_id
                WHERE f.session_id=? ORDER BY f.updated_at DESC""",
             (session_id,)).fetchall()
-    return [db._parse_faction_row(dict(r)) for r in rows]
+    factions = [db._parse_faction_row(dict(r)) for r in rows]
+    if session_id:
+        uow_cache_set(("factions", int(session_id)), uow_fast_copy(factions))
+    return factions
 
 def get_faction(session_id: int, faction_id_or_name: str) -> dict | None:
     fid = (faction_id_or_name or "").strip().lower().replace(" ", "_")
+    if session_id and is_in_uow():
+        for fac in (get_factions(session_id) or []):
+            if fac.get("faction_id") == fid:
+                return fac
+        return None
     with get_conn() as conn:
         r = conn.execute(
             """SELECT f.*, COALESCE(NULLIF(w.name, ''), f.hq_location_id) AS hq_display_name

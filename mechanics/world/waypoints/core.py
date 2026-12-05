@@ -23,7 +23,7 @@ def build_waypoint_prompt_block(session_id: int, current_location: str, destinat
     ctx = session.get("_ctx") if isinstance(session, dict) else None
     if session_id:
         try:
-            from mechanics.social.physical_state import is_erotic_intimate_contact
+            from mechanics.characters.physical_state import is_erotic_intimate_contact
             phys_st = (session.get("physical_state") if isinstance(session, dict) else None) or db.get_session_physical_state(session_id)
             if isinstance(phys_st, dict):
                 ic_str = str(phys_st.get("intimate_contact", "") or "")
@@ -192,11 +192,11 @@ def build_waypoint_prompt_block(session_id: int, current_location: str, destinat
                     else:
                         lines.append(f"       You MUST include at least one dedicated natural-sentence choice in `next_choices` (NO `[Main]`/`[Side]`/`[Story Quest]`/`[Bounty]` bracket prefixes and NO `Question X regarding ...`) allowing the player to directly progress this stage ('{label}').")
                     try:
-                        import scenario_data
-                        sess_chk = db.get_session(session_id) if session_id else None
+                        from content import scenario_data
+                        sess_chk = db.get_session_meta(session_id) if session_id else None
                         scen_chk = str((sess_chk or {}).get("scenario") or "fantasy")
                         if scenario_data.is_anomalous_incursions_scenario(scen_chk):
-                            from mechanics.world.anomalous_events import (
+                            from mechanics.world.events.anomalous import (
                                 is_non_hostile_entity_containment_waypoint,
                                 extract_non_hostile_entity_name,
                                 get_non_hostile_entity_temperament,

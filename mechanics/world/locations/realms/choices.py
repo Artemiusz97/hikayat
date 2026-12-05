@@ -131,7 +131,7 @@ def get_portal_choices_at_node(session_id: int, curr_node_id: str) -> list[dict[
             })
 
     # 4. Domain portal extensions (e.g., Folklore Spirit Realm)
-    from ..folklore_spirit_realm import get_folklore_portal_choices
+    from ..spirit_realm.folklore_spirit_realm import get_folklore_portal_choices
     extra = get_folklore_portal_choices(session_id, curr_node_id, curr_realm_id, nodes_by_id, seen_keys) or []
     if extra:
         choices.extend(extra)

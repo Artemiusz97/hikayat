@@ -1,9 +1,12 @@
-"""Discord AdventureCog embed builders package."""
+"""Discord `AdventureCog` embed formatters for scenes, party vitals, quests, and forensic caseboards.
+
+Belongs here: Discord embed builders and shared embed truncation/formatting helpers (`caseboard.py`, `party.py`, `quests.py`, `scene.py`). Does not belong here: interactive button callbacks (`cogs/adventure/views/`) or core game logic (`game_engine/`, `mechanics/`).
+"""
 from __future__ import annotations
 
 import db
 import game_engine
-from character_data import get_item_icon
+from content.character_data import get_item_icon
 from db.core.module_proxy import install_submodule_proxy as _install_submodule_proxy
 from localization import get_quest_ui_label
 from mechanics.combat.status_effects import format_status_badge
@@ -12,7 +15,7 @@ from mechanics.world.locations import (
     format_clean_location_badge,
     format_tiered_location_string,
 )
-from scenario_data import DEFAULT_SCENARIO, ScenarioError, load_scenarios
+from content.scenario_data import DEFAULT_SCENARIO, ScenarioError, load_scenarios
 from . import (
     caseboard as _mod_caseboard,
     party as _mod_party,

@@ -1,0 +1,769 @@
+"""LLM continuity prompt formatting for actor postures, garment layers, props, and intimate focus.
+
+Belongs here: building NSFW, combat, and exploration physical continuity blocks for system prompts.
+Does not belong here: SQLite mutations (`garments_db.py`) or location transition rules (`transitions_gifts.py`).
+"""
+from __future__ import annotations
+
+import copy
+from typing import Any, Dict
+
+import db
+from .defaults import (
+    ALL_GARMENT_SLOTS,
+    COMPOSURE_COMPOSED,
+    STATE_NONE,
+    STATE_WORN,
+    _infer_initial_undergarments_state,
+    detect_intimate_disengagement,
+    init_default_physical_state,
+    is_erotic_intimate_contact,
+)
+from .garments_db import (
+    _match_actor_key,
+    normalize_garment_state,
+)
+
+
+def _fmt_outer_or_foot_label(val: Any) -> str:
+    s = str(val or "").strip()
+    if not s:
+        return s
+    low = s.lower()
+    if low.startswith(("worn", "disheveled", "displaced", "removed", "none", "stripped", "unbuttoned", "open")):
+        return s
+    if normalize_garment_state(s) == STATE_WORN and low not in ("clothed", "on"):
+        return f"worn ({s})"
+    return s
+
+
+def build_physical_prompt_block(session: dict, party: list, is_combat: bool = False,
+                                 is_nsfw: bool = False, actions: list = None) -> str:
+    """Builds a compact ~30-75 token continuity anchor to inject into the LLM system/user prompt."""
+    session_id = session.get("id", 0)
+    raw_sess_phys = session.get("physical_state")
+    if isinstance(raw_sess_phys, dict) and raw_sess_phys.get("actors"):
+        state = copy.deepcopy(raw_sess_phys)
+    else:
+        state = (db.get_session_physical_state(session_id) if session_id else None) or (copy.deepcopy(raw_sess_phys) if isinstance(raw_sess_phys, dict) else {})
+
+    if not state or not isinstance(state, dict) or not state.get("actors"):
+        scen_key = session.get("scenario", "fantasy")
+        state = init_default_physical_state(session_id, party, scen_key)
+
+    actors = state.get("actors", {})
+    props = state.get("props", {})
+    intimate_contact = state.get("intimate_contact", "none")
+
+    party_names = set()
+    human_player_names = set()
+    if party and isinstance(party, list):
+        for entry in party:
+            char = entry[0] if isinstance(entry, (tuple, list)) else entry
+            if isinstance(char, dict) and char.get("name"):
+                c_name = char["name"].strip()
+                party_names.add(c_name.lower())
+                human_player_names.add(c_name.lower())
+                matched_key = _match_actor_key(c_name, actors)
+                if matched_key not in actors:
+                    u_top_init, u_bot_init = _infer_initial_undergarments_state(char, session.get("scenario", "fantasy"), session_id=session_id)
+                    actors[c_name] = {
+                        "posture": "Standing alert",
+                        "holding": "Weapon",
+                        "clothing": {
+                            "outerwear": "none",
+                            "top": "Clothed",
+                            "bottom": "Clothed",
+                            "under_top": u_top_init,
+                            "under_bottom": u_bot_init,
+                            "footwear": "Worn",
+                        },
+                        "stance": "Ready",
+                        "composure": COMPOSURE_COMPOSED,
+                    }
+                    matched_key = c_name
+                if matched_key in actors:
+                    inv = entry[1] if isinstance(entry, (tuple, list)) and len(entry) > 1 else []
+                    main_w = None
+                    off_w = None
+                    eq_top = None
+                    eq_bot = None
+                    if isinstance(inv, list):
+                        for item in inv:
+                            if not isinstance(item, dict):
+                                continue
+                            s = item.get("slot")
+                            n = item.get("name")
+                            if s in ("Weapon", "Mainhand", "Main Hand") and n:
+                                main_w = n
+                            elif s in ("Shield", "Offhand", "Off-hand", "Off Hand") and n:
+                                off_w = n
+                            elif s in ("Top", "Armor") and n:
+                                eq_top = n
+                            elif s == "Bottom" and n:
+                                eq_bot = n
+
+                    if main_w and off_w:
+                        eq_weapon = f"{main_w} & {off_w}"
+                    elif main_w:
+                        eq_weapon = main_w
+                    elif off_w:
+                        eq_weapon = off_w
+                    else:
+                        eq_weapon = None
+
+                    curr_hold = actors[matched_key].get("holding")
+                    if is_combat:
+                        # Downed combatants drop items and have empty hands
+                        if "downed" in str(actors[matched_key].get("posture", "")).lower() or actors[matched_key].get("stance") == "Incapacitated":
+                            actors[matched_key]["holding"] = "Dropped / Empty hands"
+                        # Active environmental room props in hand are retained as improvised weapons
+                        elif curr_hold and curr_hold in props:
+                            pass
+                        else:
+                            actors[matched_key]["holding"] = eq_weapon or "Empty hands"
+                    elif curr_hold == "Weapon":
+                        actors[matched_key]["holding"] = eq_weapon or "Empty hands"
+
+                    # Synchronize generic clothing placeholder with equipped armor/clothing
+                    cloth = actors[matched_key].get("clothing")
+                    if isinstance(cloth, dict):
+                        if cloth.get("top") in ("Clothed", "clothed") and eq_top:
+                            cloth["top"] = eq_top
+                        if cloth.get("bottom") in ("Clothed", "clothed") and eq_bot:
+                            cloth["bottom"] = eq_bot
+
+    # Include recruited party companions (session["party_npcs"]) in party_names and ensure baseline grounding
+    party_npcs = (session.get("party_npcs") or []) if session else []
+    if isinstance(party_npcs, list):
+        for p_npc in party_npcs:
+            if isinstance(p_npc, dict) and p_npc.get("name"):
+                pn = p_npc["name"].strip()
+                party_names.add(pn.lower())
+                matched_comp = _match_actor_key(pn, actors)
+                if matched_comp not in actors:
+                    _comp_race_low = str(p_npc.get("race") or "").strip().lower()
+                    _is_myobu_comp = _comp_race_low == "kitsune:myobu_fox"
+                    _is_ghoul_canid_comp = _comp_race_low == "ghoul:canid"
+                    _is_folklore_beast_comp = _is_myobu_comp or _is_ghoul_canid_comp
+                    u_top, u_bot = ("none", "none") if _is_folklore_beast_comp else _infer_initial_undergarments_state(p_npc, session.get("scenario", "fantasy"), session_id=session.get("id"))
+                    _beast_posture = "Poised on four silent canid paws" if _is_ghoul_canid_comp else "Poised on four spirit-fox paws"
+                    _beast_holding = "Pale ash mist" if _is_ghoul_canid_comp else "Foxfire wisps"
+                    actors[pn] = {
+                        "posture": _beast_posture if _is_folklore_beast_comp else "Standing alert with party",
+                        "holding": _beast_holding if _is_folklore_beast_comp else (p_npc.get("weapon") or "Equipped weapon"),
+                        "clothing": {slot: STATE_NONE for slot in ALL_GARMENT_SLOTS} if _is_folklore_beast_comp else {
+                            "outerwear": "none",
+                            "top": "Clothed",
+                            "bottom": "Clothed",
+                            "under_top": u_top,
+                            "under_bottom": u_bot,
+                            "footwear": "Worn",
+                        },
+                        "stance": "Ready",
+                        "composure": COMPOSURE_COMPOSED,
+                        "is_wet": False,
+                        "is_bloodied": False,
+                        "climax_count": 0,
+                        "in_refractory": False,
+                    }
+
+    def _actor_sort_priority(item):
+        name, data = item
+        if not isinstance(data, dict):
+            return 3
+        # Deceased characters sort last
+        if data.get("stance") == "Dead" or "deceased" in str(data.get("posture", "")).lower():
+            return 2
+        # Living party members / companions sort first
+        if name.strip().lower() in party_names:
+            return 0
+        # Living NPCs sort next
+        return 1
+
+    sorted_actors = sorted(actors.items(), key=_actor_sort_priority)
+
+    lines = []
+
+    # 1. SENSUAL / NSFW INTIMATE MODE
+    is_disengaging = detect_intimate_disengagement(actions) if actions else False
+    is_erotic_contact = is_erotic_intimate_contact(intimate_contact) and not is_disengaging
+    if is_nsfw and not is_erotic_contact and not is_disengaging and actions:
+        try:
+            from mechanics.intimacy.intimate_excitement import classify_intimate_act
+            _act_ok = True
+            _act_strs = []
+            for _a in (actions if isinstance(actions, list) else [actions]):
+                if isinstance(_a, dict):
+                    _chk = _a.get("check")
+                    _tier = getattr(_chk, "tier", None) or (_chk.get("tier") if isinstance(_chk, dict) else None)
+                    if _a.get("success") is False or _tier in ("fail", "crit_fail"):
+                        _act_ok = False
+                        break
+                    _act_strs.append(str(_a.get("label", "")))
+                else:
+                    _act_strs.append(str(_a))
+            if _act_ok and _act_strs:
+                _cand_p_names = []
+                if isinstance(session, dict):
+                    try:
+                        from mechanics.world.venues.mobility import get_session_dialogue_partners
+                        _cand_p_names.extend(get_session_dialogue_partners(session))
+                    except Exception:
+                        pass
+                for _an, _ in sorted_actors:
+                    if _an.strip().lower() not in human_player_names and _an not in _cand_p_names:
+                        _cand_p_names.append(_an)
+                _joined_acts = " ".join(_act_strs)
+                for _cp_name in (_cand_p_names or ["Partner"]):
+                    _act_cl = classify_intimate_act(_joined_acts, intimate_contact_str=str(intimate_contact), partner_name=_cp_name)
+                    if _act_cl.get("act_type", "none") not in ("none", "foreplay_nongenital"):
+                        is_erotic_contact = True
+                        break
+        except Exception:
+            pass
+    if is_nsfw and is_erotic_contact:
+        lines.append("### 💋 INTIMATE & PHYSICAL STATE (Internal Continuity Anchor):")
+        lines.append("- Actors & Clothing:")
+        for name, data in sorted_actors:
+            if not isinstance(data, dict):
+                continue
+            posture = data.get("posture", "Standing")
+            cloth = data.get("clothing", {})
+            outer = cloth.get("outerwear")
+            top = cloth.get("top", "Clothed")
+            bot = cloth.get("bottom", "Clothed")
+            u_top = cloth.get("under_top", "Worn")
+            u_bot = cloth.get("under_bottom", "Worn")
+            foot = cloth.get("footwear")
+            holding = data.get("holding", "Empty hands")
+
+            cloth_summary_parts = []
+            if outer and str(outer).lower() not in ("none", ""):
+                cloth_summary_parts.append(f"Outerwear: {_fmt_outer_or_foot_label(outer)}")
+            cloth_summary_parts.append(f"Top: {top}")
+            cloth_summary_parts.append(f"Bottom: {bot}")
+            if foot and str(foot).lower() not in ("worn", "none", ""):
+                cloth_summary_parts.append(f"Footwear: {_fmt_outer_or_foot_label(foot)}")
+            cloth_summary = ", ".join(cloth_summary_parts)
+
+            if "none" in str(u_top).lower() or "none" in str(u_bot).lower():
+                cloth_summary += f", Underwear: [Top: {u_top}, Bottom: {u_bot}]"
+            elif u_top not in ("Worn", "on", "clothed") or u_bot not in ("Worn", "on", "clothed"):
+                cloth_summary += f", Underwear: [Top: {u_top}, Bottom: {u_bot}]"
+
+            actor_line = f"  * {name}: [Posture: {posture}] [Clothing: {cloth_summary}] [Hands: {holding}]"
+            comp = data.get("composure")
+            if comp and comp != COMPOSURE_COMPOSED:
+                actor_line += f" [Composure: {comp}]"
+            if data.get("is_wet"):
+                actor_line += " [Wet]"
+            if data.get("is_bloodied"):
+                actor_line += " [Bloodied]"
+
+            lines.append(actor_line)
+
+        lines.append(f"- Intimate Contact Stage: {intimate_contact}")
+        grounded_surface = str(session.get("focal_point") or "").strip() if isinstance(session, dict) else ""
+        if not grounded_surface and isinstance(session, dict) and isinstance(session.get("scene_stage_state"), dict):
+            _pa_map = session["scene_stage_state"].get("player_anchors")
+            if isinstance(_pa_map, dict):
+                for _pa_rec in _pa_map.values():
+                    if isinstance(_pa_rec, dict) and _pa_rec.get("focal_point"):
+                        grounded_surface = str(_pa_rec["focal_point"]).strip()
+                        break
+        if grounded_surface and "outside the locked entrance" not in grounded_surface.lower():
+            lines.append(f"- [GROUNDED SCENE SURFACE: {grounded_surface}]")
+        exc_info = state.get("excitement", {}) if isinstance(state, dict) else {}
+        if isinstance(exc_info, dict) and exc_info.get("active"):
+            last_act = str(exc_info.get("last_act") or "foreplay_nongenital").replace("_", " ")
+            exc_actors = exc_info.get("actors", {}) or {}
+            meter_parts = []
+            for a_name, a_val in exc_actors.items():
+                if isinstance(a_val, dict):
+                    m_pct = a_val.get("meter", 0)
+                    m_st = a_val.get("status", "Warming Up")
+                    meter_parts.append(f"{a_name}: {m_pct}% ({m_st})")
+            if meter_parts:
+                lines.append(f"- Active Intimate Act: {last_act.upper()} | Excitement Meters: {' | '.join(meter_parts)}")
+        lines.append(
+            "- CONTINUITY DIRECTIVE: Strictly respect clothing removal states, worn undergarments, "
+            "and each actor's exact current posture (e.g. kneeling, seated, standing, lying down) and active intimate act "
+            "(e.g. non-genital foreplay, oral give/receive, manual give/receive, or penetrative intercourse). "
+            "In `next_choices`, generate dynamic, scene-specific choices that match the current physical posture, "
+            "the current act (do NOT assume penetration if currently in foreplay, oral, or manual intimacy), "
+            "and the characters' current Excitement Meter percentages (only offer climax/finishing choices when a character's meter is high >= 70%, "
+            "and allow natural transitions between acts/positions plus 1 natural pause/disengage option). "
+            "STRICTLY FORBIDDEN: Do NOT offer aftercare options or aftercare choices in `next_choices` until the player character reaches climax (excitement: 100%). "
+            "NEVER splice quest objectives, bounties, clues, documents, or room investigation props into intimate choices, "
+            "and NEVER prefix intimate choices with ⭐, 🎯, or ⚡. "
+            "If an actor is not wearing a bra or underwear underneath (e.g. Bra-less or Commando), "
+            "they are completely bare underneath their clothes: NEVER describe unclasping, stripping, or removing a non-existent undergarment "
+            "(NEVER describe peeling back, sliding aside, snapping, or removing non-existent panties or unhooking a non-existent bra)."
+        )
+
+        climax_info = state.get("climax_state", {}) if isinstance(state, dict) else {}
+        ic_low_str = str(intimate_contact).lower()
+        partner_peaked = climax_info.get("partner_climaxed", False) or "partner reached climax" in ic_low_str or "partner peaked" in ic_low_str
+        player_peaked = (climax_info.get("player_climaxed", False) or "player reached climax" in ic_low_str) and "hypersensitive ongoing" not in ic_low_str
+        premature_fin = (
+            (bool(exc_info.get("premature_finish", False)) if isinstance(exc_info, dict) else False)
+            or ("partner unsatisfied" in ic_low_str and "hypersensitive ongoing" not in ic_low_str)
+        )
+        partner_dem = bool(exc_info.get("partner_demanded", True)) if isinstance(exc_info, dict) else True
+        unsat_list = (exc_info.get("unsatisfied_partners") if isinstance(exc_info, dict) else None) or []
+        unsat_target_str = " and ".join(unsat_list) if unsat_list else "the partner"
+        p_clim_map = climax_info.get("partner_climaxes") if isinstance(climax_info, dict) else None
+        is_multi_partner_climax = isinstance(p_clim_map, dict) and len(p_clim_map) >= 2
+        if player_peaked and premature_fin:
+            if partner_dem:
+                lines.append(
+                    f"- POST-CLIMAX UNSATISFIED PARTNER (DEMAND ACTIVE): The player character finished first while {unsat_target_str} is still aroused and unsatisfied! "
+                    f"In `next_choices`, dynamically generate choices for the player to satisfy {unsat_target_str} using hands/fingers ([AGI]), mouth/tongue ([CHA]), "
+                    "pushing through exhaustion ([END]), or resting in aftercare."
+                )
+            else:
+                lines.append(
+                    f"- POST-CLIMAX UNSATISFIED PARTNER: The player character finished first while {unsat_target_str} has not yet climaxed. "
+                    f"In `next_choices`, dynamically offer options to tenderly please {unsat_target_str if unsat_list else 'her'} with hands/mouth or transition into warm aftercare."
+                )
+        elif partner_peaked and (not player_peaked or "hypersensitive ongoing" in ic_low_str):
+            primacy_lead = (
+                "At least one NPC partner reached climax in the previous beat, but the player character has NOT finished yet!"
+                if is_multi_partner_climax
+                else "The NPC partner reached climax in the previous beat, but the player character has NOT finished yet!"
+            )
+            lines.append(
+                f"- PLAYER CLIMAX PRIMACY ACTIVE: {primacy_lead} "
+                "DO NOT narrate collapsing together or ending the session until the player character reaches climax or explicitly chooses to stop. "
+                "STRICTLY FORBIDDEN: Do NOT offer aftercare options or aftercare choices in `next_choices` until the player character reaches climax! "
+                "In `next_choices`, provide dynamic continuation, position shift, or release choices matching the current act and posture!"
+            )
+        else:
+            lines.append(
+                "- PACING DIRECTIVE: Do NOT narrate either character reaching climax until their Excitement Meter reaches 100%, "
+                "and do NOT narrate collapsing into post-coital sleep/aftercare until the encounter concludes. "
+                "STRICTLY FORBIDDEN: Do NOT offer aftercare options or aftercare choices in `next_choices` until the player character reaches climax."
+            )
+
+        try:
+            from mechanics.intimacy.intimate_excitement import (
+                build_intimate_choice_blueprints,
+                infer_last_act_from_state,
+            )
+            partners_list = []
+            if isinstance(session, dict):
+                try:
+                    from mechanics.world.venues.mobility import get_session_dialogue_partners
+                    partners_list = get_session_dialogue_partners(session)
+                except Exception:
+                    dp_val = session.get("dialogue_partners") or session.get("dialogue_partner")
+                    if isinstance(dp_val, list):
+                        partners_list = [str(p).strip() for p in dp_val if str(p).strip()]
+                    elif isinstance(dp_val, str) and dp_val.strip():
+                        partners_list = [dp_val.strip()]
+
+            def _add_partner_if_missing(cand_p: str) -> None:
+                c_str = str(cand_p or "").strip()
+                if not c_str or c_str.lower() in ("partner", "none") or c_str.lower() in human_player_names:
+                    return
+                c_low = c_str.lower()
+                c_first = (c_low.split() or [""])[0]
+                for existing in partners_list:
+                    ex_low = existing.lower()
+                    ex_first = (ex_low.split() or [""])[0]
+                    if c_low == ex_low or (len(c_first) >= 3 and c_first == ex_first):
+                        return
+                partners_list.append(c_str)
+
+            if isinstance(exc_info, dict) and exc_info.get("active"):
+                for cp_item in (exc_info.get("current_partners") or []):
+                    _add_partner_if_missing(cp_item)
+            if " with " in str(intimate_contact):
+                rec_p = str(intimate_contact).split(" with ", 1)[1].split("(")[0].strip()
+                if rec_p and rec_p.lower() != "partner":
+                    for chunk in rec_p.split(","):
+                        for sp in chunk.split(" and "):
+                            _add_partner_if_missing(sp)
+            if not partners_list:
+                for a_name, _ in sorted_actors:
+                    if a_name.strip().lower() not in human_player_names:
+                        partners_list.append(a_name)
+                        break
+
+            partner_target = partners_list[0] if partners_list else "Partner"
+            matched_partner_actor = _match_actor_key(partner_target, actors) if partner_target else ""
+
+            player_posture_str = ""
+            partner_posture_str = ""
+            for a_name, a_data in sorted_actors:
+                if not isinstance(a_data, dict):
+                    continue
+                if matched_partner_actor and a_name == matched_partner_actor:
+                    if not partner_posture_str:
+                        partner_posture_str = str(a_data.get("posture", ""))
+                elif a_name.strip().lower() in human_player_names and not player_posture_str:
+                    player_posture_str = str(a_data.get("posture", ""))
+                elif not partner_posture_str:
+                    partner_posture_str = str(a_data.get("posture", ""))
+
+            exc_actors_map = (exc_info.get("actors", {}) if isinstance(exc_info, dict) else {}) or {}
+            matched_partner_exc = _match_actor_key(partner_target, exc_actors_map) if partner_target else ""
+            p_meter_val = 0
+            n_meter_val = 0
+            for k_act, v_act in exc_actors_map.items():
+                if not isinstance(v_act, dict):
+                    continue
+                if matched_partner_exc and k_act == matched_partner_exc:
+                    n_meter_val = int(v_act.get("meter", 0) or 0)
+                elif k_act.strip().lower() in human_player_names:
+                    p_meter_val = int(v_act.get("meter", 0) or 0)
+                elif not matched_partner_exc and not n_meter_val:
+                    n_meter_val = int(v_act.get("meter", 0) or 0)
+
+            contacts = []
+            if isinstance(session, dict) and session.get("id"):
+                try:
+                    contacts = db.get_contacts(session["id"]) or []
+                except Exception:
+                    contacts = []
+
+            spots_val = None
+            discovered_intimate_bp: Dict[str, Any] = {}
+            if partner_target and contacts:
+                pt_low = partner_target.lower()
+                pt_first = (pt_low.split() or [""])[0]
+                for c_rec in contacts:
+                    c_name_low = str(c_rec.get("name", "")).strip().lower()
+                    c_first = (c_name_low.split() or [""])[0]
+                    if c_name_low == pt_low or (pt_first and len(pt_first) >= 3 and c_first == pt_first):
+                        c_appr = c_rec.get("appearance") or {}
+                        if isinstance(c_appr, dict):
+                            if c_appr.get("sensitive_spots_revealed") or c_appr.get("turn_ons_revealed"):
+                                spots_val = c_appr.get("sensitive_spots")
+                            if c_appr.get("turn_ons_revealed"):
+                                discovered_intimate_bp["desires"] = c_appr.get("desires") or c_appr.get("turn_ons")
+                            if c_appr.get("fetishes_revealed"):
+                                discovered_intimate_bp["kinks"] = c_appr.get("fetishes") or c_appr.get("kinks")
+                            if c_appr.get("act_preferences_revealed"):
+                                discovered_intimate_bp["act_likes"] = c_appr.get("act_likes") or c_appr.get("favorite_acts")
+                                discovered_intimate_bp["act_dislikes"] = c_appr.get("act_dislikes") or c_appr.get("disliked_acts")
+                        if isinstance(session, dict) and session.get("id"):
+                            try:
+                                _cid_bp = int(session.get("character_id") or 0)
+                                _nid_bp = c_rec.get("npc_id") or c_rec.get("name") or partner_target
+                                _disc_rows_bp = db.get_contact_dossier_discoveries(session["id"], _cid_bp, _nid_bp) or []
+                                _cat_map = {
+                                    "sensitive_spot": "sensitive_spots",
+                                    "desire": "desires",
+                                    "kink": "kinks",
+                                    "act_pref": "act_likes",
+                                }
+                                for _dr in _disc_rows_bp:
+                                    if not isinstance(_dr, dict):
+                                        continue
+                                    _cat = str(_dr.get("fact_category") or _dr.get("category") or "").strip().lower()
+                                    _lbl = str(_dr.get("fact_value") or _dr.get("item_label") or _dr.get("fact_key") or _dr.get("item_key") or "").strip()
+                                    if not _lbl:
+                                        continue
+                                    if _cat == "act_pref":
+                                        _raw_likes = str((c_appr.get("act_likes") if isinstance(c_appr, dict) else "") or "").lower()
+                                        _raw_dislikes = str((c_appr.get("act_dislikes") if isinstance(c_appr, dict) else "") or "").lower()
+                                        _lbl_low = _lbl.lower()
+                                        _tgt = "act_dislikes" if (_lbl_low in _raw_dislikes and _lbl_low not in _raw_likes) else "act_likes"
+                                        discovered_intimate_bp.setdefault(_tgt, [])
+                                        if isinstance(discovered_intimate_bp[_tgt], list):
+                                            discovered_intimate_bp[_tgt].append(_lbl)
+                                    elif _cat in _cat_map:
+                                        _tk = _cat_map[_cat]
+                                        discovered_intimate_bp.setdefault(_tk, [])
+                                        if isinstance(discovered_intimate_bp[_tk], list):
+                                            discovered_intimate_bp[_tk].append(_lbl)
+                                if not spots_val and discovered_intimate_bp.get("sensitive_spots"):
+                                    spots_val = discovered_intimate_bp["sensitive_spots"]
+                            except Exception:
+                                pass
+                        break
+
+            # Multi-partner assembly
+            partner_climaxes_map = climax_info.get("partner_climaxes") if isinstance(climax_info, dict) else None
+            partner_actors_list = []
+            if len(partners_list) >= 2:
+                for p_cand in partners_list:
+                    p_cand_match = _match_actor_key(p_cand, exc_actors_map) if p_cand else ""
+                    p_cand_meter = 0
+                    if p_cand_match and p_cand_match in exc_actors_map:
+                        p_cand_meter = int(exc_actors_map[p_cand_match].get("meter", 0) or 0)
+                    else:
+                        for k_act, v_act in exc_actors_map.items():
+                            if isinstance(v_act, dict) and _match_actor_key(p_cand, {k_act: True}) == k_act:
+                                p_cand_meter = int(v_act.get("meter", 0) or 0)
+                                break
+
+                    p_pa_cand = _match_actor_key(p_cand, actors) if p_cand else ""
+                    p_cand_posture = ""
+                    if p_pa_cand and p_pa_cand in actors:
+                        p_cand_posture = str(actors[p_pa_cand].get("posture", ""))
+                    else:
+                        for k_pa, v_pa in actors.items():
+                            if isinstance(v_pa, dict) and _match_actor_key(p_cand, {k_pa: True}) == k_pa:
+                                p_cand_posture = str(v_pa.get("posture", ""))
+                                break
+
+                    p_cand_spots = None
+                    p_cand_gender = "Female"
+                    if contacts:
+                        p_low = p_cand.lower()
+                        p_first = (p_low.split() or [""])[0]
+                        for c_rec in contacts:
+                            c_name_low = str(c_rec.get("name", "")).strip().lower()
+                            c_first = (c_name_low.split() or [""])[0]
+                            if c_name_low == p_low or (p_first and len(p_first) >= 3 and c_first == p_first):
+                                p_cand_gender = c_rec.get("gender") or (c_rec.get("appearance") or {}).get("gender") or "Female"
+                                c_appr = c_rec.get("appearance") or {}
+                                if isinstance(c_appr, dict) and (c_appr.get("sensitive_spots_revealed") or c_appr.get("turn_ons_revealed")):
+                                    p_cand_spots = c_appr.get("sensitive_spots")
+                                break
+
+                    p_cand_clim = False
+                    if partner_climaxes_map and isinstance(partner_climaxes_map, dict):
+                        p_clim_k = _match_actor_key(p_cand, partner_climaxes_map)
+                        p_cand_clim = bool(partner_climaxes_map.get(p_clim_k or p_cand, False))
+                    else:
+                        p_cand_clim = bool(partner_peaked)
+
+                    partner_actors_list.append({
+                        "name": p_cand,
+                        "meter": p_cand_meter,
+                        "posture": p_cand_posture,
+                        "climaxed": p_cand_clim,
+                        "sensitive_spots": p_cand_spots,
+                        "gender": p_cand_gender,
+                    })
+
+            if partner_actors_list:
+                n_meter_val = max(int(p.get("meter", 0) or 0) for p in partner_actors_list)
+
+            _act_text = " ".join(
+                str(a.get("label", "") if isinstance(a, dict) else a)
+                for a in (actions or [])
+            )
+            primary_gender = "Female"
+            openness_profile_bp = None
+            if contacts and partner_target:
+                from mechanics.intimacy import (
+                    compute_with_you_comfort,
+                    normalize_openness_tier,
+                    resolve_openness_contrast,
+                )
+                p_low = partner_target.lower()
+                p_first = (p_low.split() or [""])[0]
+                for c_rec in contacts:
+                    c_name_low = str(c_rec.get("name", "")).strip().lower()
+                    c_first = (c_name_low.split() or [""])[0]
+                    if c_name_low == p_low or (p_first and len(p_first) >= 3 and c_first == p_first):
+                        primary_gender = c_rec.get("gender") or (c_rec.get("appearance") or {}).get("gender") or "Female"
+                        _c_app_bp = c_rec.get("appearance") or {}
+                        _raw_op_bp = _c_app_bp.get("erotic_openness") or _c_app_bp.get("openness") or ""
+                        if _raw_op_bp:
+                            _op_t_bp = normalize_openness_tier(_raw_op_bp)
+                            _sh_bp = int(len(c_rec.get("gameplay_intimate_events") or []))
+                            _pre_cm_bp = compute_with_you_comfort(
+                                _op_t_bp,
+                                relationship_score=int(c_rec.get("relationship_score", c_rec.get("score", 0)) or 0),
+                                relationship_track=str(c_rec.get("relationship_track") or c_rec.get("track") or "platonic"),
+                                shared_intimate_count=_sh_bp,
+                                is_hostile=(str(c_rec.get("disposition") or "").strip().lower() == "hostile"),
+                            )
+                            _cont_bp = resolve_openness_contrast(
+                                _op_t_bp,
+                                _c_app_bp.get("intimate_demeanor") or "",
+                                _c_app_bp.get("intimate_dynamic") or _c_app_bp.get("dynamic") or "",
+                                intercourse_experience=str(_c_app_bp.get("intercourse_experience") or ""),
+                                shared_intimate_count=_sh_bp,
+                                comfort_stage=_pre_cm_bp["stage"],
+                            )
+                            _cm_bp = compute_with_you_comfort(
+                                _op_t_bp,
+                                relationship_score=int(c_rec.get("relationship_score", c_rec.get("score", 0)) or 0),
+                                relationship_track=str(c_rec.get("relationship_track") or c_rec.get("track") or "platonic"),
+                                shared_intimate_count=_sh_bp,
+                                is_hostile=(str(c_rec.get("disposition") or "").strip().lower() == "hostile"),
+                                contrast_archetype=_cont_bp["archetype"],
+                                bluff_crack_active=_cont_bp["bluff_crack_active"],
+                            )
+                            openness_profile_bp = {
+                                "tier": _op_t_bp,
+                                "comfort_stage": _cm_bp["stage"],
+                                "contrast_archetype": _cont_bp["archetype"],
+                                "bluff_crack_active": bool(_cont_bp["bluff_crack_active"]),
+                                "hidden_fire_active": bool(_cont_bp["archetype"] == "hidden_fire" and _cont_bp["mechanical_active"]),
+                            }
+                        break
+
+            bp = build_intimate_choice_blueprints(
+                partner_name=partner_target,
+                last_act=infer_last_act_from_state(state, action_str=_act_text),
+                player_posture=player_posture_str,
+                partner_posture=partner_posture_str,
+                player_meter=p_meter_val,
+                partner_meter=n_meter_val,
+                partner_climaxed=bool(partner_peaked),
+                player_climaxed=bool(player_peaked),
+                premature_finish=bool(premature_fin),
+                partner_demanded=bool(partner_dem),
+                sensitive_spots=spots_val,
+                partner_actors=partner_actors_list if len(partner_actors_list) >= 2 else None,
+                partner_gender=primary_gender,
+                discovered_intimate=discovered_intimate_bp or None,
+                openness_profile=openness_profile_bp,
+            )
+            lines.extend(bp.get("guide_lines", []))
+        except Exception:
+            pass
+
+
+    # 2. TACTICAL COMBAT MODE
+    elif is_combat:
+        lines.append("### ⚔️ TACTICAL COMBAT STANCES & ENGAGEMENT (Internal Continuity Anchor):")
+        lines.append("- Combatant Stances & Hands:")
+        for name, data in sorted_actors:
+            if not isinstance(data, dict):
+                continue
+            posture = data.get("posture", "Standing")
+            holding = data.get("holding", "Equipped weapon")
+            stance = data.get("stance", "Guarded")
+            rel_pos = data.get("relative_position")
+            tether = data.get("tether")
+            
+            line_str = f"  * {name}: [Stance: {stance}] [Posture: {posture}] [Wielding: {holding}]"
+            if rel_pos:
+                line_str += f" [Pos: {rel_pos}]"
+            if tether:
+                line_str += f" [Tether: {tether}]"
+            comp = data.get("composure")
+            if comp and comp != COMPOSURE_COMPOSED:
+                line_str += f" [Composure: {comp}]"
+            if data.get("is_wet"):
+                line_str += " [Wet]"
+            if data.get("is_bloodied"):
+                line_str += " [Bloodied]"
+            lines.append(line_str)
+
+        combat_focus = state.get("combat_focus", "none")
+        if combat_focus and combat_focus != "none":
+            lines.append(f"- Tactical Focus: {combat_focus}")
+
+        import game_engine
+        monsters = game_engine.get_active_enemies(session)
+        if isinstance(monsters, list) and monsters:
+            m_names = [str(m.get("name", "Monster")) if isinstance(m, dict) else str(m) for m in monsters if m]
+            if m_names:
+                lines.append(f"- Enemies Engaged: {', '.join(m_names)}")
+
+        if props:
+            recent_props = list(props.items())[-3:]
+            prop_str = ", ".join(f"{k} ({v})" for k, v in recent_props)
+            lines.append(f"- Cover / Environment Props: {prop_str}")
+        lines.append(
+            "- CONTINUITY DIRECTIVE: Maintain weapon hands, combat positions (Melee vs Backline Cover), "
+            "and prone/knockdown conditions consistently without contradictory weapon shifts."
+        )
+
+    # 3. STANDARD EXPLORATION / SOCIAL MODE
+    else:
+        lines.append("### 🪑 PHYSICAL SCENE & MICRO-STATE (Internal Continuity Anchor):")
+        lines.append("- Positions & Held Objects:")
+        has_any_commando_or_braless = False
+        has_any_provocative = False
+        for name, data in sorted_actors[:5]:
+            if not isinstance(data, dict):
+                continue
+            posture = data.get("posture", "Standing")
+            holding = data.get("holding", "Empty hands")
+            rel_pos = data.get("relative_position")
+            tether = data.get("tether")
+            
+            cloth = data.get("clothing") if isinstance(data.get("clothing"), dict) else {}
+            outer = cloth.get("outerwear")
+            top = cloth.get("top", "Clothed")
+            bot = cloth.get("bottom", "Clothed")
+            u_top = cloth.get("under_top", "Worn")
+            u_bot = cloth.get("under_bottom", "Worn")
+            foot = cloth.get("footwear")
+
+            has_special_under = (
+                any(k in str(u_top).lower() for k in ("none", "bra-less", "braless", "free")) or
+                any(k in str(u_bot).lower() for k in ("none", "commando", "freeball"))
+            )
+            if has_special_under:
+                has_any_commando_or_braless = True
+
+            if (
+                "[provocative]" in str(top).lower() or
+                "[provocative]" in str(bot).lower() or
+                "[provocative]" in str(outer).lower() or
+                "provocative" in str(cloth.get("social_flags", [])).lower()
+            ):
+                has_any_provocative = True
+
+            line_str = f"  * {name}: [Posture: {posture}] [Holding: {holding}]"
+            has_special_outer = outer and str(outer).lower() not in ("none", "")
+            has_special_foot = foot and str(foot).lower() not in ("worn", "none", "")
+            if is_nsfw or has_special_under or has_special_outer or (top and top != "Clothed") or (bot and bot != "Clothed") or has_special_foot:
+                cloth_summary_parts = []
+                if has_special_outer:
+                    cloth_summary_parts.append(f"Outerwear: {_fmt_outer_or_foot_label(outer)}")
+                cloth_summary_parts.append(f"Top: {top}")
+                cloth_summary_parts.append(f"Bottom: {bot}")
+                if has_special_foot:
+                    cloth_summary_parts.append(f"Footwear: {_fmt_outer_or_foot_label(foot)}")
+                cloth_summary = ", ".join(cloth_summary_parts)
+
+                if u_top or u_bot:
+                    cloth_summary += f", Underwear: [Top: {u_top}, Bottom: {u_bot}]"
+                line_str += f" [Clothing: {cloth_summary}]"
+
+            if rel_pos:
+                line_str += f" [Pos: {rel_pos}]"
+            if tether:
+                line_str += f" [Tether: {tether}]"
+            comp = data.get("composure")
+            if comp and comp != COMPOSURE_COMPOSED:
+                line_str += f" [Composure: {comp}]"
+            if data.get("is_wet"):
+                line_str += " [Wet]"
+            if data.get("is_bloodied"):
+                line_str += " [Bloodied]"
+            lines.append(line_str)
+
+        if props:
+            recent_props = list(props.items())[-4:]
+            prop_str = ", ".join(f"{k} ({v})" for k, v in recent_props)
+            lines.append(f"- Interactive Props in Reach: {prop_str}")
+
+        if intimate_contact != "none":
+            lines.append(f"- Ongoing Physical Contact: {intimate_contact}")
+
+        lines.append(
+            "- CONTINUITY DIRECTIVE: Maintain physical consistency with these postures and held items. "
+            "Items, food, or props held by or associated with NPCs belong strictly to that NPC and NEVER transfer to the player's possession without an explicit narrative handoff/exchange. "
+            "In `next_choices`, NEVER generate choices offering or sharing items the player does not carry in their inventory. "
+            "If an actor moves, stands, or puts down an object, narrate the transition naturally and output updated states."
+        )
+        if is_nsfw or has_any_commando_or_braless:
+            lines.append(
+                "- UNDERGARMENT CONTINUITY: Strictly respect worn undergarments and commando/bra-less states. "
+                "If an actor is wearing NO underwear (e.g. None (Commando)) or NO bra (e.g. None (Bra-less)), "
+                "they are completely bare underneath their clothing. "
+                "STRICTLY FORBIDDEN: If their skirt, dress, or bottoms are lifted, opened, pulled down, or revealed, "
+                "NEVER narrate peeling back, sliding aside, snapping, or removing phantom panties/underwear—they are completely bare underneath."
+            )
+        if has_any_provocative:
+            lines.append(
+                "- DRESS CODE & PROVOCATIVE ATTIRE CONTINUITY: One or more actors are wearing noticeably revealing or provocative attire ([provocative]). "
+                "In public school areas, faculty/teachers should deliver strict reprimands or dress-code warnings, and peers will tease, whisper, or blush. "
+                "In intimate or private settings, this bold attire naturally amplifies tension, excitement, and flirtatious reactions."
+            )
+
+    return "\n".join(lines)

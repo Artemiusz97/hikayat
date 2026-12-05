@@ -1,7 +1,7 @@
 """Offline cosine-similarity & RRF math helpers preserved for backwards-compatible callers and tests.
 
 Note: Production episodic recall switched to zero-HTTP deterministic 2-Signal FTS5 + metadata affinity
-in Migration 37 (`db/memory.py:recall_chapter_digests`).
+in Migration 37 (`db/sessions/memory.py:recall_chapter_digests`).
 """
 from __future__ import annotations
 

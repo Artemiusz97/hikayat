@@ -70,7 +70,7 @@ async def _run_tier3_compaction(session_id: int, use_deterministic: bool = True)
         prompt = f"Distill the following arc bullets into a Chronicle summary:\n\n{bullet_text}"
         try:
             import llm_client as _llm_client
-            from game_engine.prompt_layout import build_side_channel_language_directive
+            from game_engine.prompts.prompt_layout import build_side_channel_language_directive
             _saga_dir = build_side_channel_language_directive(
                 sess_row,
                 text_fields=("act_title", "summary_narrative", "key_consequences"),

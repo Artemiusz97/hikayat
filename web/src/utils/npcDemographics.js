@@ -112,6 +112,21 @@ export const formatAgeCategory = (rawAgeGroup, t) => {
   };
 };
 
+export const PLAYER_AGE_GROUP_OPTIONS = [
+  { value: 'young_adult', i18nKey: 'scene.age_young_adult', fallback: 'Young Adult', rangeHint: '(20–29)' },
+  { value: 'adult', i18nKey: 'scene.age_adult', fallback: 'Adult', rangeHint: '(30–39)' },
+  { value: 'middle_aged', i18nKey: 'scene.age_middle_aged', fallback: 'Middle-Aged', rangeHint: '(40–59)' },
+  { value: 'elder', i18nKey: 'scene.age_elder', fallback: 'Elder', rangeHint: '(60+)' },
+];
+
+const PLAYER_AGE_GROUP_SET = new Set(['young_adult', 'adult', 'middle_aged', 'elder']);
+
+export const normalizePlayerAgeGroupClient = (raw) => {
+  const cleaned = cleanDemoValue(raw).toLowerCase().replace(/[-\s]+/g, '_');
+  const mapped = cleaned === 'senior' ? 'elder' : cleaned;
+  return PLAYER_AGE_GROUP_SET.has(mapped) ? mapped : 'young_adult';
+};
+
 export const formatGender = (rawGender, t) => {
   const raw = cleanDemoValue(rawGender);
   if (!raw) return null;
@@ -152,7 +167,7 @@ export const resolveNpcDemographics = (npc, t) => {
   if (!npc || typeof npc !== 'object') {
     return { ageCategory: null, genderInfo: null, raceLabel: '', hasAny: false };
   }
-  const ageCategory = formatAgeCategory(pickDemoField(npc, ['age_group'], false), t);
+  const ageCategory = formatAgeCategory(pickDemoField(npc, ['age_group'], true), t);
   const genderInfo = formatGender(pickDemoField(npc, ['gender'], true), t);
   const raceLabel = formatRace(pickDemoField(npc, ['race'], true), t);
   const hasAny = Boolean(ageCategory || genderInfo || raceLabel);

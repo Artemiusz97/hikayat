@@ -1,10 +1,8 @@
-from __future__ import annotations
-"""
-Centralized Locales and Multilingual Mechanics Hub.
+"""5-language localization hub aggregating keywords, affixes, and UI label lookups.
 
-Aggregates item lemmas, item icon keywords, two-handed indicators, affixes,
-and intent phrases across all supported language modules.
+Belongs here: static locale modules (`en`, `pl`, `ms`, `zh`, `de`) and pure language-fallback lookup helpers. Does not belong here: SQLite persistence (`db/`), gameplay state transitions (`mechanics/`), or delivery adapters (`api/`, `cogs/`).
 """
+from __future__ import annotations
 from typing import Dict, List, Optional, Tuple, Set
 
 from . import en

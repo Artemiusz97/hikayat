@@ -1,0 +1,480 @@
+{
+  "zones": [
+    {
+      "id": "zone_black_citadel",
+      "name": "Black-Iron Citadel",
+      "is_hub": true,
+      "theme": "Gothic Obsidian Fortress & Inquisitorial Dungeon",
+      "features": "Serrated black iron battlements piercing storm clouds, spiked portcullis gates, bottomless oubliettes, and vaulted naves with shattered stained glass.",
+      "sensory": "Howling mountain gale shrieking through narrow arrow slits, crackle of pitch-soaked torches casting jagged shadows, and the scent of cold stone, dried blood, and burning coal.",
+      "primary_locations": [
+        {
+          "id": "loc_dungeon_keep",
+          "name": "Torturer's Dungeon Keep",
+          "sub_locations": [
+            {
+              "id": "sub_keep_gatehouse",
+              "name": "Iron-Spiked Gatehouse & Guardroom",
+              "props": [
+                "Damp Drainage Slag Grate",
+                "Heavy Iron Crank Housing",
+                "Warden's Key-Ring Rack",
+                "Guttering Tallow Brazier"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_iron_maiden_hall",
+              "name": "Inquisitor's Rack & Iron Chamber",
+              "props": [
+                "Spiked Iron Maiden Casket",
+                "glowing Branding-Iron Coal Pan",
+                "Chained Confession Chair",
+                "Drain-Grooved Flagstones"
+              ]
+            },
+            {
+              "id": "sub_oubliette_pit",
+              "name": "The Bottomless Oubliette Gallery",
+              "props": [
+                "Rusted Floor Grate Pit",
+                "Hanging Prisoner Gibbet Cages",
+                "Echoing Darkness Drop",
+                "Scratched Tally-Mark Wall"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_stained_nave",
+          "name": "Shattered Stained-Glass Nave",
+          "sub_locations": [
+            {
+              "id": "sub_nave_vestibule",
+              "name": "Ash-Drifted Narthex & Doors",
+              "props": [
+                "Cracked Marble Ashen Floor Medallion",
+                "Weeping Gargoyle Fonts",
+                "Splintered Confessional Box",
+                "Soot-Blackened Tapestries"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_high_pulpit",
+              "name": "Desecrated High Pulpit & Choir",
+              "props": [
+                "Blood-Rusted Iron Pulpit",
+                "Inverted Reliquary Cross",
+                "Rotting Choir Stalls",
+                "Crimson Rose-Window Shards"
+              ]
+            },
+            {
+              "id": "sub_citadel_crypt",
+              "name": "Sealed Martyr's Crypt",
+              "props": [
+                "Lead-Sealed Sarcophagus Vault",
+                "Bone-Inlaid Pillar Niches",
+                "Cursed Censer Chains",
+                "Cold Crypt Steps"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_blighted_marshes",
+      "name": "Plague-Blighted Marshes",
+      "is_frontier": true,
+      "theme": "Sunken Necrotic Swamplands & Cursed Ruins",
+      "features": "Decaying stilt huts rising above stagnant black water, gallows hill execution grounds, sunken bone chapels, and twisted wicker effigy groves.",
+      "sensory": "Choking damp fog clinging to the skin, sickly sweet stench of rotting bogwood and wet earth, eerie silence broken only by croaking ravens, and distant guttering torchlight.",
+      "primary_locations": [
+        {
+          "id": "loc_bone_chapel",
+          "name": "Sunken Bone Chapel",
+          "sub_locations": [
+            {
+              "id": "sub_chapel_causeway",
+              "name": "Half-Drowned Archway & Nave",
+              "props": [
+                "Weathered Stone Lintel Carving",
+                "Ankle-Deep Black Bog Water",
+                "Ribcage Candle Chandeliers",
+                "Rotting Wooden Pews"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_blood_altar",
+              "name": "Sacrificial Charnel Chancel",
+              "props": [
+                "Blood-Stained Bone Altar",
+                "Rusted Ceremonial Chalice",
+                "Festering Reliquary Niche",
+                "Swarming Marsh-Flies"
+              ]
+            },
+            {
+              "id": "sub_drowned_catacombs",
+              "name": "Flooded Under-Chapel Catacombs",
+              "props": [
+                "Submerged Skull Alcoves",
+                "Slick Mossy Stone Steps",
+                "Floating Wax Votives",
+                "Submerged Iron Burial Grate"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_witch_coven",
+          "name": "Witch-Tree Coven Hollow",
+          "sub_locations": [
+            {
+              "id": "sub_wicker_grove",
+              "name": "Wicker-Effigy Bog Clearing",
+              "props": [
+                "Twisted Willow Root Arch",
+                "Towering Wicker Effigies",
+                "Hanging Raven-Bone Fetishes",
+                "Green Will-o'-Wisp Mist"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_coven_hut",
+              "name": "Hag's Root-Woven Stilt Hut",
+              "props": [
+                "Simmering Black-Iron Cauldron",
+                "Shelves of Pickled Organ Jars",
+                "Cursed Poppet Workbench",
+                "Mildewed Fur Pallet"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_gallows_settlement",
+      "name": "Gallows Hill Settlement",
+      "is_hub": true,
+      "theme": "Bleak Plague-Ridden Frontier Town",
+      "features": "Weathered timber homes fortified with iron stakes, town square gibbets, fortified watchtowers, and a somber tavern.",
+      "sensory": "The mournful creak of ropes swaying from gallows trees, pungent smell of pitch smoke, subdued fearful murmuring of townsfolk, and distant howling.",
+      "primary_locations": [
+        {
+          "id": "loc_town_square",
+          "name": "Hanging Tree Square",
+          "sub_locations": [
+            {
+              "id": "sub_gallows_plaza",
+              "name": "Cobblestone Gallows Green",
+              "props": [
+                "Pointed Palisade Reinforcement Spike",
+                "The Great Hanging Tree",
+                "Creaking Hemp Nooses",
+                "Inquisition Edict Board"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_plague_dispensary",
+              "name": "Plague Doctor's Sulfur Tent",
+              "props": [
+                "Plague Doctor's Iron-Banded Cart",
+                "Beaked Leather Mask & Lancet Tray",
+                "Smoking Sulfur Brazier",
+                "Vinegar-Soaked Rag Barrel"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_grim_tavern",
+          "name": "The Weeping Hound Tavern",
+          "sub_locations": [
+            {
+              "id": "sub_hound_taproom",
+              "name": "Smoke-Choked Taproom & Hearth",
+              "props": [
+                "Cast-Iron Boot Scraper Grate",
+                "Cracked Stone Smoky Hearth",
+                "Watered-Ale Pewter Counter",
+                "Scarred Mercenary Benches"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_hound_backroom",
+              "name": "Grave-Robber's Shadowed Alcove",
+              "props": [
+                "Guttering Tallow Candle Sconce",
+                "fence's Tarnished Silver Scale",
+                "Loose Floorboard Stash",
+                "Muttered Rumor Ledger"
+              ]
+            },
+            {
+              "id": "sub_hound_garret",
+              "name": "Drafty Attic Straw-Loft",
+              "props": [
+                "Creaking Ladder Hatch",
+                "Fleabitten Straw Mattresses",
+                "shuttered Slit Window",
+                "Sooty Attic Roof Rafters"
+              ]
+            },
+            {
+              "id": "sub_hound_corner_booths",
+              "name": "Shadowed Corner Seating Booths",
+              "privacy_level": "semi_private",
+              "is_discreet": true,
+              "is_enclosed": 1,
+              "parent_sub_id": "sub_hound_taproom",
+              "props": [
+                "Grease-Stained Oak Table",
+                "High Leather Backrest Bench",
+                "Hanging Iron Tallow Lamp",
+                "Carved Knife-Notch Wall Partition"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_desecrated_cathedral",
+          "name": "Desecrated Cathedral Ruins",
+          "sub_locations": [
+            {
+              "id": "sub_cathedral_narthex",
+              "name": "Collapsed Narthex & Doors",
+              "props": [
+                "Chipped Gargoyle Cornerstone",
+                "Toppled Weeping Angel Statue",
+                "Ash-Filled Holy Water Font",
+                "Jagged Rose-Window Shards"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "loc_cathedral_ruins",
+              "name": "Desecrated Nave & High Altar",
+              "props": [
+                "Desecrated Altar Dais",
+                "Splintered Oak Pews",
+                "Cracked Colossal Bronze Bell",
+                "Guttering Tallow Candle Racks"
+              ]
+            },
+            {
+              "id": "sub_cathedral_crypt",
+              "name": "Shattered Crypt Vault",
+              "props": [
+                "Collapsed Stone Rubble Keystone",
+                "Defaced Saint's Sarcophagus",
+                "Charnel Bone Alcoves",
+                "Freezing Subterranean Mist"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_sunken_catacombs",
+      "name": "Sunken Bone Catacombs",
+      "is_frontier": true,
+      "theme": "Subterranean Necropolis & Crypt Labyrinth",
+      "features": "Walls stacked high with human skulls, ancient limestone sarcophagi, poisoned spike traps, and flooded burial chambers.",
+      "sensory": "Freezing subterranean draft, the smell of damp embalming fluids and rot, sound of crunching bone dust, and faint scratching behind stone walls.",
+      "primary_locations": [
+        {
+          "id": "loc_ossuary_hall",
+          "name": "Grand Ossuary Hall",
+          "sub_locations": [
+            {
+              "id": "sub_ossuary_vestibule",
+              "name": "Skull-Lined Stairwell Descent",
+              "props": [
+                "Inscribed Warding Floor Sigil",
+                "Walls of Stacked Femurs & Skulls",
+                "Cold Blue Corpse-Candles",
+                "Worn Limestone Steps"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_lords_tomb",
+              "name": "Chamber of the Inscribed Sarcophagus",
+              "props": [
+                "Monumental Skull Pillar",
+                "Inscribed Lord's Sarcophagus",
+                "Tarnished Crown Reliquary",
+                "Rusted Offerings Brazier"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_embalming_sanctum",
+          "name": "Charnel Embalmer's Labyrinth",
+          "sub_locations": [
+            {
+              "id": "sub_embalm_corridor",
+              "name": "Flooded Niche Passageway",
+              "props": [
+                "Narrow Bone-Arched Corridor",
+                "Black Stagnant Seepage",
+                "Collapsed Burial Slabs",
+                "Whispering Draft Grate"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_embalm_vault",
+              "name": "Alchemical Embalming Chamber",
+              "props": [
+                "Grooved Marble Slab",
+                "Stoppered Black-Bile Amphorae",
+                "Silver Bone-Saws & Hooks",
+                "Sealed Canopic Coffer"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_blood_ash_crags",
+      "name": "Blood-Ash Crags",
+      "is_frontier": true,
+      "hazard": "cold",
+      "theme": "Serrated Jagged Highlands & Execution Peaks",
+      "features": "Razor-sharp black obsidian crags, iron gibbet cages hanging over chasms, ruined sentinel towers, and freezing ash-laden mists.",
+      "sensory": "Screaming freezing winds, the metallic clang of swinging iron cages, stinging cold ash, and barren desolation.",
+      "primary_locations": [
+        {
+          "id": "loc_crag_watchpost",
+          "name": "Ruined Sentinel Watchpost",
+          "sub_locations": [
+            {
+              "id": "sub_crag_rampart",
+              "name": "Gibbet-Lined Cliff Rampart",
+              "props": [
+                "Chiseled Rampart Flagstones",
+                "Swinging Chasm Gibbet Cages",
+                "Notched Crossbow Parapet",
+                "Red-Ash Drift Piles"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_crag_brazier",
+              "name": "Extinguished Signal Tower",
+              "props": [
+                "Cold Iron Signal Brazier",
+                "Rusted Sentinel Armor Stand",
+                "Tattered Blood-Stained Pennant",
+                "Spiral Stone Stairs"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_flayed_monastery",
+          "name": "Cliffside Hermitage of Thorns",
+          "sub_locations": [
+            {
+              "id": "sub_hermitage_steps",
+              "name": "Razor-Shale Pilgrim Steps",
+              "props": [
+                "Worn Cliffside Guide Inscription",
+                "Iron-Chain Climbing Rail",
+                "Penitent's Briar Wreaths",
+                "Howling Gorge Overlook"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_hermitage_cell",
+              "name": "Flagellant's Rock-Cut Sanctum",
+              "props": [
+                "Weeping Iron Icon",
+                "Cold Stone Prayer Kneeler",
+                "Illuminated Blood-Ink Vellum",
+                "Straw-Lined Anchorite Cell"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zone_withered_woods",
+      "name": "Withered Ancient Woods",
+      "is_frontier": true,
+      "theme": "Dead Twisted Forest & Beast Prowl Grounds",
+      "features": "Barkless pale white trees resembling grasping hands, thorny black briars, corrupted hunting trails, and cannibal hunter camps.",
+      "sensory": "Crackling dead branches underfoot, eerie dead silence broken by sudden savage shrieks, rotting mulch smell, and pitch-black canopy darkness.",
+      "primary_locations": [
+        {
+          "id": "loc_cannibal_camp",
+          "name": "Corrupted Hunter Encampment",
+          "sub_locations": [
+            {
+              "id": "sub_cannibal_perimeter",
+              "name": "Bone-Totem Palisade Clearing",
+              "props": [
+                "Blood-Daubed Trailhead Stakes",
+                "Bleached Antler & Bone Totem",
+                "Smoldering Grease Pit",
+                "Rusted Bear-Traps"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_butcher_shack",
+              "name": "Skin-Draped Butcher's Lean-To",
+              "props": [
+                "Blood-Stained Stone Trough",
+                "Notched Cleaver & Meat Hooks",
+                "Tanned Hide Bundles",
+                "Crude Fur Pile"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "loc_hollow_heart_tree",
+          "name": "The Bleeding Gallows-Oak",
+          "sub_locations": [
+            {
+              "id": "sub_oak_roots",
+              "name": "Sap-Weeping Root Hollow",
+              "props": [
+                "Circling Crows & Dead Boughs",
+                "Crimson-Sap Weeping Bark",
+                "Mossy Hangman's Cairn",
+                "Cursed Iron Nails"
+              ],
+              "is_entrance": 1
+            },
+            {
+              "id": "sub_oak_burrow",
+              "name": "Sub-Root Burrow Shrine",
+              "props": [
+                "Tangled Root Ceiling",
+                "offering Bowl of Teeth & Coins",
+                "Ancient Pagan Effigy",
+                "Damp Earth Floor"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

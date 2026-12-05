@@ -1,0 +1,1529 @@
+[
+  {
+    "codex_id": "folk_pontianak",
+    "canonical_name": "Pontianak",
+    "subtitle": "The Frangipani Night Revenant",
+    "tradition_key": "nusantara",
+    "tradition": "Nusantara / Malay Hikayat",
+    "type": "entity",
+    "form": "spectral_apparition",
+    "form_label": "Spectral Apparition",
+    "physicality": "non_corporeal",
+    "sapience": "sapient",
+    "disposition": "hostile",
+    "non_hostile_temperament": "",
+    "uniqueness": "species",
+    "cooldown_days": 4,
+    "min_tier": 2,
+    "max_tier": 5,
+    "biomes": [
+      "nature",
+      "hospital",
+      "urban",
+      "shrine"
+    ],
+    "times": [
+      "night"
+    ],
+    "primary_element": "wind",
+    "offensive_element": "wind",
+    "weaknesses": [
+      "fire",
+      "electric"
+    ],
+    "resistances": [
+      "wind",
+      "bio"
+    ],
+    "immunities": [
+      "physical",
+      "ballistic"
+    ],
+    "combat_profile": {
+      "archetype": "Stalker",
+      "hp_scale": 1.15,
+      "stat_weights": {
+        "STR": 1.0,
+        "AGI": 1.3,
+        "INT": 1.15,
+        "PER": 1.25,
+        "CHA": 1.0,
+        "END": 1.0,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "A long-haired pallid woman in damp white burial linen hovering inches off the ground beneath night-blooming trees, concealing a hollow nape beneath raven-black tresses.",
+    "furry_appearance_override": "A pallid, white-furred flying-fox revenant draped in damp burial linen, hovering soundlessly with folded chiropteran wings and a concealed nape.",
+    "sensory_omen": "An intoxicating wave of sweet kemboja (frangipani) blossoms curdles suddenly into damp grave-loam as soft infant-like weeping drifts on the humid breeze.",
+    "gore_omen_override": "Sweet kemboja perfume turns to copper blood-stink as jagged talons extend and a wet cranial hollow gleams beneath her soaked hair.",
+    "lore_summary": "In Malay and Nusantara folklore, a vengeful spirit announcing her presence through frangipani scent and inverted weeping—loud cries mean she is far away, while faint whimpers mean she stands directly behind you. Driving an iron nail into the nape of her neck seals her wrath.",
+    "taboo_id": "taboo_iron_lime_ward",
+    "custom_taboo_rule": "Regenerates from mundane force and masks her true distance through inverted cries; recoils strictly from cold wrought iron at the nape and sharp kaffir lime.",
+    "custom_protocol": "Read her inverted acoustic distance, then fix a cold-iron nail ward or kaffir lime seal to lock her spectral core.",
+    "is_therian_native": false,
+    "is_visceral_horror": true,
+    "disguise_profile": {
+      "disguise_alias": "Weeping Woman Under the Frangipani",
+      "cover_desc": "A lone woman in white linen weeping softly beside the roadside curb."
+    },
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": {
+      "paradox_id": "pontianak_inverse_cry",
+      "rule_summary": "Faint weeping means Pontianak is right beside you; loud weeping means she is still far off.",
+      "observe_hint": "Her weeping just dropped to a whisper—that means she is directly behind your shoulder!"
+    },
+    "appeasement_tags": [
+      "iron_nail",
+      "kaffir_lime"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Kuntilanak Kemboja Malam",
+        "form_label": "Penampakan Roh Ghaib",
+        "appearance": "Seorang wanita pucat berambut panjang mengurai dengan kain kafan putih lembap terapung beberapa inci di atas tanah di bawah pohon kemboja malam, menyembunyikan lubang tengkuk di balik helaian rambut hitam pekat.",
+        "sensory_omen": "Haruman semerbak bunga kemboja yang memikat tiba-tiba bertukar menjadi hanyir tanah kubur lembap tatkala esakan sayup persis tangisan bayi melayang ditiup angin malam.",
+        "lore_summary": "Dalam folklor Melayu dan Nusantara, roh wanita pendendam yang menandakan kehadirannya melalui bau bunga kemboja dan tangisan berbalik arah—tangisan kuat bermakna dia masih jauh, manakala esakan sayup bermakna dia berdiri tepat di belakang anda. Menancapkan paku besi ke dalam lubang tengkuknya akan mematikan keganasannya.",
+        "furry_appearance_override": "Jelmaan keluang putih pucat berbulu halus berbalut kain kafan lembap, melayang tanpa bunyi dengan sayap kelawar terlipat kemas dan tengkuk yang terlindung.",
+        "gore_omen_override": "Wangian harum kemboja bertukar menjadi bau darah hanyir berkarat ketika kuku tajam mencakar keluar dan liang tengkuk berdarah terdedah di sebalik rambut basahnya.",
+        "custom_taboo_rule": "Pulih daripada daya serangan biasa dan mengaburi jarak sebenarnya melalui jeritan songsang; berundur apabila terkena paku besi waja pada tengkuk dan keasidan tajam limau purut.",
+        "custom_protocol": "Nilaikan jarak akustik songsang panggilannya, kemudian pasakkan tangkal paku besi sejuk atau sapukan meterai limau purut untuk mengunci teras ghaibnya.",
+        "disguise_alias": "Wanita Menangis di Bawah Pohon Kemboja",
+        "omen_paradox_rule": "Esakan sayup bermakna Pontianak berada tepat di sisi anda; tangisan lantang bermakna dia masih jauh di kejauhan."
+      },
+      "pl": {
+        "subtitle": "Upiorzyca Nocy o Zapachu Frangipani",
+        "form_label": "Widmowa Zjawa",
+        "appearance": "Blada kobieta o długich czarnych włosach w wilgotnym białym całunie, unosząca się kilka cali nad ziemią pod kwitnącymi nocą drzewami, skrywająca dziurę na karku pod kruczoczarnymi pasmami.",
+        "sensory_omen": "Odurzająca woń słodkich kwiatów frangipani nagle przechodzi w stęchłą wilgoć świeżej mogiły, gdy ciepły wiatr niesie cichy płacz przypominający szloch niemowlęcia.",
+        "lore_summary": "W folklorze malajskim i nusantaryjskim to mściwy duch zwiastujący swą obecność zapachem kwiatów i odwróconym płaczem – głośne łkanie oznacza, że jest daleko, cichy szloch zaś, że stoi tuż za tobą. Wbicie żelaznego gwoździa w kark poskramia jej szał.",
+        "furry_appearance_override": "Blada, biało futrzasta zjawa rudawki spowita w wilgotny całun grobowy, unosząca się bezszelestnie ze złożonymi skrzydłami nietoperza i ukrytym karkiem.",
+        "gore_omen_override": "Słodkie perfumy frangipani ustępują miedzianemu odorowi krwi, gdy wysuwają się zszarpane szpony, a spod przemoczonych włosów wyłania się ociekający krwią otwór czaszkowy.",
+        "custom_taboo_rule": "Regeneruje się po zwykłych ciosach i maskuje prawdziwy dystans odwróconym płaczem; cofa się wyłącznie przed zimnym kutym żelazem wbitym w kark i kwasem limonki kaffir.",
+        "custom_protocol": "Odczytaj jej odwróconą odległość akustyczną, po czym wbij gwóźdź z zimnego żelaza lub nałóż pieczęć z limonki kaffir, aby unieruchomić jej widmowy rdzeń.",
+        "disguise_alias": "Płacząca Kobieta pod Frangipani",
+        "omen_paradox_rule": "Cichy płacz oznacza, że Pontianak stoi tuż obok; głośny krzyk oznacza, że wciąż jest daleko."
+      },
+      "zh": {
+        "display_name": "庞蒂亚娜克（坤蒂拉娜）",
+        "subtitle": "鸡蛋花暗夜女厉鬼",
+        "appearance": "身穿潮湿白敛衣、长发披散的苍白女子，在夜间盛放的树影下悬空数寸飘浮，乌黑发丝下掩藏着后颈空洞。",
+        "furry_appearance_override": "身披潮湿敛布的苍白白毛狐蝠幽魂，收拢翼膜无声悬停，后颈裂孔隐没在绒毛之下。",
+        "sensory_omen": "浓郁甜美的鸡蛋花（缅栀子）芳香骤然化作阴湿墓土腥气，湿热晚风里飘来若隐若现的婴啼啜泣声。",
+        "gore_omen_override": "鸡蛋花甜香骤然转为铁锈血腥，参差利爪暴长，湿透黑发下露出泛着血光的后颅空洞。",
+        "lore_summary": "马来与努山塔拉民间传说中的复仇女鬼，以鸡蛋花香与反向哭声预示降临——哭声洪亮代表尚在远处，低微呜咽则说明她正贴在你背后。唯有将冷铁长钉楔入其后颈空洞方能镇封凶性。",
+        "custom_taboo_rule": "能从寻常物理打击中迅速复原，并借反向哭声掩盖真实距离；唯独惧怕楔入后颈的冷锻熟铁与刺鼻麻疯柑汁。",
+        "custom_protocol": "先判读其反向声学距离，再以冷铁钉护符或麻疯柑封印锁死其灵核。",
+        "disguise_alias": "鸡蛋花树下哭泣的白衣女子",
+        "omen_paradox_rule": "微弱啜泣意味着庞蒂亚娜克就在你身旁；响亮哭声则说明她仍在远处。",
+        "form_label": "灵体幽影"
+      },
+      "de": {
+        "display_name": "Pontianak",
+        "subtitle": "Die Frangipani-Nachtrevenantin",
+        "appearance": "Eine blasse, langhaarige Frau in feuchtem weißem Leichentuch, die wenige Zentimeter über dem Boden unter nachtblühenden Bäumen schwebt und unter rabenschwarzem Haar eine Höhlung im Nacken verbirgt.",
+        "furry_appearance_override": "Ein bleicher, weißfelliger Flughund-Wiedergänger in feuchtem Grabtuch, der lautlos mit gefalteten Schwingen und verborgenem Nacken schwebt.",
+        "sensory_omen": "Eine betörende Welle süßer Kemboja-Blüten (Frangipani) schlägt plötzlich in feuchte Graberde um, während leises, säuglingshaftes Wimmern im schwülen Wind weht.",
+        "gore_omen_override": "Süßer Frangipani-Duft kippt in kupfernen Blutgestank, als gezackte Krallen hervorschnellen und unter nassem Haar eine blutige Nackenhöhlung schimmert.",
+        "lore_summary": "In der malaiischen und nusantarischen Folklore ein rachsüchtiger Geist, der sich durch Frangipani-Duft und umgekehrtes Weinen ankündigt – lautes Klagen bedeutet Ferne, leises Wimmern, dass sie direkt hinter dir steht. Ein Eisennagel im Nacken bannt ihren Zorn.",
+        "custom_taboo_rule": "Regeneriert nach gewöhnlicher Gewalt und verschleiert ihre Distanz durch invertiertes Weinen; weicht nur vor kaltem Schmiedeeisen am Nacken und scharfer Kaffir-Limette zurück.",
+        "custom_protocol": "Deute ihre umgekehrte akustische Distanz und fixiere dann ein Kalteisen-Nagelsiegel oder Kaffir-Limetten-Bannmal, um ihren Spektralkern zu sperren.",
+        "disguise_alias": "Weinende Frau unter dem Frangipani-Baum",
+        "omen_paradox_rule": "Leises Wimmern bedeutet, dass die Pontianak direkt neben dir steht; lautes Weinen heißt, sie ist noch weit entfernt.",
+        "form_label": "Spektrale Erscheinung"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_toyol",
+    "canonical_name": "Toyol",
+    "subtitle": "The Jar-Bound Coin Pilferer",
+    "tradition_key": "nusantara",
+    "tradition": "Nusantara / Malay Hikayat",
+    "type": "entity",
+    "form": "humanoid_doppelganger",
+    "form_label": "Humanoid / Doppelganger",
+    "physicality": "corporeal",
+    "sapience": "compulsive",
+    "disposition": "passive",
+    "non_hostile_temperament": "mischievous",
+    "uniqueness": "species",
+    "cooldown_days": 4,
+    "min_tier": 1,
+    "max_tier": 3,
+    "biomes": [
+      "urban",
+      "commercial",
+      "shrine"
+    ],
+    "times": [
+      "night",
+      "dusk"
+    ],
+    "primary_element": "aether",
+    "offensive_element": null,
+    "weaknesses": [
+      "electric",
+      "fire"
+    ],
+    "resistances": [
+      "aether",
+      "bio"
+    ],
+    "immunities": [],
+    "combat_profile": {
+      "archetype": "Stalker",
+      "hp_scale": 0.85,
+      "stat_weights": {
+        "STR": 0.7,
+        "AGI": 1.4,
+        "INT": 1.0,
+        "PER": 1.0,
+        "CHA": 1.0,
+        "END": 1.0,
+        "LUK": 1.3
+      }
+    },
+    "appearance": "A crouched, chalk-green childlike familiar with oversized glistening eyes and nimble fingers clutching pilfered half-amounts of cash.",
+    "furry_appearance_override": "A tiny, saucer-eyed nocturnal tarsier imp with chalk-pale fur and nimble coin-snatching paws.",
+    "sensory_omen": "Small footsteps patter across rafters while loose coins clink in neat halves and glass marbles roll by themselves across the threshold.",
+    "gore_omen_override": "Small footsteps patter across rafters while loose coins clink in neat halves and glass marbles roll by themselves across the threshold.",
+    "lore_summary": "A spirit-child familiar kept inside a ritual green glass jar in Southeast Asian folklore. Bound by childlike curiosity and compulsive counting, a Toyol forgets its theft mission completely if distracted with marbles, dried beans, or a scuttling crab.",
+    "taboo_id": "taboo_counting_compulsion",
+    "custom_taboo_rule": "Slippery against physical grabs and tethered to its keeper's jar; scattering marbles, beans, or coins triggers an irresistible counting trance.",
+    "custom_protocol": "Scatter counting beans or glass marbles across the floor to occupy the Toyol while sealing its green glass tether jar.",
+    "is_therian_native": false,
+    "is_visceral_horror": false,
+    "disguise_profile": null,
+    "tether_profile": {
+      "vessel_name": "Green Wax-Sealed Toyol Jar",
+      "sever_stat": "INT",
+      "tether_hint": "A faint umbilical thread leads back to a wax-stoppered green glass jar."
+    },
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "counting_beans",
+      "sweet_milk",
+      "coarse_salt"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Pencuri Duit Balang Berpenunggu",
+        "form_label": "Humanoid / Lembaga Kembar",
+        "appearance": "Lembaga kerdil kehijau-hijauan persis anak kecil yang mencangkung dengan mata bulat bersinar dan jari-jemari lincah menggenggam separuh wang yang dicuri.",
+        "sensory_omen": "Kerdik tapak kaki kecil berlari di atas kasau bumbung sementara syiling bergemerincing terbahagi dua dan guli kaca bergolek sendiri melintasi bendul pintu.",
+        "lore_summary": "Roh anak kecil peliharaan yang disimpan di dalam balang kaca hijau berubat dalam tradisi Asia Tenggara. Terikat dengan sifat ingin tahu keanak-anakan dan ketagihan mengira, Toyol akan melupakan misi mencurinya serta-merta jika dialihkan perhatiannya dengan taburan guli, kacang kering, atau ketam yang merayap.",
+        "furry_appearance_override": "Iblis kerdil bersaiz kongkang berekor lebat berbulu kapur pucat dengan mata bundar yang lincah menyambar kepingan syiling.",
+        "gore_omen_override": "Kerdik tapak kaki kecil berlari di atas kasau bumbung sementara syiling bergemerincing terbahagi dua dan guli kaca bergolek sendiri melintasi bendul pintu.",
+        "custom_taboo_rule": "Licin meloloskan diri daripada tangkapan fizikal dan tertambat pada balang tuannya; menabur guli, kacang, atau syiling mencetuskan pukauan mengira yang tidak tertahan.",
+        "custom_protocol": "Taburkan kacang kiraan atau guli kaca di lantai untuk mengasyikkan Toyol sambil memeterai balang hijau penambatnya.",
+        "tether_vessel": "Balang Kaca Hijau Toyol Termeterai Lilin"
+      },
+      "pl": {
+        "subtitle": "Słoikowy Złodziej Monet",
+        "form_label": "Humanoid / Sobowtór",
+        "appearance": "Skulony, kredowozielony chowaniec o postaci małego dziecka, o wielkich błyszczących oczach i zwinnych palcach zaciskających się na skradzionych połowicach monet.",
+        "sensory_omen": "Drobne kroczki dreptają po belkach stropowych, gdy luźne monety brzęczą, dzielone na połówki, a szklane kulki same toczą się przez próg.",
+        "lore_summary": "Duch dziecka-chowańca trzymany w rytualnym słoju z zielonego szkła w folklorze Azji Południowo-Wschodniej. Ulegając dziecięcej ciekawości i manii liczenia, Toyol zupełnie zapomina o kradzieży, gdy rozproszy się go kulkami, suszonym grochem lub krabem.",
+        "furry_appearance_override": "Malutki chochlik o wielkich oczach nocnego wyraka, o jasnym futrze i zwinnych łapkach porywających monety.",
+        "gore_omen_override": "Drobne kroczki dreptają po belkach stropowych, gdy luźne monety brzęczą, dzielone na połówki, a szklane kulki same toczą się przez próg.",
+        "custom_taboo_rule": "Wymyka się z uścisków i jest uwiązany do słoja swojego pana; rozsypanie kulek, ziaren lub monet wprawia go w nieodparty trans liczenia.",
+        "custom_protocol": "Rozsyp ziarna do liczenia lub szklane kulki po podłodze, aby zająć Toyola, pieczętując jednocześnie zielony szklany słój jego więzi.",
+        "tether_vessel": "Zielony Szklany Słój Toyola Zaprószony Woskiem"
+      },
+      "zh": {
+        "display_name": "托约尔（小鬼童）",
+        "subtitle": "绿瓮缚灵窃币童",
+        "appearance": "蹲伏暗处、肤泛灰绿的孩童状使魔，大眼水亮，灵巧手指紧攥着只偷走一半的零钱钞票。",
+        "furry_appearance_override": "长着圆大夜视眼、灰白短毛的眼镜猴小鬼，灵巧前爪专偷闪亮硬币。",
+        "sensory_omen": "细碎脚步在房梁上哒哒掠过，零钱被整齐分走一半，玻璃弹珠自行滚过门槛。",
+        "gore_omen_override": "细碎脚步在房梁上哒哒掠过，零钱被整齐分走一半，玻璃弹珠自行滚过门槛。",
+        "lore_summary": "东南亚民间供养在绿色封蜡玻璃瓮中的孩童灵体使魔。因心性如孩童且有强迫数数癖，只要在地上撒下玻璃弹珠、干豆或放一只横行的螃蟹，它便会沉迷玩耍而彻底忘却偷窃指令。",
+        "custom_taboo_rule": "身形滑溜难以徒手擒抱，且灵魂系于饲主的绿瓮；撒下弹珠、豆粒或硬币即可诱发无法抗拒的数数恍惚。",
+        "custom_protocol": "在地面撒开干豆或玻璃弹珠拖住托约尔，趁其数数时封印其绿玻璃灵瓮。",
+        "tether_vessel": "封蜡绿玻璃养鬼瓮",
+        "form_label": "人形拟态 / 替身怪"
+      },
+      "de": {
+        "display_name": "Toyol",
+        "subtitle": "Der Kruggebundene Münzendieb",
+        "appearance": "Ein kauernder, kreidegrüner kindlicher Vertrautengeist mit übergroßen glänzenden Augen und flinken Fingern, die exakt halbe Geldbeträge umklammern.",
+        "furry_appearance_override": "Ein winziger, großäugiger Koboldmaki-Wicht mit kreidebleichem Fell und flinken münzenschnappenden Pfoten.",
+        "sensory_omen": "Kleine Schritte trippeln über Dachbalken, während lose Münzen in sauberen Hälften klimpern und Glasmurmeln von selbst über die Schwelle rollen.",
+        "gore_omen_override": "Kleine Schritte trippeln über Dachbalken, während lose Münzen in sauberen Hälften klimpern und Glasmurmeln von selbst über die Schwelle rollen.",
+        "lore_summary": "Ein kindlicher Geistervertrauter der südostasiatischen Folklore, aufbewahrt in einem grünen Ritualglas. Durch kindliche Neugier und Zählzwang vergisst ein Toyol seinen Diebesauftrag sofort, wenn man ihn mit Murmeln, getrockneten Bohnen oder einer Krabbe ablenkt.",
+        "custom_taboo_rule": "Entgleitet bloßen Griffen und ist an das Gefäß seines Herrn gebunden; verstreute Murmeln, Bohnen oder Münzen lösen eine unwiderstehliche Zähltrance aus.",
+        "custom_protocol": "Verstreue Zählbohnen oder Glasmurmeln auf dem Boden, um den Toyol zu beschäftigen, während sein grünes Ankergefäß versiegelt wird.",
+        "tether_vessel": "Wachsversiegeltes Grünes Toyol-Glas",
+        "form_label": "Humanoider / Doppelgänger"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_pelesit",
+    "canonical_name": "Pelesit",
+    "subtitle": "The Bottle-Tethered Grasshopper Familiar",
+    "tradition_key": "nusantara",
+    "tradition": "Nusantara / Malay Hikayat",
+    "type": "entity",
+    "form": "parasitic_colony",
+    "form_label": "Parasitic Swarm / Colony",
+    "physicality": "corporeal",
+    "sapience": "instinctual",
+    "disposition": "reactive",
+    "non_hostile_temperament": "volatile",
+    "uniqueness": "species",
+    "cooldown_days": 4,
+    "min_tier": 1,
+    "max_tier": 3,
+    "biomes": [
+      "nature",
+      "urban",
+      "hospital",
+      "shrine"
+    ],
+    "times": [
+      "night",
+      "dusk"
+    ],
+    "primary_element": "bio",
+    "offensive_element": "bio",
+    "weaknesses": [
+      "fire",
+      "aether"
+    ],
+    "resistances": [
+      "bio",
+      "wind"
+    ],
+    "immunities": [],
+    "combat_profile": {
+      "archetype": "Void Swarm",
+      "hp_scale": 0.9,
+      "stat_weights": {
+        "STR": 1.0,
+        "AGI": 1.35,
+        "INT": 1.0,
+        "PER": 1.2,
+        "CHA": 1.0,
+        "END": 0.85,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "A sharp-headed, emerald-carapaced locust-grasshopper trailing faint red shadow-filaments, darting ahead of an unseen Polong resonance.",
+    "furry_appearance_override": "A cat-sized, emerald-chitinous mantis-hound familiar with razor mandibles and crimson antenna-wisps.",
+    "sensory_omen": "A piercing, metallic cricket-chirp drills from directly beneath the floorboards alongside the scent of singed rice husks.",
+    "gore_omen_override": "Razor-edged locust mandibles click wetly with crimson droplets as needle-thin ovipositor filaments probe the air.",
+    "lore_summary": "In Malay Hikayat lore, the Pelesit is an insectoid familiar kept in a small bottle and fed from its master's ring-finger to scout hosts before possession. Crushing the insect without sealing its keeper bottle only makes it reform.",
+    "taboo_id": "taboo_vessel_cork_seal",
+    "custom_taboo_rule": "Its roaming form is tethered to an unstoppered jar, bottle, or talismanic seal; striking the projection alone never ends its contract.",
+    "custom_protocol": "Locate the resonant vessel or forehead talisman and press a cinnabar-stamped seal over {anchor_fixture} to lock its contract.",
+    "is_therian_native": true,
+    "is_visceral_horror": false,
+    "disguise_profile": null,
+    "tether_profile": {
+      "vessel_name": "Stoppered Familiar Phial",
+      "sever_stat": "PER",
+      "tether_hint": "Its emerald carapace flickers in sync with a hidden glass phial."
+    },
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "iron_nail",
+      "kaffir_lime",
+      "coarse_salt"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Belalang Pelari Bertambat Botol",
+        "form_label": "Kawanan Parasit / Koloni",
+        "appearance": "Belalang berkepala tirus dengan karapas hijau zamrud berkilau yang meninggalkan jejak bayang merah halus, meluncur di hadapan resonans Polong yang tidak kelihatan.",
+        "sensory_omen": "Kicauan cengkerik logam berdengung nyaring menusuk dari bawah papan lantai bersama bau sekam padi terbakar.",
+        "lore_summary": "Dalam hikayat Melayu, Pelesit ialah belalang peliharaan yang disimpan di dalam botol kecil dan diberi makan darah dari hujung jari manis tuannya untuk mengintip mangsa sebelum dirasuk. Menghancurkan serangga ini tanpa memeterai botol tuannya hanya akan membuatnya menjelma kembali.",
+        "furry_appearance_override": "Chowaniec bersaiz kucing menyerupai mentadak-anjing berkitin zamrud dengan rahang setajam pisau cukur dan sesungut merah berbara.",
+        "gore_omen_override": "Rahang belalang setajam bilah pisau berketak basah dengan titisan darah pekat ketika filamen penyuntik telur menyusup di udara.",
+        "custom_taboo_rule": "Jelmanya yang merayap tertambat pada balang, botol, atau azimat yang tidak bersumbat; memusnahkan jelmaannya sahaja tidak akan pernah mematikan kontraknya.",
+        "custom_protocol": "Cari bekas resonan atau azimat dahi dan lekatkan meterai bercap cinnabar pada {anchor_fixture} untuk mengunci kontraknya.",
+        "tether_vessel": "Botol Kaca Pelesit Bersumbat"
+      },
+      "pl": {
+        "subtitle": "Uwiązany do Butelki Chowaniec-Pasikonik",
+        "form_label": "Pasożytniczy Rój / Kolonia",
+        "appearance": "Pasikonik o ostro zakończonej głowie i szmaragdowym pancerzu, ciągnący za sobą cieniutkie czerwone smugi cienia, pędzący przed niewidzialnym rezonansem Polonga.",
+        "sensory_omen": "Przeszywający, metaliczny świergot świerszcza dobiega wprost spod desek podłogi wraz z zapachem przypalonych łusek ryżu.",
+        "lore_summary": "W tradycji Hikayatu Pelesit to owadzi chowaniec trzymany w małej buteleczce i karmiony krwią z serdecznego palca swego pana, by badać ofiary przed opętaniem. Zmiażdżenie owada bez zapieczętowania butelki sprawia jedynie, że odradza się na nowo.",
+        "furry_appearance_override": "Chowaniec wielkości kota łączący cechy modliszki i ogara o szmaragdowym chitynowym pancerzu, z brzytwowatymi żuwaczkami i szkarłatnymi czułkami.",
+        "gore_omen_override": "Ostre jak brzytwa żuwaczki pasikonika trzaskają wilgotno szkarłatnymi kroplami, gdy cienkie jak igły pokładełka sondują powietrze.",
+        "custom_taboo_rule": "Jego wędrowna postać jest uwiązana do odkorkowanego słoika, buteleczki lub pieczęci talizmanu; uderzenie w samą projekcję nigdy nie kończy paktu.",
+        "custom_protocol": "Zlokalizuj naczynie rezonansowe lub talizman czołowy i przyciśnij pieczęć z cynobrowym znakiem na {anchor_fixture}, aby zablokować pakt.",
+        "tether_vessel": "Zatkana Buteleczka Chowańca"
+      },
+      "zh": {
+        "display_name": "佩勒西特（瓶缚鬼蝗）",
+        "subtitle": "瓶契引路尖头蝗使",
+        "appearance": "头部尖锐、甲壳翠绿的妖蝗使魔，尾端拖曳微弱红影细丝，为无形的波隆邪灵充当前哨。",
+        "furry_appearance_override": "体型如猫、披着翠绿几丁质甲壳的螳螂猎犬使魔，口器锋利，触须萦绕暗红灵丝。",
+        "sensory_omen": "尖锐如金属摩擦的虫鸣自地板正下方钻入耳膜，伴随焦糊稻壳的气味。",
+        "gore_omen_override": "锯齿蝗颚咔哒开合、滴落猩红血珠，细如缝针的产卵灵丝在空中试探。",
+        "lore_summary": "马来传说中装在小瓶内、以饲主无名指鲜血喂养的昆虫使魔，专门在附身前刺探宿主。若未封住饲主灵瓶，单凭碾碎虫身只会令其再度重聚。",
+        "custom_taboo_rule": "游荡虫体与敞口小瓶或符印相连；仅击碎投影绝无法终止其契约。",
+        "custom_protocol": "找出共鸣小瓶或额前符咒，将朱砂封条紧贴在{anchor_fixture}之上以锁死契约。",
+        "tether_vessel": "带塞饲灵小药瓶",
+        "form_label": "寄生群落"
+      },
+      "de": {
+        "display_name": "Pelesit",
+        "subtitle": "Der Flaschengebundene Heuschrecken-Vertraute",
+        "appearance": "Eine spitzköpfige, smaragdgepanzerte Heuschrecke mit schwachen roten Schattenfäden, die einer unsichtbaren Polong-Resonanz vorauseilt.",
+        "furry_appearance_override": "Ein katzengroßer, smaragdchitiner Gottesanbeterinnen-Spürhund mit Rasierklingen-Mandibeln und karminroten Fühlerfäden.",
+        "sensory_omen": "Ein durchdringendes, metallisches Grillenzirpen bohrt sich direkt unter den Dielen hervor, begleitet vom Geruch versengter Reishülsen.",
+        "gore_omen_override": "Gezackte Heuschreckenmandibeln klicken feucht vor blutigen Tropfen, während nadeldünne Filamente die Luft abtasten.",
+        "lore_summary": "In der malaiischen Hikayat-Überlieferung ein insektoider Vertrauter in einem Fläschchen, genährt vom Ringfinger seines Herrn, um Wirte auszukundschaften. Zerquetscht man das Insekt ohne Versiegelung der Flasche, formt es sich neu.",
+        "custom_taboo_rule": "Seine streifende Gestalt ist an ein entkorktes Gefäß oder Talisman-Siegel gekoppelt; Schläge gegen die Projektion allein beenden den Pakt nie.",
+        "custom_protocol": "Spüre das Resonanzgefäß oder Stirnsiegel auf und presse ein zinnoberrotes Siegel auf {anchor_fixture}, um den Pakt zu sperren.",
+        "tether_vessel": "Verkorkte Vertrauten-Phiole",
+        "form_label": "Parasitärer Schwarm / Kolonie"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_penanggalan",
+    "canonical_name": "Penanggalan",
+    "subtitle": "The Vinegar-Drifting Nocturnal Viscera",
+    "tradition_key": "nusantara",
+    "tradition": "Nusantara / Malay Hikayat",
+    "type": "entity",
+    "form": "anatomical_amalgam",
+    "form_label": "Anatomical Amalgam",
+    "physicality": "corporeal",
+    "sapience": "sapient",
+    "disposition": "hostile",
+    "non_hostile_temperament": "",
+    "uniqueness": "species",
+    "cooldown_days": 4,
+    "min_tier": 3,
+    "max_tier": 5,
+    "biomes": [
+      "hospital",
+      "urban",
+      "nature"
+    ],
+    "times": [
+      "night"
+    ],
+    "primary_element": "bio",
+    "offensive_element": "bio",
+    "weaknesses": [
+      "fire",
+      "ice"
+    ],
+    "resistances": [
+      "bio",
+      "wind"
+    ],
+    "immunities": [],
+    "combat_profile": {
+      "archetype": "Caster",
+      "hp_scale": 1.1,
+      "stat_weights": {
+        "STR": 1.0,
+        "AGI": 1.2,
+        "INT": 1.25,
+        "PER": 1.2,
+        "CHA": 1.0,
+        "END": 1.0,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "A floating head trailing luminescent organs that twinkle like marsh-fireflies through the night air, reeking sharply of curing vinegar.",
+    "furry_appearance_override": "A detached, marsh-lit nocturnal civet head drifting silently on ghostly bioluminescent tendrils that smell sharply of pickled vinegar.",
+    "sensory_omen": "A biting tang of sour curing vinegar drifts down from the eaves as greenish bioluminescent sparks bob outside upper-floor windows.",
+    "gore_omen_override": "Glistening loops of bioluminescent stomach and lungs trail beneath a floating head dripping caustic, vinegar-reeking bile.",
+    "lore_summary": "Known across the archipelago as Penanggalan or Balan-balan, it detaches from its hollow body by night and must soak its trailing viscera in a vat of vinegar before dawn to shrink back inside. Thorny branches and sealed vinegar vats trap it helplessly.",
+    "taboo_id": "taboo_blood_scent_ward",
+    "custom_taboo_rule": "Enters a feeding frenzy upon detecting open bleeding or bio-toxic spores; never use biological toxins or unsealed lacerations.",
+    "custom_protocol": "Sanitize the air with consecrated salt, cauterizing heat, or astringent incense to blind its chemoreceptors.",
+    "is_therian_native": false,
+    "is_visceral_horror": true,
+    "disguise_profile": null,
+    "tether_profile": {
+      "vessel_name": "Vinegar-Cured Daytime Vessel Vat",
+      "sever_stat": "PER",
+      "tether_hint": "It must return to its hidden vinegar vat before dawn or wither!"
+    },
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "kaffir_lime",
+      "coarse_salt",
+      "iron_nail"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Hanyutan Isi Perut Berbau Cuka",
+        "form_label": "Gumpalan Anatomi",
+        "appearance": "Kepala terbang yang mengheret organ bercahaya kelip-kelip melayang di udara malam, berbau menusuk cuka peraman.",
+        "sensory_omen": "Bau masam cuka peraman yang menyengat melayang turun dari cucur atap ketika percikan api kehijauan berpusing di luar tingkap tingkat atas.",
+        "lore_summary": "Makhluk terbang malam yang digeruni dalam mitos Nusantara—seorang wanita yang kepalanya tertanggal daripada tubuh pada waktu malam bersama untaian isi perut, yang perlu direndam di dalam tempayan cuka menjelang subuh agar mengecut kembali ke dalam jasad.",
+        "furry_appearance_override": "Kepala musang malam terapung tanpa jasad memancarkan cahaya paya, melayang senyap dengan sulur organ bioluminesen yang berbau masam cuka peraman.",
+        "gore_omen_override": "Gelungan perut dan paru-paru yang bercahaya menitikkan asid cuka yang menghakis daripada salur darah leher yang terputus.",
+        "custom_taboo_rule": "Mengganas dalam kegilaan memburu apabila terhidu darah terbuka atau spora biotoksik; jangan sesekali menggunakan racun biologi atau mendedahkan luka berdarah.",
+        "custom_protocol": "Sucikan udara dengan garam berkahwin, haba pembakar, atau asap kemenyan pekat untuk membutakan reseptor deria baunya.",
+        "tether_vessel": "Tempayan Cuka Rendaman Penanggalan"
+      },
+      "pl": {
+        "subtitle": "Nocne Trzewia Płynące w Oparach Octu",
+        "form_label": "Amalgamat Anatomiczny",
+        "appearance": "Latająca głowa ciągnąca za sobą jarzące się narządy, które migoczą niczym błędne ogniki w nocnym powietrzu, cuchnąc ostrym octem.",
+        "sensory_omen": "Gryzący, kwaśny swąd octu spływa spod okapu, podczas gdy zielonkawe iskry kołyszą się za oknami wyższych pięter.",
+        "lore_summary": "Nocny potwór z mitologii Nusantara – kobieta, której głowa odrywa się nocą od ciała, ciągnąc za sobą wnętrzności, które o świcie moczy w stągwi z octem, aby obkurczyły się i zmieściły z powrotem w tułowiu.",
+        "furry_appearance_override": "Oderwana głowa nocnego łaszaka unosząca się w widmowym świetle bagiennym na bioluminescencyjnych trzewiach o ostrym zapachu octu.",
+        "gore_omen_override": "Lśniące pętle żołądka i płuc kapią żrącym kwasem octowym z poszarpanych naczyń szyjnych.",
+        "custom_taboo_rule": "Wpada w morderczy szał na widok otwartego krwawienia lub zarodników biotoksycznych; nigdy nie używaj toksyn biologicznych ani nie odsłaniaj otwartych ran.",
+        "custom_protocol": "Oczyść powietrze poświęconą solą, przypalającym żarem lub ściągającym kadzidłem, aby oślepić jej chemoreceptory.",
+        "tether_vessel": "Stągiew z Octem do Moczenia"
+      },
+      "zh": {
+        "display_name": "佩南加兰（飞头蛮）",
+        "subtitle": "酸醋夜漂荧光飞颅",
+        "appearance": "悬空夜行的头颅下拖曳着如沼泽萤火般闪烁的发光脏腑，弥漫刺鼻的陈醋酸气。",
+        "furry_appearance_override": "脱离躯干的夜行灵猫头颅，拖着散发腌醋酸味、泛着幽绿微光的灵体触须悄然漂浮。",
+        "sensory_omen": "一股酸烈刺鼻的腌醋味自屋檐飘落，高处窗外浮动着幽绿生物荧光火花。",
+        "gore_omen_override": "泛着幽光的胃囊与肺叶在悬空头颅下盘绕垂落，不断滴下散发刺鼻酸醋味的腐蚀胆汁。",
+        "lore_summary": "群岛各地称为佩南加兰或巴兰巴兰的飞头妖邪，入夜脱离空壳躯体，黎明前必须将膨胀脏腑浸泡在酸醋缸中收缩归体。带刺枝条与密封醋缸能令其无路可归。",
+        "custom_taboo_rule": "一旦嗅到敞口流血或生化毒孢便会陷入嗜血狂暴；切勿使用生物毒素或暴露未包扎伤口。",
+        "custom_protocol": "以圣盐、灼热封创或收敛性熏香净化空气，致盲其化学感官。",
+        "tether_vessel": "腌醋白昼空壳瓮",
+        "form_label": "解剖拼合体"
+      },
+      "de": {
+        "display_name": "Penanggalan",
+        "subtitle": "Das Essigziehende Nachtgekröse",
+        "appearance": "Ein schwebendes Haupt mit nachziehenden, wie Sumpfleuchtkäfer schimmernden Organen, das scharf nach Pökelessig riecht.",
+        "furry_appearance_override": "Ein losgelöstes, sumpfleuchtendes Schleichkatzenhaupt, das lautlos auf biolumineszenten Ranken mit scharfem Essiggeruch dahintreibt.",
+        "sensory_omen": "Eine beißende Wolke sauren Pökelessigs weht von der Traufe herab, während grünliche Leuchtfunken vor Fenstern im Obergeschoss tanzen.",
+        "gore_omen_override": "Glänzende Schlingen biolumineszenter Organe hängen unter einem schwebenden Haupt herab und tropfen ätzende, nach Essig stinkende Galle.",
+        "lore_summary": "Im Archipel als Penanggalan oder Balan-balan bekannt: Nachts löst sie sich vom hohlen Leib und muss ihre Eingeweide vor dem Morgengrauen in einem Essigbottich schrumpfen lassen. Dornenzweige und versiegelte Essigfässer setzen sie schachmatt.",
+        "custom_taboo_rule": "Verfällt bei offenen Blutungen oder Biotoxinsporen in Raserei; niemals biologische Gifte oder unversorgte Wunden einsetzen.",
+        "custom_protocol": "Reinige die Luft mit geweihtem Salz, Kauterhitze oder herbem Räucherwerk, um ihre Chemorezeptoren zu blenden.",
+        "tether_vessel": "Essiggepökelter Tagesgefäß-Bottich",
+        "form_label": "Anatomisches Amalgam"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_hantu_raya",
+    "canonical_name": "Hantu Raya",
+    "subtitle": "The Ancestral Pact Double",
+    "tradition_key": "nusantara",
+    "tradition": "Nusantara / Malay Hikayat",
+    "type": "entity",
+    "form": "humanoid_doppelganger",
+    "form_label": "Humanoid / Doppelganger",
+    "physicality": "corporeal",
+    "sapience": "sapient",
+    "disposition": "hostile",
+    "non_hostile_temperament": "",
+    "uniqueness": "singular",
+    "cooldown_days": 4,
+    "min_tier": 3,
+    "max_tier": 5,
+    "biomes": [
+      "urban",
+      "industrial",
+      "shrine",
+      "nature"
+    ],
+    "times": [
+      "night",
+      "dusk"
+    ],
+    "primary_element": "earth",
+    "offensive_element": "physical",
+    "weaknesses": [
+      "aether",
+      "electric"
+    ],
+    "resistances": [
+      "earth",
+      "physical"
+    ],
+    "immunities": [],
+    "combat_profile": {
+      "archetype": "Brute",
+      "hp_scale": 1.35,
+      "stat_weights": {
+        "STR": 1.45,
+        "AGI": 1.0,
+        "INT": 1.0,
+        "PER": 1.0,
+        "CHA": 1.0,
+        "END": 1.35,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "A towering, broad-shouldered guardian double wearing the borrowed likeness of an estate patriarch, radiating crushing gravitational mass.",
+    "furry_appearance_override": "A towering, obsidian-furred water-buffalo guardian spirit clad in heirloom silk sashes, radiating immense crushing weight.",
+    "sensory_omen": "Floorboards groan under tenfold invisible tonnage and the heavy scent of benzoin kemenyan smoke fills the room.",
+    "gore_omen_override": "Floorboards groan under tenfold invisible tonnage and the heavy scent of benzoin kemenyan smoke fills the room.",
+    "lore_summary": "The 'Great Spirit' of Malay folklore, bound by hereditary pact to perform superhuman labor and guard estates—often wearing its master's exact face when left uninherited.",
+    "taboo_id": "taboo_vessel_cork_seal",
+    "custom_taboo_rule": "Its roaming form is tethered to an unstoppered jar, bottle, or talismanic seal; striking the projection alone never ends its contract.",
+    "custom_protocol": "Locate the resonant vessel or forehead talisman and press a cinnabar-stamped seal over {anchor_fixture} to lock its contract.",
+    "is_therian_native": false,
+    "is_visceral_horror": false,
+    "disguise_profile": {
+      "disguise_alias": "Silent Estate Caretaker",
+      "cover_desc": "A stoic, unnaturally broad-shouldered caretaker standing motionless in the dim corridor."
+    },
+    "tether_profile": {
+      "vessel_name": "Kemenyan Heirloom Pact Censer",
+      "sever_stat": "CHA",
+      "tether_hint": "Its immense strength flows from a smoldering ancestral brass censer."
+    },
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "white_incense",
+      "glutinous_rice"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Jelmaan Bayang Ikrar Saka",
+        "form_label": "Humanoid / Lembaga Kembar",
+        "appearance": "Lembaga gergasi hitam berjelaga yang meniru susuk tubuh, perisai, dan suara ketua kumpulan dengan ketepatan yang mengerikan.",
+        "sensory_omen": "Derapan tapak kaki berat berdetap serentak dua langkah di belakang anda sementara bau pulut kuning hangus menerpa dari kegelapan kosong.",
+        "lore_summary": "Penunggu agung dalam folklor Melayu, terikat dengan perjanjian saka keturunan untuk berkhidmat, melindungi, dan menyerupai tuannya sebagai ganti sajian ayam panggang dan pulut kuning.",
+        "furry_appearance_override": "Beruang bayang hitam berjelaga yang amat besar, meniru lenggang langkah dan gaya bertarung sang pemimpin dengan tepat.",
+        "gore_omen_override": "Derapan tapak kaki berat berdetap serentak dua langkah di belakang anda sementara bau pulut kuning hangus menerpa dari kegelapan kosong.",
+        "custom_taboo_rule": "Jelmanya yang merayap tertambat pada ruas buluh, botol, atau azimat yang tidak bersumbat; memukul bayangannya tidak akan pernah mematikan kontraknya.",
+        "custom_protocol": "Cari bekas resonan atau azimat dahi dan lekatkan meterai bercap cinnabar pada {anchor_fixture} untuk mengunci kontraknya.",
+        "disguise_alias": "Bayang Pendua Sang Tuan",
+        "tether_vessel": "Tabung Buluh Saka Pusaka"
+      },
+      "pl": {
+        "subtitle": "Sobowtór Dziedzicznego Paktu Saka",
+        "form_label": "Humanoid / Sobowtór",
+        "appearance": "Potężna, czarna jak sadza sylwetka, która z niesamowitą precyzją naśladuje posturę, pancerz i głos przywódcy drużyny.",
+        "sensory_omen": "Ciężkie kroki rozbrzmiewają synchronicznie dwa kroki za tobą, podczas gdy woń przypalonego żółtego ryżu kleistego bucha z pustych cieni.",
+        "lore_summary": "Władczy duch-chowaniec z malajskich wierzeń, związany dziedzicznym paktem saka, by służyć, chronić i podszywać się pod swego pana w zamian za ofiary z pieczonego kurczaka i żółtego ryżu kleistego (pulut kuning).",
+        "furry_appearance_override": "Potężny, okryty czarnym sadzowym futrem cienisty niedźwiedź powtarzający krok w krok chód i postawę bojową dowódcy.",
+        "gore_omen_override": "Ciężkie kroki rozbrzmiewają synchronicznie dwa kroki za tobą, podczas gdy woń przypalonego żółtego ryżu kleistego bucha z pustych cieni.",
+        "custom_taboo_rule": "Jego wędrowna postać jest uwiązana do odkorkowanego naczynia, butelki lub pieczęci; cios w projekcję nigdy nie unieważnia paktu.",
+        "custom_protocol": "Zlokalizuj naczynie rezonansowe lub talizman czołowy i przyciśnij pieczęć z cynobrowym znakiem na {anchor_fixture}, aby zablokować pakt.",
+        "disguise_alias": "Cienisty Sobowtór Pana",
+        "tether_vessel": "Bambusowa Tuleja Przodków Saka"
+      },
+      "zh": {
+        "display_name": "汉都拉亚（祖契大鬼）",
+        "subtitle": "承袭家契巨影替身",
+        "appearance": "魁梧高耸的守护替身灵，借用庄园家主容貌现身，周身散发令人窒息的沉重重力场。",
+        "furry_appearance_override": "身披传家丝绸绶带、黑毛如曜石的高大水牛守护灵，散发千钧重压。",
+        "sensory_omen": "地板在十倍无形重压下吱呀呻吟，室内弥漫浓郁的安息香（甘文烟）烟雾。",
+        "gore_omen_override": "地板在十倍无形重压下吱呀呻吟，室内弥漫浓郁的安息香（甘文烟）烟雾。",
+        "lore_summary": "马来民俗中的“大灵”，受世袭血契约束替主人承担超凡劳役并看守宅邸——若无人继嗣契约，往往顶着旧主一模一样的面孔四处游荡。",
+        "custom_taboo_rule": "游荡形态系于未封口的灵瓮、药瓶或符印；仅打击投影无法解除契约。",
+        "custom_protocol": "寻获共鸣香炉或契印容器，将朱砂封条贴压于{anchor_fixture}上锁死旧契。",
+        "disguise_alias": "沉默的庄园守宅管家",
+        "tether_vessel": "甘文烟传家盟契香炉",
+        "form_label": "人形拟态 / 替身怪"
+      },
+      "de": {
+        "display_name": "Hantu Raya",
+        "subtitle": "Der Erbpakt-Doppelgänger",
+        "appearance": "Ein hochgewachsener, breitschultriger Wächter-Doppelgänger mit dem geliehenen Antlitz eines Gutspatriarchen, der erdrückende Schwerkraft ausstrahlt.",
+        "furry_appearance_override": "Ein turmhoher, obsidianfelliger Wasserbüffel-Wächtergeist in Erbstück-Seidenschärpen, umgeben von gewaltiger Schwere.",
+        "sensory_omen": "Bodendielen ächzen unter zehnfacher unsichtbarer Last, während schwerer Kemenyan-Benzoeharzrauch den Raum erfüllt.",
+        "gore_omen_override": "Bodendielen ächzen unter zehnfacher unsichtbarer Last, während schwerer Kemenyan-Benzoeharzrauch den Raum erfüllt.",
+        "lore_summary": "Der ‚Große Geist‘ der malaiischen Folklore, durch Erbpakt zu übermenschlicher Arbeit und Gutswacht verpflichtet – bleibt er ohne Erben, trägt er oft exakt das Gesicht seines früheren Meisters.",
+        "custom_taboo_rule": "Seine streifende Gestalt ist an ein entkorktes Gefäß oder Talisman-Siegel gebunden; Schläge gegen die Projektion allein beenden den Vertrag nie.",
+        "custom_protocol": "Spüre das Resonanzgefäß auf und presse ein zinnoberrotes Siegel über {anchor_fixture}, um den Pakt zu verschließen.",
+        "disguise_alias": "Schweigsamer Gutsverwalter",
+        "tether_vessel": "Kemenyan-Erbpakt-Räuchergefäß",
+        "form_label": "Humanoider / Doppelgänger"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_orang_minyak",
+    "canonical_name": "Orang Minyak",
+    "subtitle": "The Slick Lampblack Prowler",
+    "tradition_key": "nusantara",
+    "tradition": "Nusantara / Malay Hikayat",
+    "type": "entity",
+    "form": "shadow_silhouette",
+    "form_label": "Two-Dimensional Shadow Silhouette",
+    "physicality": "corporeal",
+    "sapience": "sapient",
+    "disposition": "hostile",
+    "non_hostile_temperament": "",
+    "uniqueness": "singular",
+    "cooldown_days": 4,
+    "min_tier": 2,
+    "max_tier": 4,
+    "biomes": [
+      "urban",
+      "commercial",
+      "transit"
+    ],
+    "times": [
+      "night"
+    ],
+    "primary_element": "water",
+    "offensive_element": "bio",
+    "weaknesses": [
+      "electric",
+      "earth"
+    ],
+    "resistances": [
+      "water",
+      "physical"
+    ],
+    "immunities": [],
+    "combat_profile": {
+      "archetype": "Stalker",
+      "hp_scale": 1.0,
+      "stat_weights": {
+        "STR": 1.1,
+        "AGI": 1.45,
+        "INT": 1.0,
+        "PER": 1.15,
+        "CHA": 1.0,
+        "END": 1.0,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "A human silhouette coated head-to-toe in iridescent, light-drinking black oil that slides effortlessly out of bare-handed grapples.",
+    "furry_appearance_override": "A sleek, black-oil-coated panther prowler whose light-drinking pelt slips out of any bare-handed grasp.",
+    "sensory_omen": "Greasy black handprints gleam high along window frames accompanied by the acrid smell of cursed lamp-oil.",
+    "gore_omen_override": "Greasy black handprints gleam high along window frames accompanied by the acrid smell of cursed lamp-oil.",
+    "lore_summary": "An oiled night-prowler of Malaysian urban folklore bound by an occult oath, impossible to hold with bare hands unless entangled in coarse cloth, batik, or dry ash.",
+    "taboo_id": "taboo_wet_footprint_erase",
+    "custom_taboo_rule": "Coated in cursed slick oil that deflects bare-handed grapples and physical tackles; dry ash, sand, or coarse cloth strips its slick ward.",
+    "custom_protocol": "Cast dry absorbent ash, coarse salt, or wrap heavy cloth across its slick silhouette to pin it for containment.",
+    "is_therian_native": false,
+    "is_visceral_horror": false,
+    "disguise_profile": null,
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "coarse_salt"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Penyelinap Jelaga Minyak Hitam",
+        "form_label": "Penukar Rupa / Manusia Haiwan",
+        "appearance": "Lembaga berkulit hitam pekat tanpa seurat benang diselaputi minyak hikmat dan jelaga berbau busuk, meluncur mudah melepasi jeriji besi dan cengkaman tangan.",
+        "sensory_omen": "Bau tengik minyak kelapa basi dan jelaga lampu melayang dari celah tingkap sempit bersama kesan calitan hitam berkilat yang senyap.",
+        "lore_summary": "Dalam mitos bandar dan kisah lama Malaysia, pengamal ilmu hitam yang melumuri tubuh dengan minyak hikmat untuk halimunan dan kebal daripada sebarang tangkapan fizikal.",
+        "furry_appearance_override": "Kelibat harimau kumbang hitam licin berminyak yang meluncur tanpa geseran menembusi jeriji tingkap dan pagar dawai.",
+        "gore_omen_override": "Bau tengik minyak kelapa basi dan jelaga lampu melayang dari celah tingkap sempit bersama kesan calitan hitam berkilat yang senyap.",
+        "custom_taboo_rule": "Diselaputi minyak licin berpuaka yang menepis kuncian tangan kosong dan rempuhan fizikal; abu kering, pasir, atau kain kasar melucutkan pelindung licinnya.",
+        "custom_protocol": "Campakkan abu penyerap kering, garam kasar, atau balutkan kain tebal pada susuk tubuh licinnya untuk menahannya bagi tujuan kurungan."
+      },
+      "pl": {
+        "subtitle": "Śliski Oślizgły Złodziej w Sadzy",
+        "form_label": "Zmiennokształtny / Teriantrop",
+        "appearance": "Całkowicie naga, czarna jak smoła postać pokryta cuchnącym magicznym olejem i sadzą, prześlizgująca się bez trudu przez kraty i uściski dłoni.",
+        "sensory_omen": "Zjełczały odór starego oleju kokosowego i sadzy lampowej unosi się z wąskich framug okiennych wraz ze śliskimi, czarnymi smugami.",
+        "lore_summary": "Współczesna i tradycyjna legenda miejska Malezji: adept czarnej magii namaszczony zaklętym olejem zapewniającym niewidzialność i niemożność pochwycenia w walce wręcz.",
+        "furry_appearance_override": "Lśniący, ociekający olejem czarny lampart, który bez tarcia prześlizguje się przez okratowane okna i siatkę drucianą.",
+        "gore_omen_override": "Zjełczały odór starego oleju kokosowego i sadzy lampowej unosi się z wąskich framug okiennych wraz ze śliskimi, czarnymi smugami.",
+        "custom_taboo_rule": "Pokryty przeklętym śliskim olejem, który odpycha uściski gołych rąk i szarże fizyczne; suchy popiół, piasek lub szorstkie płótno zrywają jego śliską osłonę.",
+        "custom_protocol": "Rzuć chłonnym suchym popiołem, grubą solą lub owiń ciężkim płótnem jego śliską sylwetkę, by unieruchomić go do zapieczętowania."
+      },
+      "zh": {
+        "display_name": "乌油人（奥朗米亚克）",
+        "subtitle": "滑腻灯炱夜潜影",
+        "appearance": "从头到脚覆满吞噬光线的虹彩黑油人形剪影，任何徒手擒拿都会瞬间滑脱。",
+        "furry_appearance_override": "浑身覆满吸光黑油的矫健黑豹潜行者，任何徒手抓握都会从其油滑皮毛上溜走。",
+        "sensory_omen": "窗框高处留有油亮黑手印，空气中弥漫受咒灯油的刺鼻焦味。",
+        "gore_omen_override": "窗框高处留有油亮黑手印，空气中弥漫受咒灯油的刺鼻焦味。",
+        "lore_summary": "马来西亚都市民俗中受邪誓驱使的涂油夜潜者，赤手空拳绝难擒获，唯有粗麻布、蜡染布（巴迪布）或干灰方能裹住其身形。",
+        "custom_taboo_rule": "体表咒油可偏转一切徒手擒抱与物理扑击；唯干灰、细沙或粗布能剥除其滑油护层。",
+        "custom_protocol": "抛撒吸油干灰、粗盐，或以厚重粗布缠裹其油滑剪影后再行收容。",
+        "form_label": "二维暗影剪影"
+      },
+      "de": {
+        "display_name": "Orang Minyak",
+        "subtitle": "Der Ölglatte Lampenruß-Schleicher",
+        "appearance": "Eine von Kopf bis Fuß in schillerndes, lichtschluckendes Schwarzöl gehüllte Silhouette, die jedem bloßen Griff mühelos entgleitet.",
+        "furry_appearance_override": "Ein geschmeidiger, schwarzölüberzogener Panther-Schleicher, dessen lichtschluckendes Fell jedem Griff mit bloßen Händen entwischt.",
+        "sensory_omen": "Schmierige schwarze Handabdrücke glänzen hoch oben an Fensterrahmen, begleitet vom beißenden Geruch verfluchten Lampenöls.",
+        "gore_omen_override": "Schmierige schwarze Handabdrücke glänzen hoch oben an Fensterrahmen, begleitet vom beißenden Geruch verfluchten Lampenöls.",
+        "lore_summary": "Ein eingeölter Nachtschleicher der malaysischen Stadtsagen unter okkultem Eid, mit bloßen Händen ungreifbar, sofern er nicht mit grobem Tuch, Batikstoff oder trockener Asche umwickelt wird.",
+        "custom_taboo_rule": "Mit verfluchtem Glattöl überzogen, das bloße Griffe und Tackles abgleiten lässt; trockene Asche, Sand oder grober Stoff brechen den Ölschutz.",
+        "custom_protocol": "Wirf trockene Asche oder grobes Salz aus oder wickle schweres Tuch um die Silhouette, um sie für die Eindämmung zu fixieren.",
+        "form_label": "Zweidimensionale Schattensilhouette"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_harimau_jadian",
+    "canonical_name": "Harimau Jadian",
+    "subtitle": "The Saka Were-Tiger Warden",
+    "tradition_key": "nusantara",
+    "tradition": "Nusantara / Malay Hikayat",
+    "type": "entity",
+    "form": "cryptid_therian",
+    "form_label": "Cryptid / Therian Beast",
+    "physicality": "corporeal",
+    "sapience": "sapient",
+    "disposition": "reactive",
+    "non_hostile_temperament": "volatile",
+    "uniqueness": "singular",
+    "cooldown_days": 4,
+    "min_tier": 2,
+    "max_tier": 5,
+    "biomes": [
+      "nature",
+      "shrine",
+      "urban"
+    ],
+    "times": [
+      "night",
+      "dusk"
+    ],
+    "primary_element": "earth",
+    "offensive_element": "physical",
+    "weaknesses": [
+      "aether",
+      "wind"
+    ],
+    "resistances": [
+      "earth",
+      "bio",
+      "physical"
+    ],
+    "immunities": [],
+    "combat_profile": {
+      "archetype": "Brute",
+      "hp_scale": 1.25,
+      "stat_weights": {
+        "STR": 1.35,
+        "AGI": 1.25,
+        "INT": 1.0,
+        "PER": 1.25,
+        "CHA": 1.0,
+        "END": 1.0,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "A regal, amber-eyed Malayan tiger of uncanny intelligence wearing a faint shimmer of woven songket thread around one foreleg, capable of shifting from human elder guise.",
+    "furry_appearance_override": "A regal, amber-eyed Malayan tiger of uncanny intelligence wearing a faint shimmer of woven songket thread around one foreleg, capable of shifting from human elder guise.",
+    "sensory_omen": "A sub-audible infrasonic tiger rumble vibrates your sternum before a single twig snaps, accompanied by sandalwood and wild rain-fern.",
+    "gore_omen_override": "A sub-audible infrasonic tiger rumble vibrates your sternum before a single twig snaps, accompanied by sandalwood and wild rain-fern.",
+    "lore_summary": "Known in Nusantara lore as Harimau Jadian or Harimau Keramat—either a sacred boundary guardian or a practitioner wearing a hereditary tiger mantle. Respectful boundary courtesy calms it; trespasser arrogance triggers lethal pounces.",
+    "taboo_id": "taboo_backward_retreat",
+    "custom_taboo_rule": "Interprets forward footsteps as a lethal duel challenge and turned backs as prey; never charge straight in or turn tail.",
+    "custom_protocol": "Approach and withdraw using deliberate backward-facing steps while bowing slightly to {anchor_fixture}.",
+    "is_therian_native": true,
+    "is_visceral_horror": false,
+    "disguise_profile": {
+      "disguise_alias": "Amber-Eyed Headband Elder",
+      "cover_desc": "A quiet elder in woven cloth watching the boundary path with unblinking amber eyes."
+    },
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "white_incense",
+      "glutinous_rice"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Penjaga Harimau Jadian Saka",
+        "form_label": "Penukar Rupa / Manusia Haiwan",
+        "appearance": "Harimau jadian gergasi berbelang dengan sepasang mata kuning berapi yang beralih rupa dengan anggun antara seorang pendekar tua yang dihormati dan pemangsa rimba terunggul.",
+        "sensory_omen": "Bau kesturi ozon rimba pekat mendahului getaran ngauman infrasonik yang menggegar pangkal gigi di dalam rahang anda.",
+        "lore_summary": "Harimau jadian warisan yang disegani di Sumatera dan Semenanjung Tanah Melayu, dijelmakan melalui ikrar penjaga keturunan (saka harimau) yang mengawal batas kampung dan menghukum penceroboh angkuh.",
+        "furry_appearance_override": "Harimau jadian gergasi berbelang dengan sepasang mata kuning berapi yang beralih rupa dengan anggun antara seorang pendekar tua yang dihormati dan pemangsa rimba terunggul.",
+        "gore_omen_override": "Bau kesturi ozon rimba pekat mendahului getaran ngauman infrasonik yang menggegar pangkal gigi di dalam rahang anda.",
+        "custom_taboo_rule": "Menganggap langkah mara ke hadapan sebagai cabaran pertarungan maut dan langkah membelakanginya sebagai mangsa; jangan mara melulu atau berpaling lari.",
+        "custom_protocol": "Mendekat dan berundur dengan langkah berundur ke belakang secara berhati-hati sambil tunduk hormat ke arah {anchor_fixture}.",
+        "disguise_alias": "Pendekar Tua Penjaga Sempadan"
+      },
+      "pl": {
+        "subtitle": "Strażnik Tygłak z Przymierza Saka",
+        "form_label": "Zmiennokształtny / Teriantrop",
+        "appearance": "Potężny pasiasty tygłak o płonących bursztynowych ślepiach, płynnie zmieniający postać między dostojnym starcem a drapieżnikiem szczytowym dżungli.",
+        "sensory_omen": "Ciężki piżmowo-ozonowy zapach zwiastuje ogłuszające wibracje infradźwiękowego warkotu, od którego drżą zęby w szczęce.",
+        "lore_summary": "Szanowany tygrysiołak z Sumatry i Półwyspu Malajskiego, ucieleśniający rodowy pakt strażniczy (saka harimau), broniący granic wiosek i sądzący intruzów.",
+        "furry_appearance_override": "Potężny pasiasty tygłak o płonących bursztynowych ślepiach, płynnie zmieniający postać między dostojnym starcem a drapieżnikiem szczytowym dżungli.",
+        "gore_omen_override": "Ciężki piżmowo-ozonowy zapach zwiastuje ogłuszające wibracje infradźwiękowego warkotu, od którego drżą zęby w szczęce.",
+        "custom_taboo_rule": "Krok naprzód uważa za wezwanie na pojedynek, a odwrócenie pleców za ucieczkę ofiary; nigdy nie szarżuj ani nie uciekaj tyłem.",
+        "custom_protocol": "Zbliżaj się i wycofuj powolnymi, odwróconymi krokami wstecz, kłaniając się lekko w stronę {anchor_fixture}.",
+        "disguise_alias": "Starszy Strażnik Rubieży"
+      },
+      "zh": {
+        "display_name": "化虎灵（哈里茂贾迪安）",
+        "subtitle": "萨卡金丝虎界守卫",
+        "appearance": "目光如琥珀、灵智非凡的威严马来亚虎，一只前肢隐现宋吉金锦丝光，可自长者人形化现。",
+        "furry_appearance_override": "目光如琥珀、灵智非凡的威严马来亚虎，一只前肢隐现宋吉金锦丝光，可自长者人形化现。",
+        "sensory_omen": "枯枝尚未折断，低频次声虎啸已震得胸骨发麻，林间飘来檀木与雨后野蕨气息。",
+        "gore_omen_override": "枯枝尚未折断，低频次声虎啸已震得胸骨发麻，林间飘来檀木与雨后野蕨气息。",
+        "lore_summary": "努山塔拉传说中的化虎或圣虎守界灵——既可是守护疆界的神圣虎灵，亦可是披戴祖传虎衣的修行者。恭敬守礼可平息其威，僭越冒犯则招致雷霆扑杀。",
+        "custom_taboo_rule": "将迎面逼近视为生死决斗挑衅，将转身背逃视为猎物；切勿正面猛冲或背身逃跑。",
+        "custom_protocol": "全程保持面向{anchor_fixture}微躬身行礼，以缓慢倒退步法接近或撤离。",
+        "disguise_alias": "戴头巾的琥珀眸长者",
+        "form_label": "神秘生物 / 兽化异兽"
+      },
+      "de": {
+        "display_name": "Harimau Jadian",
+        "subtitle": "Der Saka-Wertiger-Grenzwächter",
+        "appearance": "Ein majestätischer, bernsteinäugiger Malaya-Tiger von unheimlicher Intelligenz mit schimmerndem Songket-Goldfaden ums Vorderbein, fähig, aus der Gestalt eines Ältesten zu wechseln.",
+        "furry_appearance_override": "Ein majestätischer, bernsteinäugiger Malaya-Tiger von unheimlicher Intelligenz mit schimmerndem Songket-Goldfaden ums Vorderbein, fähig, aus der Gestalt eines Ältesten zu wechseln.",
+        "sensory_omen": "Ein tieffrequentes Infraschall-Grollen lässt das Brustbein vibrieren, noch ehe ein Zweig knackt, begleitet von Sandelholz und nassem Waldfarn.",
+        "gore_omen_override": "Ein tieffrequentes Infraschall-Grollen lässt das Brustbein vibrieren, noch ehe ein Zweig knackt, begleitet von Sandelholz und nassem Waldfarn.",
+        "lore_summary": "In Nusantara als Harimau Jadian oder Harimau Keramat bekannt – ein heiliger Grenzwächter oder Träger eines ererbten Tigermantels. Respektvolle Grenzachtung besänftigt ihn; Hochmut provoziert tödliche Sprünge.",
+        "custom_taboo_rule": "Deutet Vorwärtsschritte als tödliche Duellforderung und abgewandte Rücken als Beute; niemals frontal stürmen oder kehrtmachen.",
+        "custom_protocol": "Nähere und entferne dich mit bedächtigen Rückwärtsschritten unter leichter Verbeugung vor {anchor_fixture}.",
+        "disguise_alias": "Bernsteinäugiger Ältester mit Stirnband",
+        "form_label": "Kryptid / Therian-Bestie"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_hantu_galah",
+    "canonical_name": "Hantu Galah",
+    "subtitle": "The Bamboo-Tall Canopy Strider",
+    "tradition_key": "nusantara",
+    "tradition": "Nusantara / Malay Hikayat",
+    "type": "entity",
+    "form": "mimic_flora",
+    "form_label": "Carnivorous / Mimic Flora",
+    "physicality": "non_corporeal",
+    "sapience": "compulsive",
+    "disposition": "passive",
+    "non_hostile_temperament": "spook",
+    "uniqueness": "species",
+    "cooldown_days": 4,
+    "min_tier": 1,
+    "max_tier": 3,
+    "biomes": [
+      "nature",
+      "urban",
+      "shrine"
+    ],
+    "times": [
+      "night",
+      "dusk"
+    ],
+    "primary_element": "wind",
+    "offensive_element": null,
+    "weaknesses": [
+      "fire",
+      "earth"
+    ],
+    "resistances": [
+      "wind",
+      "water"
+    ],
+    "immunities": [
+      "physical",
+      "ballistic"
+    ],
+    "combat_profile": {
+      "archetype": "Caster",
+      "hp_scale": 0.95,
+      "stat_weights": {
+        "STR": 1.0,
+        "AGI": 1.0,
+        "INT": 1.0,
+        "PER": 1.3,
+        "CHA": 1.0,
+        "END": 1.2,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "Impossibly thin, towering limbs disguised as twin bamboo poles reaching into the upper canopy until you look straight up.",
+    "furry_appearance_override": "A stilt-legged, bamboo-thin gibbon-shade whose arms stretch thirty feet into the dark canopy.",
+    "sensory_omen": "Two parallel bamboo stalks stand where none grew a minute ago, creaking softly overhead whenever you walk between them.",
+    "gore_omen_override": "Two parallel bamboo stalks stand where none grew a minute ago, creaking softly overhead whenever you walk between them.",
+    "lore_summary": "A towering tree-pole spirit of Malay folklore that tricks night travelers into stepping between its stilt-like legs. Snapping a small twig backward without looking up breaks its looming illusion.",
+    "taboo_id": "taboo_unflinching_courtesy",
+    "custom_taboo_rule": "Feeds strictly on startled gasps, flinching, and panicked flight; sprinting or shouting empowers its scare-aura.",
+    "custom_protocol": "Maintain an unflinching deadpan expression, step politely aside, and recite a calm threshold courtesy ('After you') before closing the seal.",
+    "is_therian_native": false,
+    "is_visceral_horror": false,
+    "disguise_profile": {
+      "disguise_alias": "Leaning Twin Bamboo Poles",
+      "cover_desc": "Two unusually smooth bamboo poles overarching the narrow footpath."
+    },
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "white_incense"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Gergasi Penjaga Kanopi Buluh",
+        "form_label": "Entiti Kolosal / Titan",
+        "appearance": "Bayang gergasi kurus lampai yang pinggangnya bermula di paras kanopi pokok dan kepalanya hilang di celah kepulan awan langit.",
+        "sensory_omen": "Rumpun buluh gergasi berkeriut mengikut irama tanpa sebarang tiupan angin tatkala betis bertutup bayang melangkah merentasi jalan rimba.",
+        "lore_summary": "Gergasi rimba dalam hikayat Melayu yang melangkah merentasi banjaran pokok seumpama rumput, menguji pengembara dengan bunyi deretan buluh berkeriut dalam kesunyian.",
+        "furry_appearance_override": "Lembaga bayang gergasi berekstremiti ungka melangkah melintasi puncak pepohon hutan dengan kaki galah buluh yang menjulang.",
+        "gore_omen_override": "Rumpun buluh gergasi berkeriut mengikut irama tanpa sebarang tiupan angin tatkala betis bertutup bayang melangkah merentasi jalan rimba.",
+        "custom_taboo_rule": "Menyerap kekuatan daripada jeritan panik, ketakutan, dan larian tergesa-gesa; memecut atau memekik hanya akan memperkasa aura gerunnya.",
+        "custom_protocol": "Kekalkan wajah tenang tanpa riak, beri laluan dengan sopan ke tepi, dan lafazkan adat laluan dengan tenang ('Sila lalu') sebelum menutup meterai.",
+        "disguise_alias": "Dua Batang Buluh Condong"
+      },
+      "pl": {
+        "subtitle": "Tyczkowaty Wędrowiec Koron Drzew",
+        "form_label": "Kolos / Tytan",
+        "appearance": "Niewiarygodnie wysoki, cienki jak trzcina cień, którego pas zaczyna się na wysokości koron drzew, a głowa niknie w chmurach.",
+        "sensory_omen": "Wysokie pędy bambusa trzeszczą miarowo mimo braku wiatru, gdy spowite cieniem golenie przekraczają leśny trakt.",
+        "lore_summary": "Leśny olbrzym z malajskich podań, który przekracza korony drzew niczym źdźbła trawy, wystawiając wędrowców na próbę nocnym skrzypieniem bambusów.",
+        "furry_appearance_override": "Olbrzymi, wiotki cień o gibonich kończynach, stąpający po wierzchołkach lasu na nogach przypominających tyczki bambusowe.",
+        "gore_omen_override": "Wysokie pędy bambusa trzeszczą miarowo mimo braku wiatru, gdy spowite cieniem golenie przekraczają leśny trakt.",
+        "custom_taboo_rule": "Żywi się przerażeniem, drżeniem i ucieczką; bieg lub krzyk jedynie wzmacniają jego obezwładniającą aurę strachu.",
+        "custom_protocol": "Zachowaj kamienną twarz, ustąp grzecznie miejsca i wypowiedz spokojną formułę grzecznościową („Przodem”), zanim domkniesz pieczęć.",
+        "disguise_alias": "Pochylone Tyczki Bambusowe"
+      },
+      "zh": {
+        "display_name": "竹竿鬼（汉都加拉）",
+        "subtitle": "高耸入冠双竹长腿精",
+        "appearance": "细长无比、伪装成两根并立青竹直插树冠的巨腿，唯有仰头直视顶端时才显露真容。",
+        "furry_appearance_override": "四肢细如竹竿、双臂伸入三十尺暗黑树冠的高跷长臂猿幽影。",
+        "sensory_omen": "原本空无一物处凭空多出两根平行竹竿，每当你从中间穿过，头顶便传来轻微竹节吱呀声。",
+        "gore_omen_override": "原本空无一物处凭空多出两根平行竹竿，每当你从中间穿过，头顶便传来轻微竹节吱呀声。",
+        "lore_summary": "马来民间传说中高如竹竿的林间精怪，专诱夜行旅人从其高跷般的双腿间穿过。不抬头仰望、反手向后折断一根小树枝即可破除其高耸幻象。",
+        "custom_taboo_rule": "专以受惊喘息、瑟缩与恐慌奔逃为食；狂奔或惊叫都会强化其惊吓气场。",
+        "custom_protocol": "保持面无表情与镇定，礼貌侧身让道并轻念过路客套话（“请先过”），随后闭合封印。",
+        "disguise_alias": "斜倚并立的双生青竹",
+        "form_label": "食肉 / 拟态妖植"
+      },
+      "de": {
+        "display_name": "Hantu Galah",
+        "subtitle": "Der Bambushohe Kronenschreiter",
+        "appearance": "Unmöglich dünne, turmhohe Gliedmaßen, getarnt als Zwillingsbambusstangen bis ins Blätterdach, bis man senkrecht hinaufblickt.",
+        "furry_appearance_override": "Ein stelzenbeiniger, bambusdünner Gibbon-Schemen, dessen Arme neun Meter hoch ins dunkle Kronendach reichen.",
+        "sensory_omen": "Zwei parallele Bambushalme stehen dort, wo eben noch keiner wuchs, und knarren leise über dir, sobald du zwischen ihnen hindurchgehst.",
+        "gore_omen_override": "Zwei parallele Bambushalme stehen dort, wo eben noch keiner wuchs, und knarren leise über dir, sobald du zwischen ihnen hindurchgehst.",
+        "lore_summary": "Ein baumhoher Stangengeist der malaiischen Folklore, der Nachtwanderer zwischen seine Stelzenbeine lockt. Einen kleinen Zweig hinter dem Rücken zu knicken, ohne aufzublicken, bricht sein Trugbild.",
+        "custom_taboo_rule": "Nährt sich ausschließlich von erschrockenem Keuchen, Zusammenzucken und panischer Flucht; Rennen oder Schreien stärkt seine Schreckensaura.",
+        "custom_protocol": "Bewahre eine reglose Miene, tritt höflich zur Seite und sprich einen ruhigen Schwellengruß (‚Nach Ihnen‘), bevor das Siegel geschlossen wird.",
+        "disguise_alias": "Geneigte Zwillings-Bambusstangen",
+        "form_label": "Fleischfressende / Mimik-Flora"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_hantu_air",
+    "canonical_name": "Hantu Air",
+    "subtitle": "The Brackish Undertow Maw",
+    "tradition_key": "nusantara",
+    "tradition": "Nusantara / Malay Hikayat",
+    "type": "entity",
+    "form": "skeletal_leviathan",
+    "form_label": "Ossified / Skeletal Leviathan",
+    "physicality": "corporeal",
+    "sapience": "instinctual",
+    "disposition": "hostile",
+    "non_hostile_temperament": "",
+    "uniqueness": "species",
+    "cooldown_days": 4,
+    "min_tier": 2,
+    "max_tier": 4,
+    "biomes": [
+      "coastal",
+      "industrial",
+      "nature"
+    ],
+    "times": [
+      "any",
+      "night"
+    ],
+    "primary_element": "water",
+    "offensive_element": "water",
+    "weaknesses": [
+      "electric",
+      "earth"
+    ],
+    "resistances": [
+      "water",
+      "ice"
+    ],
+    "immunities": [],
+    "combat_profile": {
+      "archetype": "Brute",
+      "hp_scale": 1.15,
+      "stat_weights": {
+        "STR": 1.3,
+        "AGI": 1.0,
+        "INT": 1.0,
+        "PER": 1.0,
+        "CHA": 1.0,
+        "END": 1.25,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "A shifting mass of river-silt, woven drift-hair, and pale amphibious jaws coiling beneath deceptively calm surface eddies.",
+    "furry_appearance_override": "A gill-frilled, crocodile-serpent river spirit camouflaged as a drifting log in brackish water.",
+    "sensory_omen": "Standing puddles flow uphill toward the nearest drain while warm river-silt bubbles with a rhythmic tug at your ankles.",
+    "gore_omen_override": "Standing puddles flow uphill toward the nearest drain while warm river-silt bubbles with a rhythmic tug at your ankles.",
+    "lore_summary": "Ancient water spirits inhabiting rivers, piers, and flooded culverts across Southeast Asia, seizing unwary waders who pollute or mock the water.",
+    "taboo_id": "taboo_hydro_conductor",
+    "custom_taboo_rule": "Propagates through standing water and high humidity; never douse it with water or aqueous solutions.",
+    "custom_protocol": "Drain surrounding conduits and calcify the damp floor with geomantic earth or high-voltage arcs.",
+    "is_therian_native": true,
+    "is_visceral_horror": false,
+    "disguise_profile": null,
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "glutinous_rice",
+      "white_incense"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Kekili Pusaran Air Payau",
+        "form_label": "Gergasi Tulang / Leviathan Rangka",
+        "appearance": "Gumpalan kelodak sungai, jalinan rambut hanyut, dan rahang amfibia pucat yang berpusar di bawah riak air yang kelihatan tenang.",
+        "sensory_omen": "Takungan air mengalir mendaki ke arah longkang terdekat sementara kelodak sungai menggelegak dengan tarikan berirama pada pergelangan kaki anda.",
+        "lore_summary": "Semangat air purba yang menghuni sungai, pangkalan jeti, dan parit berair di Asia Tenggara, menyambar perenang leka yang mencemari atau mempersenda air.",
+        "furry_appearance_override": "Semangat buaya-ular berinsang yang menyamar sebagai batang kayu hanyut di perairan payau.",
+        "gore_omen_override": "Takungan air mengalir mendaki ke arah longkang terdekat sementara kelodak sungai menggelegak dengan tarikan berirama pada pergelangan kaki anda.",
+        "custom_taboo_rule": "Merayap dan membiak melalui air bertakung dan kelembapan tinggi; jangan sesekali menyimbahnya dengan air atau larutan cecair.",
+        "custom_protocol": "Keringkan saluran di sekeliling dan keraskan lantai lembap menggunakan tanah geomantik atau arka voltan tinggi."
+      },
+      "pl": {
+        "subtitle": "Paszcza Mętnego Nurtu Wodnego",
+        "form_label": "Kostny Lewiatan",
+        "appearance": "Płynna masa mułu rzecznego, splecionych wodorostów-włosów i bladych szczęk płaza, kłębiąca się pod zwodniczo spokojnymi wirami powierzchniowymi.",
+        "sensory_omen": "Kałuże płyną pod górę w stronę najbliższego odpływu, podczas gdy ciepły muł rzeczny bąbluje, miarowo ciągnąc za kostki.",
+        "lore_summary": "Starożytne wodne demony rzek, pomostów i kanałów Azji Południowo-Wschodniej, wciągające w głębinę nieostrożnych wędrowców, którzy zanieczyszczają lub lżą wodę.",
+        "furry_appearance_override": "Duch rzeczny łączący cechy krokodyla i węża o pierzastych skrzelach, zakamuflowany pod postacią dryfującej kłody w słonawej wodzie.",
+        "gore_omen_override": "Kałuże płyną pod górę w stronę najbliższego odpływu, podczas gdy ciepły muł rzeczny bąbluje, miarowo ciągnąc za kostki.",
+        "custom_taboo_rule": "Rozprzestrzenia się poprzez stojącą wodę i wilgoć; nigdy nie polewaj go wodą ani cieczami.",
+        "custom_protocol": "Opróżnij okoliczne przewody i osusz wilgotną posadzkę ziemią geomantyczną lub łukami wysokiego napięcia."
+      },
+      "zh": {
+        "display_name": "水鬼（汉都阿依）",
+        "subtitle": "咸淡暗流漩涡巨口",
+        "appearance": "潜伏在看似平静的水面漩涡之下，由河泥、缠结水草乱发与惨白两栖巨颚交织而成的涌动怪影。",
+        "furry_appearance_override": "伪装成咸淡水域浮木、颈生鳃褶的鳄蛇水灵。",
+        "sensory_omen": "地面积水反常地向高处排水口倒流，温热河泥咕嘟冒泡并有节奏地拽动脚踝。",
+        "gore_omen_override": "地面积水反常地向高处排水口倒流，温热河泥咕嘟冒泡并有节奏地拽动脚踝。",
+        "lore_summary": "栖息于东南亚河道、栈桥与积水涵洞中的古老水灵，专拽污损水源或出言轻慢的涉水者。",
+        "custom_taboo_rule": "借积水与高湿环境蔓延增殖；切勿对其泼洒清水或任何水剂。",
+        "custom_protocol": "排干周边积水管道，以地脉干土或高压电弧令潮湿地面钙化封固。",
+        "form_label": "骨化巨兽"
+      },
+      "de": {
+        "display_name": "Hantu Air",
+        "subtitle": "Der Brackige Unterströmungs-Schlund",
+        "appearance": "Eine wallende Masse aus Flussschlamm, verflochtenem Treibhaar und bleichen Amphibienkiefern unter trügerisch ruhigen Wasserwirbeln.",
+        "furry_appearance_override": "Ein kiemengesäumter Krokodilschlangen-Flussgeist, getarnt als treibender Baumstamm im Brackwasser.",
+        "sensory_omen": "Stehende Pfützen fließen bergauf zum nächsten Abfluss, während warmer Flussschlamm blubbert und rhythmisch an deinen Knöcheln zieht.",
+        "gore_omen_override": "Stehende Pfützen fließen bergauf zum nächsten Abfluss, während warmer Flussschlamm blubbert und rhythmisch an deinen Knöcheln zieht.",
+        "lore_summary": "Uralte Wassergeister in Flüssen, Landungsbrücken und überfluteten Durchlässen Südostasiens, die unvorsichtige Watende packen, wenn sie das Wasser verschmutzen oder verhöhnen.",
+        "custom_taboo_rule": "Breitet sich über stehendes Wasser und hohe Luftfeuchte aus; niemals mit Wasser oder wässrigen Lösungen übergießen.",
+        "custom_protocol": "Leite umliegende Rinnen trocken und kalzifiziere den feuchten Boden mit geomantischer Erde oder Hochspannungsbögen.",
+        "form_label": "Verknöcherter / Skelett-Leviathan"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_nenek_kebayan",
+    "canonical_name": "Nenek Kebayan",
+    "subtitle": "The Liminal Apothecary Crone",
+    "tradition_key": "nusantara",
+    "tradition": "Nusantara / Malay Hikayat",
+    "type": "entity",
+    "form": "threshold_warden",
+    "form_label": "Liminal Threshold Warden",
+    "physicality": "corporeal",
+    "sapience": "sapient",
+    "disposition": "reactive",
+    "non_hostile_temperament": "mischievous",
+    "uniqueness": "singular",
+    "cooldown_days": 4,
+    "min_tier": 2,
+    "max_tier": 4,
+    "biomes": [
+      "nature",
+      "shrine",
+      "commercial"
+    ],
+    "times": [
+      "dusk",
+      "night"
+    ],
+    "primary_element": "bio",
+    "offensive_element": "aether",
+    "weaknesses": [
+      "electric",
+      "ice"
+    ],
+    "resistances": [
+      "bio",
+      "aether"
+    ],
+    "immunities": [],
+    "combat_profile": {
+      "archetype": "Caster",
+      "hp_scale": 1.05,
+      "stat_weights": {
+        "STR": 1.0,
+        "AGI": 1.0,
+        "INT": 1.4,
+        "PER": 1.2,
+        "CHA": 1.35,
+        "END": 1.0,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "A bent, sharp-witted herbalist carrying a woven basket of luminous jungle roots between the mortal street and the unseen realm.",
+    "furry_appearance_override": "A silver-furred mousedeer matron leaning on a gnarled root-staff, carrying a basket of glowing forest herbs.",
+    "sensory_omen": "The warm fragrance of pandan leaves, betel nut, and wild jasmine drifts out of an alley that was bricked shut years ago.",
+    "gore_omen_override": "The warm fragrance of pandan leaves, betel nut, and wild jasmine drifts out of an alley that was bricked shut years ago.",
+    "lore_summary": "A famous liminal figure of Malay hikayat tales—neither purely benevolent nor purely evil—who tests travelers' manners and riddles at the border between worlds.",
+    "taboo_id": "taboo_ambiguous_reply",
+    "custom_taboo_rule": "Traps victims in an absolute 'Yes-or-No' / 'Red-or-Blue' binary choice; giving either direct answer fulfills its curse contract.",
+    "custom_protocol": "Deliver a non-committal, ambiguous third answer ('So-so', 'Neither', 'I am late') to stall its contract loop and seal {anchor_fixture}.",
+    "is_therian_native": false,
+    "is_visceral_horror": false,
+    "disguise_profile": null,
+    "tether_profile": null,
+    "dialogue_trap": {
+      "prompt_question": "'Grandchild, these jungle flowers bloom red by night and white by dawn—do you pick them for greed or for fear?'",
+      "trap_yes_label": "Answer 'For fortune and gain'",
+      "trap_no_label": "Answer 'Out of fear of the dark'",
+      "evasive_label": "Bow respectfully: 'Neither, Nek—I only admire your garden and seek safe passage'",
+      "evasive_keywords": [
+        "neither",
+        "nek",
+        "respect",
+        "safe passage",
+        "admire",
+        "polite",
+        "courtesy"
+      ],
+      "trap_keywords": [
+        "fortune",
+        "gain",
+        "greed",
+        "fear of the dark"
+      ],
+      "success_note": "Nenek Kebayan chuckles warmly at your polite hikayat manners and lowers her thorny ward!",
+      "fail_note": "Ill-mannered ambition displeased Nenek Kebayan, tangling the ground in cursed roots!"
+    },
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "sweet_milk",
+      "white_incense",
+      "kaffir_lime"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Pendeta Herba Ambang Sempadan",
+        "form_label": "Pengawal Ambang Ghaib",
+        "appearance": "Wanita tua berbongkok yang tajam akal memikul bakul anyaman sarat dengan akar kayu hutan bercahaya, berdiri di sempadan antara lorong fana dan alam ghaib.",
+        "sensory_omen": "Haruman daun pandan wangi, sirih pinang, dan melati hutan menerpa keluar dari lorong mati yang telah ditembok bertahun-tahun lamanya.",
+        "lore_summary": "Tokoh penjaga sempadan yang masyhur dalam hikayat Melayu—bukan sepenuhnya jahat mahupun baik—yang menguji budi bahasa dan teka-teki pengembara di persimpangan antara dunia fana dan kayangan.",
+        "furry_appearance_override": "Pendeta pelanduk tua berbulu perak bersandar pada tongkat akar kayu berpilin, memikul bakul herba hutan yang bersinar.",
+        "gore_omen_override": "Haruman daun pandan wangi, sirih pinang, dan melati hutan menerpa keluar dari lorong mati yang telah ditembok bertahun-tahun lamanya.",
+        "custom_taboo_rule": "Memerangkap mangsa dalam pilihan mutlak 'Ya-atau-Tidak' / 'Merah-atau-Biru'; memberikan jawapan terus akan memeterai ikatan sumpahan.",
+        "custom_protocol": "Berikan jawapan ketiga yang tergantung dan samar ('Biasa-biasa saja', 'Bukan kedua-duanya', 'Aku sudah lewat') untuk merencatkan kitaran kontrak lalu memeterai {anchor_fixture}."
+      },
+      "pl": {
+        "subtitle": "Pograniczna Wiedźma Zielarka",
+        "form_label": "Strażnik Progu Rzeczywistości",
+        "appearance": "Zgarbiona, bystra zielarka niosąca pleciony kosz świecących leśnych korzeni, stojąca między śmiertelnym zaułkiem a niewidzialnym królestwem.",
+        "sensory_omen": "Ciepła woń liści pandanu, betelu i dzikiego jaśminu wydobywa się z zaułka zamurowanego przed wielu laty.",
+        "lore_summary": "Słynna postać z malajskich baśni Hikayatu – ani na wskroś zła, ani dobra – wystawiająca na próbę maniery i spryt wędrowców na granicy światów.",
+        "furry_appearance_override": "Srebrnofutra kanczylowa matrona wsparta na sękatym kosturze, niosąca kosz jarzących się leśnych ziół.",
+        "gore_omen_override": "Ciepła woń liści pandanu, betelu i dzikiego jaśminu wydobywa się z zaułka zamurowanego przed wielu laty.",
+        "custom_taboo_rule": "Więzi ofiary w sztywnym binarnym wyborze „Tak-czy-Nie”; jednoznaczna odpowiedź dopełnia paktu klątwy.",
+        "custom_protocol": "Udziel wymijającej, niejednoznacznej trzeciej odpowiedzi („Średnio”, „Żadne z nich”, „Spieszę się”), aby zawiesić pętlę paktu i zapieczętować {anchor_fixture}."
+      },
+      "zh": {
+        "display_name": "内内克巴彦（林界药婆）",
+        "subtitle": "阴阳交界试礼草药妪",
+        "appearance": "伛偻却目光如炬的采药老妪，手挽盛满发光丛林根茎的藤篮，行走于凡俗街巷与幽冥界缝之间。",
+        "furry_appearance_override": "拄着盘结根杖、手挽发光森林草药篮的银毛鼷鹿老祖母。",
+        "sensory_omen": "早已砖封多年的死胡同里飘出斑兰叶、槟榔与野茉莉的温润香气。",
+        "gore_omen_override": "早已砖封多年的死胡同里飘出斑兰叶、槟榔与野茉莉的温润香气。",
+        "lore_summary": "马来传说故事中著名的界限守门老妪——亦正亦邪，专在两界交汇处以礼数与谜语考校旅人。",
+        "custom_taboo_rule": "以绝对二选一（“是或否”/“红或蓝”）设下契约陷阱；正面回答任意一项都会触发诅咒。",
+        "custom_protocol": "给出不置可否的模糊第三答案（“马马虎虎”、“都不要”、“我赶时间”）卡住契约回路，趁隙封印{anchor_fixture}。",
+        "form_label": "阈限守门灵"
+      },
+      "de": {
+        "display_name": "Nenek Kebayan",
+        "subtitle": "Die Liminale Kräuterkundige Alte",
+        "appearance": "Eine gebeugte, scharfsinnige Kräuterfrau mit einem geflochtenen Korb leuchtender Dschungelwurzeln auf der Schwelle zwischen Straße und Anderswelt.",
+        "furry_appearance_override": "Eine silberfellige Hirschferkel-Matrone mit knorrigem Wurzelstab und einem Korb glimmender Waldkräuter.",
+        "sensory_omen": "Der warme Duft von Pandanblättern, Betelnuss und wildem Jasmin weht aus einer Gasse, die vor Jahren zugemauert wurde.",
+        "gore_omen_override": "Der warme Duft von Pandanblättern, Betelnuss und wildem Jasmin weht aus einer Gasse, die vor Jahren zugemauert wurde.",
+        "lore_summary": "Eine berühmte Schwellenfigur malaiischer Hikayat-Erzählungen – weder rein gütig noch böse –, die an der Grenze der Welten Manieren und Rätselgeschick der Reisenden prüft.",
+        "custom_taboo_rule": "Fängt Opfer in einer absoluten ‚Ja-oder-Nein‘- / ‚Rot-oder-Blau‘-Entscheidung; jede direkte Antwort erfüllt ihren Fluchvertrag.",
+        "custom_protocol": "Gib eine unverbindliche, mehrdeutige dritte Antwort (‚So lala‘, ‚Keines davon‘, ‚Ich bin spät dran‘), um die Vertragsschleife zu blockieren und {anchor_fixture} zu versiegeln.",
+        "form_label": "Liminaler Schwellenwächter"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_saka_keris",
+    "canonical_name": "Keris Berpenunggu",
+    "subtitle": "The Unsheathing Saka Heirloom Blade",
+    "tradition_key": "nusantara",
+    "tradition": "Nusantara / Malay Hikayat",
+    "type": "object",
+    "form": "impossible_weapon_relic",
+    "form_label": "Anomalous Weapon / Ritual Relic",
+    "physicality": "corporeal",
+    "sapience": "compulsive",
+    "disposition": "reactive",
+    "non_hostile_temperament": "volatile",
+    "uniqueness": "singular",
+    "cooldown_days": 4,
+    "min_tier": 2,
+    "max_tier": 5,
+    "biomes": [
+      "shrine",
+      "commercial",
+      "urban"
+    ],
+    "times": [
+      "night",
+      "any"
+    ],
+    "primary_element": "fire",
+    "offensive_element": "fire",
+    "weaknesses": [
+      "water",
+      "ice"
+    ],
+    "resistances": [
+      "fire",
+      "physical"
+    ],
+    "immunities": [],
+    "combat_profile": {
+      "archetype": "Stalker",
+      "hp_scale": 1.0,
+      "stat_weights": {
+        "STR": 1.25,
+        "AGI": 1.35,
+        "INT": 1.0,
+        "PER": 1.0,
+        "CHA": 1.0,
+        "END": 1.0,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "A seven-wave pamor meteorite-iron keris rattling autonomously inside its carved wooden sheath, humming when neglected.",
+    "furry_appearance_override": "A seven-wave pamor meteorite-iron keris rattling autonomously inside its carved wooden sheath, humming when neglected.",
+    "sensory_omen": "Rhythmic knocking sounds from inside a velvet display case alongside the tangy scent of kaffir lime and benzoin smoke.",
+    "gore_omen_override": "Rhythmic knocking sounds from inside a velvet display case alongside the tangy scent of kaffir lime and benzoin smoke.",
+    "lore_summary": "In Nusantara tradition, sacred heirloom keris blades housing an ancestral penunggu rattle inside their scabbards to warn of danger—or lash out if handled disrespectfully without lime-and-incense cleansing (mandi keris).",
+    "taboo_id": "taboo_iron_lime_ward",
+    "custom_taboo_rule": "Strikes wildly if seized bare-handed without ritual cleansing; responds peacefully to kaffir lime bathing and benzoin incense.",
+    "custom_protocol": "Cleanse the pamor blade with kaffir lime wash and pass it thrice over white incense before sheathing it in consecrated cloth.",
+    "is_therian_native": false,
+    "is_visceral_horror": false,
+    "disguise_profile": null,
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "kaffir_lime",
+      "white_incense"
+    ],
+    "relic_gear_profile": {
+      "slot": "Weapon",
+      "weapon_archetype": "dagger",
+      "element": "fire",
+      "display_name": "Saka Pamor Keris"
+    },
+    "locales": {
+      "ms": {
+        "subtitle": "Bilah Keris Saka Berpenunggu",
+        "form_label": "Senjata Anomali / Relik Upacara",
+        "appearance": "Keris besi meteorit tujuh lok berpamor yang bergegar sendiri di dalam sarung kayu berukir, berdengung nyaring apabila diabaikan.",
+        "sensory_omen": "Ketukan berirama berbunyi dari dalam peti pameran baldu bersama bau harum masam perahan limau purut dan asap kemenyan putih.",
+        "lore_summary": "Dalam tradisi Nusantara, keris pusaka keramat yang dihuni penunggu saka akan bergoncang di dalam sarungnya untuk memberi amaran bahaya—atau menikam liar jika dipegang secara biadab tanpa upacara pembersihan mandi keris.",
+        "furry_appearance_override": "Keris besi meteorit tujuh lok berpamor yang bergegar sendiri di dalam sarung kayu berukir, berdengung nyaring apabila diabaikan.",
+        "gore_omen_override": "Ketukan berirama berbunyi dari dalam peti pameran baldu bersama bau harum masam perahan limau purut dan asap kemenyan putih.",
+        "custom_taboo_rule": "Menikam ganas jika disentuh dengan tangan kosong tanpa penyucian upacara; menjadi tenang apabila dimandikan air limau purut dan diasap kemenyan putih.",
+        "custom_protocol": "Sucikan bilah pamor dengan air basuhan limau purut dan layangkan tiga kali di atas asap kemenyan putih sebelum dibalut kain kuning berkat.",
+        "relic_gear_name": "Keris Pamor Saka"
+      },
+      "pl": {
+        "subtitle": "Samoobnażający się Sztylet Przodków Saka",
+        "form_label": "Anomalna Broń / Relikt Rytualny",
+        "appearance": "Siedmiofalisty keris z meteorytowego żelaza o falistym wzorze pamor, grzechoczący w rzeźbionej drewnianej pochwie i nucący, gdy jest zaniedbywany.",
+        "sensory_omen": "Rytmiczne pukanie dochodzi z aksamitnej gabloty wraz z cierpkim zapachem limonki kaffir i dymem żywicy benzoesowej.",
+        "lore_summary": "W tradycji Nusantara święte rodowe sztylety keris zamieszkane przez ducha opiekuńczego (penunggu) grzechoczą w pochwach, ostrzegając przed niebezpieczeństwem – lub ranią nieostrożnych, gdy dotknie się ich bez rytuału obmycia w limonce i kadzidle (mandi keris).",
+        "furry_appearance_override": "Siedmiofalisty keris z meteorytowego żelaza o falistym wzorze pamor, grzechoczący w rzeźbionej drewnianej pochwie i nucący, gdy jest zaniedbywany.",
+        "gore_omen_override": "Rytmiczne pukanie dochodzi z aksamitnej gabloty wraz z cierpkim zapachem limonki kaffir i dymem żywicy benzoesowej.",
+        "custom_taboo_rule": "Rani dziko, gdy zostanie pochwycony gołą ręką bez rytualnego oczyszczenia; uspokaja się po kąpieli w limonce kaffir i dymie benzoesu.",
+        "custom_protocol": "Obmyj ostrze pamor wyciągiem z limonki kaffir i przeciągnij trzykrotnie nad białym kadzidłem przed owinięciem w konsekrowane płótno.",
+        "relic_gear_name": "Rodowy Keris Pamor Saka"
+      },
+      "zh": {
+        "display_name": "附灵格里斯剑",
+        "subtitle": "自鸣出鞘萨卡传世蛇刃",
+        "appearance": "七曲波纹陨铁帕莫格里斯短剑，被冷落时会在雕花木鞘内自行震颤嗡鸣。",
+        "furry_appearance_override": "七曲波纹陨铁帕莫格里斯短剑，被冷落时会在雕花木鞘内自行震颤嗡鸣。",
+        "sensory_omen": "丝绒展柜内传出有节奏的叩击声，伴随麻疯柑清酸与安息香烟气。",
+        "gore_omen_override": "丝绒展柜内传出有节奏的叩击声，伴随麻疯柑清酸与安息香烟气。",
+        "lore_summary": "努山塔拉传统中寄宿祖灵（Penunggu）的传世格里斯圣刃，遇险时会在鞘中震鸣示警；若未经麻疯柑与熏香净刃礼（Mandi Keris）便贸然徒手抓握，必遭剑气反噬。",
+        "custom_taboo_rule": "未经净礼徒手强夺会狂暴斩击；唯麻疯柑净洗与安息香熏礼可平息剑灵。",
+        "custom_protocol": "以麻疯柑汁净洗陨铁波纹剑身，在白安息香烟上往复熏礼三次后裹入圣布归鞘。",
+        "relic_gear_name": "萨卡陨铁波纹格里斯",
+        "form_label": "异常兵刃 / 仪式遗物"
+      },
+      "de": {
+        "display_name": "Keris Berpenunggu",
+        "subtitle": "Die Selbstziehende Saka-Erbklinge",
+        "appearance": "Ein siebenwelliger Pamor-Meteoreisen-Keris, der bei Vernachlässigung von selbst in seiner geschnitzten Holzscheide klappert und summt.",
+        "furry_appearance_override": "Ein siebenwelliger Pamor-Meteoreisen-Keris, der bei Vernachlässlässigung von selbst in seiner geschnitzten Holzscheide klappert und summt.",
+        "sensory_omen": "Rhythmisches Klopfen dringt aus einer Samtvitrine, begleitet vom herben Duft von Kaffir-Limette und Benzoerauch.",
+        "gore_omen_override": "Rhythmisches Klopfen dringt aus einer Samtvitrine, begleitet vom herben Duft von Kaffir-Limette und Benzoerauch.",
+        "lore_summary": "In der Nusantara-Tradition rasseln heilige Erbstück-Kerisklingen mit innewohnendem Penunggu-Wächtergeist zur Warnung in der Scheide – oder schlagen aus, wenn man sie ohne Limetten- und Räucherreinigung (Mandi Keris) respektlos anfasst.",
+        "custom_taboo_rule": "Schlägt wild um sich, wenn man sie ohne rituelle Reinigung mit bloßer Hand ergreift; beruhigt sich durch Kaffir-Limetten-Waschung und Benzoeräucherung.",
+        "custom_protocol": "Reinige die Pamor-Klinge mit Kaffir-Limetten-Sud und führe sie dreimal über weißen Weihrauch, ehe sie in geweihtes Tuch gehüllt wird.",
+        "relic_gear_name": "Saka-Pamor-Keris",
+        "form_label": "Anomale Waffe / Ritualrelikt"
+      }
+    }
+  },
+  {
+    "codex_id": "folk_bunian_sorok",
+    "canonical_name": "Kabut Sorok Bunian",
+    "subtitle": "The Hidden-Village Time Veil",
+    "tradition_key": "nusantara",
+    "tradition": "Nusantara / Malay Hikayat",
+    "type": "phenomenon",
+    "form": "illusory_market_mirage",
+    "form_label": "Illusory Bazaar / Mirage Zone",
+    "physicality": "non_corporeal",
+    "sapience": "sapient",
+    "disposition": "passive",
+    "non_hostile_temperament": "mischievous",
+    "uniqueness": "species",
+    "cooldown_days": 4,
+    "min_tier": 1,
+    "max_tier": 4,
+    "biomes": [
+      "nature",
+      "shrine",
+      "transit"
+    ],
+    "times": [
+      "dusk",
+      "night"
+    ],
+    "primary_element": "aether",
+    "offensive_element": null,
+    "weaknesses": [
+      "electric",
+      "fire"
+    ],
+    "resistances": [
+      "aether",
+      "wind"
+    ],
+    "immunities": [
+      "physical",
+      "ballistic"
+    ],
+    "combat_profile": {
+      "archetype": "Caster",
+      "hp_scale": 0.95,
+      "stat_weights": {
+        "STR": 1.0,
+        "AGI": 1.0,
+        "INT": 1.3,
+        "PER": 1.0,
+        "CHA": 1.3,
+        "END": 1.0,
+        "LUK": 1.0
+      }
+    },
+    "appearance": "A golden-lit twilight orchard and bustling invisible kampung overlapping an ordinary city park, where one hour inside equals a day outside.",
+    "furry_appearance_override": "A golden-lit twilight orchard and bustling invisible kampung overlapping an ordinary city park, where one hour inside equals a day outside.",
+    "sensory_omen": "Distant gamelan chimes and fragrant frangipani breeze replace street noise while your compass and phone clock freeze at 18:44.",
+    "gore_omen_override": "Distant gamelan chimes and fragrant frangipani breeze replace street noise while your compass and phone clock freeze at 18:44.",
+    "lore_summary": "Known across Malaysia and Nusantara as kena sorok—stepping across an unseen Orang Bunian veil where travelers can hear searchers inches away yet remain invisible unless they invert their shirt or decline phantom banquets.",
+    "taboo_id": "taboo_gift_refusal",
+    "custom_taboo_rule": "Offers phantom food, coins, or lost keepsakes to bind victims in spiritual debt; accepting or pocketing anything seals your doom.",
+    "custom_protocol": "Politely decline its proffered gift three times with open, empty palms before binding {anchor_fixture}.",
+    "is_therian_native": false,
+    "is_visceral_horror": false,
+    "disguise_profile": null,
+    "tether_profile": null,
+    "dialogue_trap": null,
+    "omen_paradox": null,
+    "appeasement_tags": [
+      "white_incense",
+      "iron_nail"
+    ],
+    "relic_gear_profile": null,
+    "locales": {
+      "ms": {
+        "subtitle": "Tirai Waktu Kampung Bunian Tersembunyi",
+        "form_label": "Bazar Ilusi / Zon Khayalan",
+        "appearance": "Dusun senja bercahaya keemasan dan kampung ghaib meriah yang bertindih di atas taman bandar biasa, di mana sejam di dalamnya menyamai sehari di dunia nyata.",
+        "sensory_omen": "Alunan gamelan sayup-sayup dan bayu wangi kemboja menggantikan hiruk-pikuk kota sementara jarum kompas dan jam telefon beku pada 18:44.",
+        "lore_summary": "Dikenali di serata Malaysia dan Nusantara sebagai 'kena sorok'—melangkah melintasi tirai Orang Bunian di mana mangsa dapat mendengar suara pencari hanya beberapa inci jauhnya namun kekal halimunan melainkan menterbalikkan baju atau menolak jamuan ghaib.",
+        "furry_appearance_override": "Dusun senja bercahaya keemasan dan kampung ghaib meriah yang bertindih di atas taman bandar biasa, di mana sejam di dalamnya menyamai sehari di dunia nyata.",
+        "gore_omen_override": "Alunan gamelan sayup-sayup dan bayu wangi kemboja menggantikan hiruk-pikuk kota sementara jarum kompas dan jam telefon beku pada 18:44.",
+        "custom_taboo_rule": "Menghulurkan jamuan ghaib, syiling, atau barang pusaka hilang untuk mengikat mangsa dengan hutang roh; menjamah atau menyimpan pemberian akan memeterai kebinasaan anda.",
+        "custom_protocol": "Tolak pemberiannya secara sopan sebanyak tiga kali dengan tapak tangan terbuka dan kosong sebelum mengikat {anchor_fixture}."
+      },
+      "pl": {
+        "subtitle": "Zasłona Czasowa Ukrytej Wioski Bunian",
+        "form_label": "Iluzoryczny Bazar / Strefa Mirażu",
+        "appearance": "Złociście oświetlony zmierzchowy sad i tętniąca życiem niewidzialna wioska nakładająca się na miejski park, gdzie godzina wewnątrz równa się dniowi na zewnątrz.",
+        "sensory_omen": "Odległe tony gamelanu i woń kwiatów frangipani zastępują szum ulicy, podczas gdy kompas i zegar telefonu zamierają na 18:44.",
+        "lore_summary": "Zjawisko znane w Malezji i Archipelagu jako 'kena sorok' – przejście za niewidzialną zasłonę ludu Orang Bunian, gdzie zagubiony słyszy nawoływania ratowników tuż obok, lecz sam pozostaje niewidzialny, dopóki nie wywróci koszuli na lewą stronę lub nie odrzuci widmowych przysmaków.",
+        "furry_appearance_override": "Złociście oświetlony zmierzchowy sad i tętniąca życiem niewidzialna wioska nakładająca się na miejski park, gdzie godzina wewnątrz równa się dniowi na zewnątrz.",
+        "gore_omen_override": "Odległe tony gamelanu i woń kwiatów frangipani zastępują szum ulicy, podczas gdy kompas i zegar telefonu zamierają na 18:44.",
+        "custom_taboo_rule": "Oferuje widmowe potrawy, monety lub zguby, by spętać ofiary duchowym długiem; przyjęcie czegokolwiek pieczętuje twój los.",
+        "custom_protocol": "Trzykrotnie grzecznie odrzuć oferowany dar z otwartymi, pustymi dłońmi przed spętaniem {anchor_fixture}."
+      },
+      "zh": {
+        "display_name": "布尼安迷隐雾帷",
+        "subtitle": "隐村叠界时差迷雾",
+        "appearance": "笼罩金色暮光的果园与热闹无形甘榜重叠在寻常城市公园之上，帷幕内流逝一小时等同外界一日。",
+        "furry_appearance_override": "笼罩金色暮光的果园与热闹无形甘榜重叠在寻常城市公园之上，帷幕内流逝一小时等同外界一日。",
+        "sensory_omen": "街市喧嚣忽然化作远处甘美兰清音与鸡蛋花微风，指南针失灵、手机时钟定格在18:44。",
+        "gore_omen_override": "街市喧嚣忽然化作远处甘美兰清音与鸡蛋花微风，指南针失灵、手机时钟定格在18:44。",
+        "lore_summary": "马新与群岛俗称“鬼遮眼/被隐族藏匿（Kena Sorok）”——误入布尼安隐族帷幕的旅人明明听见搜救者近在咫尺却无法被看见，唯有将上衣反穿或婉拒幻宴方能脱身。",
+        "custom_taboo_rule": "会奉上幻象佳肴、钱币或遗失信物以缔结灵债；一旦收受或揣入怀中便万劫不复。",
+        "custom_protocol": "摊开空无一物的双掌，礼貌婉拒其馈赠三次，随后锚定并封印{anchor_fixture}。",
+        "form_label": "幻市 / 蜃景领域"
+      },
+      "de": {
+        "display_name": "Kabut Sorok Bunian",
+        "subtitle": "Der Zeitschleier des Verborgenen Dorfes",
+        "appearance": "Ein goldbeschienener Dämmerungshain und ein geschäftiges unsichtbares Kampung überlagern einen gewöhnlichen Stadtpark, in dem eine Stunde drinnen einem ganzen Tag draußen entspricht.",
+        "furry_appearance_override": "Ein goldbeschienener Dämmerungshain und ein geschäftiges unsichtbares Kampung überlagern einen gewöhnlichen Stadtpark, in dem eine Stunde drinnen einem ganzen Tag draußen entspricht.",
+        "sensory_omen": "Ferne Gamelan-Klänge und Frangipani-Brisen ersetzen den Straßenlärm, während Kompass und Handyuhr exakt bei 18:44 einfrieren.",
+        "gore_omen_override": "Ferne Gamelan-Klänge und Frangipani-Brisen ersetzen den Straßenlärm, während Kompass und Handyuhr exakt bei 18:44 einfrieren.",
+        "lore_summary": "In Malaysia und Nusantara als ‚kena sorok‘ bekannt: Wer den unsichtbaren Schleier der Orang Bunian übertritt, hört Suchende wenige Schritte entfernt, bleibt aber unsichtbar, bis er sein Hemd auf links dreht und jedes Geisterbankett ablehnt.",
+        "custom_taboo_rule": "Bietet Trugbild-Speisen, Münzen oder verlorene Andenken an, um Opfer in geistige Schuld zu binden; wer etwas annimmt oder einsteckt, besiegelt sein Schicksal.",
+        "custom_protocol": "Lehne das angebotene Geschenk dreimal höflich mit offenen, leeren Handflächen ab, bevor {anchor_fixture} gebunden wird.",
+        "form_label": "Illusorischer Basar / Trugbildzone"
+      }
+    }
+  }
+]

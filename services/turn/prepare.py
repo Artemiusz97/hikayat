@@ -8,7 +8,7 @@ import db
 from db import adb
 import game_engine
 import localization
-import scenario_data
+from content import scenario_data
 from mechanics.world.locations.seeds import get_detailed_node_props
 from models.llm_schemas import _coerce_prop_action, _coerce_target_prop_slug
 from typing import Any, Dict, List, Optional
@@ -23,6 +23,175 @@ def _safe_minute(val: Any, default: int = 480) -> int:
         return int(val)
     except (TypeError, ValueError):
         return default
+
+
+async def _find_first_child_npc_target(
+    session_obj: dict[str, Any] | None,
+    candidates: list[str] | tuple[str, ...],
+    char_id_val: int,
+    scen_str: str,
+) -> str | None:
+    """Returns the first candidate NPC name confirmed to be a child, batching DB fallbacks into one ReadUnitOfWork."""
+    clean_cands: List[str] = []
+    seen_cands: set[str] = set()
+    for cand in (candidates or ()):
+        clean_nm = str(cand or "").strip()
+        if not clean_nm:
+            continue
+        low_nm = clean_nm.lower()
+        if low_nm in seen_cands:
+            continue
+        seen_cands.add(low_nm)
+        clean_cands.append(clean_nm)
+    if not clean_cands:
+        return None
+
+    from mechanics.characters.rosters.roster_tags import (
+        age_group_from_numeric_age,
+        derive_age_group,
+        is_child_age_group,
+        normalize_age_group,
+    )
+
+    def _entry_explicit_age_group(entry: Any) -> str:
+        if not isinstance(entry, dict):
+            return ""
+        binfo = entry.get("basic_info") if isinstance(entry.get("basic_info"), dict) else {}
+        app_info = entry.get("appearance") if isinstance(entry.get("appearance"), dict) else {}
+        for cand in (entry.get("age_group"), binfo.get("age_group"), app_info.get("age_group")):
+            norm = normalize_age_group(cand)
+            if norm:
+                return norm
+        race_h = str(entry.get("race") or binfo.get("race") or "")
+        raw_race_h = str(entry.get("raw_race") or binfo.get("raw_race") or "")
+        for a_cand in (entry.get("age"), binfo.get("age")):
+            if a_cand not in (None, "", "None", "Unknown"):
+                inf = age_group_from_numeric_age(a_cand, race=race_h, raw_race=raw_race_h)
+                if inf:
+                    return inf
+        return ""
+
+    def _entry_derived_age_group(entry: Any) -> str:
+        if not isinstance(entry, dict):
+            return ""
+        binfo = entry.get("basic_info") if isinstance(entry.get("basic_info"), dict) else {}
+        role_h = str(entry.get("role") or entry.get("occupation") or binfo.get("role") or binfo.get("occupation") or "")
+        grade_h = str(entry.get("grade") or binfo.get("grade") or "")
+        if role_h or grade_h:
+            return derive_age_group(grade=grade_h, role=role_h, scen_key=scen_str)
+        return ""
+
+    all_mem_entries: List[dict[str, Any]] = []
+    all_mem_names: List[str] = []
+    if isinstance(session_obj, dict):
+        for list_key in ("current_npcs", "npcs_present", "party_npcs"):
+            for ent in (session_obj.get(list_key) or []):
+                if not isinstance(ent, dict):
+                    continue
+                all_mem_entries.append(ent)
+                nm_str = str(ent.get("name") or "").strip()
+                if nm_str:
+                    all_mem_names.append(nm_str)
+
+    token_cache: dict[str, set[str]] = {}
+    if all_mem_entries:
+        from content import namegen as _ng_child_chk
+        for ent in all_mem_entries:
+            e_name = str(ent.get("name") or "").strip()
+            if e_name and e_name not in token_cache:
+                token_cache[e_name] = {
+                    str(tok).strip().lower()
+                    for tok in _ng_child_chk.get_unique_person_tokens(e_name, peer_names=all_mem_names, min_len=2)
+                }
+
+    unresolved: List[tuple[int, str, str, str, str]] = []
+    first_mem_child_idx: int | None = None
+    for idx, clean_nm in enumerate(clean_cands):
+        low_nm = clean_nm.lower()
+        slug_nm = low_nm.replace(" ", "_")
+        mem_explicit = ""
+        mem_derived = ""
+        mem_is_child = False
+        for ent in all_mem_entries:
+            e_name = str(ent.get("name") or "").strip()
+            e_name_low = e_name.lower()
+            e_nid = str(ent.get("npc_id") or "").strip().lower()
+            is_tok_match = bool(e_name and low_nm and low_nm in token_cache.get(e_name, ()))
+            if e_name_low == low_nm or e_nid == slug_nm or e_nid == low_nm or is_tok_match:
+                exp_ag = _entry_explicit_age_group(ent)
+                if exp_ag:
+                    if is_child_age_group(exp_ag):
+                        mem_is_child = True
+                        break
+                    if not mem_explicit:
+                        mem_explicit = exp_ag
+                drv_ag = _entry_derived_age_group(ent)
+                if drv_ag == "child":
+                    mem_is_child = True
+                    break
+                if drv_ag and not mem_derived:
+                    mem_derived = drv_ag
+        if mem_is_child:
+            first_mem_child_idx = idx
+            break
+        if mem_explicit:
+            continue
+        unresolved.append((idx, clean_nm, low_nm, slug_nm, mem_derived))
+
+    sess_id_val = session_obj.get("id") if isinstance(session_obj, dict) else None
+    if sess_id_val and unresolved:
+        def _lookup_db_batch() -> dict[int, str]:
+            resolved_db: dict[int, str] = {}
+            with db.ReadUnitOfWork():
+                for idx, clean_nm, low_nm, slug_nm, _mem_drv in unresolved:
+                    c_hit = db.get_contact(int(sess_id_val), clean_nm, int(char_id_val or 0))
+                    if not c_hit and slug_nm != low_nm:
+                        c_hit = db.get_contact(int(sess_id_val), slug_nm, int(char_id_val or 0))
+                    wr_hit = db.get_world_roster_npc(int(sess_id_val), clean_nm)
+                    lb_hit = db.get_lorebook_entity(int(sess_id_val), clean_nm)
+                    found_ag = ""
+                    for rec in (c_hit, wr_hit, lb_hit):
+                        exp_ag = _entry_explicit_age_group(rec)
+                        if exp_ag:
+                            found_ag = exp_ag
+                            break
+                    if not found_ag:
+                        for rec in (c_hit, wr_hit, lb_hit):
+                            drv_ag = _entry_derived_age_group(rec)
+                            if drv_ag:
+                                found_ag = drv_ag
+                                break
+                    if found_ag:
+                        resolved_db[idx] = found_ag
+                        if is_child_age_group(found_ag):
+                            break
+            return resolved_db
+
+        db_ages = await adb(_lookup_db_batch)
+        for idx, clean_nm, _low_nm, _slug_nm, mem_derived in unresolved:
+            ag = db_ages.get(idx) or mem_derived
+            if ag and is_child_age_group(ag):
+                return clean_nm
+    else:
+        for _idx, clean_nm, _low_nm, _slug_nm, mem_derived in unresolved:
+            if mem_derived and is_child_age_group(mem_derived):
+                return clean_nm
+
+    if first_mem_child_idx is not None:
+        return clean_cands[first_mem_child_idx]
+    return None
+
+
+async def _is_target_npc_child(
+    session_obj: dict[str, Any] | None,
+    dp_name: str,
+    char_id_val: int,
+    scen_str: str,
+) -> bool:
+    """Determines whether a named target NPC is a child (strictly platonic boundary)."""
+    if not str(dp_name or "").strip():
+        return False
+    return bool(await _find_first_child_npc_target(session_obj, [dp_name], char_id_val, scen_str))
 
 
 def _safe_int(val: Any, default: int = 0) -> int:
@@ -129,6 +298,7 @@ async def _reconcile_client_direct_choice(
     combat_target: Optional[str],
     is_stealth_req: bool,
     req_intent: Optional[str] = None,
+    preloaded_inventory: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """
     Reconcile an untrusted HTTP client `direct_choice` dict against authoritative
@@ -221,14 +391,14 @@ async def _reconcile_client_direct_choice(
         for _sk_k in ("site_action", "site_id", "step_index", "use_ward", "ward_item_name"):
             cleaned.pop(_sk_k, None)
 
-    inventory = await adb(db.get_inventory, user_id) or []
+    inventory = list(preloaded_inventory) if preloaded_inventory is not None else (await adb(db.get_inventory, user_id) or [])
 
     # 2. Match against server-generated Tactical Combat Deck when enemies are present
     enemies = (session.get("nearby_enemies") if isinstance(session, dict) else None) or []
     active_enemies = [e for e in enemies if isinstance(e, dict) and int(e.get("hp", 1) or 0) > 0]
     if active_enemies:
         try:
-            from mechanics.narrative.choice_generator import generate_categorized_combat_actions
+            from mechanics.narrative.scene.choice_generator import generate_categorized_combat_actions
             target_e = None
             if combat_target:
                 target_e = next(
@@ -280,7 +450,7 @@ async def _reconcile_client_direct_choice(
                 sp_def = None
             else:
                 try:
-                    from mechanics.pacts import build_pact_spell_def, build_pact_spell_id, get_patron_by_id
+                    from mechanics.magic.pacts import build_pact_spell_def, build_pact_spell_id, get_patron_by_id
                     active_pacts_rec = await adb(db.get_player_active_pacts, int(session_id), int(user_id))
                     scen_rec = str((session or {}).get("scenario") or "anomalous_incursions")
                     cont_rec = list((session or {}).get("contained_anomalies_log") or []) if isinstance(session, dict) else []
@@ -298,8 +468,8 @@ async def _reconcile_client_direct_choice(
         else:
             sp_def = None
             try:
-                from mechanics.combat.spells.registry import get_spell
-                from mechanics.combat.spells.awakened_kits import get_actor_spell
+                from mechanics.magic.spells.registry import get_spell
+                from mechanics.magic.spells.awakened_kits import get_actor_spell
                 skill_prog = await adb(db.get_skill_progress, char)
                 sp_def = get_actor_spell(spell_id, skill_prog) or get_spell(spell_id)
             except Exception:
@@ -436,10 +606,7 @@ async def _reconcile_client_direct_choice(
             or (cleaned["item"].get("name") if isinstance(cleaned.get("item"), dict) else "")
             or ""
         ).strip()
-        try:
-            inv = await adb(db.get_inventory, user_id)
-        except Exception:
-            inv = []
+        inv = inventory
         matched_inv = None
         for _inv_row in (inv or []):
             if not isinstance(_inv_row, dict):
@@ -503,8 +670,8 @@ async def _reconcile_client_direct_choice(
             or bool(raw_dc.get("_pinned_dialogue_exit"))
         )
     ):
-        from mechanics.social.conversation_choices import build_pinned_leave_choice
-        from mechanics.world.mobility import get_session_dialogue_partners
+        from mechanics.social.conversation.conversation_choices import build_pinned_leave_choice
+        from mechanics.world.venues.mobility import get_session_dialogue_partners
         active_dps = get_session_dialogue_partners(session)
         if active_dps:
             exit_card = build_pinned_leave_choice(active_dps)
@@ -563,7 +730,7 @@ async def _reconcile_client_direct_choice(
                 matched_act_seed = _jseed
                 break
         if matched_act_seed is not None and matched_npc is not None:
-            from mechanics.social.activity_tags import get_activity_situational_dc_mod
+            from mechanics.social.conversation.activity_tags import get_activity_situational_dc_mod
             _a_stat = str(matched_act_seed.get("stat") or "CHA").strip().upper()
             _a_dc = max(5, min(8, int(matched_act_seed.get("dc") or 6)))
             _a_dc = max(5, min(8, _a_dc + get_activity_situational_dc_mod(matched_npc, "join_activity", raw_lbl)))
@@ -622,8 +789,8 @@ async def _reconcile_client_direct_choice(
                 ):
                     subj_k = str(f_row.get("subject_actor_key") or "").strip().lower().replace(" ", "_")
                     if subj_k:
-                        from mechanics.social import relationship_graph as _rg_ep
-                        from mechanics.social.epistemic_engine import _is_kin_roommate_or_best_friend
+                        from mechanics.social.relationships import relationship_graph as _rg_ep
+                        from mechanics.social.epistemic.epistemic_engine import _is_kin_roommate_or_best_friend
                         _ties = _rg_ep.get_ties(session_id, cand_tgt_k) if session_id else []
                         _contacts = db.get_contacts(session_id) if session_id else []
                         if _is_kin_roommate_or_best_friend(
@@ -688,7 +855,7 @@ async def _reconcile_client_direct_choice(
         and cleaned.get("site_id")
     ):
         try:
-            from mechanics.world.anomalous_sites import build_site_harvest_choices, build_site_puzzle_choices
+            from mechanics.world.anomalies.sites import build_site_harvest_choices, build_site_puzzle_choices
             _cur_day_s = int((session or {}).get("current_day", 1) or 1)
             _cur_min_s = _safe_minute((session or {}).get("current_minute"), 720)
             _cur_loc_s = str((session or {}).get("current_location") or "")
@@ -743,7 +910,7 @@ async def _reconcile_client_direct_choice(
         matched_pickup_raw = None
         matched_pickup_display = None
         try:
-            from mechanics.narrative.examine import _PICKABLE_PROP_KEYWORDS, _strip_item_tags
+            from mechanics.narrative.scene.examine import _PICKABLE_PROP_KEYWORDS, _strip_item_tags
 
             phys_pick = (
                 (session.get("physical_state") if isinstance(session, dict) else None)
@@ -817,7 +984,7 @@ async def _reconcile_client_direct_choice(
             None,
         )
         if _matched_act_npc is not None:
-            from mechanics.social.activity_tags import get_activity_situational_dc_mod
+            from mechanics.social.conversation.activity_tags import get_activity_situational_dc_mod
             enforced_req = max(
                 4,
                 min(20, enforced_req + get_activity_situational_dc_mod(_matched_act_npc, str(cleaned.get("intent") or raw_intent or ""), raw_lbl)),
@@ -825,7 +992,7 @@ async def _reconcile_client_direct_choice(
 
     inferred_stat = ""
     try:
-        from mechanics.narrative.intent import IntentCategory, classify_action_intent
+        from mechanics.narrative.scene.intent import IntentCategory, classify_action_intent
         parsed_intent = classify_action_intent(raw_lbl or "Act")
         p_cat = getattr(parsed_intent, "category", None)
         if p_cat in (
@@ -879,11 +1046,11 @@ async def prepare_and_roll_action(
     Single source of truth for pre-turn action classification, MP/Item/Gold deduction,
     NPC trait & intimate DC modifiers, and deterministic skill check rolling across Web and Discord.
     """
-    import skill_check
-    from mechanics.narrative.intent import classify_action_intent
-    from mechanics.world.mobility import get_session_dialogue_partners
-    from mechanics.combat.traits import get_combined_dc_modifiers
-    from mechanics.social.persona import calculate_intimate_action_dc_modifier
+    from mechanics.system import skill_check
+    from mechanics.narrative.scene.intent import classify_action_intent
+    from mechanics.world.venues.mobility import get_session_dialogue_partners
+    from mechanics.magic.traits import get_combined_dc_modifiers
+    from mechanics.intimacy import calculate_intimate_action_dc_modifier
 
     # Idempotency guard: if raw_pick is already a resolved action with a CheckResult, return it directly
     if (
@@ -1001,6 +1168,7 @@ async def prepare_and_roll_action(
     user_settings = _pre_bundle.get("settings") or {}
     check_mode = user_settings.get("debug_check_mode", "off")
     preloaded_inventory: Optional[List[Dict[str, Any]]] = _pre_bundle.get("inventory")
+    preloaded_factions: Optional[List[Dict[str, Any]]] = _pre_bundle.get("factions")
 
     chosen: Dict[str, Any] = {}
     classification: Dict[str, Any] = {}
@@ -1012,7 +1180,7 @@ async def prepare_and_roll_action(
     if choices is None and isinstance(session, dict):
         choices = session.get("choices") or []
     if isinstance(choices, list) and choices and isinstance(session, dict):
-        from mechanics.social.conversation_choices import (
+        from mechanics.social.conversation.conversation_choices import (
             ensure_active_dialogue_exit_choice,
             has_dialogue_exit_choice,
         )
@@ -1021,7 +1189,7 @@ async def prepare_and_roll_action(
 
     if (req_intent in ("use_item", "gift_offer") or req_item_id is not None) and not direct_choice and choice_index is None:
         from mechanics.combat import is_in_combat as _early_is_combat
-        from mechanics.combat.items.consumables import (
+        from mechanics.items.consumables import (
             classify_consumable_usage_mode,
             is_hostile_or_covert_consumable,
         )
@@ -1189,6 +1357,7 @@ async def prepare_and_roll_action(
                 combat_target=combat_target,
                 is_stealth_req=is_stealth_req,
                 req_intent=req_intent,
+                preloaded_inventory=inventory,
             )
         else:
             chosen = dict(direct_choice)
@@ -1235,7 +1404,7 @@ async def prepare_and_roll_action(
                     chosen.pop(_sk_k, None)
             if chosen.get("spell_id"):
                 try:
-                    from mechanics.combat.spells.registry import get_spell
+                    from mechanics.magic.spells.registry import get_spell
                     sp_def = get_spell(str(chosen["spell_id"]))
                     if isinstance(sp_def, dict) and sp_def.get("mp_cost") is not None:
                         chosen["mp_cost"] = int(sp_def["mp_cost"])
@@ -1396,7 +1565,7 @@ async def prepare_and_roll_action(
                 and not game_engine.get_active_enemies(session)
             ):
                 try:
-                    from mechanics.world.anomalous_sites import match_freeform_puzzle_action
+                    from mechanics.world.anomalies.sites import match_freeform_puzzle_action
                     _matched_site_free = await adb(
                         match_freeform_puzzle_action,
                         int(session["id"]),
@@ -1514,13 +1683,21 @@ async def prepare_and_roll_action(
     if session_id:
         try:
             from mechanics.world.locations.movement import is_movement_action
-            from mechanics.social.physical_state import find_player_actor_key, can_actor_travel_or_dual_wield
+            from mechanics.characters.physical_state import find_player_actor_key, can_actor_travel_or_dual_wield
             act_intent_low = str(chosen.get("intent") or req_intent or "").lower()
             is_break_attempt = act_intent_low in ("break_free", "companion_free") or any(
                 w in label_text.lower() for w in ("break free", "struggle", "slip out", "untie", "cut bonds", "cut my bonds")
             )
             if not is_break_attempt and (act_intent_low in ("movement", "travel", "fast_travel") or is_movement_action(label_text)):
-                phys_now = await adb(db.get_session_physical_state, session_id)
+                phys_now = (
+                    session["physical_state"]
+                    if (
+                        not _caller_supplied_session
+                        and isinstance(session, dict)
+                        and isinstance(session.get("physical_state"), dict)
+                    )
+                    else await adb(db.get_session_physical_state, session_id)
+                )
                 if phys_now and isinstance(phys_now.get("actors"), dict):
                     pk_now = find_player_actor_key(phys_now["actors"], party=[char], session_id=session_id)
                     p_actor_now = phys_now["actors"].get(pk_now) if pk_now else None
@@ -1536,7 +1713,7 @@ async def prepare_and_roll_action(
     _sleep_mode_chk = str(req_sleep_mode or chosen.get("sleep_mode") or "").strip().lower()
     _sleep_int_chk = str(chosen.get("intent") or req_intent or "").strip().lower()
     if _sleep_mode_chk in ("sleep", "nap") or _sleep_int_chk == "rest_sleep":
-        from mechanics.world.anomalous_sites.domain_rules import is_sleep_blocked_in_anomalous_zone
+        from mechanics.world.anomalies.sites.domain_rules import is_sleep_blocked_in_anomalous_zone
         _blocked_slp, _slp_reason = is_sleep_blocked_in_anomalous_zone(
             session_id=int(session_id or 0),
             location_name=str(session.get("current_location") or "") if isinstance(session, dict) else "",
@@ -1550,7 +1727,7 @@ async def prepare_and_roll_action(
     # ── Awakened Resonance 3-Pip Ultimate Gate, 0-MP Basic Strike & Entity Contracts ─
     chosen_spell_id = str(chosen.get("spell_id") or "").strip()
     if chosen_spell_id.startswith("spirit_summon_") and isinstance(session, dict) and session.get("id"):
-        from mechanics.combat.spells.spirit_court_perks import is_spirit_court_summon_spell_active
+        from mechanics.magic.spells.spirit_court_perks import is_spirit_court_summon_spell_active
         _sc_active = await adb(is_spirit_court_summon_spell_active, int(session["id"]), chosen_spell_id)
         if not _sc_active and not is_custom and enforce_explicit_mp:
             raise PermissionError("This Spirit Court summon requires Sworn Ally standing (90+).")
@@ -1562,7 +1739,7 @@ async def prepare_and_roll_action(
         mp_spent = 0
         sid_pact = int(session.get("id") or 0)
         if sid_pact and user_id:
-            from mechanics.pacts import build_pact_spell_id, compute_pact_cast_costs, get_patron_by_id
+            from mechanics.magic.pacts import build_pact_spell_id, compute_pact_cast_costs, get_patron_by_id
             active_pacts_pr = list(char.get("active_pacts") or [])
             if not active_pacts_pr:
                 active_pacts_pr = await adb(db.get_player_active_pacts, sid_pact, int(user_id))
@@ -1592,9 +1769,9 @@ async def prepare_and_roll_action(
                     "patron_name": matched_pat["canonical_name"],
                 }
     elif chosen_spell_id and isinstance(session, dict):
-        import scenario_data as _ts_sd
+        from content import scenario_data as _ts_sd
         if _ts_sd.is_anomalous_incursions_scenario(session.get("scenario", "")):
-            from mechanics.combat.spells.registry import get_spell as _ts_get_spell
+            from mechanics.magic.spells.registry import get_spell as _ts_get_spell
             from mechanics.combat.awakened_resonance import get_starting_encounter_pips
             _ts_sp = _ts_get_spell(chosen_spell_id)
             if isinstance(_ts_sp, dict) and _ts_sp.get("is_ultimate") and int(_ts_sp.get("pip_cost", 0) or 0) > 0:
@@ -1670,6 +1847,8 @@ async def prepare_and_roll_action(
                 item_was_consumed = True
 
     # ── Persona DC Modifiers ─────────────────────────────────────────
+    child_romance_blocked = False
+    child_blocked_npc = ""
     act_cat = str(chosen.get("action_category") or ("custom" if is_custom else "")).strip()
     deferred_dossier_discoveries: List[Dict[str, Any]] = []
 
@@ -1680,8 +1859,31 @@ async def prepare_and_roll_action(
         or chosen.get("target_npc")
         or (classification.get("target_npc") if is_custom else None)
     )
+    def _named_scene_npcs_in_label() -> List[str]:
+        if not isinstance(session, dict):
+            return []
+        scene_pool = [
+            str(n.get("name") or "").strip() if isinstance(n, dict) else str(n or "").strip()
+            for n in (session.get("current_npcs") or [])
+        ]
+        scene_pool = [nm for nm in scene_pool if nm and nm.lower() != "none"]
+        if not scene_pool:
+            return []
+        from content import namegen as _ng_scene_nm
+
+        act_lbl_sc = label_text.lower()
+        return [
+            nm for nm in scene_pool
+            if nm.lower() in act_lbl_sc
+            or any(
+                re.search(rf"\b{re.escape(tok)}\b", act_lbl_sc)
+                for tok in _ng_scene_nm.get_unique_person_tokens(nm, peer_names=scene_pool, min_len=2)
+            )
+        ]
+
+    _named_scene_matches = _named_scene_npcs_in_label()
     if not explicit_target:
-        import namegen
+        from content import namegen
         act_lbl = label_text.lower()
         named_dps = [
             dp for dp in sess_dp
@@ -1695,18 +1897,162 @@ async def prepare_and_roll_action(
         ]
         if len(named_dps) == 1:
             explicit_target = named_dps[0]
+        elif len(_named_scene_matches) == 1:
+            explicit_target = _named_scene_matches[0]
+
+    def _fallback_scene_npc_names() -> List[str]:
+        if not isinstance(session, dict):
+            return []
+        scene_pool = [
+            str(n.get("name") or "").strip() if isinstance(n, dict) else str(n or "").strip()
+            for n in (session.get("current_npcs") or [])
+        ]
+        scene_pool = [nm for nm in scene_pool if nm and nm.lower() != "none"]
+        if not scene_pool:
+            return []
+        return _named_scene_matches if _named_scene_matches else scene_pool
 
     target_candidates = [explicit_target] if explicit_target else list(sess_dp)
+    _chosen_intent_pre = str(chosen.get("intent") or (classification.get("intent") if is_custom else "") or "").strip().lower()
+    _chosen_sub_pre = str(chosen.get("sub_intent") or (classification.get("sub_intent") if is_custom else "") or "").strip().lower()
+    _rom_sub_intents = {
+        "kiss", "foreplay", "manual_give", "manual_receive", "manual_mutual",
+        "oral_give", "oral_receive", "oral_mutual", "intercourse",
+        "anal_give", "anal_receive", "anal_mutual", "date", "confession",
+    }
     is_romantic_attempt = (
-        act_cat in ("romantic_confession", "affection", "intimate_act")
+        act_cat in ("romantic_confession", "affection", "affection_touch", "intimate_act")
+        or _chosen_intent_pre in ("romantic_confession", "affection_touch", "intimate_act")
+        or _chosen_sub_pre in _rom_sub_intents
         or any(
             kw in label_text.lower()
             for kw in ("confess", "kiss", "flirt", "seduc", "intimate", "make out", "ask out", "romantic")
         )
     )
-    if target_candidates and isinstance(session, dict) and session.get("id") and (
-        stat not in ("NONE", "FREE", "ITEM") or is_romantic_attempt
-    ):
+    if _named_scene_matches:
+        _pre_raw_cands = list(_named_scene_matches)
+        if explicit_target and explicit_target.strip().lower() not in {x.strip().lower() for x in _pre_raw_cands}:
+            _pre_raw_cands.append(explicit_target)
+        _pre_child_cands = _pre_raw_cands
+    else:
+        _pre_child_cands = target_candidates or (_fallback_scene_npc_names() if is_romantic_attempt else [])
+    if is_romantic_attempt and _pre_child_cands:
+        _scen_pre = str(session.get("scenario") or "fantasy") if isinstance(session, dict) else "fantasy"
+        _cid_pre = int(char.get("id") or 0) if isinstance(char, dict) else 0
+        _blocked_pre = await _find_first_child_npc_target(
+            session if isinstance(session, dict) else None,
+            _pre_child_cands,
+            _cid_pre,
+            _scen_pre,
+        )
+        if _blocked_pre:
+            child_romance_blocked = True
+            child_blocked_npc = _blocked_pre
+        if child_romance_blocked:
+            is_romantic_attempt = False
+            act_cat = "dialogue"
+            stat = "NONE"
+            req_val = 0
+    fetched_contacts_by_low: Dict[str, Optional[Dict[str, Any]]] = {}
+    _should_fetch_contacts = bool(
+        not child_romance_blocked
+        and target_candidates
+        and isinstance(session, dict)
+        and session.get("id")
+        and (stat not in ("NONE", "FREE", "ITEM") or is_romantic_attempt)
+    )
+    _should_fetch_partners = bool(_should_fetch_contacts and is_romantic_attempt and stat not in ("NONE", "FREE", "ITEM"))
+    _primary_dp_social = str(target_candidates[0] or "").strip() if target_candidates else ""
+    _should_fetch_composure = bool(
+        isinstance(session, dict)
+        and session.get("id")
+        and stat not in ("NONE", "FREE", "ITEM")
+        and _primary_dp_social
+        and (
+            sess_dp
+            or act_cat in ("dialogue", "romantic_confession", "social_invite", "affection", "disclosure_inquiry")
+            or is_custom
+        )
+    )
+    _should_fetch_topics = bool(_should_fetch_composure and is_custom)
+    _social_partners_by_low: Dict[str, Any] = {}
+    _comp_ts_bundle: Optional[Dict[str, Any]] = None
+    _topic_map_bundle: Dict[str, Any] = {}
+    _soc_bundle_err: Optional[Exception] = None
+
+    if _should_fetch_contacts or _should_fetch_composure:
+        _soc_sid = int(session["id"])
+        _soc_cid = int((char or {}).get("id") or 0)
+        _soc_scen = str(session.get("scenario") or "fantasy")
+        _cur_day_bundle = int(session.get("current_day") or 1)
+        _cur_min_bundle = _safe_minute(session.get("current_minute"), 480)
+
+        def _load_social_target_bundle() -> tuple[Dict[str, Any], Dict[str, Any], Optional[Dict[str, Any]], Dict[str, Any], Optional[Exception]]:
+            c_map: Dict[str, Any] = {}
+            p_map: Dict[str, Any] = {}
+            comp_res: Optional[Dict[str, Any]] = None
+            t_res: Dict[str, Any] = {}
+            soc_err: Optional[Exception] = None
+            unenriched_targets: list[tuple[str, str, str]] = []
+            with db.ReadUnitOfWork():
+                if _should_fetch_contacts:
+                    for dp_name in target_candidates:
+                        if not dp_name:
+                            continue
+                        dp_low_k = str(dp_name).strip().lower()
+                        dp_slug_k = dp_low_k.replace(" ", "_")
+                        c_hit = db.get_contact(_soc_sid, dp_slug_k, _soc_cid)
+                        c_map[dp_low_k] = c_hit
+                        c_map[dp_slug_k] = c_hit
+                        if (
+                            isinstance(c_hit, dict)
+                            and not c_hit.get("household_id")
+                            and not (c_hit.get("relations") or {}).get("family")
+                        ):
+                            unenriched_targets.append((dp_name, dp_low_k, dp_slug_k))
+                        if _should_fetch_partners:
+                            try:
+                                from mechanics.social.relationships import relationship_graph as _soc_rg
+                                p_map[dp_low_k] = _soc_rg.get_current_partner(_soc_sid, _soc_rg.canonical_person_key(dp_name))
+                            except Exception:
+                                p_map[dp_low_k] = None
+                if _should_fetch_composure:
+                    try:
+                        from mechanics.social.conversation import pacing as _soc_pacing
+                        comp_res = _soc_pacing.sync_and_get_composure(
+                            _soc_sid,
+                            _primary_dp_social,
+                            current_day=_cur_day_bundle,
+                            current_minute=_cur_min_bundle,
+                            scenario=_soc_scen,
+                        )
+                        if _should_fetch_topics:
+                            t_res = db.get_social_topic_states(_soc_sid, _soc_cid, _primary_dp_social) or {}
+                    except Exception as _sb_err:
+                        soc_err = _sb_err
+            if unenriched_targets:
+                with db.UnitOfWork():
+                    for dp_name, dp_low_k, dp_slug_k in unenriched_targets:
+                        c_fresh = db.get_contact(_soc_sid, dp_slug_k, _soc_cid)
+                        c_map[dp_low_k] = c_fresh
+                        c_map[dp_slug_k] = c_fresh
+                        if _should_fetch_partners:
+                            try:
+                                from mechanics.social.relationships import relationship_graph as _soc_rg
+                                p_map[dp_low_k] = _soc_rg.get_current_partner(_soc_sid, _soc_rg.canonical_person_key(dp_name))
+                            except Exception:
+                                p_map[dp_low_k] = None
+            return c_map, p_map, comp_res, t_res, soc_err
+
+        (
+            fetched_contacts_by_low,
+            _social_partners_by_low,
+            _comp_ts_bundle,
+            _topic_map_bundle,
+            _soc_bundle_err,
+        ) = await adb(_load_social_target_bundle)
+
+    if _should_fetch_contacts:
         _pl_app = char.get("appearance") or {}
         if isinstance(_pl_app, str):
             try:
@@ -1716,7 +2062,7 @@ async def prepare_and_roll_action(
         _pl_app_dict = _pl_app if isinstance(_pl_app, dict) else {}
         for dp_name in target_candidates:
             if dp_name:
-                c_rec = await adb(db.get_contact, session["id"], str(dp_name).lower().replace(" ", "_"), char.get("id", 0))
+                c_rec = fetched_contacts_by_low.get(str(dp_name).strip().lower())
                 if c_rec:
                     if stat not in ("NONE", "FREE", "ITEM"):
                         c_traits = c_rec.get("unlocked_traits") or c_rec.get("traits") or []
@@ -1753,7 +2099,7 @@ async def prepare_and_roll_action(
                             _room_npcs = session.get("npcs_present") or session.get("current_npcs") or []
                             _t_lows = {str(t or "").strip().lower() for t in target_candidates if t}
                             _pl_low_nm = str(char.get("name") or "").strip().lower()
-                            from mechanics.social.physical_state import is_erotic_intimate_contact
+                            from mechanics.characters.physical_state import is_erotic_intimate_contact
                             _is_active_int = bool(_exc_s.get("active")) or is_erotic_intimate_contact(str(_phys_s.get("intimate_contact") or ""))
                             _co_partner_lows = set(_t_lows)
                             if _is_active_int:
@@ -1789,9 +2135,9 @@ async def prepare_and_roll_action(
                                 shared_intimate_count=_c_shared_cnt,
                                 is_hostile=_c_is_hostile,
                             )
-                        from scenario_data import is_nsfw_scenario as _is_nsfw_prep
+                        from content.scenario_data import is_nsfw_scenario as _is_nsfw_prep
                         if _is_nsfw_prep(str(session.get("scenario") or "fantasy")) and (is_romantic_attempt or _is_active_int if stat not in ("NONE", "FREE", "ITEM") else is_romantic_attempt):
-                            from mechanics.social.persona import (
+                            from mechanics.intimacy import (
                                 get_erotic_openness_label,
                                 match_act_preferences,
                                 match_desires_and_kinks,
@@ -1827,7 +2173,7 @@ async def prepare_and_roll_action(
                                     "discovery_source": "intimacy",
                                 })
                         if is_romantic_attempt:
-                            from mechanics.social.persona import evaluate_height_preference
+                            from mechanics.intimacy import evaluate_height_preference
                             _h_eval = evaluate_height_preference(
                                 _pl_app_dict,
                                 app_rec,
@@ -1852,106 +2198,89 @@ async def prepare_and_roll_action(
                                 })
                 if is_romantic_attempt and stat not in ("NONE", "FREE", "ITEM"):
                     try:
-                        from mechanics.social import relationship_graph as rg
-                        curr_p = await adb(rg.get_current_partner, session["id"], rg.canonical_person_key(dp_name))
+                        from mechanics.social.relationships import relationship_graph as rg
+                        curr_p = _social_partners_by_low.get(str(dp_name).strip().lower())
                         if curr_p and not rg.is_player_person_key(curr_p.get("person_key")):
                             req_val += 3
                     except Exception:
                         pass
 
-    if isinstance(session, dict) and session.get("id") and stat not in ("NONE", "FREE", "ITEM") and target_candidates:
-        _primary_dp = str(target_candidates[0] or "").strip()
-        if _primary_dp and (
-            sess_dp
-            or act_cat in ("dialogue", "romantic_confession", "social_invite", "affection", "disclosure_inquiry")
-            or is_custom
-        ):
-            try:
-                from mechanics.social import pacing as _ts_pacing
-                from mechanics.social.conversation_choices import _infer_social_category_from_choice
-                _cur_day_ts = int(session.get("current_day") or 1)
-                _cur_min_ts = _safe_minute(session.get("current_minute"), 480)
-                _comp_ts = await adb(
-                    lambda: _ts_pacing.sync_and_get_composure(
-                        int(session["id"]),
-                        _primary_dp,
-                        current_day=_cur_day_ts,
-                        current_minute=_cur_min_ts,
-                        scenario=str(session.get("scenario") or "fantasy"),
-                    )
-                )
-                _, _mood_dc_mod = _ts_pacing.derive_mood_and_dc_mod(
-                    int(_comp_ts.get("current_composure", 100)),
-                    int(_comp_ts.get("max_composure", 100)),
-                    str(_comp_ts.get("composure_state") or "composed"),
-                    clear_the_air_required=bool(int(_comp_ts.get("clear_the_air_required") or 0) == 1),
-                )
-                if is_custom or not chosen.get("_seed_reconciled"):
-                    req_val += int(_mood_dc_mod or 0)
-                    if (
-                        int(_comp_ts.get("current_composure", 100)) <= 0
-                        and _ts_pacing.is_composure_locked_out(_comp_ts, _cur_day_ts, _cur_min_ts)
-                        and str(_comp_ts.get("composure_state") or "") == "cold_shoulder"
-                    ):
-                        req_val += 3
+    if _should_fetch_composure:
+        try:
+            if _soc_bundle_err is not None:
+                raise _soc_bundle_err
+            from mechanics.social.conversation import pacing as _ts_pacing
+            from mechanics.social.conversation.conversation_choices import _infer_social_category_from_choice
+            _cur_day_ts = int(session.get("current_day") or 1)
+            _cur_min_ts = _safe_minute(session.get("current_minute"), 480)
+            _comp_ts = _comp_ts_bundle or {}
+            _, _mood_dc_mod = _ts_pacing.derive_mood_and_dc_mod(
+                int(_comp_ts.get("current_composure", 100)),
+                int(_comp_ts.get("max_composure", 100)),
+                str(_comp_ts.get("composure_state") or "composed"),
+                clear_the_air_required=bool(int(_comp_ts.get("clear_the_air_required") or 0) == 1),
+            )
+            if is_custom or not chosen.get("_seed_reconciled"):
+                req_val += int(_mood_dc_mod or 0)
+                if (
+                    int(_comp_ts.get("current_composure", 100)) <= 0
+                    and _ts_pacing.is_composure_locked_out(_comp_ts, _cur_day_ts, _cur_min_ts)
+                    and str(_comp_ts.get("composure_state") or "") == "cold_shoulder"
+                ):
+                    req_val += 3
 
-                if is_custom:
-                    _lbl_c = label_text.lower()
-                    _inf_cat = str(chosen.get("category") or "").strip().lower() or _infer_social_category_from_choice({"label": label_text})
-                    chosen["category"] = _inf_cat
-                    if any(w in _lbl_c for w in ("insult", "mock", "humiliate", "belittle", "sneer", "pathetic", "worthless", "trash")):
-                        chosen["is_cruel"] = True
-                    if mp_cost > 0 and any(w in _lbl_c for w in ("charm", "mind", "telepath", "hypno", "compel", "glamour", "suggest")):
-                        chosen["is_covert_ability"] = True
+            if is_custom:
+                _lbl_c = label_text.lower()
+                _inf_cat = str(chosen.get("category") or "").strip().lower() or _infer_social_category_from_choice({"label": label_text})
+                chosen["category"] = _inf_cat
+                if any(w in _lbl_c for w in ("insult", "mock", "humiliate", "belittle", "sneer", "pathetic", "worthless", "trash")):
+                    chosen["is_cruel"] = True
+                if mp_cost > 0 and any(w in _lbl_c for w in ("charm", "mind", "telepath", "hypno", "compel", "glamour", "suggest")):
+                    chosen["is_covert_ability"] = True
 
-                    _cid_ts = int((char or {}).get("id") or 0)
-                    _t_map = await adb(
-                        db.get_social_topic_states,
+                _cid_ts = int((char or {}).get("id") or 0)
+                _t_map = _topic_map_bundle
+                _kw_map = {
+                    "work_calling": ("work", "job", "duty", "duties", "club", "career", "calling", "profession"),
+                    "passions_likes": ("like", "likes", "hobby", "hobbies", "passion", "favorite", "enjoy"),
+                    "pet_peeves": ("dislike", "dislikes", "hate", "annoy", "pet peeve"),
+                    "daily_routine": ("schedule", "routine", "usual", "hang out", "where do you"),
+                    "family_roots": ("family", "hometown", "parents", "sibling", "brother", "sister", "childhood"),
+                }
+                _matched_locked_tid = ""
+                for _tid_cand, _tr in (_t_map or {}).items():
+                    if _ts_pacing.is_topic_available(
                         int(session["id"]),
                         _cid_ts,
-                        _primary_dp,
-                    )
-                    _kw_map = {
-                        "work_calling": ("work", "job", "duty", "duties", "club", "career", "calling", "profession"),
-                        "passions_likes": ("like", "likes", "hobby", "hobbies", "passion", "favorite", "enjoy"),
-                        "pet_peeves": ("dislike", "dislikes", "hate", "annoy", "pet peeve"),
-                        "daily_routine": ("schedule", "routine", "usual", "hang out", "where do you"),
-                        "family_roots": ("family", "hometown", "parents", "sibling", "brother", "sister", "childhood"),
-                    }
-                    _matched_locked_tid = ""
-                    for _tid_cand, _tr in (_t_map or {}).items():
-                        if _ts_pacing.is_topic_available(
-                            int(session["id"]),
-                            _cid_ts,
-                            _primary_dp,
-                            _tid_cand,
-                            current_day=_cur_day_ts,
-                            current_minute=_cur_min_ts,
-                            preloaded_states=_t_map,
-                        ):
-                            continue
-                        _slug = _tid_cand.split(":", 1)[1] if ":" in _tid_cand else _tid_cand
-                        if (
-                            (chosen.get("topic_id") and str(chosen["topic_id"]) == _tid_cand)
-                            or (_slug in _kw_map and any(kw in _lbl_c for kw in _kw_map[_slug]))
-                            or (_tid_cand.startswith(f"{_inf_cat}:") and str(_tr.get("last_outcome") or "") in ("fail", "crit_fail"))
-                        ):
-                            _matched_locked_tid = _tid_cand
-                            break
-                    if _matched_locked_tid:
-                        chosen["_topic_locked_attempt"] = True
-                        chosen["topic_id"] = _matched_locked_tid
-                        req_val += 2
-                    elif not chosen.get("topic_id"):
-                        chosen["topic_id"] = f"{_inf_cat}:custom_chat"
-                    req_val = max(3, min(15, req_val))
-            except Exception as _soc_m_err:
-                log.debug("Social custom metering skipped: %s", _soc_m_err)
+                        _primary_dp_social,
+                        _tid_cand,
+                        current_day=_cur_day_ts,
+                        current_minute=_cur_min_ts,
+                        preloaded_states=_t_map,
+                    ):
+                        continue
+                    _slug = _tid_cand.split(":", 1)[1] if ":" in _tid_cand else _tid_cand
+                    if (
+                        (chosen.get("topic_id") and str(chosen["topic_id"]) == _tid_cand)
+                        or (_slug in _kw_map and any(kw in _lbl_c for kw in _kw_map[_slug]))
+                        or (_tid_cand.startswith(f"{_inf_cat}:") and str(_tr.get("last_outcome") or "") in ("fail", "crit_fail"))
+                    ):
+                        _matched_locked_tid = _tid_cand
+                        break
+                if _matched_locked_tid:
+                    chosen["_topic_locked_attempt"] = True
+                    chosen["topic_id"] = _matched_locked_tid
+                    req_val += 2
+                elif not chosen.get("topic_id"):
+                    chosen["topic_id"] = f"{_inf_cat}:custom_chat"
+                req_val = max(3, min(15, req_val))
+        except Exception as _soc_m_err:
+            log.debug("Social custom metering skipped: %s", _soc_m_err)
 
     _domain_stat_bonus = 0
     if isinstance(session, dict) and session.get("id") and stat not in ("NONE", "FREE", "ITEM") and req_val > 0:
         try:
-            from mechanics.world.world_events.modifiers import (
+            from mechanics.world.events.modifiers import (
                 compute_event_dc_modifier,
                 compute_rumor_defensive_dc,
             )
@@ -1967,13 +2296,13 @@ async def prepare_and_roll_action(
         except Exception as _we_dc_err:
             log.debug("World event DC modifier skipped: %s", _we_dc_err)
         try:
-            import scenario_data as _ts_pact_sd
+            from content import scenario_data as _ts_pact_sd
             if (
                 not bool(session.get("nearby_enemies"))
                 and _ts_pact_sd.is_anomalous_incursions_scenario(session.get("scenario", ""))
                 and user_id
             ):
-                from mechanics.pacts import compute_pact_field_dc_modifier
+                from mechanics.magic.pacts import compute_pact_field_dc_modifier
                 _pacts_dc = list(char.get("active_pacts") or [])
                 if not _pacts_dc:
                     _pacts_dc = await adb(db.get_player_active_pacts, int(session["id"]), int(user_id))
@@ -1988,9 +2317,9 @@ async def prepare_and_roll_action(
         except Exception as _pact_dc_err:
             log.debug("Pact field DC modifier skipped: %s", _pact_dc_err)
         try:
-            import scenario_data as _ts_dom_sd
+            from content import scenario_data as _ts_dom_sd
             if _ts_dom_sd.is_anomalous_incursions_scenario(session.get("scenario", "")):
-                from mechanics.world.anomalous_sites import compute_domain_skill_check_modifiers
+                from mechanics.world.anomalies.sites import compute_domain_skill_check_modifiers
                 _dom_chk = await adb(
                     compute_domain_skill_check_modifiers,
                     int(session["id"]),
@@ -2007,7 +2336,7 @@ async def prepare_and_roll_action(
 
     if isinstance(chosen, dict) and (chosen.get("intent") == "break_the_news" or chosen.get("_is_break_the_news")):
         try:
-            from mechanics.world.world_events.social_hooks import record_break_the_news_gossip
+            from mechanics.world.events.social_hooks import record_break_the_news_gossip
             _btn_npc = str(explicit_target or (target_candidates[0] if target_candidates else "")).strip()
             if _btn_npc and isinstance(session, dict) and session.get("id"):
                 await adb(
@@ -2037,29 +2366,36 @@ async def prepare_and_roll_action(
                     break
         if _etq_target:
             try:
-                from mechanics.social.hierarchy import (
+                from mechanics.social.factions.hierarchy import (
                     classify_player_etiquette_intent as _ts_classify_etq,
                     resolve_deference_protocol as _ts_resolve_proto,
                 )
 
                 def _resolve_etiquette_bundle() -> dict | None:
-                    _factions_e: list = []  # always fresh: _cached_factions may be from a previous turn
+                    _factions_e: list = list(preloaded_factions) if preloaded_factions is not None else []
                     _lore_ppl_e: list = []
                     _contact_e: dict | None = None
                     _ties_e: list = []
                     _sid_e = int(session.get("id") or 0)
+                    _etq_low = _etq_target.strip().lower()
+                    _etq_slug = _etq_low.replace(" ", "_")
                     if _sid_e:
                         with db.ReadUnitOfWork():
-                            if not _factions_e:
+                            if preloaded_factions is None:
                                 _factions_e = db.get_factions(_sid_e) or []
                             _lore_ppl_e = (db.get_lorebook(_sid_e).get("person") or [])
                             _cid_e = int((char or {}).get("id") or 0)
-                            _contact_e = db.get_contact(_sid_e, _etq_target, _cid_e) or db.get_contact(
-                                _sid_e, _etq_target.lower().replace(" ", "_"), _cid_e
-                            )
+                            if _etq_low in fetched_contacts_by_low:
+                                _contact_e = fetched_contacts_by_low[_etq_low]
+                            elif _etq_slug in fetched_contacts_by_low:
+                                _contact_e = fetched_contacts_by_low[_etq_slug]
+                            else:
+                                _contact_e = db.get_contact(_sid_e, _etq_target, _cid_e) or db.get_contact(
+                                    _sid_e, _etq_slug, _cid_e
+                                )
                             try:
-                                from mechanics.social import relationship_graph as _rg_e
-                                _ties_e = _rg_e.get_ties(_sid_e, _etq_target.lower().replace(" ", "_")) or []
+                                from mechanics.social.relationships import relationship_graph as _rg_e
+                                _ties_e = _rg_e.get_ties(_sid_e, _etq_slug) or []
                             except Exception:
                                 _ties_e = []
                     _stage_e = session.get("pre_turn_stage_npcs") or session.get("current_npcs") or []
@@ -2122,8 +2458,8 @@ async def prepare_and_roll_action(
     # ── Urgent Schedule Departure Hurry & Stage 2 Custom Auto-Fail ───────
     stage2_custom_auto_fail = False
     if target_candidates and isinstance(session, dict):
-        from mechanics.social.conversation_choices import get_npc_departure_states, is_convince_stay_action
-        from mechanics.narrative.intent import is_conversational_exit
+        from mechanics.social.conversation.conversation_choices import get_npc_departure_states, is_convince_stay_action
+        from mechanics.narrative.scene.intent import is_conversational_exit
         dep_states = get_npc_departure_states(session)
         if dep_states:
             for dp_name in target_candidates:
@@ -2202,8 +2538,11 @@ async def prepare_and_roll_action(
         _sc_stat_bonus = 0
         if isinstance(session, dict) and session.get("id"):
             try:
-                from mechanics.combat.spells.spirit_court_perks import get_spirit_court_stat_bonuses
-                _sc_bonuses_chk = await adb(get_spirit_court_stat_bonuses, int(session["id"]))
+                from mechanics.magic.spells.spirit_court_perks import get_spirit_court_stat_bonuses
+                if preloaded_factions is not None:
+                    _sc_bonuses_chk = get_spirit_court_stat_bonuses(int(session["id"]), preloaded_factions=preloaded_factions)
+                else:
+                    _sc_bonuses_chk = await adb(get_spirit_court_stat_bonuses, int(session["id"]))
                 _sc_stat_bonus = int(_sc_bonuses_chk.get(stat, 0) or 0)
             except Exception:
                 _sc_stat_bonus = 0
@@ -2275,6 +2614,44 @@ async def prepare_and_roll_action(
     if act_intent == "dialogue_exit":
         act_ends_dialogue = True
 
+    if not child_romance_blocked and (
+        act_intent in ("romantic_confession", "affection_touch", "intimate_act")
+        or act_cat in ("romantic_confession", "affection", "affection_touch", "intimate_act")
+        or str(act_sub_intent or "").strip().lower() in _rom_sub_intents
+    ):
+        _post_named = _named_scene_npcs_in_label()
+        if act_target:
+            _post_cands = [act_target]
+            for _nm_p in _post_named:
+                if _nm_p.strip().lower() != str(act_target).strip().lower():
+                    _post_cands.append(_nm_p)
+        elif _post_named:
+            _post_cands = list(_post_named)
+        else:
+            _post_cands = target_candidates or _fallback_scene_npc_names()
+        _scen_post = str(session.get("scenario") or "fantasy") if isinstance(session, dict) else "fantasy"
+        _cid_post = int(char.get("id") or 0) if isinstance(char, dict) else 0
+        _blocked_post = await _find_first_child_npc_target(
+            session if isinstance(session, dict) else None,
+            _post_cands,
+            _cid_post,
+            _scen_post,
+        )
+        if _blocked_post:
+            child_romance_blocked = True
+            child_blocked_npc = _blocked_post
+    if child_romance_blocked:
+        act_cat = "dialogue"
+        act_intent = "general_action"
+        act_sub_intent = ""
+        stat = "NONE"
+        req_val = 0
+        rate = 0
+        res = skill_check.CheckResult(
+            chance=0, roll=100.0, tier="fail", tier_label="Blocked", succeeded=False, requirement=0
+        )
+        deferred_dossier_discoveries.clear()
+
     resolved_intent = {
         "intent": act_intent,
         "sub_intent": act_sub_intent,
@@ -2320,14 +2697,31 @@ async def prepare_and_roll_action(
                 if isinstance(comp, dict):
                     stealth_party.append((comp, []))
         actor_inventory: list | None = None
-        if session.get("id"):
+        _t_order_sp = session.get("turn_order")
+        _is_solo_stealth_party = False
+        if (
+            str(session.get("mode") or "").strip().lower() == "solo"
+            and preloaded_inventory is not None
+            and isinstance(_t_order_sp, list)
+            and len(_t_order_sp) == 1
+        ):
             try:
-                party_chars = await adb(db.get_session_characters, session["id"])
-                inv_by_cid = (
-                    await adb(db.get_inventories_for_characters, party_chars)
-                    if party_chars
-                    else {}
-                )
+                _is_solo_stealth_party = int(_t_order_sp[0]) == int(user_id)
+            except (TypeError, ValueError):
+                _is_solo_stealth_party = False
+        if _is_solo_stealth_party and preloaded_inventory is not None:
+            actor_inventory = list(preloaded_inventory)
+        elif session.get("id"):
+            try:
+                _sp_sid = int(session["id"])
+
+                def _load_stealth_party_bundle() -> tuple[list[dict[str, Any]], dict[int, list[dict[str, Any]]]]:
+                    with db.ReadUnitOfWork():
+                        p_chars = db.get_session_characters(_sp_sid) or []
+                        inv_map = db.get_inventories_for_characters(p_chars) if p_chars else {}
+                        return list(p_chars), inv_map
+
+                party_chars, inv_by_cid = await adb(_load_stealth_party_bundle)
                 for m_char in (party_chars or []):
                     if not isinstance(m_char, dict):
                         continue
@@ -2546,17 +2940,20 @@ async def prepare_and_roll_action(
         "use_ward": bool(chosen.get("use_ward")),
         "ward_item_name": str(chosen.get("ward_item_name") or ""),
         "_deferred_dossier_discoveries": deferred_dossier_discoveries,
+        "_child_romance_blocked": child_romance_blocked,
+        "_child_romance_blocked_npc": child_blocked_npc,
     })
     if isinstance(_etiquette_eval, dict):
         action["_etiquette_eval"] = dict(_etiquette_eval)
     if not action.get("active_recall") and isinstance(session, dict) and session.get("id") and label_text:
         from game_engine.turn.generation import extract_deterministic_recall_query
-        from db.memory import active_recall_search
+        from db.sessions.memory import active_recall_search
         _rc_sid = session["id"]
 
         def _run_direct_choice_recall():
-            rq = extract_deterministic_recall_query(label_text, session_id=_rc_sid)
-            return active_recall_search(_rc_sid, rq) if rq else None
+            with db.ReadUnitOfWork():
+                rq = extract_deterministic_recall_query(label_text, session_id=_rc_sid)
+                return active_recall_search(_rc_sid, rq) if rq else None
 
         recall_hits = await adb(_run_direct_choice_recall)
         if recall_hits:

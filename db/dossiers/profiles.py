@@ -7,7 +7,7 @@ import sqlite3
 import time
 from typing import Any, Optional
 
-from ..core import get_conn
+from ..core import get_conn, uow_cache_get, uow_cache_set, uow_fast_copy
 
 _log = logging.getLogger(__name__)
 
@@ -126,9 +126,18 @@ def _enrich_dossier_dict(row: sqlite3.Row | dict | None) -> dict | None:
 
 
 def get_campaign_spine(session_id: int, conn: Optional[sqlite3.Connection] = None) -> dict | None:
+    cache_key = ("campaign_spine", int(session_id or 0))
+    if session_id:
+        hit, cached = uow_cache_get(cache_key, conn=conn)
+        if hit:
+            return uow_fast_copy(cached)
+
     def _run(c: sqlite3.Connection) -> dict | None:
         row = c.execute("SELECT * FROM campaign_spines WHERE session_id = ?", (session_id,)).fetchone()
-        return _enrich_spine_dict(row)
+        res = _enrich_spine_dict(row)
+        if session_id:
+            uow_cache_set(cache_key, uow_fast_copy(res), conn=c)
+        return res
 
     if conn is not None:
         return _run(conn)
@@ -225,17 +234,20 @@ def get_quest_dossier(
     quest_id: str,
     conn: Optional[sqlite3.Connection] = None,
 ) -> dict | None:
-    def _run(c: sqlite3.Connection) -> dict | None:
-        row = c.execute(
-            "SELECT * FROM quest_dossiers WHERE session_id = ? AND quest_id = ?",
-            (session_id, quest_id),
-        ).fetchone()
-        return _enrich_dossier_dict(row)
+    if not session_id or not quest_id:
+        return None
+    sid = int(session_id)
+    qid = str(quest_id)
+    cache_key = ("quest_dossier", sid, qid)
+    hit, cached = uow_cache_get(cache_key, conn=conn)
+    if hit:
+        return uow_fast_copy(cached)
 
-    if conn is not None:
-        return _run(conn)
-    with get_conn() as c:
-        return _run(c)
+    for d_item in get_session_quest_dossiers(sid, conn=conn):
+        if str(d_item.get("quest_id") or "") == qid:
+            return d_item
+    uow_cache_set(cache_key, None, conn=conn)
+    return None
 
 
 def get_session_quest_dossiers(
@@ -243,18 +255,39 @@ def get_session_quest_dossiers(
     status_stage: Optional[str] = None,
     conn: Optional[sqlite3.Connection] = None,
 ) -> list[dict]:
-    def _run(c: sqlite3.Connection) -> list[dict]:
+    if not session_id:
+        return []
+    sid = int(session_id)
+    full_key = ("session_quest_dossiers", sid, "")
+    hit_full, cached_full = uow_cache_get(full_key, conn=conn)
+    if hit_full:
         if status_stage:
-            rows = c.execute(
-                "SELECT * FROM quest_dossiers WHERE session_id = ? AND status_stage = ? ORDER BY id ASC",
-                (session_id, status_stage),
-            ).fetchall()
-        else:
-            rows = c.execute(
-                "SELECT * FROM quest_dossiers WHERE session_id = ? ORDER BY id ASC",
-                (session_id,),
-            ).fetchall()
-        return [d for r in rows if (d := _enrich_dossier_dict(r)) is not None]
+            return [
+                uow_fast_copy(d)
+                for d in cached_full
+                if str(d.get("status_stage") or "") == str(status_stage)
+            ]
+        return uow_fast_copy(cached_full)
+
+    def _run(c: sqlite3.Connection) -> list[dict]:
+        rows = c.execute(
+            "SELECT * FROM quest_dossiers WHERE session_id = ? ORDER BY id ASC",
+            (sid,),
+        ).fetchall()
+        full_list = [d for r in rows if (d := _enrich_dossier_dict(r)) is not None]
+        snap = uow_fast_copy(full_list)
+        uow_cache_set(full_key, snap, conn=c)
+        for d_item in snap:
+            qid_str = str(d_item.get("quest_id") or "")
+            if qid_str:
+                uow_cache_set(("quest_dossier", sid, qid_str), d_item, conn=c)
+        if status_stage:
+            return [
+                uow_fast_copy(d)
+                for d in full_list
+                if str(d.get("status_stage") or "") == str(status_stage)
+            ]
+        return full_list
 
     if conn is not None:
         return _run(conn)
@@ -379,11 +412,26 @@ def get_effective_session_turn(
     if isinstance(sess, dict) and sess.get("_target_turn") is not None:
         return int(sess["_target_turn"])
     if session_id:
+        hit_ts, cached_ts = uow_cache_get(("session_turn_snapshot_meta", int(session_id)), conn=conn)
+        if hit_ts and isinstance(cached_ts, tuple) and len(cached_ts) == 2:
+            t_cnt_val, raw_snap_val = cached_ts
+            if raw_snap_val:
+                snap = _deserialize_json_field(raw_snap_val, {})
+                if isinstance(snap, dict) and snap.get("status") == "pending" and snap.get("target_turn") is not None:
+                    return int(snap["target_turn"])
+            return int(t_cnt_val or 0)
+
         def _run(c: sqlite3.Connection) -> Optional[int]:
             row = c.execute(
                 "SELECT turn_count, last_turn_snapshot_json FROM sessions WHERE id = ?",
                 (int(session_id),),
             ).fetchone()
+            if row is not None:
+                uow_cache_set(
+                    ("session_turn_snapshot_meta", int(session_id)),
+                    (int(row["turn_count"] or 0), row["last_turn_snapshot_json"]),
+                    conn=c,
+                )
             return _effective_session_turn(row, None) if row else None
 
         try:

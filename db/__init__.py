@@ -1,3 +1,7 @@
+"""Layer-3 unified SQLite persistence facade (`db.<fn>()`) spanning all seven domain subpackages.
+
+Belongs here: explicit re-exports of every persistence callable, registry constant, and UoW helper for AST resolution. Does not belong here: upward imports from `services/`, `api/`, or `cogs/`, or raw business formulas (`mechanics/`).
+"""
 from __future__ import annotations
 
 from .core import (
@@ -37,8 +41,10 @@ from .core import (
     get_conn,
     get_main_event_loop,
     init_db,
+    invalidate_uow_cache,
     is_discord_snowflake,
     is_in_readonly_uow,
+    is_in_rollback_savepoint,
     is_in_uow,
     isolate_simulation_db,
     maybe_run_wal_maintenance,
@@ -50,10 +56,14 @@ from .core import (
     run_schema_migrations,
     savepoint,
     set_db_path,
+    uow_cache_get,
+    uow_cache_set,
+    uow_fast_copy,
     use_temporary_db,
     vacuum_database,
 )
-from .registry import (
+from .core import registry
+from .core.registry import (
     FTS5_VIRTUAL_TABLES,
     GLOBAL_TABLES,
     SESSION_TABLE_MAP,
@@ -66,7 +76,7 @@ from .registry import (
     get_simple_rollback_specs,
     get_snapshot_prune_specs,
 )
-from .characters import (
+from .characters.characters_repo import (
     _apply_debug_stat_override,
     add_status_effect,
     add_xp,
@@ -105,7 +115,7 @@ from .characters import (
     update_character_fields,
     update_character_stats,
 )
-from .inventory import (
+from .characters.inventory import (
     STACKABLE_CONSUMABLE_TYPES,
     add_item,
     atomic_merchant_purchase,
@@ -135,14 +145,14 @@ from .inventory import (
     update_inventory_item_effect,
     used_slots,
 )
-from .settings import (
+from .sessions.settings import (
     get_settings,
     get_user_settings,
     save_user_settings,
     sync_user_settings_to_session,
     update_settings,
 )
-from .sessions import (
+from .sessions.sessions_repo import (
     add_session_member,
     add_session_party_npc,
     add_temporary_companion,
@@ -164,6 +174,7 @@ from .sessions import (
     get_session,
     get_session_characters,
     get_session_members,
+    get_session_meta,
     get_session_party_npcs,
     get_session_physical_state,
     get_session_time,
@@ -197,7 +208,7 @@ from .sessions import (
     update_session_physical_state,
     update_session_time,
 )
-from .saves import (
+from .sessions.saves import (
     MAX_SAVE_SLOTS_PER_CHAR,
     count_character_adventure_saves,
     delete_adventure_save,
@@ -291,6 +302,7 @@ from .social import (
     ensure_scene_npcs_in_contacts,
     expire_overdue_appointments,
     get_active_rendezvous_appointments,
+    get_all_session_commitments,
     get_anomalous_agent_roster,
     get_confession_cooldown,
     get_contact,
@@ -339,7 +351,7 @@ from .social import (
     upsert_contact,
     upsert_faction,
 )
-from .social_pacing import (
+from .social.social_pacing import (
     backfill_exempt_and_legacy_contact_discoveries,
     canon_social_npc_id,
     clear_clear_the_air_gate,
@@ -361,7 +373,7 @@ from .social_pacing import (
     upsert_social_topic_state,
     upsert_wardrobe_preset_discoveries_batch,
 )
-from .world import (
+from .world.world_repo import (
     delete_realm_nodes_and_edges,
     delete_world_edges_by_node_type,
     find_shortest_graph_path_minutes,
@@ -402,7 +414,7 @@ from .world import (
     upsert_world_edge_tx,
     upsert_world_node_tx,
 )
-from .memory import (
+from .sessions.memory import (
     MAX_DIGEST_BULLETS,
     MAX_ROLLING_DIGEST_BULLETS,
     VALID_COMMITMENT_TYPES,
@@ -428,7 +440,7 @@ from .memory import (
     run_deterministic_tier3_compaction,
     search_chapter_digests,
 )
-from .world_events import (
+from .world.world_events import (
     apply_contact_loyalty_bonus,
     claim_minor_event_bounty,
     claim_rumor_investigation,
@@ -450,7 +462,7 @@ from .world_events import (
     rollback_world_events_after_turn,
     update_session_world_pity_state,
 )
-from .properties import (
+from .world.properties import (
     atomic_purchase_property,
     get_character_inventory_capacity,
     get_player_properties,
@@ -462,7 +474,7 @@ from .properties import (
     rollback_player_properties_after_turn,
     set_primary_property,
 )
-from .contracts import (
+from .characters.contracts import (
     ENTITY_CONTRACTS_V52_DDL,
     apply_contract_breach_strike,
     build_contract_key,
@@ -486,7 +498,7 @@ from .contracts import (
     upgrade_entity_contract_tier,
     upsert_user_patron_compendium,
 )
-from .roster import (
+from .social.roster import (
     MAX_TURN_SNAPSHOTS,
     WORLD_ROSTER_V54_DDL,
     apply_world_roster_autonomy_mutations,
@@ -505,7 +517,7 @@ from .roster import (
     set_world_roster_residence_unlocked,
     upsert_world_roster_npc,
 )
-from .roster_adapters import (
+from .social.roster_adapters import (
     ALLOWED_ROSTER_ORIGINS,
     ALLOWED_ROSTER_TIERS,
     ALLOWED_SHIFT_PROFILES,
@@ -520,7 +532,7 @@ from .roster_adapters import (
     pick_non_empty,
     slugify_npc_id,
 )
-from .epistemic import (
+from .social.epistemic import (
     ALLOWED_CONFIDENCES,
     ALLOWED_CONTAINMENT_STATES,
     ALLOWED_FACT_CATEGORIES,
@@ -708,6 +720,7 @@ __all__ = [
     "get_all_actor_physical_states",
     "get_all_procedural_spells",
     "get_all_session_active_waypoints",
+    "get_all_session_commitments",
     "get_anomalous_agent_roster",
     "get_campaign_spine",
     "get_chapter_digest",
@@ -795,6 +808,7 @@ __all__ = [
     "get_session_digests",
     "get_session_locations",
     "get_session_members",
+    "get_session_meta",
     "get_session_pacts_batch",
     "get_sessions_player_pacts_and_grudges_batch",
     "get_session_participant_user_ids",
@@ -849,9 +863,11 @@ __all__ = [
     "infer_edge_propagation_defaults",
     "infer_session_turn",
     "init_db",
+    "invalidate_uow_cache",
     "is_descendant_of",
     "is_discord_snowflake",
     "is_in_readonly_uow",
+    "is_in_rollback_savepoint",
     "is_in_uow",
     "is_node_or_parent_transit_hub",
     "is_patron_spurned_for_holder",
@@ -877,7 +893,6 @@ __all__ = [
     "nullify_orphaned_implicated_contacts",
     "parse_json_dict",
     "parse_json_list",
-    "persist_anomalous_quest_containment",
     "pick_non_empty",
     "preload_epistemic_matrix",
     "preload_prepare_action_bundle",
@@ -898,6 +913,7 @@ __all__ = [
     "record_session_anomaly_field_log",
     "record_world_roster_interaction",
     "register_session_rollback_hook",
+    "registry",
     "release_distributed_lock",
     "remove_item",
     "remove_item_by_name",
@@ -989,6 +1005,9 @@ __all__ = [
     "unequip_slot",
     "unlock_climax_waypoint",
     "unlock_realm_edges_by_types",
+    "uow_cache_get",
+    "uow_cache_set",
+    "uow_fast_copy",
     "update_character_appearance",
     "update_character_fields",
     "update_character_stats",
@@ -1041,10 +1060,3 @@ __all__ = [
     "vacuum_database",
     "verify_session_clue",
 ]
-
-
-def persist_anomalous_quest_containment(*args, **kwargs):
-    """Backward-compatible facade delegating to Layer-3 `services.anomalous_containment_service`."""
-    from services.anomalous_containment_service import persist_anomalous_quest_containment as _impl
-
-    return _impl(*args, **kwargs)

@@ -9,15 +9,13 @@ from .locations import PrimarySelectView
 import db
 from db import adb
 import game_engine
-from character_data import (
+from content.character_data import (
     STAT_EMOJI,
 )
 from db import STAT_COLUMN
-from skill_check import success_chance
+from mechanics.system.skill_check import success_chance
 from mechanics.world import evaluate_shop_staff_availability, resolve_scene_merchant_ui_state
-from mechanics.combat.merchant import (  # pylint: disable=no-name-in-module  # resolved lazily via mechanics.combat.merchant.__getattr__ (PEP 562)
-    handle_talk_to_merchant as _handle_talk_to_merchant,
-)
+from .merchant import handle_talk_to_merchant as _handle_talk_to_merchant
 from mechanics.world.locations import is_location_engine_enabled, is_hub_location
 from mechanics.system.concurrency import distributed_adventure_lock
 from ..embeds import *
@@ -102,9 +100,9 @@ def _preload_choice_view_data(
 
     contacts: list | None = None
     if not in_combat:
-        from scenario_data import is_mechanic_enabled
+        from content.scenario_data import is_mechanic_enabled
         if is_mechanic_enabled(scen_key, "contact_list") or is_mechanic_enabled(scen_key, "relationship_meter"):
-            from mechanics.world.mobility import get_session_dialogue_partners
+            from mechanics.world.venues.mobility import get_session_dialogue_partners
             dialogue_partners = get_session_dialogue_partners(sess)
             if dialogue_partners:
                 if is_sync:
@@ -514,7 +512,7 @@ class ChoiceView(SessionRestrictedView):
         self.in_combat = is_in_combat(session)
 
         if self.in_combat:
-            from mechanics.narrative.choice_generator import generate_categorized_combat_actions
+            from mechanics.narrative.scene.choice_generator import generate_categorized_combat_actions
             from mechanics.stealth import is_actor_combat_vanished
             inv = actor_inv if actor_inv is not None else (db.get_inventory(turn_user_id) if turn_user_id else [])
             self._actor_inv = inv
@@ -541,7 +539,7 @@ class ChoiceView(SessionRestrictedView):
                 self._build_battle_deck_combat(current_menu)
             return
 
-        from mechanics.social.conversation_choices import (
+        from mechanics.social.conversation.conversation_choices import (
             ensure_active_dialogue_exit_choice,
             has_dialogue_exit_choice,
         )
@@ -612,7 +610,7 @@ class ChoiceView(SessionRestrictedView):
         if len(self.children) < 25:
             self.add_item(examine_btn)
 
-        from mechanics.system.phone import scenario_has_smartphone, get_phone_branding
+        from mechanics.phone import scenario_has_smartphone, get_phone_branding
         if scenario_has_smartphone(scen_key) and not self.in_combat:
             phone_lang = str(
                 (self._actor_settings.get("ui_language") if isinstance(self._actor_settings, dict) else "")
@@ -632,7 +630,7 @@ class ChoiceView(SessionRestrictedView):
             move_button.callback = self._move_location_callback
             self.add_item(move_button)
 
-        from scenario_data import is_mechanic_enabled
+        from content.scenario_data import is_mechanic_enabled
         party_npcs = (session.get("party_npcs") if session else None) or []
         if party_npcs and not self.in_combat:
             btn_lbl = "Party" if is_mechanic_enabled(scen_key, "tactical_combat") else "Companions"
@@ -670,9 +668,9 @@ class ChoiceView(SessionRestrictedView):
             self.add_item(hq_button)
 
         # Dynamic Conversant Profile Shortcut Button
-        from scenario_data import is_mechanic_enabled
+        from content.scenario_data import is_mechanic_enabled
         if not self.in_combat and (is_mechanic_enabled(scen_key, "contact_list") or is_mechanic_enabled(scen_key, "relationship_meter")):
-            from mechanics.world.mobility import get_session_dialogue_partners
+            from mechanics.world.venues.mobility import get_session_dialogue_partners
             dialogue_partners = get_session_dialogue_partners(session)
             if dialogue_partners:
                 char_id = actor_char.get("id", 0) if actor_char else 0
@@ -683,7 +681,7 @@ class ChoiceView(SessionRestrictedView):
                         if is_matching_contact_dialogue_partner(c, dp):
                             if not any(mc.get("name") == c.get("name") for mc in matching_contacts):
                                 matching_contacts.append(c)
-                import namegen
+                from content import namegen
                 for contact in matching_contacts:
                     if len(self.children) >= 25:
                         break
@@ -716,7 +714,7 @@ class ChoiceView(SessionRestrictedView):
         atk_btn.callback = self._switch_menu("attacks")
         root_items.append(atk_btn)
 
-        from scenario_data import is_anomalous_incursions_scenario
+        from content.scenario_data import is_anomalous_incursions_scenario
         is_anom_view = is_anomalous_incursions_scenario((self.session or {}).get("scenario", ""))
         if is_anom_view:
             from mechanics.combat.awakened_resonance import get_actor_resonance_pips
@@ -850,7 +848,7 @@ class ChoiceView(SessionRestrictedView):
             self.add_item(atk_select)
 
         if magic:
-            from scenario_data import is_anomalous_incursions_scenario as _is_anom_dd
+            from content.scenario_data import is_anomalous_incursions_scenario as _is_anom_dd
             is_anom_dd = _is_anom_dd((self.session or {}).get("scenario", ""))
             if is_anom_dd:
                 from mechanics.combat.awakened_resonance import get_actor_resonance_pips as _get_pips_dd
@@ -931,7 +929,7 @@ class ChoiceView(SessionRestrictedView):
             party_loadout = [(self.actor_char, inv)]
             current_loc = self.session.get("current_location", "area") if self.session else "area"
             scen_key = self.session.get("scenario", "fantasy")
-            from mechanics.narrative.choice_generator import generate_categorized_combat_actions
+            from mechanics.narrative.scene.choice_generator import generate_categorized_combat_actions
             self.categorized = generate_categorized_combat_actions(party_loadout, monster, current_loc, scen_key, session=self.session)
 
             actor_settings = (await adb(db.get_settings, self.turn_user_id)) if self.turn_user_id else {}
@@ -1040,7 +1038,7 @@ class ChoiceView(SessionRestrictedView):
         from services.examine_service import invalidate_examine_cache
 
         try:
-            async with distributed_session_lock(self.session_id, raise_http_error=False):
+            async with distributed_session_lock(self.session_id):
                 session = await adb(db.get_session, self.session_id)
                 if not session:
                     await interaction.response.send_message("Session not found.", ephemeral=True)
@@ -1168,7 +1166,7 @@ class ChoiceView(SessionRestrictedView):
                 raise
 
     async def _phone_callback(self, interaction: discord.Interaction):
-        from mechanics.system.phone import build_phone_home_embed, PhoneMainView
+        from cogs.phone import build_phone_home_embed, PhoneMainView
         embed = await adb(build_phone_home_embed, self.session_id, interaction.user.id)
         view = PhoneMainView(self.cog, self.session_id, interaction.user.id)
         try:
@@ -1184,7 +1182,7 @@ class ChoiceView(SessionRestrictedView):
 
     def _make_contact_profile_callback(self, contact: dict):
         async def _profile_callback(interaction: discord.Interaction):
-            from cogs.contacts import build_contact_detail_embed, ContactView
+            from cogs.contacts.contacts_cog import build_contact_detail_embed, ContactView
 
             def _load_profile_ctx(sid: int, uid: int):
                 sess_obj = db.get_session(sid) or {}
@@ -1219,7 +1217,7 @@ class ChoiceView(SessionRestrictedView):
             await interaction.response.send_message("Session not found.", ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True)
-        from mechanics.social.factions import resolve_board_club_faction_for_location
+        from mechanics.social.factions.factions_engine import resolve_board_club_faction_for_location
         board_club = await adb(
             resolve_board_club_faction_for_location,
             self.session_id,
@@ -1359,7 +1357,7 @@ class SyncChoiceView(SessionRestrictedView):
         from mechanics.combat import is_in_combat
         self._is_combat = is_in_combat(session)
         if self._is_combat:
-            from mechanics.narrative.choice_generator import generate_categorized_combat_actions
+            from mechanics.narrative.scene.choice_generator import generate_categorized_combat_actions
             hostiles = session.get("nearby_enemies", [])
             living_hostiles = [m for m in hostiles if isinstance(m, dict) and m.get("hp", 1) > 0]
             target_enemy = living_hostiles[0] if living_hostiles else (hostiles[0] if hostiles else {"name": "Enemy", "stats": {}})
@@ -1380,7 +1378,7 @@ class SyncChoiceView(SessionRestrictedView):
                 choices = combat_choices[:24]
                 self.choices = list(choices)
         else:
-            from mechanics.social.conversation_choices import (
+            from mechanics.social.conversation.conversation_choices import (
                 ensure_active_dialogue_exit_choice,
                 has_dialogue_exit_choice,
             )
@@ -1434,7 +1432,7 @@ class SyncChoiceView(SessionRestrictedView):
         scen_key = session.get("scenario", "fantasy")
         in_combat = self._is_combat
 
-        from mechanics.system.phone import scenario_has_smartphone, get_phone_branding
+        from mechanics.phone import scenario_has_smartphone, get_phone_branding
         if scenario_has_smartphone(scen_key) and not in_combat:
             sync_phone_lang = str(
                 (self._actor_settings.get("ui_language") if isinstance(self._actor_settings, dict) else "")
@@ -1454,7 +1452,7 @@ class SyncChoiceView(SessionRestrictedView):
             move_button.callback = self._move_location_callback
             self.add_item(move_button)
 
-        from scenario_data import is_mechanic_enabled
+        from content.scenario_data import is_mechanic_enabled
         party_npcs = session.get("party_npcs") or []
         if party_npcs and not in_combat:
             btn_lbl = "Party" if is_mechanic_enabled(scen_key, "tactical_combat") else "Companions"
@@ -1494,9 +1492,9 @@ class SyncChoiceView(SessionRestrictedView):
             self.add_item(hq_button)
 
         # Dynamic Conversant Profile Shortcut Button
-        from scenario_data import is_mechanic_enabled
+        from content.scenario_data import is_mechanic_enabled
         if not in_combat and (is_mechanic_enabled(scen_key, "contact_list") or is_mechanic_enabled(scen_key, "relationship_meter")):
-            from mechanics.world.mobility import get_session_dialogue_partners
+            from mechanics.world.venues.mobility import get_session_dialogue_partners
             dialogue_partners = get_session_dialogue_partners(session)
             if dialogue_partners:
                 contacts = preloaded_contacts if preloaded_contacts is not None else db.get_contacts(session_id)
@@ -1506,7 +1504,7 @@ class SyncChoiceView(SessionRestrictedView):
                         if is_matching_contact_dialogue_partner(c, dp):
                             if not any(mc.get("name") == c.get("name") for mc in matching_contacts):
                                 matching_contacts.append(c)
-                import namegen
+                from content import namegen
                 for contact in matching_contacts:
                     if len(self.children) >= 25:
                         break
@@ -1529,7 +1527,7 @@ class SyncChoiceView(SessionRestrictedView):
             else:
                 await interaction.response.send_message(msg, ephemeral=True)
             return
-        from mechanics.system.phone import build_phone_home_embed, PhoneMainView
+        from cogs.phone import build_phone_home_embed, PhoneMainView
         embed = await adb(build_phone_home_embed, self.session_id, interaction.user.id)
         view = PhoneMainView(self.cog, self.session_id, interaction.user.id)
         try:
@@ -1552,7 +1550,7 @@ class SyncChoiceView(SessionRestrictedView):
                 else:
                     await interaction.response.send_message(msg, ephemeral=True)
                 return
-            from cogs.contacts import build_contact_detail_embed, ContactView
+            from cogs.contacts.contacts_cog import build_contact_detail_embed, ContactView
 
             def _load_profile_ctx(sid: int, uid: int):
                 sess_obj = db.get_session(sid) or {}
@@ -1603,7 +1601,7 @@ class SyncChoiceView(SessionRestrictedView):
         from services.examine_service import invalidate_examine_cache
 
         try:
-            async with distributed_session_lock(self.session_id, raise_http_error=False):
+            async with distributed_session_lock(self.session_id):
                 session = await adb(db.get_session, self.session_id)
                 if not session:
                     await interaction.response.send_message("Session not found.", ephemeral=True)
@@ -1737,7 +1735,7 @@ class SyncChoiceView(SessionRestrictedView):
             await interaction.response.send_message("Session not found.", ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True)
-        from mechanics.social.factions import resolve_board_club_faction_for_location
+        from mechanics.social.factions.factions_engine import resolve_board_club_faction_for_location
         board_club = await adb(
             resolve_board_club_faction_for_location,
             self.session_id,

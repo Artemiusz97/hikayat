@@ -783,7 +783,10 @@
     "skills_generic": "Umiejętności",
     "profile_badge_student": "Nastolatek • Uczeń",
     "profile_badge_agent": "Dorosły • Agent Terenowy",
-    "profile_badge_adult": "Dorosły"
+    "profile_badge_adult": "Dorosły",
+    "age_group_label": "Grupa wiekowa",
+    "age_group_locked_note": "Zablokowane jako Nastolatek przez aktywny scenariusz szkolny.",
+    "role_field_agent": "Agent Terenowy"
   },
   "settings": {
     "title": "Ustawienia Gry",
@@ -1920,6 +1923,8 @@
     "gender_male": "Mężczyzna",
     "gender_female": "Kobieta",
     "race_label": "Rasa / Gatunek",
+    "age_group_label": "Grupa wiekowa",
+    "age_group_hint": "Widoczny etap dorosłości (scenariusze szkolne automatycznie ustawiają Nastolatka).",
     "race_human": "Człowiek",
     "race_elf": "Elf",
     "race_dwarf": "Krasnolud",

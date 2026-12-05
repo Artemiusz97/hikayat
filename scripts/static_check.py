@@ -48,17 +48,11 @@ def _discover_script_files() -> List[str]:
     return [f"scripts/{p.name}" for p in sorted(scripts_dir.glob("*.py"))]
 
 
-SCAN_TARGETS = ["api", "cogs", "db", "game_engine", "llm_client", "mechanics", "services", "models", "localization", "bin"]
+SCAN_TARGETS = ["api", "content", "cogs", "db", "game_engine", "llm_client", "mechanics", "media", "services", "models", "localization", "bin"]
 SCAN_ROOT_FILES = [
     "bot.py",
-    "character_data.py",
     "config.py",
-    "image_client.py",
-    "namegen.py",
-    "scenario_data.py",
-    "scenario_variants.py",
     "server.py",
-    "skill_check.py",
     *_discover_script_files(),
 ]
 
@@ -1168,7 +1162,12 @@ def analyze_unregistered_session_tables(
     else:
         core_p = ROOT / "db" / "core.py"
         inspect_extra_db_files = False
-    reg_p = registry_path or (ROOT / "db" / "registry.py")
+    if registry_path is not None:
+        reg_p = registry_path
+    elif (ROOT / "db" / "core" / "registry.py").exists():
+        reg_p = ROOT / "db" / "core" / "registry.py"
+    else:
+        reg_p = ROOT / "db" / "registry.py"
     if not core_p.exists() or not reg_p.exists():
         return []
     try:
@@ -1256,7 +1255,7 @@ def analyze_unregistered_session_tables(
                     lineno,
                     "unregistered-session-table",
                     ctx_label,
-                    f"table '{tname}' has a `session_id` column in {ctx_label} but is missing from db/registry.py (SESSION_TABLE_REGISTRY)",
+                    f"table '{tname}' has a `session_id` column in {ctx_label} but is missing from db/core/registry.py (SESSION_TABLE_REGISTRY)",
                 ))
     return findings
 

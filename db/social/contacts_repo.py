@@ -8,11 +8,116 @@ import sqlite3
 import threading
 import time
 from typing import Any
-from ..core import (UnitOfWork, get_conn, is_in_readonly_uow)
+from ..core import (UnitOfWork, get_conn, is_in_readonly_uow, uow_cache_get, uow_cache_set, uow_fast_copy)
 from .contacts_enrichment import _enrich_contact_basic_info, _is_empty_info_val, _merge_basic_info_safely
-from .households_factions import _parse_household_row, get_household_by_id
+from .households_factions import _parse_contact_member_row, _parse_household_row, get_factions, get_household_by_id
 
 log = logging.getLogger(__name__)
+
+
+def _resolve_contact_age_group(
+    info: dict[str, Any] | None,
+    *,
+    role: str = "",
+    race: str = "",
+    raw_race: str = "",
+    scen_key: str = "",
+    raw_existing_info: dict[str, Any] | None = None,
+    incoming_basic_info: dict[str, Any] | None = None,
+) -> str:
+    """Resolve canonical 6-tier age_group while respecting existing immutability."""
+    import mechanics.characters.rosters.roster_tags as _rt
+
+    data = info if isinstance(info, dict) else {}
+    inc_map = incoming_basic_info if isinstance(incoming_basic_info, dict) else {}
+    explicit = _rt.normalize_age_group(inc_map.get("age_group")) or _rt.normalize_age_group(data.get("age_group"))
+    if explicit:
+        resolved = explicit
+    else:
+        numeric_age = data.get("age")
+        inferred = ""
+        if numeric_age not in (None, "", "None", "Unknown"):
+            inferred = _rt.age_group_from_numeric_age(
+                numeric_age,
+                race=str(race or data.get("race") or ""),
+                raw_race=str(raw_race or data.get("raw_race") or ""),
+            )
+        if inferred:
+            resolved = inferred
+        else:
+            hh_low = str(data.get("household_role") or "").strip().lower()
+            resolved = _rt.derive_age_group(
+                grade=str(data.get("grade") or ""),
+                role=str(role or data.get("role") or data.get("occupation") or ""),
+                social_role_type=str(data.get("social_role_type") or ""),
+                scen_key=str(scen_key or ""),
+                is_family=bool(data.get("is_adult_family") or hh_low in ("father", "mother", "guardian")),
+                agent_tier=data.get("agent_tier") or 0,
+                is_sovereign=bool(data.get("is_sovereign")),
+                is_royal_heir=bool(data.get("is_royal_heir")),
+            )
+    if isinstance(raw_existing_info, dict) and raw_existing_info:
+        existing_probe = dict(raw_existing_info)
+        for _hk in ("grade", "origin", "social_role_type", "is_student", "is_student_agent", "is_student_operative"):
+            if not existing_probe.get(_hk) and data.get(_hk) and not inc_map.get(_hk):
+                existing_probe[_hk] = data[_hk]
+        return _rt.resolve_immutable_age_group(
+            existing_probe,
+            {"age_group": resolved},
+            existing_origin=str(existing_probe.get("origin") or data.get("origin") or ""),
+        )
+    return resolved
+
+
+def _is_child_contact_age(age_group: Any) -> bool:
+    import mechanics.characters.rosters.roster_tags as _rt
+
+    return _rt.is_child_age_group(age_group)
+
+
+def _is_child_contact_record(
+    info: dict[str, Any] | None,
+    *,
+    role: str = "",
+    race: str = "",
+    scen_key: str = "",
+) -> bool:
+    return _is_child_contact_age(
+        _resolve_contact_age_group(info, role=role, race=race, scen_key=scen_key)
+    )
+
+
+def _apply_child_contact_read_guard(d: dict[str, Any], scen_key: str) -> None:
+    """Enforce strictly platonic readback state for child contacts."""
+    binfo = d.get("basic_info") if isinstance(d.get("basic_info"), dict) else {}
+    if not _is_child_contact_record(
+        binfo,
+        role=str(binfo.get("role") or binfo.get("occupation") or ""),
+        race=str(d.get("race") or binfo.get("race") or ""),
+        scen_key=scen_key,
+    ):
+        return
+    d["track"] = "platonic"
+    d["intimate_memories"] = []
+    d["shared_romantic_milestones"] = []
+    d["intimate_profile"] = {}
+    d["past_intimate_events"] = []
+    d["gameplay_intimate_events"] = []
+    d["past_intimate_entries"] = []
+    d["past_intimate_history"] = ""
+    d.pop("intercourse_experience", None)
+    d.pop("oral_experience", None)
+    d.pop("manual_experience", None)
+    d.pop("anal_experience", None)
+    app = d.get("appearance")
+    if isinstance(app, dict):
+        from mechanics.intimacy.appearance import _CHILD_STRIPPED_INTIMATE_KEYS
+
+        for k in _CHILD_STRIPPED_INTIMATE_KEYS:
+            app.pop(k, None)
+        app.pop("intimate_memories", None)
+        app.pop("shared_romantic_milestones", None)
+        app.pop("openness", None)
 
 def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 0,
                    basic_info: dict = None, delta_score: int = 0, track: str = None,
@@ -20,8 +125,20 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                    new_memory: str = None, new_general_memory: str = None, narrative_text: str = "",
                    open_thread: str = "", emotional_tone: str = "", intimate_profile: dict = None,
                    household_role: str | None = None, scenario: str | None = None) -> dict:
-    import mechanics.social.persona as persona
-    import namegen
+    import mechanics.characters.persona as persona
+    import mechanics.intimacy as intimacy
+    from content import namegen
+    from mechanics.intimacy.logic import (
+        merge_intercourse_states,
+        merge_oral_states,
+        merge_manual_states,
+        merge_anal_states,
+    )
+    from mechanics.intimacy.ledger import (
+        normalize_gender,
+        get_intimate_events,
+        compute_intimate_tracks_from_ledger,
+    )
 
     if isinstance(npc_id, (int, float)) and isinstance(character_id, str):
         character_id, npc_id, name = int(npc_id), str(name or ""), character_id
@@ -79,10 +196,10 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
     if scenario and str(scenario).strip():
         scen = str(scenario).strip()
     else:
-        sess = db.get_session(session_id)
+        sess = db.get_session_meta(session_id)
         scen = sess.get("scenario", "fantasy") if sess else "fantasy"
-    import mechanics.social.relationships as relationships
-    import scenario_data
+    import mechanics.social.relationships.relationships_engine as relationships
+    from content import scenario_data
     n_role = (basic_info.get("role") if isinstance(basic_info, dict) else "") or ""
     n_desc = (basic_info.get("description") if isinstance(basic_info, dict) else "") or ""
     n_grade = (basic_info.get("grade") if isinstance(basic_info, dict) else "") or ""
@@ -175,7 +292,7 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
 
             existing_dict = dict(existing)
             existing_race = canonical_race or existing_dict.get("race")
-            from mechanics.social.races import extract_race_from_text, normalize_race
+            from mechanics.characters.races import extract_race_from_text, normalize_race
             inferred_race = canonical_race or race or cur_info.get("race") or extract_race_from_text(narrative_text, scen_key=scen, name=final_name)
             
             # 1. Prefer canonical roster race or explicitly known non-empty, non-human existing race
@@ -198,6 +315,19 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                 cur_race = fallback_race if fallback_race != "human" else ""
             if cur_race:
                 cur_info["race"] = cur_race
+
+            resolved_age_group = _resolve_contact_age_group(
+                cur_info,
+                role=str(cur_info.get("role") or ""),
+                race=cur_race,
+                raw_race=str(inferred_race or race or ""),
+                scen_key=scen,
+                raw_existing_info=raw_cur_info,
+                incoming_basic_info=basic_info,
+            )
+            if resolved_age_group:
+                cur_info["age_group"] = resolved_age_group
+            is_child_contact = _is_child_contact_age(resolved_age_group)
 
             cur_raw_traits = json.loads(existing_dict.get("unlocked_traits_json") or "[]")
             cur_raw_prefs = json.loads(existing_dict.get("preferences_json") or "[]")
@@ -237,7 +367,7 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                             cur_recent_memories.append(rm_str)
 
             # Ensure any non-romantic memories are also present in cur_recent_memories
-            from mechanics.social.persona import is_romantic_milestone_str
+            from mechanics.intimacy import is_romantic_milestone_str
             for m in cur_memories:
                 m_str = str(m).strip() if m else ""
                 if not m_str or m_str.startswith("Past History:") or is_romantic_milestone_str(m_str):
@@ -278,12 +408,16 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                     if len(cur_recent_memories) > 50:
                         cur_recent_memories = cur_recent_memories[-50:]
 
+            if is_child_contact:
+                cur_memories = []
+                pending_past_history_str = None
+
             existing_track = existing_dict.get("track") or "platonic"
             if track is not None and str(track).strip():
                 cur_track = str(track).strip().lower()
             else:
                 cur_track = existing_track
-            if str(cur_race or "").strip().lower() in ("kitsune:myobu_fox", "ghoul:canid") and cur_track == "romantic":
+            if is_child_contact or (str(cur_race or "").strip().lower() in ("kitsune:myobu_fox", "ghoul:canid") and cur_track == "romantic"):
                 cur_track = "platonic"
 
             existing_gender = existing_dict.get("gender")
@@ -293,34 +427,50 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                 cur_gender = gender if gender else ""
 
             cur_app = json.loads(existing_dict.get("appearance_json") or "{}")
-            try:
-                _prev_prof = json.loads(existing_dict.get("intimate_profile_json") or "{}")
-                if isinstance(_prev_prof, dict):
-                    if _prev_prof.get("predetermined_intercourse") and not cur_app.get("predetermined_intercourse"):
-                        cur_app["predetermined_intercourse"] = _prev_prof["predetermined_intercourse"]
-                    if _prev_prof.get("had_first_time_with_player") and not cur_app.get("had_first_time_with_player"):
-                        cur_app["had_first_time_with_player"] = _prev_prof["had_first_time_with_player"]
-                    tracks = _prev_prof.get("tracks") or {}
-                    for trk_name in ("intercourse", "oral", "manual", "anal"):
-                        exp_key = f"{trk_name}_experience"
-                        if tracks.get(trk_name) and not cur_app.get(exp_key):
-                            cur_app[exp_key] = tracks[trk_name]
-            except Exception:
-                pass
-            from mechanics.social.persona.intimacy.appearance import extract_appearance_from_text
+            if not is_child_contact:
+                try:
+                    _prev_prof = json.loads(existing_dict.get("intimate_profile_json") or "{}")
+                    if isinstance(_prev_prof, dict):
+                        if _prev_prof.get("predetermined_intercourse") and not cur_app.get("predetermined_intercourse"):
+                            cur_app["predetermined_intercourse"] = _prev_prof["predetermined_intercourse"]
+                        if _prev_prof.get("had_first_time_with_player") and not cur_app.get("had_first_time_with_player"):
+                            cur_app["had_first_time_with_player"] = _prev_prof["had_first_time_with_player"]
+                        tracks = _prev_prof.get("tracks") or {}
+                        for trk_name in ("intercourse", "oral", "manual", "anal"):
+                            exp_key = f"{trk_name}_experience"
+                            if tracks.get(trk_name) and not cur_app.get(exp_key):
+                                cur_app[exp_key] = tracks[trk_name]
+                except Exception:
+                    pass
+            from mechanics.intimacy.appearance import extract_appearance_from_text
             extracted_app = extract_appearance_from_text(f"{cur_info.get('description', '')} {narrative_text}", name=final_name)
             if extracted_app:
-                cur_app = persona.merge_appearance_safely(cur_app, extracted_app)
+                cur_app = intimacy.merge_appearance_safely(cur_app, extracted_app)
 
-            cur_app["intimate_memories"] = list(cur_memories)
-            cur_app["recent_memories"] = list(cur_recent_memories)
-            cur_app["rel_history"] = list(cur_recent_memories)
-            if appearance and isinstance(appearance, dict):
-                cur_app = persona.merge_appearance_safely(cur_app, appearance)
-            cur_app["intimate_memories"] = list(cur_memories)
-            cur_app["recent_memories"] = list(cur_recent_memories)
-            cur_app["rel_history"] = list(cur_recent_memories)
-            cur_app = persona.enforce_intimacy_safeguard_invariants(cur_app)
+            if is_child_contact:
+                if appearance and isinstance(appearance, dict):
+                    cur_app = intimacy.merge_appearance_safely(cur_app, appearance)
+                cur_app = intimacy.normalize_appearance(
+                    cur_app,
+                    gender=cur_gender,
+                    race=cur_race or "human",
+                    desc=f"{final_name} ({cur_info.get('role', '')})",
+                    scen_key=scen,
+                    age_group="child",
+                )
+                cur_app.pop("intimate_memories", None)
+                cur_app["recent_memories"] = list(cur_recent_memories)
+                cur_app["rel_history"] = list(cur_recent_memories)
+            else:
+                cur_app["intimate_memories"] = list(cur_memories)
+                cur_app["recent_memories"] = list(cur_recent_memories)
+                cur_app["rel_history"] = list(cur_recent_memories)
+                if appearance and isinstance(appearance, dict):
+                    cur_app = intimacy.merge_appearance_safely(cur_app, appearance)
+                cur_app["intimate_memories"] = list(cur_memories)
+                cur_app["recent_memories"] = list(cur_recent_memories)
+                cur_app["rel_history"] = list(cur_recent_memories)
+                cur_app = intimacy.enforce_intimacy_safeguard_invariants(cur_app)
 
             if not cur_gender:
                 try:
@@ -328,9 +478,9 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                 except Exception:
                     pass
 
-            if pending_past_history_str:
+            if pending_past_history_str and not is_child_contact:
                 try:
-                    from mechanics.social.persona.intimacy.ledger import parse_past_history_entry_to_events, record_intimate_event
+                    from mechanics.intimacy.ledger import parse_past_history_entry_to_events, record_intimate_event
                     for pev in parse_past_history_entry_to_events(pending_past_history_str, char_gender=cur_gender):
                         record_intimate_event(
                             session_id=session_id,
@@ -358,161 +508,184 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
             cur_hh_id = existing_dict.get("household_id")
             cur_hh_role = str(household_role or existing_dict.get("household_role") or "child").strip().lower()
 
-            fresh_prof_row = conn.execute("SELECT intimate_profile_json FROM contacts WHERE id=?", (existing["id"],)).fetchone()
-            try:
-                cur_prof = json.loads((fresh_prof_row["intimate_profile_json"] if fresh_prof_row else existing_dict.get("intimate_profile_json")) or "{}")
-            except Exception:
+            if is_child_contact:
                 cur_prof = {}
-            if intimate_profile and isinstance(intimate_profile, dict):
-                for ip_k, ip_v in intimate_profile.items():
-                    if ip_k == "disclosure_flags" and isinstance(ip_v, dict):
-                        cur_prof.setdefault("disclosure_flags", {}).update(ip_v)
-                    elif ip_k == "tracks" and isinstance(ip_v, dict):
-                        cur_prof.setdefault("tracks", {}).update(ip_v)
-                    else:
-                        cur_prof[ip_k] = ip_v
+                for k in ("intercourse_experience", "oral_experience", "manual_experience", "anal_experience",
+                          "past_intimate_history", "past_intimate_entries"):
+                    cur_app.pop(k, None)
+                ret_app = dict(cur_app)
+            else:
+                fresh_prof_row = conn.execute("SELECT intimate_profile_json FROM contacts WHERE id=?", (existing["id"],)).fetchone()
+                try:
+                    cur_prof = json.loads((fresh_prof_row["intimate_profile_json"] if fresh_prof_row else existing_dict.get("intimate_profile_json")) or "{}")
+                except Exception:
+                    cur_prof = {}
+                if intimate_profile and isinstance(intimate_profile, dict):
+                    for ip_k, ip_v in intimate_profile.items():
+                        if ip_k == "disclosure_flags" and isinstance(ip_v, dict):
+                            cur_prof.setdefault("disclosure_flags", {}).update(ip_v)
+                        elif ip_k == "tracks" and isinstance(ip_v, dict):
+                            cur_prof.setdefault("tracks", {}).update(ip_v)
+                        else:
+                            cur_prof[ip_k] = ip_v
 
-            # Move any intimate keys that arrived in cur_app into cur_prof
-            _intimate_keys = (
-                "sensitive_spots", "turn_ons", "turn_offs", "fetishes", "desires_and_kinks",
-                "act_likes", "act_dislikes", "intimate_demeanor", "intimate_dynamic", "erotic_openness",
-                "undergarments", "bra", "underwear", "predetermined_intercourse", "had_first_time_with_player"
-            )
-            for k in _intimate_keys:
-                if k in cur_app and k not in cur_prof:
-                    cur_prof[k] = cur_app[k]
-                elif k == "had_first_time_with_player" and cur_app.get(k):
-                    cur_prof[k] = cur_app[k]
-                cur_app.pop(k, None)
-            if cur_app.get("openness") not in (None, "") and not cur_prof.get("erotic_openness"):
-                cur_prof["erotic_openness"] = cur_app["openness"]
-            cur_app.pop("openness", None)
-
-            if "tracks" not in cur_prof or not isinstance(cur_prof["tracks"], dict):
-                cur_prof["tracks"] = {}
-
-            from mechanics.social.persona.intimacy.logic import (
-                merge_intercourse_states,
-                merge_oral_states,
-                merge_manual_states,
-                merge_anal_states
-            )
-            from mechanics.social.persona.intimacy.ledger import normalize_gender
-
-            in_intercourse = cur_app.get("intercourse_experience") or (intimate_profile.get("tracks", {}).get("intercourse") if intimate_profile and isinstance(intimate_profile, dict) else None)
-            if in_intercourse and in_intercourse not in ("", "unknown"):
-                cur_prof["tracks"]["intercourse"] = merge_intercourse_states(cur_prof["tracks"].get("intercourse", "virgin"), in_intercourse)
-
-            in_oral = cur_app.get("oral_experience") or (intimate_profile.get("tracks", {}).get("oral") if intimate_profile and isinstance(intimate_profile, dict) else None)
-            if in_oral and in_oral not in ("", "unknown"):
-                cur_prof["tracks"]["oral"] = merge_oral_states(cur_prof["tracks"].get("oral", "inexperienced"), in_oral)
-
-            in_manual = cur_app.get("manual_experience") or (intimate_profile.get("tracks", {}).get("manual") if intimate_profile and isinstance(intimate_profile, dict) else None)
-            if in_manual and in_manual not in ("", "unknown"):
-                cur_prof["tracks"]["manual"] = merge_manual_states(cur_prof["tracks"].get("manual", "inexperienced"), in_manual)
-
-            in_anal = cur_app.get("anal_experience") or (intimate_profile.get("tracks", {}).get("anal") if intimate_profile and isinstance(intimate_profile, dict) else None)
-            if in_anal and in_anal not in ("", "unknown"):
-                merged_a = merge_anal_states(cur_prof["tracks"].get("anal", "inexperienced"), in_anal)
-                if normalize_gender(cur_gender) == "female" and merged_a in ("has_done_anal", "has_done_and_received_anal"):
-                    merged_a = "has_received_anal"
-                cur_prof["tracks"]["anal"] = merged_a
-
-            cur_prof["tracks"].setdefault("intercourse", "virgin")
-            cur_prof["tracks"].setdefault("oral", "inexperienced")
-            cur_prof["tracks"].setdefault("manual", "inexperienced")
-            cur_prof["tracks"].setdefault("anal", "inexperienced")
-
-            # Deterministically seed named backstory partners once if non-baseline tracks exist with empty past_history
-            from mechanics.social.persona.intimacy.ledger import get_intimate_events, compute_intimate_tracks_from_ledger
-            existing_evs = get_intimate_events(session_id, final_npc_id, origin="past_history", conn=conn)
-            has_non_baseline = any(
-                cur_prof["tracks"].get(act) not in ("virgin", "inexperienced", "unknown", "", None)
-                for act in ("intercourse", "oral", "manual", "anal")
-            )
-            if has_non_baseline and not existing_evs and not cur_prof.get("had_first_time_with_player"):
-                from mechanics.social.persona.intimacy.generation import generate_past_intimate_history, persist_generated_past_history
-                h_seed = int(hashlib.md5(f"{final_name}_{cur_race or 'human'}_{session_id}".encode("utf-8")).hexdigest(), 16)
-                past_hist = generate_past_intimate_history(
-                    hash_val=h_seed,
-                    race=cur_race or "human",
-                    gender=cur_gender or "female",
-                    scenario=scen,
-                    openness=str(cur_prof.get("erotic_openness") or cur_prof.get("openness") or "moderate"),
-                    intercourse=cur_prof["tracks"].get("intercourse", "virgin"),
-                    oral=cur_prof["tracks"].get("oral", "inexperienced"),
-                    manual=cur_prof["tracks"].get("manual", "inexperienced"),
-                    anal=cur_prof["tracks"].get("anal", "inexperienced"),
+                # Move any intimate keys that arrived in cur_app into cur_prof
+                _intimate_keys = (
+                    "sensitive_spots", "turn_ons", "turn_offs", "fetishes", "desires_and_kinks",
+                    "act_likes", "act_dislikes", "intimate_demeanor", "intimate_dynamic", "erotic_openness",
+                    "undergarments", "bra", "underwear", "predetermined_intercourse", "had_first_time_with_player"
                 )
-                if past_hist:
-                    persist_generated_past_history(
-                        session_id=session_id,
-                        character_id=final_npc_id,
-                        history_dict=past_hist,
-                        character_gender=cur_gender,
-                        conn=conn
+                for k in _intimate_keys:
+                    if k in cur_app and k not in cur_prof:
+                        cur_prof[k] = cur_app[k]
+                    elif k == "had_first_time_with_player" and cur_app.get(k):
+                        cur_prof[k] = cur_app[k]
+                    cur_app.pop(k, None)
+                if cur_app.get("openness") not in (None, "") and not cur_prof.get("erotic_openness"):
+                    cur_prof["erotic_openness"] = cur_app["openness"]
+                cur_app.pop("openness", None)
+
+                if "tracks" not in cur_prof or not isinstance(cur_prof["tracks"], dict):
+                    cur_prof["tracks"] = {}
+
+                in_intercourse = cur_app.get("intercourse_experience") or (intimate_profile.get("tracks", {}).get("intercourse") if intimate_profile and isinstance(intimate_profile, dict) else None)
+                if in_intercourse and in_intercourse not in ("", "unknown"):
+                    cur_prof["tracks"]["intercourse"] = merge_intercourse_states(cur_prof["tracks"].get("intercourse", "virgin"), in_intercourse)
+
+                in_oral = cur_app.get("oral_experience") or (intimate_profile.get("tracks", {}).get("oral") if intimate_profile and isinstance(intimate_profile, dict) else None)
+                if in_oral and in_oral not in ("", "unknown"):
+                    cur_prof["tracks"]["oral"] = merge_oral_states(cur_prof["tracks"].get("oral", "inexperienced"), in_oral)
+
+                in_manual = cur_app.get("manual_experience") or (intimate_profile.get("tracks", {}).get("manual") if intimate_profile and isinstance(intimate_profile, dict) else None)
+                if in_manual and in_manual not in ("", "unknown"):
+                    cur_prof["tracks"]["manual"] = merge_manual_states(cur_prof["tracks"].get("manual", "inexperienced"), in_manual)
+
+                in_anal = cur_app.get("anal_experience") or (intimate_profile.get("tracks", {}).get("anal") if intimate_profile and isinstance(intimate_profile, dict) else None)
+                if in_anal and in_anal not in ("", "unknown"):
+                    merged_a = merge_anal_states(cur_prof["tracks"].get("anal", "inexperienced"), in_anal)
+                    if normalize_gender(cur_gender) == "female" and merged_a in ("has_done_anal", "has_done_and_received_anal"):
+                        merged_a = "has_received_anal"
+                    cur_prof["tracks"]["anal"] = merged_a
+
+                cur_prof["tracks"].setdefault("intercourse", "virgin")
+                cur_prof["tracks"].setdefault("oral", "inexperienced")
+                cur_prof["tracks"].setdefault("manual", "inexperienced")
+                cur_prof["tracks"].setdefault("anal", "inexperienced")
+
+                # Deterministically seed named backstory partners once if non-baseline tracks exist with empty past_history
+                existing_evs = get_intimate_events(session_id, final_npc_id, origin="past_history", conn=conn)
+                has_non_baseline = any(
+                    cur_prof["tracks"].get(act) not in ("virgin", "inexperienced", "unknown", "", None)
+                    for act in ("intercourse", "oral", "manual", "anal")
+                )
+                if has_non_baseline and not existing_evs and not cur_prof.get("had_first_time_with_player"):
+                    from mechanics.intimacy.generation import generate_past_intimate_history, persist_generated_past_history
+                    h_seed = int(hashlib.md5(f"{final_name}_{cur_race or 'human'}_{session_id}".encode("utf-8")).hexdigest(), 16)
+                    past_hist = generate_past_intimate_history(
+                        hash_val=h_seed,
+                        race=cur_race or "human",
+                        gender=cur_gender or "female",
+                        scenario=scen,
+                        openness=str(cur_prof.get("erotic_openness") or cur_prof.get("openness") or "moderate"),
+                        intercourse=cur_prof["tracks"].get("intercourse", "virgin"),
+                        oral=cur_prof["tracks"].get("oral", "inexperienced"),
+                        manual=cur_prof["tracks"].get("manual", "inexperienced"),
+                        anal=cur_prof["tracks"].get("anal", "inexperienced"),
                     )
-                    for ph_entry in (past_hist.get("entries") or []):
-                        if ph_entry and ph_entry not in cur_memories:
-                            cur_memories.append(ph_entry)
+                    if past_hist:
+                        persist_generated_past_history(
+                            session_id=session_id,
+                            character_id=final_npc_id,
+                            history_dict=past_hist,
+                            character_gender=cur_gender,
+                            conn=conn
+                        )
+                        for ph_entry in (past_hist.get("entries") or []):
+                            if ph_entry and ph_entry not in cur_memories:
+                                cur_memories.append(ph_entry)
 
-            # Deterministically synchronize from intimate_events ledger
-            char_events = get_intimate_events(session_id, final_npc_id, physical_only=True, conn=conn)
-            if char_events:
-                ledger_tracks = compute_intimate_tracks_from_ledger(char_events)
-                cur_prof["tracks"]["intercourse"] = merge_intercourse_states(
-                    cur_prof["tracks"].get("intercourse", "virgin"),
-                    ledger_tracks.get("intercourse", "virgin"),
-                )
-                cur_prof["tracks"]["oral"] = merge_oral_states(
-                    cur_prof["tracks"].get("oral", "inexperienced"),
-                    ledger_tracks.get("oral", "inexperienced"),
-                )
-                cur_prof["tracks"]["manual"] = merge_manual_states(
-                    cur_prof["tracks"].get("manual", "inexperienced"),
-                    ledger_tracks.get("manual", "inexperienced"),
-                )
-                merged_ledger_anal = merge_anal_states(
-                    cur_prof["tracks"].get("anal", "inexperienced"),
-                    ledger_tracks.get("anal", "inexperienced"),
-                )
-                if normalize_gender(cur_gender) == "female" and merged_ledger_anal in ("has_done_anal", "has_done_and_received_anal"):
-                    merged_ledger_anal = "has_received_anal"
-                cur_prof["tracks"]["anal"] = merged_ledger_anal
+                # Deterministically synchronize from intimate_events ledger
+                char_events = get_intimate_events(session_id, final_npc_id, physical_only=True, conn=conn)
+                if char_events:
+                    ledger_tracks = compute_intimate_tracks_from_ledger(char_events)
+                    cur_prof["tracks"]["intercourse"] = merge_intercourse_states(
+                        cur_prof["tracks"].get("intercourse", "virgin"),
+                        ledger_tracks.get("intercourse", "virgin"),
+                    )
+                    cur_prof["tracks"]["oral"] = merge_oral_states(
+                        cur_prof["tracks"].get("oral", "inexperienced"),
+                        ledger_tracks.get("oral", "inexperienced"),
+                    )
+                    cur_prof["tracks"]["manual"] = merge_manual_states(
+                        cur_prof["tracks"].get("manual", "inexperienced"),
+                        ledger_tracks.get("manual", "inexperienced"),
+                    )
+                    merged_ledger_anal = merge_anal_states(
+                        cur_prof["tracks"].get("anal", "inexperienced"),
+                        ledger_tracks.get("anal", "inexperienced"),
+                    )
+                    if normalize_gender(cur_gender) == "female" and merged_ledger_anal in ("has_done_anal", "has_done_and_received_anal"):
+                        merged_ledger_anal = "has_received_anal"
+                    cur_prof["tracks"]["anal"] = merged_ledger_anal
 
-            # Pop experience tracks from cur_app so appearance_json stays purely physical
-            for k in ("intercourse_experience", "oral_experience", "manual_experience", "anal_experience",
-                      "past_intimate_history", "past_intimate_entries"):
-                cur_app.pop(k, None)
+                # Pop experience tracks from cur_app so appearance_json stays purely physical
+                for k in ("intercourse_experience", "oral_experience", "manual_experience", "anal_experience",
+                          "past_intimate_history", "past_intimate_entries"):
+                    cur_app.pop(k, None)
 
-            # Build backward-compatible appearance dictionary for return
-            ret_app = dict(cur_app)
-            ret_app["intercourse_experience"] = cur_prof["tracks"]["intercourse"]
-            ret_app["oral_experience"] = cur_prof["tracks"]["oral"]
-            ret_app["manual_experience"] = cur_prof["tracks"]["manual"]
-            ret_app["anal_experience"] = cur_prof["tracks"]["anal"]
-            ret_app["predetermined_intercourse"] = cur_prof.get("predetermined_intercourse") or cur_prof["tracks"]["intercourse"]
-            disc = cur_prof.get("disclosure_flags", {})
-            for dfk, dfv in disc.items():
-                ret_app[dfk] = dfv
-            for dfk in ("intimate_revealed", "intercourse_revealed", "oral_revealed", "manual_revealed", "anal_revealed"):
-                if cur_prof.get(dfk):
-                    ret_app[dfk] = cur_prof[dfk]
-            if cur_prof.get("had_first_time_with_player"):
-                ret_app["had_first_time_with_player"] = cur_prof["had_first_time_with_player"]
+                # Build backward-compatible appearance dictionary for return
+                ret_app = dict(cur_app)
+                ret_app["intercourse_experience"] = cur_prof["tracks"]["intercourse"]
+                ret_app["oral_experience"] = cur_prof["tracks"]["oral"]
+                ret_app["manual_experience"] = cur_prof["tracks"]["manual"]
+                ret_app["anal_experience"] = cur_prof["tracks"]["anal"]
+                ret_app["predetermined_intercourse"] = cur_prof.get("predetermined_intercourse") or cur_prof["tracks"]["intercourse"]
+                disc = cur_prof.get("disclosure_flags", {})
+                for dfk, dfv in disc.items():
+                    ret_app[dfk] = dfv
+                for dfk in ("intimate_revealed", "intercourse_revealed", "oral_revealed", "manual_revealed", "anal_revealed"):
+                    if cur_prof.get(dfk):
+                        ret_app[dfk] = cur_prof[dfk]
+                if cur_prof.get("had_first_time_with_player"):
+                    ret_app["had_first_time_with_player"] = cur_prof["had_first_time_with_player"]
 
-            conn.execute(
-                """UPDATE contacts SET name=?, basic_info_json=?, relationship_score=?,
-                                       track=?, unlocked_traits_json=?, preferences_json=?, race=?, gender=?, appearance_json=?, intimate_memories_json=?, rel_history_json=?,
-                                       emotional_tone=?, open_thread=?, intimate_profile_json=?, household_role=?, updated_at=?
-                    WHERE id=?""",
-                (final_name, json.dumps(cur_info), current_score, cur_track, json.dumps(clean_traits), json.dumps(clean_prefs), cur_race, cur_gender, json.dumps(cur_app), json.dumps(cur_memories), json.dumps(cur_recent_memories), cur_emotional_tone, cur_open_thread, json.dumps(cur_prof), cur_hh_role, now, existing["id"])
+            _cur_info_json = json.dumps(cur_info)
+            _clean_traits_json = json.dumps(clean_traits)
+            _clean_prefs_json = json.dumps(clean_prefs)
+            _cur_app_json = json.dumps(cur_app)
+            _cur_mem_json = json.dumps(cur_memories)
+            _cur_rec_mem_json = json.dumps(cur_recent_memories)
+            _cur_prof_json = json.dumps(cur_prof)
+            _contacts_unchanged = (
+                existing_dict.get("name") == final_name
+                and existing_dict.get("basic_info_json") == _cur_info_json
+                and existing_dict.get("relationship_score") == current_score
+                and existing_track == cur_track
+                and existing_dict.get("unlocked_traits_json") == _clean_traits_json
+                and existing_dict.get("preferences_json") == _clean_prefs_json
+                and existing_dict.get("race") == cur_race
+                and existing_dict.get("gender") == cur_gender
+                and existing_dict.get("appearance_json") == _cur_app_json
+                and existing_dict.get("intimate_memories_json") == _cur_mem_json
+                and existing_dict.get("rel_history_json") == _cur_rec_mem_json
+                and existing_dict.get("emotional_tone") == cur_emotional_tone
+                and existing_dict.get("open_thread") == cur_open_thread
+                and existing_dict.get("intimate_profile_json") == _cur_prof_json
+                and existing_dict.get("household_role") == cur_hh_role
             )
-            if session_id and (cur_track == "romantic" or (track is not None and str(track).strip().lower() == "platonic" and existing_track == "romantic")):
-                _sync_contact_track_to_social_graph(
-                    conn, session_id, final_npc_id, final_name, cur_track,
-                    score=current_score, gender=cur_gender, character_id=character_id,
+            if not _contacts_unchanged:
+                conn.execute(
+                    """UPDATE contacts SET name=?, basic_info_json=?, relationship_score=?,
+                                           track=?, unlocked_traits_json=?, preferences_json=?, race=?, gender=?, appearance_json=?, intimate_memories_json=?, rel_history_json=?,
+                                           emotional_tone=?, open_thread=?, intimate_profile_json=?, household_role=?, updated_at=?
+                        WHERE id=?""",
+                    (final_name, _cur_info_json, current_score, cur_track, _clean_traits_json, _clean_prefs_json, cur_race, cur_gender, _cur_app_json, _cur_mem_json, _cur_rec_mem_json, cur_emotional_tone, cur_open_thread, _cur_prof_json, cur_hh_role, now, existing["id"])
                 )
+                if session_id and (cur_track == "romantic" or (cur_track == "platonic" and existing_track == "romantic")):
+                    _sync_contact_track_to_social_graph(
+                        conn, session_id, final_npc_id, final_name, cur_track,
+                        score=current_score, gender=cur_gender, character_id=character_id,
+                    )
             return {
                 "id": existing["id"],
                 "session_id": session_id,
@@ -535,7 +708,7 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                 "open_thread": cur_open_thread,
                 "household_id": cur_hh_id,
                 "household_role": cur_hh_role,
-                "updated_at": now
+                "updated_at": existing_dict.get("updated_at") or now if _contacts_unchanged else now
             }
         else:
             final_npc_id = str(npc_id or name.lower().replace(" ", "_")).strip()
@@ -551,7 +724,7 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
             )
             canonical_gender = info.pop("_canonical_gender", "")
             canonical_race = info.pop("_canonical_race", "")
-            from mechanics.social.races import extract_race_from_text, normalize_race
+            from mechanics.characters.races import extract_race_from_text, normalize_race
             inferred_race = canonical_race or race or info.get("race") or extract_race_from_text(narrative_text, scen_key=scen, name=name)
             
             if inferred_race and str(inferred_race).strip().lower() not in ("", "unknown"):
@@ -568,12 +741,22 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                 race=cur_race,
                 seed_str=f"{name}_{info.get('description', '')}"
             )
-            cur_track = track if (track and str(track).strip()) else "platonic"
-            if str(cur_race or "").strip().lower() in ("kitsune:myobu_fox", "ghoul:canid") and str(cur_track).strip().lower() == "romantic":
-                cur_track = "platonic"
             cur_gender = canonical_gender or info.get("gender") or gender or ""
             if cur_gender:
                 info["gender"] = cur_gender
+            resolved_age_group = _resolve_contact_age_group(
+                info,
+                role=str(info.get("role") or ""),
+                race=cur_race,
+                raw_race=str(inferred_race or race or ""),
+                scen_key=scen,
+            )
+            if resolved_age_group:
+                info["age_group"] = resolved_age_group
+            is_child_contact = _is_child_contact_age(resolved_age_group)
+            cur_track = track if (track and str(track).strip()) else "platonic"
+            if is_child_contact or (str(cur_race or "").strip().lower() in ("kitsune:myobu_fox", "ghoul:canid") and str(cur_track).strip().lower() == "romantic"):
+                cur_track = "platonic"
             app_dict = dict(appearance) if isinstance(appearance, dict) else {}
             cur_memories = []
             cur_recent_memories = []
@@ -588,7 +771,7 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                     if rm_str and rm_str not in cur_recent_memories:
                         cur_recent_memories.append(rm_str)
 
-            from mechanics.social.persona import is_romantic_milestone_str
+            from mechanics.intimacy import is_romantic_milestone_str
             for m in cur_memories:
                 m_str = str(m).strip() if m else ""
                 if not m_str or m_str.startswith("Past History:") or is_romantic_milestone_str(m_str):
@@ -619,14 +802,31 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                     if len(cur_recent_memories) > 50:
                         cur_recent_memories = cur_recent_memories[-50:]
 
-            from mechanics.social.persona.intimacy.appearance import extract_appearance_from_text
+            if is_child_contact:
+                cur_memories = []
+                pending_past_history_str = None
+
+            from mechanics.intimacy.appearance import extract_appearance_from_text
             extracted_app = extract_appearance_from_text(f"{info.get('description', '')} {narrative_text}", name=name)
             if extracted_app:
-                app_dict = persona.merge_appearance_safely(app_dict, extracted_app)
-            app_dict["intimate_memories"] = list(cur_memories)
-            app_dict["recent_memories"] = list(cur_recent_memories)
-            app_dict["rel_history"] = list(cur_recent_memories)
-            app_dict = persona.enforce_intimacy_safeguard_invariants(app_dict)
+                app_dict = intimacy.merge_appearance_safely(app_dict, extracted_app)
+            if is_child_contact:
+                app_dict = intimacy.normalize_appearance(
+                    app_dict,
+                    gender=cur_gender,
+                    race=cur_race or "human",
+                    desc=f"{name} ({info.get('role', '')})",
+                    scen_key=scen,
+                    age_group="child",
+                )
+                app_dict.pop("intimate_memories", None)
+                app_dict["recent_memories"] = list(cur_recent_memories)
+                app_dict["rel_history"] = list(cur_recent_memories)
+            else:
+                app_dict["intimate_memories"] = list(cur_memories)
+                app_dict["recent_memories"] = list(cur_recent_memories)
+                app_dict["rel_history"] = list(cur_recent_memories)
+                app_dict = intimacy.enforce_intimacy_safeguard_invariants(app_dict)
             if not cur_gender:
                 try:
                     cur_gender = persona.infer_contact_gender({"name": name, "basic_info": info, "appearance": app_dict}) or ""
@@ -637,61 +837,59 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
             cur_emotional_tone = emotional_tone or ""
             cur_hh_role = str(household_role or "child").strip().lower()
 
-            prof_dict = dict(intimate_profile or {})
-            _intimate_keys = (
-                "sensitive_spots", "turn_ons", "turn_offs", "fetishes", "desires_and_kinks",
-                "act_likes", "act_dislikes", "intimate_demeanor", "intimate_dynamic", "erotic_openness",
-                "undergarments", "bra", "underwear", "predetermined_intercourse", "had_first_time_with_player"
-            )
-            for k in _intimate_keys:
-                if k in app_dict and k not in prof_dict:
-                    prof_dict[k] = app_dict[k]
-                elif k == "had_first_time_with_player" and app_dict.get(k):
-                    prof_dict[k] = app_dict[k]
-                app_dict.pop(k, None)
-            if app_dict.get("openness") not in (None, "") and not prof_dict.get("erotic_openness"):
-                prof_dict["erotic_openness"] = app_dict["openness"]
-            app_dict.pop("openness", None)
+            if is_child_contact:
+                prof_dict = {}
+                for k in ("intercourse_experience", "oral_experience", "manual_experience", "anal_experience",
+                          "past_intimate_history", "past_intimate_entries", "openness"):
+                    app_dict.pop(k, None)
+            else:
+                prof_dict = dict(intimate_profile or {})
+                _intimate_keys = (
+                    "sensitive_spots", "turn_ons", "turn_offs", "fetishes", "desires_and_kinks",
+                    "act_likes", "act_dislikes", "intimate_demeanor", "intimate_dynamic", "erotic_openness",
+                    "undergarments", "bra", "underwear", "predetermined_intercourse", "had_first_time_with_player"
+                )
+                for k in _intimate_keys:
+                    if k in app_dict and k not in prof_dict:
+                        prof_dict[k] = app_dict[k]
+                    elif k == "had_first_time_with_player" and app_dict.get(k):
+                        prof_dict[k] = app_dict[k]
+                    app_dict.pop(k, None)
+                if app_dict.get("openness") not in (None, "") and not prof_dict.get("erotic_openness"):
+                    prof_dict["erotic_openness"] = app_dict["openness"]
+                app_dict.pop("openness", None)
 
-            if "tracks" not in prof_dict or not isinstance(prof_dict["tracks"], dict):
-                prof_dict["tracks"] = {}
+                if "tracks" not in prof_dict or not isinstance(prof_dict["tracks"], dict):
+                    prof_dict["tracks"] = {}
 
-            from mechanics.social.persona.intimacy.logic import (
-                merge_intercourse_states,
-                merge_oral_states,
-                merge_manual_states,
-                merge_anal_states
-            )
-            from mechanics.social.persona.intimacy.ledger import normalize_gender
+                in_intercourse = app_dict.get("intercourse_experience") or (intimate_profile.get("tracks", {}).get("intercourse") if intimate_profile and isinstance(intimate_profile, dict) else None)
+                if in_intercourse and in_intercourse not in ("", "unknown"):
+                    prof_dict["tracks"]["intercourse"] = merge_intercourse_states(prof_dict["tracks"].get("intercourse", "virgin"), in_intercourse)
 
-            in_intercourse = app_dict.get("intercourse_experience") or (intimate_profile.get("tracks", {}).get("intercourse") if intimate_profile and isinstance(intimate_profile, dict) else None)
-            if in_intercourse and in_intercourse not in ("", "unknown"):
-                prof_dict["tracks"]["intercourse"] = merge_intercourse_states(prof_dict["tracks"].get("intercourse", "virgin"), in_intercourse)
+                in_oral = app_dict.get("oral_experience") or (intimate_profile.get("tracks", {}).get("oral") if intimate_profile and isinstance(intimate_profile, dict) else None)
+                if in_oral and in_oral not in ("", "unknown"):
+                    prof_dict["tracks"]["oral"] = merge_oral_states(prof_dict["tracks"].get("oral", "inexperienced"), in_oral)
 
-            in_oral = app_dict.get("oral_experience") or (intimate_profile.get("tracks", {}).get("oral") if intimate_profile and isinstance(intimate_profile, dict) else None)
-            if in_oral and in_oral not in ("", "unknown"):
-                prof_dict["tracks"]["oral"] = merge_oral_states(prof_dict["tracks"].get("oral", "inexperienced"), in_oral)
+                in_manual = app_dict.get("manual_experience") or (intimate_profile.get("tracks", {}).get("manual") if intimate_profile and isinstance(intimate_profile, dict) else None)
+                if in_manual and in_manual not in ("", "unknown"):
+                    prof_dict["tracks"]["manual"] = merge_manual_states(prof_dict["tracks"].get("manual", "inexperienced"), in_manual)
 
-            in_manual = app_dict.get("manual_experience") or (intimate_profile.get("tracks", {}).get("manual") if intimate_profile and isinstance(intimate_profile, dict) else None)
-            if in_manual and in_manual not in ("", "unknown"):
-                prof_dict["tracks"]["manual"] = merge_manual_states(prof_dict["tracks"].get("manual", "inexperienced"), in_manual)
+                in_anal = app_dict.get("anal_experience") or (intimate_profile.get("tracks", {}).get("anal") if intimate_profile and isinstance(intimate_profile, dict) else None)
+                if in_anal and in_anal not in ("", "unknown"):
+                    merged_a = merge_anal_states(prof_dict["tracks"].get("anal", "inexperienced"), in_anal)
+                    if normalize_gender(cur_gender) == "female" and merged_a in ("has_done_anal", "has_done_and_received_anal"):
+                        merged_a = "has_received_anal"
+                    prof_dict["tracks"]["anal"] = merged_a
 
-            in_anal = app_dict.get("anal_experience") or (intimate_profile.get("tracks", {}).get("anal") if intimate_profile and isinstance(intimate_profile, dict) else None)
-            if in_anal and in_anal not in ("", "unknown"):
-                merged_a = merge_anal_states(prof_dict["tracks"].get("anal", "inexperienced"), in_anal)
-                if normalize_gender(cur_gender) == "female" and merged_a in ("has_done_anal", "has_done_and_received_anal"):
-                    merged_a = "has_received_anal"
-                prof_dict["tracks"]["anal"] = merged_a
+                prof_dict["tracks"].setdefault("intercourse", "virgin")
+                prof_dict["tracks"].setdefault("oral", "inexperienced")
+                prof_dict["tracks"].setdefault("manual", "inexperienced")
+                prof_dict["tracks"].setdefault("anal", "inexperienced")
 
-            prof_dict["tracks"].setdefault("intercourse", "virgin")
-            prof_dict["tracks"].setdefault("oral", "inexperienced")
-            prof_dict["tracks"].setdefault("manual", "inexperienced")
-            prof_dict["tracks"].setdefault("anal", "inexperienced")
-
-            # Pop experience tracks from app_dict so appearance_json stays purely physical
-            for k in ("intercourse_experience", "oral_experience", "manual_experience", "anal_experience",
-                      "past_intimate_history", "past_intimate_entries"):
-                app_dict.pop(k, None)
+                # Pop experience tracks from app_dict so appearance_json stays purely physical
+                for k in ("intercourse_experience", "oral_experience", "manual_experience", "anal_experience",
+                          "past_intimate_history", "past_intimate_entries"):
+                    app_dict.pop(k, None)
 
             cursor = conn.execute(
                 """INSERT INTO contacts (session_id, character_id, npc_id, name, basic_info_json,
@@ -707,108 +905,110 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                     score=initial_score, gender=cur_gender, character_id=character_id,
                 )
 
-            if pending_past_history_str:
-                try:
-                    from mechanics.social.persona.intimacy.ledger import parse_past_history_entry_to_events, record_intimate_event
-                    for pev in parse_past_history_entry_to_events(pending_past_history_str, char_gender=cur_gender):
-                        record_intimate_event(
+            if is_child_contact:
+                ret_app = dict(app_dict)
+            else:
+                if pending_past_history_str:
+                    try:
+                        from mechanics.intimacy.ledger import parse_past_history_entry_to_events, record_intimate_event
+                        for pev in parse_past_history_entry_to_events(pending_past_history_str, char_gender=cur_gender):
+                            record_intimate_event(
+                                session_id=session_id,
+                                character_id=final_npc_id,
+                                partner_name=pev.get("partner_name", "Past Partner"),
+                                act_type=pev.get("act_type", "intercourse"),
+                                direction=pev.get("direction", "mutual"),
+                                partner_id=None,
+                                partner_role=pev.get("partner_role", "Former Classmate"),
+                                turn_number=0,
+                                event_origin="past_history",
+                                is_physical=bool(pev.get("is_physical", True)),
+                                count=pev.get("count", 1),
+                                climax_count=0,
+                                is_secret_affair=bool(pev.get("is_secret_affair", False)),
+                                narrative_summary=pending_past_history_str,
+                                character_gender=cur_gender,
+                                conn=conn
+                            )
+                    except Exception:
+                        pass
+
+                # Deterministically seed named backstory partners once if non-baseline tracks exist with empty past_history
+                existing_evs = get_intimate_events(session_id, final_npc_id, origin="past_history", conn=conn)
+                has_non_baseline = any(
+                    prof_dict["tracks"].get(act) not in ("virgin", "inexperienced", "unknown", "", None)
+                    for act in ("intercourse", "oral", "manual", "anal")
+                )
+                if has_non_baseline and not existing_evs and not prof_dict.get("had_first_time_with_player"):
+                    from mechanics.intimacy.generation import generate_past_intimate_history, persist_generated_past_history
+                    h_seed = int(hashlib.md5(f"{name}_{cur_race or 'human'}_{session_id}".encode("utf-8")).hexdigest(), 16)
+                    past_hist = generate_past_intimate_history(
+                        hash_val=h_seed,
+                        race=cur_race or "human",
+                        gender=cur_gender or "female",
+                        scenario=scen,
+                        openness=str(prof_dict.get("erotic_openness") or prof_dict.get("openness") or "moderate"),
+                        intercourse=prof_dict["tracks"].get("intercourse", "virgin"),
+                        oral=prof_dict["tracks"].get("oral", "inexperienced"),
+                        manual=prof_dict["tracks"].get("manual", "inexperienced"),
+                        anal=prof_dict["tracks"].get("anal", "inexperienced"),
+                    )
+                    if past_hist:
+                        persist_generated_past_history(
                             session_id=session_id,
                             character_id=final_npc_id,
-                            partner_name=pev.get("partner_name", "Past Partner"),
-                            act_type=pev.get("act_type", "intercourse"),
-                            direction=pev.get("direction", "mutual"),
-                            partner_id=None,
-                            partner_role=pev.get("partner_role", "Former Classmate"),
-                            turn_number=0,
-                            event_origin="past_history",
-                            is_physical=bool(pev.get("is_physical", True)),
-                            count=pev.get("count", 1),
-                            climax_count=0,
-                            is_secret_affair=bool(pev.get("is_secret_affair", False)),
-                            narrative_summary=pending_past_history_str,
+                            history_dict=past_hist,
                             character_gender=cur_gender,
                             conn=conn
                         )
-                except Exception:
-                    pass
+                        for ph_entry in (past_hist.get("entries") or []):
+                            if ph_entry and ph_entry not in cur_memories:
+                                cur_memories.append(ph_entry)
 
-            # Deterministically seed named backstory partners once if non-baseline tracks exist with empty past_history
-            from mechanics.social.persona.intimacy.ledger import get_intimate_events, compute_intimate_tracks_from_ledger
-            existing_evs = get_intimate_events(session_id, final_npc_id, origin="past_history", conn=conn)
-            has_non_baseline = any(
-                prof_dict["tracks"].get(act) not in ("virgin", "inexperienced", "unknown", "", None)
-                for act in ("intercourse", "oral", "manual", "anal")
-            )
-            if has_non_baseline and not existing_evs and not prof_dict.get("had_first_time_with_player"):
-                from mechanics.social.persona.intimacy.generation import generate_past_intimate_history, persist_generated_past_history
-                h_seed = int(hashlib.md5(f"{name}_{cur_race or 'human'}_{session_id}".encode("utf-8")).hexdigest(), 16)
-                past_hist = generate_past_intimate_history(
-                    hash_val=h_seed,
-                    race=cur_race or "human",
-                    gender=cur_gender or "female",
-                    scenario=scen,
-                    openness=str(prof_dict.get("erotic_openness") or prof_dict.get("openness") or "moderate"),
-                    intercourse=prof_dict["tracks"].get("intercourse", "virgin"),
-                    oral=prof_dict["tracks"].get("oral", "inexperienced"),
-                    manual=prof_dict["tracks"].get("manual", "inexperienced"),
-                    anal=prof_dict["tracks"].get("anal", "inexperienced"),
-                )
-                if past_hist:
-                    persist_generated_past_history(
-                        session_id=session_id,
-                        character_id=final_npc_id,
-                        history_dict=past_hist,
-                        character_gender=cur_gender,
-                        conn=conn
+                # Deterministically synchronize from intimate_events ledger
+                char_events = get_intimate_events(session_id, final_npc_id, physical_only=True, conn=conn)
+                if char_events:
+                    ledger_tracks = compute_intimate_tracks_from_ledger(char_events)
+                    prof_dict["tracks"]["intercourse"] = merge_intercourse_states(
+                        prof_dict["tracks"].get("intercourse", "virgin"),
+                        ledger_tracks.get("intercourse", "virgin"),
                     )
-                    for ph_entry in (past_hist.get("entries") or []):
-                        if ph_entry and ph_entry not in cur_memories:
-                            cur_memories.append(ph_entry)
+                    prof_dict["tracks"]["oral"] = merge_oral_states(
+                        prof_dict["tracks"].get("oral", "inexperienced"),
+                        ledger_tracks.get("oral", "inexperienced"),
+                    )
+                    prof_dict["tracks"]["manual"] = merge_manual_states(
+                        prof_dict["tracks"].get("manual", "inexperienced"),
+                        ledger_tracks.get("manual", "inexperienced"),
+                    )
+                    merged_ledger_anal = merge_anal_states(
+                        prof_dict["tracks"].get("anal", "inexperienced"),
+                        ledger_tracks.get("anal", "inexperienced"),
+                    )
+                    if normalize_gender(cur_gender) == "female" and merged_ledger_anal in ("has_done_anal", "has_done_and_received_anal"):
+                        merged_ledger_anal = "has_received_anal"
+                    prof_dict["tracks"]["anal"] = merged_ledger_anal
+                    app_dict["intimate_memories"] = list(cur_memories)
+                    conn.execute(
+                        "UPDATE contacts SET appearance_json=?, intimate_memories_json=?, intimate_profile_json=? WHERE id=?",
+                        (json.dumps(app_dict), json.dumps(cur_memories), json.dumps(prof_dict), new_row_id)
+                    )
 
-            # Deterministically synchronize from intimate_events ledger
-            char_events = get_intimate_events(session_id, final_npc_id, physical_only=True, conn=conn)
-            if char_events:
-                ledger_tracks = compute_intimate_tracks_from_ledger(char_events)
-                prof_dict["tracks"]["intercourse"] = merge_intercourse_states(
-                    prof_dict["tracks"].get("intercourse", "virgin"),
-                    ledger_tracks.get("intercourse", "virgin"),
-                )
-                prof_dict["tracks"]["oral"] = merge_oral_states(
-                    prof_dict["tracks"].get("oral", "inexperienced"),
-                    ledger_tracks.get("oral", "inexperienced"),
-                )
-                prof_dict["tracks"]["manual"] = merge_manual_states(
-                    prof_dict["tracks"].get("manual", "inexperienced"),
-                    ledger_tracks.get("manual", "inexperienced"),
-                )
-                merged_ledger_anal = merge_anal_states(
-                    prof_dict["tracks"].get("anal", "inexperienced"),
-                    ledger_tracks.get("anal", "inexperienced"),
-                )
-                if normalize_gender(cur_gender) == "female" and merged_ledger_anal in ("has_done_anal", "has_done_and_received_anal"):
-                    merged_ledger_anal = "has_received_anal"
-                prof_dict["tracks"]["anal"] = merged_ledger_anal
-                app_dict["intimate_memories"] = list(cur_memories)
-                conn.execute(
-                    "UPDATE contacts SET appearance_json=?, intimate_memories_json=?, intimate_profile_json=? WHERE id=?",
-                    (json.dumps(app_dict), json.dumps(cur_memories), json.dumps(prof_dict), new_row_id)
-                )
-
-            # Build backward-compatible appearance dictionary for return
-            ret_app = dict(app_dict)
-            ret_app["intercourse_experience"] = prof_dict["tracks"]["intercourse"]
-            ret_app["oral_experience"] = prof_dict["tracks"]["oral"]
-            ret_app["manual_experience"] = prof_dict["tracks"]["manual"]
-            ret_app["anal_experience"] = prof_dict["tracks"]["anal"]
-            ret_app["predetermined_intercourse"] = prof_dict.get("predetermined_intercourse") or prof_dict["tracks"]["intercourse"]
-            disc = prof_dict.get("disclosure_flags", {})
-            for dfk, dfv in disc.items():
-                ret_app[dfk] = dfv
-            for dfk in ("intimate_revealed", "intercourse_revealed", "oral_revealed", "manual_revealed", "anal_revealed"):
-                if prof_dict.get(dfk):
-                    ret_app[dfk] = prof_dict[dfk]
-            if prof_dict.get("had_first_time_with_player"):
-                ret_app["had_first_time_with_player"] = prof_dict["had_first_time_with_player"]
+                # Build backward-compatible appearance dictionary for return
+                ret_app = dict(app_dict)
+                ret_app["intercourse_experience"] = prof_dict["tracks"]["intercourse"]
+                ret_app["oral_experience"] = prof_dict["tracks"]["oral"]
+                ret_app["manual_experience"] = prof_dict["tracks"]["manual"]
+                ret_app["anal_experience"] = prof_dict["tracks"]["anal"]
+                ret_app["predetermined_intercourse"] = prof_dict.get("predetermined_intercourse") or prof_dict["tracks"]["intercourse"]
+                disc = prof_dict.get("disclosure_flags", {})
+                for dfk, dfv in disc.items():
+                    ret_app[dfk] = dfv
+                for dfk in ("intimate_revealed", "intercourse_revealed", "oral_revealed", "manual_revealed", "anal_revealed"):
+                    if prof_dict.get(dfk):
+                        ret_app[dfk] = prof_dict[dfk]
+                if prof_dict.get("had_first_time_with_player"):
+                    ret_app["had_first_time_with_player"] = prof_dict["had_first_time_with_player"]
 
             return {
                 "id": new_row_id,
@@ -843,18 +1043,27 @@ def ensure_scene_npcs_in_contacts(session_id: int, character_id: int = 0):
     ensuring_set = _get_ensuring_scene_set()
     if session_id in ensuring_set:
         return
+    cache_key = ("scene_npcs_ensured", int(session_id or 0), int(character_id or 0))
+    if session_id:
+        hit, _ = uow_cache_get(cache_key)
+        if hit:
+            return
     ensuring_set.add(session_id)
+    completed = False
     try:
-        sess = db.get_session(session_id)
+        sess = db.get_session_meta(session_id)
         if not sess:
+            completed = True
             return
         current_npcs = sess.get("current_npcs") or []
         if not current_npcs:
+            completed = True
             return
 
         scen_key = sess.get("scenario", "fantasy")
-        import scenario_data
+        from content import scenario_data
         if not (scenario_data.is_mechanic_enabled(scen_key, "contact_list") or scenario_data.is_mechanic_enabled(scen_key, "relationship_meter")):
+            completed = True
             return
 
         import game_engine
@@ -864,10 +1073,47 @@ def ensure_scene_npcs_in_contacts(session_id: int, character_id: int = 0):
             if game_engine._get_npc_name(npc)
         }
         with get_conn() as conn:
-            existing_rows = conn.execute(
-                "SELECT id, npc_id, name, basic_info_json FROM contacts WHERE session_id=?",
-                (session_id,),
-            ).fetchall()
+            slim_key = ("contacts_slim", int(session_id))
+            hit_slim, cached_slim = uow_cache_get(slim_key, conn=conn)
+            if hit_slim and isinstance(cached_slim, list):
+                existing_rows = cached_slim
+            else:
+                hit_full_c, cached_full_c = uow_cache_get(("contacts_complete_list", int(session_id), 0), conn=conn)
+                hit_c_list, cached_c_list = (
+                    uow_cache_get(("contacts", int(session_id), 0, True), conn=conn)
+                    if hit_full_c
+                    else (False, None)
+                )
+                if hit_c_list and isinstance(cached_c_list, list):
+                    existing_rows = [
+                        {
+                            "id": c.get("id"),
+                            "npc_id": c.get("npc_id"),
+                            "name": c.get("name"),
+                            "basic_info_dict": c.get("basic_info") if isinstance(c.get("basic_info"), dict) else {},
+                        }
+                        for c in cached_c_list
+                        if isinstance(c, dict)
+                    ]
+                    uow_cache_set(slim_key, uow_fast_copy(existing_rows), conn=conn)
+                else:
+                    raw_existing = conn.execute(
+                        "SELECT id, npc_id, name, basic_info_json FROM contacts WHERE session_id=?",
+                        (session_id,),
+                    ).fetchall()
+                    existing_rows = []
+                    for rr in raw_existing:
+                        try:
+                            b_parsed = json.loads(rr["basic_info_json"] or "{}")
+                        except Exception:
+                            b_parsed = {}
+                        existing_rows.append({
+                            "id": rr["id"],
+                            "npc_id": rr["npc_id"],
+                            "name": rr["name"],
+                            "basic_info_dict": b_parsed if isinstance(b_parsed, dict) else {},
+                        })
+                    uow_cache_set(slim_key, uow_fast_copy(existing_rows), conn=conn)
             existing_names = {str(r["name"]).strip().lower() for r in existing_rows if r["name"]}
             existing_ids = {str(r["npc_id"]).strip().lower() for r in existing_rows if r["npc_id"]}
             for r in existing_rows:
@@ -875,8 +1121,8 @@ def ensure_scene_npcs_in_contacts(session_id: int, character_id: int = 0):
                 r_id = str(r["npc_id"] or "").strip().lower()
                 if r_name in present_lower_names or r_id in present_lower_names:
                     try:
-                        b_existing = json.loads(r["basic_info_json"] or "{}")
-                        if isinstance(b_existing, dict) and (not b_existing.get("met_in_person") or b_existing.get("offscreen_ripple_only")):
+                        b_existing = dict(r.get("basic_info_dict") or {})
+                        if not b_existing.get("met_in_person") or b_existing.get("offscreen_ripple_only"):
                             b_existing["met_in_person"] = True
                             b_existing.pop("offscreen_ripple_only", None)
                             conn.execute(
@@ -893,6 +1139,7 @@ def ensure_scene_npcs_in_contacts(session_id: int, character_id: int = 0):
                 unadded.append(npc)
 
         if not unadded:
+            completed = True
             return
 
         enemies = sess.get("nearby_enemies", [])
@@ -915,12 +1162,15 @@ def ensure_scene_npcs_in_contacts(session_id: int, character_id: int = 0):
 
             # A1: If an NPC parent from an existing household appears in-scene, promote them to a Contact
             try:
-                import mechanics.social.genealogy as genealogy
+                import mechanics.characters.genealogy as genealogy
                 genealogy.maybe_promote_scene_parent(session_id, n_name)
             except Exception:
                 pass
+        completed = True
     finally:
         ensuring_set.discard(session_id)
+        if completed and session_id:
+            uow_cache_set(cache_key, True)
 
 def _apply_contact_household_residence(session_id: int, d: dict, hh: dict, scen_key: str) -> None:
     rel = d.get("relations") if isinstance(d.get("relations"), dict) else {}
@@ -947,9 +1197,137 @@ def _apply_contact_household_residence(session_id: int, d: dict, hh: dict, scen_
         rel["residence_location"] = hh["residence_location"]
         d["relations"] = rel
 
+def _load_contact_enrichment_bundle(
+    conn: sqlite3.Connection,
+    session_id: int,
+) -> tuple[str, str, dict[str, Any]]:
+    """Preloads scenario, narrative, school_directory, factions, and lorebook once per UoW for contact enrichment."""
+    if session_id:
+        hit, cached = uow_cache_get(("contact_enrichment_bundle", int(session_id)), conn=conn)
+        if hit:
+            return uow_fast_copy(cached)
+    scen_key = "fantasy"
+    scene_narrative = ""
+    anomalous_roster_by_key: dict[str, dict] = {}
+    try:
+        hit_cm, cached_cm = uow_cache_get(("session_contact_enrich_meta", int(session_id)), conn=conn)
+        extra_raw_val = None
+        if hit_cm and isinstance(cached_cm, tuple) and len(cached_cm) == 3:
+            scen_val, narr_val, extra_raw_val = cached_cm
+            scen_key = scen_val or "fantasy"
+            scene_narrative = narr_val or ""
+        else:
+            s_row = conn.execute(
+                "SELECT scenario, narrative, extra_json FROM sessions WHERE id=?",
+                (session_id,),
+            ).fetchone()
+            if s_row:
+                scen_key = s_row["scenario"] or "fantasy"
+                scene_narrative = s_row["narrative"] or ""
+                extra_raw_val = s_row["extra_json"]
+                if session_id:
+                    uow_cache_set(
+                        ("session_contact_enrich_meta", int(session_id)),
+                        (scen_key, scene_narrative, extra_raw_val or "{}"),
+                        conn=conn,
+                    )
+        if extra_raw_val:
+            try:
+                extra_data = json.loads(extra_raw_val) or {}
+            except Exception:
+                extra_data = {}
+            raw_ar = (
+                extra_data.get("anomalous_agent_roster")
+                if isinstance(extra_data, dict)
+                else None
+            )
+            if isinstance(raw_ar, list):
+                for ar in raw_ar:
+                    if not isinstance(ar, dict):
+                        continue
+                    ar_name = str(ar.get("name") or "").strip().lower()
+                    ar_nid = str(ar.get("npc_id") or "").strip().lower()
+                    if ar_name and ar_name not in anomalous_roster_by_key:
+                        anomalous_roster_by_key[ar_name] = ar
+                    if ar_nid and ar_nid not in anomalous_roster_by_key:
+                        anomalous_roster_by_key[ar_nid] = ar
+    except Exception:
+        pass
+
+    school_rows_cache: list[dict[str, Any]] = []
+    school_by_name: dict[str, dict[str, Any]] = {}
+    school_by_id: dict[str, dict[str, Any]] = {}
+    factions_cache: list[tuple[str, list]] = []
+    faction_names_cache: list[str] = []
+    lorebook_by_name: dict[str, dict[str, Any]] = {}
+    try:
+        from .rosters_snapshots import get_school_roster
+        school_rows_cache = [dict(sr) for sr in (get_school_roster(session_id) or [])]
+        for sr in school_rows_cache:
+            s_name = str(sr.get("name") or "").strip().lower()
+            s_nid = str(sr.get("npc_id") or "").strip().lower()
+            if s_name and s_name not in school_by_name:
+                school_by_name[s_name] = sr
+            if s_nid and s_nid not in school_by_id:
+                school_by_id[s_nid] = sr
+    except Exception:
+        school_rows_cache = []
+    try:
+        for fac in (get_factions(session_id) or []):
+            fac_name = str(fac.get("name") or "").strip()
+            if fac_name:
+                faction_names_cache.append(fac_name)
+            parsed_roster = fac.get("leadership_roster")
+            if parsed_roster is None:
+                try:
+                    parsed_roster = json.loads(fac.get("leadership_roster_json") or "[]")
+                except Exception:
+                    parsed_roster = []
+            if not isinstance(parsed_roster, list):
+                parsed_roster = []
+            factions_cache.append((fac_name, parsed_roster))
+    except Exception:
+        factions_cache = []
+        faction_names_cache = []
+    try:
+        from ..world.world_repo import _load_raw_lorebook
+        for lbr in (_load_raw_lorebook(session_id, conn=conn) or []):
+            if str(lbr.get("entity_type") or "").strip().lower() not in ("person", "npc", "character"):
+                continue
+            lb_name = str(lbr.get("name") or "").strip().lower()
+            if lb_name and lb_name not in lorebook_by_name:
+                lorebook_by_name[lb_name] = {
+                    "id": lbr.get("id"),
+                    "name": lbr.get("name"),
+                    "description": lbr.get("description"),
+                    "faction": lbr.get("faction"),
+                    "motivation": lbr.get("motivation"),
+                    "mannerisms": lbr.get("mannerisms"),
+                    "race": lbr.get("race"),
+                }
+    except Exception:
+        lorebook_by_name = {}
+
+    enrichment_ctx: dict[str, Any] = {
+        "school_rows": school_rows_cache,
+        "school_by_name": school_by_name,
+        "school_by_id": school_by_id,
+        "anomalous_roster_by_key": anomalous_roster_by_key,
+        "factions": factions_cache,
+        "faction_names": faction_names_cache,
+        "lorebook_by_name": lorebook_by_name,
+        "narrative_loaded": True,
+    }
+    bundle = (scen_key, scene_narrative, enrichment_ctx)
+    if session_id:
+        uow_cache_set(("contact_enrichment_bundle", int(session_id)), uow_fast_copy(bundle), conn=conn)
+    return bundle
+
+
 def get_contacts(session_id: int, character_id: int = 0, resolve_relations: bool = True, ensure_scene: bool = True) -> list[dict]:
-    import mechanics.social.persona as persona
-    import namegen
+    import mechanics.characters.persona as persona
+    import mechanics.intimacy as intimacy
+    from content import namegen
 
     # Guard against recursive relation / scene-contact resolution
     if session_id in _get_resolving_contacts_set() or session_id in _get_ensuring_scene_set():
@@ -958,6 +1336,26 @@ def get_contacts(session_id: int, character_id: int = 0, resolve_relations: bool
 
     if ensure_scene:
         ensure_scene_npcs_in_contacts(session_id, character_id)
+
+    cache_key = ("contacts", int(session_id or 0), int(character_id or 0), bool(resolve_relations))
+    if session_id:
+        hit, cached = uow_cache_get(cache_key)
+        if hit:
+            return uow_fast_copy(cached)
+        if not resolve_relations:
+            hit_rel, cached_rel = uow_cache_get(("contacts", int(session_id or 0), int(character_id or 0), True))
+            if hit_rel:
+                return uow_fast_copy(cached_rel)
+        if character_id:
+            hit_comp, _ = uow_cache_get(("contacts_complete_list", int(session_id), 0))
+            if hit_comp:
+                hit_all_rel, cached_all_rel = uow_cache_get(("contacts", int(session_id), 0, True))
+                if hit_all_rel:
+                    filtered = [
+                        c for c in cached_all_rel
+                        if int(c.get("character_id") or 0) in (0, int(character_id))
+                    ]
+                    return uow_fast_copy(filtered)
 
     with get_conn() as conn:
         if character_id:
@@ -969,135 +1367,121 @@ def get_contacts(session_id: int, character_id: int = 0, resolve_relations: bool
                 "SELECT * FROM contacts WHERE session_id=? ORDER BY relationship_score DESC, updated_at DESC",
                 (session_id,)).fetchall()
 
-        scen_key = "fantasy"
-        scene_narrative = ""
-        anomalous_roster_by_key: dict[str, dict] = {}
-        try:
-            s_row = conn.execute(
-                "SELECT scenario, narrative, extra_json FROM sessions WHERE id=?",
-                (session_id,),
-            ).fetchone()
-            if s_row:
-                scen_key = s_row["scenario"] or "fantasy"
-                scene_narrative = s_row["narrative"] or ""
-                if s_row["extra_json"]:
-                    try:
-                        extra_data = json.loads(s_row["extra_json"]) or {}
-                    except Exception:
-                        extra_data = {}
-                    raw_ar = (
-                        extra_data.get("anomalous_agent_roster")
-                        if isinstance(extra_data, dict)
-                        else None
-                    )
-                    if isinstance(raw_ar, list):
-                        for ar in raw_ar:
-                            if not isinstance(ar, dict):
-                                continue
-                            ar_name = str(ar.get("name") or "").strip().lower()
-                            ar_nid = str(ar.get("npc_id") or "").strip().lower()
-                            if ar_name and ar_name not in anomalous_roster_by_key:
-                                anomalous_roster_by_key[ar_name] = ar
-                            if ar_nid and ar_nid not in anomalous_roster_by_key:
-                                anomalous_roster_by_key[ar_nid] = ar
-        except Exception:
-            pass
-
-        # Batch-load school_directory, factions, and lorebook once per get_contacts() call (O(1) enrichment)
-        school_rows_cache: list = []
-        school_by_name: dict[str, object] = {}
-        school_by_id: dict[str, object] = {}
-        factions_cache: list[tuple[str, list]] = []
-        faction_names_cache: list[str] = []
-        lorebook_by_name: dict[str, object] = {}
         if rows:
-            try:
-                school_rows_cache = conn.execute(
-                    """SELECT role, grade, club, clique, primary_facility, secondary_facility,
-                              personality_summary, race, gender, name, npc_id
-                       FROM school_directory
-                       WHERE session_id=?""",
-                    (session_id,),
-                ).fetchall()
-                for sr in school_rows_cache:
-                    s_name = str(sr["name"] or "").strip().lower()
-                    s_nid = str(sr["npc_id"] or "").strip().lower()
-                    if s_name and s_name not in school_by_name:
-                        school_by_name[s_name] = sr
-                    if s_nid and s_nid not in school_by_id:
-                        school_by_id[s_nid] = sr
-            except Exception:
-                school_rows_cache = []
-            try:
-                fac_rows = conn.execute(
-                    "SELECT name, leadership_roster_json FROM factions WHERE session_id=?",
-                    (session_id,),
-                ).fetchall()
-                for fr in fac_rows:
-                    fac_name = (fr["name"] or "").strip()
-                    if fac_name:
-                        faction_names_cache.append(fac_name)
-                    try:
-                        parsed_roster = json.loads(fr["leadership_roster_json"] or "[]")
-                    except Exception:
-                        parsed_roster = []
-                    if not isinstance(parsed_roster, list):
-                        parsed_roster = []
-                    factions_cache.append((fac_name, parsed_roster))
-            except Exception:
-                factions_cache = []
-                faction_names_cache = []
-            try:
-                lb_rows = conn.execute(
-                    """SELECT id, name, description, faction, motivation, mannerisms, race
-                       FROM lorebook
-                       WHERE session_id=? AND lower(entity_type) IN ('person', 'npc', 'character')""",
-                    (session_id,),
-                ).fetchall()
-                for lbr in lb_rows:
-                    lb_name = str(lbr["name"] or "").strip().lower()
-                    if lb_name and lb_name not in lorebook_by_name:
-                        lorebook_by_name[lb_name] = lbr
-            except Exception:
-                lorebook_by_name = {}
+            scen_key, scene_narrative, enrichment_ctx = _load_contact_enrichment_bundle(conn, session_id)
+        else:
+            scen_key = "fantasy"
+            scene_narrative = ""
+            enrichment_ctx = {
+                "school_rows": [],
+                "school_by_name": {},
+                "school_by_id": {},
+                "anomalous_roster_by_key": {},
+                "factions": [],
+                "faction_names": [],
+                "lorebook_by_name": {},
+                "narrative_loaded": True,
+            }
 
-        enrichment_ctx = {
-            "school_rows": school_rows_cache,
-            "school_by_name": school_by_name,
-            "school_by_id": school_by_id,
-            "anomalous_roster_by_key": anomalous_roster_by_key,
-            "factions": factions_cache,
-            "faction_names": faction_names_cache,
-            "lorebook_by_name": lorebook_by_name,
-            "narrative_loaded": True,
-        }
-
-        # Batch-load all intimate_events and households for this session in 2 queries (eliminating N+1 queries)
+        # Batch-load all intimate_events and households for this session (sharing session_intimate_events_bundle with ledger)
         events_by_char: dict[str, list[dict]] = {}
         try:
-            ev_rows = conn.execute(
-                "SELECT * FROM intimate_events WHERE session_id = ? ORDER BY turn_number ASC, id ASC",
-                (session_id,)
-            ).fetchall()
-            for er in ev_rows:
-                ed = dict(er)
-                ed["is_physical"] = bool(ed.get("is_physical", 1))
-                ed["is_secret_affair"] = bool(ed.get("is_secret_affair", 0))
-                ck = str(ed.get("character_id") or "").strip().lower()
-                if ck:
-                    events_by_char.setdefault(ck, []).append(ed)
+            hit_ce, cached_ce = uow_cache_get(("contacts_intimate_events_by_char", int(session_id)), conn=conn)
+            if hit_ce and isinstance(cached_ce, dict):
+                events_by_char = cached_ce
+            else:
+                hit_lb, lb_bundle = uow_cache_get(("session_intimate_events_bundle", int(session_id)), conn=conn)
+                if hit_lb and isinstance(lb_bundle, tuple) and len(lb_bundle) == 3:
+                    _, _, raw_ev_map = lb_bundle
+                    indexed_evs: dict[int, dict[str, Any]] = {}
+                    for ev_list in raw_ev_map.values():
+                        for ev_idx, raw_ed in ev_list:
+                            if ev_idx not in indexed_evs:
+                                indexed_evs[ev_idx] = raw_ed
+                    for ev_idx in sorted(indexed_evs):
+                        ed = dict(indexed_evs[ev_idx])
+                        ed["is_physical"] = bool(ed.get("is_physical", 1))
+                        ed["is_secret_affair"] = bool(ed.get("is_secret_affair", 0))
+                        ck = str(ed.get("character_id") or "").strip().lower()
+                        if ck:
+                            events_by_char.setdefault(ck, []).append(ed)
+                else:
+                    hit_re, raw_ev_list = uow_cache_get(("raw_session_intimate_events", int(session_id)), conn=conn)
+                    if not (hit_re and isinstance(raw_ev_list, list)):
+                        ev_rows = conn.execute(
+                            "SELECT * FROM intimate_events WHERE session_id = ? ORDER BY turn_number ASC, id ASC",
+                            (session_id,),
+                        ).fetchall()
+                        raw_ev_list = [dict(er) for er in ev_rows]
+                        if session_id:
+                            uow_cache_set(("raw_session_intimate_events", int(session_id)), raw_ev_list, conn=conn)
+                    raw_ev_by_char: dict[str, list[tuple[int, dict[str, Any]]]] = {}
+                    for ev_idx, raw_ed in enumerate(raw_ev_list):
+                        raw_ck = str(raw_ed.get("character_id") or "")
+                        raw_ev_by_char.setdefault(raw_ck, []).append((ev_idx, raw_ed))
+                        ed = dict(raw_ed)
+                        ed["is_physical"] = bool(ed.get("is_physical", 1))
+                        ed["is_secret_affair"] = bool(ed.get("is_secret_affair", 0))
+                        ck = raw_ck.strip().lower()
+                        if ck:
+                            events_by_char.setdefault(ck, []).append(ed)
+                    if not character_id and session_id:
+                        aliases_by_exact: dict[str, set[str]] = {}
+                        aliases_by_name_low: dict[str, set[str]] = {}
+                        for cr in rows:
+                            aset: set[str] = set()
+                            c_id_s = str(cr["id"]) if cr["id"] else ""
+                            c_nid_s = str(cr["npc_id"] or "")
+                            c_nm_low = str(cr["name"] or "").lower()
+                            if c_id_s:
+                                aset.add(c_id_s)
+                            if c_nid_s:
+                                aset.add(c_nid_s)
+                            if not aset:
+                                continue
+                            if c_id_s:
+                                aliases_by_exact.setdefault(c_id_s, set()).update(aset)
+                            if c_nid_s:
+                                aliases_by_exact.setdefault(c_nid_s, set()).update(aset)
+                            if c_nm_low:
+                                aliases_by_name_low.setdefault(c_nm_low, set()).update(aset)
+                        uow_cache_set(
+                            ("session_intimate_events_bundle", int(session_id)),
+                            (aliases_by_exact, aliases_by_name_low, raw_ev_by_char),
+                            conn=conn,
+                        )
+                if session_id:
+                    uow_cache_set(
+                        ("contacts_intimate_events_by_char", int(session_id)),
+                        uow_fast_copy(events_by_char),
+                        conn=conn,
+                    )
         except Exception:
             events_by_char = {}
 
         households_by_id: dict[int, dict] = {}
         if resolve_relations:
-            try:
-                hh_rows = conn.execute("SELECT * FROM households WHERE session_id = ?", (session_id,)).fetchall()
-                for hr in hh_rows:
-                    parsed_hh = _parse_household_row(hr)
-                    households_by_id[int(parsed_hh["id"])] = parsed_hh
-            except Exception:
-                households_by_id = {}
+            hit_hh, cached_hh = uow_cache_get(("session_households_by_id", int(session_id)), conn=conn)
+            if hit_hh and isinstance(cached_hh, dict):
+                households_by_id = {hk: uow_fast_copy(hv) for hk, hv in cached_hh.items()}
+            else:
+                try:
+                    hh_rows = conn.execute("SELECT * FROM households WHERE session_id = ?", (session_id,)).fetchall()
+                    hh_snap: dict[int, dict] = {}
+                    for hr in hh_rows:
+                        parsed_hh = _parse_household_row(hr)
+                        hh_pk = int(parsed_hh["id"])
+                        households_by_id[hh_pk] = parsed_hh
+                        hh_copy = uow_fast_copy(parsed_hh)
+                        hh_snap[hh_pk] = hh_copy
+                        uow_cache_set(("household_by_id", hh_pk), hh_copy, conn=conn)
+                    uow_cache_set(
+                        ("session_households_by_id", int(session_id)),
+                        hh_snap,
+                        conn=conn,
+                    )
+                except Exception:
+                    households_by_id = {}
 
         contacts = []
         seen_keys = set()
@@ -1177,7 +1561,7 @@ def get_contacts(session_id: int, character_id: int = 0, resolve_relations: bool
                 m_clean = str(m).strip() if m else ""
                 if not m_clean:
                     continue
-                if m_clean.startswith("Past History:") or persona.is_romantic_milestone_str(m_clean):
+                if m_clean.startswith("Past History:") or intimacy.is_romantic_milestone_str(m_clean):
                     clean_intimate.append(m_clean)
                 else:
                     if m_clean not in rel_hist:
@@ -1276,8 +1660,8 @@ def get_contacts(session_id: int, character_id: int = 0, resolve_relations: bool
 
             t = dict((d.get("intimate_profile") or {}).get("tracks") or {})
             if evs:
-                from mechanics.social.persona.intimacy.ledger import compute_intimate_tracks_from_ledger
-                from mechanics.social.persona.intimacy.logic import (
+                from mechanics.intimacy.ledger import compute_intimate_tracks_from_ledger
+                from mechanics.intimacy.logic import (
                     merge_intercourse_states,
                     merge_oral_states,
                     merge_manual_states,
@@ -1319,17 +1703,64 @@ def get_contacts(session_id: int, character_id: int = 0, resolve_relations: bool
                 d["relations"] = {}
 
             d["status_effects"] = (d.get("basic_info") or {}).get("status_effects") or []
+            _apply_child_contact_read_guard(d, scen_key)
 
             contacts.append(d)
 
     if resolve_relations:
+        members_by_hh: dict[int, list[dict]] | None = None
+        if not character_id and rows:
+            grouped_rows: dict[int, list[sqlite3.Row | dict]] = {}
+            for mr in rows:
+                hh_val = mr["household_id"]
+                if hh_val:
+                    grouped_rows.setdefault(int(hh_val), []).append(mr)
+            members_by_hh = {
+                hh_k: [_parse_contact_member_row(mr) for mr in sorted(hh_rows, key=lambda x: int(x["id"] or 0))]
+                for hh_k, hh_rows in grouped_rows.items()
+            }
+            for hh_k, hh_members in members_by_hh.items():
+                uow_cache_set(("household_members", hh_k), uow_fast_copy(hh_members))
+        elif session_id and any(d.get("household_id") for d in contacts):
+            needed_hh = {int(d["household_id"]) for d in contacts if d.get("household_id")}
+            members_by_hh = {}
+            missing_hh = False
+            for hh_k in needed_hh:
+                hit_hm, cached_hm = uow_cache_get(("household_members", hh_k))
+                if hit_hm and isinstance(cached_hm, list):
+                    members_by_hh[hh_k] = uow_fast_copy(cached_hm)
+                else:
+                    missing_hh = True
+            if missing_hh:
+                try:
+                    with get_conn() as conn_hh:
+                        all_hh_rows = conn_hh.execute(
+                            "SELECT * FROM contacts WHERE session_id=? AND household_id IS NOT NULL ORDER BY id ASC",
+                            (session_id,),
+                        ).fetchall()
+                    grouped_all: dict[int, list[dict]] = {}
+                    for mr in all_hh_rows:
+                        hv = mr["household_id"]
+                        if hv:
+                            grouped_all.setdefault(int(hv), []).append(_parse_contact_member_row(mr))
+                    for hh_k, hh_members in grouped_all.items():
+                        uow_cache_set(("household_members", hh_k), uow_fast_copy(hh_members), conn=conn_hh)
+                        members_by_hh[hh_k] = hh_members
+                except Exception:
+                    pass
         for d in contacts:
             if d.get("household_id"):
-                import mechanics.social.genealogy as genealogy
+                import mechanics.characters.genealogy as genealogy
                 hh_id_int = int(d["household_id"])
                 hh = households_by_id.get(hh_id_int) or get_household_by_id(hh_id_int)
                 if hh:
-                    hydrated_hh = genealogy._hydrate_household_entity(hh, d, scen_key)
+                    preloaded_m = members_by_hh.get(hh_id_int) if members_by_hh is not None else None
+                    hydrated_hh = genealogy._hydrate_household_entity(
+                        hh,
+                        d,
+                        scen_key,
+                        preloaded_members=preloaded_m,
+                    )
                     if not isinstance(d.get("relations"), dict):
                         d["relations"] = {}
                     d["relations"]["family"] = genealogy.build_family_tree_from_household(
@@ -1344,7 +1775,7 @@ def get_contacts(session_id: int, character_id: int = 0, resolve_relations: bool
                 resolving_set = _get_resolving_contacts_set()
                 resolving_set.add(session_id)
                 try:
-                    import mechanics.social.genealogy as genealogy
+                    import mechanics.characters.genealogy as genealogy
                     d["relations"] = genealogy.ensure_contact_relations(d, session_id=session_id, scenario=scen_key)
                     if session_id and d.get("id") and not is_in_readonly_uow():
                         try:
@@ -1355,12 +1786,29 @@ def get_contacts(session_id: int, character_id: int = 0, resolve_relations: bool
                 finally:
                     resolving_set.discard(session_id)
 
+    if session_id:
+        snap_contacts = uow_fast_copy(contacts)
+        uow_cache_set(cache_key, snap_contacts)
+        if resolve_relations:
+            by_key: dict[str, dict] = {}
+            for c_item in snap_contacts:
+                nid_k = str(c_item.get("npc_id") or "").strip().lower()
+                nm_k = str(c_item.get("name") or "").strip().lower()
+                if nid_k and nid_k not in by_key:
+                    by_key[nid_k] = c_item
+                if nm_k and nm_k not in by_key:
+                    by_key[nm_k] = c_item
+            uow_cache_set(("contacts_by_key", int(session_id), int(character_id or 0)), by_key)
+            uow_cache_set(
+                ("contacts_complete_list", int(session_id), int(character_id or 0)),
+                sorted(snap_contacts, key=lambda c: int(c.get("id") or 0), reverse=True),
+            )
     return contacts
 
 def update_contact_score(session_id: int, npc_id: str, new_score: int, character_id: int = 0):
     if isinstance(npc_id, int) and isinstance(character_id, str):
         npc_id, character_id = character_id, npc_id
-    from mechanics.social.relationships import clamp_score
+    from mechanics.social.relationships.relationships_engine import clamp_score
     clamped_score = clamp_score(new_score)
     now = time.time()
     npc_clean_id = str(npc_id or "").strip().lower().replace(" ", "_")
@@ -1406,7 +1854,7 @@ def _sync_contact_track_to_social_graph(
     if not session_id:
         return
     try:
-        import mechanics.social.relationship_graph as rg
+        import mechanics.social.relationships.relationship_graph as rg
         c_key = rg.canonical_person_key(contact_name or contact_npc_id)
         if not c_key:
             return
@@ -1474,14 +1922,24 @@ def update_contact_track(session_id: int, npc_id: str, new_track: str, character
     norm_track = "romantic" if str(new_track).strip().lower() == "romantic" else "platonic"
     if norm_track == "romantic" and session_id:
         with get_conn() as _fox_conn:
+            _scen_row = _fox_conn.execute("SELECT scenario FROM sessions WHERE id=?", (session_id,)).fetchone()
+            _chk_scen = (_scen_row["scenario"] or "fantasy") if _scen_row else "fantasy"
             _fox_chk = _fox_conn.execute(
-                """SELECT race FROM contacts
+                """SELECT race, basic_info_json FROM contacts
                    WHERE session_id=? AND (? = 0 OR character_id=? OR character_id=0)
                    AND (npc_id=? OR lower(npc_id)=? OR lower(name)=? OR lower(name)=?)""",
                 (session_id, character_id, character_id, clean_id, clean_name, clean_name, clean_id),
             ).fetchall()
-            if any(str(r["race"] or "").strip().lower() in ("kitsune:myobu_fox", "ghoul:canid") for r in _fox_chk):
-                return False
+            for r in _fox_chk:
+                _race_val = str(r["race"] or "").strip().lower()
+                if _race_val in ("kitsune:myobu_fox", "ghoul:canid"):
+                    return False
+                try:
+                    _chk_info = json.loads(r["basic_info_json"] or "{}")
+                except Exception:
+                    _chk_info = {}
+                if _is_child_contact_record(_chk_info, race=_race_val, scen_key=_chk_scen):
+                    return False
     now = time.time()
     with get_conn() as conn:
         target_rows = conn.execute(
@@ -1548,7 +2006,7 @@ def update_contact_relations(session_id: int, npc_id: str, relations: dict, char
 
     if updated and session_id and isinstance(relations, dict) and "romance" in relations:
         try:
-            import mechanics.social.relationship_graph as rg
+            import mechanics.social.relationships.relationship_graph as rg
             c_key = rg.canonical_person_key(clean_name or clean_id)
             rom = relations.get("romance") or {}
             cp = rom.get("current_partner")
@@ -1612,14 +2070,110 @@ def update_contact_status_effects(session_id: int, npc_id: str, character_id: in
         )
         return cursor.rowcount > 0
 
+def _contact_matches_like_fallback(
+    c_item: dict,
+    clean_id: str,
+    clean_name: str,
+    character_id: int,
+) -> bool | None:
+    """Evaluates SQLite LIKE fallback predicates on a cached contact (`None` defers to SQL)."""
+    if "%" in clean_id or "%" in clean_name:
+        return None
+    if character_id and int(c_item.get("character_id") or 0) not in (0, character_id):
+        return False
+    c_nid = str(c_item.get("npc_id") or "").lower()
+    c_nm = str(c_item.get("name") or "").lower()
+    if "%" in c_nm or "_" in c_nm:
+        return None
+    if "_" in clean_id:
+        if len(c_nid) > len(clean_id) and all(a == "_" or a == b for a, b in zip(clean_id, c_nid)):
+            return True
+    elif len(c_nid) > len(clean_id) and c_nid.startswith(clean_id):
+        return True
+    if "_" in clean_name:
+        if (
+            len(c_nm) > len(clean_name)
+            and c_nm[len(clean_name)] == " "
+            and all(a == "_" or a == b for a, b in zip(clean_name, c_nm))
+        ):
+            return True
+    elif c_nm.startswith(f"{clean_name} "):
+        return True
+    if c_nm and clean_name.startswith(c_nm):
+        return True
+    return False
+
+
 def get_contact(session_id: int, npc_id: str, character_id: int = 0) -> dict | None:
     # If caller passed (session_id, character_id: int, npc_id: str) in reverse order
     if isinstance(npc_id, int) and isinstance(character_id, str):
         npc_id, character_id = character_id, npc_id
-    import mechanics.social.persona as persona
+    import mechanics.characters.persona as persona
+    import mechanics.intimacy as intimacy
     clean_id = str(npc_id or "").strip().lower().replace(" ", "_")
     clean_name = str(npc_id or "").strip().lower()
     character_id = int(character_id or 0)
+    cache_key = ("contact", int(session_id or 0), clean_id, character_id)
+    if session_id and clean_id:
+        hit, cached = uow_cache_get(cache_key)
+        if hit:
+            return uow_fast_copy(cached)
+        hit_bk, bk_map = uow_cache_get(("contacts_by_key", int(session_id), character_id))
+        if hit_bk and isinstance(bk_map, dict):
+            c_match = bk_map.get(clean_id) or bk_map.get(clean_name)
+            if c_match is not None and (
+                c_match.get("household_id")
+                or (c_match.get("relations") or {}).get("family")
+                or is_in_readonly_uow()
+            ):
+                return uow_fast_copy(c_match)
+        if character_id:
+            hit_bk0, bk_map0 = uow_cache_get(("contacts_by_key", int(session_id), 0))
+            if hit_bk0 and isinstance(bk_map0, dict):
+                c_match0 = bk_map0.get(clean_id) or bk_map0.get(clean_name)
+                if (
+                    c_match0 is not None
+                    and int(c_match0.get("character_id") or 0) in (0, character_id)
+                    and (
+                        c_match0.get("household_id")
+                        or (c_match0.get("relations") or {}).get("family")
+                        or is_in_readonly_uow()
+                    )
+                ):
+                    return uow_fast_copy(c_match0)
+        hit_cl, cl_list = uow_cache_get(("contacts_complete_list", int(session_id), character_id))
+        if not hit_cl and character_id:
+            hit_cl, cl_list = uow_cache_get(("contacts_complete_list", int(session_id), 0))
+        if hit_cl and isinstance(cl_list, list):
+            can_short_circuit = True
+            matched_cl: dict | None = None
+            for cl_item in cl_list:
+                # Exact name/npc_id match respecting SQLite id DESC ordering when bk_map didn't return early
+                cl_nid = str(cl_item.get("npc_id") or "")
+                cl_nm = str(cl_item.get("name") or "").lower()
+                cid_ok = (not character_id) or (int(cl_item.get("character_id") or 0) in (0, character_id))
+                if cid_ok and (cl_nid == clean_id or cl_nm == clean_name):
+                    matched_cl = cl_item
+                    break
+            if matched_cl is None:
+                for cl_item in cl_list:
+                    m_res = _contact_matches_like_fallback(cl_item, clean_id, clean_name, character_id)
+                    if m_res is None:
+                        can_short_circuit = False
+                        break
+                    if m_res:
+                        matched_cl = cl_item
+                        break
+            if can_short_circuit:
+                if matched_cl is None:
+                    uow_cache_set(cache_key, None)
+                    return None
+                if (
+                    matched_cl.get("household_id")
+                    or (matched_cl.get("relations") or {}).get("family")
+                    or is_in_readonly_uow()
+                ):
+                    return uow_fast_copy(matched_cl)
     with get_conn() as conn:
         if character_id:
             r = conn.execute(
@@ -1642,6 +2196,8 @@ def get_contact(session_id: int, npc_id: str, character_id: int = 0) -> dict | N
                        ORDER BY id DESC LIMIT 1""",
                     (session_id, f"{clean_id}_%", f"{clean_name} %", clean_name)).fetchone()
     if not r:
+        if session_id and clean_id:
+            uow_cache_set(cache_key, None)
         return None
     d = dict(r)
     try:
@@ -1649,19 +2205,12 @@ def get_contact(session_id: int, npc_id: str, character_id: int = 0) -> dict | N
     except Exception:
         raw_info = {}
 
-    scen_key = "fantasy"
-    scene_narrative = ""
     with get_conn() as conn:
-        try:
-            s_row = conn.execute("SELECT scenario, narrative FROM sessions WHERE id=?", (session_id,)).fetchone()
-            if s_row:
-                scen_key = s_row["scenario"] or "fantasy"
-                scene_narrative = s_row["narrative"] or ""
-        except Exception:
-            pass
+        scen_key, scene_narrative, enrichment_ctx = _load_contact_enrichment_bundle(conn, session_id)
         enriched_info = _enrich_contact_basic_info(
             conn, session_id, d.get("name", ""), raw_info,
-            scenario=scen_key, narrative_text=scene_narrative
+            scenario=scen_key, narrative_text=scene_narrative,
+            preloaded_enrichment=enrichment_ctx,
         )
     d["basic_info"] = enriched_info
     try:
@@ -1716,7 +2265,7 @@ def get_contact(session_id: int, npc_id: str, character_id: int = 0) -> dict | N
         m_clean = str(m).strip() if m else ""
         if not m_clean:
             continue
-        if m_clean.startswith("Past History:") or persona.is_romantic_milestone_str(m_clean):
+        if m_clean.startswith("Past History:") or intimacy.is_romantic_milestone_str(m_clean):
             clean_intimate.append(m_clean)
         else:
             if m_clean not in rel_hist:
@@ -1747,14 +2296,10 @@ def get_contact(session_id: int, npc_id: str, character_id: int = 0) -> dict | N
         if "tracks" in d["intimate_profile"] and "intercourse" in d["intimate_profile"]["tracks"]:
             d["appearance"].setdefault("predetermined_intercourse", d["intimate_profile"]["tracks"]["intercourse"])
 
-    from mechanics.social.persona.intimacy.ledger import get_intimate_events
+    from mechanics.intimacy.ledger import get_intimate_events
     char_ref = str(d.get("npc_id") or d["id"])
-    evs = get_intimate_events(session_id, char_ref)
-    if d.get("id") and str(d["id"]) != char_ref:
-        seen_ev_ids = {e.get("id") for e in evs if e.get("id")}
-        for extra_ev in get_intimate_events(session_id, str(d["id"])):
-            if extra_ev.get("id") not in seen_ev_ids:
-                evs.append(extra_ev)
+    extra_refs = [str(d["id"])] if (d.get("id") and str(d["id"]) != char_ref) else None
+    evs = get_intimate_events(session_id, char_ref, extra_ids=extra_refs)
     past_evs = [e for e in evs if e.get("event_origin") == "past_history" or e.get("turn_number") == 0]
     game_evs = [e for e in evs if e.get("event_origin") == "gameplay" or e.get("turn_number", 0) > 0]
     d["past_intimate_events"] = past_evs
@@ -1815,8 +2360,8 @@ def get_contact(session_id: int, npc_id: str, character_id: int = 0) -> dict | N
 
     t = dict((d.get("intimate_profile") or {}).get("tracks") or {})
     if evs:
-        from mechanics.social.persona.intimacy.ledger import compute_intimate_tracks_from_ledger
-        from mechanics.social.persona.intimacy.logic import (
+        from mechanics.intimacy.ledger import compute_intimate_tracks_from_ledger
+        from mechanics.intimacy.logic import (
             merge_intercourse_states,
             merge_oral_states,
             merge_manual_states,
@@ -1861,7 +2406,7 @@ def get_contact(session_id: int, npc_id: str, character_id: int = 0) -> dict | N
         d["relations"] = {}
 
     if d.get("household_id"):
-        import mechanics.social.genealogy as genealogy
+        import mechanics.characters.genealogy as genealogy
         hh = get_household_by_id(d["household_id"])
         if hh:
             hydrated_hh = genealogy._hydrate_household_entity(hh, d, scen_key)
@@ -1874,16 +2419,13 @@ def get_contact(session_id: int, npc_id: str, character_id: int = 0) -> dict | N
             _apply_contact_household_residence(session_id, d, hh, scen_key)
             d["household_id"] = hh["id"]
     elif (not d.get("relations") or not d["relations"].get("family")) and not is_in_readonly_uow():
-        import mechanics.social.genealogy as genealogy
+        import mechanics.characters.genealogy as genealogy
         d["relations"] = genealogy.ensure_contact_relations(d, session_id=session_id, scenario=scen_key)
-        if session_id and d.get("id") and not is_in_readonly_uow():
-            try:
-                with get_conn() as conn:
-                    conn.execute("UPDATE contacts SET relations_json = ? WHERE id = ?", (json.dumps(d["relations"]), d["id"]))
-            except sqlite3.Error as exc:
-                log.debug("Relations cache write skipped in get_contact: %s", exc)
 
     d["status_effects"] = (d.get("basic_info") or {}).get("status_effects") or []
+    _apply_child_contact_read_guard(d, scen_key)
+    if session_id and clean_id:
+        uow_cache_set(cache_key, uow_fast_copy(d))
     return d
 
 def update_relationship_score(session_id: int, npc_id: str, delta_score: int, character_id: int = 0) -> dict | None:

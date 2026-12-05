@@ -83,14 +83,19 @@ def get_clean_zone_short_name(zone_name: str) -> str:
     return z or zone_name
 
 
+_STUTTER_RE_1 = re.compile(r"\b([A-Za-z]{3,})(-[A-Za-z0-9]+)\s+\1\b", re.IGNORECASE)
+_STUTTER_RE_2 = re.compile(r"\b([A-Za-z0-9]+-([A-Za-z]{3,}))\s+\2\b", re.IGNORECASE)
+_STUTTER_RE_3 = re.compile(r"\b([A-Za-z]{3,})\s+\1\b", re.IGNORECASE)
+
+
 def dedupe_location_stutter(text: str) -> str:
     """Removes adjacent stuttered words caused by prefix/epithet overlap (e.g. 'Neon-Mirage Neon Shopping Arcade' -> 'Neon-Mirage Shopping Arcade')."""
     if not text:
         return ""
     res = str(text)
-    res = re.sub(r"\b([A-Za-z]{3,})(-[A-Za-z0-9]+)\s+\1\b", r"\1\2", res, flags=re.IGNORECASE)
-    res = re.sub(r"\b([A-Za-z0-9]+-([A-Za-z]{3,}))\s+\2\b", r"\1", res, flags=re.IGNORECASE)
-    res = re.sub(r"\b([A-Za-z]{3,})\s+\1\b", r"\1", res, flags=re.IGNORECASE)
+    res = _STUTTER_RE_1.sub(r"\1\2", res)
+    res = _STUTTER_RE_2.sub(r"\1", res)
+    res = _STUTTER_RE_3.sub(r"\1", res)
     return res
 
 
@@ -640,7 +645,7 @@ def _build_session_zone_index(session_id: int = 0, scenario_key: str = "fantasy"
                 for alias in ("residential", "the residential area", "residential area", "residential neighborhood", "residential quarter", "neighborhood"):
                     if alias not in zones:
                         zones[alias] = (z_name, gateway_p, gateway_s)
-                from namegen import generate_residential_neighborhood_name
+                from content.namegen import generate_residential_neighborhood_name
                 for h in range(15):
                     gen_res = generate_residential_neighborhood_name(scenario_key, hash_val=h).strip().lower()
                     if gen_res not in zones:

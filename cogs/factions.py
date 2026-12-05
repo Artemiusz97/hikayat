@@ -8,8 +8,8 @@ from discord.ext import commands
 
 import db
 from db import adb
-import scenario_data
-from mechanics.social.factions import (
+from content import scenario_data
+from mechanics.social.factions.factions_engine import (
     get_faction_tier,
     get_active_perks,
     ensure_session_factions_seeded,
@@ -20,7 +20,7 @@ from mechanics.social.factions import (
 import re
 
 def get_scenario_faction_title(scen_key: str) -> tuple[str, str]:
-    from scenario_data import has_tag
+    from content.scenario_data import has_tag
     if has_tag(scen_key, "high_school") or has_tag(scen_key, "high_school_drama"):
         return ("🏫", "Campus Factions & Student Clubs")
     if has_tag(scen_key, "cyberpunk"):
@@ -291,7 +291,7 @@ def build_faction_detail_embed(faction: dict, char: dict) -> discord.Embed:
         embed.add_field(name="Active Perks", value="\n".join(f"• {p}" for p in perks), inline=False)
 
     if is_spirit_court_faction(faction):
-        from mechanics.combat.spells.spirit_court_perks import (
+        from mechanics.magic.spells.spirit_court_perks import (
             SPIRIT_COURT_SUMMON_SPELLS,
             SPIRIT_COURT_SWORN_ALLY_SPECS,
             SPIRIT_COURT_SWORN_ALLY_THRESHOLD,
@@ -377,7 +377,7 @@ class FactionsCog(commands.Cog):
             if not scenario_data.is_anomalous_incursions_scenario(scen_key):
                 effective_sid = None
 
-        from mechanics.world.folklore_codex import build_encyclopedia_payload
+        from mechanics.world.folklore.folklore_codex import build_encyclopedia_payload
 
         payload = await adb(build_encyclopedia_payload, effective_sid, interaction.user.id)
         view = EncyclopediaView(payload=payload, user_id=interaction.user.id)

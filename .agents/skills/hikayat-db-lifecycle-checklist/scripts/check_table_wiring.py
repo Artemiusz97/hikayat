@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Read-only SQLite table lifecycle wiring checker for Hikayat.
 
-Inspects `db/core/schema.py`, `db/core/migrations.py`, `db/registry.py`,
-`db/saves.py`, and `db/sessions.py` without calling `db.init_db()` or opening SQLite.
+Inspects `db/core/schema.py`, `db/core/migrations.py`, `db/core/registry.py`,
+`db/sessions/saves.py`, and `db/sessions/sessions_repo.py` without calling `db.init_db()` or opening SQLite.
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from db import registry as db_registry  # noqa: E402
+from db.core import registry as db_registry  # noqa: E402
 from db.core import migrations as db_migrations  # noqa: E402
 from db.core import schema as db_schema  # noqa: E402
 
@@ -34,7 +34,7 @@ def _extract_schema_tables() -> Set[str]:
 
 
 def _extract_save_hook_registries() -> Dict[str, Set[str]]:
-    import db.saves as db_saves  # noqa: E402
+    import db.sessions.saves as db_saves  # noqa: E402
 
     return {
         "row_transform_hook": set(getattr(db_saves, "_ROW_TRANSFORM_HOOKS", {}).keys()),
@@ -102,8 +102,8 @@ def _check_single_table(table: str) -> Dict[str, Any]:
     in_fts = table in db_registry.FTS5_VIRTUAL_TABLES
     in_registry = bool(spec is not None or in_global or in_fts)
 
-    saves_text = (REPO_ROOT / "db" / "saves.py").read_text(encoding="utf-8", errors="ignore")
-    sessions_text = (REPO_ROOT / "db" / "sessions.py").read_text(encoding="utf-8", errors="ignore")
+    saves_text = (REPO_ROOT / "db" / "sessions" / "saves.py").read_text(encoding="utf-8", errors="ignore")
+    sessions_text = (REPO_ROOT / "db" / "sessions" / "sessions_repo.py").read_text(encoding="utf-8", errors="ignore")
 
     hook_registries = _extract_save_hook_registries()
     save_hooks_ok = True
@@ -144,7 +144,7 @@ def main(argv: List[str] | None = None) -> int:
     parser.add_argument(
         "--require-registered",
         action="store_true",
-        help="When inspecting a single table, exit 1 if missing from SCHEMA or db/registry.py.",
+        help="When inspecting a single table, exit 1 if missing from SCHEMA or db/core/registry.py.",
     )
     args = parser.parse_args(argv)
     report: Dict[str, Any] = {}
@@ -173,11 +173,11 @@ def main(argv: List[str] | None = None) -> int:
         print(f"  1. db/core/schema.py:     in_schema={report['in_schema']}")
         print(f"  2. db/core/migrations.py: versions={report['migration_versions']}")
         print(
-            f"  3. db/registry.py:        in_registry={report['in_registry']} "
+            f"  3. db/core/registry.py:   in_registry={report['in_registry']} "
             f"(kind={report['registry_kind']})"
         )
         print(
-            f"  4. db/saves.py:           save_slot_eligible={report['save_slot_eligible']}, "
+            f"  4. db/sessions/saves.py:  save_slot_eligible={report['save_slot_eligible']}, "
             f"save_hooks_ok={report['save_hooks_ok']}, text_refs={report['mentioned_in_saves_py']}"
         )
         print(

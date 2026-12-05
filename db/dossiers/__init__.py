@@ -1,4 +1,7 @@
-"""Quest dossier, campaign spine, folklore encyclopedia, and anomaly record persistence package."""
+"""Quest dossier, campaign spine, folklore encyclopedia, and anomaly record persistence (`db.dossiers`).
+
+Belongs here: profile projections, dossier discovery tracking, and anomalous vault SQLite tables. Does not belong here: clue/bounty CRUD (`db/quests/`) or dossier text compilation (`mechanics/narrative/scene/`).
+"""
 from __future__ import annotations
 
 from ..core import get_conn

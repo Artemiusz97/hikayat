@@ -7,7 +7,8 @@ mutating workspace files, staging git changes, or touching live `hikayat.db`:
   2. `scripts/package_release.py --dry-run` (0 personal path leaks)
   3. Bundled skill checkers: `check_locale_parity.py`, `check_table_wiring.py`,
      `audit_prompt_hygiene.py`, and diagnostic `audit_route_auth.py --json`
-  4. Core contract tests (`HIKAYAT_STRICT=1`, unless `--skip-tests`)
+  4. Core contract tests (`HIKAYAT_STRICT=1`, unless `--skip-tests`) and
+     optional local `web/tests/` Vitest smoke suite when present
   5. Git hygiene (no tracked local-only gitignored files, `web/src/` vs `web/dist/` sync)
   6. Live `hikayat.db` mtime/size guard (must remain completely untouched)
 """
@@ -16,6 +17,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -24,6 +27,7 @@ from typing import Any, Dict, List, Tuple
 REPO_ROOT = Path(__file__).resolve().parents[4]
 LOCAL_ONLY_TRACKED_PREFIXES: Tuple[str, ...] = (
     "tests/",
+    "web/tests/",
     "pytest.ini",
     "run_tests.bat",
     "launchers/run_tests.bat",
@@ -65,14 +69,19 @@ def _db_fingerprint() -> Dict[str, Tuple[int, int]]:
     return fingerprints
 
 
-def _run_cmd(cmd: List[str], env_extra: Dict[str, str] | None = None, timeout: int = 180) -> Dict[str, Any]:
+def _run_cmd(
+    cmd: List[str],
+    env_extra: Dict[str, str] | None = None,
+    timeout: int = 180,
+    cwd: Path | str | None = None,
+) -> Dict[str, Any]:
     env = os.environ.copy()
     if env_extra:
         env.update(env_extra)
     try:
         proc = subprocess.run(
             cmd,
-            cwd=str(REPO_ROOT),
+            cwd=str(cwd or REPO_ROOT),
             env=env,
             capture_output=True,
             text=True,
@@ -92,6 +101,33 @@ def _run_cmd(cmd: List[str], env_extra: Dict[str, str] | None = None, timeout: i
         "returncode": proc.returncode,
         "summary": " | ".join(first_lines) if first_lines else f"exit={proc.returncode}",
         "stdout": proc.stdout or "",
+    }
+
+
+def _run_web_tests() -> Dict[str, Any]:
+    web_dir = REPO_ROOT / "web"
+    web_tests_dir = web_dir / "tests"
+    if not web_tests_dir.is_dir():
+        return {"ok": True, "summary": "skipped (web/tests/ not present)"}
+    npm_bin = (
+        (shutil.which("npm.cmd") or shutil.which("npm"))
+        if os.name == "nt"
+        else shutil.which("npm")
+    )
+    if not npm_bin or not (web_dir / "node_modules").is_dir():
+        return {"ok": False, "summary": "web/tests/ present but npm or web/node_modules missing"}
+
+    res = _run_cmd([npm_bin, "test"], cwd=web_dir, timeout=120)
+    clean_out = re.sub(r"\x1b\[[0-9;]*m", "", res.get("stdout") or "")
+    lines = [re.sub(r"\s+", " ", ln).strip() for ln in clean_out.splitlines() if ln.strip()]
+    vitest_summary = [
+        ln for ln in lines if ln.startswith("Test Files ") or ln.startswith("Tests ")
+    ]
+    return {
+        "ok": res["ok"],
+        "returncode": res.get("returncode", -1),
+        "summary": " | ".join(vitest_summary) if vitest_summary else res["summary"],
+        "stdout": res.get("stdout", ""),
     }
 
 
@@ -141,26 +177,47 @@ def _check_git_and_dist_hygiene(require_clean: bool = False) -> Dict[str, Any]:
     dirty_lines = [ln for ln in status.get("stdout", "").splitlines() if ln.strip()]
     changed_web_src = any("web/src/" in ln for ln in dirty_lines)
     changed_web_dist = any("web/dist/" in ln for ln in dirty_lines)
-    stale_dist = changed_web_src and not changed_web_dist
-    stale_reason = "web/src/ modified without web/dist/ rebuild" if stale_dist else ""
-    if not stale_dist and changed_web_src:
-        dist_index = REPO_ROOT / "web" / "dist" / "index.html"
-        max_src_mtime = _latest_dir_mtime_ns(REPO_ROOT / "web" / "src")
-        if not dist_index.is_file() or (max_src_mtime is not None and max_src_mtime > dist_index.stat().st_mtime_ns):
-            stale_dist = True
-            stale_reason = "web/src/ edited after last web/dist/ build (run npm run build)"
-    if not stale_dist and not changed_web_dist:
+    dist_index = REPO_ROOT / "web" / "dist" / "index.html"
+    max_src_mtime = _latest_dir_mtime_ns(REPO_ROOT / "web" / "src")
+    dist_fresh_vs_src = (
+        dist_index.is_file()
+        and (max_src_mtime is None or dist_index.stat().st_mtime_ns >= max_src_mtime)
+    )
+    byte_identical_rebuild = False
+
+    stale_dist = False
+    stale_reason = ""
+    if not dist_index.is_file():
+        stale_dist = True
+        stale_reason = "web/dist/index.html is missing (run npm run build)"
+    elif changed_web_src and not dist_fresh_vs_src:
+        stale_dist = True
+        stale_reason = (
+            "web/src/ edited after last web/dist/ build (run npm run build)"
+            if changed_web_dist
+            else "web/src/ modified without web/dist/ rebuild"
+        )
+    elif changed_web_src and not changed_web_dist:
+        # Pure structural/import-only refactors can emit byte-identical Vite bundles;
+        # dist_fresh_vs_src confirms npm run build ran after the latest web/src/ edit.
+        byte_identical_rebuild = True
+    elif not changed_web_dist:
         src_ts = _latest_git_commit_ts("web/src")
         dist_ts = _latest_git_commit_ts("web/dist")
         if src_ts is not None and dist_ts is not None and src_ts > dist_ts:
-            stale_dist = True
-            stale_reason = "committed web/src/ is newer than web/dist/ (rebuild web/dist)"
+            if dist_fresh_vs_src:
+                byte_identical_rebuild = True
+            else:
+                stale_dist = True
+                stale_reason = "committed web/src/ is newer than web/dist/ (rebuild web/dist)"
 
     dirty_blocked = require_clean and bool(dirty_lines)
     ok = not forbidden_tracked and not stale_dist and not dirty_blocked
     notes: List[str] = [f"dirty_entries={len(dirty_lines)}"]
     if forbidden_tracked:
         notes.append(f"tracked_local_only={forbidden_tracked[:5]}")
+    if byte_identical_rebuild:
+        notes.append("web/dist/ verified up-to-date (byte-identical rebuild)")
     if stale_dist:
         notes.append(stale_reason)
     if dirty_blocked:
@@ -246,6 +303,19 @@ def main(argv: List[str] | None = None) -> int:
             env_extra={"HIKAYAT_STRICT": "1"},
             timeout=240,
         )
+        hot_path_test = REPO_ROOT / "tests" / "test_hot_path_budgets.py"
+        if hot_path_test.is_file():
+            checks["hot_path_budgets"] = _run_cmd(
+                [
+                    py,
+                    "scripts/run_tests.py",
+                    "agent",
+                    "tests/test_hot_path_budgets.py",
+                ],
+                env_extra={"HIKAYAT_STRICT": "1"},
+                timeout=120,
+            )
+        checks["web_tests"] = _run_web_tests()
 
     checks["git_and_dist_hygiene"] = _check_git_and_dist_hygiene(require_clean=args.require_clean)
 

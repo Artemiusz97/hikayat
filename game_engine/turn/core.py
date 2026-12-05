@@ -1,22 +1,24 @@
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Callable, Optional
 
 from .generation import log
 from .constants import *
 import db
 from db import adb
 from mechanics.world.locations import *
-from mechanics.social.persona import *
-from mechanics.social.relationships import safe_get_contacts
-from mechanics.narrative.intent import *
+from mechanics.characters.persona import *
+from mechanics.characters.persona.actor_card import *
+from mechanics.intimacy import *
+from mechanics.social.relationships.relationships_engine import safe_get_contacts
+from mechanics.narrative.scene.intent import *
 from .dialogue import _build_dialogue_prompt_block
 from .prompts import _build_quest_and_bounty_directives, _build_player_actions_text, _build_history_context
-from game_engine.turn_context import SpatialGraphView, TurnExecutionContext
+from game_engine.prompts.turn_context import SpatialGraphView, TurnExecutionContext
 from config import LLM_PASS2_TIMEOUT, LLM_STREAM_TOTAL_DEADLINE
-import scenario_data
+from content import scenario_data
 from game_engine.core import is_nsfw_scenario, uses_nsfw_model
-import namegen
+from content import namegen
 import game_engine
 from models.llm_schemas import TurnOutcome, DeterministicTurnNarration, DeterministicCombatNarration
 
@@ -57,6 +59,8 @@ async def resolve_turn(
     stream_callback=None,
     is_retry: bool = False,
     ctx: Optional[TurnExecutionContext] = None,
+    post_llm_hook: Optional[Callable[[Any, Any, list], Any]] = None,
+    pre_state: Optional[Any] = None,
 ) -> TurnOutcome:
     try:
         return await _resolve_turn_inner(
@@ -66,6 +70,8 @@ async def resolve_turn(
             stream_callback=stream_callback,
             is_retry=is_retry,
             ctx=ctx,
+            post_llm_hook=post_llm_hook,
+            pre_state=pre_state,
         )
     finally:
         if isinstance(session, dict):
@@ -79,14 +85,17 @@ async def _resolve_turn_inner(
     stream_callback=None,
     is_retry: bool = False,
     ctx: Optional[TurnExecutionContext] = None,
+    post_llm_hook: Optional[Callable[[Any, Any, list], Any]] = None,
+    pre_state: Optional[Any] = None,
 ) -> TurnOutcome:
-    pre_state = await run_pre_turn_phase(
-        session,
-        party,
-        actions,
-        is_retry=is_retry,
-        ctx=ctx,
-    )
+    if pre_state is None:
+        pre_state = await run_pre_turn_phase(
+            session,
+            party,
+            actions,
+            is_retry=is_retry,
+            ctx=ctx,
+        )
     ctx = pre_state.ctx
     llm_state = await assemble_and_call_turn_llm(
         session,
@@ -95,14 +104,19 @@ async def _resolve_turn_inner(
         pre_state,
         stream_callback=stream_callback,
     )
+    post_kwargs: dict[str, Any] = {
+        "stream_callback": stream_callback,
+        "is_retry": is_retry,
+    }
+    if post_llm_hook is not None:
+        post_kwargs["post_llm_hook"] = post_llm_hook
     return await run_post_turn_phase(
         session,
         party,
         actions,
         pre_state,
         llm_state,
-        stream_callback=stream_callback,
-        is_retry=is_retry,
+        **post_kwargs,
     )
 
 
@@ -116,7 +130,7 @@ async def evaluate_action(
     history_text: str = "",
 ) -> dict:
     """Evaluate a synthetic or system-initiated action against a session via resolve_turn."""
-    from skill_check import CheckResult
+    from mechanics.system.skill_check import CheckResult
     session = (await adb(db.get_session, session_id)) or {
         "id": session_id,
         "current_location": current_location,

@@ -1,0 +1,1294 @@
+{
+  "loc_hosp_floor_13": {
+    "site_id": "loc_hosp_floor_13",
+    "zone_id": "zone_city_center",
+    "parent_facility_id": "loc_general_hospital",
+    "name": "Quarantined Floor 13 Bio-Occult Ward Anomaly",
+    "site_type": "embedded_wing",
+    "threat_grade": 4,
+    "threat_grade_roman": "IV",
+    "element": "bio",
+    "horror_subgenre": "Visceral Body Horror / Quarantine",
+    "ahs_night_only": false,
+    "turn1_grace": false,
+    "entrance_id": "loc_hosp_floor_13",
+    "deepest_id": "loc_hosp_floor_13",
+    "sub_ids": [
+      "loc_hosp_floor_13",
+      "sub_hosp_isolation_cell_1309"
+    ],
+    "name_keywords": [
+      "floor 13",
+      "bio-occult ward"
+    ],
+    "base_horror_sensory": "The decommissioned elevator opens into wet furnace heat thick with formalin and sweet rot. Black mold veins throb like capillaries beneath peeling mint paint, IV bags bloat with dark clotted sediment, and muffled wet coughing rises from empty isolation beds.",
+    "gore_horror_sensory": "Behind the cracked lead-glass window, discarded hospital gowns ripple over ribs and fused vertebrae grown directly into the plasterboard—shed skins that still draw shallow, bubbling breaths.",
+    "pacified_sensory": "The fever-heat recedes to cold sterile air; the black veins along the plaster calcify into brittle ash, though Floor 13 never loses the sharp antiseptic chill.",
+    "crowd_stillness_prose": "Plastic isolation sheeting hangs stiff with dried iodine behind hazard tape; no orderly dares ride an elevator past Floor 12.",
+    "domain_rule": {
+      "id": "pathogen_nerve_miasma",
+      "name": "Pathogen Nerve Miasma",
+      "hazard_type": "bio_miasma",
+      "hp_drain": 6,
+      "mp_drain": 4,
+      "spatial_loop_dc": 0,
+      "time_slip_min": 0,
+      "dc_penalty": 0,
+      "dc_penalty_stats": [],
+      "composure_shift": "tense",
+      "wet_flag": false,
+      "mitigation_elements": [
+        "bio",
+        "fire"
+      ],
+      "mitigation_keywords": [
+        "bio",
+        "hazmat",
+        "salt",
+        "mask",
+        "respirator",
+        "purging",
+        "filter"
+      ],
+      "hazard_cue": "Aerosolized spore-ichor stings lungs and eyes, tightening every nerve against septic panic.",
+      "ambient_element_amp": 0.15,
+      "ambient_res_pct": 15,
+      "ambient_stat_bonus": {},
+      "ambient_summary": "Lingering clinical pheromone stasis empowers controlled biological arts."
+    },
+    "room_props": {
+      "loc_hosp_floor_13": [
+        "Chalked Protective Pentagrams Over Wet Bio-Sludge",
+        "Spiderwebbed Lead-Glass Observation Window",
+        "Ruptured Biological Containment IV Manifold",
+        "Shattered Acoustic Ceiling Crawlway Dripping Ichor"
+      ]
+    },
+    "puzzle_spec": {
+      "anchor_mode": "props",
+      "anchors": [
+        "Chalked Protective Pentagrams Over Wet Bio-Sludge",
+        "Spiderwebbed Lead-Glass Observation Window",
+        "Shattered Acoustic Ceiling Crawlway Dripping Ichor"
+      ],
+      "culmination_boss_weight": 0.5,
+      "steps": [
+        {
+          "variants": [
+            {
+              "id": "pentagram_restore",
+              "label": "Re-Seal the Chalk Quarantine Ring",
+              "verb": "salt",
+              "stat_options": [
+                "PER",
+                "INT"
+              ],
+              "prop_keywords": [
+                "pentagram",
+                "chalk",
+                "sludge",
+                "seal"
+              ],
+              "clue_text": "Wet bio-sludge creeps across the threshold pentagrams drawn by frantic doctors.",
+              "success_prose": "You scrape away the weeping mold and complete the unbroken perimeter line.",
+              "backlash_prose": "Fungal filaments whip upward at your wrist like stinging nettles."
+            },
+            {
+              "id": "pentagram_burn",
+              "label": "Cauterize Threshold Mold Veins",
+              "verb": "burn",
+              "stat_options": [
+                "INT",
+                "STR"
+              ],
+              "prop_keywords": [
+                "pentagram",
+                "mold",
+                "sludge"
+              ],
+              "clue_text": "Capillary mold pulses toward the elevator threshold.",
+              "success_prose": "Heat shrivels the leading tendrils back behind the chalk cordon.",
+              "backlash_prose": "Bursting spore sacs coat your throat in biting fever-mist."
+            },
+            {
+              "id": "pentagram_read",
+              "label": "Decode Triage Ward Glyphs",
+              "verb": "inspect",
+              "stat_options": [
+                "INT",
+                "PER"
+              ],
+              "prop_keywords": [
+                "pentagram",
+                "chalk",
+                "ward"
+              ],
+              "clue_text": "Staff smeared hurried containment notations into the threshold grime.",
+              "success_prose": "You align the ward sigils to bottleneck the airborne vector flow.",
+              "backlash_prose": "Misread frequencies trigger a migraine spasm behind your eyes."
+            }
+          ]
+        },
+        {
+          "variants": [
+            {
+              "id": "lead_glass_seal",
+              "label": "Lock the Lead-Glass Shutter",
+              "verb": "seal",
+              "stat_options": [
+                "STR",
+                "TECH"
+              ],
+              "prop_keywords": [
+                "lead-glass",
+                "window",
+                "observation",
+                "glass"
+              ],
+              "clue_text": "Through the spiderwebbed window, pale limbs press repeatedly against the glass without leaving prints.",
+              "success_prose": "You crank the manual lead blind shut, severing the psychic vector lock.",
+              "backlash_prose": "Something slams the far side of the pane with bone-cracking force, jolting your spine."
+            },
+            {
+              "id": "iv_manifold",
+              "label": "Clamp the Ruptured IV Manifold",
+              "verb": "sever",
+              "stat_options": [
+                "TECH",
+                "AGI"
+              ],
+              "prop_keywords": [
+                "manifold",
+                "iv",
+                "biological",
+                "tube"
+              ],
+              "clue_text": "Pulse-driven tubing pumps black ichor through forty bed-heads in unison.",
+              "success_prose": "You crimp the brass manifold main, starving the ward's vascular circuit.",
+              "backlash_prose": "Pressurized black plasma sprays across your sleeves, burning like acid."
+            },
+            {
+              "id": "window_scribe",
+              "label": "Neutralize Quarantine Shutter Valve",
+              "verb": "activate",
+              "stat_options": [
+                "INT",
+                "AGI"
+              ],
+              "prop_keywords": [
+                "window",
+                "observation",
+                "manifold"
+              ],
+              "clue_text": "Negative-pressure baffles rattle backwards, blowing contaminated air into the lobby.",
+              "success_prose": "You reverse the louver latch, sealing the contagion chamber tight.",
+              "backlash_prose": "Spore-heavy backdraft forces a violent coughing fit."
+            }
+          ]
+        },
+        {
+          "variants": [
+            {
+              "id": "ceiling_crawlway",
+              "label": "Purge the Dripping Ceiling Cyst",
+              "verb": "burn",
+              "stat_options": [
+                "STR",
+                "INT"
+              ],
+              "prop_keywords": [
+                "ceiling",
+                "crawlway",
+                "ichor",
+                "tile"
+              ],
+              "clue_text": "Black amniotic ichor drips rhythmically down from an acoustic ceiling void.",
+              "success_prose": "You drag the core fungal sac down and neutralize it on the sterile floor.",
+              "backlash_prose": "Tendons whip down from the rafters, lacerating your shoulders."
+            },
+            {
+              "id": "isolation_valve",
+              "label": "Flush the Bio-Core Chamber",
+              "verb": "activate",
+              "stat_options": [
+                "INT",
+                "TECH"
+              ],
+              "prop_keywords": [
+                "ichor",
+                "ceiling",
+                "manifold"
+              ],
+              "clue_text": "At the center of the ceiling collapse, a lung-like bladder swells against wiring conduits.",
+              "success_prose": "You pierce and flood the blister with raw disinfectant brine until it collapses.",
+              "backlash_prose": "The blister ruptures in a deafening wave of hot nerve-spores."
+            },
+            {
+              "id": "patient_chart",
+              "label": "Incinerate Patient Zero's Bio-Tag",
+              "verb": "attune",
+              "stat_options": [
+                "WIL",
+                "PER"
+              ],
+              "prop_keywords": [
+                "crawlway",
+                "ichor",
+                "pentagram",
+                "window"
+              ],
+              "clue_text": "Among the bone-dust hangs a laminated wristband beating like an exposed heart.",
+              "success_prose": "You sever the warped hospital tag, unbinding the phantom contagion.",
+              "backlash_prose": "Phantom fever spikes through your blood before the tag shrivels to ash."
+            }
+          ]
+        }
+      ],
+      "boss_profile": {
+        "title_epithet": "Patient Zero of Ward 13",
+        "preferred_forms": [
+          "bloated surgical flesh amalgam",
+          "hospital gown spore chimera"
+        ],
+        "sapience": "non-sapient",
+        "folklore_motif_hint": "Closed-ward quarantine tragedy fused with weeping mycotic contagion.",
+        "ritual_seal_prose": "The ceiling drip stops dead; heavy industrial fans wheeze back to normal circulation."
+      }
+    }
+  },
+  "loc_hosp_theater_zero": {
+    "site_id": "loc_hosp_theater_zero",
+    "zone_id": "zone_city_center",
+    "parent_facility_id": "loc_general_hospital",
+    "name": "The Echoing Operating Theater 0 Anomaly",
+    "site_type": "embedded_wing",
+    "threat_grade": 5,
+    "threat_grade_roman": "V",
+    "element": "physical",
+    "horror_subgenre": "Surgical Body Horror",
+    "ahs_night_only": false,
+    "turn1_grace": false,
+    "entrance_id": "loc_hosp_theater_zero",
+    "deepest_id": "loc_hosp_theater_zero",
+    "sub_ids": [
+      "loc_hosp_theater_zero"
+    ],
+    "name_keywords": [
+      "operating theater 0",
+      "theater zero"
+    ],
+    "base_horror_sensory": "The red IN SURGERY bulb buzzes over sterile white tile that gleams wet despite decades without plumbing. Chrome forceps shift millimeters across the steel tray when not watched directly, and an icy phantom fingertip traces your carotid artery each time you blink.",
+    "gore_horror_sensory": "Black arterial stains soak outward beneath the hydraulic pedestal as disembodied scalpels click together overhead, rehearsing meticulous incisions across an unseen patient's chest cavity.",
+    "pacified_sensory": "The red scrub lamp dims to dead glass and the surgical instruments lie heavy and mute, though every metal edge in the room retains an uncanny mirror-keen edge.",
+    "crowd_stillness_prose": "Behind bolted basement doors, no nurses walk this wing—only the dry click of cooling steam pipes and steel.",
+    "domain_rule": {
+      "id": "phantom_vivisection_pulse",
+      "name": "Phantom Vivisection Pulse",
+      "hazard_type": "surgical_bleed",
+      "hp_drain": 8,
+      "mp_drain": 0,
+      "spatial_loop_dc": 0,
+      "time_slip_min": 0,
+      "dc_penalty": 0,
+      "dc_penalty_stats": [],
+      "composure_shift": "",
+      "wet_flag": false,
+      "combat_enemy_crit_bonus": 0.1,
+      "mitigation_elements": [
+        "physical"
+      ],
+      "mitigation_keywords": [
+        "plate",
+        "kevlar",
+        "slash",
+        "trauma",
+        "ward",
+        "armor",
+        "steel"
+      ],
+      "hazard_cue": "Razor-thin phantom incisions part skin and fabric alike while unseen forceps snap near vital arteries.",
+      "ambient_element_amp": 0.15,
+      "ambient_res_pct": 15,
+      "ambient_stat_bonus": {},
+      "ambient_crit_bonus": 0.05,
+      "ambient_summary": "Clinical precision lingers in the theater air, sharpening anatomical strike accuracy."
+    },
+    "room_props": {
+      "loc_hosp_theater_zero": [
+        "Illuminated Red IN SURGERY Scrub Sign",
+        "Rust-Stained Hydraulic Operating Table with Leather Straps",
+        "Cracked Bone-Saw & Ligature Tray",
+        "Overhead Surgical Halo Lamp Casting Twin Shadows"
+      ]
+    },
+    "puzzle_spec": {
+      "anchor_mode": "props",
+      "anchors": [
+        "Illuminated Red IN SURGERY Scrub Sign",
+        "Rust-Stained Hydraulic Operating Table with Leather Straps",
+        "Cracked Bone-Saw & Ligature Tray"
+      ],
+      "culmination_boss_weight": 0.75,
+      "steps": [
+        {
+          "variants": [
+            {
+              "id": "scrub_breaker",
+              "label": "Unplug the Red Scrub Lamp",
+              "verb": "sever",
+              "stat_options": [
+                "TECH",
+                "PER"
+              ],
+              "prop_keywords": [
+                "scrub",
+                "sign",
+                "lamp",
+                "red"
+              ],
+              "clue_text": "As long as the red IN SURGERY tube burns, unseen assistants prepare the room.",
+              "success_prose": "You smash the ballast transformer behind the wall, plunging the lintel bulb dark.",
+              "backlash_prose": "A scalpel-thin arc grazes across your knuckles as the ballast pops."
+            },
+            {
+              "id": "scrub_cover",
+              "label": "Mask the Scrub Indicator",
+              "verb": "seal",
+              "stat_options": [
+                "AGI",
+                "INT"
+              ],
+              "prop_keywords": [
+                "scrub",
+                "sign",
+                "halo",
+                "lamp"
+              ],
+              "clue_text": "Red light paints every reflective steel edge like drying blood.",
+              "success_prose": "You shroud the housing with lead foil, breaking the theater's signal loop.",
+              "backlash_prose": "A loose ceiling tile drops cleanly beside your collar like a guillotine."
+            },
+            {
+              "id": "scrub_reverse",
+              "label": "Flip the Theater Occupancy Switch",
+              "verb": "activate",
+              "stat_options": [
+                "INT",
+                "TECH"
+              ],
+              "prop_keywords": [
+                "scrub",
+                "sign",
+                "switch"
+              ],
+              "clue_text": "An antique toggle reads OCCUPIED in chipped crimson enamel.",
+              "success_prose": "You wrench the welded lever down, forcing the room into dormancy.",
+              "backlash_prose": "Cold pressure clamps down around your wrist until you wrench free."
+            }
+          ]
+        },
+        {
+          "variants": [
+            {
+              "id": "table_hydraulics",
+              "label": "Bleed the Hydraulic Operating Table",
+              "verb": "pry",
+              "stat_options": [
+                "STR",
+                "TECH"
+              ],
+              "prop_keywords": [
+                "table",
+                "hydraulic",
+                "operating",
+                "strap"
+              ],
+              "clue_text": "The center table pumps upward in rhythmic chest-compression jerks.",
+              "success_prose": "You shear the pressure line, slamming the pedestal dead onto the drain grate.",
+              "backlash_prose": "The leather restraint snaps upward like a trap jaw, bruising your forearm."
+            },
+            {
+              "id": "table_straps",
+              "label": "Unbuckle the Stiff Leather Restraints",
+              "verb": "inspect",
+              "stat_options": [
+                "AGI",
+                "PER"
+              ],
+              "prop_keywords": [
+                "strap",
+                "leather",
+                "table",
+                "operating"
+              ],
+              "clue_text": "Blood-darkened wrist cuffs twitch as if tightened around invisible bone.",
+              "success_prose": "You cut the anchor bolts clean out of the table rail.",
+              "backlash_prose": "Phantom teeth drag across your palm before the last buckle gives way."
+            },
+            {
+              "id": "table_drain",
+              "label": "Plug the Theater Floor Drain",
+              "verb": "seal",
+              "stat_options": [
+                "STR",
+                "WIL"
+              ],
+              "prop_keywords": [
+                "table",
+                "hydraulic",
+                "drain",
+                "rust"
+              ],
+              "clue_text": "Old iron suction grates whistle backward like breathing lungs.",
+              "success_prose": "You drop heavy slate slabs over the sump trap, choking off the theater draft.",
+              "backlash_prose": "A gush of freezing rust-brine lashes across your boots."
+            }
+          ]
+        },
+        {
+          "variants": [
+            {
+              "id": "bonesaw_scatter",
+              "label": "Unseat the Bone-Saw Tray",
+              "verb": "smash",
+              "stat_options": [
+                "STR",
+                "AGI"
+              ],
+              "prop_keywords": [
+                "bone-saw",
+                "saw",
+                "tray",
+                "ligature"
+              ],
+              "clue_text": "A rusted bone-saw vibrates upright on its tray, humming against steel forceps.",
+              "success_prose": "You overturn the tray and wedge the saw teeth into a lead-lined case.",
+              "backlash_prose": "The spinning blade leaps sideways across the tile, scoring your armor."
+            },
+            {
+              "id": "halo_align",
+              "label": "Shatter the Halo Lamp Mirrors",
+              "verb": "smash",
+              "stat_options": [
+                "PER",
+                "AGI"
+              ],
+              "prop_keywords": [
+                "halo",
+                "lamp",
+                "twin",
+                "mirror"
+              ],
+              "clue_text": "The overhead surgical dish focuses shadowless light onto whoever stands at center.",
+              "success_prose": "You bring down the twin-bulb prism dome before it locks focus.",
+              "backlash_prose": "Searing white flash burns an afterimage into your retinas."
+            },
+            {
+              "id": "suture_ritual",
+              "label": "Tie Off the Phantom Ligatures",
+              "verb": "attune",
+              "stat_options": [
+                "INT",
+                "WIL"
+              ],
+              "prop_keywords": [
+                "ligature",
+                "tray",
+                "bone-saw"
+              ],
+              "clue_text": "Surgical silk threads unwind upward into nothingness, stitching invisible wounds.",
+              "success_prose": "You knot every hanging thread around an iron hemostat and plunge it into salt.",
+              "backlash_prose": "Tightening silk cuts thin crimson rings into your glove fingers."
+            }
+          ]
+        }
+      ],
+      "boss_profile": {
+        "title_epithet": "The Unseen Chief Surgeon",
+        "preferred_forms": [
+          "multi-armed surgical phantom",
+          "bone-saw porcelain surgeon"
+        ],
+        "sapience": "sapient",
+        "folklore_motif_hint": "Obsessive memory of unsanctioned midnight amputations repeating itself in sterile chrome.",
+        "ritual_seal_prose": "Every floating instrument drops onto the tile with a flat, ordinary clatter."
+      }
+    }
+  },
+  "loc_bz_carnivorous_dome": {
+    "site_id": "loc_bz_carnivorous_dome",
+    "zone_id": "zone_uptown",
+    "parent_facility_id": "loc_botanical_zoo",
+    "name": "Quarantined Biome 4 Carnivorous Flora Jungle",
+    "site_type": "embedded_wing",
+    "threat_grade": 4,
+    "threat_grade_roman": "IV",
+    "element": "bio",
+    "horror_subgenre": "Voice-Mimic Body Horror",
+    "ahs_night_only": false,
+    "turn1_grace": false,
+    "entrance_id": "loc_bz_carnivorous_dome",
+    "deepest_id": "loc_bz_carnivorous_dome",
+    "sub_ids": [
+      "loc_bz_carnivorous_dome"
+    ],
+    "name_keywords": [
+      "carnivorous flora",
+      "biome 4"
+    ],
+    "base_horror_sensory": "Humid carrion-sweet jungle heat fogs every lens. Somewhere inside the choked palm ferns, flowers mimic the exact cadence of missing park botanists calling for help—while thorny pitcher tendrils drip slow purple digestive resin onto damp walkways.",
+    "gore_horror_sensory": "Half-dissolved yellow Tyvek suits hang caught inside the corpse-flower's translucent bladder sacks, pale chest-cavities still moving weakly as crimson rootlets tap directly into spinal fluid.",
+    "pacified_sensory": "Digestive vents dry up and voice-mimic buds curl politely shut; dense emerald foliage releases clean, revitalizing chlorophyll warmth across the glass dome.",
+    "crowd_stillness_prose": "Steamed over with algae from within, Dome 4's safety doors stay bolted shut away from paying zoo families.",
+    "domain_rule": {
+      "id": "hallucinogenic_spore_pollen",
+      "name": "Hallucinogenic Spore-Pollen",
+      "hazard_type": "spore_hallucination",
+      "hp_drain": 6,
+      "mp_drain": 5,
+      "spatial_loop_dc": 0,
+      "time_slip_min": 0,
+      "dc_penalty": 1,
+      "dc_penalty_stats": [
+        "PER",
+        "CHA"
+      ],
+      "composure_shift": "",
+      "wet_flag": false,
+      "mitigation_elements": [
+        "bio",
+        "fire"
+      ],
+      "mitigation_keywords": [
+        "bio",
+        "mask",
+        "fire",
+        "hazmat",
+        "flare",
+        "torch",
+        "respirator"
+      ],
+      "hazard_cue": "Sweet hallucinogenic pollen blisters skin, saps focus, and mimics friendly companion voices to spoil timing.",
+      "ambient_element_amp": 0.15,
+      "ambient_res_pct": 15,
+      "ambient_stat_bonus": {},
+      "ambient_out_of_combat_hp_regen": 5,
+      "ambient_summary": "Tamed exotic photosynthesis gently knits minor wounds and empowers bio resonance."
+    },
+    "room_props": {
+      "loc_bz_carnivorous_dome": [
+        "Vine-Cracked Hazmat Decontamination Airlock",
+        "Hallucinogenic Spore & Voice-Mimic Thicket",
+        "Pulsing Giant Corpse-Flower Nexus Root",
+        "Blood-Drenched Botanical Tape Recorder Desk"
+      ]
+    },
+    "puzzle_spec": {
+      "anchor_mode": "props",
+      "anchors": [
+        "Vine-Cracked Hazmat Decontamination Airlock",
+        "Hallucinogenic Spore & Voice-Mimic Thicket",
+        "Pulsing Giant Corpse-Flower Nexus Root"
+      ],
+      "culmination_boss_weight": 0.5,
+      "steps": [
+        {
+          "variants": [
+            {
+              "id": "airlock_valve",
+              "label": "Purge the Cracked Hazmat Airlock",
+              "verb": "activate",
+              "stat_options": [
+                "TECH",
+                "PER"
+              ],
+              "prop_keywords": [
+                "airlock",
+                "hazmat",
+                "vine",
+                "decontamination"
+              ],
+              "clue_text": "Thick green tendrils choke the emergency decon nozzle above the airlock.",
+              "success_prose": "You slice away the root collar and open the dry nitrogen mist line.",
+              "backlash_prose": "Thorned vines lash back across your forearm, stinging with venom."
+            },
+            {
+              "id": "tape_recorder",
+              "label": "Stop the Mimic Playback Reel",
+              "verb": "inspect",
+              "stat_options": [
+                "INT",
+                "PER"
+              ],
+              "prop_keywords": [
+                "tape",
+                "recorder",
+                "botanical",
+                "desk"
+              ],
+              "clue_text": "Spotted seed-pods vibrate directly beside the dead botanist's spinning recorder.",
+              "success_prose": "You eject the warped cassette, breaking the floral mimic cue.",
+              "backlash_prose": "A phantom friend's scream bursts behind your ear, scrambling composure."
+            },
+            {
+              "id": "airlock_seal",
+              "label": "Clamp the Cracked Entry Louver",
+              "verb": "seal",
+              "stat_options": [
+                "STR",
+                "TECH"
+              ],
+              "prop_keywords": [
+                "airlock",
+                "vine",
+                "louver"
+              ],
+              "clue_text": "Pollen gusts spill through splintered glass louvers beside the threshold.",
+              "success_prose": "You wedge steel shutters tightly over the cracked intake.",
+              "backlash_prose": "Toxic spore clouds blow straight across your face shield."
+            }
+          ]
+        },
+        {
+          "variants": [
+            {
+              "id": "mimic_thicket",
+              "label": "Trim the Voice-Mimic Pod Cluster",
+              "verb": "sever",
+              "stat_options": [
+                "AGI",
+                "STR"
+              ],
+              "prop_keywords": [
+                "thicket",
+                "mimic",
+                "spore",
+                "pod"
+              ],
+              "clue_text": "Three bulbous pods repeat familiar warnings in three distinct human voices.",
+              "success_prose": "You sever all three vocal bladders cleanly at the stem before spores release.",
+              "backlash_prose": "Hallucinogenic pollen pops across your vest, burning throat and eyes."
+            },
+            {
+              "id": "thicket_scorch",
+              "label": "Sear the Pollen-Shedding Brambles",
+              "verb": "burn",
+              "stat_options": [
+                "INT",
+                "AGI"
+              ],
+              "prop_keywords": [
+                "thicket",
+                "spore",
+                "pollen"
+              ],
+              "clue_text": "Yellow pollen drifts like living fireflies through waist-high brambles.",
+              "success_prose": "Focused heat curls the pollen fronds black without torching the dome.",
+              "backlash_prose": "Thorny whip-vines snap across your calf as flames flare."
+            },
+            {
+              "id": "botanist_serum",
+              "label": "Dump Herbicidal Neutralizer Tank",
+              "verb": "activate",
+              "stat_options": [
+                "INT",
+                "TECH"
+              ],
+              "prop_keywords": [
+                "thicket",
+                "desk",
+                "recorder"
+              ],
+              "clue_text": "Half-crushed spray canisters lie beside the ruined botanical desk.",
+              "success_prose": "You rig the pressure nozzle over the mimic grove, wilting its tendrils.",
+              "backlash_prose": "Acidic sap splatters across your cuffs as tubes rupture."
+            }
+          ]
+        },
+        {
+          "variants": [
+            {
+              "id": "corpse_flower_core",
+              "label": "Pierce the Corpse-Flower Taproot",
+              "verb": "sever",
+              "stat_options": [
+                "STR",
+                "AGI"
+              ],
+              "prop_keywords": [
+                "corpse-flower",
+                "nexus",
+                "root",
+                "pulsing"
+              ],
+              "clue_text": "At the jungle heart, a car-sized mottled bloom opens like a ribcage breathing hot vapor.",
+              "success_prose": "You drive an anchor spike cleanly down through its pale heart-stem.",
+              "backlash_prose": "Digestive acid mist erupts across your armor in a blinding cloud."
+            },
+            {
+              "id": "nexus_cauterize",
+              "label": "Seal the Carrion Nectar Basin",
+              "verb": "burn",
+              "stat_options": [
+                "INT",
+                "WIL"
+              ],
+              "prop_keywords": [
+                "corpse-flower",
+                "nexus",
+                "pulsing"
+              ],
+              "clue_text": "Translucent sacs swell inside the central crater with dark crimson sap.",
+              "success_prose": "You sear the central ovary ring shut, ending its brood cycle.",
+              "backlash_prose": "Thorn-whips slam out from the calyx, tearing cleanly across shoulders."
+            },
+            {
+              "id": "root_salting",
+              "label": "Choke the Taproot Conduit",
+              "verb": "salt",
+              "stat_options": [
+                "PER",
+                "WIL"
+              ],
+              "prop_keywords": [
+                "nexus",
+                "root",
+                "corpse-flower"
+              ],
+              "clue_text": "Root-cables draw nutrients up through cracked concrete cistern pipes.",
+              "success_prose": "You pack rock salt and ash directly into the taproot fissure.",
+              "backlash_prose": "The great flower shudders violently, knocking balance underfoot."
+            }
+          ]
+        }
+      ],
+      "boss_profile": {
+        "title_epithet": "The Voice-Thieving Alraune Heart",
+        "preferred_forms": [
+          "human-voiced carnivorous flora",
+          "spore-wreathed botanical horror"
+        ],
+        "sapience": "semi-sapient",
+        "folklore_motif_hint": "Bio-mimicry jungle specimen fed on missing botanical night-shift interns.",
+        "ritual_seal_prose": "The giant bloom folds quietly closed, breathing only cool wet moss."
+      }
+    }
+  },
+  "loc_bz_tank_nine": {
+    "site_id": "loc_bz_tank_nine",
+    "zone_id": "zone_uptown",
+    "parent_facility_id": "loc_botanical_zoo",
+    "name": "Sub-Level Tank 9 Abyssal Leviathan Anomaly",
+    "site_type": "embedded_wing",
+    "threat_grade": 5,
+    "threat_grade_roman": "V",
+    "element": "water",
+    "horror_subgenre": "Megalophobia / Abyssal Horror",
+    "ahs_night_only": false,
+    "turn1_grace": false,
+    "entrance_id": "loc_bz_tank_nine",
+    "deepest_id": "loc_bz_tank_nine",
+    "sub_ids": [
+      "loc_bz_tank_nine"
+    ],
+    "name_keywords": [
+      "tank 9",
+      "abyssal leviathan"
+    ],
+    "base_horror_sensory": "Three floors beneath the zoo lies a reinforced viewing gallery staring into water too dark and vast to fit inside any city basement. Deep sonar thuds shake fillings loose in your teeth, and an impossible pale pupil occasionally rolls close to the groaning acrylic wall.",
+    "gore_horror_sensory": "Fleshy pale barnacle-growths and bruised human-shaped impressions bump gently along the inner glass face from the abyssal side, rolling limp past floodlight cones before vanishing into crushing gloom.",
+    "pacified_sensory": "Whatever slumbers beyond the acrylic retreats down unseen fathoms; the sub-level chamber keeps an unshakable deep-water coolness that steels lungs and endurance.",
+    "crowd_stillness_prose": "Heavy floodgates seal off Sub-Level 9 beneath the aquarium gift shop; even veteran keepers refuse to clean its pumps.",
+    "domain_rule": {
+      "id": "hadal_pressure_crush",
+      "name": "Hadal Pressure Crush",
+      "hazard_type": "abyssal_pressure",
+      "hp_drain": 8,
+      "mp_drain": 6,
+      "spatial_loop_dc": 0,
+      "time_slip_min": 0,
+      "dc_penalty": 0,
+      "dc_penalty_stats": [],
+      "composure_shift": "",
+      "wet_flag": true,
+      "combat_heavy_speed_penalty": 1,
+      "mitigation_elements": [
+        "water"
+      ],
+      "mitigation_keywords": [
+        "water",
+        "exo",
+        "heavy",
+        "diving",
+        "pressure",
+        "plate",
+        "depth",
+        "suit"
+      ],
+      "hazard_cue": "Abyssal barotrauma slams eardrums while frigid condensation soaks limbs and slows heavy gear.",
+      "ambient_element_amp": 0.15,
+      "ambient_res_pct": 15,
+      "ambient_stat_bonus": {
+        "END": 1
+      },
+      "ambient_summary": "Stabilized deep-trench calm tempers endurance and abyssal water channeling."
+    },
+    "room_props": {
+      "loc_bz_tank_nine": [
+        "Spiderwebbed Three-Foot Acrylic Viewing Wall",
+        "Hissing Sub-Level Aerator Pump Assembly",
+        "Pitch-Black Trench Waters Sweating Salt Frost",
+        "Buckled Sump Grates Vibrating With Sonar Thuds"
+      ]
+    },
+    "puzzle_spec": {
+      "anchor_mode": "props",
+      "anchors": [
+        "Spiderwebbed Three-Foot Acrylic Viewing Wall",
+        "Hissing Sub-Level Aerator Pump Assembly",
+        "Pitch-Black Trench Waters Sweating Salt Frost"
+      ],
+      "culmination_boss_weight": 0.75,
+      "steps": [
+        {
+          "variants": [
+            {
+              "id": "acrylic_brace",
+              "label": "Lock the Acrylic Stress Jacks",
+              "verb": "align",
+              "stat_options": [
+                "STR",
+                "TECH"
+              ],
+              "prop_keywords": [
+                "acrylic",
+                "viewing",
+                "wall",
+                "three-foot"
+              ],
+              "clue_text": "Spiderweb cracks groan outward whenever a sonar pulse strikes the pane.",
+              "success_prose": "You torque the steel gallery jacks tight against the retaining frame.",
+              "backlash_prose": "A massive deep-water impact jolts the floor plates beneath your boots."
+            },
+            {
+              "id": "sonar_shield",
+              "label": "Baffle the Acrylic Hydrophone Port",
+              "verb": "seal",
+              "stat_options": [
+                "INT",
+                "PER"
+              ],
+              "prop_keywords": [
+                "acrylic",
+                "wall",
+                "viewing"
+              ],
+              "clue_text": "Unshielded hydrophones feed crushing trench frequencies directly into the chamber.",
+              "success_prose": "You cap the brass port, cutting the feedback loop between air and trench.",
+              "backlash_prose": "Ear-splitting sonar knocks breath flat from your lungs."
+            },
+            {
+              "id": "sump_clamp",
+              "label": "Bolt Down the Vibrating Sump Grates",
+              "verb": "activate",
+              "stat_options": [
+                "STR",
+                "AGI"
+              ],
+              "prop_keywords": [
+                "sump",
+                "grate",
+                "sonar",
+                "buckled"
+              ],
+              "clue_text": "Steel floor grates bounce as abyssal water swells upward underneath.",
+              "success_prose": "You lock the flood-pins across every floor plate.",
+              "backlash_prose": "Cold trench brine erupts upward through the grate, soaking you waist-high."
+            }
+          ]
+        },
+        {
+          "variants": [
+            {
+              "id": "aerator_bleed",
+              "label": "Balance the Hissing Aerator Manifold",
+              "verb": "activate",
+              "stat_options": [
+                "TECH",
+                "INT"
+              ],
+              "prop_keywords": [
+                "aerator",
+                "pump",
+                "assembly",
+                "hissing"
+              ],
+              "clue_text": "Pressure gauges needle into the red as the pump sucks freezing black fog.",
+              "success_prose": "You bleed off the over-pressured trench line, dropping gallery barotrauma.",
+              "backlash_prose": "Freezing saltwater bursts a copper seam across your shoulder."
+            },
+            {
+              "id": "pump_cut",
+              "label": "Trip the Sub-Level Flood Pump",
+              "verb": "sever",
+              "stat_options": [
+                "TECH",
+                "STR"
+              ],
+              "prop_keywords": [
+                "pump",
+                "aerator",
+                "assembly"
+              ],
+              "clue_text": "The intake turbine spins backward, drawing abyssal chill into the basement.",
+              "success_prose": "You jam the flywheel pawl and cut main power before the housing splits.",
+              "backlash_prose": "Cavitation shock throws you sideways into damp steel railing."
+            },
+            {
+              "id": "gallery_flare",
+              "label": "Deploy Deep-Spectrum Strobe Lamp",
+              "verb": "inspect",
+              "stat_options": [
+                "PER",
+                "INT"
+              ],
+              "prop_keywords": [
+                "pump",
+                "trench",
+                "waters",
+                "sump"
+              ],
+              "clue_text": "Something massive circles the floodlight periphery just past glass depth.",
+              "success_prose": "You tune the gallery beacon frequency, driving the deep presence backward.",
+              "backlash_prose": "An immense white eye fills the glass pane, flooding thoughts with vertigo."
+            }
+          ]
+        },
+        {
+          "variants": [
+            {
+              "id": "trench_sigil",
+              "label": "Seal the Deep-Trench Sluice Gate",
+              "verb": "seal",
+              "stat_options": [
+                "WIL",
+                "STR"
+              ],
+              "prop_keywords": [
+                "trench",
+                "water",
+                "abyss",
+                "pitch-black"
+              ],
+              "clue_text": "A spatial seam opens inside the dark tank water beyond structural concrete.",
+              "success_prose": "You engage the warded bulkhead drop-gate across the tank fissure.",
+              "backlash_prose": "Crushing barotrauma slams both ears simultaneously, staggering vision."
+            },
+            {
+              "id": "sonar_disrupt",
+              "label": "Overload the Gallery Sonar Emitter",
+              "verb": "activate",
+              "stat_options": [
+                "INT",
+                "TECH"
+              ],
+              "prop_keywords": [
+                "trench",
+                "sonar",
+                "waters",
+                "pump"
+              ],
+              "clue_text": "Low sonar pings summon answering clicks from miles beneath bedrock.",
+              "success_prose": "You invert the emitter phase to cancel the abyssal call cleanly.",
+              "backlash_prose": "Constructive interference shakes iron dust off ceiling trusses onto your head."
+            },
+            {
+              "id": "pressure_ward",
+              "label": "Anchor the Abyssal Pressure Glyph",
+              "verb": "attune",
+              "stat_options": [
+                "WIL",
+                "PER"
+              ],
+              "prop_keywords": [
+                "waters",
+                "salt",
+                "acrylic",
+                "grate"
+              ],
+              "clue_text": "Salt frost spells out shifting geometric runes across cold viewing glass.",
+              "success_prose": "You sever the central geometric link before another tidal surge hits.",
+              "backlash_prose": "Icy salt chill locks calves and lungs for breathless seconds."
+            }
+          ]
+        }
+      ],
+      "boss_profile": {
+        "title_epithet": "The Pale Bathyal Warden",
+        "preferred_forms": [
+          "multi-eyed abyssal cephalopod horror",
+          "barotrauma trench leviathan"
+        ],
+        "sapience": "sapient",
+        "folklore_motif_hint": "Impossible deep-ocean rift bottled beneath an inland zoological basement.",
+        "ritual_seal_prose": "The huge pale shadow glides downward into black water until only murky tank glass remains."
+      }
+    }
+  },
+  "loc_et_weeping_statues": {
+    "site_id": "loc_et_weeping_statues",
+    "zone_id": "zone_eastern_sanctuary",
+    "parent_facility_id": "loc_eastern_temple",
+    "name": "The Hall of Ten Thousand Weeping Statues Anomaly",
+    "site_type": "embedded_wing",
+    "threat_grade": 1,
+    "threat_grade_roman": "I",
+    "element": "earth",
+    "horror_subgenre": "Blood-Tear Jizo Folklore Horror",
+    "ahs_night_only": false,
+    "turn1_grace": true,
+    "entrance_id": "loc_et_weeping_statues",
+    "deepest_id": "loc_et_weeping_statues",
+    "sub_ids": [
+      "loc_et_weeping_statues"
+    ],
+    "name_keywords": [
+      "weeping statues",
+      "weeping jizo"
+    ],
+    "base_horror_sensory": "Mossy stone Jizo figures crowd silent cedar tiers down every aisle—red cloth bibs damp despite dry air. The moment nobody watches them directly, stone heads pivot subtly toward your back, weeping thick rust-red tears down grey cheeks.",
+    "gore_horror_sensory": "Behind the rightmost stone lanterns kneel two statues whose granite joints cracked open cleanly to reveal real wet teeth and gray human irises tucked deep within moss-split eye hollows, still weeping dark arterial salt down faded red bibs.",
+    "pacified_sensory": "Every granite gaze returns quietly forward in timeless temple calm; consecrated earth stillness steadies meditation and sanctuary footing.",
+    "crowd_stillness_prose": "Novice monks whisper prayers swiftly past the sealed cedar hall; damp red cloth flutters behind sacred straw boundary cords.",
+    "domain_rule": {
+      "id": "weeping_jizo_grief",
+      "name": "Weeping Jizo Grief",
+      "hazard_type": "gaze_grief",
+      "hp_drain": 0,
+      "mp_drain": 4,
+      "spatial_loop_dc": 0,
+      "time_slip_min": 0,
+      "dc_penalty": 0,
+      "dc_penalty_stats": [],
+      "composure_shift": "uneasy",
+      "wet_flag": false,
+      "mitigation_elements": [
+        "earth"
+      ],
+      "mitigation_keywords": [
+        "earth",
+        "salt",
+        "charm",
+        "paper",
+        "purging",
+        "bell",
+        "suzu",
+        "incense"
+      ],
+      "hazard_cue": "Turning unwarded backs lets stone Jizo gazes creep closer, seeding uncanny grief and draining resolve.",
+      "ambient_element_amp": 0.15,
+      "ambient_res_pct": 15,
+      "ambient_stat_bonus": {},
+      "ambient_summary": "Consecrated stone tranquility anchors earth grounding and grief wards."
+    },
+    "room_props": {
+      "loc_et_weeping_statues": [
+        "Sacred Shimenawa Rope & Paper-Seal Boundary",
+        "Carved Jizo Statues With Blood-Tear Tracks",
+        "Crumbling Stone Offering Lanterns Filled With Dry Teeth",
+        "Dank Camphor Carpet Breathing Quiet Grief"
+      ]
+    },
+    "puzzle_spec": {
+      "anchor_mode": "props",
+      "anchors": [
+        "Sacred Shimenawa Rope & Paper-Seal Boundary",
+        "Carved Jizo Statues With Blood-Tear Tracks",
+        "Crumbling Stone Offering Lanterns Filled With Dry Teeth"
+      ],
+      "culmination_boss_weight": 0.5,
+      "steps": [
+        {
+          "variants": [
+            {
+              "id": "shimenawa_boundary",
+              "label": "Restore the Hall Shimenawa Cordon",
+              "verb": "tie",
+              "stat_options": [
+                "WIL",
+                "CHA"
+              ],
+              "prop_keywords": [
+                "shimenawa",
+                "rope",
+                "paper-seal",
+                "boundary"
+              ],
+              "clue_text": "Tattered white zigzag seals fray along the cedar entrance beam.",
+              "success_prose": "You knot clean sacred twine and fresh seals squarely above the threshold.",
+              "backlash_prose": "Dozens of stone heads shift silently behind your collar, chilling nerves."
+            },
+            {
+              "id": "camphor_salt",
+              "label": "Purify the Threshold Camphor Line",
+              "verb": "salt",
+              "stat_options": [
+                "PER",
+                "WIL"
+              ],
+              "prop_keywords": [
+                "shimenawa",
+                "camphor",
+                "boundary"
+              ],
+              "clue_text": "Wet dark droplets creep past the wooden boundary strip.",
+              "success_prose": "You sprinkle dry temple salt evenly from pillar to pillar.",
+              "backlash_prose": "A cold sigh of ancient grief saps focus smoothly."
+            },
+            {
+              "id": "paper_seal_read",
+              "label": "Check Monk Emergency Seal Tally",
+              "verb": "inspect",
+              "stat_options": [
+                "INT",
+                "PER"
+              ],
+              "prop_keywords": [
+                "paper-seal",
+                "shimenawa",
+                "boundary"
+              ],
+              "clue_text": "Abbot handwriting notes which stone aisle shifted last midnight.",
+              "success_prose": "You align the damaged wards squarely onto the quietest cedar wall.",
+              "backlash_prose": "Uneasy stillness creeps directly up the spine."
+            }
+          ]
+        },
+        {
+          "variants": [
+            {
+              "id": "jizo_bibs",
+              "label": "Re-Tie Red Consecrated Bibs",
+              "verb": "align",
+              "stat_options": [
+                "CHA",
+                "PER"
+              ],
+              "prop_keywords": [
+                "jizo",
+                "statue",
+                "tear",
+                "track"
+              ],
+              "clue_text": "Red cloth bibs slip off weathered shoulders whenever blood-tears swell.",
+              "success_prose": "You gently re-tie clean red cloth over the weeping lead pair, appeasing grief.",
+              "backlash_prose": "Blood-warm tears drip straight onto wrist cuffs."
+            },
+            {
+              "id": "jizo_salt",
+              "label": "Wipe the Dark Tear Tracks With Salt",
+              "verb": "salt",
+              "stat_options": [
+                "WIL",
+                "INT"
+              ],
+              "prop_keywords": [
+                "jizo",
+                "tear",
+                "carved",
+                "statue"
+              ],
+              "clue_text": "Dark tracks glow faintly warm down grey lichen cheeks.",
+              "success_prose": "You trace clean salt water gently across three cracked cheeks until drying.",
+              "backlash_prose": "Sudden stone weight drags breath flat down shoulders."
+            },
+            {
+              "id": "jizo_gaze",
+              "label": "Keep Unblinking Vigil Until Settled",
+              "verb": "attune",
+              "stat_options": [
+                "WIL",
+                "PER"
+              ],
+              "prop_keywords": [
+                "jizo",
+                "statue",
+                "track"
+              ],
+              "clue_text": "Grinding granite clicks behind blind corners only while eyes flick away.",
+              "success_prose": "Holding steady witness locks every crooked plinth harmlessly in place.",
+              "backlash_prose": "Sharp phantom sorrow shakes focus deeply."
+            }
+          ]
+        },
+        {
+          "variants": [
+            {
+              "id": "lantern_teeth",
+              "label": "Empty and Seal the Stone Lanterns",
+              "verb": "inspect",
+              "stat_options": [
+                "PER",
+                "WIL"
+              ],
+              "prop_keywords": [
+                "lantern",
+                "offering",
+                "teeth",
+                "crumbling"
+              ],
+              "clue_text": "Cold stone basins hold strange dry ivory offerings rattling softly.",
+              "success_prose": "You gently sweep out profane offerings and burn clean incense inside.",
+              "backlash_prose": "Uneasy chill drops willpower quickly before flames take."
+            },
+            {
+              "id": "lantern_ignite",
+              "label": "Light Consecrated Sanctuary Lamps",
+              "verb": "burn",
+              "stat_options": [
+                "INT",
+                "CHA"
+              ],
+              "prop_keywords": [
+                "lantern",
+                "stone",
+                "offering",
+                "camphor"
+              ],
+              "clue_text": "Unlit moss lanterns choke the hall in wet twilight gloom.",
+              "success_prose": "Steady temple tapers cast warm light across all thousand quiet figures.",
+              "backlash_prose": "Sudden damp cold snuffs half the spark away."
+            },
+            {
+              "id": "altar_incense",
+              "label": "Ground the Camphor Grief Core",
+              "verb": "seal",
+              "stat_options": [
+                "WIL",
+                "CHA"
+              ],
+              "prop_keywords": [
+                "camphor",
+                "lantern",
+                "jizo"
+              ],
+              "clue_text": "Beneath damp leaves lies the cracked hearth slab anchoring hall sorrow.",
+              "success_prose": "You bury a blessed cedar seal squarely beneath the stone lamp base.",
+              "backlash_prose": "A final low sob vibrates through mossy floorboards before peace falls."
+            }
+          ]
+        }
+      ],
+      "boss_profile": {
+        "title_epithet": "The Weeping Bodhisattva Shade",
+        "preferred_forms": [
+          "tear-streaked granite Jizo guardian",
+          "moss-draped grief phantom"
+        ],
+        "sapience": "sapient",
+        "folklore_motif_hint": "Forgotten roadside Jizo memorial hall overwhelmed by unshed human sorrow.",
+        "ritual_seal_prose": "The damp dark tears turn dry grey dust across old sandstone cheeks; peaceful camphor incense fills the hall."
+      }
+    }
+  }
+}

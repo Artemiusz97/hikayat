@@ -23,6 +23,8 @@ Hikayat uses a product-adapted **Semantic Versioning** scheme (`MAJOR.MINOR.PATC
 
 | Version | Release Date | Type | Primary Milestone / Theme |
 | :--- | :--- | :--- | :--- |
+| **v3.10.0** | 2026-12-05 | Minor | ~5× Non-LLM Turn Hot-Path Speedup (`~1,891 ms` → `~355 ms` mature mean via write-invalidated UoW read cache, column-pruned `db.get_session_meta()`, deduplicated quest/world/contact/physical-state reads, and compiled `person_names` token cache), Vitest + RTL Frontend Smoke Suite (`web/vitest.config.js`, `27` smoke tests wired into `run_release_gate.py`), Static Content Consolidation (`content/` & `content/json/`), and Adversarial MoA Audit Hardening (savepoint/DDL/path/cancel safety, deep-copied preload bundles & `tests/test_hot_path_budgets.py` gate). |
+| **v3.9.0** | 2026-12-04 | Minor | 4-Layer Domain Architecture Overhaul (`DIRECTORY_MAP.md`, zero-exception boundary enforcement across `623` logic files), Split JSON Catalogs with Cached Loaders (`data/catalogs/`), 10 Core Monolith Decompositions (`merchant/`, `namegen/`, `physical_state/`, `factions/`, `bounty`, `intimate_excitement/`, `quest_engine/`, `state/social/`, `state/reducers/`, `stage_manager/`), React Domain Consolidation (`Modals/`, `Sidebar/`), and Player/NPC Age-Group Demographics (`age_group`, `2,047` locale keys). |
 | **v3.8.0** | 2026-12-01 | Minor | Spatial Graph Consolidation & Migration 65 (`SpatialGraphView`, floorplans, 1-hop acoustic/sightline propagation, Room Anchors & Prop Cover), Social Hierarchy & Cultural Deference Engine (`mechanics/social/hierarchy/`), Closed-World Cast Continuity, Non-Blocking Embarkation Polling, Browser Auto-Open & Qualitative Excitement Mode. |
 | **v3.7.0** | 2026-11-27 | Minor | Multi-Realm World Hierarchy & Dynamic Rifts (`realms/`, Migration 63), Veiled Spirit Realm v2 & 3 Spirit Courts with 90+ Sworn Ally Summons (Migrations 62/64), Dual-Form Al-Ghul, Categorized Online Store & SchoolMart, 24h Analog Clock Dial, Stature/Anatomy Reaction Engine, Tailscale Security & Full Package Decomposition. |
 | **v3.6.0** | 2026-11-22 | Minor | Core Monolith Package Decompositions (`db/core/`, `db/social/`, `api/adventure/`, `services/turn/`, `game_engine/turn/`), Persistence SQL Purity, Expanded Python & ESLint 9 Quality Gates, and Concurrency/Audit Hardening. |
@@ -61,6 +63,36 @@ Hikayat uses a product-adapted **Semantic Versioning** scheme (`MAJOR.MINOR.PATC
 ---
 
 ## Release Details
+
+### [v3.10.0] - 2026-12-05
+
+#### Added & Enhanced
+- **~5× Non-LLM Turn Hot-Path Speedup & Write-Invalidated UoW Read Cache (`db/core/connection.py`, `db/`, `services/turn/`)**:
+  - Added transaction-scoped `uow_cache_get()`, `uow_cache_set()`, `invalidate_uow_cache()`, `uow_fast_copy()`, and cross-connection `_GLOBAL_WRITE_EPOCH` invalidation inside `UnitOfWork` and `ReadUnitOfWork`.
+  - Added column-pruned `db.get_session_meta()`, deduplicated quest/waypoint, world-node/event, contact enrichment, and physical-state reads, and added compiled regex + `lru_cache` person tokenization in `content/namegen/person_names.py` (`~1,891 ms` → `~355 ms` mature mean non-LLM turn latency; `~3,574` → `~170` SQL queries in resolve).
+  - Enforced SQL/hydration/hop budgets via `tests/test_hot_path_budgets.py` integrated into `run_release_gate.py`.
+- **Lightweight Frontend Verification Suite & UI Fix (`web/`)**:
+  - Added Vitest (`^3.2.7`) + jsdom (`^26.1.0`) + React Testing Library smoke test setup (`web/vitest.config.js`, `npm run lint:tests`, `npm test` with 27 smoke tests) wired into `run_release_gate.py`, and fixed scenario age-lock checking in `web/src/components/Sidebar/character/CharacterSheet.jsx`.
+- **Static Content Consolidation (`content/`, `content/json/`)**:
+  - Consolidated `catalogs/` and `data/catalogs/` under `content/` and `content/json/`, reserving `data/` strictly for runtime databases, backups, and generated images.
+- **Adversarial MoA Audit Hardening & Concurrency/Rollback Fixes (`4395762`, `3c1090c`, `b8dd2fc`)**:
+  - Hardened `savepoint()` ContextVar cleanup and `rollback_always=True` error propagation, unified cancel-safe `await_uninterruptible()` in `mechanics/system/concurrency.py`, guarded `retry_narration` post-commit cancellation against double `advance_turn`, coalesced `finalize_turn_memory` + fresh `db.get_session()` reload in `services/turn/resolve.py`, tracked raw DDL via `PRAGMA schema_version`, normalized filesystem DB path nesting keys, batched `prepare.py` lazy contact enrichment into a single `UnitOfWork()`, deep-copied UoW preload bundles, and fixed stale character fallbacks & knockout regen suppression.
+
+### [v3.9.0] - 2026-12-04
+
+#### Added & Enhanced
+- **4-Layer Domain Reorganization & Zero-Exception Boundary Enforcement (`DIRECTORY_MAP.md`, `db/`, `mechanics/`, `game_engine/`, `api/`, `cogs/`)**:
+  - Grouped persistence modules under `db/{core,sessions,characters,world,social,quests,dossiers}/`, deterministic simulation modules under `mechanics/{characters,combat,economy,intimacy,items,magic,narrative,phone,social,stealth,system,world}/`, turn orchestration under `game_engine/{turn,npcs,state,quests,prompts,text,choices_cleaner}/`, delivery layers under `api/routes/` and `cogs/{adventure,contacts,phone}/`, static catalog loaders under `catalogs/`, and image generation under `media/`.
+  - Retired legacy `mechanics/` ↔ `db/` boundary shims and allowlist exceptions (`0` layer violations across `623` logic files).
+- **Split Domain JSON Catalogs & Cached Loaders (`data/catalogs/`, `catalogs/data_paths.py`)**:
+  - Split mega JSON catalogs into domain directories (`data/catalogs/locations/seeds/`, `data/catalogs/characters/classes/`, `data/catalogs/lore/folklore_codex/`, `data/catalogs/locations/anomalous_sites/`) with `_meta.json` and `_aliases.json` manifests, cached directory mergers, and `clear_catalog_caches()` (`catalogs/data_paths.py`).
+- **10 Core Monolith-to-Package Decompositions (`catalogs/`, `mechanics/`, `game_engine/`)**:
+  - Decomposed `mechanics/economy/merchant/`, `catalogs/namegen/`, `mechanics/characters/physical_state/`, `mechanics/social/factions/` (depth-3 sibling barrel), `mechanics/narrative/quests/bounty` (depth-3 sibling barrel), `mechanics/intimacy/intimate_excitement/`, `game_engine/quests/quest_engine/`, `game_engine/state/social/`, `game_engine/state/reducers/`, and `game_engine/npcs/stage_manager/` into cohesive submodule packages behind lossless proxy barrels.
+- **Frontend Domain Consolidation, Documentation Sync & Release Gate Hardening (`web/src/`, `run_release_gate.py`, `README.md`, `.agents/`)**:
+  - Consolidated `CharacterCreatorModal.jsx`, `EmbarkationModal.jsx`, `MainMenuSubModals.jsx`, `MerchantModal.jsx`, `SavesModal.jsx`, and `SettingsModal.jsx` under `web/src/components/Modals/`, grouped sidebar panels under `web/src/components/Sidebar/{character,codex,contacts,quests}/`, hardened `run_release_gate.py` for byte-identical Vite rebuild verification, and synced `README.md`, `DIRECTORY_MAP.md`, and `.agents/` skill docs.
+- **Player/NPC Age-Group Demographics, Employment Policy & Stability Fixes (`models/trackers.py`, `cogs/character.py`, `mechanics/`, `api/`)**:
+  - Added 6 canonical `age_group` tiers (`child`, `teen`, `young_adult`, `adult`, `middle_aged`, `elder`) across `models/trackers.py`, `CharacterCreatorModal.jsx`, `CharacterSheet.jsx`, Discord `/character` (`cogs/character.py`), `db/social/contacts_repo.py`, `roster_tags.py`, `employment_policy.py`, `image_prompt_composer.py`, and Phone DMs (`mechanics/phone/`, `PhoneDmsApp.jsx`) alongside `2,047` synchronized 5-language JSON locale keys.
+  - Reused preloaded school rosters and classified student sport captains accurately as `teen` (`presence_preload.py`, `employment_policy.py`, `roster_tags.py`), and added stale `current_node_id` fallback resolution in `api/routes/adventure/locations.py`.
 
 ### [v3.8.0] - 2026-12-01
 

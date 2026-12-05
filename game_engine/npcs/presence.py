@@ -1,8 +1,8 @@
 import re
 import random
 import db
-import namegen
-import scenario_data
+from content import namegen
+from content import scenario_data
 import game_engine
 from game_engine.core import *
 from mechanics.world.locations import get_primary_location_name, get_zone_location_name
@@ -10,6 +10,19 @@ from mechanics.world.locations import get_primary_location_name, get_zone_locati
 from .dialogue_tracking import (
     get_session_dialogue_partners,
 )
+
+_ATTACK_VERBS = (
+    "attack",
+    "strike",
+    "slash",
+    "shoot",
+    "open fire",
+    "engage anomaly breach",
+    "engage anomalous breach",
+    "ambush",
+    "assault",
+)
+_ATTACK_VERBS_RE = re.compile(r"\b(?:" + "|".join(re.escape(av) for av in _ATTACK_VERBS) + r")\b")
 
 def sync_hostile_entities(result: dict, session: dict) -> dict:
 
@@ -48,7 +61,7 @@ def sync_hostile_entities(result: dict, session: dict) -> dict:
 
     existing_base_names = {get_base_name(m.get("name", "")).lower() for m in nearby if isinstance(m, dict)}
 
-    import scenario_data as _sd_pres
+    from content import scenario_data as _sd_pres
     is_anom_pres = _sd_pres.is_anomalous_incursions_scenario(session.get("scenario", ""))
     sess_id_pres = int(session.get("id") or 0) if isinstance(session, dict) else 0
 
@@ -57,8 +70,8 @@ def sync_hostile_entities(result: dict, session: dict) -> dict:
             return None
         try:
             import db as _db_p
-            from mechanics.social.agent_roster import find_special_agent_by_name
-            from mechanics.social.anomalous_npc_tags import build_anomalous_human_combatant_enemy
+            from mechanics.characters.rosters.agent_roster import find_special_agent_by_name
+            from mechanics.characters.rosters.anomalous_npc_tags import build_anomalous_human_combatant_enemy
 
             sp = find_special_agent_by_name(sess_id_pres, cand_name, scen_key=str(session.get("scenario") or "")) if sess_id_pres else None
             c_rec = _db_p.get_contact(sess_id_pres, cand_name) if sess_id_pres else None
@@ -278,7 +291,6 @@ def _is_explicit_player_attack_action(actions: list | None) -> bool:
         "analyze", "de-escalate", "folklore_offering_rite", "folklore counter-rite",
         "riddle trap", "folklore evasion", "sever/seal", "study ",
     )
-    attack_verbs = ("attack", "strike", "slash", "shoot", "open fire", "engage anomaly breach", "engage anomalous breach", "ambush", "assault")
     non_attack_strike_idioms = ("strike up", "strike a match", "strike a deal", "strike a pose", "strike a bargain", "strike out")
     for a in actions:
         if not isinstance(a, dict):
@@ -299,7 +311,7 @@ def _is_explicit_player_attack_action(actions: list | None) -> bool:
         for idiom in non_attack_strike_idioms:
             if idiom in lbl_eval:
                 lbl_eval = lbl_eval.replace(idiom, " ")
-        if any(re.search(rf"\b{re.escape(av)}\b", lbl_eval) for av in attack_verbs):
+        if _ATTACK_VERBS_RE.search(lbl_eval):
             return True
     return False
 
@@ -350,7 +362,7 @@ def reconcile_implied_hostile_encounter(
 
     # 1. Check for an unresolved Daily Anomalous Incursion at the current location
     if scenario_data.is_anomalous_incursions_scenario(scen_key):
-        from mechanics.world.anomalous_events import (
+        from mechanics.world.events.anomalous import (
             get_active_incursion_at_location,
             spawn_agitated_non_hostile_entity,
         )
@@ -379,7 +391,7 @@ def reconcile_implied_hostile_encounter(
             if subtype == "hostile_breach" and (prose_has_attack or player_attacked or has_implied_hostile_combat_prose(combined_nar, ent_name)):
                 chap_lvl = max(1, int(session.get("current_chapter", session.get("chapter", 1)) or 1))
                 if isinstance(active_inc.get("anomaly_blueprint"), dict):
-                    from mechanics.world.anomaly_engine import instantiate_enemy_from_blueprint
+                    from mechanics.world.anomalies.anomaly_engine import instantiate_enemy_from_blueprint
                     enemy_obj = instantiate_enemy_from_blueprint(
                         active_inc["anomaly_blueprint"],
                         level=chap_lvl,
@@ -440,7 +452,7 @@ def reconcile_implied_hostile_encounter(
     if sid_int:
         try:
             from mechanics.world.waypoints.matching import check_location_matches_waypoint, is_hostile_or_lair_waypoint
-            from mechanics.world.anomalous_events import (
+            from mechanics.world.events.anomalous import (
                 is_non_hostile_entity_containment_waypoint,
                 extract_non_hostile_entity_name,
                 spawn_agitated_non_hostile_entity,
@@ -480,7 +492,7 @@ def reconcile_implied_hostile_encounter(
                         q_max_strikes = int(q.get("max_strikes", 2) or 2)
                         temp_q = "volatile"
                         try:
-                            from mechanics.world.anomalous_events import _extract_quest_anomaly_blueprint
+                            from mechanics.world.events.anomalous import _extract_quest_anomaly_blueprint
                             _bp_q_chk = _extract_quest_anomaly_blueprint(q, sub_obj=so_dict)
                             if isinstance(_bp_q_chk, dict) and _bp_q_chk.get("temperament"):
                                 temp_q = str(_bp_q_chk["temperament"]).strip().lower()
@@ -621,7 +633,7 @@ def classify_scene_npcs(
 
     # Detect "go alone" and "together" intent in the player's action text
 
-    from mechanics.world.mobility import is_solo_travel_intent, ACCOMPANIED_TRAVEL_PHRASES
+    from mechanics.world.venues.mobility import is_solo_travel_intent, ACCOMPANIED_TRAVEL_PHRASES
 
     player_wants_solo = is_solo_travel_intent(actions)
 

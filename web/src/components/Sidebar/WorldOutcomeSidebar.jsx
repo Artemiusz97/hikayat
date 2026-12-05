@@ -13,8 +13,8 @@ import {
   Users,
 } from 'lucide-react';
 import { getOutcomeTierTheme } from '../StoryFeed/HistoryCard';
-import { StatusEffectBadge } from './CharacterSheet';
-import { getRelationshipTier } from './CodexPanel';
+import { StatusEffectBadge } from './character/CharacterSheet';
+import { getRelationshipTier } from './codex/CodexPanel';
 import { resolveNpcDemographics } from '../../utils/npcDemographics';
 import { isAnomalousNpc, normalizeActorName } from '../../utils/sceneTargets';
 import { resolveDialoguePartnerSet as resolveDialoguePartners } from '../../utils/npcProfile';

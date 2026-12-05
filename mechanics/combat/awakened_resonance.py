@@ -14,7 +14,7 @@ Provides deterministic state transitions for:
 import hashlib
 from typing import Any, Dict, List, Optional, Tuple
 
-from mechanics.combat.spells.awakened_kits import (
+from mechanics.magic.spells.awakened_kits import (
     ABILITY_MEDIUMS,
     ANOMALOUS_ATTRIBUTES,
     ATTRIBUTE_META,

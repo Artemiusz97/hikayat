@@ -5,19 +5,21 @@ from .constants import *
 import db
 import re
 import json
-import scenario_data
+from content import scenario_data
 from mechanics.world.locations import *
-from mechanics.social.persona import *
-from mechanics.narrative.intent import *
+from mechanics.characters.persona import *
+from mechanics.characters.persona.actor_card import *
+from mechanics.intimacy import *
+from mechanics.narrative.scene.intent import *
 from game_engine.core import VALID_STATS, is_nsfw_scenario
-from game_engine.schemas import CLASSIFY_SCHEMA
+from game_engine.prompts.schemas import CLASSIFY_SCHEMA
 from config import LLM_OPENING_TIMEOUT, LLM_PASS1_TIMEOUT, LLM_REQUEST_TIMEOUT
-import namegen
+from content import namegen
 import logging
 log = logging.getLogger(__name__)
 import game_engine
 from db import adb
-from game_engine.turn_context import TurnContext
+from game_engine.prompts.turn_context import TurnContext
 from models.llm_schemas import ActionClassification, OpeningScene
 
 def get_narrative_requirements(
@@ -28,7 +30,7 @@ def get_narrative_requirements(
     kind: str = "turn",
 ) -> str:
     """Generate dynamic NARRATIVE REQUIREMENTS text from Narrative Style, Pacing, and Dialogue Style."""
-    from game_engine.prompts import (
+    from game_engine.prompts.system_prompts import (
         CANON_PERSISTENCE_SHIELD,
         OPENING_CHOICE_INSTRUCTIONS,
         PACING_CHOICE_INSTRUCTIONS,
@@ -167,7 +169,7 @@ async def generate_opening_scene(session: dict, party: list) -> OpeningScene:
     anom_starting_loc = session.get("anomalous_starting_location") or session.get("current_location")
     if not anom_starting_fac and scenario_data.is_anomalous_incursions_scenario(scen_key):
         try:
-            from mechanics.social.factions import get_anomalous_faction_state
+            from mechanics.social.factions.factions_engine import get_anomalous_faction_state
             fac_st = get_anomalous_faction_state(session.get("id"), user_id=session.get("host_user_id"))
             if fac_st.get("origin_mode") == "student" or fac_st.get("faction_archetype_key") == "student_freelancer":
                 anom_starting_fac = "student_freelancer"
@@ -239,17 +241,17 @@ async def generate_opening_scene(session: dict, party: list) -> OpeningScene:
 
 
 
-    import game_engine.prompt_layout as prompt_layout
+    import game_engine.prompts.prompt_layout as prompt_layout
     from mechanics.combat import is_in_combat
 
     mode = "combat" if is_in_combat(session) else "narrative"
 
 
 
-    from mechanics.social.physical_state import build_physical_prompt_block, init_default_physical_state
+    from mechanics.characters.physical_state import build_physical_prompt_block, init_default_physical_state
 
     from mechanics.system.time_engine import format_llm_time_context
-    from mechanics.world.schedules import get_time_block_key
+    from mechanics.world.presence.schedules import get_time_block_key
 
     def _prepare_opening_scene_db_bundle(
         init_suggested_loc: str,
@@ -303,7 +305,7 @@ async def generate_opening_scene(session: dict, party: list) -> OpeningScene:
             # Zero-LLM Stage 0 world population seed for Anomalous / High School scenarios
             if session.get("id"):
                 try:
-                    from mechanics.social.population_seeder import ensure_world_population_seeded, is_population_seeding_supported
+                    from mechanics.characters.rosters.population_seeder import ensure_world_population_seeded, is_population_seeding_supported
                     if is_population_seeding_supported(scen_key):
                         ensure_world_population_seeded(int(session["id"]), scen_key, session=session, turn_number=0)
                 except Exception as e:
@@ -322,7 +324,7 @@ async def generate_opening_scene(session: dict, party: list) -> OpeningScene:
             if sched_roles:
                 try:
                     from game_engine.npcs.stage_manager import _spawn_canonical_role_npc_pre_turn
-                    from mechanics.social.persona.actor_card import derive_initial_micro_blocking
+                    from mechanics.characters.persona.actor_card import derive_initial_micro_blocking
                     curr_npcs = list(session.get("current_npcs") or [])
                     curr_npc_names = {game_engine._get_npc_name(n).lower() for n in curr_npcs if n}
                     for role_title in sched_roles:
@@ -349,8 +351,8 @@ async def generate_opening_scene(session: dict, party: list) -> OpeningScene:
             # Pre-stage living district/campus bystanders + crowd_state on Turn 0 for public non-crisis hooks
             if session.get("id") and arch_key != "in_media_res":
                 try:
-                    from mechanics.social.population_seeder import is_population_seeding_supported
-                    from mechanics.world.presence_resolver import resolve_node_presence
+                    from mechanics.characters.rosters.population_seeder import is_population_seeding_supported
+                    from mechanics.world.presence.presence_resolver import resolve_node_presence
                     open_nid = str(session.get("current_node_id") or locked_nid or "").strip()
                     if open_nid and is_population_seeding_supported(scen_key):
                         open_loc = str(session.get("current_location") or sug_loc or "")
@@ -382,7 +384,7 @@ async def generate_opening_scene(session: dict, party: list) -> OpeningScene:
             init_p = hook_context.get("initial_physical_state") or {}
             if init_p and session.get("id"):
                 try:
-                    from mechanics.social.physical_state import upsert_actor_physical_state
+                    from mechanics.characters.physical_state import upsert_actor_physical_state
                     for p_entry in party:
                         p_char = p_entry[0] if isinstance(p_entry, (tuple, list)) else p_entry
                         if isinstance(p_char, dict) and p_char.get("name"):
@@ -535,7 +537,7 @@ async def generate_opening_scene(session: dict, party: list) -> OpeningScene:
         f"{time_prompt_block}\n"
         f"PHYSICAL CONTINUITY ANCHOR:\n{phys_anchor}\n\n"
         f"Begin adventure for {'party' if len(party) > 1 else 'character'}.\n\n"
-        f"CHARACTER SHEET(S):\n{game_engine._party_sheet_text(party)}\n"
+        f"CHARACTER SHEET(S):\n{game_engine._party_sheet_text(party, session=session)}\n"
         f"{choice_directive}\n"
         f"Respond with one valid JSON object matching the OUTPUT SCHEMA in the system prompt."
     )
@@ -902,7 +904,7 @@ async def generate_opening_scene(session: dict, party: list) -> OpeningScene:
 
         if active_enemies:
 
-            from mechanics.narrative.choice_generator import generate_categorized_combat_actions
+            from mechanics.narrative.scene.choice_generator import generate_categorized_combat_actions
 
             cat = generate_categorized_combat_actions(
 
@@ -963,7 +965,7 @@ def extract_deterministic_recall_query(action_text: str, session_id: int | None 
     if session_id:
         act_low = act_str.lower()
         try:
-            from db.memory import get_active_commitments
+            from db.sessions.memory import get_active_commitments
             for comm in (get_active_commitments(session_id) or []):
                 if not isinstance(comm, dict):
                     continue
@@ -1046,7 +1048,7 @@ def _extract_deterministic_action_primitives(action_text: str, session: dict | N
         primitives["recall_query"] = recall_q
         if sess_id_val:
             try:
-                from db.memory import active_recall_search
+                from db.sessions.memory import active_recall_search
                 recall_hits = active_recall_search(sess_id_val, recall_q)
                 if recall_hits:
                     primitives["_active_recall"] = recall_hits
@@ -1073,7 +1075,7 @@ def _fast_path_classify_ambient_action(action_text: str, ctx: Any = None, parsed
     combat attacks, and clear single-verb general actions).
     Returns structured action dict if eligible, or None if routing to LLM is required.
     """
-    from mechanics.narrative.intent import classify_action_intent, IntentCategory
+    from mechanics.narrative.scene.intent import classify_action_intent, IntentCategory
 
     words = action_text.strip().split()
     act_low = action_text.lower()
@@ -1455,7 +1457,16 @@ def _collect_local_quest_beats_for_classifier(
             wp_qid = str(wp_it.get("quest_id") or "").strip()
             if not wp_qid:
                 continue
-            eff_loc = resolve_effective_waypoint_location(session_id, wp_it, session=session) or wp_it.get("target_location", "")
+            eff_loc = (
+                wp_it.get("live_scheduled_location")
+                or wp_it.get("effective_location")
+                or (
+                    resolve_effective_waypoint_location(session_id, wp_it, session=session)
+                    if (wp_it.get("follow_npc_schedule") and wp_it.get("target_npc"))
+                    else ""
+                )
+                or wp_it.get("target_location", "")
+            )
             t_npc = resolve_waypoint_target_npc(session_id, wp_it) or wp_it.get("target_npc", "")
             clue_info = get_matching_clue_sources_for_location(
                 session_id, wp_qid, wp_it.get("sub_obj_id"), curr_loc_val, waypoint=wp_it, include_bonus=False
@@ -1488,12 +1499,12 @@ def _collect_local_quest_beats_for_classifier(
 
 async def classify_custom_action(session: dict, char: dict, inventory: list, action_text: str) -> dict:
 
-    from mechanics.narrative.intent import classify_action_intent, IntentCategory, IntentContext
+    from mechanics.narrative.scene.intent import classify_action_intent, IntentCategory, IntentContext
     from mechanics.system.input_sanitizer import fence_player_action
 
     cur_npcs = [game_engine._get_npc_name(n) for n in (session.get("current_npcs") or []) if n]
 
-    from mechanics.world.mobility import get_session_dialogue_partners
+    from mechanics.world.venues.mobility import get_session_dialogue_partners
 
     dp_list = get_session_dialogue_partners(session)
 
@@ -1733,7 +1744,7 @@ async def classify_custom_action(session: dict, char: dict, inventory: list, act
     if primitives.get("_active_recall") and not res_dict.get("_active_recall"):
         res_dict["_active_recall"] = primitives["_active_recall"]
     elif res_dict.get("is_memory_recall") and res_dict.get("recall_query"):
-        from db.memory import active_recall_search
+        from db.sessions.memory import active_recall_search
         recall_results = await adb(active_recall_search, session["id"], res_dict["recall_query"])
         if recall_results:
             res_dict["_active_recall"] = recall_results
@@ -1766,27 +1777,27 @@ async def generate_custom_starter_gear(char_class: str, class_description: str, 
 
     """
 
-    from mechanics.combat.items import generate_starter_equipment_loadout
+    from mechanics.items import generate_starter_equipment_loadout
 
-    from mechanics.combat.items.weapons import generate_random_equipment as gen_weapon
+    from mechanics.items.weapons import generate_random_equipment as gen_weapon
 
-    from mechanics.combat.items.armors import generate_random_equipment as gen_armor
+    from mechanics.items.armors import generate_random_equipment as gen_armor
 
-    from mechanics.combat.items.clothing import generate_random_clothing
+    from mechanics.items.clothing import generate_random_clothing
 
-    from mechanics.combat.items.headwear import generate_random_equipment as gen_headwear
+    from mechanics.items.headwear import generate_random_equipment as gen_headwear
 
-    from mechanics.combat.items.gloves import generate_random_equipment as gen_gloves
+    from mechanics.items.gloves import generate_random_equipment as gen_gloves
 
-    from mechanics.combat.items.shoes import generate_random_equipment as gen_shoes
+    from mechanics.items.shoes import generate_random_equipment as gen_shoes
 
-    from mechanics.combat.items.shields import generate_random_equipment as gen_shield
+    from mechanics.items.shields import generate_random_equipment as gen_shield
 
-    from mechanics.combat.items.accessories import generate_random_equipment as gen_acc
+    from mechanics.items.accessories import generate_random_equipment as gen_acc
 
 
 
-    from scenario_data import uses_nsfw_model
+    from content.scenario_data import uses_nsfw_model
 
 
 
@@ -1891,9 +1902,9 @@ async def generate_custom_starter_gear(char_class: str, class_description: str, 
 
 
 
-    from mechanics.combat.equipment import parse_equipment_metadata as _parse_meta
+    from mechanics.items.equipment import parse_equipment_metadata as _parse_meta
 
-    from mechanics.combat.items.envelope import serialize_item as _ser
+    from mechanics.items.envelope import serialize_item as _ser
 
 
 
@@ -2062,8 +2073,8 @@ async def generate_custom_starter_gear(char_class: str, class_description: str, 
 
     loadout["Weapon"] = weapon
 
-    from scenario_data import is_non_combat_scenario
-    from mechanics.combat.items.tags import make_narrative_metadata
+    from content.scenario_data import is_non_combat_scenario
+    from mechanics.items.tags import make_narrative_metadata
     if is_non_combat_scenario(scenario):
         for slot, itm in list(loadout.items()):
             if isinstance(itm, dict):

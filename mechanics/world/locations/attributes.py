@@ -221,7 +221,7 @@ def get_location_archetype(primary_name: str, zone_name: str = "", scen_key: str
             return ("Parks & Outdoors", "🌳")
         return ("Campus Area", "🏫")
 
-    from scenario_data import is_anomalous_incursions_scenario
+    from content.scenario_data import is_anomalous_incursions_scenario
     if is_anomalous_incursions_scenario(scen_key):
         z_lower_anom = str(zone_name or "").strip().lower()
         combo_anom = f"{z_lower_anom} {p_lower}"
@@ -278,7 +278,7 @@ def location_has_bounty_board(location_str: str, scen_key: str = None) -> bool:
         return False
 
     loc_lower = location_str.lower()
-    from scenario_data import has_school_campus_mechanics, is_anomalous_incursions_scenario
+    from content.scenario_data import has_school_campus_mechanics, is_anomalous_incursions_scenario
 
     raw_parts = [p.strip() for p in re.split(r"➔|->", str(location_str)) if p.strip()]
     leaf_lower = raw_parts[-1].lower() if raw_parts else loc_lower
@@ -306,7 +306,7 @@ def _get_folklore_spirit_merchant_stores(location_str: str) -> list[dict]:
     Resolves Spirit Night Market 4-wing multi-culture stalls and Spirit Enclave / Ranger shops
     across `anomalous_incursions`, `anomalous_high_school`, and `urban_anomalies`.
     """
-    from mechanics.combat.merchant import MERCHANT_ARCHETYPES
+    from mechanics.economy.merchant import MERCHANT_ARCHETYPES
 
     loc_lower = str(location_str or "").lower()
     raw_parts = [p.strip() for p in re.split(r"➔|->", str(location_str or "")) if p.strip()]
@@ -353,8 +353,8 @@ def _get_folklore_spirit_merchant_stores(location_str: str) -> list[dict]:
 
 def get_available_merchant_types_for_location(location_str: str, scen_key: str = None) -> list[dict]:
     """Returns a list of available specialist merchant stores for the current location."""
-    from mechanics.combat.merchant import MERCHANT_ARCHETYPES
-    from scenario_data import has_school_campus_mechanics, is_anomalous_incursions_scenario, is_nsfw_scenario
+    from mechanics.economy.merchant import MERCHANT_ARCHETYPES
+    from content.scenario_data import has_school_campus_mechanics, is_anomalous_incursions_scenario, is_nsfw_scenario
 
     if not location_str:
         return [{"type": "general_merchant", **MERCHANT_ARCHETYPES["general_merchant"]}]
@@ -582,7 +582,7 @@ def location_has_merchant_shop(location_str: str, scen_key: str = None) -> bool:
     ):
         return True
 
-    from scenario_data import has_school_campus_mechanics, is_anomalous_incursions_scenario
+    from content.scenario_data import has_school_campus_mechanics, is_anomalous_incursions_scenario
     is_anom_scen = is_anomalous_incursions_scenario(scen_key) if scen_key else False
 
     if scen_key and (is_school_scenario(scen_key) or has_school_campus_mechanics(scen_key)):

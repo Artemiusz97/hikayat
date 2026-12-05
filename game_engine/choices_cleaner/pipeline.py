@@ -1,16 +1,17 @@
 """Core multi-stage choice normalization, open-hub NPC injection, pruning, and enrichment pipeline."""
 from __future__ import annotations
 
+from contextlib import nullcontext
 import re
 from typing import Any, List
 
 import db
 from db import STAT_COLUMN
 import game_engine
-import namegen
-import scenario_data
-from game_engine.matching import matches_keyword_boundary
-from mechanics.world.mobility import is_dialogue_partner as _is_dialogue_partner
+from content import namegen
+from content import scenario_data
+from game_engine.text.matching import matches_keyword_boundary
+from mechanics.world.venues.mobility import is_dialogue_partner as _is_dialogue_partner
 from .dialogue_stage import _filter_and_enrich_dialogue_choices, _hydrate_intimate_scene_state
 from .inventory_rules import (
     _extract_offered_item_and_target,
@@ -31,6 +32,11 @@ from .stems import (
     _strip_wrapping_quotes,
     deduplicate_redundant_choices,
 )
+
+_ABSENT_TOKEN_STOPWORDS = frozenset({
+    "the", "and", "one", "two", "red", "old", "new", "man", "guy",
+    "boy", "her", "she", "him", "his", "well", "will", "can", "may",
+})
 
 _PRESERVED_EXTRA_CHOICE_KEYS = (
     "hit_chance",
@@ -113,13 +119,13 @@ def _parse_and_normalize_raw_choices(
     is_non_combat: bool,
 ) -> tuple[list[dict], List[str]]:
     """Stage 1: Parse dialogue partners, normalize raw choice entries, and apply appointment embargo."""
-    from mechanics.narrative.intent import IntentContext, resolve_action_intent
-    from mechanics.social.anomalous_npc_tags import TAG_CIVILIAN, classify_anomalous_npc_tag
-    from mechanics.social.intimate_excitement import is_intimate_action_label
-    from mechanics.social.physical_state import is_erotic_intimate_contact
-    from mechanics.social.relationships import normalize_recruitment_choice_label
-    from mechanics.world.locations.core import get_primary_location_name
-    from mechanics.world.mobility import get_session_dialogue_partners
+    from mechanics.narrative.scene.intent import IntentContext, resolve_action_intent
+    from mechanics.characters.rosters.anomalous_npc_tags import TAG_CIVILIAN, classify_anomalous_npc_tag
+    from mechanics.intimacy.intimate_excitement import is_intimate_action_label
+    from mechanics.characters.physical_state import is_erotic_intimate_contact
+    from mechanics.social.relationships.relationships_engine import normalize_recruitment_choice_label
+    from mechanics.world.locations import get_primary_location_name
+    from mechanics.world.venues.mobility import get_session_dialogue_partners
     from mechanics.world.waypoints import check_location_matches_waypoint
 
     partners_list: List[str] = []
@@ -510,7 +516,7 @@ def _normalize_and_inject_open_hub_choices(
     session_id: int | None,
 ) -> list[dict]:
     """Open Hub Free-Action Normalizer + present-NPC Speak auto-injector."""
-    from mechanics.narrative.intent import IntentContext
+    from mechanics.narrative.scene.intent import IntentContext
     from mechanics.world.waypoints.matching import get_story_quest_climax_location
 
     npc_names = [game_engine._get_npc_name(n) for n in (current_npcs or []) if n]
@@ -719,7 +725,7 @@ def _normalize_and_inject_open_hub_choices(
     if session_id:
         try:
             from mechanics.world.locations.realms import get_portal_choices_at_node
-            _sess_portal = db.get_session(session_id)
+            _sess_portal = db.get_session_meta(session_id)
             _cur_nid_p = (_sess_portal or {}).get("current_node_id") or (
                 db.resolve_node_id_from_location(session_id, location) if location else None
             )
@@ -862,35 +868,18 @@ def _prune_absent_completed_and_unowned(
                 if not is_phone and not is_travel_back:
                     targets_absent = False
                     for an in known_absent_names:
-                        an_pats = [
-                            rf"\b(?:glance|look|turn|wink|smile|nod|step|walk|reach|listen|talk|speak|converse|chat|greet|approach|meet|interview|interrogate|tell|ask|signal)\s+(?:at|to|toward|with)?\s*{re.escape(an)}\b",
-                            rf"\b(?:hand|give|offer|pass|show)\s+.*?\bto\s+{re.escape(an)}\b",
-                        ]
+                        an_pats = []
+                        if an in lbl:
+                            an_pats.extend((
+                                rf"\b(?:glance|look|turn|wink|smile|nod|step|walk|reach|listen|talk|speak|converse|chat|greet|approach|meet|interview|interrogate|tell|ask|signal)\s+(?:at|to|toward|with)?\s*{re.escape(an)}\b",
+                                rf"\b(?:hand|give|offer|pass|show)\s+.*?\bto\s+{re.escape(an)}\b",
+                            ))
                         for an_tok in absent_disambig_map.get(an, set()):
                             if (
                                 an_tok != an
                                 and len(an_tok) >= 3
-                                and an_tok
-                                not in (
-                                    "the",
-                                    "and",
-                                    "one",
-                                    "two",
-                                    "red",
-                                    "old",
-                                    "new",
-                                    "man",
-                                    "guy",
-                                    "boy",
-                                    "her",
-                                    "she",
-                                    "him",
-                                    "his",
-                                    "well",
-                                    "will",
-                                    "can",
-                                    "may",
-                                )
+                                and an_tok not in _ABSENT_TOKEN_STOPWORDS
+                                and an_tok in lbl
                             ):
                                 an_pats.append(
                                     rf"\b(?:glance|look|turn|wink|smile|nod|step|walk|reach|listen|talk|speak|converse|chat|greet|approach|meet|interview|interrogate|tell|ask|signal)\s+(?:at|to|toward|with)?\s*{re.escape(an_tok)}\b"
@@ -1270,17 +1259,17 @@ def _finalize_post_enrichment_filters(
     session: dict | None = None,
 ) -> list[dict]:
     """Sleep gating, quest waypoint tagging, universal intent stamping, replenishment, and stealth pruning."""
-    from mechanics.narrative.choice_generator import (
+    from mechanics.narrative.scene.choice_generator import (
         generate_procedural_scene_choices,
         get_scenario_dialogue_fallbacks,
     )
-    from mechanics.narrative.intent import IntentContext, resolve_action_intent
-    from mechanics.social.anomalous_npc_tags import (
+    from mechanics.narrative.scene.intent import IntentContext, resolve_action_intent
+    from mechanics.characters.rosters.anomalous_npc_tags import (
         TAG_FOLKLORE_VILLAGER,
         TAG_SPECIAL_AGENT,
         classify_anomalous_npc_tag,
     )
-    from mechanics.social.conversation_choices import (
+    from mechanics.social.conversation.conversation_choices import (
         get_npc_departure_states,
         is_choice_allowed_for_partner_profile,
         resolve_partner_conversation_profile,
@@ -1298,7 +1287,7 @@ def _finalize_post_enrichment_filters(
         is_sleep_time,
     )
     from mechanics.world.waypoints import tag_and_enrich_quest_choices
-    from mechanics.world.world_schedule import get_scenario_wake_minute
+    from mechanics.world.presence.world_schedule import get_scenario_wake_minute
 
     is_active_intimate = bool(intimate_ctx["is_active_intimate"])
     bp = intimate_ctx["bp"]
@@ -1819,15 +1808,17 @@ def sanitize_and_diversify_choices(
     session: dict = None,
 ) -> list:
     """Framework-agnostic entrypoint for cleaning and diversifying scene choices."""
-    return clean_choices_impl(
-        None,
-        choices,
-        scenario=scenario,
-        location=location,
-        char=char,
-        dialogue_partner=dialogue_partner,
-        current_npcs=current_npcs,
-        session_id=session_id,
-        departed_npcs=departed_npcs,
-        session=session,
-    )
+    _eff_sid = session_id or (session.get("id") if isinstance(session, dict) else None)
+    with db.ReadUnitOfWork() if _eff_sid else nullcontext():
+        return clean_choices_impl(
+            None,
+            choices,
+            scenario=scenario,
+            location=location,
+            char=char,
+            dialogue_partner=dialogue_partner,
+            current_npcs=current_npcs,
+            session_id=session_id,
+            departed_npcs=departed_npcs,
+            session=session,
+        )

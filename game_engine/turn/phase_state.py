@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Optional
 
 
 @dataclass
@@ -56,6 +56,8 @@ class PreTurnState:
     time_prompt_block: str = ""
     world_bundle: dict[str, Any] = field(default_factory=dict)
     wp_block: str = ""
+    last_turn_summary: Optional[str] = None
+    precomputed_departure_bundle: Any = None
 
     def get(self, key: str, default: Any = None) -> Any:
         """Read a phase-state field by name with fallback default for dict-compatible callers."""

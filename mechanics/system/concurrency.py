@@ -1,3 +1,7 @@
+"""Layer-2 distributed SQLite locks for sessions, users, and hierarchical adventure actions.
+
+Belongs here: cancel-safe lock acquisition/release and pure `LockAcquisitionError` signaling. Does not belong here: HTTP 409 exception mapping (`api/deps.py`, `server.py`) or Discord interaction replies (`cogs/`).
+"""
 from __future__ import annotations
 
 import asyncio
@@ -5,7 +9,6 @@ import uuid
 from typing import AsyncGenerator, Iterable, Optional
 import logging
 from contextlib import asynccontextmanager
-from fastapi import HTTPException
 import db
 
 log = logging.getLogger("hikayat.concurrency")
@@ -60,11 +63,35 @@ async def _acquire_lock_cancel_safe(loop: asyncio.AbstractEventLoop, lock_key: s
         raise
 
 
+async def await_uninterruptible(coro, *, reraise_cancel: bool = True):
+    """Await a short transactional coroutine without letting outer cancellation abort DB cleanup.
+
+    If the inner task itself is cancelled directly, propagate CancelledError immediately instead
+    of looping on asyncio.shield(task).
+    """
+    task = asyncio.ensure_future(coro)
+    deferred_cancel: Optional[asyncio.CancelledError] = None
+    while True:
+        try:
+            res = await asyncio.shield(task)
+            break
+        except asyncio.CancelledError as c_err:
+            if task.cancelled():
+                raise
+            deferred_cancel = c_err
+            if task.done():
+                res = task.result()
+                break
+    if deferred_cancel is not None and reraise_cancel:
+        raise deferred_cancel
+    return res
+
+
 @asynccontextmanager
-async def distributed_session_lock(session_id: int, owner_id: str = None, raise_http_error: bool = True) -> AsyncGenerator[None, None]:
+async def distributed_session_lock(session_id: int, owner_id: Optional[str] = None) -> AsyncGenerator[None, None]:
     """
     A distributed-safe lock for session state mutations.
-    Raises HTTPException(409) if the lock is already held.
+    Raises LockAcquisitionError if the lock is already held.
     """
     if not owner_id:
         owner_id = str(uuid.uuid4())
@@ -76,13 +103,7 @@ async def distributed_session_lock(session_id: int, owner_id: str = None, raise_
     
     if not acquired:
         log.warning(f"Failed to acquire distributed lock for session {session_id} by {owner_id}")
-        if raise_http_error:
-            raise HTTPException(
-                status_code=409,
-                detail="Turn resolution currently in progress for this session. Please wait."
-            )
-        else:
-            raise LockAcquisitionError("Turn resolution currently in progress for this session. Please wait.")
+        raise LockAcquisitionError("Turn resolution currently in progress for this session. Please wait.")
         
     try:
         yield
@@ -90,10 +111,10 @@ async def distributed_session_lock(session_id: int, owner_id: str = None, raise_
         await _release_lock_cancel_safe(loop, lock_key, owner_id)
 
 @asynccontextmanager
-async def distributed_user_lock(user_id: int, owner_id: str = None) -> AsyncGenerator[None, None]:
+async def distributed_user_lock(user_id: int, owner_id: Optional[str] = None) -> AsyncGenerator[None, None]:
     """
     A distributed-safe lock for user-level operations (like starting an adventure).
-    Raises HTTPException(409) if the lock is already held.
+    Raises LockAcquisitionError if the lock is already held.
     """
     if not owner_id:
         owner_id = str(uuid.uuid4())
@@ -105,10 +126,7 @@ async def distributed_user_lock(user_id: int, owner_id: str = None) -> AsyncGene
     
     if not acquired:
         log.warning(f"Failed to acquire distributed lock for user {canon_uid} by {owner_id}")
-        raise HTTPException(
-            status_code=409,
-            detail="Adventure start already in progress for this user."
-        )
+        raise LockAcquisitionError("Adventure start already in progress for this user.")
         
     try:
         yield
@@ -121,11 +139,11 @@ async def distributed_adventure_lock(
     user_id: Optional[int],
     session_ids: int | Iterable[int] | None = None,
     owner_id: Optional[str] = None,
-    raise_http_error: bool = True,
 ) -> AsyncGenerator[None, None]:
     """
     Canonical hierarchical lock acquiring `user_{user_id}` BEFORE sorted `session_{sid}` locks,
     eliminating cross-endpoint races and ABBA deadlocks across start/load/save/end/companion flows.
+    Raises LockAcquisitionError if any required lock is already held.
     """
     if not owner_id:
         owner_id = str(uuid.uuid4())
@@ -156,11 +174,6 @@ async def distributed_adventure_lock(
                     if lk.startswith("user_")
                     else "Another action is currently in progress for this adventure session. Please wait."
                 )
-                if raise_http_error:
-                    raise HTTPException(
-                        status_code=409,
-                        detail=err_msg,
-                    )
                 raise LockAcquisitionError(err_msg)
             acquired_keys.append(lk)
         yield

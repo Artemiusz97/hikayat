@@ -6,8 +6,8 @@ import re
 import time
 from typing import Any, Optional
 
-from ..core import _safe_int_db, get_conn
-from ..dossiers import _enrich_dossier_dict, get_quest_dossier
+from ..core import _safe_int_db, get_conn, uow_cache_get, uow_cache_set, uow_fast_copy
+from ..dossiers import get_quest_dossier, get_session_quest_dossiers
 
 _TRANSIENT_SUB_OBJ_KEYS = {
     "waypoints",
@@ -67,10 +67,14 @@ def compute_quest_main_progress_ratio(sub_objectives: list | None) -> float:
     return max(0.0, min(1.0, done_cnt / float(len(main_sos))))
 
 
+_ARROW_RE = re.compile(r"\s*->\s*")
+_NPC_KEY_STRIP_RE = re.compile(r"[^a-z0-9]+")
+
+
 def _normalize_loc_arrow(loc: str) -> str:
     if not loc:
         return ""
-    return re.sub(r"\s*->\s*", " ➔ ", str(loc).strip())
+    return _ARROW_RE.sub(" ➔ ", str(loc).strip())
 
 
 def _clean_sub_objectives_for_storage(sub_objectives: list | str | None) -> str:
@@ -101,7 +105,7 @@ def _serialize_quest_anomaly_blueprint_col(
         "anomaly_bp:" in str(quest_notes) or "anomaly_blueprint:" in str(quest_notes)
     ):
         try:
-            from mechanics.world.anomaly_engine import parse_blueprint_from_notes
+            from mechanics.world.anomalies.anomaly_engine import parse_blueprint_from_notes
 
             parsed = parse_blueprint_from_notes(str(quest_notes))
             if isinstance(parsed, dict) and parsed:
@@ -157,7 +161,7 @@ def upsert_quest(
     bp_col_str = _serialize_quest_anomaly_blueprint_col(anomaly_blueprint, quest_notes)
     if blueprint_id is None:
         try:
-            from mechanics.narrative.blueprints import get_blueprint_for_archetype
+            from mechanics.narrative.quests.blueprints import get_blueprint_for_archetype
 
             blueprint_id = get_blueprint_for_archetype(quest_type, objective)
         except Exception:
@@ -277,16 +281,27 @@ def upsert_quest(
 
 def _preload_waypoint_schedule_ctx(session_id: int) -> dict[str, Any]:
     """Preloads session, schedule, roster, world graph, events, commitments, and primary property once per call."""
-    from ..properties import get_primary_property
-    from ..roster import get_world_roster
-    from ..sessions import get_session, get_session_time
+    if session_id:
+        hit, cached = uow_cache_get(("waypoint_sched_ctx", int(session_id)))
+        if hit:
+            return uow_fast_copy(cached)
+    from ..world.properties import get_primary_property
+    from ..social.roster import get_world_roster
+    from ..sessions.sessions_repo import get_session_meta, get_session_time
     from ..social import get_contacts
-    from ..world import get_session_world_nodes
-    from ..world_events import get_world_events
+    from ..world.world_repo import get_session_world_nodes
+    from ..world.world_events import get_world_events
 
-    sched_sess = get_session(session_id)
-    sched_time = get_session_time(session_id)
-    contacts_list = get_contacts(session_id) or []
+    sched_sess = get_session_meta(session_id)
+    if sched_sess is not None:
+        sched_time = (
+            int(sched_sess["current_day"]) if sched_sess.get("current_day") is not None else 1,
+            int(sched_sess["current_minute"]) if sched_sess.get("current_minute") is not None else 480,
+            int(sched_sess["consecutive_days_awake"]) if sched_sess.get("consecutive_days_awake") is not None else 0,
+        )
+    else:
+        sched_time = get_session_time(session_id)
+    contacts_list = get_contacts(session_id, ensure_scene=False) or []
     contacts_cache: dict[str, dict] = {}
     for c in contacts_list:
         if not isinstance(c, dict):
@@ -295,7 +310,7 @@ def _preload_waypoint_schedule_ctx(session_id: int) -> dict[str, Any]:
         c_nid = str(c.get("npc_id") or "").strip().lower()
         if c_name:
             contacts_cache[c_name] = c
-            contacts_cache[re.sub(r"[^a-z0-9]+", "_", c_name).strip("_")] = c
+            contacts_cache[_NPC_KEY_STRIP_RE.sub("_", c_name).strip("_")] = c
         if c_nid:
             contacts_cache.setdefault(c_nid, c)
     roster_by_key: dict[str, dict] = {}
@@ -306,7 +321,7 @@ def _preload_waypoint_schedule_ctx(session_id: int) -> dict[str, Any]:
         r_nid = str(r.get("npc_id") or "").strip().lower()
         if r_name:
             roster_by_key[r_name] = r
-            roster_by_key[re.sub(r"[^a-z0-9]+", "_", r_name).strip("_")] = r
+            roster_by_key[_NPC_KEY_STRIP_RE.sub("_", r_name).strip("_")] = r
         if r_nid:
             roster_by_key.setdefault(r_nid, r)
     nodes_by_id = {
@@ -335,7 +350,7 @@ def _preload_waypoint_schedule_ctx(session_id: int) -> dict[str, Any]:
         person_ties = [dict(tr) for tr in t_rows]
     except Exception:
         person_ties = None
-    return {
+    ctx = {
         "session": sched_sess,
         "session_time": sched_time,
         "contacts": contacts_list,
@@ -348,6 +363,9 @@ def _preload_waypoint_schedule_ctx(session_id: int) -> dict[str, Any]:
         "primary_property_loaded": True,
         "person_ties": person_ties,
     }
+    if session_id:
+        uow_cache_set(("waypoint_sched_ctx", int(session_id)), uow_fast_copy(ctx))
+    return ctx
 
 
 def _hydrate_quest_waypoint_for_enrichment(
@@ -419,7 +437,7 @@ def _enrich_quest_dict(
     d["engine"] = str(d.get("engine") or "")
     d["dossier_stage"] = str(d.get("dossier_stage") or "legacy")
     try:
-        from mechanics.world.anomaly_engine import parse_blueprint_from_notes
+        from mechanics.world.anomalies.anomaly_engine import parse_blueprint_from_notes
 
         d["anomaly_blueprint"] = parse_blueprint_from_notes(d)
     except Exception:
@@ -442,13 +460,11 @@ def _enrich_quest_dict(
         wp_rows = preloaded_wps
         if wp_rows is None:
             try:
-                with get_conn() as conn:
-                    wp_rows = conn.execute(
-                        """SELECT * FROM quest_waypoints
-                           WHERE session_id=? AND quest_id=?
-                           ORDER BY COALESCE(sub_obj_id, 0) ASC, stage_index ASC""",
-                        (session_id, quest_id),
-                    ).fetchall()
+                wp_rows = [
+                    w
+                    for w in _load_raw_session_waypoints(int(session_id))
+                    if str(w.get("quest_id") or "") == str(quest_id)
+                ]
             except Exception:
                 wp_rows = []
         raw_wp_dicts = [dict(wr) for wr in (wp_rows or [])]
@@ -648,6 +664,76 @@ def _enrich_quest_dict(
     return d
 
 
+def _load_raw_session_quests(session_id: int, conn: Any = None) -> list[dict[str, Any]]:
+    """Canonical UoW-cached loader for all quest rows in `session_id` (ordered by updated_at DESC)."""
+    if not session_id:
+        return []
+    sid = int(session_id)
+    cache_key = ("raw_quests", sid)
+    hit, cached = uow_cache_get(cache_key, conn=conn)
+    if hit:
+        return uow_fast_copy(cached)
+
+    def _run(c: Any) -> list[dict[str, Any]]:
+        rows = c.execute(
+            "SELECT * FROM quests WHERE session_id=? ORDER BY updated_at DESC",
+            (sid,),
+        ).fetchall()
+        res = [dict(r) for r in rows]
+        uow_cache_set(cache_key, uow_fast_copy(res), conn=c)
+        return res
+
+    if conn is not None:
+        return _run(conn)
+    with get_conn() as c:
+        return _run(c)
+
+
+def _load_raw_session_waypoints(session_id: int, conn: Any = None) -> list[dict[str, Any]]:
+    """Canonical UoW-cached loader for all quest_waypoints in `session_id`."""
+    if not session_id:
+        return []
+    sid = int(session_id)
+    cache_key = ("raw_quest_waypoints", sid)
+    hit, cached = uow_cache_get(cache_key, conn=conn)
+    if hit:
+        return uow_fast_copy(cached)
+
+    def _run(c: Any) -> list[dict[str, Any]]:
+        wp_rows = c.execute(
+            """SELECT * FROM quest_waypoints
+               WHERE session_id=?
+               ORDER BY quest_id ASC, COALESCE(sub_obj_id, 0) ASC, stage_index ASC""",
+            (sid,),
+        ).fetchall()
+        raw_list: list[dict[str, Any]] = []
+        by_qid: dict[str, list[dict[str, Any]]] = {}
+        for wr in wp_rows:
+            wd = dict(wr)
+            try:
+                vp_raw = wd.get("valid_time_phases_json") or "[]"
+                wd["valid_time_phases"] = json.loads(vp_raw) if isinstance(vp_raw, str) else (vp_raw or [])
+            except Exception:
+                wd["valid_time_phases"] = []
+            try:
+                ap_raw = wd.get("approaches_json") or "[]"
+                wd["approaches"] = json.loads(ap_raw) if isinstance(ap_raw, str) else (ap_raw or [])
+            except Exception:
+                wd["approaches"] = []
+            raw_list.append(wd)
+            qid_key = str(wd.get("quest_id") or "")
+            by_qid.setdefault(qid_key, []).append(wd)
+        snap = uow_fast_copy(raw_list)
+        uow_cache_set(cache_key, snap, conn=c)
+        uow_cache_set(("all_session_waypoints_by_qid", sid), uow_fast_copy(by_qid), conn=c)
+        return raw_list
+
+    if conn is not None:
+        return _run(conn)
+    with get_conn() as c:
+        return _run(c)
+
+
 def get_minimal_story_quest(
     session_id: int,
     quest_id: Optional[str] = None,
@@ -655,29 +741,42 @@ def get_minimal_story_quest(
     conn: Any = None,
 ) -> Optional[dict]:
     """Lightweight quest header lookup matching active story quest criteria without N+1 joins."""
-
-    def _query(c: Any) -> Optional[dict]:
-        if quest_id:
-            row = c.execute(
-                "SELECT quest_id, title, status, is_story_quest, engine, quest_type FROM quests WHERE session_id=? AND quest_id=? LIMIT 1",
-                (session_id, quest_id),
-            ).fetchone()
-        else:
-            row = c.execute(
-                """SELECT quest_id, title, status, is_story_quest, engine, quest_type
-                   FROM quests
-                   WHERE session_id=? AND LOWER(status)='active'
-                     AND (is_story_quest=1 OR LOWER(quest_type) IN ('story quest', 'main quest'))
-                   ORDER BY (CASE WHEN sub_objectives_json IS NOT NULL AND sub_objectives_json != '[]' AND sub_objectives_json != '' THEN 1 ELSE 0 END) DESC, updated_at DESC
-                   LIMIT 1""",
-                (session_id,),
-            ).fetchone()
-        return dict(row) if row else None
-
-    if conn is not None:
-        return _query(conn)
-    with get_conn() as c:
-        return _query(c)
+    if not session_id:
+        return None
+    raw_quests = _load_raw_session_quests(int(session_id), conn=conn)
+    picked: Optional[dict[str, Any]] = None
+    if quest_id:
+        q_str = str(quest_id)
+        for r in raw_quests:
+            if str(r.get("quest_id") or "") == q_str:
+                picked = r
+                break
+    else:
+        cands = [
+            r
+            for r in raw_quests
+            if str(r.get("status") or "").lower() == "active"
+            and (
+                int(r.get("is_story_quest") or 0) == 1
+                or str(r.get("quest_type") or "").strip().lower() in ("story quest", "main quest")
+            )
+        ]
+        if cands:
+            cands.sort(
+                key=lambda r: 1 if r.get("sub_objectives_json") not in (None, "", "[]") else 0,
+                reverse=True,
+            )
+            picked = cands[0]
+    if not picked:
+        return None
+    return {
+        "quest_id": picked.get("quest_id"),
+        "title": picked.get("title"),
+        "status": picked.get("status"),
+        "is_story_quest": picked.get("is_story_quest"),
+        "engine": picked.get("engine"),
+        "quest_type": picked.get("quest_type"),
+    }
 
 
 def get_quest_waypoint_target_location(
@@ -688,39 +787,93 @@ def get_quest_waypoint_target_location(
     conn: Any = None,
 ) -> Optional[str]:
     """Looks up target_location from quest_waypoints cleanly in the DB persistence layer."""
+    if not session_id or not quest_id:
+        return None
+    sid = int(session_id)
+    qid = str(quest_id)
+    mode_str = str(mode or "")
+    cache_key = ("quest_wp_target_loc", sid, qid, mode_str)
+    hit, cached = uow_cache_get(cache_key, conn=conn)
+    if hit:
+        return cached
+    hit_all, by_qid = uow_cache_get(("all_session_waypoints_by_qid", sid), conn=conn)
+    if hit_all and isinstance(by_qid, dict):
+        q_wps = by_qid.get(qid, ())
+    else:
+        q_wps = [w for w in _load_raw_session_waypoints(sid, conn=conn) if str(w.get("quest_id") or "") == qid]
 
-    def _query(c: Any) -> Optional[str]:
-        if mode == "highest_sub":
-            row = c.execute(
-                """SELECT target_location FROM quest_waypoints
-                   WHERE session_id=? AND quest_id=? AND target_location IS NOT NULL AND target_location != ''
-                   ORDER BY CASE WHEN sub_obj_id = 0 THEN 0 ELSE 1 END ASC, sub_obj_id DESC, stage_index DESC LIMIT 1""",
-                (session_id, quest_id),
-            ).fetchone()
-        else:
-            row = c.execute(
-                """SELECT target_location FROM quest_waypoints
-                   WHERE session_id=? AND quest_id=? AND sub_obj_id IS NULL AND status IN ('active', 'locked') LIMIT 1""",
-                (session_id, quest_id),
-            ).fetchone()
-        return str(row["target_location"]) if (row and row["target_location"]) else None
-
-    if conn is not None:
-        return _query(conn)
-    with get_conn() as c:
-        return _query(c)
+    out_loc: Optional[str] = None
+    if mode == "highest_sub":
+        cands = [w for w in q_wps if w.get("target_location")]
+        if cands:
+            null_last_cands = [w for w in cands if w.get("sub_obj_id") is not None]
+            best_w = None
+            if null_last_cands:
+                zero_cands = [w for w in null_last_cands if w.get("sub_obj_id") == 0]
+                if zero_cands:
+                    zero_cands.sort(key=lambda w: int(w.get("stage_index") or 0), reverse=True)
+                    best_w = zero_cands[0]
+                else:
+                    null_last_cands.sort(
+                        key=lambda w: (int(w.get("sub_obj_id") or 0), int(w.get("stage_index") or 0)),
+                        reverse=True,
+                    )
+                    best_w = null_last_cands[0]
+            else:
+                cands.sort(key=lambda w: int(w.get("stage_index") or 0), reverse=True)
+                best_w = cands[0]
+            if best_w and best_w.get("target_location"):
+                out_loc = str(best_w["target_location"])
+    else:
+        for w in q_wps:
+            if w.get("sub_obj_id") is None and w.get("status") in ("active", "locked"):
+                if w.get("target_location"):
+                    out_loc = str(w["target_location"])
+                break
+    uow_cache_set(cache_key, out_loc, conn=conn)
+    return out_loc
 
 
 def get_active_story_quest(session_id: int, *, resolve_schedule: bool = True) -> dict | None:
-    with get_conn() as conn:
-        row = conn.execute(
-            """SELECT * FROM quests
-               WHERE session_id=? AND (is_story_quest=1 OR LOWER(quest_type) IN ('story quest', 'main quest'))
-               AND LOWER(status)='active'
-               ORDER BY (CASE WHEN sub_objectives_json IS NOT NULL AND sub_objectives_json != '[]' AND sub_objectives_json != '' THEN 1 ELSE 0 END) DESC, updated_at DESC""",
-            (session_id,),
-        ).fetchone()
-    return _enrich_quest_dict(row, resolve_schedule=resolve_schedule)
+    cache_key = ("active_story_quest", int(session_id or 0), bool(resolve_schedule))
+    if session_id:
+        hit, cached = uow_cache_get(cache_key)
+        if hit:
+            return uow_fast_copy(cached)
+    raw_quests = _load_raw_session_quests(session_id) if session_id else []
+    cands = [
+        r
+        for r in raw_quests
+        if str(r.get("status") or "").lower() == "active"
+        and (
+            int(r.get("is_story_quest") or 0) == 1
+            or str(r.get("quest_type") or "").strip().lower() in ("story quest", "main quest")
+        )
+    ]
+    picked = None
+    if cands:
+        cands.sort(
+            key=lambda r: 1 if r.get("sub_objectives_json") not in (None, "", "[]") else 0,
+            reverse=True,
+        )
+        picked = cands[0]
+    if not picked:
+        if session_id:
+            uow_cache_set(cache_key, None)
+        return None
+    qid = str(picked.get("quest_id") or "")
+    q_wps = [w for w in _load_raw_session_waypoints(session_id) if str(w.get("quest_id") or "") == qid]
+    q_dos = get_quest_dossier(session_id, qid) if qid else None
+    res = _enrich_quest_dict(
+        picked,
+        preloaded_wps=q_wps,
+        preloaded_dossier=q_dos,
+        dossier_preloaded=True,
+        resolve_schedule=resolve_schedule,
+    )
+    if session_id:
+        uow_cache_set(cache_key, uow_fast_copy(res))
+    return res
 
 
 def get_session_quests(
@@ -728,47 +881,43 @@ def get_session_quests(
     status: str = None,
     *,
     preloaded_sched_ctx: dict[str, Any] | None = None,
+    resolve_schedule: bool = True,
 ) -> list[dict]:
+    cache_key = (
+        ("session_quests", int(session_id or 0), str(status).lower() if status else None, bool(resolve_schedule))
+        if not preloaded_sched_ctx
+        else None
+    )
+    if cache_key is not None and session_id:
+        hit, cached = uow_cache_get(cache_key)
+        if hit:
+            return uow_fast_copy(cached)
+    all_raw = _load_raw_session_quests(session_id) if session_id else []
+    if status:
+        status_low = str(status).lower()
+        rows = [r for r in all_raw if str(r.get("status") or "").lower() == status_low]
+    else:
+        rows = all_raw
+
     wps_by_qid: dict[str, list[Any]] = {}
     dossiers_by_qid: dict[str, dict] = {}
-    with get_conn() as conn:
-        if status:
-            rows = conn.execute(
-                "SELECT * FROM quests WHERE session_id=? AND LOWER(status)=LOWER(?) ORDER BY updated_at DESC",
-                (session_id, status),
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                "SELECT * FROM quests WHERE session_id=? ORDER BY updated_at DESC",
-                (session_id,),
-            ).fetchall()
-        if rows:
-            try:
-                wp_rows = conn.execute(
-                    """SELECT * FROM quest_waypoints
-                       WHERE session_id=?
-                       ORDER BY quest_id ASC, COALESCE(sub_obj_id, 0) ASC, stage_index ASC""",
-                    (session_id,),
-                ).fetchall()
-                for wr in wp_rows:
-                    qid_key = str(wr["quest_id"] or "")
-                    wps_by_qid.setdefault(qid_key, []).append(wr)
-            except Exception:
-                wps_by_qid = {}
-            try:
-                d_rows = conn.execute(
-                    "SELECT * FROM quest_dossiers WHERE session_id=?",
-                    (session_id,),
-                ).fetchall()
-                for dr in d_rows:
-                    ed = _enrich_dossier_dict(dr)
-                    if ed and ed.get("quest_id"):
-                        dossiers_by_qid[str(ed["quest_id"])] = ed
-            except Exception:
-                dossiers_by_qid = {}
+    if rows and session_id:
+        try:
+            for wd in _load_raw_session_waypoints(session_id):
+                qid_key = str(wd.get("quest_id") or "")
+                wps_by_qid.setdefault(qid_key, []).append(wd)
+        except Exception:
+            wps_by_qid = {}
+        try:
+            for ed in get_session_quest_dossiers(session_id):
+                if ed and ed.get("quest_id"):
+                    dossiers_by_qid[str(ed["quest_id"])] = ed
+        except Exception:
+            dossiers_by_qid = {}
+
     sched_ctx: dict[str, Any] | None = None
-    if rows and any(
-        w["follow_npc_schedule"] and w["target_npc"]
+    if rows and resolve_schedule and any(
+        w.get("follow_npc_schedule") and w.get("target_npc")
         for wp_list in wps_by_qid.values()
         for w in wp_list
     ):
@@ -785,16 +934,51 @@ def get_session_quests(
     for r in rows:
         if not r:
             continue
-        qid = str(r["quest_id"] or "")
+        qid = str(r.get("quest_id") or "")
         enriched = _enrich_quest_dict(
             r,
             preloaded_wps=wps_by_qid.get(qid, []),
             preloaded_dossier=dossiers_by_qid.get(qid),
             dossier_preloaded=True,
+            resolve_schedule=resolve_schedule,
             preloaded_sched_ctx=sched_ctx,
         )
         if enriched:
             out.append(enriched)
+    if cache_key is not None and session_id:
+        sid_int = int(session_id)
+        snap_out = uow_fast_copy(out)
+        uow_cache_set(cache_key, snap_out)
+        if resolve_schedule:
+            for q_item in snap_out:
+                qid_str = str(q_item.get("quest_id") or "")
+                if qid_str:
+                    uow_cache_set(("quest_by_id", sid_int, qid_str), q_item)
+        status_low = str(status or "").strip().lower()
+        if status is None or status_low == "active":
+            active_list = (
+                [q_item for q_item in snap_out if str(q_item.get("status") or "").lower() == "active"]
+                if status is None
+                else snap_out
+            )
+            if status is None:
+                uow_cache_set(("session_quests", sid_int, "active", bool(resolve_schedule)), active_list)
+            story_cands = [
+                q_item
+                for q_item in active_list
+                if bool(q_item.get("is_story_quest"))
+                or str(q_item.get("quest_type") or "").lower() in ("story quest", "main quest")
+            ]
+            best_sq = next(
+                (
+                    q_item
+                    for q_item in story_cands
+                    if str(q_item.get("sub_objectives_json") or "") not in ("", "[]")
+                    and q_item.get("sub_objectives_json") is not None
+                ),
+                story_cands[0] if story_cands else None,
+            )
+            uow_cache_set(("active_story_quest", sid_int, bool(resolve_schedule)), best_sq)
     return out
 
 
@@ -802,12 +986,31 @@ get_quests = get_session_quests
 
 
 def get_quest_by_id(session_id: int, quest_id: str) -> dict | None:
-    with get_conn() as conn:
-        row = conn.execute(
-            "SELECT * FROM quests WHERE session_id=? AND quest_id=?",
-            (session_id, quest_id),
-        ).fetchone()
-    return _enrich_quest_dict(row)
+    cache_key = ("quest_by_id", int(session_id or 0), str(quest_id or ""))
+    if session_id and quest_id:
+        hit, cached = uow_cache_get(cache_key)
+        if hit:
+            return uow_fast_copy(cached)
+    if not session_id or not quest_id:
+        return None
+    qid_str = str(quest_id)
+    row = next(
+        (r for r in _load_raw_session_quests(session_id) if str(r.get("quest_id") or "") == qid_str),
+        None,
+    )
+    if not row:
+        uow_cache_set(cache_key, None)
+        return None
+    q_wps = [w for w in _load_raw_session_waypoints(session_id) if str(w.get("quest_id") or "") == qid_str]
+    q_dos = get_quest_dossier(session_id, qid_str)
+    res = _enrich_quest_dict(
+        row,
+        preloaded_wps=q_wps,
+        preloaded_dossier=q_dos,
+        dossier_preloaded=True,
+    )
+    uow_cache_set(cache_key, uow_fast_copy(res))
+    return res
 
 
 def update_quest_status(session_id: int, quest_id: str, status: str):
@@ -839,7 +1042,7 @@ def append_quest_note_flag_in_db(
     session_id: int, quest_id: str, flag_key: str, flag_val: str = "1"
 ) -> str:
     """Appends or updates a flag in the quest's quest_notes field in SQLite (and syncs `anomaly_blueprint_json` on reveal)."""
-    from mechanics.narrative.blueprints import append_quest_note_flag
+    from mechanics.narrative.quests.blueprints import append_quest_note_flag
 
     now = time.time()
     with get_conn() as conn:
@@ -905,18 +1108,23 @@ def get_active_quest_sub_objectives(session_id: int) -> list[list[dict[str, Any]
     """Return parsed sub-objective lists for all Active quests in `session_id`."""
     if not session_id:
         return []
-    with get_conn() as conn:
-        rows = conn.execute(
-            "SELECT sub_objectives_json FROM quests WHERE session_id=? AND status='Active'",
-            (int(session_id),),
-        ).fetchall()
+    cache_key = ("active_quest_sub_objectives", int(session_id))
+    hit, cached = uow_cache_get(cache_key)
+    if hit:
+        return uow_fast_copy(cached)
+    rows = [
+        r
+        for r in _load_raw_session_quests(int(session_id))
+        if str(r.get("status") or "") == "Active"
+    ]
     parsed: list[list[dict[str, Any]]] = []
     for row in rows:
         try:
-            raw = row["sub_objectives_json"] or "[]"
+            raw = row.get("sub_objectives_json") or "[]"
             items = json.loads(raw) if isinstance(raw, str) else raw
             if isinstance(items, list):
                 parsed.append([so for so in items if isinstance(so, dict)])
         except Exception:
             continue
+    uow_cache_set(cache_key, uow_fast_copy(parsed))
     return parsed

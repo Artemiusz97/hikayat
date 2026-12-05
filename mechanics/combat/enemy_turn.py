@@ -14,8 +14,8 @@ from typing import Any, Dict, List
 import db
 from mechanics.combat.damage import apply_damage_to_combatant
 from mechanics.combat.enemies import get_enemy_weapon_profile, get_intent_code
-from mechanics.combat.equipment import parse_equipment_metadata
-from mechanics.social.attributes import calculate_combat_attributes
+from mechanics.items.equipment import parse_equipment_metadata
+from mechanics.combat.attributes import calculate_combat_attributes
 from mechanics.stealth import is_actor_combat_vanished
 
 from .formulas import calculate_tactical_damage, try_inflict_status
@@ -369,7 +369,7 @@ def resolve_enemy_combat_phase(ctx: Dict[str, Any]) -> None:
             enemy["max_mp"] = 0
             is_magic_intent = False
         elif enemy_anom_tag == "special_agent":
-            from mechanics.social.anomalous_npc_tags import resolve_hostile_special_agent_ability_modifier
+            from mechanics.characters.rosters.anomalous_npc_tags import resolve_hostile_special_agent_ability_modifier
             sa_mod = resolve_hostile_special_agent_ability_modifier(enemy, combat_log)
             if isinstance(sa_mod, dict):
                 if sa_mod.get("skip_attack"):
@@ -551,7 +551,7 @@ def resolve_enemy_combat_phase(ctx: Dict[str, Any]) -> None:
                 elif is_anom_combat and chosen_target.get("anomalous_npc_tag") == "civilian":
                     combat_log.append(f"💥 **{enemy['name']}** attacked **{target_name}** (*Civilian*): Dealt **{e_dmg} damage**{h_note}.")
                     if chosen_target["hp"] <= 0:
-                        from mechanics.social.anomalous_npc_tags import apply_civilian_permadeath, is_supernatural_anomalous_entity
+                        from mechanics.characters.rosters.anomalous_npc_tags import apply_civilian_permadeath, is_supernatural_anomalous_entity
                         if is_supernatural_anomalous_entity(enemy):
                             apply_civilian_permadeath(sess_id_cbt, session, target_name, enemy.get("name", "Anomalous Entity"))
                             slain_civilians.append({"name": target_name, "killer": enemy.get("name", "Anomalous Entity")})

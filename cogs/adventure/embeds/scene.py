@@ -147,7 +147,7 @@ def build_outcome_embeds(
             _safe_add_field(breakdown_embed, name=header_title, value="\n".join(full_block), inline=False)
 
         # ── NPC Relationships, Factions & World Events ─────────────────────
-        from namegen import is_valid_entity_name
+        from content.namegen import is_valid_entity_name
         social_lines = []
         for rel in (outcome.get("relationship_updates") or []):
             if not isinstance(rel, dict):
@@ -211,7 +211,7 @@ def build_outcome_embeds(
             if isinstance(pill_txt, dict):
                 p_clean = str(pill_txt.get("label") or "").strip()
                 if not p_clean and pill_txt.get("key"):
-                    from mechanics.social import locales as _pill_loc
+                    from mechanics.social.conversation import locales as _pill_loc
                     p_clean = _pill_loc.format_feedback_pill(str(pill_txt["key"]), detail=str(pill_txt.get("detail") or ""))
             else:
                 p_clean = str(pill_txt or "").strip()
@@ -258,7 +258,7 @@ def build_outcome_embeds(
         or intimate_up.get("turn_off_terminated")
     ):
         from localization import get_excitement_ui_label
-        from mechanics.social.intimate_excitement import format_compact_discord_meter
+        from mechanics.intimacy.intimate_excitement import format_compact_discord_meter
         eff_lang = str(outcome.get("language") or outcome.get("narration_language") or language or "en").strip().lower()
         lead_name = "Player"
         if outcome.get("character_outcomes"):
@@ -514,13 +514,13 @@ def _append_dialogue_mood_field(
     c_min: int | str,
 ) -> None:
     """Appends qualitative Dialogue Mood when conversing outside combat and erotic scenes."""
-    from mechanics.social.physical_state import is_session_in_erotic_dialogue
+    from mechanics.characters.physical_state import is_session_in_erotic_dialogue
 
     mood_info = session.get("active_dialogue_mood")
     if not mood_info and dialogue_partners and session.get("id") and not enemies and not is_session_in_erotic_dialogue(session):
         try:
-            from mechanics.social import locales as _emb_loc
-            from mechanics.social import pacing as _emb_pac
+            from mechanics.social.conversation import locales as _emb_loc
+            from mechanics.social.conversation import pacing as _emb_pac
             _dp0 = str(dialogue_partners[0]).strip()
             if _dp0:
                 _comp_e = _emb_pac.sync_and_get_composure(int(session["id"]), _dp0, current_day=int(c_day), current_minute=int(c_min))
@@ -595,11 +595,11 @@ def scene_embed(session: dict, actor_char: dict, scene_title: str, narrative: st
         and game_engine._get_npc_name(n).lower() not in party_char_names
     ]
     scen_key = session.get("scenario", "fantasy")
-    from scenario_data import is_mechanic_enabled
+    from content.scenario_data import is_mechanic_enabled
     combat_enabled = is_mechanic_enabled(scen_key, "tactical_combat")
 
     if npcs:
-        from mechanics.world.mobility import get_session_dialogue_partners
+        from mechanics.world.venues.mobility import get_session_dialogue_partners
         dialogue_partners = get_session_dialogue_partners(session)
         _safe_add_field(dash_embed, name=_tracker_header("🧑‍🤝‍🧑", "Character", "Characters", len(npcs)) + _crowd_density_badge(session),
                          value=_tracker_group_text(npcs, dialogue_partners=dialogue_partners, show_vitals=combat_enabled), inline=False)
@@ -682,11 +682,11 @@ def sync_scene_embed(session: dict, party: list, scene_title: str, narrative: st
         and game_engine._get_npc_name(n).lower() not in party_char_names
     ]
     scen_key = session.get("scenario", "fantasy")
-    from scenario_data import is_mechanic_enabled
+    from content.scenario_data import is_mechanic_enabled
     combat_enabled = is_mechanic_enabled(scen_key, "tactical_combat")
 
     if npcs:
-        from mechanics.world.mobility import get_session_dialogue_partners
+        from mechanics.world.venues.mobility import get_session_dialogue_partners
         dialogue_partners = get_session_dialogue_partners(session)
         _safe_add_field(dash_embed, name=_tracker_header("🧑‍🤝‍🧑", "Character", "Characters", len(npcs)) + _crowd_density_badge(session),
                          value=_tracker_group_text(npcs, dialogue_partners=dialogue_partners, show_vitals=combat_enabled), inline=False)

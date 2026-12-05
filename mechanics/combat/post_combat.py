@@ -9,7 +9,7 @@ import logging
 from typing import Any, Dict, List, Optional, Set
 
 import db
-import scenario_data
+from content import scenario_data
 
 from .loadouts import (
     build_combatant_stat_sheet,
@@ -511,7 +511,7 @@ def finalize_post_combat_state(
                         staged_pc_ops["collapse_realm_id"] = _anom_rid
                 if persist_db:
                     try:
-                        from mechanics.world.anomalous_sites import collapse_anomalous_site_on_extraction
+                        from mechanics.world.anomalies.sites import collapse_anomalous_site_on_extraction
                         collapse_anomalous_site_on_extraction(
                             int(session_id or 0),
                             str(session.get("current_node_id") or ""),
@@ -528,7 +528,7 @@ def finalize_post_combat_state(
                         "day": int(session.get("current_day", 1) or 1),
                         "turn": len(session.get("history") or []) + 1,
                     }
-                from mechanics.world.anomalous_events import resolve_anomalous_emergency_extraction
+                from mechanics.world.events.anomalous import resolve_anomalous_emergency_extraction
                 ext = resolve_anomalous_emergency_extraction(int(session_id or 0), int(lead_uid or 0), apply_vitals_to_db=False)
                 session["current_location"] = ext["destination_location"]
                 session["current_node_id"] = ext["destination_node_id"]
@@ -671,7 +671,7 @@ def finalize_post_combat_state(
             c_lvl = max(c.get("level", 1), p_lvl)
             c["level"] = c_lvl
             if is_anom_lvl and c.get("anomalous_npc_tag") == "special_agent":
-                from mechanics.social.anomalous_npc_tags import compute_special_agent_combat_stats
+                from mechanics.characters.rosters.anomalous_npc_tags import compute_special_agent_combat_stats
                 scaled_st = compute_special_agent_combat_stats(
                     agent_tier=int(c.get("agent_tier", 1) or 1),
                     player_level=c_lvl,

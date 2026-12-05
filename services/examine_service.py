@@ -11,8 +11,8 @@ from typing import Any, Dict, Optional, Tuple
 import db
 from db import adb
 import llm_client
-import scenario_data
-from mechanics.narrative.examine import build_examine_snapshot, scrub_examine_prose
+from content import scenario_data
+from mechanics.narrative.scene.examine import build_examine_snapshot, scrub_examine_prose
 from mechanics.world.locations.seeds import get_player_anchor_record
 
 log = logging.getLogger(__name__)
@@ -233,7 +233,7 @@ def _build_examine_prompts(
 
     lang_block = ""
     try:
-        from game_engine.prompt_layout import build_language_directive
+        from game_engine.prompts.prompt_layout import build_language_directive
         lang_block = build_language_directive(sess_for_lang, kind="opening")
     except Exception:
         lang_block = ""

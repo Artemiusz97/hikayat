@@ -1,6 +1,6 @@
-# Hikayat (v3.8.0) — Living AI Tabletop RPG & Web Application
+# Hikayat (v3.10.0) — Living AI Tabletop RPG & Web Application
 
-[![Version](https://img.shields.io/badge/version-3.8.0-blue.svg)](releases/CHANGELOG-v3.8.0.md)
+[![Version](https://img.shields.io/badge/version-3.10.0-blue.svg)](releases/CHANGELOG-v3.10.0.md)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/)
 [![React 18](https://img.shields.io/badge/react-18.2-61dafb.svg)](web/)
 
@@ -114,35 +114,45 @@ Hikayat is a text-based role-playing game (RPG) where an AI language model gener
 
 ## 📂 Project Architecture
 
+Hikayat follows a strict 4-layer architecture (Static Data & Catalogs → Deterministic Mechanics → Persistence & Turn Orchestration → Delivery Adapters). See [`DIRECTORY_MAP.md`](DIRECTORY_MAP.md) for the full domain-to-module index.
+
 ```
 hikayat/
-├── api/                        # Modular FastAPI routers (adventure/, codex_phone/, contracts, fonts, inventory_merchant, realty, auth_characters, security, settings_ws)
+├── api/                        # Modular FastAPI delivery layer (deps.py, security.py, routes/ with adventure/, codex_phone/, auth_characters, contracts, encyclopedia, fonts, inventory_merchant, realty, settings_ws, world_events)
 ├── bin/                        # Auxiliary network & tunnel utilities (tunnel.py for Cloudflare & Tailscale)
-├── cogs/                       # Discord Bot slash command cogs & interactive views (adventure/embeds/, adventure/views/, character, contacts, factions)
+├── cogs/                       # Discord Bot slash command cogs & interactive views (adventure/embeds/, adventure/views/, contacts/, phone/, character, debug, factions, inventory, scenario_picker, settings)
+├── content/                    # Static JSON catalogs (json/{campaigns,characters,locations,lore,narrative}/ incl. split characters/classes/, locations/seeds/, locations/anomalous_sites/, lore/folklore_codex/), typed Python loaders (data_paths.py, scenario_data.py, scenario_variants.py, character_data.py), and namegen/
 ├── custom_fonts/               # Drop-in user font files (.woff2, .woff, .ttf, .otf) served dynamically
-├── data/                       # Static JSON catalogs (scenarios, locations_seed, dynamic_realm_templates, folklore_villages, 39 anomalous sites) + runtime SQLite DB (data/hikayat.db) & backups (data/backups/)
-├── db/                         # Modular SQLite persistence packages (core/, social/, quests/, dossiers/, saves, sessions, registry.py)
-├── game_engine/                # Core turn pipeline (turn/ & phase_state.py), choices_cleaner/, TurnExecutionContext, reducers & quests
+├── data/                       # Runtime SQLite DB (data/hikayat.db), backups (data/backups/), and generated scene artwork (data/generated_images/)
+├── db/                         # Domain-organized SQLite persistence packages (core/ with registry.py, sessions/, characters/, world/, social/, quests/, dossiers/)
+├── game_engine/                # Core turn orchestration (turn/, npcs/ with stage_manager/, state/ with reducers/ & social/, quests/ with quest_engine/, prompts/, text/, choices_cleaner/)
 ├── launchers/                  # Secondary Windows launchers (run_web_share.bat, run_web_tailscale.bat)
 ├── llm_client/                 # Modular LLM streaming/batch transport, capability detection, response parsing & cascade state
 ├── localization/               # 5-language Python localization dictionaries (en, pl, ms, de, zh)
-├── mechanics/                  # Domain-specific simulation modules
-│   ├── combat/                 # Combat formulas, weapon/armor DT & DR, 5-mode consumables, Online Store/SchoolMart, Spirit Court perks & spells
-│   ├── narrative/              # Quest engines, dossiers, Spirit Court commissions, zero-turn examine snapshots & intent parser
-│   ├── pacts/                  # Entity contracts, patrons, geas rules & pact lifecycle
-│   ├── social/                 # 3-stage population seeder, Dual-Form Al-Ghul, employment policy, wardrobe & anatomy/excitement engine
+├── mechanics/                  # Domain-specific deterministic simulation packages
+│   ├── characters/             # Genealogy, persona, physical state (physical_state/), and population/school/agent/folklore rosters (rosters/)
+│   ├── combat/                 # Combat formulas, telegraphs, enemy blueprints, encounter lifecycle & post-combat reconciliation
+│   ├── economy/                # Unified merchant package (merchant/), Online Store & SchoolMart
+│   ├── intimacy/               # Appearance/anatomy reaction engine & modular excitement package (intimate_excitement/)
+│   ├── items/                  # Weapons, Fallout-style Armor DT/DR, 5-mode consumables & gear generation
+│   ├── magic/                  # Spells, Spirit Court perks & summons
+│   ├── narrative/              # Quest engines, bounty & dossier engines, chapter plans, zero-turn examine snapshots & intent parser
+│   ├── phone/                  # In-game smartphone, PeerPulse gossip feed, DMs, grounding & media captions
+│   ├── social/                 # Relationships, affinity, social hierarchy & deference (hierarchy/), factions (factions/), wardrobe & social pacing
 │   ├── stealth/                # Mathematical alert state machine, noise formulas & toggle sync
-│   ├── system/                 # In-game smartphone, time engine, memory compaction & input sanitizer
-│   └── world/                  # Multi-realm graph (realms/), Veiled Spirit Realm, Dijkstra pathfinding, 39 anomalous sites, realty & world events
-├── models/                     # Centralized Pydantic schemas & state models
+│   ├── system/                 # Skill checks, time engine, commitments, concurrency locks, input sanitizer & memory compaction (memory/)
+│   └── world/                  # 4-tier multi-realm graph (locations/realms/), Dijkstra pathfinding, 1-hop propagation, anomalous sites, waypoints, schedules, presence & realty
+├── media/                      # SDXL/Illustrious scene image client (image_client.py) & prompt composer (image_prompt_composer.py)
+├── models/                     # Centralized Pydantic schemas & state models (llm_schemas.py, trackers.py)
 ├── releases/                   # Version changelogs & clean release archives
 ├── scripts/                    # Maintenance, release packaging & session cleanup utilities
-├── services/                   # Decoupled headless services (turn/ package, TurnService, ExamineService, anomalous_containment_service, CrashCapture)
+├── services/                   # Decoupled headless services (turn/ package, turn_service.py, examine_service.py, anomalous_containment_service.py, crash_capture.py)
 ├── web/                        # React 18 Single-Page Application (Vite, Tailwind, ESLint 9, i18n, Motion)
 │   ├── dist/                   # Compiled production frontend bundle (served by FastAPI)
 │   ├── public/                 # 12 bundled .webp scenario backdrops + 11 .webp phone wallpapers
 │   ├── eslint.config.js        # Flat ESLint 9 configuration (React & Hooks rules)
-│   └── src/                    # Modular views, session/ hooks, AnalogClockDial, PhoneModal (8 apps + PhoneSettings), Dossier & Codex tabs
+│   └── src/                    # Modular views, hooks/, components/{ActionPanel,Common,Modals,Phone,Sidebar/{character,codex,contacts,quests},StoryFeed}/ & 5-language locales/
+├── DIRECTORY_MAP.md            # Domain-to-module architecture navigation index
 ├── config.py                   # Central configuration, deferred secret validation & test-mode isolation
 ├── bot.py                      # Discord Bot entry point
 ├── server.py                   # FastAPI Web & WebSocket server entry point

@@ -1,19 +1,60 @@
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 import json
 import logging
 import asyncio
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, AsyncGenerator, Dict, Iterable, List, Optional, Tuple
 from fastapi import HTTPException, WebSocket
 from pydantic import BaseModel, Field, field_validator
 
 import db
 from db import adb
-import skill_check
-import character_data as cd
+from mechanics.system import skill_check
+from mechanics.system.concurrency import (
+    LockAcquisitionError,
+    distributed_adventure_lock as _core_distributed_adventure_lock,
+    distributed_session_lock as _core_distributed_session_lock,
+    distributed_user_lock as _core_distributed_user_lock,
+)
+from content import character_data as cd
 from services.crash_capture import to_json_safe as _crash_to_json_safe
 
 logger = logging.getLogger("hikayat-server")
+
+
+@asynccontextmanager
+async def distributed_session_lock(session_id: int, owner_id: Optional[str] = None) -> AsyncGenerator[None, None]:
+    """HTTP-layer session lock wrapper mapping LockAcquisitionError to HTTPException(409)."""
+    try:
+        async with _core_distributed_session_lock(session_id, owner_id=owner_id):
+            yield
+    except LockAcquisitionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@asynccontextmanager
+async def distributed_user_lock(user_id: int, owner_id: Optional[str] = None) -> AsyncGenerator[None, None]:
+    """HTTP-layer user lock wrapper mapping LockAcquisitionError to HTTPException(409)."""
+    try:
+        async with _core_distributed_user_lock(user_id, owner_id=owner_id):
+            yield
+    except LockAcquisitionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@asynccontextmanager
+async def distributed_adventure_lock(
+    user_id: Optional[int],
+    session_ids: int | Iterable[int] | None = None,
+    owner_id: Optional[str] = None,
+) -> AsyncGenerator[None, None]:
+    """HTTP-layer hierarchical lock wrapper mapping LockAcquisitionError to HTTPException(409)."""
+    try:
+        async with _core_distributed_adventure_lock(user_id, session_ids=session_ids, owner_id=owner_id):
+            yield
+    except LockAcquisitionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 async def ensure_realm_comms_available(
@@ -413,6 +454,7 @@ class CharacterCreateRequest(BaseModel):
     agi: int = Field(1, ge=1, le=10)
     luk: int = Field(1, ge=1, le=10)
     appearance: Optional[dict] = None
+    age_group: Optional[str] = None
     stature: Optional[str] = None
     physique: Optional[str] = None
     breast_size: Optional[str] = None
@@ -432,6 +474,7 @@ class CharacterAppearanceUpdateRequest(BaseModel):
     user_id: int
     character_id: Optional[int] = None
     appearance: Optional[dict] = None
+    age_group: Optional[str] = None
     stature: Optional[str] = None
     physique: Optional[str] = None
     breast_size: Optional[str] = None

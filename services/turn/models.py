@@ -8,9 +8,10 @@ from openai import APIError as OpenAIAPIError
 from pydantic import BaseModel
 from pydantic import ConfigDict
 from pydantic import Field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from db.core.module_proxy import callable_accepts_kwarg as _callable_accepts_kwarg_impl
+from mechanics.system.concurrency import await_uninterruptible as _await_uninterruptible_shared
 
 log = logging.getLogger(__name__)
 logger = log
@@ -57,17 +58,7 @@ class TurnResponse(BaseModel):
 
 async def _await_uninterruptible(coro, *, reraise_cancel: bool = True):
     """Await a short transactional coroutine without letting task cancellation abort DB cleanup."""
-    task = asyncio.ensure_future(coro)
-    deferred_cancel: Optional[asyncio.CancelledError] = None
-    while True:
-        try:
-            res = await asyncio.shield(task)
-            break
-        except asyncio.CancelledError as c_err:
-            deferred_cancel = c_err
-    if deferred_cancel is not None and reraise_cancel:
-        raise deferred_cancel
-    return res
+    return await _await_uninterruptible_shared(coro, reraise_cancel=reraise_cancel)
 
 
 def _get_turn_service():

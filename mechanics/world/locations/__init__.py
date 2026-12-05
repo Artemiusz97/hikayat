@@ -1,4 +1,7 @@
-"""Package exports."""
+"""4-tier spatial geography, Dijkstra pathfinding, access gates, realty, realms, and Spirit Realm.
+
+Belongs here: hierarchy formatting, movement/curfew validation, graph seeding, residences, `realms/`, and `spirit_realm/`. Does not belong here: NPC daily schedule lookup (`mechanics/world/presence/`) or raw SQLite node CRUD (`db/world/`).
+"""
 from .constants import (LOCATION_SCENARIOS, TAG_TO_LOCATION_SEED_KEY, _SEED_PATH, ENCLOSED_ROOM_KEYWORDS, INCONGRUOUS_EXTERIOR_SUB_KEYWORDS, CAMPUS_FACILITY_KEYWORDS, RESIDENTIAL_PLACE_KEYWORDS, COMMERCIAL_PLACE_KEYWORDS)
 from .seeds import (_LOCATION_SEEDS_CACHE, _load_seeds, _slugify, slugify_location, humanize_focal_point, get_scenario_seed_data, get_seed_node_metadata, get_discreet_locations_for_scenario, is_school_scenario, get_session_school_name, get_session_classroom_name, get_session_park_name, get_session_cafe_name, get_session_arcade_name, get_session_ripperdoc_name, get_session_kingdom_name, get_session_forest_name, get_session_ancient_forest_name, get_session_plains_name, get_session_harbor_name, get_session_tundra_name, get_session_volcano_name, get_session_shadowlands_name, get_session_caves_name, get_session_chasm_name, get_session_dungeon_name, get_session_mountain_name, get_session_desert_name, get_session_swamp_name, get_session_cyber_city_name, get_session_planet_name, get_session_station_name, get_session_seaside_name, get_session_recreation_park_name, get_session_commercial_district_name, get_session_residential_neighborhood_name, get_session_agency_name, get_session_agency_hq_name, get_session_agency_residence_name, get_session_private_agency_name, get_session_private_agency_hq_name, is_urban_anomalous_scenario, get_session_urban_zone_name, get_session_urban_facility_name, get_session_city_name, get_session_athletics_complex_name, get_session_student_commons_name, get_session_cultural_arts_name, get_session_abandoned_campus_name, get_session_airship_name, get_session_player_house_name, get_session_zone_by_tag, resolve_npc_residence, get_npc_residence_name, get_session_player_desk_name, provision_faction_hq_tier2_location, is_major_school_club, ensure_school_club_topology_in_zones, get_room_contextual_props, get_node_props, cover_tier_from_bonus, classify_node_prop, compute_node_active_quest_signature, get_detailed_node_props, resolve_actor_anchor_prop, RESERVED_STAGE_STATE_KEYS, STEP_OUT_COVER_KEYWORDS, TAKE_COVER_KEYWORDS, resolve_player_actor_key, get_player_anchor_record, inject_anomalous_faction_hq_facilities, build_node_props_index)
 from .attributes import (is_hub_location, is_location_engine_enabled, get_zone_emoji, get_location_scout_description, get_regional_guild_name, get_location_archetype, location_has_bounty_board, get_available_merchant_types_for_location, location_has_merchant_shop, location_has_faction_hq, get_location_emoji, get_notice_board_label)
@@ -27,7 +30,6 @@ from .propagation import (
     evaluate_one_hop_acoustic_propagation,
     build_adjacent_acoustic_bleed_line,
 )
-from .core import *
 from .realty_catalog import (
     STARTER_QUARTERS_MAP, REALTY_CATALOG, ALL_STATIC_RESIDENTIAL_FACILITY_IDS,
     is_anomalous_realty_scenario, resolve_starter_quarters_spec,
@@ -44,7 +46,7 @@ from .residences import (
     SHARED_ABSTRACT_RESIDENCE_NODE, can_materialize_npc_residence,
     unlock_npc_residence_node,
 )
-from .folklore_veil import (
+from .spirit_realm.folklore_veil import (
     evaluate_folklore_veil_gate, attune_folklore_village, get_village_veil_status,
     is_leyline_spirit_passage_unlocked, unlock_leyline_spirit_passage,
     preview_sanctuary_treaty_violation, apply_sanctuary_treaty_violation, get_folklore_sanctuary_rest_multiplier,
@@ -63,14 +65,14 @@ from .realms import (
     pacify_dynamic_realm, collapse_dynamic_realm, build_session_realm_summary,
     rollback_realm_state_after_turn,
 )
-from .folklore_spirit_naming import (
+from .spirit_realm.folklore_spirit_naming import (
     PROCEDURAL_SPIRIT_COURT_POOLS,
     ensure_session_spirit_procedural_names,
     generate_procedural_spirit_names,
     get_spirit_court_procedural_name,
     get_spirit_enclave_zone_title,
 )
-from .folklore_spirit_realm import (
+from .spirit_realm.folklore_spirit_realm import (
     SPIRIT_REALM_ID,
     SPIRIT_ZONE_BY_VILLAGE,
     SPIRIT_VILLAGE_BY_ZONE,

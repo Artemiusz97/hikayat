@@ -15,17 +15,17 @@ logger = logging.getLogger("hikayat.adventure")
 import db
 from db import adb
 import game_engine
-import image_client
-from character_data import (
+from media import image_client
+from content.character_data import (
     XP_REWARDS,
     MAX_LEVEL,
 )
-from scenario_data import resolve_scenario_key
+from content.scenario_data import resolve_scenario_key
 from services.turn_service import TurnService
 from cogs.scenario_picker import (
     ScenarioVariantSelectView, channel_allows_nsfw, hidden_nsfw_note, needs_variant_step,
 )
-from skill_check import CheckResult
+from mechanics.system.skill_check import CheckResult
 
 from .embeds import (
     MODE_LABELS,
@@ -242,7 +242,8 @@ class AdventureCog(commands.Cog, GameLoopMixin, MerchantMixin, FactionMixin, Wor
             return
 
         scen_key = session.get("scenario", "fantasy")
-        from mechanics.system.phone import scenario_has_smartphone, build_phone_home_embed, PhoneMainView
+        from cogs.phone import PhoneMainView, build_phone_home_embed
+        from mechanics.phone import scenario_has_smartphone
         if not scenario_has_smartphone(scen_key):
             await interaction.response.send_message(
                 "❌ Your current scenario does not feature a personal device or communication hub.",
@@ -361,7 +362,7 @@ class AdventureCog(commands.Cog, GameLoopMixin, MerchantMixin, FactionMixin, Wor
             settings["image_gen_enabled"])
         effective_result_display = settings.get("result_display", "detailed")
 
-        from scenario_data import resolve_scenario_or_custom_key, get_scenario
+        from content.scenario_data import resolve_scenario_or_custom_key, get_scenario
         scen_val = scenario.value if scenario else "fantasy"
         if scen_val == "custom":
             if not tags:
@@ -414,7 +415,7 @@ class AdventureCog(commands.Cog, GameLoopMixin, MerchantMixin, FactionMixin, Wor
     async def _continue_start(self, interaction: discord.Interaction, char: dict, session_config: dict,
                               *, from_picker: bool) -> None:
         """Open the solo loadout picker or a multiplayer lobby once the scenario variant is final."""
-        from scenario_data import get_scenario
+        from content.scenario_data import get_scenario
         effective_scenario = session_config["scenario"]
         scenario_label = get_scenario(effective_scenario).get("name", effective_scenario)
         mode_value = session_config["mode"]
@@ -462,7 +463,7 @@ class AdventureCog(commands.Cog, GameLoopMixin, MerchantMixin, FactionMixin, Wor
 
     @start.autocomplete("tags")
     async def start_tags_autocomplete(self, interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
-        from scenario_data import load_genres
+        from content.scenario_data import load_genres
         try:
             genres_dict = load_genres()
         except Exception:
@@ -569,14 +570,14 @@ class AdventureCog(commands.Cog, GameLoopMixin, MerchantMixin, FactionMixin, Wor
               for uid in session["turn_order"]]
         ))
         scen_key = session.get("scenario", "fantasy")
-        from mechanics.social.factions import ensure_session_factions_seeded
+        from mechanics.social.factions.factions_engine import ensure_session_factions_seeded
         await adb(ensure_session_factions_seeded, session["id"], scen_key)
-        from mechanics.world.world_forge.seeder import forge_world_state
+        from mechanics.world.venues.world_forge_seeder import forge_world_state
         await forge_world_state(session, party)
         try:
             async def _run_eager_disc_plan(sq_qid: str) -> Any:
                 try:
-                    from mechanics.narrative.chapter_plan import compile_or_apply_eager_quest_plan
+                    from mechanics.narrative.quests.chapter_plan import compile_or_apply_eager_quest_plan
                     return await compile_or_apply_eager_quest_plan(
                         session["id"], sq_qid, timeout_seconds=25.0, defer_apply=True
                     )
@@ -592,7 +593,7 @@ class AdventureCog(commands.Cog, GameLoopMixin, MerchantMixin, FactionMixin, Wor
                 )
                 if eager_disc_plan:
                     try:
-                        from mechanics.narrative.chapter_plan import apply_chapter_plan_to_dossier
+                        from mechanics.narrative.quests.chapter_plan import apply_chapter_plan_to_dossier
                         await adb(apply_chapter_plan_to_dossier, session["id"], sq_disc_id, eager_disc_plan)
                     except Exception:
                         pass
@@ -662,7 +663,7 @@ class AdventureCog(commands.Cog, GameLoopMixin, MerchantMixin, FactionMixin, Wor
     ) -> str | None:
         if not session.get("image_gen_enabled"):
             return None
-        from mechanics.narrative.image_prompt_composer import compose_turn_image_prompt
+        from media.image_prompt_composer import compose_turn_image_prompt
 
         composed = compose_turn_image_prompt(session, outcome=outcome, action=action)
         prompt = (image_prompt.strip() if image_prompt and "masterpiece" in image_prompt else composed.prompt)
@@ -794,7 +795,7 @@ class AdventureCog(commands.Cog, GameLoopMixin, MerchantMixin, FactionMixin, Wor
 
     @classmethod
     def _clean_choices(cls, choices: list, scenario: str = "fantasy", location: str = "", char: dict = None, dialogue_partner: str = None, current_npcs: list = None, session_id: int = None, departed_npcs: list = None) -> list:
-        from .choices_cleaner import clean_choices_impl
+        from game_engine.choices_cleaner import clean_choices_impl
         return clean_choices_impl(cls, choices, scenario, location, char, dialogue_partner, current_npcs, session_id, departed_npcs)
     def _apply_xp(self, user_id: int, check: CheckResult):
         """Awards XP for this action's outcome tier. XP-driven leveling
@@ -888,7 +889,8 @@ class AdventureCog(commands.Cog, GameLoopMixin, MerchantMixin, FactionMixin, Wor
     @adventure_group.command(name="save", description="Save your active adventure progress to a named checkpoint slot")
     @app_commands.describe(name="Name for your save slot (e.g. Chapter 1, Before Boss, Castle Gate)")
     async def save_slot_cmd(self, interaction: discord.Interaction, name: str):
-        from mechanics.system.save_system import validate_slot_name, OverwriteConfirmView
+        from mechanics.system.save_system import validate_slot_name
+        from .views.saves import OverwriteConfirmView
         try:
             clean_name = validate_slot_name(name)
         except ValueError as e:
@@ -927,7 +929,7 @@ class AdventureCog(commands.Cog, GameLoopMixin, MerchantMixin, FactionMixin, Wor
     @adventure_group.command(name="load", description="Load a saved adventure checkpoint")
     @app_commands.describe(name="The name of the save slot to restore")
     async def load_slot_cmd(self, interaction: discord.Interaction, name: str):
-        from mechanics.system.save_system import LoadConfirmView
+        from .views.saves import LoadConfirmView
         char = await adb(db.get_character, interaction.user.id)
         if not char:
             await interaction.response.send_message("❌ You don't have an active character. Create one with `/character create` first.", ephemeral=True)
@@ -974,7 +976,7 @@ class AdventureCog(commands.Cog, GameLoopMixin, MerchantMixin, FactionMixin, Wor
 
     @adventure_group.command(name="saves", description="Browse and manage your saved adventure checkpoints")
     async def list_saves_cmd(self, interaction: discord.Interaction):
-        from mechanics.system.save_system import build_saves_list_embed, SaveManagerView
+        from .views.saves import build_saves_list_embed, SaveManagerView
         char = await adb(db.get_character, interaction.user.id)
         if not char:
             await interaction.response.send_message("❌ You don't have an active character. Create one with `/character create` first.", ephemeral=True)
@@ -988,7 +990,7 @@ class AdventureCog(commands.Cog, GameLoopMixin, MerchantMixin, FactionMixin, Wor
     @adventure_group.command(name="delete_save", description="Permanently delete an adventure save slot")
     @app_commands.describe(name="The name of the save slot to delete")
     async def delete_save_cmd(self, interaction: discord.Interaction, name: str):
-        from mechanics.system.save_system import DeleteSaveConfirmView
+        from .views.saves import DeleteSaveConfirmView
         char = await adb(db.get_character, interaction.user.id)
         if not char:
             await interaction.response.send_message("❌ You don't have an active character. Create one with `/character create` first.", ephemeral=True)

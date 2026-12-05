@@ -7,7 +7,7 @@ import sqlite3
 import time
 
 import db
-import scenario_data
+from content import scenario_data
 from ..core import UnitOfWork, get_conn
 from ..dossiers import (
     append_dossier_state_event,
@@ -33,7 +33,7 @@ def claim_quest_reward(session_id: int, quest_id: str, party_user_ids: list[int]
             return {"already_claimed": True}
 
         try:
-            from game_engine.quests import consume_quest_delivery_item_if_needed
+            from game_engine.quests.quest_engine import consume_quest_delivery_item_if_needed
 
             consume_quest_delivery_item_if_needed(session_id, quest, party_user_ids)
         except sqlite3.Error:
@@ -56,13 +56,13 @@ def claim_quest_reward(session_id: int, quest_id: str, party_user_ids: list[int]
         try:
             scen_key = str(sess_row.get("scenario") or "fantasy")
             if scenario_data.is_anomalous_incursions_scenario(scen_key):
-                from mechanics.narrative.bounty import parse_anomalous_quest_board_source
-                from mechanics.social.factions import (
+                from mechanics.narrative.quests.bounty import parse_anomalous_quest_board_source
+                from mechanics.social.factions.factions_engine import (
                     faction_bonus_active,
                     get_anomalous_faction_state,
                     update_agent_promotion_reputation,
                 )
-                from mechanics.world.anomalous_events import (
+                from mechanics.world.events.anomalous import (
                     extract_non_hostile_entity_name,
                     record_contained_anomaly_to_vault_log,
                 )
@@ -177,7 +177,7 @@ def claim_quest_reward(session_id: int, quest_id: str, party_user_ids: list[int]
             if ritem:
                 if scenario_data.is_anomalous_incursions_scenario(scen_key):
                     try:
-                        from mechanics.combat.items.consumables.generators import (
+                        from mechanics.items.consumables.generators import (
                             generate_procedural_potion,
                         )
 
@@ -246,7 +246,7 @@ def claim_quest_reward(session_id: int, quest_id: str, party_user_ids: list[int]
                         "faction_spirit_bunian",
                         "faction_spirit_ghoul",
                     ):
-                        from mechanics.narrative.spirit_court_bounties import (
+                        from mechanics.narrative.quests.spirit_court_bounties import (
                             resolve_spirit_court_quest_claim_effects,
                         )
 

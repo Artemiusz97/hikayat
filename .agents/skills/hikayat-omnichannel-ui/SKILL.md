@@ -33,17 +33,17 @@ Do **not** send turn actions over WebSockets. Hikayat separates HTTP command sub
 
 ## 2. FastAPI Routers (`server.py`, `api/`) & Discord Cogs (`cogs/`)
 
-### FastAPI Backend (`api/`)
-- `api/adventure/` (`routes_session.py`, `routes_turn.py`, `locations.py`): Session lifecycle (`/api/adventure/start`, `/join`, `/action`, `/end`, `/active-session/{uid}`, `/session-image/{sid}`).
-- `api/codex_phone/` (`common.py`, `party.py`, `lorebook.py`, `contacts.py`, `factions.py`, `quests.py`, `phone.py`): Contacts dossier (`/api/contacts/{sid}`), lorebook & commitments (`/api/lorebook/{sid}`), quests/bounties/clue deduction (`/api/quests/{sid}/...`), factions HQ (`/api/factions/{sid}/...`), and Smartphone/PeerPulse (`/api/phone/{sid}/...`).
-- `api/inventory_merchant.py`: Inventory inspector (`vs_equipped` deltas, `[GEAR_JSON]` stripping, Key Item drop protection) & merchant shop/haggle.
-- `api/auth_characters.py`: Guest & Discord ID auth, character creation, starter gear regeneration, switching, and deletion.
-- `api/settings_ws.py` & `api/deps.py`: User settings, debug sandbox (`GET/POST /api/debug/{uid}`, `/api/settings/debug/telemetry`), WebSocket endpoint, and `ConnectionManager`.
+### FastAPI Backend (`api/`, `api/routes/`)
+- `api/routes/adventure/` (`routes_session.py`, `routes_turn.py`, `locations.py`): Session lifecycle (`/api/adventure/start`, `/join`, `/action`, `/end`, `/active-session/{uid}`, `/session-image/{sid}`).
+- `api/routes/codex_phone/` (`common.py`, `party.py`, `lorebook.py`, `contacts.py`, `factions.py`, `quests.py`, `phone.py`): Contacts dossier (`/api/contacts/{sid}`), lorebook & commitments (`/api/lorebook/{sid}`), quests/bounties/clue deduction (`/api/quests/{sid}/...`), factions HQ (`/api/factions/{sid}/...`), and Smartphone/PeerPulse (`/api/phone/{sid}/...`).
+- `api/routes/inventory_merchant.py`: Inventory inspector (`vs_equipped` deltas, `[GEAR_JSON]` stripping, Key Item drop protection) & merchant shop/haggle.
+- `api/routes/auth_characters.py`: Guest & Discord ID auth, character creation, starter gear regeneration, switching, and deletion.
+- `api/routes/settings_ws.py` & `api/deps.py`: User settings, debug sandbox (`GET/POST /api/debug/{uid}`, `/api/settings/debug/telemetry`), WebSocket endpoint, and `ConnectionManager`.
 - **Auth & Scope Rule (`api/security.py`)**: Session-scoped routes must verify `verify_session_participant`, user-scoped routes must verify `verify_user_access`, and privileged/debug endpoints must gate on `is_strict_auth_context(request)` (never `is_share_mode_active()`). Keep handler docstrings as the **first** statement before auth checks. Audit routes with `python .agents/skills/hikayat-omnichannel-ui/scripts/audit_route_auth.py`.
 - **Serialization Rule**: Always convert `CheckResult` objects via `api/deps.py` (`serializable_action()`; `server._serializable_action` compatibility alias) before returning JSON or calling `ws.send_json()`.
 
 ### Discord Parity (`cogs/`)
-- `cogs/adventure/cog.py` composes `game_loop_mixin.py`, `merchant_mixin.py`, `faction_mixin.py`, `cogs/adventure/embeds/`, and interactive `discord.ui.View` classes in `cogs/adventure/views/` (`loadout.py`, `locations.py`, `quests.py`, etc.), alongside `cogs/{character,contacts,factions,inventory,settings,debug}.py`.
+- `cogs/adventure/cog.py` composes `game_loop_mixin.py`, `merchant_mixin.py`, `faction_mixin.py`, `cogs/adventure/embeds/`, and interactive `discord.ui.View` classes in `cogs/adventure/views/` (`loadout.py`, `factions.py`, `saves.py`, `locations.py`, `quests.py`, etc.), alongside `cogs/{character,factions,inventory,settings,debug}.py`, `cogs/contacts/` (`contacts_cog.py`, `contacts_routine_views.py`), and `cogs/phone/` (`embeds.py`, `views.py`).
 - When adding a new player-facing capability (e.g., bounty action, faction HQ perk, stealth toggle, phone feature), expose it cleanly through `TurnService` / `mechanics/` so both `api/` + `web/` and `cogs/` stay synchronized.
 
 ---
@@ -52,9 +52,9 @@ Do **not** send turn actions over WebSockets. Hikayat separates HTTP command sub
 
 - **Views (`web/src/views/`)**: `AuthView.jsx`, `DashboardView.jsx`, `GameView.jsx` (decomposed with `GameViewModals.jsx`, `GameLeftDrawerContent.jsx`, `GameTopLeftControls.jsx`).
 - **Key Components (`web/src/components/`)** — representative, not exhaustive; list the directory for the current set:
-  - `Sidebar/`: `TacticalActionDock.jsx`, `InventoryPanel.jsx`, `CodexPanel.jsx` (`Codex{Characters,Factions,Agenda,Lore}Tab.jsx`), `ContactsPanel.jsx` (`NpcDossierBody.jsx`), `QuestLogPanel.jsx`, `PartyWidget.jsx`, `WorldOutcomeSidebar.jsx`.
-  - `ActionPanel/ActionPanel.jsx` & `StoryFeed/` (`StoryFeed.jsx`, `HistoryCard.jsx`).
-  - `Modals/` (`WorldMapModal.jsx`, `TimeSkipModal.jsx`, etc.), `Phone/PhoneModal.jsx` (`usePhone{Social,Commerce}Controllers.js`, `PhonePhotoLightbox.jsx`), `Character/CharacterCreatorModal.jsx`, `Adventure/EmbarkationModal.jsx`.
+  - `Sidebar/`: `WorldOutcomeSidebar.jsx`, `TacticalActionDock.jsx`, `codex/` (`CodexPanel.jsx`, `Codex{Characters,Factions,Agenda,Lore}Tab.jsx`), `contacts/` (`ContactsPanel.jsx`, `NpcDossierBody.jsx`, `NpcProfileSideCard.jsx`), `quests/` (`QuestLogPanel.jsx`), `character/` (`CharacterSheet.jsx`, `InventoryPanel.jsx`, `PartyWidget.jsx`).
+  - `ActionPanel/ActionPanel.jsx`, `Common/` (shared chrome, theme/language switchers, `MotionPrimitives.jsx`, `ConfirmDialog.jsx`), & `StoryFeed/` (`StoryFeed.jsx`, `HistoryCard.jsx`, `SceneImageCard.jsx`).
+  - `Modals/` (`EmbarkationModal.jsx`, `CharacterCreatorModal.jsx`, `MainMenuSubModals.jsx`, `MerchantModal.jsx`, `SavesModal.jsx`, `SettingsModal.jsx`, `WorldMapModal.jsx`, `TimeSkipModal.jsx`, etc.), `Phone/PhoneModal.jsx` (`usePhone{Social,Commerce}Controllers.js`, `PhonePhotoLightbox.jsx`).
   - **Shared UI Hooks**: `web/src/hooks/useEscapeLayer.js` for LIFO Escape dismissal on modals/lightboxes.
 - **Tailwind Theme (`web/tailwind.config.js`)** — values below are a snapshot; confirm in the config before relying on exact hex codes:
   - Surfaces & Borders: `bg-fantasy-dark` (`#0f0f13`), `bg-fantasy-panel` (`#1a1a24`), `border-fantasy-border` (`#2d2d3f`).
@@ -67,8 +67,12 @@ Do **not** send turn actions over WebSockets. Hikayat separates HTTP command sub
 ## 4. Build, Dev & Browser Verification
 
 - **Dev Mode**: Run `python server.py` (port `8000`) + `cd web && npm run dev` (Vite port `5173`, proxying `/api` and `/ws` to `8000`).
-- **Standalone Production Sync**: `server.py` serves compiled static files from `web/dist`. **Always run `cd web && npm run lint && npm run build`** after modifying `web/src/` and include rebuilt `web/dist/` so standalone `run_web.bat` reflects your UI changes!
+- **Standalone Production Sync**: `server.py` serves compiled static files from `web/dist`. **Always run `cd web && npm run lint && npm test && npm run build`** (plus `npm run lint:tests` when editing local-only `web/tests/`, configured via `web/vitest.config.js`) after modifying `web/src/` and include rebuilt `web/dist/` so standalone `run_web.bat` reflects your UI changes!
 - **Verification**:
+  - Frontend smoke suite (Vitest + React Testing Library in local-only `web/tests/`):
+    ```bash
+    cd web && npm run lint && npm run lint:tests && npm test
+    ```
   - Route auth & API parity checks:
     ```bash
     python .agents/skills/hikayat-omnichannel-ui/scripts/audit_route_auth.py

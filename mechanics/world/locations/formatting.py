@@ -4,7 +4,7 @@ import json
 import re
 from typing import Any, Dict, List, Mapping
 import db
-import scenario_data
+from content import scenario_data
 from .seeds import *
 from .seeds import build_node_props_index, slugify_location
 
@@ -53,10 +53,10 @@ def build_node_sensory_and_memory_block(
     session: dict | None = None,
 ) -> str:
     """Synthesizes indoor/outdoor time-of-day lighting, acoustics, curfew tension, and persistent room memory."""
-    from mechanics.social.origin_mode import is_adult_ahs_operative_fail_closed
-    from mechanics.world.schedules import get_time_block_key
+    from mechanics.characters.rosters.origin_mode import is_adult_ahs_operative_fail_closed
+    from mechanics.world.presence.schedules import get_time_block_key
     from mechanics.world.locations.access_gate import is_curfew_active, get_node_effective_access_info
-    from mechanics.world.world_schedule import (
+    from mechanics.world.presence.world_schedule import (
         is_abandoned_school_node,
         is_high_school_setting,
         is_university_node_or_location,
@@ -66,7 +66,7 @@ def build_node_sensory_and_memory_block(
     sess_row: dict | None = dict(session) if isinstance(session, dict) else None
     if sess_row is None and session_id:
         try:
-            sess_row = db.get_session(session_id)
+            sess_row = db.get_session_meta(session_id)
         except Exception:
             sess_row = None
     if not scen_key:
@@ -128,7 +128,7 @@ def build_node_sensory_and_memory_block(
     is_tp_anomalous_shift = is_theme_park and (safe_min >= 1320 or safe_min < 480)
     is_tp_witching_peak = is_tp_anomalous_shift and (0 <= safe_min < 180)
 
-    from mechanics.world.anomalous_sites.catalog import (
+    from mechanics.world.anomalies.sites.catalog import (
         THEME_PARK_EPICENTER_IDS,
         THEME_PARK_SITE_ID,
         get_anomalous_site_spec,
@@ -655,7 +655,7 @@ def format_llm_location_context(
             + "\n\n"
         )
 
-    session = db.get_session(session_id) if session_id else None
+    session = db.get_session_meta(session_id) if session_id else None
     curr_node_id = session.get("current_node_id") if session else None
     curr_node = db.get_world_node(session_id, curr_node_id) if (session_id and curr_node_id) else None
     curr_day, curr_min, _ = db.get_session_time(session_id) if session_id else (1, 480, "morning")
@@ -1234,10 +1234,10 @@ def build_location_occupancy_index(
     rendezvous_commitments: list[dict] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Compute unified Tier-2 facility and Tier-3 room NPC occupancy across appointments, contacts, world_roster, and school_roster."""
-    from mechanics.world.schedules import get_npc_scheduled_node_id
-    from mechanics.world.anchor_schedule import is_npc_on_active_shift, resolve_anchor_schedule_nodes
+    from mechanics.world.presence.schedules import get_npc_scheduled_node_id
+    from mechanics.world.presence.anchor_schedule import is_npc_on_active_shift, resolve_anchor_schedule_nodes
     from mechanics.world.locations.residence_fog import SHARED_ABSTRACT_RESIDENCE_NODE
-    from mechanics.world.schedule_blocks import get_detailed_npc_time_phase, get_time_block_key
+    from mechanics.world.presence.schedule_blocks import get_detailed_npc_time_phase, get_time_block_key
 
     occ_by_node: dict[str, dict[str, Any]] = {}
 
@@ -1429,7 +1429,7 @@ def get_zone_summary_tree(
 
     from mechanics.world.waypoints import get_location_waypoint_markers_and_entries
     from mechanics.world.waypoints.core import _classify_waypoint_marker
-    from mechanics.world.mobility import calculate_route_travel_time
+    from mechanics.world.venues.mobility import calculate_route_travel_time
 
     waypoint_markers, wp_entries = get_location_waypoint_markers_and_entries(
         session_id,
@@ -1754,7 +1754,7 @@ def get_zone_summary_tree(
 
         # Safe Hub / Frontier / Environmental Hazard tags only apply to wilderness/expedition genres.
         # Grounded modern, slice-of-life, high school, and anomalous incursion scenarios omit them.
-        from scenario_data import is_mechanic_enabled, is_anomalous_incursions_scenario
+        from content.scenario_data import is_mechanic_enabled, is_anomalous_incursions_scenario
         scen_low = str(scen_key or "").lower()
         is_modern_grounded_scen = (
             is_school_scenario(scen_key)
@@ -1879,11 +1879,11 @@ def get_zone_summary_tree(
             _anom_node_match_index: tuple = ()
             if _is_anom_atlas:
                 try:
-                    from mechanics.world.anomalous_sites.catalog import (
+                    from mechanics.world.anomalies.sites.catalog import (
                         build_session_node_match_index,
                         resolve_anomalous_site,
                     )
-                    from mechanics.world.anomalous_sites.domain_rules import (
+                    from mechanics.world.anomalies.sites.domain_rules import (
                         build_site_map_meta,
                         get_resonator_charges_status,
                     )

@@ -17,15 +17,15 @@ from mechanics.combat.awakened_resonance import (
     ensure_autonomous_construct, get_starting_encounter_pips, update_encounter_pips,
 )
 from mechanics.combat.enemies import get_enemy_armor_profile, get_enemy_weapon_profile
-from mechanics.combat.equipment import parse_equipment_metadata
-from mechanics.combat.items.anomalous_gear import aggregate_equipped_anomalous_passives
-from mechanics.combat.items.consumables import parse_item_effect
-from mechanics.combat.spells.awakened_kits import (
+from mechanics.items.equipment import parse_equipment_metadata
+from mechanics.items.anomalous_gear import aggregate_equipped_anomalous_passives
+from mechanics.items.consumables import parse_item_effect
+from mechanics.magic.spells.awakened_kits import (
     derive_default_3axis, get_awakened_basic_strike, normalize_anomalous_attribute,
 )
-from mechanics.social.attributes import calculate_combat_attributes
+from mechanics.combat.attributes import calculate_combat_attributes
 from mechanics.stealth import is_actor_combat_vanished, is_actor_hidden, set_actor_combat_vanished
-from skill_check import resolve_check
+from mechanics.system.skill_check import resolve_check
 
 from .ally_turn import resolve_extra_player_actions
 from .formulas import calculate_tactical_damage, try_inflict_status
@@ -120,7 +120,7 @@ def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:
             anom_passives = {}
     if is_anom_combat and isinstance(session, dict):
         try:
-            from mechanics.world.anomalous_sites.domain_rules import (
+            from mechanics.world.anomalies.sites.domain_rules import (
                 apply_domain_modifiers_to_combat_attrs,
                 evaluate_turn_domain_effects,
             )
@@ -301,7 +301,7 @@ def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:
 
         if is_anom_combat and not action.get("incursion_non_damage_turn") and not action.get("is_subdue_contain") and (target_enemy.get("taboo") or isinstance(target_enemy.get("anomaly_blueprint"), dict)):
             try:
-                from mechanics.world.anomaly_engine import evaluate_taboo_interaction
+                from mechanics.world.anomalies.anomaly_engine import evaluate_taboo_interaction
                 bp_eval = target_enemy.get("anomaly_blueprint") if isinstance(target_enemy.get("anomaly_blueprint"), dict) else {
                     "name": target_enemy.get("name", "Anomaly"),
                     "taboo": target_enemy.get("taboo") or {},
@@ -317,7 +317,7 @@ def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:
                 if is_non_attack_tactic:
                     elem_eval = str(action.get("element") or "").lower()
                 elif action.get("spell_id"):
-                    from mechanics.combat.spells import get_spell as _get_sp_tb
+                    from mechanics.magic.spells import get_spell as _get_sp_tb
                     sp_id_tb = action.get("spell_id")
                     if action.get("is_basic_strike") or str(sp_id_tb or "").startswith("awk_basic_"):
                         sp_tb = get_awakened_basic_strike(p_attr, p_med, equipped_weapon=weapon_item)
@@ -554,7 +554,7 @@ def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:
                 if target_enemy.get("taboo") or isinstance(target_enemy.get("anomaly_blueprint"), dict):
                     target_enemy["dossier_revealed"] = True
                     if isinstance(target_enemy.get("anomaly_blueprint"), dict):
-                        from mechanics.world.folklore_mechanics import unmask_blueprint_disguise
+                        from mechanics.world.folklore.folklore_mechanics import unmask_blueprint_disguise
                         unmasked_bp, unmask_msg = unmask_blueprint_disguise(target_enemy["anomaly_blueprint"])
                         unmasked_bp["dossier_revealed"] = True
                         target_enemy["anomaly_blueprint"] = unmasked_bp
@@ -575,7 +575,7 @@ def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:
                                 pass
                         if sess_id_cbt and (target_enemy.get("incursion_id") or target_enemy.get("breach_id") or target_enemy.get("linked_quest_id")):
                             try:
-                                from mechanics.world.anomalous_events import reveal_anomaly_dossier
+                                from mechanics.world.events.anomalous import reveal_anomaly_dossier
                                 _scan_inc = str(target_enemy.get("incursion_id") or target_enemy.get("breach_id") or "")
                                 reveal_anomaly_dossier(
                                     session_id=int(sess_id_cbt),

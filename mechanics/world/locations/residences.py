@@ -11,7 +11,7 @@ import re
 from typing import Any, Mapping
 
 import db
-import scenario_data
+from content import scenario_data
 
 from .realty_catalog import (
     ALL_STATIC_RESIDENTIAL_FACILITY_IDS,
@@ -41,7 +41,7 @@ def _as_session(session_id: int, session: Mapping[str, Any] | None = None) -> di
         return dict(session)
     if session_id:
         try:
-            return db.get_session(int(session_id)) or {}
+            return db.get_session_meta(int(session_id)) or {}
         except Exception:
             return {}
     return {}
@@ -80,13 +80,15 @@ def is_adult_special_agent_contact(contact: Mapping[str, Any] | None) -> bool:
     if not is_special:
         return False
 
+    from mechanics.characters.rosters.roster_tags import is_youth_age_group
+
     age_grp = str(contact.get("age_group") or b.get("age_group") or "").strip().lower()
     is_student = bool(
         contact.get("is_student_agent")
         or b.get("is_student_agent")
         or contact.get("is_student_operative")
         or b.get("is_student_operative")
-        or age_grp == "teen"
+        or is_youth_age_group(age_grp)
         or str(contact.get("social_role_type") or b.get("social_role_type") or "").strip().lower() == "student_peer"
     )
     return not is_student
@@ -172,7 +174,7 @@ def get_player_owned_or_starter_property_for_node(
 
     # Student Operatives always retain access to Parents' House in Suburbs
     try:
-        from mechanics.social.origin_mode import is_student_operative
+        from mechanics.characters.rosters.origin_mode import is_student_operative
         if is_student_operative(sess) and (
             target == "loc_player_house"
             or parent_id == "loc_player_house"
@@ -292,7 +294,7 @@ def is_excluded_from_random_incursions(
                 }
             )
             try:
-                # Anomalous seed zones live in data/locations_seed.json (the old `seeds_anomalous`
+                # Anomalous seed zones live in content/json/locations/seeds/ (the old `seeds_anomalous`
                 # module no longer exists, so this lookup previously failed silently every call).
                 from .seeds import get_scenario_seed_data
                 _known_scenarios = scenario_data.load_scenarios()
@@ -411,13 +413,15 @@ def resolve_agent_residence_blueprint(
     ).strip().lower()
     tier = max(1, min(5, int(npc_dict.get("agent_tier") or b.get("agent_tier") or npc_dict.get("promotion_tier") or 1)))
 
+    from mechanics.characters.rosters.roster_tags import is_youth_age_group
+
     age_grp = str(npc_dict.get("age_group") or b.get("age_group") or "").strip().lower()
     is_teen_student = bool(
         npc_dict.get("is_student_agent")
         or b.get("is_student_agent")
         or npc_dict.get("is_student_operative")
         or b.get("is_student_operative")
-        or age_grp == "teen"
+        or is_youth_age_group(age_grp)
     )
 
     h_bytes = hashlib.md5(f"{int(session_id or 1)}_{slug_npc}_{fac_id}".encode("utf-8")).hexdigest()
@@ -894,7 +898,7 @@ def is_npc_active_spare_key_holder(
                 if person_ties is not None:
                     ties = person_ties
                 else:
-                    import mechanics.social.relationship_graph as rg
+                    import mechanics.social.relationships.relationship_graph as rg
                     ties = rg.get_person_ties(int(session_id), "player") if hasattr(rg, "get_person_ties") else []
                 for t in (ties or []):
                     t_type = str(t.get("tie_type") or "").strip().lower()
@@ -990,7 +994,7 @@ def build_realty_payload(
     Returns owned residences, starter quarters, 9-deed market catalog, inventory slot
     bonuses, and contacts eligible for Spare Keys (affinity >= 70 or romantic partners).
     """
-    import character_data as cd
+    from content import character_data as cd
 
     sess = _as_session(int(session_id)) if session_id else {}
     scen_key = str(sess.get("scenario") or "fantasy")
@@ -1051,7 +1055,7 @@ def build_realty_payload(
 
     romantic_person_names: set[str] = set()
     try:
-        import mechanics.social.relationship_graph as rg
+        import mechanics.social.relationships.relationship_graph as rg
         ties = rg.get_person_ties(int(session_id), "player") if hasattr(rg, "get_person_ties") else []
         for t in (ties or []):
             t_type = str(t.get("tie_type") or "").strip().lower()

@@ -8,7 +8,7 @@ import time
 from typing import Any, Optional
 
 import db
-from ..core import UnitOfWork, _safe_int_db, get_conn
+from ..core import UnitOfWork, _safe_int_db, get_conn, is_in_uow, uow_cache_get, uow_cache_set, uow_fast_copy
 from ..dossiers import (
     append_dossier_state_event,
     get_effective_session_turn,
@@ -16,6 +16,8 @@ from ..dossiers import (
 )
 from .core import (
     _clean_sub_objectives_for_storage,
+    _load_raw_session_quests,
+    _load_raw_session_waypoints,
     _normalize_loc_arrow,
     _preload_waypoint_schedule_ctx,
 )
@@ -30,14 +32,25 @@ def update_session_campaign_goals(session_id: int, goals: list):
 
 
 def get_session_campaign_goals(session_id: int) -> list:
-    session = db.get_session(session_id)
-    if not session or not session.get("campaign_end_goals_json"):
+    if not session_id:
         return []
-    try:
-        val = json.loads(session["campaign_end_goals_json"])
-        return val if isinstance(val, list) else []
-    except Exception:
-        return []
+    hit, cached = uow_cache_get(("campaign_goals", int(session_id)))
+    if hit:
+        return uow_fast_copy(cached)
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT campaign_end_goals_json FROM sessions WHERE id=?",
+            (session_id,),
+        ).fetchone()
+    goals: list = []
+    if row and row["campaign_end_goals_json"]:
+        try:
+            val = json.loads(row["campaign_end_goals_json"])
+            goals = val if isinstance(val, list) else []
+        except Exception:
+            goals = []
+    uow_cache_set(("campaign_goals", int(session_id)), uow_fast_copy(goals))
+    return goals
 
 
 def set_session_chapter(session_id: int, chapter: int):
@@ -49,10 +62,19 @@ def set_session_chapter(session_id: int, chapter: int):
 
 
 def get_session_chapter(session_id: int) -> int:
-    session = db.get_session(session_id)
-    if not session:
+    if not session_id:
         return 1
-    return session.get("current_chapter", 1) or 1
+    hit, cached = uow_cache_get(("session_chapter", int(session_id)))
+    if hit:
+        return cached
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT current_chapter FROM sessions WHERE id=?",
+            (session_id,),
+        ).fetchone()
+    chapter = (row["current_chapter"] or 1) if row else 1
+    uow_cache_set(("session_chapter", int(session_id)), chapter)
+    return chapter
 
 
 def save_quest_waypoints(
@@ -163,10 +185,56 @@ def _hydrate_waypoint_row(row) -> dict | None:
     return d
 
 
+def _get_session_waypoints_by_qid(session_id: int) -> dict[str, list[dict]] | None:
+    """Loads and UoW-caches all quest waypoints for `session_id` grouped by quest_id."""
+    if not session_id or not is_in_uow():
+        return None
+    cache_key = ("all_session_waypoints_by_qid", int(session_id))
+    hit, cached = uow_cache_get(cache_key)
+    if hit and isinstance(cached, dict):
+        return cached
+    by_qid: dict[str, list[dict]] = {}
+    with get_conn() as conn:
+        rows = conn.execute(
+            """SELECT * FROM quest_waypoints
+               WHERE session_id=?
+               ORDER BY quest_id ASC, COALESCE(sub_obj_id, 0) ASC, stage_index ASC""",
+            (session_id,),
+        ).fetchall()
+    for r in rows:
+        hd = _hydrate_waypoint_row(r)
+        if hd:
+            by_qid.setdefault(str(hd.get("quest_id") or ""), []).append(hd)
+    uow_cache_set(cache_key, by_qid)
+    return by_qid
+
+
 def get_active_waypoint(
     session_id: int, quest_id: str, sub_obj_id: int | None = None
 ) -> dict | None:
     """Returns the first 'active' waypoint for this quest/sub-objective, or None."""
+    cache_key = ("active_waypoint", int(session_id or 0), str(quest_id or ""), sub_obj_id)
+    if session_id and quest_id:
+        hit, cached = uow_cache_get(cache_key)
+        if hit:
+            return uow_fast_copy(cached)
+        by_qid = _get_session_waypoints_by_qid(int(session_id))
+        if by_qid is not None:
+            q_wps = by_qid.get(str(quest_id), [])
+            if sub_obj_id is None:
+                has_legacy = any(w.get("sub_obj_id") is None for w in q_wps)
+                eff_sub_id = None if has_legacy else 0
+            else:
+                eff_sub_id = sub_obj_id
+            cands = [
+                w for w in q_wps
+                if (w.get("sub_obj_id") is None if eff_sub_id is None else w.get("sub_obj_id") == eff_sub_id)
+                and w.get("status") == "active"
+            ]
+            cands.sort(key=lambda w: (int(w["stage_index"]) if w.get("stage_index") is not None else 0))
+            res = uow_fast_copy(cands[0]) if cands else None
+            uow_cache_set(cache_key, uow_fast_copy(res))
+            return res
     with get_conn() as conn:
         if sub_obj_id is None:
             has_legacy = conn.execute(
@@ -191,13 +259,34 @@ def get_active_waypoint(
                    ORDER BY stage_index ASC LIMIT 1""",
                 (session_id, quest_id, eff_sub_id),
             ).fetchone()
-        return _hydrate_waypoint_row(row)
+        res = _hydrate_waypoint_row(row)
+    if session_id and quest_id:
+        uow_cache_set(cache_key, uow_fast_copy(res))
+    return res
 
 
 def get_quest_waypoints(
     session_id: int, quest_id: str, sub_obj_id: int | None = None
 ) -> list[dict]:
     """Returns all waypoints for this quest/sub-objective ordered by stage_index ASC."""
+    cache_key = ("quest_waypoints", int(session_id or 0), str(quest_id or ""), sub_obj_id)
+    if session_id and quest_id:
+        hit, cached = uow_cache_get(cache_key)
+        if hit:
+            return uow_fast_copy(cached)
+        by_qid = _get_session_waypoints_by_qid(int(session_id))
+        if by_qid is not None:
+            q_wps = by_qid.get(str(quest_id), [])
+            if sub_obj_id is None:
+                matched = [w for w in q_wps if w.get("sub_obj_id") is None]
+                if not matched:
+                    matched = [w for w in q_wps if w.get("sub_obj_id") == 0]
+            else:
+                matched = [w for w in q_wps if w.get("sub_obj_id") == sub_obj_id]
+            matched.sort(key=lambda w: (int(w["stage_index"]) if w.get("stage_index") is not None else 0))
+            res = uow_fast_copy(matched)
+            uow_cache_set(cache_key, uow_fast_copy(res))
+            return res
     with get_conn() as conn:
         if sub_obj_id is None:
             rows = conn.execute(
@@ -220,7 +309,10 @@ def get_quest_waypoints(
                    ORDER BY stage_index ASC""",
                 (session_id, quest_id, sub_obj_id),
             ).fetchall()
-        return [_hydrate_waypoint_row(r) for r in rows if r]
+        res = [_hydrate_waypoint_row(r) for r in rows if r]
+    if session_id and quest_id:
+        uow_cache_set(cache_key, uow_fast_copy(res))
+    return res
 
 
 def advance_waypoint(
@@ -538,35 +630,74 @@ def get_all_session_active_waypoints(
     preloaded_sched_ctx: dict[str, Any] | None = None,
 ) -> list[dict]:
     """Returns all 'active' waypoints across all quests in a session."""
-    with get_conn() as conn:
-        rows = conn.execute(
-            """SELECT qw.*, q.title as quest_title, q.quest_type, q.is_story_quest, q.sub_objectives_json,
-                      q.blueprint_id, q.client_npc, q.client_location,
-                      q.required_item as quest_required_item, q.required_item_count,
-                      q.reward_gold, q.strikes, q.max_strikes, q.resolution_approach, q.quest_notes,
-                      q.deadline_day, q.deadline_minute
-               FROM quest_waypoints qw
-               JOIN quests q ON qw.session_id = q.session_id AND qw.quest_id = q.quest_id
-               WHERE qw.session_id=? AND qw.status='active' AND q.status='Active'
-               ORDER BY qw.quest_id, qw.sub_obj_id, qw.stage_index""",
-            (session_id,),
-        ).fetchall()
-        row_dicts = [dict(r) for r in rows]
-        sched_ctx: dict[str, Any] = {}
-        if resolve_schedule and any(
-            rd.get("follow_npc_schedule") and rd.get("target_npc") for rd in row_dicts
-        ):
-            if preloaded_sched_ctx:
-                sched_ctx = preloaded_sched_ctx
-            else:
-                try:
-                    sched_ctx = _preload_waypoint_schedule_ctx(session_id)
-                    if preloaded_sched_ctx is not None and isinstance(sched_ctx, dict):
-                        preloaded_sched_ctx.update(sched_ctx)
-                except Exception:
-                    sched_ctx = {}
-        result = []
-        for d in row_dicts:
+    cache_key = (
+        ("all_active_waypoints", int(session_id or 0), bool(resolve_schedule))
+        if not preloaded_sched_ctx
+        else None
+    )
+    if cache_key is not None and session_id:
+        hit, cached = uow_cache_get(cache_key)
+        if hit:
+            return uow_fast_copy(cached)
+    raw_quests = _load_raw_session_quests(session_id) if session_id else []
+    active_quests_by_id = {
+        str(q.get("quest_id") or ""): q
+        for q in raw_quests
+        if str(q.get("status") or "") == "Active" and q.get("quest_id")
+    }
+    raw_wps = _load_raw_session_waypoints(session_id) if active_quests_by_id else []
+    row_dicts: list[dict[str, Any]] = []
+    for w in raw_wps:
+        if str(w.get("status") or "") != "active":
+            continue
+        q = active_quests_by_id.get(str(w.get("quest_id") or ""))
+        if not q:
+            continue
+        d = dict(w)
+        d.update({
+            "quest_title": q.get("title"),
+            "quest_type": q.get("quest_type"),
+            "is_story_quest": q.get("is_story_quest"),
+            "sub_objectives_json": q.get("sub_objectives_json"),
+            "blueprint_id": q.get("blueprint_id"),
+            "client_npc": q.get("client_npc"),
+            "client_location": q.get("client_location"),
+            "quest_required_item": q.get("required_item"),
+            "required_item_count": q.get("required_item_count"),
+            "reward_gold": q.get("reward_gold"),
+            "strikes": q.get("strikes"),
+            "max_strikes": q.get("max_strikes"),
+            "resolution_approach": q.get("resolution_approach"),
+            "quest_notes": q.get("quest_notes"),
+            "deadline_day": q.get("deadline_day"),
+            "deadline_minute": q.get("deadline_minute"),
+        })
+        row_dicts.append(d)
+    row_dicts.sort(
+        key=lambda d: (
+            str(d.get("quest_id") or ""),
+            0 if d.get("sub_obj_id") is None else 1,
+            int(d.get("sub_obj_id") or 0),
+            int(d.get("stage_index") or 0),
+        )
+    )
+    sched_ctx: dict[str, Any] = {}
+    if resolve_schedule and any(
+        rd.get("follow_npc_schedule") and rd.get("target_npc") for rd in row_dicts
+    ):
+        if preloaded_sched_ctx:
+            sched_ctx = preloaded_sched_ctx
+        else:
+            try:
+                sched_ctx = _preload_waypoint_schedule_ctx(session_id)
+                if preloaded_sched_ctx is not None and isinstance(sched_ctx, dict):
+                    preloaded_sched_ctx.update(sched_ctx)
+            except Exception:
+                sched_ctx = {}
+    result = []
+    unscheduled_result: list[dict] = []
+    for d in row_dicts:
+        if "valid_time_phases" not in d:
             try:
                 vp_raw = d.get("valid_time_phases_json") or "[]"
                 d["valid_time_phases"] = (
@@ -574,6 +705,7 @@ def get_all_session_active_waypoints(
                 )
             except Exception:
                 d["valid_time_phases"] = []
+        if "approaches" not in d:
             try:
                 appr_raw = d.get("approaches_json") or "[]"
                 d["approaches"] = (
@@ -581,59 +713,67 @@ def get_all_session_active_waypoints(
                 )
             except Exception:
                 d["approaches"] = []
-            if d.get("target_location"):
-                d["target_location"] = _normalize_loc_arrow(d["target_location"])
-            d["static_target_location"] = d.get("target_location", "")
-            if resolve_schedule and d.get("follow_npc_schedule") and d.get("target_npc"):
-                try:
-                    from mechanics.world.waypoints.matching import (
-                        resolve_effective_waypoint_location,
-                    )
+        if d.get("target_location"):
+            d["target_location"] = _normalize_loc_arrow(d["target_location"])
+        d["static_target_location"] = d.get("target_location", "")
+        d_pre = dict(d) if resolve_schedule else None
+        if resolve_schedule and d.get("follow_npc_schedule") and d.get("target_npc"):
+            try:
+                from mechanics.world.waypoints.matching import (
+                    resolve_effective_waypoint_location,
+                )
 
-                    eff_loc = resolve_effective_waypoint_location(
-                        session_id,
-                        d,
-                        session=sched_ctx.get("session"),
-                        session_time=sched_ctx.get("session_time"),
-                        contacts_cache=sched_ctx.get("contacts_cache"),
-                        roster_by_key=sched_ctx.get("roster_by_key"),
-                        nodes_by_id=sched_ctx.get("nodes_by_id"),
-                        active_events=sched_ctx.get("active_events"),
-                        primary_property=sched_ctx.get("primary_property"),
-                        primary_property_loaded=bool(
-                            sched_ctx.get("primary_property_loaded", False)
-                        ),
-                        contacts=sched_ctx.get("contacts"),
-                        person_ties=sched_ctx.get("person_ties"),
-                        active_commitments=sched_ctx.get("active_commitments"),
-                    )
-                    if eff_loc:
-                        d["live_scheduled_location"] = _normalize_loc_arrow(eff_loc)
-                        d["target_location"] = _normalize_loc_arrow(eff_loc)
-                except Exception:
-                    pass
-            so_json = d.get("sub_objectives_json")
-            sub_id = d.get("sub_obj_id")
-            if so_json and sub_id is not None:
-                try:
-                    sos = json.loads(so_json) if isinstance(so_json, str) else so_json
-                    if isinstance(sos, list):
-                        if any(
-                            isinstance(s, dict)
-                            and int(s.get("id", -1)) == int(sub_id)
-                            and (
-                                bool(s.get("completed"))
-                                or not bool(s.get("is_discovered", True))
-                                or str(s.get("status") or "active").lower()
-                                in ("completed", "failed", "bypassed", "locked_out")
-                            )
-                            for s in sos
-                        ):
-                            continue
-                except Exception:
-                    pass
-            result.append(d)
-        return result
+                eff_loc = resolve_effective_waypoint_location(
+                    session_id,
+                    d,
+                    session=sched_ctx.get("session"),
+                    session_time=sched_ctx.get("session_time"),
+                    contacts_cache=sched_ctx.get("contacts_cache"),
+                    roster_by_key=sched_ctx.get("roster_by_key"),
+                    nodes_by_id=sched_ctx.get("nodes_by_id"),
+                    active_events=sched_ctx.get("active_events"),
+                    primary_property=sched_ctx.get("primary_property"),
+                    primary_property_loaded=bool(
+                        sched_ctx.get("primary_property_loaded", False)
+                    ),
+                    contacts=sched_ctx.get("contacts"),
+                    person_ties=sched_ctx.get("person_ties"),
+                    active_commitments=sched_ctx.get("active_commitments"),
+                )
+                if eff_loc:
+                    d["live_scheduled_location"] = _normalize_loc_arrow(eff_loc)
+                    d["target_location"] = _normalize_loc_arrow(eff_loc)
+            except Exception:
+                pass
+        so_json = d.get("sub_objectives_json")
+        sub_id = d.get("sub_obj_id")
+        if so_json and sub_id is not None:
+            try:
+                sos = json.loads(so_json) if isinstance(so_json, str) else so_json
+                if isinstance(sos, list):
+                    if any(
+                        isinstance(s, dict)
+                        and int(s.get("id", -1)) == int(sub_id)
+                        and (
+                            bool(s.get("completed"))
+                            or not bool(s.get("is_discovered", True))
+                            or str(s.get("status") or "active").lower()
+                            in ("completed", "failed", "bypassed", "locked_out")
+                        )
+                        for s in sos
+                    ):
+                        continue
+            except Exception:
+                pass
+        result.append(d)
+        if resolve_schedule and d_pre is not None:
+            unscheduled_result.append(d_pre)
+    if session_id:
+        if resolve_schedule:
+            uow_cache_set(("all_active_waypoints", int(session_id), False), uow_fast_copy(unscheduled_result))
+        if cache_key is not None:
+            uow_cache_set(cache_key, uow_fast_copy(result))
+    return result
 
 
 def mark_sub_objective_completed_in_quest(session_id: int, quest_id: str, sub_obj_id: int):

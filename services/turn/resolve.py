@@ -6,14 +6,14 @@ import json
 import os
 import random
 import tempfile
-from character_data import XP_REWARDS
+from content.character_data import MAX_LEVEL, XP_PER_LEVEL, XP_REWARDS, xp_multiplier
 import db
 from db import adb
 import game_engine
 import llm_client
-import scenario_data
-from mechanics.combat.merchant import apply_merchant_encounter_result
-from mechanics.narrative.intent import is_movement_intent
+from content import scenario_data
+from mechanics.economy.merchant import apply_merchant_encounter_result
+from mechanics.narrative.scene.intent import is_movement_intent
 from services import crash_capture
 from typing import Any, Dict, List, Optional, Tuple
 from .models import TurnResponse, _BACKGROUND_TASKS, _callable_accepts_kwarg, _get_turn_service, _is_llm_unavailable_exception, log
@@ -62,7 +62,8 @@ def _flush_deferred_dossier_discoveries(session_id: int, actions: List[Any], tar
             except (ValueError, TypeError, KeyError) as _dd_err:
                 log.warning("Deferred dossier discovery write skipped (invalid entry): %s", _dd_err)
 
-async def _finalize_and_save_scene(
+def _commit_scene_in_active_uow(
+    *,
     session_id: int,
     session_obj: Dict[str, Any],
     outcome: Dict[str, Any],
@@ -70,8 +71,9 @@ async def _finalize_and_save_scene(
     history: List[Dict[str, Any]],
     mode: Optional[str] = None,
     is_retry: bool = False,
-) -> Tuple[str, str, List[Dict[str, Any]]]:
-    """Single source of truth for extracting, sanitizing, and persisting post-turn scene state."""
+    preloaded_extra: Optional[Dict[str, Any]] = None,
+) -> Tuple[str, str, List[Dict[str, Any]], bool, List[Any], Any]:
+    """Extract, sanitize, and persist post-turn scene state inside the caller's active UnitOfWork."""
     sess_dict = session_obj if isinstance(session_obj, dict) else {}
     raw_choices, next_narrative, scene_title, partner_arg, npcs_arg = game_engine.extract_scene_fields(
         outcome, session=sess_dict
@@ -84,47 +86,10 @@ async def _finalize_and_save_scene(
     effective_partner = sess_dict.get("dialogue_partner") if partner_arg is ... else partner_arg
     effective_npcs = sess_dict.get("current_npcs", []) if npcs_arg is None else npcs_arg
 
-    if isinstance(outcome, dict) and outcome.get("_hybrid_choices_built") and raw_choices:
-        cleaned_choices = list(raw_choices)
-    else:
-        cleaned_choices = await adb(
-            game_engine.sanitize_and_diversify_choices,
-            raw_choices,
-            scenario=sess_dict.get("scenario", "fantasy"),
-            location=(outcome.get("location") if isinstance(outcome, dict) else None) or sess_dict.get("current_location", ""),
-            char=dict(lead_char) if isinstance(lead_char, dict) else None,
-            dialogue_partner=effective_partner,
-            current_npcs=effective_npcs,
-            session_id=session_id,
-            departed_npcs=(
-                outcome.get("departed_characters") or outcome.get("departed_npcs")
-                if isinstance(outcome, dict)
-                else None
-            ),
-        )
-        cleaned_choices = list(cleaned_choices or [])
-
-    from mechanics.social.conversation_choices import (
+    from mechanics.social.conversation.conversation_choices import (
         ensure_active_dialogue_exit_choice,
         has_dialogue_exit_choice,
     )
-    had_exit_before = has_dialogue_exit_choice(cleaned_choices)
-    cleaned_choices = await adb(
-        ensure_active_dialogue_exit_choice,
-        cleaned_choices,
-        session=sess_dict,
-        partners=effective_partner,
-        outcome=outcome if isinstance(outcome, dict) else None,
-    )
-    if not had_exit_before and has_dialogue_exit_choice(cleaned_choices):
-        log.warning(
-            "Healed missing dialogue exit choice in _finalize_and_save_scene "
-            "(session_id=%s, partner=%r, hybrid_built=%r, pre_labels=%r)",
-            session_id,
-            effective_partner,
-            outcome.get("_hybrid_choices_built") if isinstance(outcome, dict) else None,
-            [c.get("label") for c in (raw_choices or []) if isinstance(c, dict)],
-        )
 
     _in_dlg_fin = bool(
         effective_partner
@@ -135,40 +100,119 @@ async def _finalize_and_save_scene(
         game_engine.get_active_enemies(outcome if isinstance(outcome, dict) else sess_dict)
         or game_engine.get_active_enemies(sess_dict)
     )
-    cleaned_choices = game_engine.order_choices_canonically(
-        cleaned_choices,
+    _hybrid_built = bool(isinstance(outcome, dict) and outcome.get("_hybrid_choices_built") and raw_choices)
+    _loc_arg = (outcome.get("location") if isinstance(outcome, dict) else None) or sess_dict.get("current_location", "")
+    _lead_char_dict = dict(lead_char) if isinstance(lead_char, dict) else None
+    _departed_arg = (
+        outcome.get("departed_characters") or outcome.get("departed_npcs")
+        if isinstance(outcome, dict)
+        else None
+    )
+    _outcome_dict = outcome if isinstance(outcome, dict) else None
+
+    if _outcome_dict is not None:
+        _outcome_dict["next_narrative"] = next_narrative
+        _outcome_dict["scene_title"] = scene_title
+
+    if _hybrid_built:
+        choices_local = list(raw_choices)
+    else:
+        choices_local = list(
+            game_engine.sanitize_and_diversify_choices(
+                raw_choices,
+                scenario=sess_dict.get("scenario", "fantasy"),
+                location=_loc_arg,
+                char=_lead_char_dict,
+                dialogue_partner=effective_partner,
+                current_npcs=effective_npcs,
+                session_id=session_id,
+                departed_npcs=_departed_arg,
+            )
+            or []
+        )
+    had_exit_before_local = has_dialogue_exit_choice(choices_local)
+    choices_local = ensure_active_dialogue_exit_choice(
+        choices_local,
+        session=sess_dict,
+        partners=effective_partner,
+        outcome=_outcome_dict,
+    )
+    healed_exit = (not had_exit_before_local) and has_dialogue_exit_choice(choices_local)
+    choices_local = game_engine.order_choices_canonically(
+        choices_local,
         in_dialogue=_in_dlg_fin,
         in_combat=_in_cbt_fin,
     )
 
-    if isinstance(outcome, dict):
-        outcome["next_narrative"] = next_narrative
-        outcome["scene_title"] = scene_title
+    if is_retry or mode == "sync":
+        db.clear_pending_picks(session_id)
+    elif mode in ("turn", "multi"):
+        db.advance_turn(session_id)
 
-    def _commit_scene_tx() -> None:
+    _save_scene_kwargs: Dict[str, Any] = {
+        "location": _outcome_dict.get("location") if _outcome_dict is not None else None,
+        "nearby_enemies": _outcome_dict.get("nearby_enemies") if _outcome_dict is not None else None,
+        "current_npcs": npcs_arg,
+        "dialogue_partner": partner_arg,
+        "current_node_id": _outcome_dict.get("current_node_id") if _outcome_dict is not None else None,
+        "focal_point": _outcome_dict.get("focal_point") if _outcome_dict is not None else None,
+        "combat_threat_ledger": _outcome_dict.get("combat_threat_ledger") if _outcome_dict is not None else None,
+        "combat_boss_telegraph": _outcome_dict.get("combat_boss_telegraph") if _outcome_dict is not None else None,
+    }
+    if preloaded_extra is not None and _callable_accepts_kwarg(db.save_session_scene, "preloaded_extra"):
+        _save_scene_kwargs["preloaded_extra"] = preloaded_extra
+    db.save_session_scene(
+        session_id,
+        scene_title,
+        next_narrative,
+        choices_local,
+        list(history or []),
+        **_save_scene_kwargs,
+    )
+    return (
+        scene_title,
+        next_narrative,
+        choices_local,
+        healed_exit,
+        [c.get("label") for c in (raw_choices or []) if isinstance(c, dict)] if healed_exit else [],
+        effective_partner,
+    )
+
+
+async def _finalize_and_save_scene(
+    session_id: int,
+    session_obj: Dict[str, Any],
+    outcome: Dict[str, Any],
+    lead_char: Optional[Dict[str, Any]],
+    history: List[Dict[str, Any]],
+    mode: Optional[str] = None,
+    is_retry: bool = False,
+) -> Tuple[str, str, List[Dict[str, Any]]]:
+    """Single source of truth for extracting, sanitizing, and persisting post-turn scene state."""
+    def _finalize_and_commit_scene_sync() -> Tuple[str, str, List[Dict[str, Any]], bool, List[Any], Any]:
         with db.UnitOfWork():
-            if is_retry or mode == "sync":
-                db.clear_pending_picks(session_id)
-            elif mode in ("turn", "multi"):
-                db.advance_turn(session_id)
-
-            db.save_session_scene(
-                session_id,
-                scene_title,
-                next_narrative,
-                cleaned_choices,
-                list(history or []),
-                location=outcome.get("location") if isinstance(outcome, dict) else None,
-                nearby_enemies=outcome.get("nearby_enemies") if isinstance(outcome, dict) else None,
-                current_npcs=npcs_arg,
-                dialogue_partner=partner_arg,
-                current_node_id=outcome.get("current_node_id") if isinstance(outcome, dict) else None,
-                focal_point=outcome.get("focal_point") if isinstance(outcome, dict) else None,
-                combat_threat_ledger=outcome.get("combat_threat_ledger") if isinstance(outcome, dict) else None,
-                combat_boss_telegraph=outcome.get("combat_boss_telegraph") if isinstance(outcome, dict) else None,
+            return _commit_scene_in_active_uow(
+                session_id=session_id,
+                session_obj=session_obj,
+                outcome=outcome,
+                lead_char=lead_char,
+                history=history,
+                mode=mode,
+                is_retry=is_retry,
             )
 
-    await adb(_commit_scene_tx)
+    scene_title, next_narrative, cleaned_choices, healed_exit_choice, pre_labels_for_log, effective_partner = await adb(
+        _finalize_and_commit_scene_sync
+    )
+    if healed_exit_choice:
+        log.warning(
+            "Healed missing dialogue exit choice in _finalize_and_save_scene "
+            "(session_id=%s, partner=%r, hybrid_built=%r, pre_labels=%r)",
+            session_id,
+            effective_partner,
+            outcome.get("_hybrid_choices_built") if isinstance(outcome, dict) else None,
+            pre_labels_for_log,
+        )
     try:
         from services.examine_service import invalidate_examine_cache
         invalidate_examine_cache(int(session_id))
@@ -351,12 +395,9 @@ async def _resolve_action_inner(
     """
     Unifies the turn resolution process across Discord and Web API using non-blocking DB access.
     """
-    session, party = await adb(db.preload_turn_party_bundle, session_id)
-    if not session:
-        raise ValueError(f"Session {session_id} not found")
-
     import dataclasses
-    from skill_check import CheckResult as _SkillCheckResult
+    import uuid
+    from mechanics.system.skill_check import CheckResult as _SkillCheckResult
 
     def _json_pick_default(obj: Any) -> Any:
         if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
@@ -385,46 +426,6 @@ async def _resolve_action_inner(
             st_out["check"] = _rehydrate_check_obj(st_out["check"], int(act_obj.get("requirement") or 10))
         return act_obj
 
-    sync_picks_rollback_json: Optional[str] = None
-    if actions is not None:
-        actions = [_rehydrate_action_dict(a) for a in list(actions)]
-        if actions and not action:
-            action = actions[0]
-        mp_already_spent = {
-            (a.get("user_id") or (a.get("char") or {}).get("user_id", user_id)): a.get("mp_spent", 0)
-            for a in actions
-            if isinstance(a, dict) and a.get("_mp_already_deducted")
-        }
-        if mode == "sync":
-            sync_picks_rollback_json = json.dumps(session.get("pending_picks") or {}, default=_json_pick_default)
-            await adb(db.update_session, session_id, pending_picks_json="{}")
-    elif mode == "sync" and len(party) > 1:
-        picks = session.get("pending_picks", {})
-        picks[str(user_id)] = action
-        serialized_picks = json.dumps(picks, default=_json_pick_default)
-        await adb(db.update_session, session_id, pending_picks_json=serialized_picks)
-
-        if len(picks) < len(party):
-            raise ValueError("waiting_for_party")
-
-        # Everyone locked in
-        sync_picks_rollback_json = serialized_picks
-        actions = [_rehydrate_action_dict(a) for a in picks.values()]
-        mp_already_spent = {
-            (a.get("user_id") or (a.get("char") or {}).get("user_id", user_id)): a.get("mp_spent", 0)
-            for a in actions
-            if a.get("_mp_already_deducted")
-        }
-        await adb(db.update_session, session_id, pending_picks_json="{}")
-    else:
-        actions = [_rehydrate_action_dict(action)]
-        mp_already_spent = (
-            {user_id: action.get("mp_spent", 0)}
-            if action.get("_mp_already_deducted")
-            else {}
-        )
-
-    # Serialize action helper
     def _serialize_action(a):
         c = a.get("check")
         check_dict = None
@@ -485,6 +486,8 @@ async def _resolve_action_inner(
             "clue_pair_ids": list(a.get("clue_pair_ids") or []),
             "active_recall": a.get("active_recall"),
             "_deferred_dossier_discoveries": list(a.get("_deferred_dossier_discoveries") or []),
+            "_child_romance_blocked": bool(a.get("_child_romance_blocked", False)),
+            "_child_romance_blocked_npc": str(a.get("_child_romance_blocked_npc") or ""),
             "is_stealth": a.get("is_stealth", False),
             "stance": a.get("stance", "normal"),
             "stealth_state": a.get("stealth_state"),
@@ -494,156 +497,410 @@ async def _resolve_action_inner(
             } if isinstance(a.get("stealth_outcome"), dict) else None,
         }
 
-    import uuid
-    turn_id = str(uuid.uuid4())
-    prev_st_rollback = None
-    for a in actions:
-        if isinstance(a, dict) and isinstance(a.get("_prev_stealth_state"), dict) and prev_st_rollback is None:
-            prev_st_rollback = a.get("_prev_stealth_state")
-        if isinstance(a, dict) and isinstance(a.get("stealth_state"), dict):
-            session["stealth_state"] = copy.deepcopy(a["stealth_state"])
-    # Compute 1-based monotonic gameplay turn number before snapshot & resolve_turn
-    _hist_actions_cnt = sum(
-        1 for _h in (session.get("history") or [])
-        if not (isinstance(_h, dict) and _h.get("type") == "scene")
-    )
-    pre_turn_count_val = int(session.get("turn_count") or 0)
-    pre_turn_history_snapshot = copy.deepcopy(list(session.get("history") or []))
-    target_turn = max(pre_turn_count_val, _hist_actions_cnt) + 1
-    pre_turn_daily_incursions_snapshot = copy.deepcopy(
-        session.get("daily_incursions") if "daily_incursions" in session else session.get("daily_breaches")
-    )
-    # Snapshot every tracked key unconditionally (None when absent) so a hard failure on the FIRST turn
-    # that creates one of these keys clears it on rollback instead of committing partial anomaly state.
-    pre_turn_anomaly_extra_snapshot = {
-        _ek: copy.deepcopy(session.get(_ek))
-        for _ek in (
-            "anomaly_field_log",
-            "retired_folklore_ids",
-            "folklore_cooldowns",
-            "contained_anomalies_log",
-            "anomalous_vault_log",
-            "anomalous_vault_requisitions",
-            "anomalous_faction_state",
-            "last_school_hours_incident_day",
-            "dialogue_partners",
-            "folklore_villager_roster",
-            "folklore_roster_pc_bucket",
-            "folklore_free_tokens_granted",
-            "leyline_spirit_passage_unlocked",
-            "leyline_unlocked_turn",
-            "leyline_unlock_reason",
-            "prompt_epoch",
-            "_just_advanced_quest_ids",
+    def _build_pre_turn_snapshot_bundle(
+        sess_obj: Dict[str, Any],
+        party_obj: list,
+        acts: List[Dict[str, Any]],
+        t_id: str,
+        prev_st_rb: Any,
+    ) -> Dict[str, Any]:
+        hist_actions_cnt = sum(
+            1 for _h in (sess_obj.get("history") or [])
+            if not (isinstance(_h, dict) and _h.get("type") == "scene")
         )
-    }
-    pre_turn_dialogue_partner = session.get("dialogue_partner")
-
-    pre_turn_char_status_effects: Dict[int, list] = {}
-    for _p_entry in (party or []):
-        _p_char = _p_entry[0] if isinstance(_p_entry, (tuple, list)) and _p_entry else _p_entry
-        if isinstance(_p_char, dict) and _p_char.get("user_id"):
-            try:
-                pre_turn_char_status_effects[int(_p_char["user_id"])] = copy.deepcopy(
-                    list(_p_char.get("status_effects") or [])
-                )
-            except Exception:
-                pass
-
-    snapshot = {
-        "turn_id": turn_id,
-        "status": "pending",
-        "target_turn": target_turn,
-        "fallback_reason": None,
-        "retry_attempts": 0,
-        "mode": mode,
-        "actions": [_serialize_action(a) for a in actions],
-        "pre_turn": {
-            "pre_turn_count": pre_turn_count_val,
-            "location": session.get("current_location", ""),
-            "current_node_id": session.get("current_node_id", ""),
-            "focal_point": session.get("focal_point", ""),
-            "scene_stage_state": copy.deepcopy(session.get("scene_stage_state") or {}),
-            "node_props_state": {},
-            "waiting_outside_companions": copy.deepcopy(list(session.get("waiting_outside_companions") or [])),
-            "narrative": session.get("narrative", ""),
-            "scene_title": session.get("scene_title", ""),
-            "npcs": copy.deepcopy(list(session.get("current_npcs") or [])),
-            "party_npcs": copy.deepcopy(list(session.get("party_npcs") or [])),
-            "enemies": copy.deepcopy(list(session.get("nearby_enemies") or [])),
-            "combat_threat_ledger": copy.deepcopy(session.get("combat_threat_ledger") or {}),
-            "combat_boss_telegraph": copy.deepcopy(session.get("combat_boss_telegraph") or {}),
-            "char_status_effects": {str(k): copy.deepcopy(v) for k, v in pre_turn_char_status_effects.items()},
-            "daily_incursions": copy.deepcopy(pre_turn_daily_incursions_snapshot),
-            "stealth_state": prev_st_rollback,
-            "player_resonance_pips": (
-                copy.deepcopy(session["player_resonance_pips"])
-                if isinstance(session.get("player_resonance_pips"), dict)
-                else int(session.get("player_resonance_pips") or 0)
-            ),
-            "telemetry_calibrations_used": copy.deepcopy(session.get("telemetry_calibrations_used") or {}),
-            "event_pity_counter": float(session.get("event_pity_counter") or 0.0),
-            "rumor_pity_counter": float(session.get("rumor_pity_counter") or 0.0),
-            "minor_event_pity_counter": float(session.get("minor_event_pity_counter") or 0.0),
-            "anomalous_faction_state": copy.deepcopy(session.get("anomalous_faction_state")),
-            "etiquette_strikes": copy.deepcopy(session.get("etiquette_strikes") or {}),
-            "party_factions": {
-                int(c["user_id"]): {
-                    "joined_faction_id": c.get("joined_faction_id"),
-                    "joined_faction_name": c.get("joined_faction_name"),
-                    "faction_rank": int(c.get("faction_rank") or 0),
-                    "faction_title": str(c.get("faction_title") or ""),
-                }
-                for c, _ in (party or [])
-                if isinstance(c, dict) and c.get("user_id")
+        pt_count_val = int(sess_obj.get("turn_count") or 0)
+        pt_hist_snap = copy.deepcopy(list(sess_obj.get("history") or []))
+        tgt_turn = max(pt_count_val, hist_actions_cnt) + 1
+        pt_daily_incursions_snap = copy.deepcopy(
+            sess_obj.get("daily_incursions") if "daily_incursions" in sess_obj else sess_obj.get("daily_breaches")
+        )
+        pt_anom_extra_snap = {
+            _ek: copy.deepcopy(sess_obj.get(_ek))
+            for _ek in (
+                "anomaly_field_log",
+                "retired_folklore_ids",
+                "folklore_cooldowns",
+                "contained_anomalies_log",
+                "anomalous_vault_log",
+                "anomalous_vault_requisitions",
+                "anomalous_faction_state",
+                "last_school_hours_incident_day",
+                "dialogue_partners",
+                "folklore_villager_roster",
+                "folklore_roster_pc_bucket",
+                "folklore_free_tokens_granted",
+                "leyline_spirit_passage_unlocked",
+                "leyline_unlocked_turn",
+                "leyline_unlock_reason",
+                "prompt_epoch",
+                "_just_advanced_quest_ids",
+            )
+        }
+        pt_dlg_partner = sess_obj.get("dialogue_partner")
+        pt_char_se: Dict[int, list] = {}
+        for _p_entry in (party_obj or []):
+            _p_char = _p_entry[0] if isinstance(_p_entry, (tuple, list)) and _p_entry else _p_entry
+            if isinstance(_p_char, dict) and _p_char.get("user_id"):
+                try:
+                    pt_char_se[int(_p_char["user_id"])] = copy.deepcopy(
+                        list(_p_char.get("status_effects") or [])
+                    )
+                except Exception:
+                    pass
+        snap_obj = {
+            "turn_id": t_id,
+            "status": "pending",
+            "target_turn": tgt_turn,
+            "fallback_reason": None,
+            "retry_attempts": 0,
+            "mode": mode,
+            "actions": [_serialize_action(a) for a in acts],
+            "pre_turn": {
+                "pre_turn_count": pt_count_val,
+                "location": sess_obj.get("current_location", ""),
+                "current_node_id": sess_obj.get("current_node_id", ""),
+                "focal_point": sess_obj.get("focal_point", ""),
+                "scene_stage_state": copy.deepcopy(sess_obj.get("scene_stage_state") or {}),
+                "node_props_state": {},
+                "waiting_outside_companions": copy.deepcopy(list(sess_obj.get("waiting_outside_companions") or [])),
+                "narrative": sess_obj.get("narrative", ""),
+                "scene_title": sess_obj.get("scene_title", ""),
+                "npcs": copy.deepcopy(list(sess_obj.get("current_npcs") or [])),
+                "party_npcs": copy.deepcopy(list(sess_obj.get("party_npcs") or [])),
+                "enemies": copy.deepcopy(list(sess_obj.get("nearby_enemies") or [])),
+                "combat_threat_ledger": copy.deepcopy(sess_obj.get("combat_threat_ledger") or {}),
+                "combat_boss_telegraph": copy.deepcopy(sess_obj.get("combat_boss_telegraph") or {}),
+                "char_status_effects": {str(k): copy.deepcopy(v) for k, v in pt_char_se.items()},
+                "daily_incursions": copy.deepcopy(pt_daily_incursions_snap),
+                "stealth_state": prev_st_rb,
+                "player_resonance_pips": (
+                    copy.deepcopy(sess_obj["player_resonance_pips"])
+                    if isinstance(sess_obj.get("player_resonance_pips"), dict)
+                    else int(sess_obj.get("player_resonance_pips") or 0)
+                ),
+                "telemetry_calibrations_used": copy.deepcopy(sess_obj.get("telemetry_calibrations_used") or {}),
+                "event_pity_counter": float(sess_obj.get("event_pity_counter") or 0.0),
+                "rumor_pity_counter": float(sess_obj.get("rumor_pity_counter") or 0.0),
+                "minor_event_pity_counter": float(sess_obj.get("minor_event_pity_counter") or 0.0),
+                "anomalous_faction_state": copy.deepcopy(sess_obj.get("anomalous_faction_state")),
+                "etiquette_strikes": copy.deepcopy(sess_obj.get("etiquette_strikes") or {}),
+                "party_factions": {
+                    int(c["user_id"]): {
+                        "joined_faction_id": c.get("joined_faction_id"),
+                        "joined_faction_name": c.get("joined_faction_name"),
+                        "faction_rank": int(c.get("faction_rank") or 0),
+                        "faction_title": str(c.get("faction_title") or ""),
+                    }
+                    for c, _ in (party_obj or [])
+                    if isinstance(c, dict) and c.get("user_id")
+                },
             },
-        },
-        "applied": {}
-    }
-    def _pre_turn_setup_bundle() -> dict[str, Any]:
-        with db.UnitOfWork():
-            pre_nids: set[str] = set()
-            if session.get("current_node_id"):
-                pre_nids.add(str(session["current_node_id"]).strip())
-            for _pa_snap in (actions or []):
-                if isinstance(_pa_snap, dict) and _pa_snap.get("target_node_id"):
-                    pre_nids.add(str(_pa_snap["target_node_id"]).strip())
-            if pre_nids:
-                snapshot["pre_turn"]["node_props_state"] = {
-                    _snid: db.get_world_node_props_state(session_id, _snid)
-                    for _snid in pre_nids
-                    if _snid
-                }
-            db.set_turn_snapshot(session_id, snapshot)
-            we_snap_res: dict[str, Any] = {}
-            try:
-                we_snap_res = db.get_world_events_snapshot(session_id) or {}
-            except Exception:
-                we_snap_res = {}
-            try:
-                db.snapshot_session_physical_state_for_turn(session_id, pre_turn_count_val)
-                db.snapshot_session_social_state_for_turn(session_id, pre_turn_count_val)
-                db.save_contract_turn_snapshot(session_id, pre_turn_count_val)
-            except Exception as _ps_pre_err:
-                log.warning("Pre-turn physical/social snapshot failed (non-fatal): %s", _ps_pre_err)
-            return we_snap_res
+            "applied": {},
+        }
+        return {
+            "pre_turn_count_val": pt_count_val,
+            "pre_turn_history_snapshot": pt_hist_snap,
+            "target_turn": tgt_turn,
+            "pre_turn_daily_incursions_snapshot": pt_daily_incursions_snap,
+            "pre_turn_anomaly_extra_snapshot": pt_anom_extra_snap,
+            "pre_turn_dialogue_partner": pt_dlg_partner,
+            "pre_turn_char_status_effects": pt_char_se,
+            "snapshot": snap_obj,
+        }
 
-    we_snap = await adb(_pre_turn_setup_bundle)
-    if isinstance(session, dict):
-        session["_target_turn"] = target_turn
-        session["_just_advanced_quest_ids"] = []
-        session["_world_events_snapshot"] = dict(we_snap or {})
-        # Per-turn hierarchy caches are rebuilt by context.py; never let a previous turn's copy leak in.
-        session.pop("_cached_factions", None)
-        session.pop("_room_hierarchy_cache", None)
-    turn_ctx = game_engine.TurnExecutionContext(session_id, session, party=party, actions=actions)
-    turn_ctx.clock.target_turn = target_turn
-    turn_ctx.world_stage.world_events_snapshot = dict(we_snap or {})
-    turn_ctx.world_stage.just_advanced_quest_ids = []
+    def _run_pre_turn_setup_ops(
+        sess_obj: Dict[str, Any],
+        acts: List[Dict[str, Any]],
+        snap_obj: Dict[str, Any],
+        pt_count_val: int,
+    ) -> dict[str, Any]:
+        pre_nids: set[str] = set()
+        if sess_obj.get("current_node_id"):
+            pre_nids.add(str(sess_obj["current_node_id"]).strip())
+        for _pa_snap in (acts or []):
+            if isinstance(_pa_snap, dict) and _pa_snap.get("target_node_id"):
+                pre_nids.add(str(_pa_snap["target_node_id"]).strip())
+        if pre_nids:
+            snap_obj["pre_turn"]["node_props_state"] = {
+                _snid: db.get_world_node_props_state(session_id, _snid)
+                for _snid in pre_nids
+                if _snid
+            }
+        we_snap_res: dict[str, Any] = {}
+        try:
+            we_snap_res = db.get_world_events_snapshot(session_id) or {}
+        except Exception:
+            we_snap_res = {}
+        try:
+            db.save_contract_turn_snapshot(session_id, pt_count_val)
+            db.snapshot_session_physical_state_for_turn(session_id, pt_count_val)
+            db.snapshot_session_social_state_for_turn(session_id, pt_count_val)
+        except Exception as _ps_pre_err:
+            log.warning("Pre-turn physical/social snapshot failed (non-fatal): %s", _ps_pre_err)
+        db.set_turn_snapshot(session_id, snap_obj)
+        return we_snap_res
 
-    pre_turn_nearby_enemies_snapshot = copy.deepcopy(list(session.get("nearby_enemies") or []))
-    pre_turn_had_threat_ledger = isinstance(session, dict) and "combat_threat_ledger" in session
-    pre_turn_had_boss_telegraph = isinstance(session, dict) and "combat_boss_telegraph" in session
+    turn_id = str(uuid.uuid4())
+    sync_picks_rollback_json: Optional[str] = None
+    _pre_resolved_state: Any = None
+    _pre_resolved_ctx: Any = None
+    _pre_turn_err: Optional[BaseException] = None
+
+    if mode != "sync":
+        def _preload_and_setup_pre_turn_sync():
+            with db.UnitOfWork() as uow_conn:
+                sess_local, party_local = db.preload_turn_party_bundle(session_id)
+                if not sess_local:
+                    raise ValueError(f"Session {session_id} not found")
+                act_local = action
+                if actions is not None:
+                    acts_local = [_rehydrate_action_dict(a) for a in list(actions)]
+                    if acts_local and not act_local:
+                        act_local = acts_local[0]
+                    mp_local = {
+                        (a.get("user_id") or (a.get("char") or {}).get("user_id", user_id)): a.get("mp_spent", 0)
+                        for a in acts_local
+                        if isinstance(a, dict) and a.get("_mp_already_deducted")
+                    }
+                else:
+                    acts_local = [_rehydrate_action_dict(act_local)]
+                    mp_local = (
+                        {user_id: act_local.get("mp_spent", 0)}
+                        if isinstance(act_local, dict) and act_local.get("_mp_already_deducted")
+                        else {}
+                    )
+                prev_st_rb_local = None
+                for a in acts_local:
+                    if isinstance(a, dict) and isinstance(a.get("_prev_stealth_state"), dict) and prev_st_rb_local is None:
+                        prev_st_rb_local = a.get("_prev_stealth_state")
+                    if isinstance(a, dict) and isinstance(a.get("stealth_state"), dict):
+                        sess_local["stealth_state"] = copy.deepcopy(a["stealth_state"])
+                meta_local = _build_pre_turn_snapshot_bundle(
+                    sess_local, party_local, acts_local, turn_id, prev_st_rb_local
+                )
+                pre_nb_snap_local = copy.deepcopy(list(sess_local.get("nearby_enemies") or []))
+                pre_had_tl_local = isinstance(sess_local, dict) and "combat_threat_ledger" in sess_local
+                pre_had_bt_local = isinstance(sess_local, dict) and "combat_boss_telegraph" in sess_local
+
+                snap_obj_local = meta_local["snapshot"]
+                pt_count_local = meta_local["pre_turn_count_val"]
+                pre_nids: set[str] = set()
+                if sess_local.get("current_node_id"):
+                    pre_nids.add(str(sess_local["current_node_id"]).strip())
+                for _pa_snap in (acts_local or []):
+                    if isinstance(_pa_snap, dict) and _pa_snap.get("target_node_id"):
+                        pre_nids.add(str(_pa_snap["target_node_id"]).strip())
+                if pre_nids:
+                    snap_obj_local["pre_turn"]["node_props_state"] = {
+                        _snid: db.get_world_node_props_state(session_id, _snid)
+                        for _snid in pre_nids
+                        if _snid
+                    }
+                we_local: dict[str, Any] = {}
+                try:
+                    we_local = db.get_world_events_snapshot(session_id) or {}
+                except Exception:
+                    we_local = {}
+
+                from db.characters.contracts import _load_raw_session_contracts, _load_raw_session_grudges
+                from mechanics.characters.physical_state.garments_db import (
+                    _load_raw_actor_garments,
+                    _load_raw_actor_physical_states,
+                )
+
+                _pre_c = _load_raw_session_contracts(session_id, conn=uow_conn)
+                _pre_g = _load_raw_session_grudges(session_id, conn=uow_conn)
+                _pre_ps = _load_raw_actor_physical_states(session_id, conn=uow_conn)
+                _pre_pg = _load_raw_actor_garments(session_id, conn=uow_conn)
+                _, _pre_ps_room_json = db.uow_cache_get(
+                    ("session_physical_state_json", int(session_id)), conn=uow_conn
+                )
+
+                sess_local["_target_turn"] = meta_local["target_turn"]
+                sess_local["_just_advanced_quest_ids"] = []
+                sess_local["_world_events_snapshot"] = dict(we_local)
+                sess_local.pop("_cached_factions", None)
+                sess_local.pop("_room_hierarchy_cache", None)
+                turn_ctx_local = game_engine.TurnExecutionContext(
+                    session_id, sess_local, party=party_local, actions=acts_local
+                )
+                turn_ctx_local.clock.target_turn = meta_local["target_turn"]
+                turn_ctx_local.world_stage.world_events_snapshot = dict(we_local)
+                turn_ctx_local.world_stage.just_advanced_quest_ids = []
+
+                import game_engine.turn.core as _gt_core
+
+                _has_prop_buy = any(
+                    isinstance(_pa, dict) and str(_pa.get("intent") or "").strip().lower() == "property_purchase"
+                    for _pa in acts_local
+                )
+                _can_merge_pre_turn = (
+                    not _has_prop_buy
+                    and _callable_accepts_kwarg(game_engine.resolve_turn, "pre_state")
+                    and getattr(_gt_core.run_pre_turn_phase, "__module__", "") == "game_engine.turn.pre_turn"
+                )
+
+                pre_state_local: Any = None
+                pre_turn_err_local: Optional[BaseException] = None
+                if _can_merge_pre_turn:
+                    from game_engine.turn.pre_turn import _run_pre_turn_phase_impl
+                    try:
+                        with db.savepoint(uow_conn, "sp_merged_pre_turn"):
+                            pre_state_local = _run_pre_turn_phase_impl(
+                                sess_local,
+                                party_local,
+                                acts_local,
+                                is_retry=False,
+                                ctx=turn_ctx_local,
+                            )
+                    except BaseException as _pt_exc:
+                        if not isinstance(_pt_exc, Exception):
+                            raise
+                        pre_turn_err_local = _pt_exc
+                        sess_local.pop("_ctx", None)
+
+                try:
+                    _sct_kw: Dict[str, Any] = {}
+                    if _callable_accepts_kwarg(db.save_contract_turn_snapshot, "preloaded_contracts"):
+                        _sct_kw["preloaded_contracts"] = _pre_c
+                        _sct_kw["preloaded_grudges"] = _pre_g
+                    db.save_contract_turn_snapshot(session_id, pt_count_local, **_sct_kw)
+
+                    _spt_kw: Dict[str, Any] = {}
+                    if _callable_accepts_kwarg(db.snapshot_session_physical_state_for_turn, "preloaded_states"):
+                        _spt_kw["preloaded_states"] = _pre_ps
+                        _spt_kw["preloaded_garments"] = _pre_pg
+                    if isinstance(_pre_ps_room_json, str) and _callable_accepts_kwarg(
+                        db.snapshot_session_physical_state_for_turn, "preloaded_room_meta_json"
+                    ):
+                        _spt_kw["preloaded_room_meta_json"] = _pre_ps_room_json
+                    db.snapshot_session_physical_state_for_turn(session_id, pt_count_local, **_spt_kw)
+                    db.snapshot_session_social_state_for_turn(session_id, pt_count_local)
+                except Exception as _ps_pre_err:
+                    log.warning("Pre-turn physical/social snapshot failed (non-fatal): %s", _ps_pre_err)
+                db.set_turn_snapshot(session_id, snap_obj_local)
+
+                return (
+                    sess_local,
+                    party_local,
+                    acts_local,
+                    act_local,
+                    mp_local,
+                    prev_st_rb_local,
+                    meta_local,
+                    we_local,
+                    turn_ctx_local,
+                    pre_state_local,
+                    pre_turn_err_local,
+                    pre_nb_snap_local,
+                    pre_had_tl_local,
+                    pre_had_bt_local,
+                )
+
+        (
+            session,
+            party,
+            actions,
+            action,
+            mp_already_spent,
+            prev_st_rollback,
+            _pre_meta,
+            we_snap,
+            _pre_resolved_ctx,
+            _pre_resolved_state,
+            _pre_turn_err,
+            pre_turn_nearby_enemies_snapshot,
+            pre_turn_had_threat_ledger,
+            pre_turn_had_boss_telegraph,
+        ) = await adb(_preload_and_setup_pre_turn_sync)
+        pre_turn_count_val = _pre_meta["pre_turn_count_val"]
+        pre_turn_history_snapshot = _pre_meta["pre_turn_history_snapshot"]
+        target_turn = _pre_meta["target_turn"]
+        pre_turn_daily_incursions_snapshot = _pre_meta["pre_turn_daily_incursions_snapshot"]
+        pre_turn_anomaly_extra_snapshot = _pre_meta["pre_turn_anomaly_extra_snapshot"]
+        pre_turn_dialogue_partner = _pre_meta["pre_turn_dialogue_partner"]
+        pre_turn_char_status_effects = _pre_meta["pre_turn_char_status_effects"]
+        snapshot = _pre_meta["snapshot"]
+        turn_ctx = _pre_resolved_ctx
+    else:
+        session, party = await adb(db.preload_turn_party_bundle, session_id)
+        if not session:
+            raise ValueError(f"Session {session_id} not found")
+
+        if actions is not None:
+            actions = [_rehydrate_action_dict(a) for a in list(actions)]
+            if actions and not action:
+                action = actions[0]
+            mp_already_spent = {
+                (a.get("user_id") or (a.get("char") or {}).get("user_id", user_id)): a.get("mp_spent", 0)
+                for a in actions
+                if isinstance(a, dict) and a.get("_mp_already_deducted")
+            }
+            sync_picks_rollback_json = json.dumps(session.get("pending_picks") or {}, default=_json_pick_default)
+            await adb(db.update_session, session_id, pending_picks_json="{}")
+        elif len(party) > 1:
+            picks = session.get("pending_picks", {})
+            picks[str(user_id)] = action
+            serialized_picks = json.dumps(picks, default=_json_pick_default)
+            await adb(db.update_session, session_id, pending_picks_json=serialized_picks)
+
+            if len(picks) < len(party):
+                raise ValueError("waiting_for_party")
+
+            # Everyone locked in
+            sync_picks_rollback_json = serialized_picks
+            actions = [_rehydrate_action_dict(a) for a in picks.values()]
+            mp_already_spent = {
+                (a.get("user_id") or (a.get("char") or {}).get("user_id", user_id)): a.get("mp_spent", 0)
+                for a in actions
+                if a.get("_mp_already_deducted")
+            }
+            await adb(db.update_session, session_id, pending_picks_json="{}")
+        else:
+            actions = [_rehydrate_action_dict(action)]
+            mp_already_spent = (
+                {user_id: action.get("mp_spent", 0)}
+                if action.get("_mp_already_deducted")
+                else {}
+            )
+
+        prev_st_rollback = None
+        for a in actions:
+            if isinstance(a, dict) and isinstance(a.get("_prev_stealth_state"), dict) and prev_st_rollback is None:
+                prev_st_rollback = a.get("_prev_stealth_state")
+            if isinstance(a, dict) and isinstance(a.get("stealth_state"), dict):
+                session["stealth_state"] = copy.deepcopy(a["stealth_state"])
+
+        _pre_meta = _build_pre_turn_snapshot_bundle(session, party, actions, turn_id, prev_st_rollback)
+        pre_turn_count_val = _pre_meta["pre_turn_count_val"]
+        pre_turn_history_snapshot = _pre_meta["pre_turn_history_snapshot"]
+        target_turn = _pre_meta["target_turn"]
+        pre_turn_daily_incursions_snapshot = _pre_meta["pre_turn_daily_incursions_snapshot"]
+        pre_turn_anomaly_extra_snapshot = _pre_meta["pre_turn_anomaly_extra_snapshot"]
+        pre_turn_dialogue_partner = _pre_meta["pre_turn_dialogue_partner"]
+        pre_turn_char_status_effects = _pre_meta["pre_turn_char_status_effects"]
+        snapshot = _pre_meta["snapshot"]
+
+        def _pre_turn_setup_bundle() -> dict[str, Any]:
+            with db.UnitOfWork():
+                return _run_pre_turn_setup_ops(session, actions, snapshot, pre_turn_count_val)
+
+        we_snap = await adb(_pre_turn_setup_bundle)
+        if isinstance(session, dict):
+            session["_target_turn"] = target_turn
+            session["_just_advanced_quest_ids"] = []
+            session["_world_events_snapshot"] = dict(we_snap or {})
+            # Per-turn hierarchy caches are rebuilt by context.py; never let a previous turn's copy leak in.
+            session.pop("_cached_factions", None)
+            session.pop("_room_hierarchy_cache", None)
+        turn_ctx = game_engine.TurnExecutionContext(session_id, session, party=party, actions=actions)
+        turn_ctx.clock.target_turn = target_turn
+        turn_ctx.world_stage.world_events_snapshot = dict(we_snap or {})
+        turn_ctx.world_stage.just_advanced_quest_ids = []
+
+        pre_turn_nearby_enemies_snapshot = copy.deepcopy(list(session.get("nearby_enemies") or []))
+        pre_turn_had_threat_ledger = isinstance(session, dict) and "combat_threat_ledger" in session
+        pre_turn_had_boss_telegraph = isinstance(session, dict) and "combat_boss_telegraph" in session
 
     async def _rollback_turn_failure(err: BaseException) -> None:
         if isinstance(session, dict):
@@ -754,6 +1011,8 @@ async def _resolve_action_inner(
 
     # Resolve the turn with the LLM — resolve_turn now always returns a dict
     try:
+        if _pre_turn_err is not None:
+            raise _pre_turn_err
         for _pa in actions:
             if isinstance(_pa, dict) and str(_pa.get("intent") or "").strip().lower() == "property_purchase":
                 _p_uid = int(_pa.get("user_id") or (_pa.get("char") or {}).get("user_id") or user_id)
@@ -784,49 +1043,11 @@ async def _resolve_action_inner(
         resolve_kwargs: Dict[str, Any] = {"stream_callback": stream_callback}
         if _callable_accepts_kwarg(game_engine.resolve_turn, "ctx"):
             resolve_kwargs["ctx"] = turn_ctx
-        outcome = await game_engine.resolve_turn(
-            session,
-            party,
-            actions,
-            **resolve_kwargs,
-        )
-        if isinstance(outcome, dict) and isinstance(session, dict) and "stealth_state" not in outcome:
-            outcome["stealth_state"] = session.get("stealth_state")
+        if _pre_resolved_state is not None and _callable_accepts_kwarg(game_engine.resolve_turn, "pre_state"):
+            resolve_kwargs["pre_state"] = _pre_resolved_state
     except BaseException as e:
         await _get_turn_service()._await_uninterruptible(_rollback_turn_failure(e), reraise_cancel=False)
         raise e
-
-    if isinstance(outcome, dict):
-        outcome["_target_turn"] = target_turn
-
-    # Apply mechanics (includes quest & waypoint updates via _reduce_quests_and_waypoints)
-    try:
-        apply_kwargs: Dict[str, Any] = {"actions": actions}
-        if _callable_accepts_kwarg(game_engine.apply_outcome, "ctx"):
-            apply_kwargs["ctx"] = turn_ctx
-        items_gained = await _get_turn_service()._await_uninterruptible(
-            adb(
-                game_engine.apply_outcome,
-                session_id,
-                party,
-                outcome,
-                mp_already_spent,
-                **apply_kwargs,
-            ),
-            reraise_cancel=True,
-        )
-    except BaseException as e:
-        await _get_turn_service()._await_uninterruptible(_rollback_turn_failure(e), reraise_cancel=False)
-        raise e
-    finally:
-        if isinstance(outcome, dict):
-            outcome.pop("_target_turn", None)
-        if isinstance(session, dict):
-            session.pop("_target_turn", None)
-    if not isinstance(items_gained, dict):
-        items_gained = {}
-    if user_id not in items_gained:
-        items_gained[user_id] = []
 
     raw_hist_pre = list(session.get("history") or [])
     if not raw_hist_pre and session.get("narrative"):
@@ -838,11 +1059,16 @@ async def _resolve_action_inner(
             "location": session.get("current_location") or "",
             "scene_image_url": session.get("scene_image_url"),
         })
-    new_hist_ref: List[List[Any]] = [list(raw_hist_pre)]
 
-    from mechanics.world.world_events import build_client_world_pulse_payload as _build_wp_payload
+    from mechanics.world.events import build_client_world_pulse_payload as _build_wp_payload
+    _hook_result: List[Any] = [None]
 
-    def _post_turn_finalize_and_commit_bundle() -> Tuple[
+    def _apply_and_finalize_core(
+        outcome: Any,
+        uow_conn: Any,
+        post_deferred_writes: Optional[list] = None,
+    ) -> Tuple[
+        Dict[Any, List[str]],
         Optional[Dict[str, Any]],
         Optional[Dict[str, Any]],
         List[Any],
@@ -851,493 +1077,876 @@ async def _resolve_action_inner(
         Dict[Any, int],
         Dict[Any, List[int]],
         Optional[Tuple[int, int]],
+        Optional[Tuple[str, str, List[Dict[str, Any]], bool, List[Any], Any]],
     ]:
         prewarm_args: Optional[Tuple[int, int]] = None
-        with db.UnitOfWork() as uow_conn:
-            # Post-turn World Event & Rumor Resolution + Mid-Rumor Companion/Romance Loyalty Promotion
+        if isinstance(outcome, dict) and isinstance(session, dict) and "stealth_state" not in outcome:
+            outcome["stealth_state"] = session.get("stealth_state")
+        if isinstance(outcome, dict):
+            outcome["_target_turn"] = target_turn
+        deferred_tail_writes_local: list = []
+        apply_kwargs: Dict[str, Any] = {"actions": actions}
+        if _callable_accepts_kwarg(game_engine.apply_outcome, "ctx"):
+            apply_kwargs["ctx"] = turn_ctx
+        if _callable_accepts_kwarg(game_engine.apply_outcome, "defer_social_snapshot"):
+            apply_kwargs["defer_social_snapshot"] = True
+        if _callable_accepts_kwarg(game_engine.apply_outcome, "deferred_tail_writes"):
+            apply_kwargs["deferred_tail_writes"] = deferred_tail_writes_local
+        try:
+            items_gained_local = game_engine.apply_outcome(
+                session_id,
+                party,
+                outcome,
+                mp_already_spent,
+                **apply_kwargs,
+            )
+        finally:
             if isinstance(outcome, dict):
-                try:
-                    from mechanics.world.world_events import handle_mid_rumor_npc_promotion, on_quest_or_bounty_completed
-                    _completed_qids = set()
-                    for _qu in (outcome.get("quest_updates") or []):
-                        if isinstance(_qu, dict) and str(_qu.get("status") or "").strip().lower() == "completed" and _qu.get("quest_id"):
-                            _qid = str(_qu["quest_id"])
+                outcome.pop("_target_turn", None)
+            if isinstance(session, dict):
+                session.pop("_target_turn", None)
+        if not isinstance(items_gained_local, dict):
+            items_gained_local = {}
+        if user_id not in items_gained_local:
+            items_gained_local[user_id] = []
+
+        # ── Phase A: Post-turn gameplay hooks & read-heavy choice/merchant updates ──
+        if isinstance(outcome, dict):
+            try:
+                from mechanics.world.events import handle_mid_rumor_npc_promotion, on_quest_or_bounty_completed
+                _completed_qids = set()
+                for _qu in (outcome.get("quest_updates") or []):
+                    if isinstance(_qu, dict) and str(_qu.get("status") or "").strip().lower() == "completed" and _qu.get("quest_id"):
+                        _qid = str(_qu["quest_id"])
+                        _completed_qids.add(_qid)
+                        on_quest_or_bounty_completed(
+                            session_id,
+                            _qid,
+                            quest_type=str(_qu.get("quest_type") or "bounty"),
+                            is_story_quest=bool(_qu.get("is_story_quest")),
+                        )
+                for _rn in (outcome.get("_quest_reward_notices") or []):
+                    if isinstance(_rn, dict) and _rn.get("claimed") and _rn.get("quest_id"):
+                        _qid = str(_rn["quest_id"])
+                        if _qid not in _completed_qids:
                             _completed_qids.add(_qid)
                             on_quest_or_bounty_completed(
                                 session_id,
                                 _qid,
-                                quest_type=str(_qu.get("quest_type") or "bounty"),
-                                is_story_quest=bool(_qu.get("is_story_quest")),
+                                quest_type=str(_rn.get("quest_type") or "bounty"),
+                                is_story_quest=bool(_rn.get("is_story_quest")),
                             )
-                    for _rn in (outcome.get("_quest_reward_notices") or []):
-                        if isinstance(_rn, dict) and _rn.get("claimed") and _rn.get("quest_id"):
-                            _qid = str(_rn["quest_id"])
-                            if _qid not in _completed_qids:
-                                _completed_qids.add(_qid)
-                                on_quest_or_bounty_completed(
-                                    session_id,
-                                    _qid,
-                                    quest_type=str(_rn.get("quest_type") or "bounty"),
-                                    is_story_quest=bool(_rn.get("is_story_quest")),
-                                )
 
-                    _fk_scen_key = str((session or {}).get("scenario") or "fantasy")
-                    _is_fk_scen = bool(
-                        scenario_data.is_anomalous_incursions_scenario(_fk_scen_key)
-                        or scenario_data.is_anomalous_high_school_scenario(_fk_scen_key)
-                        or "urban_anomalies" in _fk_scen_key.lower()
-                    )
-                    for _ru in (outcome.get("relationship_updates") or []):
-                        if isinstance(_ru, dict) and _ru.get("name"):
-                            _trk = str(_ru.get("track") or "").strip().lower()
-                            _new_sc = int(_ru.get("new_score") if _ru.get("new_score") is not None else (_ru.get("score") or 0))
-                            if _trk in ("romantic", "romance", "lover", "spouse") or _new_sc >= 70:
-                                handle_mid_rumor_npc_promotion(session_id, npc_name=str(_ru["name"]))
-                            if _is_fk_scen and (_trk in ("romantic", "romance", "lover", "spouse", "friend") or _new_sc >= 30):
-                                from mechanics.social.folklore_roster import (
-                                    befriend_folklore_villager,
-                                    get_folklore_villager_spec,
-                                    shift_kitsune_form,
-                                )
-                                _fk_spec = get_folklore_villager_spec(
+                _fk_scen_key = str((session or {}).get("scenario") or "fantasy")
+                _is_fk_scen = bool(
+                    scenario_data.is_anomalous_incursions_scenario(_fk_scen_key)
+                    or scenario_data.is_anomalous_high_school_scenario(_fk_scen_key)
+                    or "urban_anomalies" in _fk_scen_key.lower()
+                )
+                for _ru in (outcome.get("relationship_updates") or []):
+                    if isinstance(_ru, dict) and _ru.get("name"):
+                        _trk = str(_ru.get("track") or "").strip().lower()
+                        _new_sc = int(_ru.get("new_score") if _ru.get("new_score") is not None else (_ru.get("score") or 0))
+                        if _trk in ("romantic", "romance", "lover", "spouse") or _new_sc >= 70:
+                            handle_mid_rumor_npc_promotion(session_id, npc_name=str(_ru["name"]))
+                        if _is_fk_scen and (_trk in ("romantic", "romance", "lover", "spouse", "friend") or _new_sc >= 30):
+                            from mechanics.characters.rosters.folklore_roster import (
+                                befriend_folklore_villager,
+                                get_folklore_villager_spec,
+                                shift_kitsune_form,
+                            )
+                            _fk_spec = get_folklore_villager_spec(
+                                session_id,
+                                str(_ru["name"]),
+                                session=session,
+                                persist_db=False,
+                            )
+                            if _fk_spec:
+                                befriend_folklore_villager(
                                     session_id,
                                     str(_ru["name"]),
-                                    session=session,
-                                    persist_db=False,
+                                    turn_number=target_turn,
                                 )
-                                if _fk_spec:
-                                    befriend_folklore_villager(
+                                if (
+                                    _new_sc >= 45
+                                    and str(_fk_spec.get("folklore_village") or "") == "kitsune"
+                                    and str(_fk_spec.get("race") or "") == "kitsune:myobu_fox"
+                                ):
+                                    shift_kitsune_form(
                                         session_id,
                                         str(_ru["name"]),
+                                        "kitsune:humanoid",
                                         turn_number=target_turn,
+                                        shift_reason="bond_affinity",
                                     )
-                                    if (
-                                        _new_sc >= 45
-                                        and str(_fk_spec.get("folklore_village") or "") == "kitsune"
-                                        and str(_fk_spec.get("race") or "") == "kitsune:myobu_fox"
-                                    ):
-                                        shift_kitsune_form(
-                                            session_id,
-                                            str(_ru["name"]),
-                                            "kitsune:humanoid",
-                                            turn_number=target_turn,
-                                            shift_reason="bond_affinity",
-                                        )
-                except Exception as _we_post_err:
-                    log.warning("World event post-turn hooks failed (non-fatal): %s", _we_post_err)
+            except Exception as _we_post_err:
+                log.warning("World event post-turn hooks failed (non-fatal): %s", _we_post_err)
 
-                # Campaign Epilogue Choice, Zero-Plot-Armor NPC Fallout, Combat & Partner-Verified Intimate Hooks
-                try:
-                    game_engine.resolve_post_turn_dossier_hooks(
-                        session_id,
-                        session,
-                        outcome,
-                        actions,
-                        user_id,
-                    )
-                except Exception as _qd_post_err:
-                    log.warning("Quest dossier post-turn hooks failed (non-fatal): %s", _qd_post_err)
-
-                _flush_deferred_dossier_discoveries(session_id, actions, target_turn)
-
-                # Single post-turn snapshot bundle capturing both apply_outcome & post-turn dossier hooks
-                try:
-                    db.snapshot_session_physical_state_for_turn(session_id, target_turn)
-                    db.snapshot_session_social_state_for_turn(session_id, target_turn)
-                    db.save_contract_turn_snapshot(session_id, target_turn, overwrite=True)
-                except Exception as _ps_post_err:
-                    log.warning("Post-turn physical/social snapshot failed (non-fatal): %s", _ps_post_err)
-
-                # Surface Threat Clock ticks & directives if time/sleep advanced during the turn
-                tc_tick = (
-                    (outcome.get("_sleep_info") or {}).get("threat_clock_tick")
-                    or (outcome.get("_time_info") or {}).get("threat_clock_tick")
-                    or outcome.get("threat_clock_tick")
+            # Campaign Epilogue Choice, Zero-Plot-Armor NPC Fallout, Combat & Partner-Verified Intimate Hooks
+            try:
+                game_engine.resolve_post_turn_dossier_hooks(
+                    session_id,
+                    session,
+                    outcome,
+                    actions,
+                    user_id,
                 )
-                if isinstance(tc_tick, dict) and tc_tick.get("ticked"):
-                    outcome["threat_clock_tick"] = tc_tick
-                    tc_dirs = [str(d) for d in (tc_tick.get("directives") or []) if d]
-                    if tc_dirs:
-                        existing_qd = list(outcome.get("quest_directives") or [])
-                        outcome["quest_directives"] = existing_qd + tc_dirs
+            except Exception as _qd_post_err:
+                log.warning("Quest dossier post-turn hooks failed (non-fatal): %s", _qd_post_err)
 
-                # Option C Mid-Chapter Stage 2 Prewarm Hook check
-                cur_ch = int(db.get_session_chapter(session_id) or 1)
-                if cur_ch < 11:
-                    next_ch = cur_ch + 1
-                    last_pw_ch = (
-                        turn_ctx.world_stage.last_prewarmed_chapter
-                        if turn_ctx.world_stage.last_prewarmed_chapter is not None
-                        else session.get("_last_prewarmed_chapter")
-                    )
-                    if last_pw_ch != next_ch:
-                        active_sq = db.get_active_story_quest(session_id)
-                        if active_sq:
-                            sq_dos = db.get_quest_dossier(session_id, str(active_sq.get("quest_id") or ""))
-                            climax_sp = (sq_dos or {}).get("climax_spec") or {}
-                            m_stages = climax_sp.get("main_stages") or []
-                            stage2_active = any(
-                                (int(ms.get("stage_index") or 0) >= 2 and ms.get("status") in ("active", "completed"))
-                                for ms in m_stages
-                            ) or any(
-                                bool(int(so.get("completed_stages") or 0) >= 1 or int(so.get("stage_index") or 1) >= 2)
-                                for so in (active_sq.get("sub_objectives") or [])
-                                if isinstance(so, dict)
-                            )
-                            if stage2_active:
-                                session["_last_prewarmed_chapter"] = next_ch
-                                turn_ctx.world_stage.last_prewarmed_chapter = next_ch
-                                try:
-                                    db.update_session(session_id, extra={"_last_prewarmed_chapter": next_ch})
-                                except Exception:
-                                    pass
-                                prewarm_args = (cur_ch, next_ch)
+            _flush_deferred_dossier_discoveries(session_id, actions, target_turn)
 
-            else:
-                try:
-                    db.snapshot_session_physical_state_for_turn(session_id, target_turn)
-                    db.snapshot_session_social_state_for_turn(session_id, target_turn)
-                    db.save_contract_turn_snapshot(session_id, target_turn, overwrite=True)
-                except Exception as _ps_post_err:
-                    log.warning("Post-turn physical/social snapshot failed (non-fatal): %s", _ps_post_err)
-
-            if isinstance(outcome, dict):
-                turn_ctx.notices.sync_from_outcome(outcome)
-
-            # Re-tag quest choices now that arrival/skill_check waypoint progression has unlocked next stages
-            from mechanics.social.physical_state import is_erotic_intimate_contact as _ts_is_erotic
-            _ts_phys = (
-                (outcome.get("_physical_state") if isinstance(outcome, dict) else None)
-                or turn_ctx.world_stage.physical_state
-                or {}
+            # Surface Threat Clock ticks & directives if time/sleep advanced during the turn
+            tc_tick = (
+                (outcome.get("_sleep_info") or {}).get("threat_clock_tick")
+                or (outcome.get("_time_info") or {}).get("threat_clock_tick")
+                or outcome.get("threat_clock_tick")
             )
-            _ts_ic_str = str(_ts_phys.get("intimate_contact", "") if isinstance(_ts_phys, dict) else "")
-            _ts_in_intimate = _ts_is_erotic(_ts_ic_str) or ("aftercare" in _ts_ic_str.lower())
-            if (
-                isinstance(outcome, dict)
-                and (
-                    outcome.get("_waypoint_notices")
-                    or outcome.get("_quests_advanced_this_turn")
-                    or turn_ctx.world_stage.just_advanced_quest_ids
-                )
-                and not _ts_in_intimate
-                and not (game_engine.get_active_enemies(session) or game_engine.get_active_enemies(outcome))
-            ):
-                try:
-                    from game_engine import prune_completed_stage_choices
-                    from mechanics.world.waypoints import tag_and_enrich_quest_choices
-                    lead_char = party[0][0] if party and party[0] else None
-                    raw_c = prune_completed_stage_choices(
-                        list(outcome.get("next_choices") or outcome.get("choices") or []),
-                        outcome.get("_waypoint_notices") or [],
-                    )
+            if isinstance(tc_tick, dict) and tc_tick.get("ticked"):
+                outcome["threat_clock_tick"] = tc_tick
+                tc_dirs = [str(d) for d in (tc_tick.get("directives") or []) if d]
+                if tc_dirs:
+                    existing_qd = list(outcome.get("quest_directives") or [])
+                    outcome["quest_directives"] = existing_qd + tc_dirs
 
-                    eff_loc = outcome.get("location") or session.get("current_location", "")
-                    if outcome.get("dialogue_partners") is not None:
-                        eff_dp = outcome.get("dialogue_partners")
-                    elif "dialogue_partner" in outcome:
-                        eff_dp = outcome.get("dialogue_partner")
-                    else:
-                        eff_dp = ...
-                    eff_npcs = outcome.get("npcs_present")
-                    if eff_dp is ...:
-                        dp_raw = session.get("dialogue_partners")
-                        if isinstance(dp_raw, list) and dp_raw:
-                            eff_dp_list = [str(p).strip() for p in dp_raw if str(p).strip()]
-                        elif session.get("dialogue_partner"):
-                            eff_dp_list = [str(session["dialogue_partner"]).strip()]
-                        else:
-                            eff_dp_list = []
-                    elif isinstance(eff_dp, list):
-                        eff_dp_list = [str(p).strip() for p in eff_dp if str(p).strip()]
-                    elif isinstance(eff_dp, str) and eff_dp.strip():
-                        eff_dp_list = [eff_dp.strip()]
+            turn_ctx.notices.sync_from_outcome(outcome)
+
+        # Re-tag quest choices now that arrival/skill_check waypoint progression has unlocked next stages
+        from mechanics.characters.physical_state import is_erotic_intimate_contact as _ts_is_erotic
+        _ts_phys = (
+            (outcome.get("_physical_state") if isinstance(outcome, dict) else None)
+            or turn_ctx.world_stage.physical_state
+            or {}
+        )
+        _ts_ic_str = str(_ts_phys.get("intimate_contact", "") if isinstance(_ts_phys, dict) else "")
+        _ts_in_intimate = _ts_is_erotic(_ts_ic_str) or ("aftercare" in _ts_ic_str.lower())
+        if (
+            isinstance(outcome, dict)
+            and (
+                outcome.get("_waypoint_notices")
+                or outcome.get("_quests_advanced_this_turn")
+                or turn_ctx.world_stage.just_advanced_quest_ids
+            )
+            and not _ts_in_intimate
+            and not (game_engine.get_active_enemies(session) or game_engine.get_active_enemies(outcome))
+        ):
+            try:
+                from game_engine import prune_completed_stage_choices
+                from mechanics.world.waypoints import tag_and_enrich_quest_choices
+                lead_char = party[0][0] if party and party[0] else None
+                raw_c = prune_completed_stage_choices(
+                    list(outcome.get("next_choices") or outcome.get("choices") or []),
+                    outcome.get("_waypoint_notices") or [],
+                )
+
+                eff_loc = outcome.get("location") or session.get("current_location", "")
+                if outcome.get("dialogue_partners") is not None:
+                    eff_dp = outcome.get("dialogue_partners")
+                elif "dialogue_partner" in outcome:
+                    eff_dp = outcome.get("dialogue_partner")
+                else:
+                    eff_dp = ...
+                eff_npcs = outcome.get("npcs_present")
+                if eff_dp is ...:
+                    dp_raw = session.get("dialogue_partners")
+                    if isinstance(dp_raw, list) and dp_raw:
+                        eff_dp_list = [str(p).strip() for p in dp_raw if str(p).strip()]
+                    elif session.get("dialogue_partner"):
+                        eff_dp_list = [str(session["dialogue_partner"]).strip()]
                     else:
                         eff_dp_list = []
+                elif isinstance(eff_dp, list):
+                    eff_dp_list = [str(p).strip() for p in eff_dp if str(p).strip()]
+                elif isinstance(eff_dp, str) and eff_dp.strip():
+                    eff_dp_list = [eff_dp.strip()]
+                else:
+                    eff_dp_list = []
 
-                    adv_qids_for_enrich = (
-                        outcome.get("_quests_advanced_this_turn")
-                        or turn_ctx.world_stage.just_advanced_quest_ids
-                        or None
-                    )
-                    enriched_c = tag_and_enrich_quest_choices(
-                        raw_c,
-                        session_id,
-                        eff_loc,
-                        scen_key=session.get("scenario", "fantasy"),
-                        char=lead_char,
-                        dialogue_partner=eff_dp,
-                        current_npcs=eff_npcs,
-                        just_advanced_quest_ids=adv_qids_for_enrich,
-                    )
+                adv_qids_for_enrich = (
+                    outcome.get("_quests_advanced_this_turn")
+                    or turn_ctx.world_stage.just_advanced_quest_ids
+                    or None
+                )
+                enriched_c = tag_and_enrich_quest_choices(
+                    raw_c,
+                    session_id,
+                    eff_loc,
+                    scen_key=session.get("scenario", "fantasy"),
+                    char=lead_char,
+                    dialogue_partner=eff_dp,
+                    current_npcs=eff_npcs,
+                    just_advanced_quest_ids=adv_qids_for_enrich,
+                )
 
-                    enriched_c = prune_completed_stage_choices(enriched_c, outcome.get("_waypoint_notices") or [])
-                    if enriched_c:
-                        if eff_dp_list:
-                            from mechanics.social.conversation_choices import (
-                                enforce_conversation_choice_bands,
-                                pin_dialogue_exit_last,
-                            )
-                            sess_post = {
-                                **session,
-                                "current_location": eff_loc,
-                                "dialogue_partners": eff_dp_list,
-                                "dialogue_partner": eff_dp_list[0],
-                            }
-                            final_c = enforce_conversation_choice_bands(
-                                enriched_c,
-                                sess_post,
-                                eff_dp_list,
-                                party=party,
-                                current_npcs=eff_npcs,
-                            )
-                            final_c = pin_dialogue_exit_last(
-                                final_c,
-                                eff_dp_list,
-                                max_total=8,
-                            )
-                        else:
-                            from mechanics.narrative.intent import is_conversational_exit
-                            filler_budget = 3
-                            filler_used = 0
-                            final_c = []
-                            seen_post_lbls: set[str] = set()
-                            for ec in enriched_c:
-                                if not isinstance(ec, dict):
-                                    continue
-                                lbl_k = str(ec.get("label") or "").strip().lower()
-                                if not lbl_k or lbl_k in seen_post_lbls:
-                                    continue
-                                stat_u = str(ec.get("stat") or "").upper()
-                                int_l = str(ec.get("intent") or "").lower()
-                                is_ess = bool(
-                                    ec.get("is_quest_action")
-                                    or ec.get("is_climax_action")
-                                    or ec.get("_quest_dialogue_handoff")
-                                    or ec.get("ends_dialogue")
-                                    or ec.get("_pinned_dialogue_exit")
-                                    or int_l == "dialogue_exit"
-                                    or is_conversational_exit(lbl_k)
-                                    or ec.get("_priority_slot")
-                                    or ec.get("_npc_speak_choice")
-                                    or stat_u == "FREE"
-                                    or int_l in ("dialogue_init", "dialogue", "social_talk")
-                                    or lbl_k.startswith(("speak with ", "talk to ", "talk with "))
-                                )
-                                if is_ess:
-                                    seen_post_lbls.add(lbl_k)
-                                    final_c.append(ec)
-                                elif filler_used < filler_budget:
-                                    filler_used += 1
-                                    seen_post_lbls.add(lbl_k)
-                                    final_c.append(ec)
-                        final_c = game_engine.order_choices_canonically(
-                            final_c,
-                            in_dialogue=bool(eff_dp_list),
+                enriched_c = prune_completed_stage_choices(enriched_c, outcome.get("_waypoint_notices") or [])
+                if enriched_c:
+                    if eff_dp_list:
+                        from mechanics.social.conversation.conversation_choices import (
+                            enforce_conversation_choice_bands,
+                            pin_dialogue_exit_last,
                         )
-                        outcome["next_choices"] = final_c
-                        outcome["choices"] = final_c
-                except Exception as e:
-                    log.warning("tag_and_enrich_quest_choices post-update failed (non-fatal): %s", e)
+                        sess_post = {
+                            **session,
+                            "current_location": eff_loc,
+                            "dialogue_partners": eff_dp_list,
+                            "dialogue_partner": eff_dp_list[0],
+                        }
+                        final_c = enforce_conversation_choice_bands(
+                            enriched_c,
+                            sess_post,
+                            eff_dp_list,
+                            party=party,
+                            current_npcs=eff_npcs,
+                        )
+                        final_c = pin_dialogue_exit_last(
+                            final_c,
+                            eff_dp_list,
+                            max_total=8,
+                        )
+                    else:
+                        from mechanics.narrative.scene.intent import is_conversational_exit
+                        filler_budget = 3
+                        filler_used = 0
+                        final_c = []
+                        seen_post_lbls: set[str] = set()
+                        for ec in enriched_c:
+                            if not isinstance(ec, dict):
+                                continue
+                            lbl_k = str(ec.get("label") or "").strip().lower()
+                            if not lbl_k or lbl_k in seen_post_lbls:
+                                continue
+                            stat_u = str(ec.get("stat") or "").upper()
+                            int_l = str(ec.get("intent") or "").lower()
+                            is_ess = bool(
+                                ec.get("is_quest_action")
+                                or ec.get("is_climax_action")
+                                or ec.get("_quest_dialogue_handoff")
+                                or ec.get("ends_dialogue")
+                                or ec.get("_pinned_dialogue_exit")
+                                or int_l == "dialogue_exit"
+                                or is_conversational_exit(lbl_k)
+                                or ec.get("_priority_slot")
+                                or ec.get("_npc_speak_choice")
+                                or stat_u == "FREE"
+                                or int_l in ("dialogue_init", "dialogue", "social_talk")
+                                or lbl_k.startswith(("speak with ", "talk to ", "talk with "))
+                            )
+                            if is_ess:
+                                seen_post_lbls.add(lbl_k)
+                                final_c.append(ec)
+                            elif filler_used < filler_budget:
+                                filler_used += 1
+                                seen_post_lbls.add(lbl_k)
+                                final_c.append(ec)
+                    final_c = game_engine.order_choices_canonically(
+                        final_c,
+                        in_dialogue=bool(eff_dp_list),
+                    )
+                    outcome["next_choices"] = final_c
+                    outcome["choices"] = final_c
+            except Exception as e:
+                log.warning("tag_and_enrich_quest_choices post-update failed (non-fatal): %s", e)
 
-            # Apply merchant encounter state deterministically (clears stale availability when omitted)
-            if isinstance(outcome, dict):
-                try:
-                    apply_merchant_encounter_result(session_id, outcome.get("merchant_encounter"))
-                except Exception as e:
-                    log.warning("apply_merchant_encounter_result failed (non-fatal): %s", e)
+        # Apply merchant encounter state deterministically (clears stale availability when omitted)
+        if isinstance(outcome, dict):
+            try:
+                apply_merchant_encounter_result(session_id, outcome.get("merchant_encounter"))
+            except Exception as e:
+                log.warning("apply_merchant_encounter_result failed (non-fatal): %s", e)
 
-            # Calculate XP across all acting party members
-            xp_l_gained = 0
-            lvls_l_gained: List[int] = []
-            xp_by_u: Dict[Any, int] = {}
-            levels_by_u: Dict[Any, List[int]] = {}
-            uid_char_cache: Dict[Any, Any] = {
+        # ── Phase B: Remaining READS before finalization writes ──
+        _prewarm_next_ch_to_save: Optional[int] = None
+        if isinstance(outcome, dict):
+            cur_ch = int(db.get_session_chapter(session_id) or 1)
+            if cur_ch < 11:
+                next_ch = cur_ch + 1
+                last_pw_ch = (
+                    turn_ctx.world_stage.last_prewarmed_chapter
+                    if turn_ctx.world_stage.last_prewarmed_chapter is not None
+                    else session.get("_last_prewarmed_chapter")
+                )
+                if last_pw_ch != next_ch:
+                    active_sq = db.get_active_story_quest(session_id, resolve_schedule=False)
+                    if active_sq:
+                        sq_dos = db.get_quest_dossier(session_id, str(active_sq.get("quest_id") or ""))
+                        climax_sp = (sq_dos or {}).get("climax_spec") or {}
+                        m_stages = climax_sp.get("main_stages") or []
+                        stage2_active = any(
+                            (int(ms.get("stage_index") or 0) >= 2 and ms.get("status") in ("active", "completed"))
+                            for ms in m_stages
+                        ) or any(
+                            bool(int(so.get("completed_stages") or 0) >= 1 or int(so.get("stage_index") or 1) >= 2)
+                            for so in (active_sq.get("sub_objectives") or [])
+                            if isinstance(so, dict)
+                        )
+                        if stage2_active:
+                            session["_last_prewarmed_chapter"] = next_ch
+                            turn_ctx.world_stage.last_prewarmed_chapter = next_ch
+                            _prewarm_next_ch_to_save = next_ch
+                            prewarm_args = (cur_ch, next_ch)
+
+        _uc_scen_low = str((session or {}).get("scenario") or "").strip().lower()
+        _needs_fresh_uc = (
+            scenario_data.is_anomalous_incursions_scenario(_uc_scen_low)
+            or (isinstance(outcome, dict) and bool(
+                outcome.get("_combat_log")
+                or outcome.get("_enemy_attack_notice")
+                or outcome.get("_staged_time_op")
+                or outcome.get("_staged_domain_vitals")
+                or outcome.get("_party_defeated_notice")
+                or outcome.get("_intimacy_vitals_applied")
+                or outcome.get("fulfilled_commitments")
+            ))
+            or any(
+                isinstance(_act_uc, dict)
+                and str(_act_uc.get("intent") or "").strip().lower() == "party_recruit"
+                for _act_uc in (actions or ())
+            )
+        )
+        uid_char_cache: Dict[Any, Any] = {}
+        _fresh_pre_vitals_chars: Dict[int, Dict[str, Any]] = {}
+        if not _needs_fresh_uc:
+            for _pm_uc in (party or ()):
+                _pc_uc = _pm_uc[0] if isinstance(_pm_uc, (tuple, list)) and _pm_uc else _pm_uc
+                if isinstance(_pc_uc, dict) and _pc_uc.get("user_id") is not None and _pc_uc.get("id"):
+                    uid_char_cache[int(_pc_uc["user_id"])] = dict(_pc_uc)
+        if _needs_fresh_uc or user_id not in uid_char_cache:
+            uid_char_cache = {
                 int(c["user_id"]): c
                 for c in (db.get_session_characters(session_id) or [])
                 if isinstance(c, dict) and c.get("user_id") is not None
             }
-            if user_id not in uid_char_cache:
-                uid_char_cache[user_id] = db.get_character(user_id, session_id=session_id)
-            char_row_main = uid_char_cache.get(user_id)
+            _fresh_pre_vitals_chars = {k: dict(v) for k, v in uid_char_cache.items()}
+            for _dw_kind_m, _dw_payload_m in deferred_tail_writes_local:
+                if _dw_kind_m == "vitals_status":
+                    _m_u, _m_effs, _m_s, _m_c = _dw_payload_m
+                    if _m_u is not None and int(_m_u) in uid_char_cache:
+                        uid_char_cache[int(_m_u)]["status_effects"] = list(_m_effs)
+                elif _dw_kind_m == "vitals_hp_mp":
+                    _m_u, _m_hpd, _m_mpd, _m_gd, _m_thd, _m_s, _m_c, _m_pre = _dw_payload_m
+                    if _m_u is not None and int(_m_u) in uid_char_cache and isinstance(uid_char_cache[int(_m_u)], dict):
+                        _uc_row = uid_char_cache[int(_m_u)]
+                        for _m_p_entry in (party or ()):
+                            _m_pc = _m_p_entry[0] if isinstance(_m_p_entry, (tuple, list)) and _m_p_entry else _m_p_entry
+                            if isinstance(_m_pc, dict) and _m_pc.get("user_id") is not None and int(_m_pc["user_id"]) == int(_m_u):
+                                for _vk_m in ("hp", "mp", "temp_hp", "gold"):
+                                    if _vk_m in _m_pc:
+                                        _uc_row[_vk_m] = _m_pc[_vk_m]
+                                break
+        if user_id not in uid_char_cache:
+            uid_char_cache[user_id] = db.get_character(user_id, session_id=session_id)
+        for _xp_a in actions:
+            uid = _xp_a.get("user_id") or (_xp_a.get("char") or {}).get("user_id", user_id)
+            if uid not in uid_char_cache:
+                uid_char_cache[uid] = db.get_character(uid, session_id=session_id)
+        char_row_main = uid_char_cache.get(user_id)
+        wp_payload = _build_wp_payload(session_id)
+        f_sess = db.get_session(session_id)
 
-            deduction_xp_bonus = int(outcome.get("_deduction_xp_bonus") or 0) if isinstance(outcome, dict) else 0
-            for a in actions:
-                uid = a.get("user_id") or (a.get("char") or {}).get("user_id", user_id)
-                if uid not in uid_char_cache:
-                    uid_char_cache[uid] = db.get_character(uid, session_id=session_id)
-                char_for_xp = uid_char_cache[uid]
-                if not char_for_xp:
-                    continue
+        from db.characters.contracts import _load_raw_session_contracts, _load_raw_session_grudges
+        from mechanics.characters.physical_state.garments_db import (
+            _load_raw_actor_garments,
+            _load_raw_actor_physical_states,
+        )
 
-                check_a = a.get("check")
-                if isinstance(check_a, dict):
-                    check_tier = check_a.get("tier", "fail")
-                elif hasattr(check_a, "tier"):
-                    check_tier = check_a.tier
+        _pre_contracts = _load_raw_session_contracts(session_id, conn=uow_conn)
+        _pre_grudges = _load_raw_session_grudges(session_id, conn=uow_conn)
+        _pre_phys_states = _load_raw_actor_physical_states(session_id, conn=uow_conn)
+        _pre_phys_garments = _load_raw_actor_garments(session_id, conn=uow_conn)
+        _, _pre_room_meta_json = db.uow_cache_get(("session_physical_state_json", int(session_id)), conn=uow_conn)
+        _hit_pre_ex, _pre_extra_raw = db.uow_cache_get(("session_extra_dict", int(session_id)), conn=uow_conn)
+        _pre_extra_dict: Optional[Dict[str, Any]] = (
+            db.uow_fast_copy(_pre_extra_raw)
+            if (_hit_pre_ex and isinstance(_pre_extra_raw, dict))
+            else None
+        )
+
+        # ── Phase C: Finalization WRITES (all reads already completed above) ──
+        _merged_sess_kwargs: Dict[str, Any] = {}
+        _merged_sess_extra: Dict[str, Any] = {}
+
+        # 0) Deferred read-needing callables (stage blocking / schedule relocation / contact & item ops) run FIRST
+        #    while Phase B's UoW cache is still warm. Pure session.extra patches are coalesced for set_turn_snapshot.
+        for _pw_fn in (post_deferred_writes or ()):
+            _ex_patch = getattr(_pw_fn, "_session_extra_patch", None)
+            if (
+                isinstance(_ex_patch, tuple)
+                and len(_ex_patch) == 2
+                and int(_ex_patch[0]) == int(session_id)
+                and isinstance(_ex_patch[1], dict)
+            ):
+                _merged_sess_extra.update(_ex_patch[1])
+                if isinstance(f_sess, dict):
+                    for _pek, _pev in _ex_patch[1].items():
+                        if _pev is None:
+                            f_sess.pop(_pek, None)
+                        else:
+                            f_sess[_pek] = _pev
+            else:
+                _pw_fn()
+
+        for _dw_kind_c, _dw_payload_c in deferred_tail_writes_local:
+            if _dw_kind_c == "callable" and callable(_dw_payload_c):
+                _dw_payload_c()
+
+        # 1) Deferred vitals status, HP/MP updates, and regen (zero-SELECT paths via preloaded char / character_id)
+        _coalesced_vitals_status: Dict[Tuple[int, Optional[int]], Any] = {}
+        for _dw_kind_vs, _dw_payload_vs in deferred_tail_writes_local:
+            if _dw_kind_vs == "vitals_status":
+                _vs_u0, _vs_e0, _vs_s0, _vs_c0 = _dw_payload_vs
+                _vs_cid_key = int(_vs_c0) if _vs_c0 is not None else None
+                _coalesced_vitals_status[(int(_vs_u0 or 0), _vs_cid_key)] = (
+                    _vs_u0,
+                    _vs_e0,
+                    _vs_s0,
+                    _vs_c0,
+                )
+        for _vs_uid, _vs_effs, _vs_sid, _vs_cid in _coalesced_vitals_status.values():
+            db.set_status_effects(_vs_uid, _vs_effs, session_id=_vs_sid, character_id=_vs_cid)
+
+        _hp_delta_accepts_char = _callable_accepts_kwarg(db.apply_hp_mp_delta, "char")
+        for _dw_kind, _dw_payload in deferred_tail_writes_local:
+            if _dw_kind == "vitals_hp_mp":
+                _vh_uid, _vh_hp, _vh_mp, _vh_gold, _vh_thp, _vh_sid, _vh_cid, _vh_pre_char = _dw_payload
+                _vh_kwargs: Dict[str, Any] = {"character_id": _vh_cid, "session_id": _vh_sid}
+                _vh_base = (
+                    _fresh_pre_vitals_chars.get(int(_vh_uid), _vh_pre_char)
+                    if _vh_uid is not None
+                    else _vh_pre_char
+                )
+                if _hp_delta_accepts_char and _vh_base is not None:
+                    _vh_kwargs["char"] = _vh_base
+                _vh_res = db.apply_hp_mp_delta(
+                    _vh_uid,
+                    _vh_hp,
+                    _vh_mp,
+                    _vh_gold,
+                    _vh_thp,
+                    **_vh_kwargs,
+                )
+                if (
+                    isinstance(_vh_res, dict)
+                    and _vh_uid is not None
+                    and int(_vh_uid) in uid_char_cache
+                    and isinstance(uid_char_cache[int(_vh_uid)], dict)
+                ):
+                    for _vk in ("hp", "mp", "temp_hp", "gold"):
+                        if _vk in _vh_res:
+                            uid_char_cache[int(_vh_uid)][_vk] = _vh_res[_vk]
+
+        _regen_accepts_char = _callable_accepts_kwarg(db.apply_turn_regen, "char")
+        for _dw_kind, _dw_payload in deferred_tail_writes_local:
+            if _dw_kind == "regen":
+                for _rg_uid, _rg_sid, _rg_cid in _dw_payload:
+                    _rg_kwargs: Dict[str, Any] = {}
+                    if _rg_sid is not None or _rg_cid is not None:
+                        _rg_kwargs["session_id"] = _rg_sid
+                        _rg_kwargs["character_id"] = _rg_cid
+                    if _regen_accepts_char and _rg_uid is not None and int(_rg_uid) in uid_char_cache:
+                        _rg_kwargs["char"] = uid_char_cache[int(_rg_uid)]
+                    _rg_res = db.apply_turn_regen(_rg_uid, **_rg_kwargs)
+                    if isinstance(_rg_res, dict) and _rg_uid is not None and int(_rg_uid) in uid_char_cache and isinstance(uid_char_cache[int(_rg_uid)], dict):
+                        for _rk in ("hp", "mp", "temp_hp", "gold"):
+                            if _rk in _rg_res:
+                                uid_char_cache[int(_rg_uid)][_rk] = _rg_res[_rk]
+
+        # 2) Remaining deferred apply_outcome tail writes (zero-SELECT physical state / timestamp / coalesced session fields)
+        _phys_tables_changed = False
+        _ps_room_meta_json: Optional[str] = (
+            _pre_room_meta_json if isinstance(_pre_room_meta_json, str) else None
+        )
+        _ups_accepts_pre = _callable_accepts_kwarg(db.update_session_physical_state, "preloaded_actors")
+        for _dw_kind, _dw_payload in deferred_tail_writes_local:
+            if _dw_kind == "physical_state":
+                _ps_sid, _ps_dict = _dw_payload
+                if _ups_accepts_pre:
+                    _phys_tables_changed = bool(
+                        db.update_session_physical_state(
+                            _ps_sid,
+                            _ps_dict,
+                            preloaded_actors=_pre_phys_states,
+                            preloaded_garments=_pre_phys_garments,
+                        )
+                    )
                 else:
-                    check_tier = a.get("tier", "fail")
-                base_xp = XP_REWARDS.get(check_tier, 0)
+                    _phys_tables_changed = bool(db.update_session_physical_state(_ps_sid, _ps_dict))
+                if isinstance(_ps_dict, dict):
+                    _ps_room_meta_json = json.dumps({k: v for k, v in _ps_dict.items() if k != "actors"})
+                if isinstance(f_sess, dict):
+                    f_sess["physical_state"] = _ps_dict
+            elif _dw_kind == "in_person_ts":
+                _ts_sid, _ts_npcs = _dw_payload
+                for _ts_npc in _ts_npcs:
+                    db.update_contact_in_person_timestamp(_ts_sid, _ts_npc)
+            elif _dw_kind == "sess_updates":
+                _su_sid, _su_kwargs = _dw_payload
+                if int(_su_sid) == int(session_id) and isinstance(_su_kwargs, dict):
+                    for _su_k, _su_v in _su_kwargs.items():
+                        if _su_k == "extra" and isinstance(_su_v, dict):
+                            _merged_sess_extra.update(_su_v)
+                        else:
+                            _merged_sess_kwargs[_su_k] = _su_v
+                else:
+                    try:
+                        with db.savepoint(uow_conn, "sp_apply_sess_updates"):
+                            db.update_session(_su_sid, **_su_kwargs)
+                    except Exception as _ne_e:
+                        log.warning("Failed committing nearby_enemies / player_resonance_pips: %s", _ne_e)
+                if isinstance(f_sess, dict):
+                    for _su_k, _su_v in _su_kwargs.items():
+                        if _su_k == "extra" and isinstance(_su_v, dict):
+                            for _ek, _ev in _su_v.items():
+                                if _ev is None:
+                                    f_sess.pop(_ek, None)
+                                else:
+                                    f_sess[_ek] = _ev
+                        else:
+                            f_sess[_su_k] = _su_v
 
-                bonus_xp = deduction_xp_bonus
-                auth_xp_map = (outcome.get("_auth_combat_xp") if isinstance(outcome, dict) else None) or {}
-                if isinstance(auth_xp_map, dict):
-                    bonus_xp += max(0, int(auth_xp_map.get(char_for_xp["name"].lower(), 0) or 0))
+        try:
+            _sps_kwargs: Dict[str, Any] = {}
+            if not _phys_tables_changed and _callable_accepts_kwarg(
+                db.snapshot_session_physical_state_for_turn, "preloaded_states"
+            ):
+                _sps_kwargs["preloaded_states"] = _pre_phys_states
+                _sps_kwargs["preloaded_garments"] = _pre_phys_garments
+            if _ps_room_meta_json is not None and _callable_accepts_kwarg(
+                db.snapshot_session_physical_state_for_turn, "preloaded_room_meta_json"
+            ):
+                _sps_kwargs["preloaded_room_meta_json"] = _ps_room_meta_json
+            db.snapshot_session_physical_state_for_turn(session_id, target_turn, **_sps_kwargs)
+            db.snapshot_session_social_state_for_turn(session_id, target_turn)
+            _scs_kwargs: Dict[str, Any] = {"overwrite": True}
+            if _callable_accepts_kwarg(db.save_contract_turn_snapshot, "preloaded_contracts"):
+                _scs_kwargs["preloaded_contracts"] = _pre_contracts
+                _scs_kwargs["preloaded_grudges"] = _pre_grudges
+            db.save_contract_turn_snapshot(session_id, target_turn, **_scs_kwargs)
+        except Exception as _ps_post_err:
+            log.warning("Post-turn physical/social snapshot failed (non-fatal): %s", _ps_post_err)
 
-                total_xp = base_xp + bonus_xp
-                lvls = db.add_xp(uid, total_xp, session_id=session_id, character_id=char_for_xp.get("id"))
-                xp_by_u[uid] = total_xp
-                levels_by_u[uid] = list(lvls or [])
+        xp_l_gained = 0
+        lvls_l_gained: List[int] = []
+        xp_by_u: Dict[Any, int] = {}
+        levels_by_u: Dict[Any, List[int]] = {}
+        _main_xp_calls = 0
+        _main_xp_total = 0
 
-                if uid == user_id:
-                    xp_l_gained = total_xp
-                    lvls_l_gained = list(lvls or [])
+        deduction_xp_bonus = int(outcome.get("_deduction_xp_bonus") or 0) if isinstance(outcome, dict) else 0
+        for a in actions:
+            uid = a.get("user_id") or (a.get("char") or {}).get("user_id", user_id)
+            char_for_xp = uid_char_cache.get(uid)
+            if not char_for_xp:
+                continue
 
-            # Build history entry
-            outcome_only_nar = str(outcome.get("outcome_narrative") or "").strip()
-            next_only_nar = str(outcome.get("next_narrative") or outcome.get("narrative") or "").strip()
-            outcome_nar = outcome_only_nar or next_only_nar
-            next_scene_title = str(outcome.get("scene_title") or session.get("scene_title") or "").strip()
-            check = action.get("check")
-            tier_label = check.tier_label if hasattr(check, "tier_label") else action.get("tier", "action")
-            label = action.get("label", "Action")
+            check_a = a.get("check")
+            if isinstance(check_a, dict):
+                check_tier = check_a.get("tier", "fail")
+            elif hasattr(check_a, "tier"):
+                check_tier = check_a.tier
+            else:
+                check_tier = a.get("tier", "fail")
+            base_xp = XP_REWARDS.get(check_tier, 0)
 
-            char_name = char_row_main["name"] if char_row_main else "Hero"
+            bonus_xp = deduction_xp_bonus
+            auth_xp_map = (outcome.get("_auth_combat_xp") if isinstance(outcome, dict) else None) or {}
+            if isinstance(auth_xp_map, dict):
+                bonus_xp += max(0, int(auth_xp_map.get(char_for_xp["name"].lower(), 0) or 0))
 
-            witnesses = [char_name]
-            npcs_present = outcome.get("npcs_present") or []
-            for npc in npcs_present:
-                n_name = game_engine._get_npc_name(npc)
-                if n_name and n_name.lower() != "none" and n_name not in witnesses:
-                    witnesses.append(n_name)
+            total_xp = base_xp + bonus_xp
+            _xp_kwargs: Dict[str, Any] = {"session_id": session_id, "character_id": char_for_xp.get("id")}
+            if _callable_accepts_kwarg(db.add_xp, "char"):
+                _xp_kwargs["char"] = char_for_xp
+            lvls = db.add_xp(uid, total_xp, **_xp_kwargs)
+            xp_by_u[uid] = total_xp
+            levels_by_u[uid] = list(lvls or [])
 
-            history_entry = {
-                "type": "action",
-                "character_name": char_name,
-                "label": label,
-                "tier": check.tier if hasattr(check, "tier") else action.get("tier", "action"),
-                "tier_label": tier_label,
-                "stat": action.get("stat"),
-                "roll": check.roll if hasattr(check, "roll") else action.get("roll"),
-                "chance": check.chance if hasattr(check, "chance") else action.get("rate"),
-                "requirement": action.get("requirement"),
-                "success": check.succeeded if hasattr(check, "succeeded") else action.get("success", False),
-                "narrative": outcome_nar,
-                "outcome_narrative": outcome_only_nar,
-                "next_narrative": next_only_nar,
-                "scene_title": next_scene_title,
-                "location": outcome.get("location") or session.get("current_location") or "",
-                "items_gained": items_gained.get(user_id, []),
-                "xp_gained": xp_l_gained,
-                "levels_gained": lvls_l_gained,
-                "mp_spent": action.get("mp_spent", 0),
-                "character_outcomes": outcome.get("character_outcomes") or [],
-                "relationship_updates": outcome.get("relationship_updates") or [],
-                "social_feedback_pills": list(outcome.get("social_feedback_pills") or []),
-                "active_dialogue_mood": outcome.get("active_dialogue_mood"),
-                "faction_updates": outcome.get("faction_updates") or [],
-                "quest_updates": outcome.get("quest_updates") or [],
-                "witnessed_by": witnesses,
-                "is_fallback": bool(outcome.get("_is_fallback_narrative") or outcome.get("is_fallback")),
-            }
-            combat_log = outcome.get("combat_log") or outcome.get("_combat_log")
-            if combat_log:
-                history_entry["combat_log"] = combat_log
-            if outcome.get("_enemy_attack_notice"):
-                history_entry["enemy_attack_notice"] = outcome["_enemy_attack_notice"]
-            if outcome.get("intimate_update"):
-                history_entry["intimate_update"] = outcome["intimate_update"]
-            if outcome.get("_refractory_recovered_notice"):
-                history_entry["_refractory_recovered_notice"] = outcome["_refractory_recovered_notice"]
-            if outcome.get("threat_clock_tick"):
-                history_entry["threat_clock_tick"] = outcome["threat_clock_tick"]
+            if uid == user_id:
+                _main_xp_calls += 1
+                _main_xp_total += total_xp
+                xp_l_gained = total_xp
+                lvls_l_gained = list(lvls or [])
 
-            has_dialogue = bool(outcome.get("dialogue_partners") or outcome.get("dialogue_partner"))
-            dyn_limit = 12 if has_dialogue else 4
-            built_hist = game_engine.push_history(raw_hist_pre, history_entry, limit=dyn_limit)
-            new_hist_ref[0] = built_hist
-            _epoch_to_save = outcome.pop("_prompt_epoch", None) if isinstance(outcome, dict) else None
-
-            update_kwargs: Dict[str, Any] = {
-                "history_json": json.dumps(built_hist, default=str),
-                "turn_count": target_turn,
-            }
-            if isinstance(_epoch_to_save, dict):
-                update_kwargs["extra"] = {"prompt_epoch": _epoch_to_save}
-            db.update_session(session_id, **update_kwargs)
-            f_sess = db.get_session(session_id)
+        if (
+            isinstance(char_row_main, dict)
+            and _main_xp_calls <= 1
+            and getattr(db.add_xp, "__module__", "") == "db.characters.characters_repo"
+        ):
+            n_char = dict(char_row_main)
+            if _main_xp_total > 0 and int(n_char.get("level") or 1) < MAX_LEVEL:
+                _sc_xp = round(_main_xp_total * xp_multiplier(n_char["int_"]))
+                if _sc_xp > 0:
+                    _nc_xp = int(n_char.get("xp") or 0) + _sc_xp
+                    _nc_lvl = int(n_char.get("level") or 1)
+                    _nc_pend = int(n_char.get("pending_stat_points") or 0)
+                    _nc_need = _nc_lvl * XP_PER_LEVEL
+                    while _nc_xp >= _nc_need and _nc_lvl < MAX_LEVEL:
+                        _nc_xp -= _nc_need
+                        _nc_lvl += 1
+                        _nc_pend += 1
+                        _nc_need = _nc_lvl * XP_PER_LEVEL
+                    if _nc_lvl >= MAX_LEVEL:
+                        _nc_xp = 0
+                    n_char["xp"] = _nc_xp
+                    n_char["level"] = _nc_lvl
+                    n_char["pending_stat_points"] = _nc_pend
+        else:
             n_char = db.get_character(user_id, session_id=session_id)
-            if isinstance(f_sess, dict):
-                f_sess["world_pulse"] = _build_wp_payload(session_id)
-            snapshot["status"] = "completed"
-            snapshot["applied"] = {
-                "character_outcomes": outcome.get("character_outcomes", []),
-                "items_gained": items_gained,
-                "xp_gained": dict(xp_by_u),
-                "location": outcome.get("location", ""),
-                "current_node_id": outcome.get("current_node_id") or (f_sess or {}).get("current_node_id", ""),
-                "focal_point": outcome.get("focal_point") or (f_sess or {}).get("focal_point", ""),
-                "npcs_present": (
-                    outcome.get("npcs_present")
-                    if outcome.get("npcs_present") is not None
-                    else list((f_sess or {}).get("current_npcs") or [])
-                ),
-                "nearby_enemies": (
-                    outcome.get("nearby_enemies")
-                    if outcome.get("nearby_enemies") is not None
-                    else list((f_sess or {}).get("nearby_enemies") or [])
-                ),
-                "deceased_characters": outcome.get("deceased_characters", []),
-                "dead_enemies": outcome.get("dead_enemies", []),
-                "time_info": outcome.get("_time_info", {}),
-                "sleep_info": outcome.get("_sleep_info"),
-                "quest_updates": outcome.get("quest_updates", []),
-                "relationship_updates": outcome.get("relationship_updates", []),
-                "social_feedback_pills": list(outcome.get("social_feedback_pills") or []),
-                "active_dialogue_mood": outcome.get("active_dialogue_mood"),
-                "dialogue_partner": (
-                    outcome.get("dialogue_partner")
-                    if "dialogue_partner" in outcome
-                    else (f_sess or {}).get("dialogue_partner")
-                ),
-                "dialogue_partners": outcome.get("dialogue_partners", []),
-                "cast_state": outcome.get("_staged_cast_state") or (f_sess or {}).get("cast_state"),
-                "intimate_update": outcome.get("intimate_update"),
-                "_physical_state": outcome.get("_physical_state"),
-                "_refractory_recovered_notice": outcome.get("_refractory_recovered_notice"),
-                "event_pity_counter": float((f_sess or {}).get("event_pity_counter") or 0.0),
-                "rumor_pity_counter": float((f_sess or {}).get("rumor_pity_counter") or 0.0),
-                "minor_event_pity_counter": float((f_sess or {}).get("minor_event_pity_counter") or 0.0),
-            }
-            db.set_turn_snapshot(session_id, snapshot)
-            try:
-                db.prune_session_turn_snapshots(uow_conn, session_id)
-            except Exception as _prune_err:
-                log.warning("Turn snapshot prune failed for session %s: %s", session_id, _prune_err)
 
+        # Build history entry
+        outcome_only_nar = str(outcome.get("outcome_narrative") or "").strip()
+        next_only_nar = str(outcome.get("next_narrative") or outcome.get("narrative") or "").strip()
+        outcome_nar = outcome_only_nar or next_only_nar
+        next_scene_title = str(outcome.get("scene_title") or session.get("scene_title") or "").strip()
+        check = action.get("check")
+        tier_label = check.tier_label if hasattr(check, "tier_label") else action.get("tier", "action")
+        label = action.get("label", "Action")
+
+        char_name = char_row_main["name"] if char_row_main else "Hero"
+
+        witnesses = [char_name]
+        npcs_present = outcome.get("npcs_present") or []
+        for npc in npcs_present:
+            n_name = game_engine._get_npc_name(npc)
+            if n_name and n_name.lower() != "none" and n_name not in witnesses:
+                witnesses.append(n_name)
+
+        history_entry = {
+            "type": "action",
+            "character_name": char_name,
+            "label": label,
+            "tier": check.tier if hasattr(check, "tier") else action.get("tier", "action"),
+            "tier_label": tier_label,
+            "stat": action.get("stat"),
+            "roll": check.roll if hasattr(check, "roll") else action.get("roll"),
+            "chance": check.chance if hasattr(check, "chance") else action.get("rate"),
+            "requirement": action.get("requirement"),
+            "success": check.succeeded if hasattr(check, "succeeded") else action.get("success", False),
+            "narrative": outcome_nar,
+            "outcome_narrative": outcome_only_nar,
+            "next_narrative": next_only_nar,
+            "scene_title": next_scene_title,
+            "location": outcome.get("location") or session.get("current_location") or "",
+            "items_gained": items_gained_local.get(user_id, []),
+            "xp_gained": xp_l_gained,
+            "levels_gained": lvls_l_gained,
+            "mp_spent": action.get("mp_spent", 0),
+            "character_outcomes": outcome.get("character_outcomes") or [],
+            "relationship_updates": outcome.get("relationship_updates") or [],
+            "social_feedback_pills": list(outcome.get("social_feedback_pills") or []),
+            "active_dialogue_mood": outcome.get("active_dialogue_mood"),
+            "faction_updates": outcome.get("faction_updates") or [],
+            "quest_updates": outcome.get("quest_updates") or [],
+            "witnessed_by": witnesses,
+            "is_fallback": bool(outcome.get("_is_fallback_narrative") or outcome.get("is_fallback")),
+        }
+        combat_log = outcome.get("combat_log") or outcome.get("_combat_log")
+        if combat_log:
+            history_entry["combat_log"] = combat_log
+        if outcome.get("_enemy_attack_notice"):
+            history_entry["enemy_attack_notice"] = outcome["_enemy_attack_notice"]
+        if outcome.get("intimate_update"):
+            history_entry["intimate_update"] = outcome["intimate_update"]
+        if outcome.get("_refractory_recovered_notice"):
+            history_entry["_refractory_recovered_notice"] = outcome["_refractory_recovered_notice"]
+        if outcome.get("threat_clock_tick"):
+            history_entry["threat_clock_tick"] = outcome["threat_clock_tick"]
+
+        has_dialogue = bool(outcome.get("dialogue_partners") or outcome.get("dialogue_partner"))
+        dyn_limit = 12 if has_dialogue else 4
+        built_hist = game_engine.push_history(raw_hist_pre, history_entry, limit=dyn_limit)
+        _epoch_to_save = outcome.pop("_prompt_epoch", None) if isinstance(outcome, dict) else None
+
+        if isinstance(f_sess, dict):
+            f_sess["history"] = built_hist
+            f_sess["turn_count"] = target_turn
+            f_sess["world_pulse"] = wp_payload
+            if isinstance(_epoch_to_save, dict):
+                f_sess["prompt_epoch"] = _epoch_to_save
+            if _prewarm_next_ch_to_save is not None:
+                f_sess["_last_prewarmed_chapter"] = _prewarm_next_ch_to_save
+
+        snapshot["status"] = "completed"
+        snapshot["applied"] = {
+            "character_outcomes": outcome.get("character_outcomes", []),
+            "items_gained": items_gained_local,
+            "xp_gained": dict(xp_by_u),
+            "location": outcome.get("location", ""),
+            "current_node_id": outcome.get("current_node_id") or (f_sess or {}).get("current_node_id", ""),
+            "focal_point": outcome.get("focal_point") or (f_sess or {}).get("focal_point", ""),
+            "npcs_present": (
+                outcome.get("npcs_present")
+                if outcome.get("npcs_present") is not None
+                else list((f_sess or {}).get("current_npcs") or [])
+            ),
+            "nearby_enemies": (
+                outcome.get("nearby_enemies")
+                if outcome.get("nearby_enemies") is not None
+                else list((f_sess or {}).get("nearby_enemies") or [])
+            ),
+            "deceased_characters": outcome.get("deceased_characters", []),
+            "dead_enemies": outcome.get("dead_enemies", []),
+            "time_info": outcome.get("_time_info", {}),
+            "sleep_info": outcome.get("_sleep_info"),
+            "quest_updates": outcome.get("quest_updates", []),
+            "relationship_updates": outcome.get("relationship_updates", []),
+            "social_feedback_pills": list(outcome.get("social_feedback_pills") or []),
+            "active_dialogue_mood": outcome.get("active_dialogue_mood"),
+            "dialogue_partner": (
+                outcome.get("dialogue_partner")
+                if "dialogue_partner" in outcome
+                else (f_sess or {}).get("dialogue_partner")
+            ),
+            "dialogue_partners": outcome.get("dialogue_partners", []),
+            "cast_state": outcome.get("_staged_cast_state") or (f_sess or {}).get("cast_state"),
+            "intimate_update": outcome.get("intimate_update"),
+            "_physical_state": outcome.get("_physical_state"),
+            "_refractory_recovered_notice": outcome.get("_refractory_recovered_notice"),
+            "event_pity_counter": float((f_sess or {}).get("event_pity_counter") or 0.0),
+            "rumor_pity_counter": float((f_sess or {}).get("rumor_pity_counter") or 0.0),
+            "minor_event_pity_counter": float((f_sess or {}).get("minor_event_pity_counter") or 0.0),
+        }
+        if isinstance(f_sess, dict):
+            f_sess["last_turn_snapshot"] = snapshot
+
+        final_extra: Dict[str, Any] = {}
+        if isinstance(_epoch_to_save, dict):
+            final_extra["prompt_epoch"] = _epoch_to_save
+        if _prewarm_next_ch_to_save is not None:
+            final_extra["_last_prewarmed_chapter"] = _prewarm_next_ch_to_save
+        final_sess_fields: Dict[str, Any] = dict(_merged_sess_kwargs)
+        final_sess_fields["history_json"] = json.dumps(built_hist, default=str)
+        final_sess_fields["turn_count"] = target_turn
+        combined_final_extra = {**_merged_sess_extra, **final_extra}
+        if combined_final_extra:
+            final_sess_fields["extra"] = combined_final_extra
+        if _callable_accepts_kwarg(db.set_turn_snapshot, "extra_fields"):
+            _sts_kwargs: Dict[str, Any] = {"extra_fields": final_sess_fields}
+            if _pre_extra_dict is not None and _callable_accepts_kwarg(db.set_turn_snapshot, "preloaded_extra"):
+                _sts_kwargs["preloaded_extra"] = _pre_extra_dict
+            _snap_ret = db.set_turn_snapshot(session_id, snapshot, **_sts_kwargs)
+        else:
+            db.update_session(session_id, **final_sess_fields)
+            _snap_ret = db.set_turn_snapshot(session_id, snapshot)
+        _post_snap_extra = _snap_ret if isinstance(_snap_ret, dict) else None
+
+        try:
+            db.prune_session_turn_snapshots(uow_conn, session_id)
+        except Exception as _prune_err:
+            log.warning("Turn snapshot prune failed for session %s: %s", session_id, _prune_err)
+
+        committed_scene_local: Optional[Tuple[str, str, List[Dict[str, Any]], bool, List[Any], Any]] = None
+        _fin_scene_fn = _get_turn_service()._finalize_and_save_scene
+        _fin_is_default = (
+            _fin_scene_fn is _finalize_and_save_scene
+            or getattr(_fin_scene_fn, "__wrapped__", None) is _finalize_and_save_scene
+            or getattr(_fin_scene_fn, "__func__", None) is _finalize_and_save_scene
+        )
+        if (
+            isinstance(outcome, dict)
+            and not outcome.get("_is_fallback_narrative")
+            and _fin_is_default
+        ):
+            _lead_for_scene_in_uow = (
+                dict(n_char)
+                if n_char
+                else (dict(party[0][0]) if party and party[0] else None)
+            )
+            committed_scene_local = _commit_scene_in_active_uow(
+                session_id=session_id,
+                session_obj=f_sess or session,
+                outcome=outcome,
+                lead_char=_lead_for_scene_in_uow,
+                history=built_hist,
+                mode=mode,
+                is_retry=False,
+                preloaded_extra=_post_snap_extra,
+            )
+
+        return (
+            items_gained_local,
+            f_sess,
+            n_char,
+            built_hist,
+            xp_l_gained,
+            lvls_l_gained,
+            xp_by_u,
+            levels_by_u,
+            prewarm_args,
+            committed_scene_local,
+        )
+
+    def _post_llm_hook(res_outcome: Any, active_uow_conn: Any, post_deferred_writes: list) -> None:
+        _hook_result[0] = _apply_and_finalize_core(
+            res_outcome,
+            active_uow_conn,
+            post_deferred_writes=post_deferred_writes,
+        )
+
+    def _apply_and_finalize_fallback_sync(res_outcome: Any) -> Tuple[
+        Dict[Any, List[str]],
+        Optional[Dict[str, Any]],
+        Optional[Dict[str, Any]],
+        List[Any],
+        int,
+        List[int],
+        Dict[Any, int],
+        Dict[Any, List[int]],
+        Optional[Tuple[int, int]],
+        Optional[Tuple[str, str, List[Dict[str, Any]], bool, List[Any], Any]],
+    ]:
+        with db.UnitOfWork() as uow_conn:
+            res_tuple = _apply_and_finalize_core(res_outcome, uow_conn, post_deferred_writes=None)
         try:
             db.maybe_run_wal_maintenance()
         except Exception as _wal_err:
             log.warning("WAL maintenance check failed for session %s: %s", session_id, _wal_err)
+        return res_tuple
 
-        return f_sess, n_char, built_hist, xp_l_gained, lvls_l_gained, xp_by_u, levels_by_u, prewarm_args
-
+    outcome: Any = None
+    committed_scene: Optional[Tuple[str, str, List[Dict[str, Any]], bool, List[Any], Any]] = None
     try:
-        (
-            fresh_session,
-            new_char,
-            new_hist,
-            xp_gained,
-            levels_gained,
-            xp_by_user,
-            levels_by_user,
-            prewarm_args,
-        ) = await _get_turn_service()._await_uninterruptible(
-            adb(_post_turn_finalize_and_commit_bundle), reraise_cancel=True
+        if _callable_accepts_kwarg(game_engine.resolve_turn, "post_llm_hook"):
+            resolve_kwargs["post_llm_hook"] = _post_llm_hook
+        outcome = await game_engine.resolve_turn(
+            session,
+            party,
+            actions,
+            **resolve_kwargs,
         )
+        if isinstance(outcome, dict) and isinstance(session, dict) and "stealth_state" not in outcome:
+            outcome["stealth_state"] = session.get("stealth_state")
+
+        if _hook_result[0] is not None:
+            (
+                items_gained,
+                fresh_session,
+                new_char,
+                new_hist,
+                xp_gained,
+                levels_gained,
+                xp_by_user,
+                levels_by_user,
+                prewarm_args,
+                committed_scene,
+            ) = _hook_result[0]
+        else:
+            (
+                items_gained,
+                fresh_session,
+                new_char,
+                new_hist,
+                xp_gained,
+                levels_gained,
+                xp_by_user,
+                levels_by_user,
+                prewarm_args,
+                committed_scene,
+            ) = await _get_turn_service()._await_uninterruptible(
+                adb(_apply_and_finalize_fallback_sync, outcome), reraise_cancel=True
+            )
         if prewarm_args is not None:
             pw_cur_ch, pw_next_ch = prewarm_args
-            from game_engine.quest_lifecycle import prewarm_chapter_ahead
+            from game_engine.quests.quest_lifecycle import prewarm_chapter_ahead
             pw_task = asyncio.create_task(
                 prewarm_chapter_ahead(
                     session_id=session_id,
@@ -1347,32 +1956,11 @@ async def _resolve_action_inner(
             )
             _BACKGROUND_TASKS.add(pw_task)
             pw_task.add_done_callback(_BACKGROUND_TASKS.discard)
-    except asyncio.CancelledError:
-        latest_sess = None
-        try:
-            latest_sess = await _get_turn_service()._await_uninterruptible(
-                adb(db.get_session, session_id), reraise_cancel=False
-            )
-        except Exception:
-            latest_sess = None
-        await _get_turn_service()._await_uninterruptible(
-            _get_turn_service()._finalize_and_save_scene(
-                session_id=session_id,
-                session_obj=latest_sess or session,
-                outcome=outcome,
-                lead_char=(dict(party[0][0]) if party and party[0] else None),
-                history=new_hist_ref[0],
-                mode=mode,
-                is_retry=False,
-            ),
-            reraise_cancel=False,
-        )
-        raise
-    except Exception as post_err:
+    except BaseException as post_err:
         await _get_turn_service()._await_uninterruptible(_rollback_turn_failure(post_err), reraise_cancel=False)
         raise
 
-    async def _run_finalize_memory_after_prose(final_hist: list, final_outcome: dict) -> None:
+    def _finalize_memory_sync(final_hist: list, final_outcome: dict) -> None:
         try:
             from mechanics.system.memory.digest import is_arc_boundary_event
             _arc_boundary = is_arc_boundary_event(
@@ -1390,8 +1978,7 @@ async def _resolve_action_inner(
                 for qu in ((final_outcome or {}).get("quest_updates") or outcome.get("quest_updates") or [])
                 if isinstance(qu, dict) and (qu.get("quest_id") or qu.get("title"))
             ]
-            await adb(
-                db.finalize_turn_memory,
+            db.finalize_turn_memory(
                 session_id,
                 target_turn,
                 final_hist,
@@ -1402,6 +1989,9 @@ async def _resolve_action_inner(
             )
         except Exception as _mem_err:
             log.warning("Post-turn finalize_turn_memory failed for session %s: %s", session_id, _mem_err)
+
+    async def _run_finalize_memory_after_prose(final_hist: list, final_outcome: dict) -> None:
+        await adb(_finalize_memory_sync, final_hist, final_outcome)
 
     lead_char_for_scene = dict(new_char) if new_char else (dict(party[0][0]) if party and party[0] else None)
     from mechanics.world.locations import is_anomalous_realty_scenario, build_realty_payload
@@ -1416,10 +2006,17 @@ async def _resolve_action_inner(
             )
         else:
             log.info(f"Auto-recovery triggered for session {session_id} due to empty prose.")
+            retry_committed = False
+            turn_advanced = False
             try:
                 recovered_response = await _get_turn_service().retry_narration(session_id, user_id, stream_callback=stream_callback)
+                retry_committed = True
                 if mode in ("turn", "multi"):
-                    await adb(db.advance_turn, session_id)
+                    await _get_turn_service()._await_uninterruptible(
+                        adb(db.advance_turn, session_id),
+                        reraise_cancel=False,
+                    )
+                    turn_advanced = True
                 recovered_hist = list((recovered_response.session or {}).get("history") or new_hist)
                 await _run_finalize_memory_after_prose(recovered_hist, recovered_response.outcome)
                 refreshed_sess = await adb(db.get_session, session_id)
@@ -1439,18 +2036,24 @@ async def _resolve_action_inner(
                 recovered_response.levels_by_user = levels_by_user
                 return recovered_response
             except asyncio.CancelledError:
-                await _get_turn_service()._await_uninterruptible(
-                    _get_turn_service()._finalize_and_save_scene(
-                        session_id=session_id,
-                        session_obj=fresh_session,
-                        outcome=outcome,
-                        lead_char=lead_char_for_scene,
-                        history=new_hist,
-                        mode=mode,
-                        is_retry=False,
-                    ),
-                    reraise_cancel=False,
-                )
+                if not retry_committed:
+                    await _get_turn_service()._await_uninterruptible(
+                        _get_turn_service()._finalize_and_save_scene(
+                            session_id=session_id,
+                            session_obj=fresh_session,
+                            outcome=outcome,
+                            lead_char=lead_char_for_scene,
+                            history=new_hist,
+                            mode=mode,
+                            is_retry=False,
+                        ),
+                        reraise_cancel=False,
+                    )
+                elif mode in ("turn", "multi") and not turn_advanced:
+                    await _get_turn_service()._await_uninterruptible(
+                        adb(db.advance_turn, session_id),
+                        reraise_cancel=False,
+                    )
                 raise
             except Exception as e:
                 log.warning("Auto-recovery narration pass failed: %s", e)
@@ -1458,27 +2061,42 @@ async def _resolve_action_inner(
                 await adb(db.set_turn_snapshot, session_id, snapshot)
                 outcome["fallback_reason"] = "empty_prose"
 
-    scene_title, next_narrative, cleaned_choices = await _get_turn_service()._await_uninterruptible(
-        _get_turn_service()._finalize_and_save_scene(
-            session_id=session_id,
-            session_obj=fresh_session,
-            outcome=outcome,
-            lead_char=lead_char_for_scene,
-            history=new_hist,
-            mode=mode,
-            is_retry=False,
-        ),
-        reraise_cancel=False,
-    )
+    if committed_scene is not None:
+        scene_title, next_narrative, cleaned_choices, _healed_exit_fin, _pre_labels_fin, _eff_partner_log = committed_scene
+        if _healed_exit_fin:
+            log.warning(
+                "Healed missing dialogue exit choice in _finalize_and_save_scene "
+                "(session_id=%s, partner=%r, hybrid_built=%r, pre_labels=%r)",
+                session_id,
+                _eff_partner_log,
+                outcome.get("_hybrid_choices_built") if isinstance(outcome, dict) else None,
+                _pre_labels_fin,
+            )
+        try:
+            from services.examine_service import invalidate_examine_cache as _inv_ex_fin
+            _inv_ex_fin(int(session_id))
+        except Exception:
+            pass
+    else:
+        scene_title, next_narrative, cleaned_choices = await _get_turn_service()._await_uninterruptible(
+            _get_turn_service()._finalize_and_save_scene(
+                session_id=session_id,
+                session_obj=fresh_session,
+                outcome=outcome,
+                lead_char=lead_char_for_scene,
+                history=new_hist,
+                mode=mode,
+                is_retry=False,
+            ),
+            reraise_cancel=False,
+        )
 
-    await _get_turn_service()._await_uninterruptible(
-        _run_finalize_memory_after_prose(new_hist, outcome), reraise_cancel=False
-    )
-    def _load_final_session_with_realty() -> Optional[Dict[str, Any]]:
+    def _finalize_memory_and_load_final_session_sync() -> Optional[Dict[str, Any]]:
+        _finalize_memory_sync(new_hist, outcome)
         try:
             scen_hint = str((fresh_session or {}).get("scenario") or "")
             if not scen_hint:
-                _s_hint_row = db.get_session(session_id)
+                _s_hint_row = db.get_session_meta(session_id)
                 scen_hint = str((_s_hint_row or {}).get("scenario") or "")
             if is_anomalous_realty_scenario(scen_hint):
                 if not any(p.get("is_starter") for p in db.get_player_properties(session_id)):
@@ -1497,7 +2115,10 @@ async def _resolve_action_inner(
                 pass
             return s_row
 
-    refreshed_base_sess = await adb(_load_final_session_with_realty)
+    refreshed_base_sess = await _get_turn_service()._await_uninterruptible(
+        adb(_finalize_memory_and_load_final_session_sync),
+        reraise_cancel=False,
+    )
     if not isinstance(refreshed_base_sess, dict):
         refreshed_base_sess = fresh_session
 
@@ -1612,7 +2233,7 @@ async def retry_narration(session_id: int, user_id: int, stream_callback=None) -
                 s_row = db.get_session(session_id)
                 ch_row = db.get_character(user_id, session_id=session_id)
                 if isinstance(s_row, dict):
-                    from mechanics.world.world_events.engine import build_client_world_pulse_payload as _build_wp_retry
+                    from mechanics.world.events.engine import build_client_world_pulse_payload as _build_wp_retry
                     s_row["world_pulse"] = _build_wp_retry(session_id)
                 return s_row, ch_row
 

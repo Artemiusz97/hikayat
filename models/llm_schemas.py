@@ -6,7 +6,8 @@ from pydantic import BaseModel, Field, ConfigDict, field_validator, model_valida
 from .trackers import (
     DictAccessibleModel,
     EntityAudit, CharacterOutcome, TrackerEntity,
-    NewEntity, MerchantEncounter, RelationshipUpdate, FactionUpdate
+    NewEntity, MerchantEncounter, RelationshipUpdate, FactionUpdate,
+    _coerce_optional_age_group,
 )
 
 _VALID_STATS = {"STR", "PER", "END", "CHA", "INT", "AGI", "LUK", "ITEM", "NONE", "FREE"}
@@ -164,7 +165,8 @@ def _filter_valid_cast_events_list(v: Any) -> List[Any]:
     return cleaned
 
 
-AgeGroup = Literal["teen", "adult"]
+AgeGroup = Literal["child", "teen", "young_adult", "adult", "middle_aged", "elder"]
+DemographicTier = Literal["teen", "adult"]
 
 
 class CharacterBadges(DictAccessibleModel):
@@ -175,7 +177,13 @@ class CharacterBadges(DictAccessibleModel):
     club: str = ""               # Formal club ("Broadcasting Club")
     clique: str = ""             # Social clique ("Athletes", "Musicians")
     badges: List[str] = Field(default_factory=list) # Visual badge pills in strict precedence order
-    age_group: AgeGroup = "teen" # "teen" | "adult"
+    age_group: AgeGroup = "young_adult" # "child" | "teen" | "young_adult" | "adult" | "middle_aged" | "elder"
+
+    @field_validator("age_group", mode="before")
+    @classmethod
+    def coerce_age_group(cls, v: Any) -> str:
+        coerced = _coerce_optional_age_group(v)
+        return coerced if coerced is not None else "young_adult"
 
     # Typed Boolean Flags for UI & Business Logic
     is_student: bool = False

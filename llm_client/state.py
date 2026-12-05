@@ -114,7 +114,7 @@ def resolve_narration_sampling_params(
     freq_penalty = 0.2
     pres_penalty = 0.2
     try:
-        from game_engine.prompts import resolve_style_and_pacing
+        from game_engine.prompts.system_prompts import resolve_style_and_pacing
 
         style, pacing, _ = resolve_style_and_pacing(session)
     except Exception:

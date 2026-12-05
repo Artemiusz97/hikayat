@@ -7,8 +7,11 @@ executes covert turn actions and anti-spam distractions, handles spatial
 suspicion halving/resets and quiet-turn decay, and synthesizes zero-leakage
 truth directives for LLM narration.
 """
+from contextlib import nullcontext
 import re
 from typing import Dict, Any, Optional, List, Tuple
+
+import db
 
 from mechanics.stealth.alert_tracker import (
     ALERT_UNAWARE,
@@ -351,7 +354,6 @@ def _resolve_node_facility_key(session_id: Optional[int], node_id: Optional[str]
     nid = str(node_id or "").strip()
     if session_id and nid:
         try:
-            import db
             node = db.get_world_node(int(session_id), nid)
             if isinstance(node, dict):
                 ntype = str(node.get("node_type") or "").upper()
@@ -436,7 +438,7 @@ def _get_session_time_block_tag(session: Optional[Dict[str, Any]]) -> str:
     day = int(session.get("current_day", 1) or 1)
     minute = int(session.get("current_minute", 480) or 480)
     try:
-        from mechanics.world.schedules import get_time_block_key
+        from mechanics.world.presence.schedules import get_time_block_key
         block = str(session.get("time_slot") or get_time_block_key(minute) or "morning")
     except Exception:
         block = str(session.get("time_slot") or "morning")
@@ -472,7 +474,6 @@ def record_failed_stealth_lockout(
     sid = session.get("id")
     if sid and eff_nid:
         try:
-            import db
             db.update_world_node_state(int(sid), eff_nid, {"failed_block": tb_tag})
         except Exception:
             pass
@@ -520,6 +521,12 @@ def is_stealth_context_warranted(
     """
     if not isinstance(session, dict):
         return False
+    sid = session.get("id")
+    with (db.ReadUnitOfWork() if sid else nullcontext()):
+        return _is_stealth_context_warranted_impl(session, node=node)
+
+
+def _is_stealth_context_warranted_impl(session: Dict[str, Any], node: Optional[Dict[str, Any]] = None) -> bool:
 
     # 1. Active combat or living hostiles
     try:
@@ -547,7 +554,7 @@ def is_stealth_context_warranted(
     # 2. Active anomaly breach at current location
     if sid and (curr_loc or curr_nid):
         try:
-            from mechanics.world.anomalous_events import get_active_incursion_at_location
+            from mechanics.world.events.anomalous import get_active_incursion_at_location
             inc = get_active_incursion_at_location(int(sid), location_str=curr_loc, node_id=curr_nid)
             if inc and not inc.get("resolved"):
                 return True
@@ -616,7 +623,6 @@ def is_stealth_context_warranted(
     has_db_node = False
     if sid and (curr_nid or curr_loc):
         try:
-            import db
             from mechanics.world.locations.access_gate import get_node_effective_access_info
             eff_nid = curr_nid or db.resolve_node_id_from_location(int(sid), curr_loc) or ""
             if eff_nid:
@@ -647,8 +653,8 @@ def is_stealth_context_warranted(
 
     # High School Night Curfew (20:00–07:00) on campus
     try:
-        from mechanics.social.origin_mode import is_adult_ahs_operative_fail_closed
-        from mechanics.world.world_schedule import (
+        from mechanics.characters.rosters.origin_mode import is_adult_ahs_operative_fail_closed
+        from mechanics.world.presence.world_schedule import (
             is_abandoned_school_node,
             is_campus_node_or_location,
             is_high_school_setting,
@@ -684,8 +690,8 @@ def is_stealth_context_warranted(
 
     # In High School, Slice of Life, and Anomalous Incursions, open civilian/campus/agency rooms never warrant stealth
     try:
-        from scenario_data import is_anomalous_incursions_scenario
-        from mechanics.world.world_schedule import is_high_school_setting
+        from content.scenario_data import is_anomalous_incursions_scenario
+        from mechanics.world.presence.world_schedule import is_high_school_setting
         if is_high_school_setting(scen) or "slice_of_life" in scen or is_anomalous_incursions_scenario(scen):
             return False
     except Exception:
@@ -714,8 +720,8 @@ def is_strict_trespass_or_restricted_stealth_zone(
         return False
     scen = str(session.get("scenario") or "fantasy").strip().lower()
     try:
-        from scenario_data import is_anomalous_incursions_scenario, is_non_combat_scenario
-        from mechanics.world.world_schedule import is_high_school_setting
+        from content.scenario_data import is_anomalous_incursions_scenario, is_non_combat_scenario
+        from mechanics.world.presence.world_schedule import is_high_school_setting
         if is_high_school_setting(scen) or is_non_combat_scenario(scen) or is_anomalous_incursions_scenario(scen) or "slice_of_life" in scen:
             return True
     except Exception:
@@ -821,7 +827,7 @@ def resolve_distraction_action(
     - First distraction per room/alert cycle reliably sheds -30% roll-free.
     - Repeat distractions in the same cycle require a contested trick check (-25% on success, +15%/+25% backfire on failure).
     """
-    from skill_check import CheckResult
+    from mechanics.system.skill_check import CheckResult
     st = get_session_stealth_state(session)
     eff_uid = user_id if user_id is not None else actor_char.get("user_id")
 
@@ -992,7 +998,7 @@ def classify_detection_escalation(session: Optional[Dict[str, Any]]) -> Tuple[bo
     if not isinstance(session, dict):
         return True, False
 
-    from scenario_data import is_non_combat_scenario
+    from content.scenario_data import is_non_combat_scenario
     scen = str(session.get("scenario") or "fantasy").strip().lower()
     if is_non_combat_scenario(scen) or scen in ("high_school_drama", "highschool", "slice_of_life"):
         return False, True
