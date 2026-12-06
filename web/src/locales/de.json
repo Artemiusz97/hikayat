@@ -23,7 +23,9 @@
     "unknown": "Unbekannt",
     "language_settings": "Spracheinstellungen",
     "chunk_load_error": "Panel konnte nicht geladen werden. Lade die Seite neu, um zu aktualisieren.",
-    "reload_page": "Neu laden"
+    "reload_page": "Neu laden",
+    "on": "AN",
+    "off": "AUS"
   },
   "nav": {
     "title": "Hikayat",
@@ -1107,7 +1109,8 @@
     "custom_minimize": "Eigenes Aktionsfeld minimieren",
     "error_prefix": "Fehler:",
     "cannot_rest_combat": "Im Kampf keine Rast möglich",
-    "open_chronos": "Zeit vorspulen oder rasten"
+    "open_chronos": "Zeit vorspulen oder rasten",
+    "phone_sending_dm": "Telefonnachricht wird gesendet..."
   },
   "party": {
     "roster": "Gruppenübersicht",
@@ -1576,7 +1579,8 @@
       "attached_intimate": "Intimer Anhang",
       "attached_video": "Video-Anhang",
       "attached_photo": "Foto-Anhang",
-      "send_failed": "Nachricht konnte nicht gesendet werden."
+      "send_failed": "Nachricht konnte nicht gesendet werden.",
+      "turn_in_progress": "Warte auf Abschluss des Szenenzugs..."
     },
     "feed": {
       "timeline_and_rumors": "Timeline & Gerüchte",
@@ -1712,7 +1716,18 @@
       "arcane_slate": "Arkane Tafel"
     },
     "no_signal_short": "Kein Signal",
-    "no_signal_banner": "Kein Signal — Isolierte Welt (zwischengespeicherte Protokolle lesbar)"
+    "no_signal_banner": "Kein Signal — Isolierte Welt (zwischengespeicherte Protokolle lesbar)",
+    "dock_title": "Telefon neben Geschichte andocken",
+    "undock_title": "Als schwebendes Fenster abdocken",
+    "rail_switcher": "Ansicht rechter Bereich",
+    "scene_hud_tab": "Szenen-HUD",
+    "toast": {
+      "new_dm": "Eingehende Nachricht",
+      "new_gossip": "Neuer PeerPulse-Beitrag",
+      "dismiss": "Schließen",
+      "open_chat": "Chat öffnen",
+      "open_feed": "Feed öffnen"
+    }
   },
   "awakened": {
     "section_title": "Erwachte Resonanz-Abstimmung",
@@ -2439,7 +2454,9 @@
     "show_percentages": "Wahrscheinlichkeiten bei Proben anzeigen",
     "enter_zen": "Zen-Lese-Fokusmodus aktivieren",
     "zen_subtitle": "Seitliche Desktop-Leisten für ungestörtes Lesen ausblenden",
-    "cycle_acrylic": "Acrylglas-Modus wechseln"
+    "cycle_acrylic": "Acrylglas-Modus wechseln",
+    "mute_audio": "Audio stummschalten / aktivieren (SFX aus)",
+    "unmute_audio": "Audio stummschalten / aktivieren (SFX an)"
   },
   "check_breakdown": {
     "title": "Fertigkeitsproben-Aufschlüsselung",
@@ -2486,5 +2503,66 @@
     "jump_item": "Im Inventar prüfen",
     "jump_lore": "Im Kodex öffnen",
     "no_details": "Noch keine weiteren entdeckten Notizen."
+  },
+  "audio": {
+    "section_title": "Audio & Sprachausgabe",
+    "sfx_section": "Audio & Soundeffekte",
+    "sfx_enabled": "Prozedurale UI- & Proben-Soundeffekte",
+    "sfx_desc": "Dezente synthetische Signale für Entscheidungen, Würfelproben, Hinweise und Telefonnachrichten.",
+    "volume_label": "SFX-Lautstärke",
+    "test_sfx": "Ton testen",
+    "mute_btn": "Soundeffekte stummschalten",
+    "unmute_btn": "Soundeffekte aktivieren",
+    "muted": "STUMM"
+  },
+  "tts": {
+    "title": "Browser-Vorlesefunktion (Web Speech TTS)",
+    "unsupported": "In diesem Browser nicht unterstützt",
+    "voice_label": "Erzählerstimme",
+    "voice_auto": "Auto (Erzählsprache verwenden)",
+    "voice_group_other": "Weitere Sprachen",
+    "rate_label": "Sprechtempo",
+    "pitch_label": "Stimmhöhe",
+    "auto_read": "Neue Züge automatisch vorlesen",
+    "auto_read_desc": "Neu abgeschlossene Szenentexte automatisch laut vorlesen.",
+    "read_turn": "Vorlesen",
+    "stop_turn": "Vorlesen stoppen",
+    "listen_short": "Anhören",
+    "stop_short": "Stopp",
+    "play_from_here": "Alle ab hier vorlesen",
+    "play_from_here_short": "Ab hier",
+    "stop_reading": "Vorlesen beenden"
+  },
+  "notifications": {
+    "section_title": "Hintergrund-Hinweise & Offline-Cache",
+    "enable_label": "Benachrichtigungen im Hintergrund-Tab",
+    "enable_desc": "Zeigt nur dann eine Desktop-Meldung, wenn ein anderer Tab aktiv ist und dein Zug oder eine DM eintrifft.",
+    "previews_label": "Benachrichtigungsvorschau anzeigen",
+    "previews_desc": "Wenn deaktiviert (für Datenschutz empfohlen), enthalten Meldungen nur spoilerfreie Standardtexte.",
+    "perm_granted": "Erlaubt",
+    "perm_denied": "Blockiert",
+    "perm_default": "Fragen",
+    "perm_unsupported": "Nicht unterstützt",
+    "turn_ready_generic": "Deine Szene ist bereit",
+    "your_turn_generic": "Du bist im Koop am Zug",
+    "coop_update_generic": "Neue Aktivität in deiner Koop-Chronik",
+    "new_dm_generic": "Neue Nachricht in deiner Chronik",
+    "party_chat_generic": "Neue Gruppenchat-Nachricht"
+  },
+  "offline": {
+    "banner_text": "Offline — Server nicht erreichbar",
+    "open_reader": "Offline-Leser",
+    "reader_title": "Offline-Chronik-Leser",
+    "reader_subtitle": "Schreibgeschützte Momentaufnahmen auf diesem Gerät (bis zu 10 aktuelle Sitzungen)",
+    "badge": "Offline",
+    "back_to_list": "Zurück zu gespeicherten Chroniken",
+    "clear_cache": "Offline-Cache leeren",
+    "cache_cleared": "Offline-Chronik-Cache geleert.",
+    "cache_title": "Offline-Chronik-Cache",
+    "cache_desc": "Wird beim Abmelden automatisch gelöscht und bleibt im Share-Modus deaktiviert.",
+    "share_mode_disabled": "Das Offline-Caching ist aus Datenschutzgründen im Share-Modus automatisch deaktiviert.",
+    "no_cached": "Noch keine Offline-Chroniken auf diesem Gerät gespeichert.",
+    "no_cached_hint": "Spiele oder lade ein Abenteuer in einer privaten Sitzung, um hier eine lokale Lesekopie zu behalten.",
+    "read": "Lesen"
   }
 }

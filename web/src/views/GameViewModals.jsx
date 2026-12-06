@@ -40,6 +40,7 @@ const GameViewModals = ({
   handleSessionLoaded,
   refreshCharacter,
   onCharacterImported = null,
+  onOpenOfflineReader = null,
   tapestry = null,
   historyModalOpen,
   setHistoryModalOpen,
@@ -51,6 +52,11 @@ const GameViewModals = ({
   setMerchantModalOpen,
   phoneModalOpen,
   setPhoneModalOpen,
+  phoneTurnBusy = false,
+  onTogglePhoneDock = null,
+  phoneActiveApp = undefined,
+  onPhoneActiveAppChange = null,
+  preservePhoneAppOnOpen = false,
   phoneInitialNpc,
   setPhoneInitialNpc,
   savesModalOpen,
@@ -93,6 +99,11 @@ const GameViewModals = ({
   proseEntityIndex = null,
   proseEntityLinks = true,
   entityJumpHandlers = null,
+  speakingTurnId = null,
+  speechSupported = false,
+  onToggleReadAloudTurn = null,
+  onPlayAllFromHistory = null,
+  onStopSpeech = null,
 }) => {
   const { t } = useTranslation();
 
@@ -111,6 +122,11 @@ const GameViewModals = ({
           entityIndex={proseEntityIndex}
           proseEntityLinks={proseEntityLinks}
           onEntityJump={entityJumpHandlers}
+          speakingTurnId={speakingTurnId}
+          speechSupported={speechSupported}
+          onToggleReadAloudTurn={onToggleReadAloudTurn}
+          onPlayAllFromHistory={onPlayAllFromHistory}
+          onStopSpeech={onStopSpeech}
         />
       </LazyMount>
 
@@ -146,7 +162,7 @@ const GameViewModals = ({
         />
       </LazyMount>
 
-      {/* Smartphone OS Modal */}
+      {/* Smartphone OS Modal (Floating/Overlay Mode) */}
       <LazyMount open={phoneModalOpen}>
         <PhoneModal
           isOpen={phoneModalOpen}
@@ -156,6 +172,12 @@ const GameViewModals = ({
           session={session}
           user={user}
           inCombat={inCombat}
+          docked={false}
+          turnBusy={phoneTurnBusy}
+          onToggleDock={onTogglePhoneDock}
+          controlledActiveApp={phoneActiveApp}
+          onActiveAppChange={onPhoneActiveAppChange}
+          preserveActiveAppOnOpen={preservePhoneAppOnOpen}
           imageGenMode={settings.settings?.image_gen_enabled}
           initialChatNpc={phoneInitialNpc}
           onClearInitialChatNpc={() => setPhoneInitialNpc(null)}
@@ -176,6 +198,7 @@ const GameViewModals = ({
           tapestry={tapestry}
           onSessionLoaded={handleSessionLoaded}
           onCharacterImported={onCharacterImported}
+          onOpenOfflineReader={onOpenOfflineReader}
         />
       </LazyMount>
 

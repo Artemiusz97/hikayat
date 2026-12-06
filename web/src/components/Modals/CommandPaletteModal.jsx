@@ -17,6 +17,8 @@ import {
   Smartphone,
   Sparkles,
   User,
+  Volume2,
+  VolumeX,
   Wand2,
   X,
   Zap,
@@ -43,6 +45,7 @@ const CommandPaletteModal = ({
   showPercentages = true,
   zenFocus = false,
   acrylicMode = 'full',
+  sfxEnabled = true,
   onSelectChoice,
   onOpenWorldMap,
   onOpenExamine,
@@ -63,6 +66,7 @@ const CommandPaletteModal = ({
   onToggleShowPercentages,
   onToggleZenFocus,
   onCycleAcrylicMode,
+  onToggleAudioMute,
 }) => {
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
@@ -443,6 +447,18 @@ const CommandPaletteModal = ({
         icon: Sparkles,
         keywords: ['acrylic', 'glass', 'blur', 'solid', 'focused', 'full'],
         onRun: () => onCycleAcrylicMode?.(),
+      },
+      {
+        id: 'toggle-audio-mute',
+        section: 'toggles',
+        title: sfxEnabled
+          ? t('palette.mute_audio', 'Toggle Audio Mute (Mute SFX)')
+          : t('palette.unmute_audio', 'Toggle Audio Mute (Unmute SFX)'),
+        subtitle: t('audio.sfx_section', 'Audio & Sound Effects'),
+        badge: sfxEnabled ? t('common.on', 'ON') : t('audio.muted', 'MUTED'),
+        icon: sfxEnabled ? Volume2 : VolumeX,
+        keywords: ['audio', 'sound', 'sfx', 'mute', 'unmute', 'volume'],
+        onRun: () => onToggleAudioMute?.(),
       }
     );
 
@@ -461,6 +477,7 @@ const CommandPaletteModal = ({
     readingMode,
     zenFocus,
     acrylicMode,
+    sfxEnabled,
     t,
     onSelectChoice,
     onOpenWorldMap,
@@ -482,6 +499,7 @@ const CommandPaletteModal = ({
     onToggleShowPercentages,
     onToggleZenFocus,
     onCycleAcrylicMode,
+    onToggleAudioMute,
   ]);
 
   const sectionsMeta = useMemo(

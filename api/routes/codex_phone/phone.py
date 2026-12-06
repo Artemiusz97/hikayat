@@ -274,6 +274,46 @@ async def get_phone_state(session_id: int, user_id: int = Query(...), request: R
     spirit_relay_static_active = await adb(is_spirit_relay_static_active, session_id)
     spirit_relay_static_note = await adb(get_spirit_relay_static_note, session_id, ph_lang) if spirit_relay_static_active else ""
 
+    recent_dms_raw = await adb(db.get_recent_incoming_phone_messages, session_id, 10)
+    dm_name_map: dict[str, str] = {}
+    for entry in [*(contacts or []), *(unlocked_contacts or []), *(synthetic_channels or [])]:
+        if not isinstance(entry, dict):
+            continue
+        disp = str(entry.get("name") or "").strip()
+        if not disp:
+            continue
+        for cand_key in (
+            entry.get("npc_id"),
+            disp.lower().replace(" ", "_"),
+            disp.lower(),
+        ):
+            ckey = str(cand_key or "").strip().lower()
+            if ckey and ckey not in dm_name_map:
+                dm_name_map[ckey] = disp
+
+    recent_incoming_dms = []
+    for dm_row in (recent_dms_raw or []):
+        if not isinstance(dm_row, dict):
+            continue
+        cid_raw = str(dm_row.get("contact_npc_id") or "").strip()
+        cid_low = cid_raw.lower()
+        npc_disp = (
+            dm_name_map.get(cid_low)
+            or dm_name_map.get(cid_low.replace(" ", "_"))
+            or cid_raw.replace("_", " ").title()
+        )
+        recent_incoming_dms.append(
+            {
+                "id": dm_row.get("id"),
+                "contact_npc_id": cid_raw,
+                "npc_name": npc_disp,
+                "sender": dm_row.get("sender") or "npc",
+                "message": str(dm_row.get("message") or ""),
+                "intent": dm_row.get("intent") or "chat",
+                "timestamp": dm_row.get("timestamp"),
+            }
+        )
+
     return {
         "is_supported": is_supported,
         "scenario": scen_key,
@@ -307,6 +347,7 @@ async def get_phone_state(session_id: int, user_id: int = Query(...), request: R
         "appointments": enriched_appointments,
         "commitments": enriched_commitments,
         "gossip_feed": [dict(g) for g in gossip],
+        "recent_incoming_dms": recent_incoming_dms,
         "media_gallery": digital_media,
         "contacts": unlocked_contacts,
         "dispatch_channels": synthetic_channels,

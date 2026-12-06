@@ -23,7 +23,9 @@
     "unknown": "未知",
     "language_settings": "语言设置",
     "chunk_load_error": "面板加载失败。请重新加载页面以刷新。",
-    "reload_page": "重新加载"
+    "reload_page": "重新加载",
+    "on": "开启",
+    "off": "关闭"
   },
   "nav": {
     "title": "Hikayat",
@@ -1107,7 +1109,8 @@
     "custom_minimize": "折叠自定行动输入框",
     "error_prefix": "错误：",
     "cannot_rest_combat": "战斗期间无法休息",
-    "open_chronos": "快进时间或休息"
+    "open_chronos": "快进时间或休息",
+    "phone_sending_dm": "正在发送手机消息..."
   },
   "party": {
     "roster": "队伍名册",
@@ -1576,7 +1579,8 @@
       "attached_intimate": "私密附件",
       "attached_video": "视频附件",
       "attached_photo": "照片附件",
-      "send_failed": "发送消息失败。"
+      "send_failed": "发送消息失败。",
+      "turn_in_progress": "等待当前回合结算完成..."
     },
     "feed": {
       "timeline_and_rumors": "动态与传闻",
@@ -1712,7 +1716,18 @@
       "arcane_slate": "奥术石板"
     },
     "no_signal_short": "无信号",
-    "no_signal_banner": "无信号 — 隔离位面（本地缓存记录仍可查阅）"
+    "no_signal_banner": "无信号 — 隔离位面（本地缓存记录仍可查阅）",
+    "dock_title": "将手机停靠在剧情旁",
+    "undock_title": "取消停靠并恢复弹窗",
+    "rail_switcher": "右侧面板视图",
+    "scene_hud_tab": "场景 HUD",
+    "toast": {
+      "new_dm": "收到新私信",
+      "new_gossip": "新的 PeerPulse 动态",
+      "dismiss": "忽略",
+      "open_chat": "打开聊天",
+      "open_feed": "打开动态"
+    }
   },
   "awakened": {
     "section_title": "觉醒共鸣调律",
@@ -2439,7 +2454,9 @@
     "show_percentages": "显示检定成功率",
     "enter_zen": "进入专注阅读模式",
     "zen_subtitle": "隐藏桌面端左右边栏以沉浸阅读",
-    "cycle_acrylic": "切换亚克力玻璃透明度"
+    "cycle_acrylic": "切换亚克力玻璃透明度",
+    "mute_audio": "切换音效静音（静音 SFX）",
+    "unmute_audio": "切换音效静音（取消静音 SFX）"
   },
   "check_breakdown": {
     "title": "技能检定详情",
@@ -2486,5 +2503,66 @@
     "jump_item": "在背包中查看",
     "jump_lore": "在图鉴中打开",
     "no_details": "暂无更多已发现的笔记。"
+  },
+  "audio": {
+    "section_title": "音频与语音朗读",
+    "sfx_section": "音频与音效",
+    "sfx_enabled": "程序化界面与检定音效",
+    "sfx_desc": "为选项点击、检定结果、线索发现和手机消息提供柔和的合成提示音。",
+    "volume_label": "音效音量",
+    "test_sfx": "测试音效",
+    "mute_btn": "静音音效",
+    "unmute_btn": "取消静音",
+    "muted": "已静音"
+  },
+  "tts": {
+    "title": "浏览器语音朗读（TTS）",
+    "unsupported": "当前浏览器不支持",
+    "voice_label": "朗读音色",
+    "voice_auto": "自动（匹配叙事语言）",
+    "voice_group_other": "其他语言",
+    "rate_label": "朗读语速",
+    "pitch_label": "音调高低",
+    "auto_read": "自动朗读新回合",
+    "auto_read_desc": "新回合场景叙事完成后自动开始语音朗读。",
+    "read_turn": "朗读本回合",
+    "stop_turn": "停止朗读",
+    "listen_short": "朗读",
+    "stop_short": "停止",
+    "play_from_here": "从此处连续朗读",
+    "play_from_here_short": "连播",
+    "stop_reading": "停止朗读"
+  },
+  "notifications": {
+    "section_title": "后台标签页提醒与离线缓存",
+    "enable_label": "后台标签页桌面通知",
+    "enable_desc": "仅当浏览器处于其他标签页且轮到你行动或收到私信时发送系统通知。",
+    "previews_label": "在通知中显示内容预览",
+    "previews_desc": "关闭时（隐私默认）仅发送无剧透的通用提示文本。",
+    "perm_granted": "已允许",
+    "perm_denied": "已屏蔽",
+    "perm_default": "待询问",
+    "perm_unsupported": "不支持",
+    "turn_ready_generic": "你的场景已准备就绪",
+    "your_turn_generic": "联机模式已轮到你的回合",
+    "coop_update_generic": "联机编年史有新动态",
+    "new_dm_generic": "你的编年史收到新消息",
+    "party_chat_generic": "收到新的队伍聊天消息"
+  },
+  "offline": {
+    "banner_text": "离线状态 — 无法连接服务器",
+    "open_reader": "离线阅读器",
+    "reader_title": "离线编年史阅读器",
+    "reader_subtitle": "保存在本设备上的只读剧情快照（最多保留最近 10 个会话）",
+    "badge": "离线",
+    "back_to_list": "返回缓存列表",
+    "clear_cache": "清除离线缓存",
+    "cache_cleared": "已清除离线编年史缓存。",
+    "cache_title": "离线编年史缓存",
+    "cache_desc": "登出账号时自动清空，且在分享模式下自动禁用。",
+    "share_mode_disabled": "为保护隐私，分享模式启用时将自动禁用离线编年史缓存。",
+    "no_cached": "此设备上尚未缓存任何离线编年史。",
+    "no_cached_hint": "在私人会话登录游玩或载入存档后，此处将自动保留本地只读副本。",
+    "read": "阅读"
   }
 }

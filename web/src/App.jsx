@@ -1,15 +1,22 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { BookOpen, WifiOff } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { apiCall } from './api/client';
 import { useAuth } from './hooks/useAuth';
 import { useGameSession } from './hooks/useGameSession';
+import { useOnlineStatus } from './hooks/useOnlineStatus';
 import AuthView from './views/AuthView';
 import DashboardView from './views/DashboardView';
 import GameView from './views/GameView';
 import ScenarioBackdrop from './components/Common/ScenarioBackdrop';
 import ThemeParticlesOverlay from './components/Common/ThemeParticlesOverlay';
-import { EASE_OUT } from './components/Common/MotionPrimitives';
+import { EASE_OUT, LazyMount, MotionButton } from './components/Common/MotionPrimitives';
 import { useScenarioTheme, useTheme } from './theme/ThemeProvider';
 import { capturePendingJoinFromUrl, clearPendingJoinCode } from './utils/pendingJoin';
+import { setShareModeOfflineDisabled } from './utils/offlineChronicleStore';
+
+const OfflineChronicleModal = lazy(() => import('./components/Modals/OfflineChronicleModal'));
 
 const Splash = ({ label }) => (
   <div className="flex h-full items-center justify-center p-4">
@@ -21,6 +28,10 @@ const Splash = ({ label }) => (
 );
 
 function App() {
+  const { t } = useTranslation();
+  const isOnline = useOnlineStatus();
+  const [isShareMode, setIsShareMode] = useState(false);
+  const [offlineReaderOpen, setOfflineReaderOpen] = useState(false);
   const {
     user,
     character,
@@ -95,6 +106,20 @@ function App() {
     return () => {
       isMountedRef.current = false;
     };
+  }, []);
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    apiCall('/api/auth/config', { signal: ctrl.signal })
+      .then((cfg) => {
+        if (!ctrl.signal.aborted && isMountedRef.current) {
+          const shareActive = Boolean(cfg?.is_share_mode);
+          setIsShareMode(shareActive);
+          setShareModeOfflineDisabled(shareActive);
+        }
+      })
+      .catch(() => {});
+    return () => ctrl.abort();
   }, []);
 
   const clearPendingJoin = useCallback(() => {
@@ -230,6 +255,9 @@ function App() {
         clearJoinError={clearJoinError}
         sessionNotice={sessionNotice}
         clearSessionNotice={clearSessionNotice}
+        isShareMode={isShareMode}
+        isOnline={isOnline}
+        onOpenOfflineReader={() => setOfflineReaderOpen(true)}
         onSessionLoaded={(s) => {
           setSession(s);
           resumeSession();
@@ -279,6 +307,9 @@ function App() {
         actionError={actionError}
         clearActionError={clearActionError}
         leaveSession={logout}
+        isShareMode={isShareMode}
+        isOnline={isOnline}
+        onOpenOfflineReader={() => setOfflineReaderOpen(true)}
       />
     );
   }
@@ -286,6 +317,25 @@ function App() {
   return (
     <div className="relative h-full w-full overflow-hidden">
       <ScenarioBackdrop session={inGame ? session : null} isMenu={!inGame} />
+      {!isOnline && user && (
+        <div
+          data-testid="offline-status-banner"
+          role="status"
+          className="fixed top-2 left-1/2 -translate-x-1/2 z-[65] max-w-[calc(100dvw-1.5rem)] hk-acrylic-pill px-3.5 py-1.5 border border-amber-500/50 bg-amber-950/85 text-amber-100 text-xs flex items-center gap-2.5 shadow-xl"
+        >
+          <WifiOff size={14} className="text-amber-300 shrink-0" />
+          <span className="truncate font-medium">
+            {t('offline.banner_text', 'Offline — Server unreachable')}
+          </span>
+          <MotionButton
+            onClick={() => setOfflineReaderOpen(true)}
+            className="px-2.5 py-0.5 rounded-full bg-amber-500/25 hover:bg-amber-500/40 border border-amber-400/50 text-amber-100 text-[11px] font-bold flex items-center gap-1 shrink-0"
+          >
+            <BookOpen size={11} />
+            <span>{t('offline.open_reader', 'Offline Reader')}</span>
+          </MotionButton>
+        </div>
+      )}
       <AnimatePresence mode="wait">
         <motion.div
           key={viewKey}
@@ -298,6 +348,17 @@ function App() {
           {view}
         </motion.div>
       </AnimatePresence>
+      {user && (
+        <LazyMount open={offlineReaderOpen}>
+          <OfflineChronicleModal
+            isOpen={offlineReaderOpen}
+            onClose={() => setOfflineReaderOpen(false)}
+            userId={user?.user_id}
+            isShareMode={isShareMode}
+            isOnline={isOnline}
+          />
+        </LazyMount>
+      )}
       {(activeTheme === 'christmas' || activeTheme === 'sakura' || activeTheme === 'midas') && (
         <ThemeParticlesOverlay
           variant={

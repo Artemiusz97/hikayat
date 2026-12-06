@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
@@ -25,8 +25,11 @@ import {
   Search,
   Share2,
   Sliders,
+  Smartphone,
   User,
   Users,
+  Volume2,
+  VolumeX,
   X,
   Zap,
 } from 'lucide-react';
@@ -40,8 +43,12 @@ import {
   PresentNpcsCard,
 } from '../components/Sidebar/WorldOutcomeSidebar';
 import StoryFeed from '../components/StoryFeed/StoryFeed';
+import { getOutcomeTierTheme } from '../components/StoryFeed/HistoryCard';
 import ActionPanel from '../components/ActionPanel/ActionPanel';
 import TacticalActionDock from '../components/Sidebar/TacticalActionDock';
+import PhoneNotificationToast, {
+  detectNewPhoneNotifications,
+} from '../components/Phone/PhoneNotificationToast';
 import LanguageSwitcher from '../components/Common/LanguageSwitcher';
 import ThemeSwitcher from '../components/Common/ThemeSwitcher';
 import AcrylicModeSwitcher from '../components/Common/AcrylicModeSwitcher';
@@ -51,6 +58,7 @@ import {
   AcrylicPanel,
   CollapsibleSection,
   EASE_OUT,
+  LazyMount,
   MotionButton,
   SPRING_PANEL,
 } from '../components/Common/MotionPrimitives';
@@ -68,6 +76,18 @@ import { formatCleanLocation } from '../utils/locationFormat';
 import { buildProseEntityIndex } from '../utils/proseEntityLinker';
 import { resolveLocalizedDeviceName } from '../utils/phoneDevice';
 import { buildInviteLink } from '../utils/pendingJoin';
+import { playSfx, unlockAudio } from '../utils/audioEngine';
+import {
+  getSpeechState,
+  isSpeechSupported,
+  speakQueueFrom,
+  speakTurn,
+  stopSpeech,
+  subscribeSpeechState,
+} from '../utils/speechNarrator';
+import { extractTurnOutcomes } from '../utils/turnOutcomes';
+import { saveOfflineChronicle } from '../utils/offlineChronicleStore';
+import { sendBackgroundNotification } from '../utils/webNotifications';
 import {
   buildChronicleEpubFilename,
   buildPortableSaveFilename,
@@ -82,6 +102,8 @@ import { isAnomalousNpc, normalizeActorName } from '../utils/sceneTargets';
 import GameTopLeftControls from './GameTopLeftControls';
 import GameLeftDrawerContent from './GameLeftDrawerContent';
 import GameViewModals from './GameViewModals';
+
+const DockedPhoneModal = lazy(() => import('../components/Phone/PhoneModal'));
 
 const GameView = ({
   user,
@@ -120,10 +142,13 @@ const GameView = ({
   actionError,
   clearActionError,
   leaveSession,
+  isShareMode = false,
+  onOpenOfflineReader = null,
 }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const reducedMotion = useReducedMotion();
   const isDesktop = useMediaQuery('(min-width: 1280px)');
+  const isUltrawide = useMediaQuery('(min-width: 1536px)');
   const {
     hud,
     clockFormat,
@@ -135,6 +160,16 @@ const GameView = ({
     proseEntityLinks,
     exportIncludeArt,
     setExportIncludeArt,
+    phonePrefs,
+    setPhonePref,
+    sfxEnabled,
+    toggleSfxEnabled,
+    ttsVoiceUri,
+    ttsRate,
+    ttsPitch,
+    ttsAutoRead,
+    notificationsEnabled,
+    notificationPreviews,
     toggleLeftPanel,
     setHudField,
     toggleHudField,
@@ -147,6 +182,12 @@ const GameView = ({
   const [worldMapTargetLocation, setWorldMapTargetLocation] = useState(null);
 
   const [phoneModalOpen, setPhoneModalOpen] = useState(false);
+  const [rightRailTab, setRightRailTab] = useState('hud'); // 'phone' | 'hud'
+  const [phoneActiveApp, setPhoneActiveApp] = useState('home');
+  const [preservePhoneAppOnOpen, setPreservePhoneAppOnOpen] = useState(false);
+  const [phoneToasts, setPhoneToasts] = useState([]);
+  const [speechState, setSpeechState] = useState(() => getSpeechState());
+  const restoreDockedPhoneOnZenExitRef = useRef(false);
   const [merchantModalOpen, setMerchantModalOpen] = useState(false);
   const [savesModalOpen, setSavesModalOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
@@ -203,6 +244,77 @@ const GameView = ({
     setSettingsModalOpen(true);
   }, []);
 
+  const speechSupported = isSpeechSupported();
+  const narrationLang =
+    session?.narration_language ||
+    settings.settings?.narration_language ||
+    i18n.language ||
+    'en';
+
+  useEffect(() => subscribeSpeechState(setSpeechState), []);
+
+  useEffect(() => () => {
+    stopSpeech();
+  }, []);
+
+  useEffect(() => {
+    stopSpeech();
+  }, [session?.id]);
+
+  const handleToggleReadAloudTurn = useCallback(
+    (entry, turnKey) => {
+      if (!speechSupported || !entry) return;
+      unlockAudio();
+      if (speechState.speakingTurnId === turnKey) {
+        stopSpeech();
+        return;
+      }
+      speakTurn(entry, {
+        turnId: turnKey,
+        lang: narrationLang,
+        voiceUri: ttsVoiceUri,
+        rate: ttsRate,
+        pitch: ttsPitch,
+      });
+    },
+    [speechSupported, speechState.speakingTurnId, narrationLang, ttsVoiceUri, ttsRate, ttsPitch]
+  );
+
+  const handlePlayAllTurns = useCallback(
+    (rowsOrEntries, startIndex = 0, prefix = 'feed') => {
+      if (!speechSupported || !Array.isArray(rowsOrEntries) || rowsOrEntries.length === 0) return;
+      unlockAudio();
+      speakQueueFrom(rowsOrEntries, startIndex, {
+        getTurnId: (_entry, rawIdx) => `${prefix}-${session?.id ?? 's'}:${rawIdx}`,
+        lang: narrationLang,
+        voiceUri: ttsVoiceUri,
+        rate: ttsRate,
+        pitch: ttsPitch,
+      });
+    },
+    [speechSupported, session?.id, narrationLang, ttsVoiceUri, ttsRate, ttsPitch]
+  );
+
+  const handleStopSpeech = useCallback(() => {
+    stopSpeech();
+  }, []);
+
+  const handleBecameMyTurn = useCallback(() => {
+    playSfx('coopTurn', {
+      eventId: `coop-turn:${session?.id ?? 's'}:${session?.turn_count ?? 0}:${session?.current_turn_index ?? 0}`,
+    });
+  }, [session?.id, session?.turn_count, session?.current_turn_index]);
+
+  const tabNotificationCopy = useMemo(
+    () => ({
+      appTitle: t('nav.title', 'Hikayat'),
+      turnReadyGeneric: t('notifications.turn_ready_generic', 'Your scene is ready'),
+      yourTurnGeneric: t('notifications.your_turn_generic', 'Your turn in co-op'),
+      coopUpdateGeneric: t('notifications.coop_update_generic', 'New activity in your co-op chronicle'),
+    }),
+    [t]
+  );
+
   useTabTurnNotification({
     session,
     userId: user?.user_id,
@@ -212,6 +324,10 @@ const GameView = ({
     lastSyncTimestamp,
     readyTitle: t('tab_notify.turn_ready', '✦ Turn Ready — Hikayat'),
     yourTurnTitle: t('tab_notify.your_turn', '✦ Your Turn! — Hikayat'),
+    notificationsEnabled,
+    notificationPreviews,
+    onBecameMyTurn: handleBecameMyTurn,
+    notificationCopy: tabNotificationCopy,
   });
 
   const resolvedSceneNpcProfile = useMemo(
@@ -387,8 +503,13 @@ const GameView = ({
     if (!npcKey) return;
     if (!isDesktop) setHudField('leftPanel', null);
     setMobileSheet(null);
+    setPreservePhoneAppOnOpen(false);
+    setPhoneActiveApp('dms');
     setPhoneInitialNpc(npcKey);
     setPhoneModalOpen(true);
+    if (phonePrefs?.docked) {
+      setRightRailTab('phone');
+    }
   };
 
   const openWorldMap = (targetLoc) => {
@@ -520,6 +641,12 @@ const GameView = ({
   }, [session?.id]);
 
   const prevSyncTimestampRef = useRef(lastSyncTimestamp);
+  const phoneOpenForSyncRef = useRef(phoneModalOpen);
+  phoneOpenForSyncRef.current = phoneModalOpen;
+  const activeChatNpcForSyncRef = useRef(phone.activeChatNpc);
+  activeChatNpcForSyncRef.current = phone.activeChatNpc;
+  const loadChatMessagesForSyncRef = useRef(phone.loadChatMessages);
+  loadChatMessagesForSyncRef.current = phone.loadChatMessages;
 
   useEffect(() => {
     if (lastSyncTimestamp <= 0 || prevSyncTimestampRef.current === lastSyncTimestamp) {
@@ -530,6 +657,9 @@ const GameView = ({
     sidebarRefreshRef.current.refreshInventory();
     sidebarRefreshRef.current.refreshCodex();
     sidebarRefreshRef.current.refreshPhone();
+    if (phoneOpenForSyncRef.current && activeChatNpcForSyncRef.current) {
+      loadChatMessagesForSyncRef.current?.(activeChatNpcForSyncRef.current);
+    }
   }, [lastSyncTimestamp]);
 
   const turnBusy = Boolean(processingTurn || waitingForParty || isStreaming);
@@ -684,6 +814,20 @@ const GameView = ({
     });
   };
 
+  const inCombat = Boolean(
+    session?.is_in_combat ||
+      session?.in_combat ||
+      session?.combat_state?.in_combat ||
+      (session?.nearby_enemies || []).some((e) => e && (e.hp ?? 1) > 0) ||
+      (session?.monsters || []).some((m) => m && (m.hp ?? 1) > 0)
+  );
+  const isZenDesktop = isDesktop && Boolean(hud.zenFocus);
+  const isPhoneDockedMode = Boolean(
+    isDesktop && !isZenDesktop && phoneModalOpen && phonePrefs?.docked && !inCombat
+  );
+  const isPhoneOverlayOpen = Boolean(phoneModalOpen && !isPhoneDockedMode);
+  const isPhoneBlocking = Boolean(isPhoneOverlayOpen || phone.sendingChat);
+
   const handleSessionLoaded = (loadedSession) => {
     if (setSession && loadedSession) {
       setSession(loadedSession);
@@ -702,7 +846,7 @@ const GameView = ({
   }, [retryGeneration]);
 
   const handleRequestRetry = useCallback(() => {
-    if (!retryGeneration || waitingForParty || processingTurn || phoneModalOpen || retryingBusy) {
+    if (!retryGeneration || waitingForParty || processingTurn || isPhoneBlocking || retryingBusy) {
       return;
     }
     if (session?.is_fallback_generation || session?.is_truncated_generation) {
@@ -714,7 +858,7 @@ const GameView = ({
     retryGeneration,
     waitingForParty,
     processingTurn,
-    phoneModalOpen,
+    isPhoneBlocking,
     retryingBusy,
     session?.is_fallback_generation,
     session?.is_truncated_generation,
@@ -851,13 +995,6 @@ const GameView = ({
     [isDesktop, hud.zenFocus, hud.leftPanel, activeUtilityTab, setHudField]
   );
 
-  const inCombat = Boolean(
-    session?.is_in_combat ||
-      session?.in_combat ||
-      session?.combat_state?.in_combat ||
-      (session?.nearby_enemies || []).some((e) => e && (e.hp ?? 1) > 0) ||
-      (session?.monsters || []).some((m) => m && (m.hp ?? 1) > 0)
-  );
   const npcCount = Array.isArray(session?.current_npcs)
     ? session.current_npcs.length
     : 0;
@@ -884,11 +1021,345 @@ const GameView = ({
       session?.host_user_id != null &&
       String(session.host_user_id) === String(user.user_id)
   );
-  const isZenDesktop = isDesktop && Boolean(hud.zenFocus);
+
+  useEffect(() => {
+    if (inCombat && phoneModalOpen) {
+      setPhoneModalOpen(false);
+    }
+  }, [inCombat, phoneModalOpen]);
+
+  const handleToggleZenFocus = useCallback(() => {
+    if (!hud.zenFocus) {
+      setInspectedSceneNpc(null);
+      if (phoneModalOpen && phonePrefs?.docked) {
+        restoreDockedPhoneOnZenExitRef.current = true;
+        setPhoneModalOpen(false);
+      }
+      setHudField('zenFocus', true);
+      return;
+    }
+    setHudField('zenFocus', false);
+    if (restoreDockedPhoneOnZenExitRef.current && phonePrefs?.docked && !inCombat) {
+      restoreDockedPhoneOnZenExitRef.current = false;
+      setPreservePhoneAppOnOpen(true);
+      setPhoneModalOpen(true);
+      setRightRailTab('phone');
+    }
+  }, [hud.zenFocus, phoneModalOpen, phonePrefs?.docked, inCombat, setHudField]);
+
+  const handleTogglePhoneDock = useCallback(() => {
+    const nextDocked = !phonePrefs?.docked;
+    setPreservePhoneAppOnOpen(true);
+    setPhonePref('docked', nextDocked);
+    if (nextDocked) {
+      if (hud.zenFocus) {
+        setHudField('zenFocus', false);
+      }
+      setRightRailTab('phone');
+      setPhoneModalOpen(true);
+    }
+  }, [phonePrefs?.docked, setPhonePref, hud.zenFocus, setHudField]);
+
+  const handleOpenPhoneFresh = useCallback(() => {
+    if (!isSmartphoneAvailable || inCombat) return;
+    if (isZenDesktop) {
+      setPreservePhoneAppOnOpen(false);
+      setPhoneActiveApp('home');
+      setPhoneModalOpen(true);
+      return;
+    }
+    if (phoneModalOpen && phonePrefs?.docked) {
+      if (!isUltrawide && rightRailTab !== 'phone') {
+        setRightRailTab('phone');
+        return;
+      }
+      setPhoneModalOpen(false);
+      return;
+    }
+    setPreservePhoneAppOnOpen(false);
+    setPhoneActiveApp('home');
+    setPhoneModalOpen(true);
+    if (phonePrefs?.docked) {
+      setRightRailTab('phone');
+    }
+  }, [
+    isSmartphoneAvailable,
+    inCombat,
+    isZenDesktop,
+    phoneModalOpen,
+    phonePrefs?.docked,
+    isUltrawide,
+    rightRailTab,
+  ]);
+
+  const toastTimersRef = useRef(new Map());
+  useEffect(() => {
+    const timers = toastTimersRef.current;
+    return () => {
+      for (const id of timers.values()) {
+        clearTimeout(id);
+      }
+      timers.clear();
+    };
+  }, []);
+
+  const dismissPhoneToast = useCallback((toastId) => {
+    setPhoneToasts((prev) => prev.filter((item) => item.id !== toastId));
+    const timer = toastTimersRef.current.get(toastId);
+    if (timer) {
+      clearTimeout(timer);
+      toastTimersRef.current.delete(toastId);
+    }
+  }, []);
+
+  const phoneNotifyRef = useRef({
+    sessionId: null,
+    initialized: false,
+    dmIds: new Set(),
+    gossipIds: new Set(),
+  });
+  const wasSendingPhoneChatRef = useRef(false);
+  useEffect(() => {
+    if (phone.sendingChat) {
+      wasSendingPhoneChatRef.current = true;
+    }
+  }, [phone.sendingChat]);
+
+  useEffect(() => {
+    const sid = session?.id ?? null;
+    if (phoneNotifyRef.current.sessionId !== sid) {
+      phoneNotifyRef.current = {
+        sessionId: sid,
+        initialized: false,
+        dmIds: new Set(),
+        gossipIds: new Set(),
+      };
+      setPhoneToasts([]);
+    }
+    if (!sid || !phone.phoneData) return;
+
+    const suppressDmForActive =
+      Boolean(phone.activeChatNpc) &&
+      (wasSendingPhoneChatRef.current ||
+        (phoneModalOpen && phoneActiveApp === 'dms'));
+    const { nextState, notifications } = detectNewPhoneNotifications({
+      prevState: phoneNotifyRef.current,
+      nextDms: phone.recentIncomingDms || [],
+      nextGossip: phone.gossipFeed || [],
+      activeChatNpc: phone.activeChatNpc,
+      isViewingDms: Boolean(phoneModalOpen && phoneActiveApp === 'dms'),
+      suppressDmForActiveNpc: suppressDmForActive,
+    });
+    if (!phone.sendingChat) {
+      wasSendingPhoneChatRef.current = false;
+    }
+    phoneNotifyRef.current = { ...nextState, sessionId: sid };
+
+    if (notifications.length > 0) {
+      setPhoneToasts((prev) => [...prev.slice(-4), ...notifications]);
+      for (const notif of notifications) {
+        const timer = setTimeout(() => {
+          toastTimersRef.current.delete(notif.id);
+          setPhoneToasts((prev) => prev.filter((item) => item.id !== notif.id));
+        }, 8000);
+        toastTimersRef.current.set(notif.id, timer);
+
+        playSfx('phoneDm', { eventId: `phone:${sid}:${notif.id}` });
+        if (notif.kind === 'dm') {
+          sendBackgroundNotification({
+            enabled: notificationsEnabled,
+            previewsEnabled: notificationPreviews,
+            title: cleanDeviceName || t('nav.phone', 'Phone'),
+            genericBody: t('notifications.new_dm_generic', 'New message in your chronicle'),
+            previewBody: notif.snippet
+              ? `${notif.npcName}: ${notif.snippet}`
+              : notif.npcName,
+            tag: `hikayat-dm-${sid}-${notif.npcId || 'npc'}`,
+          });
+        }
+      }
+    }
+  }, [
+    session?.id,
+    phone.phoneData,
+    phone.recentIncomingDms,
+    phone.gossipFeed,
+    phone.activeChatNpc,
+    phone.sendingChat,
+    phoneModalOpen,
+    phoneActiveApp,
+    notificationsEnabled,
+    notificationPreviews,
+    cleanDeviceName,
+    t,
+  ]);
+
+  const partyChatSeenRef = useRef({
+    sessionId: session?.id ?? null,
+    initialized: false,
+    ids: new Set(),
+  });
+  useEffect(() => {
+    const sid = session?.id ?? null;
+    if (partyChatSeenRef.current.sessionId !== sid) {
+      partyChatSeenRef.current = {
+        sessionId: sid,
+        initialized: false,
+        ids: new Set(),
+      };
+    }
+    const list = Array.isArray(partyChatMessages) ? partyChatMessages : [];
+    if (!partyChatSeenRef.current.initialized) {
+      partyChatSeenRef.current = {
+        sessionId: sid,
+        initialized: true,
+        ids: new Set(list.map((m) => m?.id).filter(Boolean)),
+      };
+      return;
+    }
+    for (const msg of list) {
+      if (!msg?.id || partyChatSeenRef.current.ids.has(msg.id)) continue;
+      partyChatSeenRef.current.ids.add(msg.id);
+      if (msg.user_id != null && String(msg.user_id) === String(user?.user_id)) {
+        continue;
+      }
+      playSfx('chatPing', { eventId: `chat:${sid}:${msg.id}` });
+      sendBackgroundNotification({
+        enabled: notificationsEnabled,
+        previewsEnabled: notificationPreviews,
+        title: t('nav.party', 'Party'),
+        genericBody: t('notifications.party_chat_generic', 'New party chat message'),
+        previewBody: msg.message ? `${msg.sender || 'Party'}: ${msg.message}` : '',
+        tag: `hikayat-chat-${sid}`,
+      });
+    }
+  }, [
+    session?.id,
+    partyChatMessages,
+    user?.user_id,
+    notificationsEnabled,
+    notificationPreviews,
+    t,
+  ]);
+
+  const turnEventsRef = useRef({
+    sessionId: session?.id ?? null,
+    histLen: Array.isArray(session?.history) ? session.history.length : 0,
+    wasBusy: Boolean(processingTurn || isStreaming),
+    clueKeys: new Set(),
+  });
+  useEffect(() => {
+    const sid = session?.id ?? null;
+    const histList = Array.isArray(session?.history) ? session.history : [];
+    const histLen = histList.length;
+    const isNowBusy = Boolean(processingTurn || isStreaming);
+
+    if (turnEventsRef.current.sessionId !== sid) {
+      turnEventsRef.current = {
+        sessionId: sid,
+        histLen,
+        wasBusy: isNowBusy,
+        clueKeys: new Set(),
+      };
+      return;
+    }
+
+    const prev = turnEventsRef.current;
+    const resolvedNewTurn =
+      !isNowBusy &&
+      !waitingForParty &&
+      histLen > 0 &&
+      (histLen > prev.histLen || prev.wasBusy);
+
+    if (resolvedNewTurn) {
+      const latestEntry = histList[histLen - 1];
+      if (latestEntry && typeof latestEntry === 'object' && latestEntry.type !== 'scene') {
+        const outcomeObj =
+          typeof latestEntry.outcome === 'object' && latestEntry.outcome
+            ? latestEntry.outcome
+            : {};
+        const rawCheck =
+          latestEntry.check || outcomeObj.check || outcomeObj.skill_check || {};
+        const checkTier =
+          latestEntry.tier ||
+          latestEntry.check_tier ||
+          outcomeObj.check_tier ||
+          rawCheck.check_tier ||
+          rawCheck.tier ||
+          null;
+        const tierLabel =
+          latestEntry.tier_label ||
+          outcomeObj.tier_label ||
+          rawCheck.tier_label ||
+          checkTier ||
+          null;
+        const checkStat =
+          latestEntry.stat || outcomeObj.stat || rawCheck.stat || null;
+        const theme = getOutcomeTierTheme(checkTier, tierLabel, checkStat);
+        const turnSig = `${sid}:${histLen}:${lastSyncTimestamp || 0}:${latestEntry.roll ?? ''}:${String(latestEntry.label || '').slice(0, 24)}`;
+
+        if (theme.key === 'crit_success') {
+          playSfx('checkCritSuccess', { eventId: `check:${turnSig}` });
+        } else if (theme.key === 'crit_fail') {
+          playSfx('checkCritFail', { eventId: `check:${turnSig}` });
+        } else if (theme.key === 'fail') {
+          playSfx('checkFail', { eventId: `check:${turnSig}` });
+        } else if (theme.key === 'success') {
+          playSfx('checkSuccess', { eventId: `check:${turnSig}` });
+        }
+
+        const outSummary = extractTurnOutcomes(latestEntry, histLen);
+        const hasNewClue = Boolean(
+          outSummary?.questUpdates?.some((q) => (q.new_clues || []).length > 0)
+        );
+        if (hasNewClue) {
+          playSfx('clueFound', { eventId: `clue:${turnSig}` });
+        }
+
+        if (ttsAutoRead && speechSupported) {
+          speakTurn(latestEntry, {
+            turnId: `feed-${sid}:${histLen - 1}`,
+            lang: narrationLang,
+            voiceUri: ttsVoiceUri,
+            rate: ttsRate,
+            pitch: ttsPitch,
+          });
+        }
+      }
+    }
+
+    turnEventsRef.current = {
+      sessionId: sid,
+      histLen,
+      wasBusy: isNowBusy,
+      clueKeys: prev.clueKeys,
+    };
+  }, [
+    session?.id,
+    session?.history,
+    processingTurn,
+    isStreaming,
+    waitingForParty,
+    lastSyncTimestamp,
+    ttsAutoRead,
+    speechSupported,
+    narrationLang,
+    ttsVoiceUri,
+    ttsRate,
+    ttsPitch,
+  ]);
+
+  useEffect(() => {
+    if (!user?.user_id || !session || isShareMode || processingTurn || isStreaming) {
+      return;
+    }
+    saveOfflineChronicle(user.user_id, session, { character, isShareMode }).catch(() => {});
+  }, [user?.user_id, session, character, isShareMode, processingTurn, isStreaming]);
+
   const isAnyModalOpen = Boolean(
     historyModalOpen ||
       worldMapExpandedOpen ||
-      phoneModalOpen ||
+      isPhoneOverlayOpen ||
       merchantModalOpen ||
       savesModalOpen ||
       settingsModalOpen ||
@@ -984,8 +1455,8 @@ const GameView = ({
     isModalOpen: isAnyModalOpen,
     hasOverlayDrawerOpen: hud.leftPanel !== null || mobileSheet !== null,
     waitingForParty: Boolean(waitingForParty),
-    isActionBusy: Boolean(turnBusy || phoneModalOpen || isGameOver),
-    isRetryBusy: Boolean(processingTurn || phoneModalOpen || retryingBusy || !retryGeneration),
+    isActionBusy: Boolean(turnBusy || isPhoneBlocking || isGameOver),
+    isRetryBusy: Boolean(processingTurn || isPhoneBlocking || retryingBusy || !retryGeneration),
     onToggleCommandPalette: () => setCommandPaletteOpen((prev) => !prev),
     onTriggerChoiceIndex: (idx) => actionPanelRef.current?.triggerVisibleChoice?.(idx),
     onFocusCustomAction: () => actionPanelRef.current?.focusCustomAction?.(),
@@ -994,18 +1465,11 @@ const GameView = ({
     onOpenExamine: () => {
       if (session?.id) setExamineModalOpen(true);
     },
-    onOpenPhone: () => {
-      if (isSmartphoneAvailable && !inCombat) {
-        setPhoneModalOpen(true);
-      }
-    },
+    onOpenPhone: handleOpenPhoneFresh,
     onToggleInventory: () => openUtilityTabFromShortcut('inventory', { toggleIfActive: true }),
     onToggleCodex: () => openUtilityTabFromShortcut('codex', { toggleIfActive: true }),
     onToggleHistory: () => setHistoryModalOpen(true),
-    onToggleZenFocus: () => {
-      if (!hud.zenFocus) setInspectedSceneNpc(null);
-      setHudField('zenFocus', !hud.zenFocus);
-    },
+    onToggleZenFocus: handleToggleZenFocus,
     onToggleHotkeysHelp: () => setHotkeysModalOpen(true),
   });
 
@@ -1084,7 +1548,7 @@ const GameView = ({
         : t('zen.enter_menu', 'Focus Reading Mode (F)'),
       icon: Focus,
       active: Boolean(hud.zenFocus),
-      onClick: () => setHudField('zenFocus', !hud.zenFocus),
+      onClick: handleToggleZenFocus,
       hidden: !isDesktop,
     },
     {
@@ -1231,7 +1695,7 @@ const GameView = ({
     inCombat,
     hasUtilityAlert,
     isSmartphoneAvailable,
-    onOpenPhone: () => setPhoneModalOpen(true),
+    onOpenPhone: handleOpenPhoneFresh,
     phoneModalOpen,
     hasPhoneAlerts,
     phoneAlertCount,
@@ -1242,6 +1706,58 @@ const GameView = ({
       if (!turnBusy && !inCombat) setTimeSkipModalOpen(true);
     },
   };
+
+  const renderMuteButton = () => (
+    <MotionButton
+      type="button"
+      data-testid="audio-mute-toggle"
+      onClick={toggleSfxEnabled}
+      aria-pressed={!sfxEnabled}
+      aria-label={
+        sfxEnabled
+          ? t('audio.mute_btn', 'Mute Sound Effects')
+          : t('audio.unmute_btn', 'Unmute Sound Effects')
+      }
+      title={
+        sfxEnabled
+          ? t('audio.mute_btn', 'Mute Sound Effects')
+          : t('audio.unmute_btn', 'Unmute Sound Effects')
+      }
+      className={`hk-acrylic-pill h-10 w-10 grid place-items-center shrink-0 ${
+        sfxEnabled
+          ? 'text-gray-100 hover:text-fantasy-accent'
+          : 'text-rose-300 ring-1 ring-rose-500/40'
+      }`}
+    >
+      {sfxEnabled ? <Volume2 size={17} /> : <VolumeX size={17} />}
+    </MotionButton>
+  );
+
+  const renderDockedPhoneContent = () => (
+    <LazyMount open={true}>
+      <DockedPhoneModal
+        isOpen={true}
+        onClose={() => setPhoneModalOpen(false)}
+        phoneHook={phone}
+        codexHook={codex}
+        session={session}
+        user={user}
+        inCombat={inCombat}
+        docked={true}
+        turnBusy={turnBusy}
+        onToggleDock={handleTogglePhoneDock}
+        controlledActiveApp={phoneActiveApp}
+        onActiveAppChange={setPhoneActiveApp}
+        preserveActiveAppOnOpen={true}
+        imageGenMode={settings.settings?.image_gen_enabled}
+        initialChatNpc={phoneInitialNpc}
+        onClearInitialChatNpc={() => setPhoneInitialNpc(null)}
+        onRefreshInventory={inventory.refreshInventory}
+        onRefreshCodex={codex.refreshCodex}
+        onRefreshCharacter={refreshCharacter}
+      />
+    </LazyMount>
+  );
 
   const renderHamburgerMenu = () => (
     <GameMenu
@@ -1288,6 +1804,11 @@ const GameView = ({
         onOpenHistory={() => setHistoryModalOpen(true)}
         onRerollImage={rerollImage}
         rerollingImage={rerollingImage}
+        speakingTurnId={speechState.speakingTurnId}
+        speechSupported={speechSupported}
+        onToggleReadAloudTurn={handleToggleReadAloudTurn}
+        onPlayAllFromStory={(entries, startIdx) => handlePlayAllTurns(entries, startIdx, 'feed')}
+        onStopSpeech={handleStopSpeech}
       />
     </AcrylicPanel>
   );
@@ -1303,9 +1824,11 @@ const GameView = ({
       onAction={handleAction}
       onRetry={handleRetryGeneration}
       onOpenMerchant={() => setMerchantModalOpen(true)}
-      onOpenPhone={() => setPhoneModalOpen(true)}
+      onOpenPhone={handleOpenPhoneFresh}
       onClosePhone={() => setPhoneModalOpen(false)}
       phoneOpen={phoneModalOpen}
+      phoneDocked={isPhoneDockedMode}
+      phoneSendingChat={Boolean(phone.sendingChat)}
       phoneHook={phone}
       showPercentages={(settings.settings?.show_percentages ?? 1) === 1}
       showEnemyHp={(settings.settings?.show_enemy_hp ?? 1) === 1}
@@ -1394,7 +1917,9 @@ const GameView = ({
               <section
                 aria-label={t('nav.reading_scene', 'Current Scene')}
                 className={`flex-1 min-w-0 min-h-0 flex flex-col items-center justify-start ${
-                  isZenDesktop ? '' : 'pl-[calc(var(--hk-right-rail-w)+0.75rem)]'
+                  isZenDesktop || (isUltrawide && isPhoneDockedMode)
+                    ? ''
+                    : 'pl-[calc(var(--hk-right-rail-w)+0.75rem)]'
                 }`}
               >
                 <GuestNudgeBanner
@@ -1508,44 +2033,98 @@ const GameView = ({
             </div>
           </main>
 
+          {/* Dedicated Ultrawide Docked Phone Rail (>= 1536px) */}
+          {!isZenDesktop && isUltrawide && isPhoneDockedMode && (
+            <aside
+              data-testid="docked-phone-rail"
+              aria-label={cleanDeviceName}
+              className="w-[22rem] shrink-0 h-full min-h-0 flex flex-col pointer-events-auto"
+            >
+              {renderDockedPhoneContent()}
+            </aside>
+          )}
+
           {/* Right Column: Hamburger + Epistemic Watch + NPCs + Latest Outcome/History */}
           {!isZenDesktop && (
             <div
               data-testid="desktop-right-rail"
               className="w-[var(--hk-right-rail-w)] flex flex-col gap-2.5 shrink-0 min-h-0 h-full pointer-events-none"
             >
-              <div className="flex justify-end shrink-0 pointer-events-auto">
+              <div className="flex items-center justify-end gap-1.5 shrink-0 pointer-events-auto">
+                {!isUltrawide && isPhoneDockedMode && (
+                  <div
+                    role="tablist"
+                    aria-label={t('phone.rail_switcher', 'Right Panel View')}
+                    className="hk-acrylic-pill p-0.5 flex items-center gap-0.5 flex-1 min-w-0"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={rightRailTab === 'phone'}
+                      onClick={() => setRightRailTab('phone')}
+                      className={`flex-1 flex items-center justify-center gap-1 px-2 py-1.5 rounded-full text-[11px] font-semibold transition-colors cursor-pointer min-w-0 ${
+                        rightRailTab === 'phone'
+                          ? 'bg-fantasy-accent/25 text-fantasy-accent border border-fantasy-accent/50'
+                          : 'text-gray-300 hover:text-white'
+                      }`}
+                    >
+                      <Smartphone size={12} className="shrink-0" />
+                      <span className="truncate">{t('nav.phone', 'Phone')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={rightRailTab === 'hud'}
+                      onClick={() => setRightRailTab('hud')}
+                      className={`flex-1 flex items-center justify-center gap-1 px-2 py-1.5 rounded-full text-[11px] font-semibold transition-colors cursor-pointer min-w-0 ${
+                        rightRailTab === 'hud'
+                          ? 'bg-fantasy-accent/25 text-fantasy-accent border border-fantasy-accent/50'
+                          : 'text-gray-300 hover:text-white'
+                      }`}
+                    >
+                      <Compass size={12} className="shrink-0" />
+                      <span className="truncate">{t('phone.scene_hud_tab', 'Scene HUD')}</span>
+                    </button>
+                  </div>
+                )}
+                {renderMuteButton()}
                 {renderHamburgerMenu()}
               </div>
 
-              <div className="flex-1 min-h-0 flex flex-col justify-between gap-2.5">
-                <div className="min-h-0 flex-initial flex flex-col gap-2 pointer-events-auto">
-                  <EpistemicWatchStrip
-                    session={session}
-                    collapsed={hud.epistemicCollapsed}
-                    onToggleCollapse={() => toggleHudField('epistemicCollapsed')}
-                  />
-                  <PresentNpcsCard
-                    session={session}
-                    onSelectContact={handleInspectSceneNpc}
-                    selectedNpcName={inspectedSceneNpc}
-                    onQuickAction={handleAction}
-                    collapsed={hud.npcsCollapsed}
-                    onToggleCollapse={() => toggleHudField('npcsCollapsed')}
-                    className="min-h-0"
-                  />
+              {!isUltrawide && isPhoneDockedMode && rightRailTab === 'phone' ? (
+                <div className="flex-1 min-h-0 flex flex-col pointer-events-auto">
+                  {renderDockedPhoneContent()}
                 </div>
+              ) : (
+                <div className="flex-1 min-h-0 flex flex-col justify-between gap-2.5">
+                  <div className="min-h-0 flex-initial flex flex-col gap-2 pointer-events-auto">
+                    <EpistemicWatchStrip
+                      session={session}
+                      collapsed={hud.epistemicCollapsed}
+                      onToggleCollapse={() => toggleHudField('epistemicCollapsed')}
+                    />
+                    <PresentNpcsCard
+                      session={session}
+                      onSelectContact={handleInspectSceneNpc}
+                      selectedNpcName={inspectedSceneNpc}
+                      onQuickAction={handleAction}
+                      collapsed={hud.npcsCollapsed}
+                      onToggleCollapse={() => toggleHudField('npcsCollapsed')}
+                      className="min-h-0"
+                    />
+                  </div>
 
-                <div className="min-h-0 shrink-0 flex flex-col justify-end max-h-[42%] pointer-events-auto">
-                  <LatestOutcomeCard
-                    session={session}
-                    collapsed={hud.outcomeCollapsed}
-                    onToggleCollapse={() => toggleHudField('outcomeCollapsed')}
-                    onOpenHistory={() => setHistoryModalOpen(true)}
-                    className="max-h-full"
-                  />
+                  <div className="min-h-0 shrink-0 flex flex-col justify-end max-h-[42%] pointer-events-auto">
+                    <LatestOutcomeCard
+                      session={session}
+                      collapsed={hud.outcomeCollapsed}
+                      onToggleCollapse={() => toggleHudField('outcomeCollapsed')}
+                      onOpenHistory={() => setHistoryModalOpen(true)}
+                      className="max-h-full"
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           )}
         </div>
@@ -1558,6 +2137,7 @@ const GameView = ({
           {/* Floating Top Bar */}
           <header className="flex items-center gap-1.5 shrink-0 min-w-0">
             <GameTopLeftControls {...topLeftControlsProps} compact />
+            {renderMuteButton()}
             {renderHamburgerMenu()}
           </header>
 
@@ -1796,6 +2376,7 @@ const GameView = ({
         handleSessionLoaded={handleSessionLoaded}
         refreshCharacter={refreshCharacter}
         onCharacterImported={handleCharacterImported}
+        onOpenOfflineReader={onOpenOfflineReader}
         tapestry={chronicleTapestry}
         historyModalOpen={historyModalOpen}
         setHistoryModalOpen={setHistoryModalOpen}
@@ -1805,8 +2386,13 @@ const GameView = ({
         setWorldMapTargetLocation={setWorldMapTargetLocation}
         merchantModalOpen={merchantModalOpen}
         setMerchantModalOpen={setMerchantModalOpen}
-        phoneModalOpen={phoneModalOpen}
+        phoneModalOpen={isPhoneOverlayOpen}
         setPhoneModalOpen={setPhoneModalOpen}
+        phoneTurnBusy={turnBusy}
+        onTogglePhoneDock={handleTogglePhoneDock}
+        phoneActiveApp={phoneActiveApp}
+        onPhoneActiveAppChange={setPhoneActiveApp}
+        preservePhoneAppOnOpen={preservePhoneAppOnOpen}
         phoneInitialNpc={phoneInitialNpc}
         setPhoneInitialNpc={setPhoneInitialNpc}
         savesModalOpen={savesModalOpen}
@@ -1848,20 +2434,24 @@ const GameView = ({
         proseEntityIndex={proseEntityIndex}
         proseEntityLinks={proseEntityLinks}
         entityJumpHandlers={entityJumpHandlers}
+        speakingTurnId={speechState.speakingTurnId}
+        speechSupported={speechSupported}
+        onToggleReadAloudTurn={handleToggleReadAloudTurn}
+        onPlayAllFromHistory={(rows, startIdx) => handlePlayAllTurns(rows, startIdx, 'hist')}
+        onStopSpeech={handleStopSpeech}
         commandPaletteProps={{
           isSmartphoneAvailable,
           readingMode,
           showPercentages: (settings.settings?.show_percentages ?? 1) === 1,
           zenFocus: Boolean(hud.zenFocus),
           acrylicMode,
+          sfxEnabled,
           onSelectChoice: handleAction,
           onOpenWorldMap: () => openWorldMap(null),
           onOpenExamine: () => {
             if (session?.id) setExamineModalOpen(true);
           },
-          onOpenPhone: () => {
-            if (isSmartphoneAvailable && !inCombat) setPhoneModalOpen(true);
-          },
+          onOpenPhone: handleOpenPhoneFresh,
           onOpenSaves: () => setSavesModalOpen(true),
           onOpenHistory: () => setHistoryModalOpen(true),
           onOpenInventory: () => openUtilityTabFromShortcut('inventory'),
@@ -1892,8 +2482,29 @@ const GameView = ({
             const cur = (settings.settings?.show_percentages ?? 1) === 1;
             settings.updateSettings?.({ show_percentages: cur ? 0 : 1 });
           },
-          onToggleZenFocus: () => setHudField('zenFocus', !hud.zenFocus),
+          onToggleZenFocus: handleToggleZenFocus,
           onCycleAcrylicMode: cycleAcrylicMode,
+          onToggleAudioMute: toggleSfxEnabled,
+        }}
+      />
+
+      <PhoneNotificationToast
+        toasts={phoneToasts}
+        onDismiss={dismissPhoneToast}
+        onOpenChat={(npcId) => {
+          if (inCombat) return;
+          setPreservePhoneAppOnOpen(false);
+          setPhoneActiveApp('dms');
+          if (npcId) setPhoneInitialNpc(npcId);
+          setPhoneModalOpen(true);
+          if (phonePrefs?.docked) setRightRailTab('phone');
+        }}
+        onOpenFeed={() => {
+          if (inCombat) return;
+          setPreservePhoneAppOnOpen(false);
+          setPhoneActiveApp('feed');
+          setPhoneModalOpen(true);
+          if (phonePrefs?.docked) setRightRailTab('phone');
         }}
       />
     </div>

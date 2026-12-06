@@ -1,5 +1,6 @@
 import { lazy, useState, useEffect, useCallback, useRef } from 'react';
 import {
+  BookOpen,
   Bookmark,
   ChevronRight,
   Compass,
@@ -76,6 +77,7 @@ const DashboardView = ({
   clearJoinError = null,
   sessionNotice = null,
   clearSessionNotice = null,
+  onOpenOfflineReader = null,
   onSessionLoaded,
 }) => {
   const { t, i18n } = useTranslation();
@@ -755,6 +757,21 @@ const DashboardView = ({
           </MotionButton>
 
           <div className="hk-divider my-1.5" />
+
+          {onOpenOfflineReader && (
+            <MotionButton
+              onClick={onOpenOfflineReader}
+              className="hk-flat-row w-full justify-between text-left text-gray-200"
+            >
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <BookOpen size={17} className="text-fantasy-accent shrink-0" />
+                <span className="text-sm font-medium truncate">
+                  {t('offline.reader_title', 'Offline Chronicle Reader')}
+                </span>
+              </div>
+              <ChevronRight size={15} className="text-gray-400 shrink-0" />
+            </MotionButton>
+          )}
 
           <MotionButton
             onClick={() => openSettings('preferences')}

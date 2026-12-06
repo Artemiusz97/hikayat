@@ -23,7 +23,9 @@
     "unknown": "Nieznany",
     "language_settings": "Ustawienia języka",
     "chunk_load_error": "Nie udało się wczytać panelu. Odśwież stronę.",
-    "reload_page": "Odśwież"
+    "reload_page": "Odśwież",
+    "on": "WŁ.",
+    "off": "WYŁ."
   },
   "nav": {
     "title": "Hikayat",
@@ -1107,7 +1109,8 @@
     "custom_minimize": "Zwiń Wprowadzanie Własnej Akcji",
     "error_prefix": "Błąd:",
     "cannot_rest_combat": "Nie można odpoczywać podczas walki",
-    "open_chronos": "Przewiń czas lub odpocznij"
+    "open_chronos": "Przewiń czas lub odpocznij",
+    "phone_sending_dm": "Wysyłanie wiadomości na telefonie..."
   },
   "party": {
     "roster": "Skład Drużyny",
@@ -1576,7 +1579,8 @@
       "attached_intimate": "Intymny załącznik",
       "attached_video": "Załącznik wideo",
       "attached_photo": "Załącznik foto",
-      "send_failed": "Nie udało się wysłać wiadomości."
+      "send_failed": "Nie udało się wysłać wiadomości.",
+      "turn_in_progress": "Oczekiwanie na zakończenie tury sceny..."
     },
     "feed": {
       "timeline_and_rumors": "Oś czasu i plotki",
@@ -1712,7 +1716,18 @@
       "arcane_slate": "Tabliczka Arkanów"
     },
     "no_signal_short": "Brak sygnału",
-    "no_signal_banner": "Brak sygnału — odizolowany świat (zapisy lokalne nadal dostępne)"
+    "no_signal_banner": "Brak sygnału — odizolowany świat (zapisy lokalne nadal dostępne)",
+    "dock_title": "Przypnij telefon obok fabuły",
+    "undock_title": "Odepnij do pływającego okna",
+    "rail_switcher": "Widok prawego panelu",
+    "scene_hud_tab": "HUD sceny",
+    "toast": {
+      "new_dm": "Nowa wiadomość",
+      "new_gossip": "Nowy wpis w PeerPulse",
+      "dismiss": "Odrzuć",
+      "open_chat": "Otwórz czat",
+      "open_feed": "Otwórz tablicę"
+    }
   },
   "awakened": {
     "section_title": "Dostrajanie Przebudzonego Rezonansu",
@@ -2439,7 +2454,9 @@
     "show_percentages": "Pokaż procenty szans testów",
     "enter_zen": "Włącz tryb skupienia czytania Zen",
     "zen_subtitle": "Ukryj boczne panele na komputerze, aby skupić się na tekście",
-    "cycle_acrylic": "Zmień tryb szkła akrylowego"
+    "cycle_acrylic": "Zmień tryb szkła akrylowego",
+    "mute_audio": "Wycisz / włącz dźwięki (Wycisz SFX)",
+    "unmute_audio": "Wycisz / włącz dźwięki (Włącz SFX)"
   },
   "check_breakdown": {
     "title": "Rozkład testu umiejętności",
@@ -2486,5 +2503,66 @@
     "jump_item": "Sprawdź w ekwipunku",
     "jump_lore": "Otwórz w kodeksie",
     "no_details": "Brak dodatkowych odkrytych notatek."
+  },
+  "audio": {
+    "section_title": "Dźwięk i lektor głosowy",
+    "sfx_section": "Dźwięk i efekty SFX",
+    "sfx_enabled": "Proceduralne efekty dźwiękowe UI i testów",
+    "sfx_desc": "Subtelne syntetyczne sygnały dla wyborów, rzutów, wskazówek i wiadomości.",
+    "volume_label": "Głośność efektów SFX",
+    "test_sfx": "Testuj dźwięk",
+    "mute_btn": "Wycisz efekty dźwiękowe",
+    "unmute_btn": "Włącz efekty dźwiękowe",
+    "muted": "WYCISZONE"
+  },
+  "tts": {
+    "title": "Czytanie na głos (Web Speech TTS)",
+    "unsupported": "Nieobsługiwane w tej przeglądarce",
+    "voice_label": "Głos lektora",
+    "voice_auto": "Auto (Dopasuj do języka narracji)",
+    "voice_group_other": "Inne języki",
+    "rate_label": "Prędkość mowy",
+    "pitch_label": "Wysokość głosu",
+    "auto_read": "Automatycznie czytaj nowe tury",
+    "auto_read_desc": "Automatycznie rozpoczynaj czytanie nowo ukończonej narracji sceny.",
+    "read_turn": "Czytaj na głos",
+    "stop_turn": "Zatrzymaj czytanie",
+    "listen_short": "Słuchaj",
+    "stop_short": "Stop",
+    "play_from_here": "Odtwarzaj wszystko stąd",
+    "play_from_here_short": "Odtwarzaj",
+    "stop_reading": "Zatrzymaj czytanie"
+  },
+  "notifications": {
+    "section_title": "Powiadomienia w tle i pamięć offline",
+    "enable_label": "Powiadomienia karty w tle",
+    "enable_desc": "Pokaż alert pulpitu tylko wtedy, gdy aktywna jest inna karta i pojawi się tura lub wiadomość.",
+    "previews_label": "Pokaż podgląd powiadomień",
+    "previews_desc": "Gdy wyłączone (zalecane dla prywatności), alerty używają ogólnego tekstu bez spoilerów.",
+    "perm_granted": "Dozwolone",
+    "perm_denied": "Zablokowane",
+    "perm_default": "Pytaj",
+    "perm_unsupported": "Brak wsparcia",
+    "turn_ready_generic": "Twoja scena jest gotowa",
+    "your_turn_generic": "Twoja tura w trybie kooperacji",
+    "coop_update_generic": "Nowa aktywność w kronice kooperacji",
+    "new_dm_generic": "Nowa wiadomość w Twojej kronice",
+    "party_chat_generic": "Nowa wiadomość na czacie drużyny"
+  },
+  "offline": {
+    "banner_text": "Offline — Brak połączenia z serwerem",
+    "open_reader": "Czytnik offline",
+    "reader_title": "Czytnik kronik offline",
+    "reader_subtitle": "Migawki tylko do odczytu zapisane na tym urządzeniu (do 10 ostatnich sesji)",
+    "badge": "Offline",
+    "back_to_list": "Powrót do zapisanych kronik",
+    "clear_cache": "Wyczyść pamięć offline",
+    "cache_cleared": "Wyczyszczono pamięć kronik offline.",
+    "cache_title": "Pamięć kronik offline",
+    "cache_desc": "Czyści się automatycznie po wylogowaniu i pozostaje wyłączona w trybie udostępniania.",
+    "share_mode_disabled": "Buforowanie kronik offline jest automatycznie wyłączone w trybie udostępniania dla ochrony prywatności.",
+    "no_cached": "Brak zapisanych kronik offline na tym urządzeniu.",
+    "no_cached_hint": "Rozegraj lub wczytaj przygodę po zalogowaniu w sesji prywatnej, aby zachować tu lokalną kopię do odczytu.",
+    "read": "Czytaj"
   }
 }

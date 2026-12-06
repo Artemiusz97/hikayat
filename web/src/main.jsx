@@ -25,6 +25,18 @@ if (window.visualViewport) {
   window.visualViewport.addEventListener('scroll', syncAppHeight);
 }
 
+if (
+  import.meta.env.PROD &&
+  import.meta.env.MODE !== 'test' &&
+  typeof window !== 'undefined' &&
+  typeof navigator !== 'undefined' &&
+  'serviceWorker' in navigator
+) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+  });
+}
+
 class ErrorBoundary extends React.Component {
   constructor(props) {
     super(props);

@@ -58,6 +58,7 @@ const SavesModal = ({
   user,
   onSessionLoaded,
   onCharacterImported = null,
+  onOpenOfflineReader = null,
   session = null,
   character = null,
   tapestry = null,
@@ -582,6 +583,20 @@ const SavesModal = ({
             className="hidden"
             aria-label={t('saves.import_file_input', 'Select .hikayat.json save file')}
           />
+          {onOpenOfflineReader && (
+            <MotionButton
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenOfflineReader();
+              }}
+              className="px-2.5 py-1.5 rounded-lg bg-gray-500/15 hover:bg-gray-500/25 text-gray-200 border border-fantasy-border/45 text-[11px] font-semibold flex items-center gap-1.5"
+              title={t('offline.reader_title', 'Offline Chronicle Reader')}
+            >
+              <BookOpen size={12} className="text-fantasy-accent" />
+              <span className="hidden sm:inline">{t('offline.open_reader', 'Offline Reader')}</span>
+            </MotionButton>
+          )}
           <MotionButton
             type="button"
             onClick={() => fileInputRef.current?.click()}

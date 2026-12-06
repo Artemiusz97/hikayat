@@ -55,6 +55,10 @@ export default defineConfig({
         target: 'http://localhost:8000',
         changeOrigin: true
       },
+      '/sw.js': {
+        target: 'http://localhost:8000',
+        changeOrigin: true
+      },
       '/icon-192.png': {
         target: 'http://localhost:8000',
         changeOrigin: true

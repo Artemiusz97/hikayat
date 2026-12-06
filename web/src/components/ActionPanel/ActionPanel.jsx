@@ -5,6 +5,7 @@ import { apiCall } from '../../api/client';
 import { AcrylicPanel, CollapsibleSection, MotionButton } from '../Common/MotionPrimitives';
 import { resolvePlayerRoomAnchor } from '../../utils/roomAnchor';
 import { resolveDialoguePartnerList } from '../../utils/npcProfile';
+import { playSfx, unlockAudio } from '../../utils/audioEngine';
 import { useCustomActionDraft } from '../../hooks/useCustomActionDraft';
 import { ACTION_LENS_TABS, resolveChoiceActionLens } from './actionLens';
 import OddsBreakdownBadge from './OddsBreakdownBadge';
@@ -342,6 +343,8 @@ const ActionPanel = forwardRef(({
   onOpenMerchant,
   onClosePhone,
   phoneOpen,
+  phoneDocked = false,
+  phoneSendingChat = false,
   showPercentages = true,
   showEnemyHp = true,
   showEnemyIntent = true,
@@ -407,8 +410,9 @@ const ActionPanel = forwardRef(({
     if (onToggleCollapse) onToggleCollapse();
     else setIsChoicesCollapsed((prev) => !prev);
   };
-  const isBusy = processing || isStreaming || Boolean(phoneOpen);
-  const isRetryBusy = processing || Boolean(phoneOpen);
+  const isPhoneBlocking = Boolean((phoneOpen && !phoneDocked) || phoneSendingChat);
+  const isBusy = processing || isStreaming || isPhoneBlocking;
+  const isRetryBusy = processing || isPhoneBlocking;
 
   const isChoicePending = (choice, idx) => {
     if (!processing || !pendingAction) return false;
@@ -487,6 +491,8 @@ const ActionPanel = forwardRef(({
     e.preventDefault();
     if (customAction.trim() && !isBusy && !waitingForParty) {
       const text = customAction.trim();
+      unlockAudio();
+      playSfx('choiceClick');
       onAction({
         custom_action_text: text,
         custom_text: text,
@@ -554,6 +560,8 @@ const ActionPanel = forwardRef(({
           if (combatTab === 'choices') {
             const targetChoice = (choices || [])[visibleIdx];
             if (!targetChoice) return false;
+            unlockAudio();
+            playSfx('choiceClick');
             onAction({
               choice_index: visibleIdx,
               direct_choice: targetChoice,
@@ -569,6 +577,8 @@ const ActionPanel = forwardRef(({
                 : deckTactics;
           const targetItem = activeList[visibleIdx];
           if (!targetItem || targetItem.can_afford === false) return false;
+          unlockAudio();
+          playSfx('choiceClick');
           onAction({
             direct_choice: targetItem,
             combat_target: selectedTargetName,
@@ -577,6 +587,8 @@ const ActionPanel = forwardRef(({
         }
         const entry = visibleNonCombatChoices[visibleIdx];
         if (!entry) return false;
+        unlockAudio();
+        playSfx('choiceClick');
         onAction({
           choice_index: entry.originalIndex,
           direct_choice: entry.choice,
@@ -730,13 +742,17 @@ const ActionPanel = forwardRef(({
       <div className="w-full min-w-0 flex flex-col gap-1.5 sm:gap-2">
 
         {/* Smartphone Active Lockout Banner */}
-        {phoneOpen && (
+        {isPhoneBlocking && (
           <div className="flex items-center justify-between bg-pink-500/15 border border-pink-500/45 px-3 py-1.5 rounded-lg text-xs text-pink-200">
             <span className="flex items-center gap-1.5 font-semibold">
               <Smartphone size={14} className="text-pink-400 animate-pulse" />
-              <span>{t('actions.phone_open')}</span>
+              <span>
+                {phoneSendingChat
+                  ? t('actions.phone_sending_dm', 'Sending phone message...')
+                  : t('actions.phone_open')}
+              </span>
             </span>
-            {onClosePhone && (
+            {onClosePhone && phoneOpen && !phoneDocked && !phoneSendingChat && (
               <MotionButton
                 onClick={onClosePhone}
                 className="hk-chip bg-pink-500/25 hover:bg-pink-500/40 text-pink-100 text-[11px] font-bold cursor-pointer py-1 h-auto"
@@ -947,7 +963,11 @@ const ActionPanel = forwardRef(({
                     <button
                       type="button"
                       disabled={isBusy}
-                      onClick={() => onAction({ direct_choice: fleeChoice, combat_target: selectedTargetName })}
+                      onClick={() => {
+                        unlockAudio();
+                        playSfx('choiceClick');
+                        onAction({ direct_choice: fleeChoice, combat_target: selectedTargetName });
+                      }}
                       className="px-2.5 py-0.5 rounded bg-neutral-900 hover:bg-red-950/70 text-gray-300 hover:text-red-200 border border-neutral-700 hover:border-red-700 text-[11px] font-bold transition-colors disabled:opacity-50"
                     >
                       🏃 {t('combat.flee')}
@@ -972,7 +992,11 @@ const ActionPanel = forwardRef(({
                       return (
                         <button
                           key={idx}
-                          onClick={() => onAction({ choice_index: idx, direct_choice: choice, combat_target: selectedTargetName })}
+                          onClick={() => {
+                            unlockAudio();
+                            playSfx('choiceClick');
+                            onAction({ choice_index: idx, direct_choice: choice, combat_target: selectedTargetName });
+                          }}
                           disabled={isBusy}
                           className={`group flex items-center justify-between gap-1.5 md:gap-2 px-2.5 md:px-3 py-1 md:py-1.5 rounded-md md:rounded-lg border transition-all disabled:opacity-50 text-left ${
                             isPending
@@ -1043,7 +1067,11 @@ const ActionPanel = forwardRef(({
                           <MotionButton
                             key={idx}
                             disabled={isBusy || !canAfford}
-                            onClick={() => onAction({ direct_choice: item, combat_target: selectedTargetName })}
+                            onClick={() => {
+                              unlockAudio();
+                              playSfx('choiceClick');
+                              onAction({ direct_choice: item, combat_target: selectedTargetName });
+                            }}
                             className={`group flex items-center justify-between gap-1.5 md:gap-2 px-2.5 md:px-3 py-1.5 rounded-xl border transition-all disabled:opacity-40 text-left ${
                               isPending
                                 ? 'bg-amber-950/70 border-amber-400 ring-2 ring-amber-400 shadow-[0_0_15px_rgba(245,158,11,0.35)] !opacity-100'
@@ -1213,7 +1241,11 @@ const ActionPanel = forwardRef(({
                     return (
                       <MotionButton
                         key={originalIndex}
-                        onClick={() => onAction({ choice_index: originalIndex, direct_choice: choice })}
+                        onClick={() => {
+                          unlockAudio();
+                          playSfx('choiceClick');
+                          onAction({ choice_index: originalIndex, direct_choice: choice });
+                        }}
                         disabled={isBusy}
                         className={`group flex items-center justify-between gap-1.5 md:gap-2 px-2.5 md:px-3 py-1.5 rounded-xl text-left transition-all disabled:opacity-50 ${
                           isPending
@@ -1398,13 +1430,15 @@ const ActionPanel = forwardRef(({
                   onKeyDown={handleCustomKeyDown}
                   disabled={isBusy}
                   placeholder={
-                    phoneOpen
-                      ? t('actions.phone_open')
-                      : isStreaming
-                        ? t('actions.chronicler_speaking')
-                        : processing
-                          ? t('actions.thinking')
-                          : t('actions.custom_placeholder')
+                    phoneSendingChat
+                      ? t('actions.phone_sending_dm', 'Sending phone message...')
+                      : phoneOpen && !phoneDocked
+                        ? t('actions.phone_open')
+                        : isStreaming
+                          ? t('actions.chronicler_speaking')
+                          : processing
+                            ? t('actions.thinking')
+                            : t('actions.custom_placeholder')
                   }
                   className="hk-input h-9 pl-3 pr-9 text-xs sm:text-sm disabled:opacity-50"
                 />

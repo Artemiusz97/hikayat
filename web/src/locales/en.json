@@ -23,7 +23,9 @@
     "unknown": "Unknown",
     "language_settings": "Language Settings",
     "chunk_load_error": "Failed to load panel. Reload the page to refresh.",
-    "reload_page": "Reload"
+    "reload_page": "Reload",
+    "on": "ON",
+    "off": "OFF"
   },
   "nav": {
     "title": "Hikayat",
@@ -1107,7 +1109,8 @@
     "custom_minimize": "Minimize Custom Action Input",
     "error_prefix": "Error:",
     "cannot_rest_combat": "Cannot rest during combat",
-    "open_chronos": "Skip time or rest"
+    "open_chronos": "Skip time or rest",
+    "phone_sending_dm": "Sending phone message..."
   },
   "party": {
     "roster": "Party Roster",
@@ -1576,7 +1579,8 @@
       "attached_intimate": "Intimate Attachment",
       "attached_video": "Video Attachment",
       "attached_photo": "Photo Attachment",
-      "send_failed": "Failed to send message."
+      "send_failed": "Failed to send message.",
+      "turn_in_progress": "Waiting for scene turn to finish..."
     },
     "feed": {
       "timeline_and_rumors": "Timeline & Rumors",
@@ -1712,7 +1716,18 @@
       "arcane_slate": "Arcane Slate"
     },
     "no_signal_short": "No Signal",
-    "no_signal_banner": "No Signal — Isolated Realm (cached logs remain readable)"
+    "no_signal_banner": "No Signal — Isolated Realm (cached logs remain readable)",
+    "dock_title": "Dock Phone beside Story",
+    "undock_title": "Undock to Floating Modal",
+    "rail_switcher": "Right Panel View",
+    "scene_hud_tab": "Scene HUD",
+    "toast": {
+      "new_dm": "Incoming Message",
+      "new_gossip": "New PeerPulse Post",
+      "dismiss": "Dismiss",
+      "open_chat": "Open Chat",
+      "open_feed": "Open Feed"
+    }
   },
   "awakened": {
     "section_title": "Awakened Resonance Attunement",
@@ -2439,7 +2454,9 @@
     "show_percentages": "Show Skill Check Percentages",
     "enter_zen": "Enter Zen Reading Focus Mode",
     "zen_subtitle": "Hide desktop side rails for distraction-free reading",
-    "cycle_acrylic": "Cycle Acrylic Glass Mode"
+    "cycle_acrylic": "Cycle Acrylic Glass Mode",
+    "mute_audio": "Toggle Audio Mute (Mute SFX)",
+    "unmute_audio": "Toggle Audio Mute (Unmute SFX)"
   },
   "check_breakdown": {
     "title": "Skill Check Breakdown",
@@ -2486,5 +2503,66 @@
     "jump_item": "Inspect in Inventory",
     "jump_lore": "Open in Codex",
     "no_details": "No additional discovered notes yet."
+  },
+  "audio": {
+    "section_title": "Audio & Voice Narration",
+    "sfx_section": "Audio & Sound Effects",
+    "sfx_enabled": "Procedural UI & Check Sound Effects",
+    "sfx_desc": "Subtle synthesized cues for choices, dice checks, clues, and phone messages.",
+    "volume_label": "SFX Volume",
+    "test_sfx": "Test Sound",
+    "mute_btn": "Mute Sound Effects",
+    "unmute_btn": "Unmute Sound Effects",
+    "muted": "MUTED"
+  },
+  "tts": {
+    "title": "Browser Voice Narration (Read Aloud)",
+    "unsupported": "Unsupported in this browser",
+    "voice_label": "Narrator Voice",
+    "voice_auto": "Auto (Match Narration Language)",
+    "voice_group_other": "Other Languages",
+    "rate_label": "Speech Speed",
+    "pitch_label": "Voice Pitch",
+    "auto_read": "Auto-read new turns",
+    "auto_read_desc": "Automatically begin reading newly finished scene prose aloud.",
+    "read_turn": "Read Aloud",
+    "stop_turn": "Stop Reading",
+    "listen_short": "Listen",
+    "stop_short": "Stop",
+    "play_from_here": "Play All from Here",
+    "play_from_here_short": "Play All",
+    "stop_reading": "Stop Reading"
+  },
+  "notifications": {
+    "section_title": "Background Alerts & Offline Cache",
+    "enable_label": "Background Tab Notifications",
+    "enable_desc": "Show a desktop alert only when another tab is focused and your turn or DM arrives.",
+    "previews_label": "Show notification previews",
+    "previews_desc": "When off (recommended for privacy), alerts use spoiler-free generic text.",
+    "perm_granted": "Allowed",
+    "perm_denied": "Blocked",
+    "perm_default": "Prompt",
+    "perm_unsupported": "Unsupported",
+    "turn_ready_generic": "Your scene is ready",
+    "your_turn_generic": "Your turn in co-op",
+    "coop_update_generic": "New activity in your co-op chronicle",
+    "new_dm_generic": "New message in your chronicle",
+    "party_chat_generic": "New party chat message"
+  },
+  "offline": {
+    "banner_text": "Offline — Server unreachable",
+    "open_reader": "Offline Reader",
+    "reader_title": "Offline Chronicle Reader",
+    "reader_subtitle": "Read-only snapshots cached on this device (up to 10 recent sessions)",
+    "badge": "Offline",
+    "back_to_list": "Back to Cached Chronicles",
+    "clear_cache": "Clear Offline Cache",
+    "cache_cleared": "Offline chronicle cache cleared.",
+    "cache_title": "Offline Chronicle Cache",
+    "cache_desc": "Automatically clears when you sign out and stays off in Share Mode.",
+    "share_mode_disabled": "Offline chronicle caching is automatically disabled while Share Mode is active for privacy.",
+    "no_cached": "No offline chronicles cached on this device yet.",
+    "no_cached_hint": "Play or load any adventure while signed in on a private session to keep a local read-only copy here.",
+    "read": "Read"
   }
 }

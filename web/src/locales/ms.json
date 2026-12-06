@@ -23,7 +23,9 @@
     "unknown": "Tidak Diketahui",
     "language_settings": "Tetapan Bahasa",
     "chunk_load_error": "Gagal memuatkan panel. Muat semula halaman untuk menyegar semula.",
-    "reload_page": "Muat Semula"
+    "reload_page": "Muat Semula",
+    "on": "HIDUP",
+    "off": "MATI"
   },
   "nav": {
     "title": "Hikayat",
@@ -1107,7 +1109,8 @@
     "custom_minimize": "Kecilkan Ruang Tindakan Tersuai",
     "error_prefix": "Ralat:",
     "cannot_rest_combat": "Tidak boleh berehat semasa pertempuran",
-    "open_chronos": "Langkau masa atau berehat"
+    "open_chronos": "Langkau masa atau berehat",
+    "phone_sending_dm": "Sedang menghantar mesej telefon..."
   },
   "party": {
     "roster": "Senarai Kumpulan",
@@ -1576,7 +1579,8 @@
       "attached_intimate": "Lampiran Intim",
       "attached_video": "Lampiran Video",
       "attached_photo": "Lampiran Foto",
-      "send_failed": "Gagal menghantar mesej."
+      "send_failed": "Gagal menghantar mesej.",
+      "turn_in_progress": "Menunggu giliran babak selesai..."
     },
     "feed": {
       "timeline_and_rumors": "Garis Masa & Khabar Angin",
@@ -1712,7 +1716,18 @@
       "arcane_slate": "Batu Arkana"
     },
     "no_signal_short": "Tiada Isyarat",
-    "no_signal_banner": "Tiada Isyarat — Alam Terasing (log cache kekal boleh dibaca)"
+    "no_signal_banner": "Tiada Isyarat — Alam Terasing (log cache kekal boleh dibaca)",
+    "dock_title": "Dok Telefon di sebelah Cerita",
+    "undock_title": "Nyahdok ke Modal Terapung",
+    "rail_switcher": "Paparan Panel Kanan",
+    "scene_hud_tab": "HUD Babak",
+    "toast": {
+      "new_dm": "Mesej Masuk",
+      "new_gossip": "Siaran PeerPulse Baharu",
+      "dismiss": "Tutup",
+      "open_chat": "Buka Sembang",
+      "open_feed": "Buka Suapan"
+    }
   },
   "awakened": {
     "section_title": "Penalaan Resonans Terbangkit",
@@ -2439,7 +2454,9 @@
     "show_percentages": "Tunjukkan Peratusan Ujian Kemahiran",
     "enter_zen": "Masuk Mod Fokus Bacaan Zen",
     "zen_subtitle": "Sembunyikan panel sisi desktop untuk bacaan tanpa gangguan",
-    "cycle_acrylic": "Tukar Mod Kaca Akrilik"
+    "cycle_acrylic": "Tukar Mod Kaca Akrilik",
+    "mute_audio": "Togol Bisu Audio (Bisu SFX)",
+    "unmute_audio": "Togol Bisu Audio (Bunyikan SFX)"
   },
   "check_breakdown": {
     "title": "Perincian Ujian Kemahiran",
@@ -2486,5 +2503,66 @@
     "jump_item": "Periksa dalam Inventori",
     "jump_lore": "Buka dalam Kodeks",
     "no_details": "Tiada catatan tambahan ditemui lagi."
+  },
+  "audio": {
+    "section_title": "Audio & Penceritaan Suara",
+    "sfx_section": "Audio & Kesan Bunyi",
+    "sfx_enabled": "Kesan Bunyi Prosedural UI & Semakan",
+    "sfx_desc": "Isyarat sintetik halus untuk pilihan, semakan dadu, petunjuk dan mesej telefon.",
+    "volume_label": "Kelantangan SFX",
+    "test_sfx": "Uji Bunyi",
+    "mute_btn": "Bisukan Kesan Bunyi",
+    "unmute_btn": "Nyahbisu Kesan Bunyi",
+    "muted": "BISU"
+  },
+  "tts": {
+    "title": "Penceritaan Suara Pelayar (Baca Kuat)",
+    "unsupported": "Tidak disokong dalam pelayar ini",
+    "voice_label": "Suara Pencerita",
+    "voice_auto": "Auto (Padan Bahasa Penceritaan)",
+    "voice_group_other": "Bahasa Lain",
+    "rate_label": "Kelajuan Pertuturan",
+    "pitch_label": "Nada Suara",
+    "auto_read": "Auto-baca giliran baharu",
+    "auto_read_desc": "Mula membaca prosa babak yang baru selesai secara automatik.",
+    "read_turn": "Baca Kuat",
+    "stop_turn": "Henti Baca",
+    "listen_short": "Dengar",
+    "stop_short": "Henti",
+    "play_from_here": "Main Semua dari Sini",
+    "play_from_here_short": "Main Semua",
+    "stop_reading": "Henti Membaca"
+  },
+  "notifications": {
+    "section_title": "Makluman Latar Belakang & Cache Luar Talian",
+    "enable_label": "Pemberitahuan Tab Latar Belakang",
+    "enable_desc": "Papar makluman desktop hanya apabila tab lain aktif dan giliran atau DM anda tiba.",
+    "previews_label": "Papar pratonton pemberitahuan",
+    "previews_desc": "Apabila dimatikan (disyorkan untuk privasi), makluman menggunakan teks generik bebas spoiler.",
+    "perm_granted": "Dibenarkan",
+    "perm_denied": "Disekat",
+    "perm_default": "Tanya",
+    "perm_unsupported": "Tidak Disokong",
+    "turn_ready_generic": "Babak anda telah sedia",
+    "your_turn_generic": "Giliran anda dalam ko-op",
+    "coop_update_generic": "Aktiviti baharu dalam kronik ko-op anda",
+    "new_dm_generic": "Mesej baharu dalam kronik anda",
+    "party_chat_generic": "Mesej sembang parti baharu"
+  },
+  "offline": {
+    "banner_text": "Luar Talian — Pelayan tidak dapat dicapai",
+    "open_reader": "Pembaca Luar Talian",
+    "reader_title": "Pembaca Kronik Luar Talian",
+    "reader_subtitle": "Syot kilat baca sahaja disimpan di peranti ini (sehingga 10 sesi terkini)",
+    "badge": "Luar Talian",
+    "back_to_list": "Kembali ke Kronik Tersimpan",
+    "clear_cache": "Kosongkan Cache Luar Talian",
+    "cache_cleared": "Cache kronik luar talian dikosongkan.",
+    "cache_title": "Cache Kronik Luar Talian",
+    "cache_desc": "Dikosongkan secara automatik apabila log keluar dan kekal mati dalam Mod Kongsi.",
+    "share_mode_disabled": "Cache kronik luar talian dinyahdayakan secara automatik semasa Mod Kongsi aktif demi privasi.",
+    "no_cached": "Tiada kronik luar talian disimpan pada peranti ini lagi.",
+    "no_cached_hint": "Main atau muatkan mana-mana pengembaraan semasa log masuk pada sesi peribadi untuk menyimpan salinan baca sahaja di sini.",
+    "read": "Baca"
   }
 }

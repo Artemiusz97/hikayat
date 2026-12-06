@@ -10,10 +10,12 @@ import {
   Feather,
   Heart,
   History,
+  PlayCircle,
   Skull,
   Sparkles,
   Square,
   Swords,
+  Volume2,
 } from 'lucide-react';
 import { MotionButton } from '../Common/MotionPrimitives';
 
@@ -41,6 +43,11 @@ const StoryFeed = ({
   entityIndex = null,
   proseEntityLinks = true,
   onEntityJump = null,
+  speakingTurnId = null,
+  speechSupported = false,
+  onToggleReadAloudTurn = null,
+  onPlayAllFromStory = null,
+  onStopSpeech = null,
 }) => {
   const { t } = useTranslation();
   const scrollContainerRef = useRef(null);
@@ -522,21 +529,44 @@ const StoryFeed = ({
         className="flex-auto min-h-0 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] custom-scrollbar px-5 sm:px-7 py-5"
       >
         <div className="max-w-[70ch] mx-auto relative">
-          {priorTurnCount > 0 && onOpenHistory && (
-            <div className="mb-3 flex justify-center">
-              <button
-                type="button"
-                onClick={onOpenHistory}
-                className="hk-chip inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gray-500/15 hover:bg-fantasy-accent/15 border border-fantasy-border/40 hover:border-fantasy-accent/50 text-xs text-gray-300 hover:text-fantasy-accent transition-colors cursor-pointer"
-              >
-                <History size={12} />
-                <span>
-                  {t('history.view_earlier', {
-                    count: priorTurnCount,
-                    defaultValue: `View Turn History (${priorTurnCount} earlier)`,
-                  })}
-                </span>
-              </button>
+          {((priorTurnCount > 0 && onOpenHistory) || (speechSupported && visibleEntries.length > 0 && onPlayAllFromStory)) && (
+            <div className="mb-3 flex flex-wrap items-center justify-center gap-2">
+              {priorTurnCount > 0 && onOpenHistory && (
+                <button
+                  type="button"
+                  onClick={onOpenHistory}
+                  className="hk-chip inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gray-500/15 hover:bg-fantasy-accent/15 border border-fantasy-border/40 hover:border-fantasy-accent/50 text-xs text-gray-300 hover:text-fantasy-accent transition-colors cursor-pointer"
+                >
+                  <History size={12} />
+                  <span>
+                    {t('history.view_earlier', {
+                      count: priorTurnCount,
+                      defaultValue: `View Turn History (${priorTurnCount} earlier)`,
+                    })}
+                  </span>
+                </button>
+              )}
+              {speechSupported && visibleEntries.length > 0 && onPlayAllFromStory && (
+                speakingTurnId ? (
+                  <button
+                    type="button"
+                    onClick={() => onStopSpeech?.()}
+                    className="hk-chip inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-fantasy-accent/20 border border-fantasy-accent/60 text-xs text-fantasy-accent transition-colors cursor-pointer"
+                  >
+                    <Square size={10} className="fill-current" />
+                    <span>{t('tts.stop_reading', 'Stop Reading')}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onPlayAllFromStory(visibleEntries, 0)}
+                    className="hk-chip inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gray-500/15 hover:bg-fantasy-accent/15 border border-fantasy-border/40 hover:border-fantasy-accent/50 text-xs text-gray-300 hover:text-fantasy-accent transition-colors cursor-pointer"
+                  >
+                    <PlayCircle size={12} />
+                    <span>{t('tts.play_from_here', 'Play All from Here')}</span>
+                  </button>
+                )
+              )}
             </div>
           )}
 
@@ -558,6 +588,7 @@ const StoryFeed = ({
               isLast &&
               !isProcessingOrStreaming &&
               (!currentNar || isCurrentSceneAlreadyInHistory);
+            const turnKey = `feed-${currentScene?.id ?? 's'}:${idx}`;
             return (
               <div key={idx} ref={isLatestBlock ? latestTurnRef : undefined}>
                 <HistoryCard
@@ -574,6 +605,11 @@ const StoryFeed = ({
                   entityIndex={entityIndex}
                   proseEntityLinks={proseEntityLinks}
                   onEntityJump={onEntityJump}
+                  speechSupported={speechSupported}
+                  isSpeakingThisTurn={Boolean(speakingTurnId && speakingTurnId === turnKey)}
+                  onToggleReadAloud={
+                    onToggleReadAloudTurn ? () => onToggleReadAloudTurn(entry, turnKey) : null
+                  }
                 />
               </div>
             );
@@ -585,9 +621,44 @@ const StoryFeed = ({
               ref={!isProcessingOrStreaming ? latestTurnRef : undefined}
               className="mb-6 md:mb-8"
             >
-              <h2 className="hk-scene-title font-rpg text-xl md:text-2xl text-fantasy-accent mb-3 md:mb-4 pb-2">
-                {currentScene.scene_title || 'Adventure'}
-              </h2>
+              <div className="hk-scene-title flex items-center justify-between gap-2 mb-3 md:mb-4 pb-2">
+                <h2 className="font-rpg text-xl md:text-2xl text-fantasy-accent min-w-0">
+                  {currentScene.scene_title || 'Adventure'}
+                </h2>
+                {speechSupported && onToggleReadAloudTurn && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onToggleReadAloudTurn(
+                        { type: 'scene', narrative: currentNar },
+                        `feed-open-${currentScene?.id ?? 's'}`
+                      )
+                    }
+                    aria-label={
+                      speakingTurnId === `feed-open-${currentScene?.id ?? 's'}`
+                        ? t('tts.stop_turn', 'Stop Reading')
+                        : t('tts.read_turn', 'Read Aloud')
+                    }
+                    aria-pressed={speakingTurnId === `feed-open-${currentScene?.id ?? 's'}`}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-semibold transition-colors cursor-pointer shrink-0 ${
+                      speakingTurnId === `feed-open-${currentScene?.id ?? 's'}`
+                        ? 'bg-fantasy-accent/25 text-fantasy-accent border-fantasy-accent/60'
+                        : 'bg-white/5 text-gray-300 border-white/10 hover:text-fantasy-accent hover:border-fantasy-accent/40'
+                    }`}
+                  >
+                    {speakingTurnId === `feed-open-${currentScene?.id ?? 's'}` ? (
+                      <Square size={10} className="fill-current" />
+                    ) : (
+                      <Volume2 size={11} />
+                    )}
+                    <span className="hidden sm:inline">
+                      {speakingTurnId === `feed-open-${currentScene?.id ?? 's'}`
+                        ? t('tts.stop_short', 'Stop')
+                        : t('tts.listen_short', 'Listen')}
+                    </span>
+                  </button>
+                )}
+              </div>
               <SceneImageCard
                 imageUrl={currentScene.scene_image_url}
                 title={currentScene.scene_title}

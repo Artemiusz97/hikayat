@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowDown, Coins, Gift, Heart, History, Search, X } from 'lucide-react';
+import { ArrowDown, Coins, Gift, Heart, History, PlayCircle, Search, Square, X } from 'lucide-react';
 import HistoryCard, { getOutcomeTierTheme } from '../StoryFeed/HistoryCard';
 import { extractTurnOutcomes } from '../../utils/turnOutcomes';
 import { AcrylicModal, MotionButton } from '../Common/MotionPrimitives';
@@ -17,6 +17,11 @@ const TurnHistoryModal = ({
   entityIndex = null,
   proseEntityLinks = true,
   onEntityJump = null,
+  speakingTurnId = null,
+  speechSupported = false,
+  onToggleReadAloudTurn = null,
+  onPlayAllFromHistory = null,
+  onStopSpeech = null,
 }) => {
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
@@ -211,6 +216,31 @@ const TurnHistoryModal = ({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {speechSupported && filteredRows.length > 0 && onPlayAllFromHistory && (
+            speakingTurnId ? (
+              <MotionButton
+                onClick={() => onStopSpeech?.()}
+                className="hk-btn hk-btn-ghost h-8 px-2.5 text-xs text-fantasy-accent border border-fantasy-accent/50"
+                title={t('tts.stop_reading', 'Stop Reading')}
+              >
+                <Square size={11} className="fill-current" />
+                <span className="hidden sm:inline">
+                  {t('tts.stop_reading', 'Stop Reading')}
+                </span>
+              </MotionButton>
+            ) : (
+              <MotionButton
+                onClick={() => onPlayAllFromHistory(filteredRows, 0)}
+                className="hk-btn hk-btn-ghost h-8 px-2.5 text-xs"
+                title={t('tts.play_from_here', 'Play All from Here')}
+              >
+                <PlayCircle size={13} className="text-fantasy-accent" />
+                <span className="hidden sm:inline">
+                  {t('tts.play_from_here', 'Play All from Here')}
+                </span>
+              </MotionButton>
+            )
+          )}
           {filteredRows.length > 1 && (
             <MotionButton
               onClick={jumpToLatest}
@@ -319,7 +349,7 @@ const TurnHistoryModal = ({
             </div>
           ) : (
             filteredRows.map(
-              ({ idx, entry, prevTitle, isLast, imgUrl, outcomeSummary }) => {
+              ({ idx, entry, prevTitle, isLast, imgUrl, outcomeSummary }, rowPos) => {
                 const hasMechanics =
                   outcomeSummary &&
                   (outcomeSummary.xpGained > 0 ||
@@ -334,6 +364,7 @@ const TurnHistoryModal = ({
                       outcomeSummary.checkStat
                     )
                   : null;
+                const turnKey = `hist-${session?.id ?? 's'}:${idx}`;
 
                 return (
                   <div key={idx} className="pb-4">
@@ -351,6 +382,14 @@ const TurnHistoryModal = ({
                       proseEntityLinks={proseEntityLinks}
                       onEntityJump={wrappedEntityJump}
                       highlightQuery={trimmedQuery}
+                      speechSupported={speechSupported}
+                      isSpeakingThisTurn={Boolean(speakingTurnId && speakingTurnId === turnKey)}
+                      onToggleReadAloud={
+                        onToggleReadAloudTurn ? () => onToggleReadAloudTurn(entry, turnKey) : null
+                      }
+                      onPlayAllFromHere={
+                        onPlayAllFromHistory ? () => onPlayAllFromHistory(filteredRows, rowPos) : null
+                      }
                     />
                     {hasMechanics && (
                       <div className="flex flex-wrap items-center gap-1.5 -mt-3 mb-4 pl-3.5 text-[10.5px] font-mono">

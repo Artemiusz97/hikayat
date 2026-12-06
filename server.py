@@ -431,6 +431,25 @@ async def web_manifest():
     return Response(status_code=404)
 
 
+@app.get("/sw.js", include_in_schema=False)
+async def service_worker_js():
+    """Serve the PWA Service Worker explicitly (Vite builds with copyPublicDir=False)."""
+    for candidate in [
+        Path("web/dist/sw.js"),
+        Path("web/public/sw.js"),
+    ]:
+        if candidate.is_file():
+            return FileResponse(
+                candidate,
+                media_type="application/javascript",
+                headers={
+                    "Cache-Control": "no-cache",
+                    "Service-Worker-Allowed": "/",
+                },
+            )
+    return Response(status_code=404)
+
+
 @app.get("/icon-192.png", include_in_schema=False)
 async def web_icon_192():
     """Serve the 192x192 PNG PWA icon explicitly (Vite builds with copyPublicDir=False)."""

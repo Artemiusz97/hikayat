@@ -5,6 +5,7 @@ import {
   applyFontVariables,
   syncCustomFontFaces,
 } from '../utils/fonts';
+import { configureAudio } from '../utils/audioEngine';
 
 const STORAGE_KEY = 'hikayat_ui_prefs_v1';
 export const PREFS_VERSION = 2;
@@ -32,6 +33,13 @@ export const MIN_TEXT_SCALE = 70;
 export const MAX_TEXT_SCALE = 130;
 export const DEFAULT_TEXT_SCALE = 100;
 export const TEXT_SCALE_STEP = 5;
+export const DEFAULT_SFX_VOLUME = 0.35;
+export const MIN_TTS_RATE = 0.75;
+export const MAX_TTS_RATE = 1.6;
+export const DEFAULT_TTS_RATE = 1.0;
+export const MIN_TTS_PITCH = 0.6;
+export const MAX_TTS_PITCH = 1.4;
+export const DEFAULT_TTS_PITCH = 1.0;
 
 const clampOpacity = (value) => {
   const num = Number(value);
@@ -49,6 +57,24 @@ const clampWallpaperDim = (value) => {
   const num = Number(value);
   if (!Number.isFinite(num)) return DEFAULT_WALLPAPER_DIM;
   return Math.min(MAX_WALLPAPER_DIM, Math.max(MIN_WALLPAPER_DIM, Math.round(num)));
+};
+
+const clampSfxVolume = (value) => {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return DEFAULT_SFX_VOLUME;
+  return Math.min(1, Math.max(0, Math.round(num * 100) / 100));
+};
+
+const clampTtsRate = (value) => {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return DEFAULT_TTS_RATE;
+  return Math.min(MAX_TTS_RATE, Math.max(MIN_TTS_RATE, Math.round(num * 20) / 20));
+};
+
+const clampTtsPitch = (value) => {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return DEFAULT_TTS_PITCH;
+  return Math.min(MAX_TTS_PITCH, Math.max(MIN_TTS_PITCH, Math.round(num * 20) / 20));
 };
 
 const sanitizeSessionWallpapers = (rawMap) => {
@@ -83,6 +109,7 @@ export const DEFAULT_PHONE_PREFS = {
   dynamicTimeTint: false,
   wallpaperFocal: 'center',
   clockStyle: 'modern',
+  docked: false,
 };
 
 const DEFAULT_HUD = {
@@ -111,6 +138,14 @@ const DEFAULT_PREFS = {
   proseEntityLinks: true,
   autosavePeriodic: true,
   exportIncludeArt: true,
+  sfxEnabled: true,
+  sfxVolume: DEFAULT_SFX_VOLUME,
+  ttsVoiceUri: '',
+  ttsRate: DEFAULT_TTS_RATE,
+  ttsPitch: DEFAULT_TTS_PITCH,
+  ttsAutoRead: false,
+  notificationsEnabled: false,
+  notificationPreviews: false,
   hud: DEFAULT_HUD,
   phone: DEFAULT_PHONE_PREFS,
 };
@@ -182,6 +217,38 @@ export const readStoredPrefs = () => {
       typeof parsed.exportIncludeArt === 'boolean'
         ? parsed.exportIncludeArt
         : DEFAULT_PREFS.exportIncludeArt;
+    const sfxEnabled =
+      typeof parsed.sfxEnabled === 'boolean'
+        ? parsed.sfxEnabled
+        : DEFAULT_PREFS.sfxEnabled;
+    const sfxVolume =
+      parsed.sfxVolume === undefined || parsed.sfxVolume === null
+        ? DEFAULT_SFX_VOLUME
+        : clampSfxVolume(parsed.sfxVolume);
+    const ttsVoiceUri =
+      typeof parsed.ttsVoiceUri === 'string'
+        ? parsed.ttsVoiceUri
+        : DEFAULT_PREFS.ttsVoiceUri;
+    const ttsRate =
+      parsed.ttsRate === undefined || parsed.ttsRate === null
+        ? DEFAULT_TTS_RATE
+        : clampTtsRate(parsed.ttsRate);
+    const ttsPitch =
+      parsed.ttsPitch === undefined || parsed.ttsPitch === null
+        ? DEFAULT_TTS_PITCH
+        : clampTtsPitch(parsed.ttsPitch);
+    const ttsAutoRead =
+      typeof parsed.ttsAutoRead === 'boolean'
+        ? parsed.ttsAutoRead
+        : DEFAULT_PREFS.ttsAutoRead;
+    const notificationsEnabled =
+      typeof parsed.notificationsEnabled === 'boolean'
+        ? parsed.notificationsEnabled
+        : DEFAULT_PREFS.notificationsEnabled;
+    const notificationPreviews =
+      typeof parsed.notificationPreviews === 'boolean'
+        ? parsed.notificationPreviews
+        : DEFAULT_PREFS.notificationPreviews;
 
     const rawHud = parsed.hud && typeof parsed.hud === 'object' ? parsed.hud : {};
     const leftPanel =
@@ -222,6 +289,7 @@ export const readStoredPrefs = () => {
       clockStyle: PHONE_CLOCK_STYLES.includes(rawPhone.clockStyle)
         ? rawPhone.clockStyle
         : DEFAULT_PHONE_PREFS.clockStyle,
+      docked: Boolean(rawPhone.docked),
     };
 
     return {
@@ -240,6 +308,14 @@ export const readStoredPrefs = () => {
       proseEntityLinks,
       autosavePeriodic,
       exportIncludeArt,
+      sfxEnabled,
+      sfxVolume,
+      ttsVoiceUri,
+      ttsRate,
+      ttsPitch,
+      ttsAutoRead,
+      notificationsEnabled,
+      notificationPreviews,
       hud: {
         leftPanel,
         actionBarCollapsed: Boolean(rawHud.actionBarCollapsed),
@@ -282,6 +358,10 @@ export const UiPreferencesProvider = ({ children }) => {
   useEffect(() => {
     refreshCustomFonts();
   }, [refreshCustomFonts]);
+
+  useEffect(() => {
+    configureAudio({ enabled: prefs.sfxEnabled, volume: prefs.sfxVolume });
+  }, [prefs.sfxEnabled, prefs.sfxVolume]);
 
   useEffect(() => {
     document.documentElement.dataset.acrylic = prefs.acrylicMode;
@@ -456,6 +536,54 @@ export const UiPreferencesProvider = ({ children }) => {
     );
   }, []);
 
+  const setSfxEnabled = useCallback((enabled) => {
+    const next = Boolean(enabled);
+    setPrefs((prev) => (prev.sfxEnabled === next ? prev : { ...prev, sfxEnabled: next }));
+  }, []);
+
+  const toggleSfxEnabled = useCallback(() => {
+    setPrefs((prev) => ({ ...prev, sfxEnabled: !prev.sfxEnabled }));
+  }, []);
+
+  const setSfxVolume = useCallback((vol) => {
+    const next = clampSfxVolume(vol);
+    setPrefs((prev) => (prev.sfxVolume === next ? prev : { ...prev, sfxVolume: next }));
+  }, []);
+
+  const setTtsVoiceUri = useCallback((uri) => {
+    const next = typeof uri === 'string' ? uri : '';
+    setPrefs((prev) => (prev.ttsVoiceUri === next ? prev : { ...prev, ttsVoiceUri: next }));
+  }, []);
+
+  const setTtsRate = useCallback((rate) => {
+    const next = clampTtsRate(rate);
+    setPrefs((prev) => (prev.ttsRate === next ? prev : { ...prev, ttsRate: next }));
+  }, []);
+
+  const setTtsPitch = useCallback((pitch) => {
+    const next = clampTtsPitch(pitch);
+    setPrefs((prev) => (prev.ttsPitch === next ? prev : { ...prev, ttsPitch: next }));
+  }, []);
+
+  const setTtsAutoRead = useCallback((enabled) => {
+    const next = Boolean(enabled);
+    setPrefs((prev) => (prev.ttsAutoRead === next ? prev : { ...prev, ttsAutoRead: next }));
+  }, []);
+
+  const setNotificationsEnabled = useCallback((enabled) => {
+    const next = Boolean(enabled);
+    setPrefs((prev) =>
+      prev.notificationsEnabled === next ? prev : { ...prev, notificationsEnabled: next }
+    );
+  }, []);
+
+  const setNotificationPreviews = useCallback((enabled) => {
+    const next = Boolean(enabled);
+    setPrefs((prev) =>
+      prev.notificationPreviews === next ? prev : { ...prev, notificationPreviews: next }
+    );
+  }, []);
+
   const setHudField = useCallback((key, value) => {
     if (!(key in DEFAULT_HUD)) return;
     setPrefs((prev) => ({
@@ -491,7 +619,13 @@ export const UiPreferencesProvider = ({ children }) => {
     if (key === 'wallpaperFocal' && !PHONE_WALLPAPER_FOCALS.includes(value)) return;
     if (key === 'clockStyle' && !PHONE_CLOCK_STYLES.includes(value)) return;
     if (key === 'wallpaperDim') nextVal = clampWallpaperDim(value);
-    if (key === 'carouselEnabled' || key === 'includeIntimateInCarousel' || key === 'blurInApps' || key === 'dynamicTimeTint') {
+    if (
+      key === 'carouselEnabled' ||
+      key === 'includeIntimateInCarousel' ||
+      key === 'blurInApps' ||
+      key === 'dynamicTimeTint' ||
+      key === 'docked'
+    ) {
       nextVal = Boolean(value);
     }
     if (key === 'carouselCustomIds') {
@@ -578,6 +712,23 @@ export const UiPreferencesProvider = ({ children }) => {
       setAutosavePeriodic,
       exportIncludeArt: prefs.exportIncludeArt,
       setExportIncludeArt,
+      sfxEnabled: prefs.sfxEnabled,
+      setSfxEnabled,
+      toggleSfxEnabled,
+      sfxVolume: prefs.sfxVolume,
+      setSfxVolume,
+      ttsVoiceUri: prefs.ttsVoiceUri,
+      setTtsVoiceUri,
+      ttsRate: prefs.ttsRate,
+      setTtsRate,
+      ttsPitch: prefs.ttsPitch,
+      setTtsPitch,
+      ttsAutoRead: prefs.ttsAutoRead,
+      setTtsAutoRead,
+      notificationsEnabled: prefs.notificationsEnabled,
+      setNotificationsEnabled,
+      notificationPreviews: prefs.notificationPreviews,
+      setNotificationPreviews,
       hud: prefs.hud,
       setHudField,
       toggleHudField,
@@ -607,6 +758,15 @@ export const UiPreferencesProvider = ({ children }) => {
       setProseEntityLinks,
       setAutosavePeriodic,
       setExportIncludeArt,
+      setSfxEnabled,
+      toggleSfxEnabled,
+      setSfxVolume,
+      setTtsVoiceUri,
+      setTtsRate,
+      setTtsPitch,
+      setTtsAutoRead,
+      setNotificationsEnabled,
+      setNotificationPreviews,
       setHudField,
       toggleHudField,
       toggleLeftPanel,

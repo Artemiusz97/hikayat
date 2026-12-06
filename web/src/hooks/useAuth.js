@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { apiCall } from '../api/client';
+import { clearOfflineChroniclesForUser } from '../utils/offlineChronicleStore';
 
 const CF_USER_STORAGE_KEY = 'cf_user';
 
@@ -416,6 +417,10 @@ export const useAuth = () => {
   }, [commitAuthenticatedUser]);
 
   const logout = useCallback(() => {
+    const prevUserId = userRef.current?.user_id || readPersistedUser()?.user_id || null;
+    if (prevUserId) {
+      clearOfflineChroniclesForUser(prevUserId).catch(() => {});
+    }
     const hadStored = (() => {
       try {
         return Boolean(localStorage.getItem(CF_USER_STORAGE_KEY));
@@ -465,6 +470,10 @@ export const useAuth = () => {
         return;
       }
       if (!event.newValue) {
+        const clearedUid = userRef.current?.user_id;
+        if (clearedUid) {
+          clearOfflineChroniclesForUser(clearedUid).catch(() => {});
+        }
         if (!userRef.current) return;
         authEpochRef.current += 1;
         cancelAuthFetches();
@@ -485,6 +494,10 @@ export const useAuth = () => {
       }
       const next = normalizeAuthUser(parsed);
       if (!next || !next.auth_token) {
+        const clearedUid = userRef.current?.user_id;
+        if (clearedUid) {
+          clearOfflineChroniclesForUser(clearedUid).catch(() => {});
+        }
         if (!userRef.current) return;
         authEpochRef.current += 1;
         cancelAuthFetches();

@@ -1,9 +1,11 @@
 import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PlayCircle, Square, Volume2 } from 'lucide-react';
 import SceneImageCard from './SceneImageCard';
 import CheckBreakdownPopover from './CheckBreakdownPopover';
 import EntityQuickPeekPopover from './EntityQuickPeekPopover';
 import { splitHighlightedSegments, tokenizeProseParagraph } from '../../utils/proseEntityLinker';
+import { extractSpeakableTurnText } from '../../utils/speechNarrator';
 
 export const renderHighlightedText = (text, highlightQuery = '') => {
   const str = String(text ?? '');
@@ -200,9 +202,66 @@ const HistoryCard = ({
   proseEntityLinks = true,
   onEntityJump = null,
   highlightQuery = '',
+  speechSupported = false,
+  isSpeakingThisTurn = false,
+  onToggleReadAloud = null,
+  onPlayAllFromHere = null,
 }) => {
   const { t } = useTranslation();
   if (!entry) return null;
+
+  const canSpeak = Boolean(
+    speechSupported && onToggleReadAloud && extractSpeakableTurnText(entry)
+  );
+  const readAloudControls = canSpeak ? (
+    <div className="inline-flex items-center gap-1 shrink-0">
+      <button
+        type="button"
+        onClick={onToggleReadAloud}
+        aria-label={
+          isSpeakingThisTurn
+            ? t('tts.stop_turn', 'Stop Reading')
+            : t('tts.read_turn', 'Read Aloud')
+        }
+        aria-pressed={isSpeakingThisTurn}
+        title={
+          isSpeakingThisTurn
+            ? t('tts.stop_turn', 'Stop Reading')
+            : t('tts.read_turn', 'Read Aloud')
+        }
+        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-semibold transition-colors cursor-pointer shrink-0 ${
+          isSpeakingThisTurn
+            ? 'bg-fantasy-accent/25 text-fantasy-accent border-fantasy-accent/60'
+            : 'bg-white/5 text-gray-300 border-white/10 hover:text-fantasy-accent hover:border-fantasy-accent/40'
+        }`}
+      >
+        {isSpeakingThisTurn ? (
+          <Square size={10} className="fill-current" />
+        ) : (
+          <Volume2 size={11} />
+        )}
+        <span className="hidden sm:inline">
+          {isSpeakingThisTurn
+            ? t('tts.stop_short', 'Stop')
+            : t('tts.listen_short', 'Listen')}
+        </span>
+      </button>
+      {onPlayAllFromHere && (
+        <button
+          type="button"
+          onClick={onPlayAllFromHere}
+          aria-label={t('tts.play_from_here', 'Play All from Here')}
+          title={t('tts.play_from_here', 'Play All from Here')}
+          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-white/10 bg-white/5 text-[10px] font-semibold text-gray-300 hover:text-fantasy-accent hover:border-fantasy-accent/40 transition-colors cursor-pointer shrink-0"
+        >
+          <PlayCircle size={10} />
+          <span className="hidden md:inline">
+            {t('tts.play_from_here_short', 'Play All')}
+          </span>
+        </button>
+      )}
+    </div>
+  ) : null;
 
   const narrativeOptions = {
     entityIndex,
@@ -214,6 +273,9 @@ const HistoryCard = ({
   if (typeof entry === 'string') {
     return (
       <div className="mb-5 text-gray-100 font-serif text-[13.5px] sm:text-sm md:text-lg tracking-wide">
+        {readAloudControls && (
+          <div className="flex justify-end mb-1.5">{readAloudControls}</div>
+        )}
         {formatNarrative(entry, narrativeOptions)}
       </div>
     );
@@ -226,10 +288,19 @@ const HistoryCard = ({
     const showTitle = Boolean(title && title !== prevSceneTitle);
     return (
       <div className="mb-6">
-        {showTitle && (
-          <h2 className="hk-scene-title font-rpg text-xl md:text-2xl text-fantasy-accent mb-3 pb-1.5">
-            {renderHighlightedText(title, highlightQuery)}
-          </h2>
+        {(showTitle || readAloudControls) && (
+          <div
+            className={`flex items-center gap-2 ${
+              showTitle ? 'hk-scene-title mb-3 pb-1.5 justify-between' : 'mb-2 justify-end'
+            }`}
+          >
+            {showTitle && (
+              <h2 className="font-rpg text-xl md:text-2xl text-fantasy-accent min-w-0">
+                {renderHighlightedText(title, highlightQuery)}
+              </h2>
+            )}
+            {readAloudControls}
+          </div>
         )}
         <SceneImageCard
           imageUrl={sceneImageUrl}
@@ -337,20 +408,23 @@ const HistoryCard = ({
           </span>
         </div>
 
-        {theme.key === 'free' ? (
-          <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[10px] font-mono font-bold uppercase tracking-wider shrink-0 ${theme.badgeClass}`}>
-            {badgeInner}
-          </span>
-        ) : (
-          <CheckBreakdownPopover
-            breakdown={checkBreakdown}
-            legacyCheck={legacyCheck}
-            theme={theme}
-            badgeContent={badgeInner}
-            shouldAnimateSweep={Boolean(animateRollReveal && rollRevealAnimation && showPercentages)}
-            showPercentages={showPercentages}
-          />
-        )}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {readAloudControls}
+          {theme.key === 'free' ? (
+            <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[10px] font-mono font-bold uppercase tracking-wider shrink-0 ${theme.badgeClass}`}>
+              {badgeInner}
+            </span>
+          ) : (
+            <CheckBreakdownPopover
+              breakdown={checkBreakdown}
+              legacyCheck={legacyCheck}
+              theme={theme}
+              badgeContent={badgeInner}
+              shouldAnimateSweep={Boolean(animateRollReveal && rollRevealAnimation && showPercentages)}
+              showPercentages={showPercentages}
+            />
+          )}
+        </div>
       </div>
 
       {/* Result Narration (colored by check outcome tier, seamless typography) */}
