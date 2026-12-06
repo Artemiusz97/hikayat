@@ -251,7 +251,8 @@ def _hydrate_stage_contacts_and_attention_rings(sctx: _PreTurnStageContext) -> N
             npc["stage_role"] = "active_partner"
             npc["attention_ring"] = "ring_1_primary"
         else:
-            s_role = "party_companion" if nm in companion_set else npc.get("stage_role", "room_bystander")
+            prev_role = npc.get("stage_role", "room_bystander")
+            s_role = "party_companion" if nm in companion_set else ("room_bystander" if prev_role == "active_partner" else prev_role)
             npc["stage_role"] = s_role
             if s_role == "party_companion":
                 npc["attention_ring"] = "ring_2_attentive_peer"

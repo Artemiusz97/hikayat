@@ -143,5 +143,6 @@ export const resolvePlayerRoomAnchor = (session, currentUserId = null) => {
     focalPoint: formatFocalPointLabel(focalPoint),
     anchorSlug: String(rec?.anchor_prop_slug || '').trim(),
     coverActive: Boolean(rec?.cover_active),
+    isDialogueFocal: Boolean(rec?.is_dialogue_focal),
   };
 };

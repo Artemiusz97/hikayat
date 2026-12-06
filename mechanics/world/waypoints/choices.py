@@ -526,36 +526,68 @@ def generate_quest_action_choices(
                 continue
             out_of_window_dc_penalty = 3
 
-        # Deduce primary stat based on stage label and character stats
-        label_lower = stage_label.lower()
-        if any(w in label_lower for w in ("interrogate", "gossip", "convince", "persuade", "charm", "seduce", "negotiate", "confront", "talk", "speak")):
-            stat = "CHA"
-        elif any(w in label_lower for w in ("search", "investigate", "analyze", "decipher", "examine", "hack", "study", "identify", "read", "formula", "blueprint", "notes", "evidence")):
-            stat = "INT"
-        elif any(w in label_lower for w in ("sneak", "eavesdrop", "pick", "steal", "infiltrate", "bypass", "evade", "climb", "slip", "shadow")):
-            stat = "AGI"
-        elif any(w in label_lower for w in ("force", "pry", "break", "lift", "smash", "strike", "breach")):
-            stat = "STR"
-        elif any(w in label_lower for w in ("track", "scout", "spot", "perceive", "notice", "detect", "survey")):
-            stat = "PER"
-        elif any(w in label_lower for w in ("survive", "endure", "shield", "resist", "withstand")):
-            stat = "END"
-        else:
-            stat = "INT" if "high_school" in scen_key or "modern" in scen_key else "AGI"
+        burned_opt_map = (_wp_dos or {}).get("burned_approaches") or {}
+        unburned_opt_approaches: list[dict] = []
+        prim_opt_ap: dict | None = None
+        prim_opt_gold = 0
+        prim_opt_approach = "direct"
+        if isinstance(_wp_opt_lead, dict):
+            opt_tkey = (
+                f"{str(_wp_opt_lead.get('target_npc') or '').strip().lower()}@"
+                f"{str(_wp_opt_lead.get('target_location') or '').strip().lower()}"
+            )
+            burned_opt_codes = {str(x).upper() for x in (burned_opt_map.get(opt_tkey) or [])}
+            for ap in (_wp_opt_lead.get("approaches") or []):
+                if not isinstance(ap, dict) or ap.get("burned"):
+                    continue
+                ap_id_u = str(ap.get("approach_id") or "").upper()
+                ap_stat_u = str(ap.get("stat") or "PER").upper()
+                if ap_id_u in burned_opt_codes or ap_stat_u in burned_opt_codes:
+                    continue
+                ap_gold = int(ap.get("gold_cost") or 0)
+                if ap_id_u == "BRIBE" and ap_gold > 0 and player_gold < ap_gold:
+                    continue
+                unburned_opt_approaches.append(ap)
 
-        req = 3
+        # Deduce primary stat: prefer unburned optional lead approaches when available, else stage label keywords
+        if unburned_opt_approaches:
+            prim_opt_ap = next(
+                (a for a in unburned_opt_approaches if str(a.get("stat") or "").upper() != "ITEM"),
+                unburned_opt_approaches[0],
+            )
+            stat = str(prim_opt_ap.get("stat") or "PER").upper()
+            prim_opt_gold = int(prim_opt_ap.get("gold_cost") or 0)
+            prim_opt_approach = str(prim_opt_ap.get("approach_id") or "direct")
+        else:
+            label_lower = stage_label.lower()
+            if any(w in label_lower for w in ("interrogate", "gossip", "convince", "persuade", "charm", "seduce", "negotiate", "confront", "talk", "speak")):
+                stat = "CHA"
+            elif any(w in label_lower for w in ("search", "investigate", "analyze", "decipher", "examine", "hack", "study", "identify", "read", "formula", "blueprint", "notes", "evidence")):
+                stat = "INT"
+            elif any(w in label_lower for w in ("sneak", "eavesdrop", "pick", "steal", "infiltrate", "bypass", "evade", "climb", "slip", "shadow")):
+                stat = "AGI"
+            elif any(w in label_lower for w in ("force", "pry", "break", "lift", "smash", "strike", "breach")):
+                stat = "STR"
+            elif any(w in label_lower for w in ("track", "scout", "spot", "perceive", "notice", "detect", "survey")):
+                stat = "PER"
+            elif any(w in label_lower for w in ("survive", "endure", "shield", "resist", "withstand")):
+                stat = "END"
+            else:
+                stat = "INT" if "high_school" in scen_key or "modern" in scen_key else "AGI"
+
+        req = 0 if stat == "ITEM" else 3
         _main_dc_adj = (
             -int(_wp_cs.get("aid_dc_reduction") or 0) + int(_wp_cs.get("alert_dc_bonus") or 0)
             if (_wp_cs and not _wp_opt_lead)
             else 0
         )
-        if char and isinstance(char.get("stats"), dict):
+        if stat != "ITEM" and char and isinstance(char.get("stats"), dict):
             c_stat = int(char["stats"].get(stat, 5))
             req = max(2, min(8, c_stat - 1))
-        if out_of_window_dc_penalty > 0:
+        if stat != "ITEM" and out_of_window_dc_penalty > 0:
             req = min(12, req + out_of_window_dc_penalty)
 
-        if _main_dc_adj != 0:
+        if stat != "ITEM" and _main_dc_adj != 0:
             req = max(2, min(14, req + _main_dc_adj))
         clean_stage = stage_label[0].upper() + stage_label[1:] if len(stage_label) > 1 else stage_label
         if clean_stage.endswith("."):
@@ -669,8 +701,8 @@ def generate_quest_action_choices(
                 "is_quest_action": True,
                 "is_story_quest": is_story,
                 "contract_type": trigger,
-                "approach": "direct",
-                "gold_cost": 0,
+                "approach": prim_opt_approach if _wp_opt_lead else "direct",
+                "gold_cost": prim_opt_gold if _wp_opt_lead else 0,
                 "dc_mod": out_of_window_dc_penalty,
             })
 
@@ -746,50 +778,96 @@ def generate_quest_action_choices(
                 if isinstance(sess_wp, dict) and current_location:
                     sess_wp = dict(sess_wp)
                     sess_wp["current_location"] = current_location
-                st_warranted = is_stealth_context_warranted(sess_wp)
-                contrasting = build_stage_contrasting_approaches(
-                    blueprint_id=bp_id,
-                    stage_index=stage_idx,
-                    total_stages=total_stages,
-                    stage_label=stage_label,
-                    target_npc=target_npc,
-                    required_item=req_item,
-                    reward_gold=reward_gold,
-                    player_gold=player_gold,
-                    is_story_quest=is_story,
-                    stealth_warranted=st_warranted,
-                )
-                for ca in contrasting:
-                    if len(quest_choices) >= 3:
-                        break
-                    ca_lbl = str(ca['label']).strip()
-                    if ca.get("approach") == "stealth_guile" and is_stealth_choice_locked_out(sess_wp, label=ca_lbl):
-                        continue
-                    ca_stat = ca.get("stat", "AGI")
-                    ca_req = 0
-                    if ca_stat not in ("NONE", "FREE", None, ""):
-                        ca_req = req if ca_stat == stat else max(2, min(8, int((char or {}).get("stats", {}).get(ca_stat, 5)) - 1))
-                        if out_of_window_dc_penalty > 0:
-                            ca_req = min(12, ca_req + out_of_window_dc_penalty)
-                    quest_choices.append({
-                        "label": ca_lbl,
-                        "stat": ca_stat,
-                        "requirement": ca_req,
-                        "mp_cost": 0,
-                        "intent": ca.get("intent", "general_action"),
-                        "sub_intent": "",
-                        "target_npc": target_npc or "",
-                        "is_fallback": False,
-                        "quest_id": qid,
-                        "sub_obj_id": sub_obj_id,
-                        "stage_index": stage_idx,
-                        "is_quest_action": True,
-                        "is_story_quest": is_story,
-                        "contract_type": trigger,
-                        "approach": ca.get("approach", "direct"),
-                        "gold_cost": int(ca.get("gold_cost") or 0),
-                        "dc_mod": out_of_window_dc_penalty,
-                    })
+                if _wp_opt_lead and len(unburned_opt_approaches) >= 2:
+                    for ca_ap in [a for a in unburned_opt_approaches if a is not prim_opt_ap][:2]:
+                        if len(quest_choices) >= 3:
+                            break
+                        ca_id = str(ca_ap.get("approach_id") or "").lower()
+                        ca_stat = str(ca_ap.get("stat") or "PER").upper()
+                        ca_gold = int(ca_ap.get("gold_cost") or 0)
+                        if ca_id == "after_hours_stealth" and is_stealth_choice_locked_out(
+                            sess_wp, label=str(ca_ap.get("label") or clean_stage)
+                        ):
+                            continue
+                        if ca_id == "bribe":
+                            ca_lbl = f"Offer discreet coin for: {clean_stage} ({ca_stat})"
+                        elif ca_stat == "ITEM":
+                            ca_lbl = f"Use gear or supplies for: {clean_stage} (ITEM)"
+                        elif ca_id == "after_hours_stealth":
+                            ca_lbl = f"Slip in after hours for: {clean_stage} ({ca_stat})"
+                        elif target_npc and ca_stat == "CHA" and target_npc.lower() not in clean_stage.lower():
+                            ca_lbl = f"Persuade {target_npc} on: {clean_stage} ({ca_stat})"
+                        else:
+                            ca_lbl = f"{clean_stage} — {ca_stat} tactic ({ca_stat})"
+                        ca_req = 0
+                        if ca_stat not in ("NONE", "FREE", "ITEM", None, ""):
+                            ca_req = req if ca_stat == stat else max(2, min(8, int((char or {}).get("stats", {}).get(ca_stat, 5)) - 1))
+                            if out_of_window_dc_penalty > 0:
+                                ca_req = min(12, ca_req + out_of_window_dc_penalty)
+                        quest_choices.append({
+                            "label": ca_lbl,
+                            "stat": ca_stat,
+                            "requirement": ca_req,
+                            "mp_cost": 0,
+                            "intent": q_intent,
+                            "sub_intent": "",
+                            "target_npc": target_npc or "",
+                            "is_fallback": False,
+                            "quest_id": qid,
+                            "sub_obj_id": sub_obj_id,
+                            "stage_index": stage_idx,
+                            "is_quest_action": True,
+                            "is_story_quest": is_story,
+                            "contract_type": trigger,
+                            "approach": ca_id or "direct",
+                            "gold_cost": ca_gold,
+                            "dc_mod": out_of_window_dc_penalty,
+                        })
+                else:
+                    st_warranted = is_stealth_context_warranted(sess_wp)
+                    contrasting = build_stage_contrasting_approaches(
+                        blueprint_id=bp_id,
+                        stage_index=stage_idx,
+                        total_stages=total_stages,
+                        stage_label=stage_label,
+                        target_npc=target_npc,
+                        required_item=req_item,
+                        reward_gold=reward_gold,
+                        player_gold=player_gold,
+                        is_story_quest=is_story,
+                        stealth_warranted=st_warranted,
+                    )
+                    for ca in contrasting:
+                        if len(quest_choices) >= 3:
+                            break
+                        ca_lbl = str(ca['label']).strip()
+                        if ca.get("approach") == "stealth_guile" and is_stealth_choice_locked_out(sess_wp, label=ca_lbl):
+                            continue
+                        ca_stat = ca.get("stat", "AGI")
+                        ca_req = 0
+                        if ca_stat not in ("NONE", "FREE", None, ""):
+                            ca_req = req if ca_stat == stat else max(2, min(8, int((char or {}).get("stats", {}).get(ca_stat, 5)) - 1))
+                            if out_of_window_dc_penalty > 0:
+                                ca_req = min(12, ca_req + out_of_window_dc_penalty)
+                        quest_choices.append({
+                            "label": ca_lbl,
+                            "stat": ca_stat,
+                            "requirement": ca_req,
+                            "mp_cost": 0,
+                            "intent": ca.get("intent", "general_action"),
+                            "sub_intent": "",
+                            "target_npc": target_npc or "",
+                            "is_fallback": False,
+                            "quest_id": qid,
+                            "sub_obj_id": sub_obj_id,
+                            "stage_index": stage_idx,
+                            "is_quest_action": True,
+                            "is_story_quest": is_story,
+                            "contract_type": trigger,
+                            "approach": ca.get("approach", "direct"),
+                            "gold_cost": int(ca.get("gold_cost") or 0),
+                            "dc_mod": out_of_window_dc_penalty,
+                        })
             except Exception:
                 pass
 

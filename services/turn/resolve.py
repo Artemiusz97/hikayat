@@ -1772,7 +1772,11 @@ async def _resolve_action_inner(
             "xp_gained": dict(xp_by_u),
             "location": outcome.get("location", ""),
             "current_node_id": outcome.get("current_node_id") or (f_sess or {}).get("current_node_id", ""),
-            "focal_point": outcome.get("focal_point") or (f_sess or {}).get("focal_point", ""),
+            "focal_point": (
+                outcome["focal_point"]
+                if "focal_point" in outcome and outcome["focal_point"] is not None
+                else (f_sess or {}).get("focal_point", "")
+            ),
             "npcs_present": (
                 outcome.get("npcs_present")
                 if outcome.get("npcs_present") is not None

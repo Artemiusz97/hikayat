@@ -185,6 +185,10 @@ QUEST_UI_LABELS = {
     "optional_bypass": "Infiltrations-Umgehung",
     "optional_alternative": "Alternatives Ziel",
     "optional_threatened": "Gefahr / Extraktion",
+    "optional_effect_aid": "Erleichtert Finale",
+    "optional_effect_bypass": "Überspringt Vorstufe",
+    "optional_effect_alternative": "Rivalen-Deal",
+    "optional_effect_threatened": "Krisen-Triage",
     "bonus_claimed": "Bonus Beansprucht",
     "failed_route": "Gescheiterte Route",
     "locked_out": "Gesperrt",
@@ -386,6 +390,7 @@ EXCITEMENT_UI_LABELS = {
 ROOM_ANCHOR_LABELS = {
     "room_anchors": "Raumanker",
     "focal_point_label": "Position",
+    "talking_with": "Im Gespräch mit {names}",
     "cover_heavy": "Schwere Deckung",
     "cover_light": "Leichte Deckung",
     "hiding_spot": "Versteck",

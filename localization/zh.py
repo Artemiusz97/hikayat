@@ -179,6 +179,10 @@ QUEST_UI_LABELS = {
     "optional_bypass": "潜入绕行",
     "optional_alternative": "替代路线",
     "optional_threatened": "危机营救 / 撤离",
+    "optional_effect_aid": "削弱决战防线",
+    "optional_effect_bypass": "跳过外围阶段",
+    "optional_effect_alternative": "竞争派系方案",
+    "optional_effect_threatened": "危机营救",
     "bonus_claimed": "奖励已领取",
     "failed_route": "路线失败",
     "locked_out": "已封锁",
@@ -380,6 +384,7 @@ EXCITEMENT_UI_LABELS = {
 ROOM_ANCHOR_LABELS = {
     "room_anchors": "室内锚点",
     "focal_point_label": "当前位置",
+    "talking_with": "正在与{names}交谈",
     "cover_heavy": "重型掩体",
     "cover_light": "轻型掩体",
     "hiding_spot": "隐蔽点",

@@ -108,12 +108,12 @@ _PLAYER_AGE_GROUP_OPTIONS: tuple[tuple[str, str, str], ...] = (
 def _normalize_player_age_group(val: str | None) -> str:
     from mechanics.characters.rosters.roster_tags import (
         AGE_GROUP_YOUNG_ADULT,
-        PLAYER_ADULT_AGE_GROUPS,
+        PLAYER_SELECTABLE_AGE_GROUPS,
         normalize_age_group,
     )
 
     norm = normalize_age_group(val)
-    return norm if norm in PLAYER_ADULT_AGE_GROUPS else AGE_GROUP_YOUNG_ADULT
+    return norm if norm in PLAYER_SELECTABLE_AGE_GROUPS else AGE_GROUP_YOUNG_ADULT
 
 
 def _resolve_character_age_profile(char: dict, *, session: dict | None = None) -> dict:
@@ -915,14 +915,14 @@ class CharacterAppearanceEditView(discord.ui.View):
                 ephemeral=True,
             )
             return
-        from mechanics.characters.rosters.roster_tags import PLAYER_ADULT_AGE_GROUPS
+        from mechanics.characters.rosters.roster_tags import PLAYER_ADULT_AGE_GROUPS, PLAYER_SELECTABLE_AGE_GROUPS
 
         cur_age = str(self.age_profile.get("age_group") or PLAYER_ADULT_AGE_GROUPS[0])
         try:
-            idx = PLAYER_ADULT_AGE_GROUPS.index(cur_age)  # type: ignore[arg-type]
+            idx = PLAYER_SELECTABLE_AGE_GROUPS.index(cur_age)  # type: ignore[arg-type]
         except ValueError:
             idx = 0
-        next_age = PLAYER_ADULT_AGE_GROUPS[(idx + 1) % len(PLAYER_ADULT_AGE_GROUPS)]
+        next_age = PLAYER_SELECTABLE_AGE_GROUPS[(idx + 1) % len(PLAYER_SELECTABLE_AGE_GROUPS)]
         await self._apply_update(interaction, {"age_group": next_age})
 
     async def _on_stature_select(self, interaction: discord.Interaction):

@@ -5,8 +5,9 @@ import AuthView from './views/AuthView';
 import DashboardView from './views/DashboardView';
 import GameView from './views/GameView';
 import ScenarioBackdrop from './components/Common/ScenarioBackdrop';
+import ThemeParticlesOverlay from './components/Common/ThemeParticlesOverlay';
 import { EASE_OUT } from './components/Common/MotionPrimitives';
-import { useScenarioTheme } from './theme/ThemeProvider';
+import { useScenarioTheme, useTheme } from './theme/ThemeProvider';
 
 const Splash = ({ label }) => (
   <div className="flex h-full items-center justify-center p-4">
@@ -37,6 +38,7 @@ function App() {
 
   // Auto theme follows whichever scenario is in focus (active or paused session).
   useScenarioTheme(session);
+  const { activeTheme } = useTheme();
 
   const inGame = Boolean(user && !authLoading && session && !pausedOnDashboard && !sessionLoading);
 
@@ -135,6 +137,17 @@ function App() {
           {view}
         </motion.div>
       </AnimatePresence>
+      {(activeTheme === 'christmas' || activeTheme === 'sakura' || activeTheme === 'midas') && (
+        <ThemeParticlesOverlay
+          variant={
+            activeTheme === 'sakura'
+              ? 'sakura'
+              : activeTheme === 'midas'
+                ? 'midas'
+                : 'snow'
+          }
+        />
+      )}
     </div>
   );
 }

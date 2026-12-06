@@ -48,6 +48,13 @@ _CHOICE_ONLY_KEYS = frozenset(
 _SENTINEL_STAT_SET = frozenset(
     {"STR", "PER", "END", "CHA", "INT", "AGI", "LUK", "ITEM", "NONE", "FREE"}
 )
+_SENTINEL_EMPTY_OPT_TOKENS = frozenset(
+    {"NONE", "NULL", "N/A", "NA", "OPTIONAL", "-", "—"}
+)
+_SENTINEL_EMPTY_OPT_KV_RE = re.compile(
+    r"^(?:optional|none)\s*[:=]\s*(?:none|null|n/a|na|-)?$",
+    re.IGNORECASE,
+)
 _REFUSAL_PROSE_RE = re.compile(
     r"\b(?:i cannot fulfill|i'm sorry,?\s*(?:but\s*)?i can(?:not|'t)|i am unable to (?:generate|assist|fulfill)|as an ai\b|cannot assist with that|violates my (?:safety|policy|guidelines))\b",
     re.IGNORECASE,
@@ -372,6 +379,15 @@ def _parse_sentinel_choice_line(line: str) -> dict[str, Any] | None:
                 0 if choice_obj["stat"] == "NONE" else max(0, min(15, int(dc_colon_m.group(1))))
             )
         elif seg:
+            if not label_parts:
+                norm_seg = _strip_wrapping_quotes(clean_seg)
+                norm_seg_upper = norm_seg.upper()
+                if (
+                    norm_seg_upper in _SENTINEL_EMPTY_OPT_TOKENS
+                    or norm_seg_upper in _SENTINEL_STAT_SET
+                    or _SENTINEL_EMPTY_OPT_KV_RE.match(norm_seg)
+                ):
+                    continue
             label_parts.append(seg)
 
     label = _strip_wrapping_quotes(" | ".join(label_parts))

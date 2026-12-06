@@ -189,6 +189,16 @@ def _location_text(session: dict, char_name: str = "", user_id: int | None = Non
     if focal_pt and focal_pt.lower() not in loc_str.lower():
         cover_tag = " 🛡️" if p_anchor.get("cover_active") else ""
         loc_str = f"{loc_str} • 📍 {focal_pt}{cover_tag}"
+    if not session.get("nearby_enemies"):
+        from localization import format_talking_with_label, is_dialogue_focal_label
+        from mechanics.world.venues.mobility import get_session_dialogue_partners
+
+        dps = get_session_dialogue_partners(session)
+        if dps and not is_dialogue_focal_label(focal_pt):
+            lang = str(session.get("narration_language") or session.get("language") or "en")
+            talking_lbl = format_talking_with_label(dps, language=lang)
+            if talking_lbl and talking_lbl.lower() not in loc_str.lower():
+                loc_str = f"{loc_str} • 💬 {talking_lbl}"
     barrier = stage_st.get("active_threshold_barrier")
     if isinstance(barrier, dict) and barrier.get("label"):
         b_lbl = str(barrier["label"]).strip()

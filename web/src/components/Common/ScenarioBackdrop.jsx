@@ -49,6 +49,7 @@ const ScenarioBackdrop = ({ session = null, isMenu = false }) => {
         className="hk-backdrop-root fixed inset-0 -z-10 pointer-events-none select-none overflow-hidden"
       >
         <div className="hk-pattern-backdrop absolute inset-0" />
+        <div className="hk-theme-atmosphere absolute inset-0" />
       </div>
     );
   }
@@ -133,6 +134,7 @@ const ScenarioBackdrop = ({ session = null, isMenu = false }) => {
         />
       )}
 
+      <div className="hk-theme-atmosphere absolute inset-0" />
       <div className="hk-backdrop-scrim absolute inset-0" />
     </div>
   );

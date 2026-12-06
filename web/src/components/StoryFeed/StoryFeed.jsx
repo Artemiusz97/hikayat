@@ -554,7 +554,7 @@ const StoryFeed = ({
               ref={!isProcessingOrStreaming ? latestTurnRef : undefined}
               className="mb-6 md:mb-8"
             >
-              <h2 className="font-rpg text-xl md:text-2xl text-fantasy-accent mb-3 md:mb-4 border-b border-fantasy-accent/30 pb-1.5 md:pb-2">
+              <h2 className="hk-scene-title font-rpg text-xl md:text-2xl text-fantasy-accent mb-3 md:mb-4 pb-2">
                 {currentScene.scene_title || 'Adventure'}
               </h2>
               <SceneImageCard

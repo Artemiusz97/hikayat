@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { THEMES, DEFAULT_THEME, resolveScenarioTheme } from './themes';
+import { THEMES, DEFAULT_THEME, resolveScenarioTheme, resolveThemeAlias } from './themes';
 
 const STORAGE_KEY = 'hikayat_theme_mode';
 const ThemeContext = createContext(null);
@@ -7,7 +7,18 @@ const ThemeContext = createContext(null);
 const readStoredMode = () => {
   try {
     const v = localStorage.getItem(STORAGE_KEY);
-    if (v === 'auto' || (v && THEMES[v])) return v;
+    if (v === 'auto') return 'auto';
+    const mapped = resolveThemeAlias(v);
+    if (mapped && THEMES[mapped]) {
+      if (mapped !== v) {
+        try {
+          localStorage.setItem(STORAGE_KEY, mapped);
+        } catch {
+          // ignore write failures
+        }
+      }
+      return mapped;
+    }
   } catch {
     // storage unavailable (private mode) – fall through
   }

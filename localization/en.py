@@ -170,6 +170,10 @@ QUEST_UI_LABELS = {
     "optional_bypass": "Infiltration Bypass",
     "optional_alternative": "Alternative Objective",
     "optional_threatened": "Jeopardy / Extraction",
+    "optional_effect_aid": "Eases Climax",
+    "optional_effect_bypass": "Skips Outer Stage",
+    "optional_effect_alternative": "Rival Deal",
+    "optional_effect_threatened": "Crisis Triage",
     "bonus_claimed": "Bonus Claimed",
     "failed_route": "Failed Route",
     "locked_out": "Locked Out",
@@ -371,6 +375,7 @@ EXCITEMENT_UI_LABELS = {
 ROOM_ANCHOR_LABELS = {
     "room_anchors": "Room Anchors",
     "focal_point_label": "Position",
+    "talking_with": "Talking with {names}",
     "cover_heavy": "Heavy Cover",
     "cover_light": "Light Cover",
     "hiding_spot": "Hiding Spot",

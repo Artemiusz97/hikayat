@@ -201,7 +201,7 @@ const HistoryCard = ({
     return (
       <div className="mb-6">
         {showTitle && (
-          <h2 className="font-rpg text-xl md:text-2xl text-fantasy-accent mb-3 border-b border-fantasy-accent/30 pb-1.5">
+          <h2 className="hk-scene-title font-rpg text-xl md:text-2xl text-fantasy-accent mb-3 pb-1.5">
             {title}
           </h2>
         )}
@@ -299,7 +299,7 @@ const HistoryCard = ({
       {hasDistinctNextNarrative && (
         <div className="mt-4 md:mt-5">
           {showSceneTitle && (
-            <h2 className="font-rpg text-lg md:text-2xl text-fantasy-accent mb-3 md:mb-3.5 border-b border-fantasy-accent/25 pb-1 md:pb-1.5">
+            <h2 className="hk-scene-title font-rpg text-lg md:text-2xl text-fantasy-accent mb-3 md:mb-3.5 pb-1.5 md:pb-2">
               {entrySceneTitle}
             </h2>
           )}

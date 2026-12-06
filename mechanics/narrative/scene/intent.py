@@ -345,6 +345,10 @@ _QUIETER_SPOT_RE = re.compile(r'\b(?:quieter|secluded|quiet|private)\s+spot\b')
 _MOVEMENT_PREFIX_RE = re.compile(
     r'(?:^| )(?:' + '|'.join(re.escape(p) for p in sorted(MOVEMENT_PREFIXES, key=len, reverse=True)) + r')'
 )
+_NOUN_VISIT_RE = re.compile(
+    r"\b(?:her|his|their|your|my|our|the|a|an|this|that|recent|brief|sudden|unexpected|prompted|during|about|after|before)\s+visit\b",
+    re.I,
+)
 _ADV_DIALOGUE_PREFIX_RE = re.compile(
     r'^(?:politely|warmly|softly|quietly|gently|nervously|confidently|casually)\s+(?:'
     + '|'.join(re.escape(v) for v in sorted(DIALOGUE_INIT_PREFIXES, key=len, reverse=True))
@@ -379,7 +383,7 @@ ROOM_EXIT_RE = re.compile(
 # Accompanied movement / following NPC patterns
 ACCOMPANIED_MOVEMENT_RE = re.compile(
     r"\b(?:follow|accompany|go\s+with|leave\s+with|walk\s+with|head\s+out\s+with)\s+([A-Za-z0-9_\-\s']+?)"
-    r"(?:\s+(?:out|outside|to|into|toward|through)\b|\s*$)",
+    r"(?:\s+(?:deeper|further|down|up|back|along|around|away|out|outside|to|into|toward|towards|through)\b|\s*$)",
     re.I
 )
 
@@ -1086,6 +1090,10 @@ def _classify_action_intent_impl(action_text: str, ctx: IntentContext) -> Action
 
         # Check general travel / movement prefixes (excluding in-scene intimate posture/rhythm transitions)
         is_mv = bool(_MOVEMENT_PREFIX_RE.search(act_lower) or _MOVEMENT_PREFIX_RE.match(clean_lower))
+        if is_mv and _NOUN_VISIT_RE.search(act_lower):
+            masked_act = _NOUN_VISIT_RE.sub(" ", act_lower)
+            masked_clean = _NOUN_VISIT_RE.sub(" ", clean_lower).strip()
+            is_mv = bool(_MOVEMENT_PREFIX_RE.search(masked_act) or _MOVEMENT_PREFIX_RE.match(masked_clean))
         has_dest_target = bool(_QUIETER_SPOT_RE.search(act_lower)) or bool(_extract_movement_target(raw_text))
         if (
             is_mv

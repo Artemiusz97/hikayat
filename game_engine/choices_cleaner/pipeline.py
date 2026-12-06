@@ -38,6 +38,16 @@ _ABSENT_TOKEN_STOPWORDS = frozenset({
     "boy", "her", "she", "him", "his", "well", "will", "can", "may",
 })
 
+_LEADING_CHOICE_STAT_PREFIX_RE = re.compile(
+    r"^(?:\[?\s*(?:STR|PER|END|CHA|INT|AGI|LUK|WIS|VIT|ITEM|NONE|FREE)\s*\]?\s*\|\s*(?:(?:(?:DC|REQ|REQUIREMENT)\s*[:=]?\s*)?\d{1,2}\s*\|\s*)?)+",
+    re.IGNORECASE,
+)
+
+
+def _strip_leading_choice_stat_prefix(label: str) -> str:
+    """Strip any leaked leading `STAT | [DC |]` prefix from a choice label."""
+    return _LEADING_CHOICE_STAT_PREFIX_RE.sub("", label).strip()
+
 _PRESERVED_EXTRA_CHOICE_KEYS = (
     "hit_chance",
     "choice_type",
@@ -150,7 +160,9 @@ def _parse_and_normalize_raw_choices(
     if isinstance(choices, list):
         for c in choices[:25]:
             if isinstance(c, str):
-                label_str = game_engine.sanitize_internal_tags_and_raw_stats(str(c).strip()).strip()
+                label_str = _strip_leading_choice_stat_prefix(
+                    game_engine.sanitize_internal_tags_and_raw_stats(str(c).strip()).strip()
+                )
                 if not label_str or is_malformed_choice_label(label_str):
                     continue
                 stat, req_v = infer_choice_stat_and_dc(label_str, char=char)
@@ -189,7 +201,9 @@ def _parse_and_normalize_raw_choices(
 
             raw_label = c.get("label") or c.get("text") or c.get("action")
             label_str = (
-                game_engine.sanitize_internal_tags_and_raw_stats(str(raw_label).strip()).strip()
+                _strip_leading_choice_stat_prefix(
+                    game_engine.sanitize_internal_tags_and_raw_stats(str(raw_label).strip()).strip()
+                )
                 if raw_label is not None
                 else ""
             )

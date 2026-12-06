@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import logging
 import re
@@ -15,6 +16,16 @@ from mechanics.narrative.quests.quest_engines import (
     get_masked_climax_teaser,
     load_quest_engines_catalog,
     normalize_quest_locale,
+)
+from mechanics.narrative.quests.optional_objectives import (
+    _ROLE_MECHANICAL_HINTS,
+    apply_optional_specs_to_leads,
+    auto_heal_optional_specs,
+    generate_optional_specs_only,
+    is_concrete_optional_label,
+    is_optional_lead_untouched,
+    synthesize_concrete_optional_specs,
+    validate_optional_specs,
 )
 from mechanics.world.locations.hierarchy import format_short_venue_display, get_clean_leaf_location
 
@@ -194,7 +205,7 @@ def build_chapter_plan_candidates(
     excluded_low: Set[str] = {"player", "none", "unknown"}
     scen_key = "fantasy"
     if session_id:
-        sess = db.get_session(session_id) or {}
+        sess = db.get_session_meta(session_id) or {}
         scen_key = str(sess.get("scenario") or scen_key or "fantasy")
         for d_nm in (sess.get("dead_characters") or []):
             if str(d_nm or "").strip():
@@ -224,11 +235,26 @@ def build_chapter_plan_candidates(
             seen_npc.add(low)
             npcs.append(nm)
 
+    npc_profiles: Dict[str, str] = {}
+
+    def _register_npc_profile(raw_name: Any, role_val: Any, bi_val: Any) -> None:
+        nm_clean = str(raw_name or "").strip()
+        if not nm_clean or nm_clean in npc_profiles:
+            return
+        bi_dict = bi_val if isinstance(bi_val, dict) else {}
+        club = str(bi_dict.get("club") or "").strip()
+        role_txt = str(role_val or bi_dict.get("role") or bi_dict.get("occupation") or "").strip()
+        if club and role_txt:
+            npc_profiles[nm_clean] = f"{role_txt}, {club}"
+        elif club or role_txt:
+            npc_profiles[nm_clean] = club or role_txt
+
     cast = dossier.get("cast_bindings") or {}
     for role_k in ("informant", "accomplice", "client"):
         entry = cast.get(role_k)
         if isinstance(entry, dict):
             _add_npc(entry.get("name"))
+            _register_npc_profile(entry.get("name"), entry.get("role"), entry.get("basic_info"))
     _add_npc(dossier.get("informant_npc"))
     if session_id:
         for c in (db.get_contacts(session_id) or []):
@@ -236,6 +262,28 @@ def build_chapter_plan_candidates(
                 if c.get("is_deceased") or c.get("deceased"):
                     continue
                 _add_npc(c.get("name"))
+                _register_npc_profile(c.get("name"), c.get("role"), c.get("basic_info"))
+        if len(npcs) < 8:
+            try:
+                added_roster = 0
+                for wr in (db.get_world_roster(session_id, include_legacy_rosters=True) or []):
+                    if not isinstance(wr, dict):
+                        continue
+                    if wr.get("is_deceased") or wr.get("deceased"):
+                        continue
+                    nm_wr = str(wr.get("name") or "").strip()
+                    if not nm_wr:
+                        continue
+                    low_wr = nm_wr.lower()
+                    if low_wr in excluded_low or low_wr in seen_npc:
+                        continue
+                    _add_npc(nm_wr)
+                    _register_npc_profile(nm_wr, wr.get("role"), wr.get("basic_info"))
+                    added_roster += 1
+                    if added_roster >= 6 or len(npcs) >= 8:
+                        break
+            except Exception:
+                pass
 
     # Decision 8: Pad sparse early-campaign cast with deterministic namegen names (never mutating contacts table)
     synthetic_npcs: List[str] = []
@@ -260,7 +308,14 @@ def build_chapter_plan_candidates(
         npcs.append(synth_clean)
         synthetic_npcs.append(synth_clean)
 
-    return {"rooms": rooms, "npcs": npcs, "synthetic_npcs": synthetic_npcs, "climax_location": climax_loc}
+    npc_set = set(npcs)
+    return {
+        "rooms": rooms,
+        "npcs": npcs,
+        "synthetic_npcs": synthetic_npcs,
+        "npc_profiles": {k: v for k, v in npc_profiles.items() if k in npc_set},
+        "climax_location": climax_loc,
+    }
 
 
 def validate_chapter_plan(
@@ -274,6 +329,12 @@ def validate_chapter_plan(
     climax_stage_index: Optional[int] = None,
     engine: str = "",
     target_npc: str = "",
+    expected_optional_roles: Optional[List[str]] = None,
+    lang: str = "en",
+    scen_key: str = "",
+    secret_culprit: str = "",
+    gate_mode: str = "open",
+    require_optionals: bool = False,
 ) -> Tuple[bool, List[str], Dict[str, Any]]:
     """
     Strictly validates an AI `ChapterPlan` against Q5/E3 & Full-Arc invariants:
@@ -564,38 +625,23 @@ def validate_chapter_plan(
             }
         )
 
-    clean_opt_specs: List[Dict[str, Any]] = []
-    for o_idx, o_raw in enumerate((raw.get("optional_specs") or [])[:4]):
-        if not isinstance(o_raw, dict):
-            continue
-        o_lbl = str(o_raw.get("label") or "").strip()
-        o_hint = str(o_raw.get("approach_hint") or "").strip()
-        if _LEAK_RE.search(o_lbl) or _LEAK_RE.search(o_hint):
-            errors.append(f"Optional #{o_idx+1}: leaks internal stat/JSON tokens.")
-            continue
-        o_loc_raw = str(o_raw.get("target_location") or "").strip()
-        o_loc_canon = room_map.get(o_loc_raw.lower()) or room_map.get(_canon_loc_leaf(o_loc_raw)) if o_loc_raw else ""
-        if o_loc_raw and not o_loc_canon:
-            errors.append(f"Optional #{o_idx+1}: off-list room '{o_loc_raw}'.")
-            continue
-        if o_loc_canon and climax_leaf and _canon_loc_leaf(o_loc_canon) == climax_leaf:
-            errors.append(f"Optional #{o_idx+1}: cannot target climax room '{o_loc_canon}'.")
-            continue
-        o_npc_raw = str(o_raw.get("target_npc") or "").strip()
-        o_npc_canon = npc_map.get(o_npc_raw.lower(), "") if o_npc_raw else ""
-        if o_npc_raw and not o_npc_canon:
-            errors.append(f"Optional #{o_idx+1}: NPC '{o_npc_raw}' not in candidate_npcs.")
-            continue
-        if o_lbl:
-            clean_opt_specs.append(
-                {
-                    "role": str(o_raw.get("role") or "aid").strip().lower(),
-                    "label": o_lbl[:180],
-                    "target_location": o_loc_canon,
-                    "target_npc": o_npc_canon,
-                    "approach_hint": o_hint[:180],
-                }
-            )
+    opt_errors, clean_opt_specs = validate_optional_specs(
+        raw.get("optional_specs") or [],
+        expected_roles=expected_optional_roles,
+        candidate_rooms=candidate_rooms,
+        candidate_npcs=candidate_npcs,
+        climax_location=climax_location,
+        main_stage_primary_leaves=seen_primary_leaves,
+        main_stage_witness_npcs=seen_witness_npcs,
+        lang=lang,
+        scen_key=scen_key,
+        engine=engine,
+        secret_culprit=secret_culprit or target_npc,
+        gate_mode=gate_mode,
+        require_all_roles=require_optionals,
+    )
+    if require_optionals:
+        errors.extend(opt_errors)
 
     clean_non_climax = [s for s in clean_stages if not s.get("is_climax_stage")]
     is_valid = len(errors) == 0 and len(clean_non_climax) == len(req_non_climax)
@@ -775,33 +821,28 @@ def build_causal_deterministic_plan(
                 }
             )
 
-    opt_specs: List[Dict[str, Any]] = []
-    for ld in (dos.get("leads_graph") or []):
-        if isinstance(ld, dict) and ld.get("is_optional"):
-            o_loc = str(ld.get("target_location") or "").strip()
-            if _canon_loc_leaf(o_loc) == _canon_loc_leaf(climax_loc):
-                o_loc = next((r for r in cand_rooms if _canon_loc_leaf(r) not in used_primary_leaves), cand_rooms[-1] if cand_rooms else "")
-            opt_specs.append(
-                {
-                    "role": str(ld.get("role") or "aid").lower(),
-                    "label": str(ld.get("title") or ld.get("label") or "Secure optional tactical edge"),
-                    "target_location": o_loc if any(_canon_loc_leaf(r) == _canon_loc_leaf(o_loc) for r in cand_rooms) else (cand_rooms[-1] if cand_rooms else ""),
-                    "target_npc": "",
-                    "approach_hint": str(ld.get("stakes_hint") or ""),
-                }
-            )
-    if not opt_specs and cand_rooms:
-        opt_room = next((r for r in cand_rooms if _canon_loc_leaf(r) not in used_primary_leaves), cand_rooms[-1])
-        opt_npc = _next_witness_npc()
-        opt_specs.append(
-            {
-                "role": "bypass",
-                "label": f"Scout alternate entry via {format_short_venue_display(opt_room) or _canon_loc_leaf(opt_room)}",
-                "target_location": opt_room,
-                "target_npc": opt_npc,
-                "approach_hint": "Unlock side passage to ease final entry",
-            }
-        )
+    opt_roles = [
+        str(ld.get("role") or "aid").lower()
+        for ld in (dos.get("leads_graph") or [])
+        if isinstance(ld, dict) and ld.get("is_optional")
+    ] or ["aid", "bypass"]
+    gate_mode_det = str(climax_spec.get("gate_type") or climax_spec.get("gate_mode") or "open").lower()
+    if climax_spec.get("is_unlocked"):
+        gate_mode_det = "open"
+    opt_specs = synthesize_concrete_optional_specs(
+        session_id,
+        dos,
+        candidate_rooms=cand_rooms,
+        candidate_npcs=cand_npcs,
+        expected_roles=opt_roles,
+        main_stages=built_stages,
+        lang=lang,
+        scen_key=scen_key,
+        engine=engine,
+        climax_location=climax_loc,
+        secret_culprit=str(climax_spec.get("true_culprit") or target_npc or ""),
+        gate_mode=gate_mode_det,
+    )
 
     teaser = get_masked_climax_teaser(engine, climax_spec, lang=lang)
     return {
@@ -865,6 +906,7 @@ async def generate_chapter_plan_with_resilience(
 
     cand_rooms = cands["rooms"]
     cand_npcs = cands["npcs"]
+    npc_profiles = cands.get("npc_profiles") or {}
     min_rooms_needed = 3 if (clue_mode or len(expected_indices) >= 2) else 1
     if len(cand_rooms) < min_rooms_needed:
         return None
@@ -873,7 +915,33 @@ async def generate_chapter_plan_with_resilience(
     is_nsfw = bool(econ.get("uses_nsfw_routing") or scenario_data.uses_nsfw_model(scen_key))
     pitch = dossier.get("pitch_stub") or {}
     q_title = str(pitch.get("title") or climax_spec.get("main_objective_text") or quest_id)
+    q_objective = str(climax_spec.get("main_objective_text") or pitch.get("public_pitch") or dossier.get("objective") or q_title)
     target_npc = str(dossier.get("target_npc") or climax_spec.get("target_npc") or "adversary")
+    gate_mode = str(climax_spec.get("gate_type") or climax_spec.get("gate_mode") or "open").lower()
+    if climax_spec.get("is_unlocked"):
+        gate_mode = "open"
+    secret_culprit = str(climax_spec.get("true_culprit") or target_npc or "")
+
+    required_optionals: List[Dict[str, Any]] = []
+    for ld in (dossier.get("leads_graph") or []):
+        if isinstance(ld, dict) and ld.get("is_optional"):
+            st_ld = str(ld.get("status") or "active").lower()
+            if st_ld in ("completed", "failed", "bypassed", "locked_out") or ld.get("completed"):
+                continue
+            r_opt = str(ld.get("role") or "aid").strip().lower()
+            required_optionals.append(
+                {
+                    "slot": len(required_optionals) + 1,
+                    "role": r_opt,
+                    "is_hidden": not bool(ld.get("is_discovered", True)),
+                    "mechanical_effect": _ROLE_MECHANICAL_HINTS.get(r_opt, ""),
+                }
+            )
+    expected_optional_roles = [r["role"] for r in required_optionals]
+    npc_profile_lines = [
+        f"{nm} ({npc_profiles[nm]})" if npc_profiles.get(nm) else nm
+        for nm in cand_npcs[:16]
+    ]
 
     if clue_mode:
         mode_rules = (
@@ -885,8 +953,19 @@ async def generate_chapter_plan_with_resilience(
         mode_rules = (
             f"2. Quest engine is '{engine}': non-climax stages are focused ACTION beats (NOT clue_sources). Each non-climax stage sets `target_location` verbatim from CANDIDATE_ROOMS (DISTINCT across stages), optional `target_npc` from CANDIDATE_NPCS (DISTINCT), and `approaches` (3 stats from STR/PER/INT/CHA/AGI/LUK/BRIBE).\n"
             "3. Also include the Climax stage (`is_climax_stage: true`, targeting climax_location / target_adversary) and a spoiler-free `masked_climax_teaser`.\n"
-            "4. Include 1-2 `optional_specs` (`role`: aid|bypass|alternative|threatened, `label`, `target_location` from CANDIDATE_ROOMS, `target_npc`, `approach_hint`).\n"
         )
+
+    opt_rules = (
+        "5. `optional_specs` is MANDATORY whenever `required_optionals` is non-empty: produce ONE concrete optional object per slot in `required_optionals` with matching `role` (`aid`|`bypass`|`alternative`|`threatened`).\n"
+        "   - Each `label` MUST be a specific in-world action (verb + object/person/place, <= 15 words). NEVER echo scenario/engine/tone words (like 'drama tone', 'case engine', 'furry') or generic templates.\n"
+        "   - Each `approach_hint` MUST describe the concrete story payoff (what this achieves in-world; NEVER echo 'Weakens opposition defenses' or 'Unlocks a shortcut route').\n"
+        "   - Pick DISTINCT `target_location` values verbatim from CANDIDATE_ROOMS (prefer rooms different from Main Stages and never climax), optional `target_npc` from CANDIDATE_NPCS (or '' for physical/record searches), and 2-3 fitting `approaches` (STR/PER/INT/CHA/AGI/LUK/BRIBE/ITEM).\n"
+    )
+    culprit_guard = (
+        f"   - SECRET CULPRIT SPOILER GUARD: NEVER mention or bind '{secret_culprit}' inside `optional_specs` or `masked_climax_teaser`.\n"
+        if gate_mode == "secret" and secret_culprit
+        else ""
+    )
 
     sys_prompt = (
         "You are designing a complete multi-stage quest blueprint for an interactive RPG.\n"
@@ -894,22 +973,28 @@ async def generate_chapter_plan_with_resilience(
         "STRICT RULES:\n"
         "1. Every non-climax `location` / `target_location` MUST be chosen verbatim from CANDIDATE_ROOMS (never invent rooms and never reuse the climax room).\n"
         f"{mode_rules}"
-        "5. NEVER include raw HP, MP, DC numbers, dice math, or `[ITEM_JSON]` tags in any text.\n"
-        "6. Output ONLY JSON matching schema: {'title': str, 'objective': str, 'masked_climax_teaser': str, 'optional_specs': [...], 'optional_hooks': [str], 'stages': [{'stage_index': int, 'stage_label': str, 'is_climax_stage': bool, 'target_location': str, 'target_npc': str, 'approaches': [str], 'beat_contract': {'player_verb': str, 'reveal': str, 'handover': str, 'next_pointer': str}, 'key_clue': {'title': str, 'lead_text': str}, 'clue_sources': [...]}]}.\n"
-        "7. Keep every title, stage_label, approach_hint, lead_text, and beat_contract string concise (<= 16 words) so the entire JSON fits cleanly in one response."
+        f"{opt_rules}"
+        f"{culprit_guard}"
+        "6. NEVER include raw HP, MP, DC numbers, dice math, or `[ITEM_JSON]` tags in any text.\n"
+        "7. Output ONLY JSON matching schema: {'title': str, 'objective': str, 'masked_climax_teaser': str, 'optional_specs': [{'role': str, 'label': str, 'target_location': str, 'target_npc': str, 'approach_hint': str, 'approaches': [str]}], 'stages': [{'stage_index': int, 'stage_label': str, 'is_climax_stage': bool, 'target_location': str, 'target_npc': str, 'approaches': [str], 'beat_contract': {'player_verb': str, 'reveal': str, 'handover': str, 'next_pointer': str}, 'key_clue': {'title': str, 'lead_text': str}, 'clue_sources': [...]}]}.\n"
+        "8. Keep every title, stage_label, approach_hint, lead_text, and beat_contract string concise (<= 16 words) so the entire JSON fits cleanly in one response."
     )
     usr_prompt = json.dumps(
         {
             "quest_title": q_title,
+            "quest_objective": q_objective,
             "engine": engine,
             "scenario": scen_key,
             "chapter": int(climax_spec.get("chapter") or 1),
             "target_adversary": target_npc,
+            "secret_culprit_forbidden": bool(gate_mode == "secret"),
             "climax_location_forbidden_for_non_climax": cands["climax_location"],
             "expected_non_climax_stage_indices": expected_indices,
             "climax_stage_index": climax_stage_idx,
+            "required_optionals": required_optionals,
             "CANDIDATE_ROOMS": cand_rooms[:20],
             "CANDIDATE_NPCS": cand_npcs[:16],
+            "CANDIDATE_NPC_PROFILES": npc_profile_lines,
         },
         ensure_ascii=False,
     )
@@ -946,6 +1031,21 @@ async def generate_chapter_plan_with_resilience(
                 plan_obj.title = q_title
             if not plan_obj.objective or len(plan_obj.objective) < 8:
                 plan_obj.objective = str(climax_spec.get("main_objective_text") or dossier.get("objective") or q_title)
+
+            raw_stages_ok = False
+            if attempt >= 1:
+                raw_stages_ok, _, _ = validate_chapter_plan(
+                    plan_obj,
+                    candidate_rooms=cand_rooms,
+                    candidate_npcs=cand_npcs,
+                    climax_location=cands["climax_location"],
+                    expected_clue_stage_indices=expected_indices if clue_mode else [],
+                    expected_stage_indices=expected_indices,
+                    climax_stage_index=climax_stage_idx,
+                    engine=engine,
+                    target_npc=target_npc,
+                    require_optionals=False,
+                )
 
             # Attempt 0: validate raw LLM response first so validation errors drive Attempt-1 repair prompt.
             # Attempt >= 1: deterministic room/NPC auto-healing + cross-stage disjointness recovery before final validation.
@@ -1060,7 +1160,7 @@ async def generate_chapter_plan_with_resilience(
                         if st_item.target_npc:
                             used_global_witnesses.add(st_item.target_npc.lower())
 
-            ok, errors, clean_plan = validate_chapter_plan(
+            ok_stages, stage_errors, clean_plan = validate_chapter_plan(
                 plan_obj,
                 candidate_rooms=cand_rooms,
                 candidate_npcs=cand_npcs,
@@ -1070,11 +1170,94 @@ async def generate_chapter_plan_with_resilience(
                 climax_stage_index=climax_stage_idx,
                 engine=engine,
                 target_npc=target_npc,
+                expected_optional_roles=expected_optional_roles,
+                lang=lang,
+                scen_key=scen_key,
+                secret_culprit=secret_culprit,
+                gate_mode=gate_mode,
+                require_optionals=False,
             )
-            if ok:
+            main_leaves_val = {
+                _canon_loc_leaf(s.get("target_location") or "")
+                for s in (clean_plan.get("stages") or [])
+                if not s.get("is_climax_stage") and s.get("target_location")
+            }
+            main_witnesses_val = {
+                str(src.get("npc_name") or "").strip().lower()
+                for s in (clean_plan.get("stages") or [])
+                if not s.get("is_climax_stage")
+                for src in (s.get("clue_sources") or [])
+                if isinstance(src, dict) and src.get("npc_name")
+            }
+            opt_errors_val, clean_opts_val = validate_optional_specs(
+                plan_obj.optional_specs or [],
+                expected_roles=expected_optional_roles,
+                candidate_rooms=cand_rooms,
+                candidate_npcs=cand_npcs,
+                climax_location=cands["climax_location"],
+                main_stage_primary_leaves=main_leaves_val,
+                main_stage_witness_npcs=main_witnesses_val,
+                lang=lang,
+                scen_key=scen_key,
+                engine=engine,
+                secret_culprit=secret_culprit,
+                gate_mode=gate_mode,
+                require_all_roles=bool(expected_optional_roles),
+            )
+            if ok_stages and not opt_errors_val:
+                for item in clean_opts_val:
+                    item["optional_source"] = "llm"
+                clean_plan["optional_specs"] = clean_opts_val
                 return clean_plan
-            last_errors = errors
-            log.info("ChapterPlan attempt %d validation failed for %s: %s", attempt + 1, quest_id, errors[:3])
+
+            if ok_stages and opt_errors_val and expected_optional_roles:
+                should_call_focused = (attempt == 0) or raw_stages_ok
+                focused_specs: Optional[List[Dict[str, Any]]] = None
+                rem_opt = deadline - time.monotonic()
+                if should_call_focused and rem_opt >= 4.0:
+                    focused_specs = await generate_optional_specs_only(
+                        session_id,
+                        quest_id,
+                        dossier,
+                        finalized_stages=clean_plan.get("stages") or [],
+                        candidate_rooms=cand_rooms,
+                        candidate_npcs=cand_npcs,
+                        npc_profiles=npc_profiles,
+                        required_optionals=required_optionals,
+                        climax_location=cands["climax_location"],
+                        secret_culprit=secret_culprit,
+                        gate_mode=gate_mode,
+                        lang=lang,
+                        scen_key=scen_key,
+                        engine=engine,
+                        is_nsfw=is_nsfw,
+                        timeout_seconds=min(12.0, rem_opt),
+                    )
+                if focused_specs:
+                    clean_plan["optional_specs"] = focused_specs
+                else:
+                    clean_plan["optional_specs"] = auto_heal_optional_specs(
+                        session_id,
+                        dossier,
+                        plan_obj.optional_specs or [],
+                        expected_roles=expected_optional_roles,
+                        candidate_rooms=cand_rooms,
+                        candidate_npcs=cand_npcs,
+                        main_stages=clean_plan.get("stages") or [],
+                        lang=lang,
+                        scen_key=scen_key,
+                        engine=engine,
+                        climax_location=cands["climax_location"],
+                        secret_culprit=secret_culprit,
+                        gate_mode=gate_mode,
+                    )
+                return clean_plan
+
+            if ok_stages:
+                clean_plan["optional_specs"] = clean_opts_val
+                return clean_plan
+            last_errors = stage_errors + opt_errors_val
+            log.info("ChapterPlan attempt %d validation failed for %s: %s", attempt + 1, quest_id, last_errors[:3])
         except Exception as exc:
             last_errors = [str(exc)]
             log.info("ChapterPlan attempt %d failed for %s: %s", attempt + 1, quest_id, exc)
@@ -1196,56 +1379,44 @@ def apply_chapter_plan_to_dossier(
             for sp in (plan.get("optional_specs") or [])
             if isinstance(sp, dict) and str(sp.get("label") or "").strip() and not _LEAK_RE.search(str(sp.get("label")))
         ]
+        climax_loc_dos = str(climax.get("location") or "")
+        gate_mode_dos = str(climax.get("gate_type") or climax.get("gate_mode") or "open").lower()
+        if climax.get("is_unlocked"):
+            gate_mode_dos = "open"
+        secret_culprit_dos = str(climax.get("true_culprit") or fresh_dos.get("target_npc") or climax.get("target_npc") or "")
         if opt_specs and leads_graph:
-            matched_lead_ids: Set[int] = set()
-            for sp in opt_specs:
-                sp_role = str(sp.get("role") or "aid").lower()
-                cand_idx = next(
-                    (
-                        i
-                        for i, ld in enumerate(leads_graph)
-                        if i not in matched_lead_ids
-                        and ld.get("is_optional", True)
-                        and str(ld.get("status") or "active").lower() not in ("completed", "failed", "bypassed")
-                        and not ld.get("completed")
-                        and not ld.get("claimed_by")
-                        and str(ld.get("role") or "aid").lower() == sp_role
-                    ),
-                    None,
-                )
-                if cand_idx is None:
-                    cand_idx = next(
-                        (
-                            i
-                            for i, ld in enumerate(leads_graph)
-                            if i not in matched_lead_ids
-                            and ld.get("is_optional", True)
-                            and str(ld.get("status") or "active").lower() not in ("completed", "failed", "bypassed")
-                            and not ld.get("completed")
-                            and not ld.get("claimed_by")
-                        ),
-                        None,
-                    )
-                if cand_idx is None:
-                    break
-                matched_lead_ids.add(cand_idx)
-                ld = leads_graph[cand_idx]
-                sp_lbl = str(sp["label"])[:180]
-                ld["title"] = sp_lbl
-                ld["label"] = sp_lbl
-                if sp.get("target_location"):
-                    ld["target_location"] = str(sp["target_location"])
-                if sp.get("target_npc"):
-                    ld["target_npc"] = str(sp["target_npc"])
-                if sp.get("approach_hint"):
-                    ld["stakes_hint"] = str(sp["approach_hint"])[:180]
+            opt_applied, new_leads_graph = apply_optional_specs_to_leads(
+                leads_graph,
+                opt_specs,
+                danger_tier=danger_tier,
+                engine=engine_dos,
+                allow_engaged_corrupted_only=False,
+                burned_map=fresh_dos.get("burned_approaches") or {},
+                lang=lang,
+                scen_key=str(sess.get("scenario") or ""),
+                secret_culprit=secret_culprit_dos,
+                climax_location=climax_loc_dos,
+                gate_mode=gate_mode_dos,
+            )
+            if opt_applied:
+                leads_graph = new_leads_graph
                 leads_updated = True
                 any_updated = True
         else:
+            scen_key_dos = str(sess.get("scenario") or "")
             opt_hooks = [
                 str(h).strip()
                 for h in (plan.get("optional_hooks") or [])
-                if str(h or "").strip() and not _LEAK_RE.search(str(h))
+                if str(h or "").strip()
+                and is_concrete_optional_label(
+                    str(h).strip(),
+                    lang=lang,
+                    scen_key=scen_key_dos,
+                    engine=engine_dos,
+                    secret_culprit=secret_culprit_dos,
+                    climax_location=climax_loc_dos,
+                    gate_mode=gate_mode_dos,
+                )[0]
             ]
             if opt_hooks and leads_graph:
                 hook_idx = 0
@@ -1512,11 +1683,14 @@ def apply_deterministic_downstream_restitch(
             return None
     ctx = dict(mutation_context or {})
     reason = str(mutation_reason or "").strip().lower()
-    sess = db.get_session(session_id) or {}
+    sess = db.get_session_meta(session_id) or {}
     lang = normalize_quest_locale(sess.get("narration_language") or sess.get("language") or "en")
     climax = dict(dos.get("climax_spec") or {})
     prev_climax = json.loads(json.dumps(climax))
     main_stages = [dict(s) for s in (climax.get("main_stages") or []) if isinstance(s, dict)]
+    leads = [dict(l) for l in (dos.get("leads_graph") or []) if isinstance(l, dict)]
+    prev_leads = json.loads(json.dumps(leads))
+    leads_mutated = False
     cast_bindings = {k: (dict(v) if isinstance(v, dict) else v) for k, v in (dos.get("cast_bindings") or {}).items()}
     prev_cb = json.loads(json.dumps(cast_bindings))
     mutated = False
@@ -1529,6 +1703,7 @@ def apply_deterministic_downstream_restitch(
         for s in main_stages
         if str(s.get("target_npc") or "").strip()
     }
+    burned_map_rs = dos.get("burned_approaches") or {}
 
     if reason in ("npc_dead", "npc_recruited"):
         dead_nm = str(ctx.get("npc_name") or "").strip()
@@ -1597,6 +1772,32 @@ def apply_deterministic_downstream_restitch(
                     st["clue_sources"] = srcs
                 main_stages[idx] = st
 
+            for ld_idx, ld in enumerate(leads):
+                if not is_optional_lead_untouched(ld, burned_map=burned_map_rs):
+                    continue
+                ld_npc = str(ld.get("target_npc") or "").strip()
+                ld_title = str(ld.get("title") or ld.get("label") or "")
+                ld_hint = str(ld.get("stakes_hint") or "")
+                mentions_dead = bool(dead_low and (dead_low in ld_title.lower() or dead_low in ld_hint.lower()))
+                if ld_npc.lower() == dead_low or mentions_dead:
+                    fresh_opt = next((n for n in cand_npcs if n.lower() not in used_npcs_low), "")
+                    if fresh_opt:
+                        used_npcs_low.add(fresh_opt.lower())
+                    rep_lbl = fresh_opt or "a local contact"
+                    if ld_npc.lower() == dead_low:
+                        ld["target_npc"] = fresh_opt
+                        ld["follow_npc_schedule"] = 1 if fresh_opt else 0
+                    if mentions_dead:
+                        pat = re.compile(re.escape(dead_nm), re.IGNORECASE)
+                        new_t = pat.sub(rep_lbl, ld_title)
+                        ld["title"] = new_t
+                        ld["label"] = new_t
+                        if ld_hint:
+                            ld["stakes_hint"] = pat.sub(rep_lbl, ld_hint)
+                    leads[ld_idx] = ld
+                    leads_mutated = True
+                    mutated = True
+
     elif reason == "twist_culprit_flip":
         new_culprit = str(ctx.get("new_culprit") or ctx.get("culprit") or "").strip()
         if new_culprit:
@@ -1658,15 +1859,30 @@ def apply_deterministic_downstream_restitch(
                 cast_bindings,
                 conn=conn,
             )
+        if leads_mutated and leads != prev_leads:
+            db.append_dossier_state_event(
+                session_id,
+                quest_id,
+                eff_turn_rs,
+                "leads_graph",
+                prev_leads,
+                leads,
+                conn=conn,
+            )
     except Exception:
         pass
+    upsert_rs_kwargs: Dict[str, Any] = {
+        "climax_spec": climax,
+        "cast_bindings": cast_bindings,
+        "sync_projection": True,
+        "conn": conn,
+    }
+    if leads_mutated:
+        upsert_rs_kwargs["leads_graph"] = leads
     return db.upsert_quest_dossier(
         session_id,
         quest_id,
-        climax_spec=climax,
-        cast_bindings=cast_bindings,
-        sync_projection=True,
-        conn=conn,
+        **upsert_rs_kwargs,
     )
 
 
@@ -1848,7 +2064,8 @@ def schedule_restitch_downstream_quest_stages(
 
     def _start_task() -> asyncio.Task[Any]:
         task = loop.create_task(
-            restitch_downstream_quest_stages(session_id, quest_id, mutation_reason, mutation_context)
+            restitch_downstream_quest_stages(session_id, quest_id, mutation_reason, mutation_context),
+            context=contextvars.Context(),
         )
         _BACKGROUND_PLAN_TASKS.add(task)
 
@@ -1863,7 +2080,7 @@ def schedule_restitch_downstream_quest_stages(
     if on_loop_thread:
         return _start_task()
     try:
-        loop.call_soon_threadsafe(_start_task)
+        loop.call_soon_threadsafe(_start_task, context=contextvars.Context())
     except RuntimeError:
         with _PLAN_SCHEDULE_LOCK:
             _IN_FLIGHT_RESTITCHES.discard(key)
@@ -1916,7 +2133,10 @@ def schedule_background_chapter_plan(session_id: int, quest_id: str) -> Optional
         _IN_FLIGHT_PLANS.add(key)
 
     def _start_task() -> asyncio.Task[Any]:
-        task = loop.create_task(run_background_chapter_plan(session_id, quest_id))
+        task = loop.create_task(
+            run_background_chapter_plan(session_id, quest_id),
+            context=contextvars.Context(),
+        )
         _BACKGROUND_PLAN_TASKS.add(task)
 
         def _cleanup(t: asyncio.Task[Any]) -> None:
@@ -1930,7 +2150,7 @@ def schedule_background_chapter_plan(session_id: int, quest_id: str) -> Optional
     if on_loop_thread:
         return _start_task()
     try:
-        loop.call_soon_threadsafe(_start_task)
+        loop.call_soon_threadsafe(_start_task, context=contextvars.Context())
     except RuntimeError:
         with _PLAN_SCHEDULE_LOCK:
             _IN_FLIGHT_PLANS.discard(key)

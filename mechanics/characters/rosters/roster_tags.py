@@ -33,6 +33,8 @@ PLAYER_ADULT_AGE_GROUPS: tuple[AgeGroup, ...] = (
     AGE_GROUP_MIDDLE_AGED,
     AGE_GROUP_ELDER,
 )
+# Age groups a player may pick at character creation.
+PLAYER_SELECTABLE_AGE_GROUPS: tuple[AgeGroup, ...] = (AGE_GROUP_TEEN, *PLAYER_ADULT_AGE_GROUPS)
 YOUTH_AGE_GROUPS: frozenset[str] = frozenset({AGE_GROUP_CHILD, AGE_GROUP_TEEN})
 ADULT_AGE_GROUPS: frozenset[str] = frozenset({
     AGE_GROUP_YOUNG_ADULT,

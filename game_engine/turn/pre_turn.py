@@ -476,7 +476,11 @@ def _run_pre_turn_phase_impl(
         _stage_clock_after_movement = None
 
     from game_engine.npcs import compute_pre_turn_stage
-    from game_engine.npcs.cast_planner import plan_pre_turn, render_stage_plan
+    from game_engine.npcs.cast_planner import (
+        plan_pre_turn,
+        render_stage_plan,
+        sync_npc_stage_roles_with_partners,
+    )
 
     def _run_pre_turn_stage_and_cast_bundle() -> tuple[dict, Any]:
         nonlocal _pre_turn_sleep_info, _staged_time_op, _pre_turn_time_info
@@ -527,6 +531,25 @@ def _run_pre_turn_phase_impl(
     pre_turn_stage_npcs = stage_info["stage_npcs"]
     movement_dest_str = stage_info["movement_dest_str"]
     new_partners = cast_plan.dialogue_partners
+    stage_info["new_partners"] = list(new_partners)
+    _comp_low_pre = {
+        game_engine._get_npc_name(c).strip().lower()
+        for c in (list(session.get("party_npcs") or []) + list(session.get("temporary_companions") or []))
+        if game_engine._get_npc_name(c)
+    }
+    sync_npc_stage_roles_with_partners(pre_turn_stage_npcs, new_partners, party_companion_lowers=_comp_low_pre)
+    sync_npc_stage_roles_with_partners(cast_plan.present_npcs, new_partners, party_companion_lowers=_comp_low_pre)
+    _stage_st_sync = session.get("scene_stage_state") if isinstance(session, dict) else None
+    if isinstance(_stage_st_sync, dict) and new_partners:
+        for _np_sync in new_partners:
+            _np_low_sync = str(_np_sync or "").strip().lower()
+            _st_entry_sync = _stage_st_sync.get(_np_low_sync) if _np_low_sync else None
+            if isinstance(_st_entry_sync, dict) and isinstance(_st_entry_sync.get("micro_blocking"), dict):
+                _mb_sync = _st_entry_sync["micro_blocking"]
+                if _mb_sync.get("proximity") == "across_room":
+                    _mb_sync["proximity"] = "conversational_distance"
+                if _mb_sync.get("prop_focus") == "absorbed":
+                    _mb_sync["prop_focus"] = "paused_attentive"
     if cast_plan.has_exited_convo:
         has_exited_convo = True
 

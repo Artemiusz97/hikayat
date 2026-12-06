@@ -169,6 +169,12 @@ def _format_structured_quest_embed_fields(
             "alternative": "optional_alternative",
             "threatened": "optional_threatened",
         }
+        role_effect_keys = {
+            "aid": "optional_effect_aid",
+            "bypass": "optional_effect_bypass",
+            "alternative": "optional_effect_alternative",
+            "threatened": "optional_effect_threatened",
+        }
         for opt in opts[:4]:
             if not isinstance(opt, dict):
                 continue
@@ -176,6 +182,7 @@ def _format_structured_quest_embed_fields(
             role_badge = clean_narrative_location_arrows(
                 str(opt.get("badge") or get_quest_ui_label(role_label_keys.get(role, "optional_aid"), lang))
             )
+            effect_lbl = get_quest_ui_label(role_effect_keys.get(role, "optional_effect_aid"), lang)
             st = str(opt.get("status") or "active").lower()
             if st == "completed" or opt.get("completed"):
                 bonus_tag = f" `[{get_quest_ui_label('bonus_claimed', lang)}]`" if opt.get("bonus_claimed") else ""
@@ -199,7 +206,8 @@ def _format_structured_quest_embed_fields(
             appr_str = f" — {' / '.join(apprs)}" if apprs else ""
 
             opt_title = clean_narrative_location_arrows(str(opt.get("title") or opt.get("text") or "Optional Lead"))
-            line = f"{icon} `[{role_badge}]` **{opt_title}**{appr_str}"
+            effect_tag = f" `{effect_lbl}`" if st not in ("failed", "locked_out") and not opt.get("failed") and not opt.get("locked_out") and effect_lbl else ""
+            line = f"{icon} `[{role_badge}]`{effect_tag} **{opt_title}**{appr_str}"
 
             if st == "active" and opt.get("target_location"):
                 loc_clean = format_clean_location_badge(str(opt.get("target_location") or ""))

@@ -834,22 +834,22 @@ def _resolve_validated_player_age_group(
     *,
     allow_default: bool = True,
 ) -> Optional[str]:
-    """Validates and normalizes a player age_group against PLAYER_ADULT_AGE_GROUPS."""
+    """Validates and normalizes a player age_group against PLAYER_SELECTABLE_AGE_GROUPS."""
     from mechanics.characters.rosters.roster_tags import (
         AGE_GROUP_YOUNG_ADULT,
-        PLAYER_ADULT_AGE_GROUPS,
+        PLAYER_SELECTABLE_AGE_GROUPS,
         normalize_age_group,
     )
 
     if raw_val is None or not str(raw_val).strip():
         return AGE_GROUP_YOUNG_ADULT if allow_default else None
     norm = normalize_age_group(raw_val)
-    if norm not in PLAYER_ADULT_AGE_GROUPS:
+    if norm not in PLAYER_SELECTABLE_AGE_GROUPS:
         raise HTTPException(
             status_code=400,
             detail=(
                 f"Invalid age_group '{raw_val}'. "
-                f"Allowed values: {', '.join(PLAYER_ADULT_AGE_GROUPS)}."
+                f"Allowed values: {', '.join(PLAYER_SELECTABLE_AGE_GROUPS)}."
             ),
         )
     return norm
@@ -871,7 +871,7 @@ def _format_character_dict(char: dict | None, *, session: dict | None = None) ->
     from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
     from mechanics.characters.rosters.roster_tags import (
         AGE_GROUP_YOUNG_ADULT,
-        PLAYER_ADULT_AGE_GROUPS,
+        PLAYER_SELECTABLE_AGE_GROUPS,
         normalize_age_group,
     )
 
@@ -883,7 +883,7 @@ def _format_character_dict(char: dict | None, *, session: dict | None = None) ->
     norm_age_src = normalize_age_group(raw_age_src)
     eff_age_group = (
         norm_age_src
-        if norm_age_src in PLAYER_ADULT_AGE_GROUPS
+        if norm_age_src in PLAYER_SELECTABLE_AGE_GROUPS
         else AGE_GROUP_YOUNG_ADULT
     )
     sess_ctx = dict(session) if isinstance(session, dict) else {"scenario": d.get("scenario", "fantasy")}
