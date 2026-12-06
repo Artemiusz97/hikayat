@@ -683,7 +683,11 @@ const CommandPaletteModal = ({
               onInspectNpc?.(jt.name || hit.entity_name || hit.title, { isPresent: false });
             } else if (jt.kind === 'lore') {
               const targetName = jt.name || hit.entity_name || hit.title;
-              if (jt.entity_type === 'person') {
+              if (
+                jt.entity_type === 'person' ||
+                jt.entity_type === 'npc' ||
+                jt.entity_type === 'character'
+              ) {
                 onInspectNpc?.(targetName, { isPresent: false });
               } else if (onOpenLoreEntity) {
                 onOpenLoreEntity(targetName);

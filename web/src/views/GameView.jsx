@@ -99,6 +99,7 @@ const GameView = ({
   allocateStatPoint,
   session,
   setSession,
+  replaceLoadedSession = null,
   refreshSession,
   lastSyncTimestamp,
   wsStatus = 'idle',
@@ -245,6 +246,7 @@ const GameView = ({
   const turnActions = useGameTurnActions({
     session,
     setSession,
+    replaceLoadedSession,
     user,
     t,
     processingTurn,
@@ -1181,12 +1183,10 @@ const GameView = ({
       onAction={turnActions.handleAction}
       onRetry={turnActions.handleRetryGeneration}
       onOpenMerchant={() => ui.setMerchantModalOpen(true)}
-      onOpenPhone={handleOpenPhoneFresh}
       onClosePhone={() => ui.setPhoneModalOpen(false)}
       phoneOpen={ui.phoneModalOpen}
       phoneDocked={ui.isPhoneDockedMode}
       phoneSendingChat={Boolean(phone.sendingChat)}
-      phoneHook={phone}
       showPercentages={(settings.settings?.show_percentages ?? 1) === 1}
       showEnemyHp={(settings.settings?.show_enemy_hp ?? 1) === 1}
       showEnemyIntent={(settings.settings?.show_enemy_intent ?? 1) === 1}
@@ -1195,15 +1195,14 @@ const GameView = ({
       isStreaming={isStreaming}
       waitingForParty={waitingForParty}
       partyStatus={partyStatus}
-      onSelectContact={ui.handleOpenNpcInRoster}
       actionError={actionError || turnActions.stealthError}
       clearActionError={() => {
         turnActions.setStealthError(null);
         if (clearActionError) clearActionError();
       }}
       onReloadSession={(loadedSess) => {
-        if (loadedSess && setSession) {
-          setSession(loadedSess);
+        if (loadedSess) {
+          turnActions.handleCheckpointLoaded(loadedSess);
         } else if (refreshSession) {
           refreshSession();
         }
@@ -1690,6 +1689,7 @@ const GameView = ({
         handleAction={turnActions.handleAction}
         handlePrefillAction={ui.handlePrefillAction}
         handleSessionLoaded={turnActions.handleSessionLoaded}
+        handleCheckpointLoaded={turnActions.handleCheckpointLoaded}
         refreshCharacter={refreshCharacter}
         onCharacterImported={handleCharacterImported}
         onOpenOfflineReader={onOpenOfflineReader}

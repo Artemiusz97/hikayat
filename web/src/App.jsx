@@ -61,6 +61,7 @@ function App() {
   const {
     session,
     setSession,
+    replaceLoadedSession,
     pausedOnDashboard,
     loading: sessionLoading,
     processingTurn,
@@ -266,7 +267,7 @@ function App() {
         isOnline={isOnline}
         onOpenOfflineReader={() => setOfflineReaderOpen(true)}
         onSessionLoaded={(s) => {
-          setSession(s);
+          replaceLoadedSession(s);
           resumeSession();
         }}
       />
@@ -286,6 +287,7 @@ function App() {
         allocateStatPoint={allocateStatPoint}
         session={session}
         setSession={setSession}
+        replaceLoadedSession={replaceLoadedSession}
         refreshSession={refreshSession}
         lastSyncTimestamp={lastSyncTimestamp}
         wsStatus={wsStatus}

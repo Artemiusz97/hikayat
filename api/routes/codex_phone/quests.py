@@ -27,13 +27,18 @@ from ...deps import (
     ensure_realm_comms_available,
     serializable_action,
 )
-from ...security import check_llm_rate_limit, verify_session_participant
+from ...security import check_llm_rate_limit, is_debug_operator, verify_session_participant
 from .common import _verify_missing_session_codex_auth
 
 router = APIRouter()
 
 
-def _build_quests_payload(session_id: int, user_id: Optional[int] = None) -> dict:
+def _build_quests_payload(
+    session_id: int,
+    user_id: Optional[int] = None,
+    *,
+    allow_debug_reveal: bool = True,
+) -> dict:
     from mechanics.world.waypoints import ensure_quest_waypoints_exist, get_story_quest_climax_location
 
     try:
@@ -45,7 +50,7 @@ def _build_quests_payload(session_id: int, user_id: Optional[int] = None) -> dic
     current_loc = session.get("current_location") or ""
     eff_uid = user_id if user_id is not None else session.get("host_user_id")
     settings = (db.get_settings(eff_uid) or {}) if eff_uid else {}
-    reveal_all = bool(int(settings.get("debug_reveal_all_info") or 0))
+    reveal_all = bool(allow_debug_reveal and int(settings.get("debug_reveal_all_info") or 0))
 
     quests = [dict(q) for q in db.get_session_quests(session_id) if q]
     from content import scenario_data as _sd_qp
@@ -521,7 +526,8 @@ async def get_quests(session_id: int, user_id: Optional[int] = Query(None), requ
         await verify_session_participant(request, session_id, user_id, session=raw_sess)
     else:
         await _verify_missing_session_codex_auth(request, user_id)
-    res = await adb(_build_quests_payload, session_id, user_id)
+    allow_reveal = await is_debug_operator(request)
+    res = await adb(_build_quests_payload, session_id, user_id, allow_debug_reveal=allow_reveal)
     return serializable_action(res)
 
 
@@ -591,7 +597,8 @@ async def generate_session_bounties(session_id: int, req: BountyGenerateRequest,
                     fresh_sess, force_refresh=req.force_refresh, board_scope=(req_scope or None)
                 )
 
-    payload = await adb(_build_quests_payload, session_id, req.user_id)
+    allow_reveal = await is_debug_operator(request)
+    payload = await adb(_build_quests_payload, session_id, req.user_id, allow_debug_reveal=allow_reveal)
     if req.faction_id or scoped_club_faction:
         resp_bounties = bounties or []
     elif req_scope == "school":
@@ -693,7 +700,8 @@ async def bounty_contract_action(session_id: int, req: BountyActionRequest, requ
     else:
         raise HTTPException(status_code=400, detail=f"Invalid bounty action: {req.action}")
 
-    payload = await adb(_build_quests_payload, session_id, req.user_id)
+    allow_reveal = await is_debug_operator(request)
+    payload = await adb(_build_quests_payload, session_id, req.user_id, allow_debug_reveal=allow_reveal)
     return serializable_action(
         {
             "success": True,
@@ -750,7 +758,8 @@ async def deduce_caseboard_clues(session_id: int, req: ClueDeductionRequest, req
         attempts_map[pair_key] = cur_turn
         await adb(db.update_session, session_id, extra={"deduction_attempts_turn": attempts_map})
 
-        payload = await adb(_build_quests_payload, session_id, req.user_id)
+        allow_reveal = await is_debug_operator(request)
+        payload = await adb(_build_quests_payload, session_id, req.user_id, allow_debug_reveal=allow_reveal)
     return serializable_action(
         {
             "success": True,
@@ -792,7 +801,8 @@ async def accuse_caseboard_suspect(session_id: int, req: SuspectAccusationReques
                 detail=res.get("reason") or "Could not resolve suspect accusation.",
             )
 
-        payload = await adb(_build_quests_payload, session_id, req.user_id)
+        allow_reveal = await is_debug_operator(request)
+        payload = await adb(_build_quests_payload, session_id, req.user_id, allow_debug_reveal=allow_reveal)
     return serializable_action({**res, **payload})
 
 
@@ -820,7 +830,8 @@ async def resolve_contract_turn_in(session_id: int, req: QuestTurnInRequest, req
                 detail=res.get("reason") or "Could not resolve contract turn-in.",
             )
 
-        payload = await adb(_build_quests_payload, session_id, req.user_id)
+        allow_reveal = await is_debug_operator(request)
+        payload = await adb(_build_quests_payload, session_id, req.user_id, allow_debug_reveal=allow_reveal)
     return serializable_action({**res, **payload})
 
 
@@ -839,5 +850,6 @@ async def resolve_campaign_epilogue_choice(session_id: int, req: EpilogueChoiceR
             req.choice_id,
             [req.user_id] if req.user_id is not None else None,
         )
-        payload = await adb(_build_quests_payload, session_id, req.user_id)
+        allow_reveal = await is_debug_operator(request)
+        payload = await adb(_build_quests_payload, session_id, req.user_id, allow_debug_reveal=allow_reveal)
     return serializable_action({"success": True, **res, **payload})

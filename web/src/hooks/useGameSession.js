@@ -768,6 +768,37 @@ export const useGameSession = (user, character) => {
     setPausedOnDashboard(false);
   }, []);
 
+  const replaceLoadedSession = useCallback(
+    (loadedSession) => {
+      if (!loadedSession) return;
+      turnGenerationRef.current += 1;
+      if (fetchSessionAbortRef.current) {
+        try {
+          fetchSessionAbortRef.current.abort();
+        } catch {}
+        fetchSessionAbortRef.current = null;
+      }
+      if (turnAbortControllerRef.current) {
+        try {
+          turnAbortControllerRef.current.abort();
+        } catch {}
+        turnAbortControllerRef.current = null;
+      }
+      syncTurnRequestRef.current = false;
+      clearImagePoll();
+      resetTransientTurnState();
+      setSessionNotice(null);
+      setSession(loadedSession);
+    },
+    [
+      turnGenerationRef,
+      turnAbortControllerRef,
+      syncTurnRequestRef,
+      clearImagePoll,
+      resetTransientTurnState,
+    ]
+  );
+
   const resumeSessionSlot = useCallback(async (sessionObj) => {
     if (!sessionObj?.id || !user?.user_id) return null;
     const resumeGen = ++turnGenerationRef.current;
@@ -933,6 +964,7 @@ export const useGameSession = (user, character) => {
     streamingStore,
     session,
     setSession,
+    replaceLoadedSession,
     pausedOnDashboard,
     loading,
     processingTurn,

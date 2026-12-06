@@ -38,6 +38,7 @@ const GameViewModals = ({
   handleAction,
   handlePrefillAction,
   handleSessionLoaded,
+  handleCheckpointLoaded = null,
   refreshCharacter,
   onCharacterImported = null,
   onOpenOfflineReader = null,
@@ -207,7 +208,7 @@ const GameViewModals = ({
           session={session}
           character={character}
           tapestry={tapestry}
-          onSessionLoaded={handleSessionLoaded}
+          onSessionLoaded={handleCheckpointLoaded || handleSessionLoaded}
           onCharacterImported={onCharacterImported}
           onOpenOfflineReader={onOpenOfflineReader}
         />
@@ -223,7 +224,7 @@ const GameViewModals = ({
           session={session}
           initialTab={settingsInitialTab}
           authActions={authActions}
-          onSessionUpdated={handleSessionLoaded}
+          onSessionUpdated={handleCheckpointLoaded || handleSessionLoaded}
           onRefreshCharacter={refreshCharacter}
           onRefreshCodex={codex.refreshCodex}
           onImageModeSaved={(nextMode) => {

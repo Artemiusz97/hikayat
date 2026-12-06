@@ -66,10 +66,11 @@ export function useGameViewUiState({
   }, []);
 
   const openHistoryAtTurn = useCallback((turnNumber = null, initialQuery = '') => {
+    const hasTurn =
+      turnNumber !== null && turnNumber !== undefined && turnNumber !== '';
+    const parsed = hasTurn ? Number(turnNumber) : NaN;
     setHistoryTargetTurn(
-      Number.isFinite(Number(turnNumber)) && Number(turnNumber) > 0
-        ? Number(turnNumber)
-        : null
+      Number.isFinite(parsed) && parsed >= 0 ? parsed : null
     );
     setHistoryInitialQuery(String(initialQuery || ''));
     setHistoryTargetPulse((prev) => prev + 1);

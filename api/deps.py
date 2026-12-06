@@ -92,6 +92,8 @@ async def ensure_realm_comms_available(
 
 
 _CRITICAL_WS_FRAME_TYPES = frozenset({
+    "STREAM_START",
+    "STREAM_RESET",
     "TURN_COMPLETE",
     "STREAM_END",
     "NEW_SCENE",
@@ -99,6 +101,16 @@ _CRITICAL_WS_FRAME_TYPES = frozenset({
     "TURN_CANCELLED",
     "KICKED",
     "PRESENCE_UPDATE",
+})
+
+_TERMINAL_OR_BOUNDARY_WS_TYPES = frozenset({
+    "STREAM_START",
+    "STREAM_RESET",
+    "STREAM_END",
+    "NEW_SCENE",
+    "TURN_COMPLETE",
+    "TURN_CANCELLED",
+    "STREAM_ERROR",
 })
 
 
@@ -247,12 +259,18 @@ class ConnectionManager:
 
         if msg_type == "STREAM_CHUNK" and isinstance(msg, dict):
             field = msg.get("field")
+            turn_id = msg.get("turn_id")
             chunk_text = str(msg.get("text") or "")
+
+            def _same_turn(item_obj: dict[str, Any]) -> bool:
+                return item_obj.get("turn_id") == turn_id
+
             if (
                 q
                 and isinstance(q[-1], dict)
                 and q[-1].get("type") == "STREAM_CHUNK"
                 and q[-1].get("field") == field
+                and _same_turn(q[-1])
             ):
                 q[-1]["text"] = str(q[-1].get("text") or "") + chunk_text
                 wake.set()
@@ -263,15 +281,18 @@ class ConnectionManager:
                     if not isinstance(item, dict):
                         continue
                     itype = item.get("type")
-                    if itype in ("STREAM_RESET", "STREAM_START"):
+                    if itype in _TERMINAL_OR_BOUNDARY_WS_TYPES:
                         break
-                    if itype == "STREAM_CHUNK" and item.get("field") == field:
+                    if itype == "STREAM_CHUNK":
+                        if item.get("field") != field or not _same_turn(item):
+                            break
                         item["text"] = str(item.get("text") or "") + chunk_text
                         wake.set()
                         return True
 
         if len(q) >= self.queue_maxsize:
             if msg_type in _CRITICAL_WS_FRAME_TYPES:
+                # 1. Shed coalescible prose chunks first.
                 retained = [
                     item
                     for item in q
@@ -279,6 +300,30 @@ class ConnectionManager:
                 ]
                 q.clear()
                 q.extend(retained)
+                # 2. If still full, shed non-critical control/heartbeat/thinking frames.
+                if len(q) >= self.queue_maxsize:
+                    retained = [
+                        item
+                        for item in q
+                        if isinstance(item, dict) and item.get("type") in _CRITICAL_WS_FRAME_TYPES
+                    ]
+                    q.clear()
+                    q.extend(retained)
+                # 3. If still full, supersede older PRESENCE_UPDATE snapshots.
+                if len(q) >= self.queue_maxsize:
+                    latest_presence_idx = None
+                    if msg_type != "PRESENCE_UPDATE":
+                        for idx, item in enumerate(q):
+                            if isinstance(item, dict) and item.get("type") == "PRESENCE_UPDATE":
+                                latest_presence_idx = idx
+                    retained = [
+                        item
+                        for idx, item in enumerate(q)
+                        if not (isinstance(item, dict) and item.get("type") == "PRESENCE_UPDATE")
+                        or idx == latest_presence_idx
+                    ]
+                    q.clear()
+                    q.extend(retained)
             if len(q) >= self.queue_maxsize:
                 return False
 
@@ -542,6 +587,7 @@ class IdempotencyHandle:
     store: IdempotencyStore
     key: IdempotencyKeyTuple
     handed_off: bool = False
+    evicted: bool = False
 
     def record_accepted(self, status_code: int, body: Any) -> None:
         self.handed_off = True
@@ -551,6 +597,7 @@ class IdempotencyHandle:
         self.store.complete(self.key, status_code, body)
 
     def evict(self) -> None:
+        self.evicted = True
         self.store.evict(self.key)
 
 
@@ -582,17 +629,52 @@ async def run_idempotent_mutation(
     executor: Callable[[Optional[IdempotencyHandle]], Awaitable[Any]],
     *,
     method: str = "POST",
+    payload: Any = None,
 ) -> Any:
     """Deduplicate mutations keyed by `(canonical_user_id, method, route_key, Idempotency-Key)`."""
     raw_key = extract_idempotency_key(request)
     if raw_key is None:
         return await executor(None)
 
+    payload_hash: Optional[str] = None
+    if payload is not None:
+        try:
+            payload_bytes = json.dumps(
+                _to_json_safe(payload),
+                sort_keys=True,
+                separators=(",", ":"),
+                ensure_ascii=False,
+            ).encode("utf-8")
+            qs = str(getattr(getattr(request, "url", None), "query", "") or "") if request is not None else ""
+            payload_hash = IdempotencyStore.hash_payload(payload_bytes, query_string=qs)
+        except Exception:
+            payload_hash = None
+    elif request is not None:
+        body_fn = getattr(request, "body", None)
+        if callable(body_fn):
+            try:
+                raw_body = await body_fn()
+                qs = str(getattr(getattr(request, "url", None), "query", "") or "")
+                payload_hash = IdempotencyStore.hash_payload(raw_body, query_string=qs)
+            except Exception:
+                payload_hash = None
+
     try:
-        state, entry = idempotency_store.begin(int(canonical_user_id), method, route_key, raw_key)
+        state, entry = idempotency_store.begin(
+            int(canonical_user_id),
+            method,
+            route_key,
+            raw_key,
+            payload_hash=payload_hash,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    if state == "mismatch":
+        raise HTTPException(
+            status_code=422,
+            detail="Idempotency-Key was already used with a different request payload.",
+        )
     if state == "replay":
         return JSONResponse(
             status_code=int(entry.status_code or 200),
@@ -615,7 +697,7 @@ async def run_idempotent_mutation(
     handle = IdempotencyHandle(store=idempotency_store, key=entry.key)
     try:
         result = await executor(handle)
-        if handle.handed_off:
+        if handle.handed_off or handle.evicted:
             return result
         if isinstance(result, JSONResponse):
             status_code = int(result.status_code)
@@ -626,16 +708,13 @@ async def run_idempotent_mutation(
         else:
             status_code = 200
             json_body = _to_json_safe(result)
-        if status_code >= 500:
+        if status_code >= 400:
             handle.evict()
         else:
             handle.complete(status_code, json_body)
         return result
-    except HTTPException as exc:
-        if exc.status_code >= 500 or exc.status_code in (409, 429):
-            handle.evict()
-        else:
-            handle.complete(exc.status_code, {"detail": exc.detail})
+    except HTTPException:
+        handle.evict()
         raise
     except BaseException:
         handle.evict()

@@ -4,12 +4,13 @@ import json
 import re
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Query, Request
 
 import db
 from db import adb
+import game_engine
 from mechanics.world.events.engine import build_client_world_pulse_payload
-from ...security import verify_debug_access, verify_session_participant
+from ...security import resolve_debug_reveal_all, verify_session_participant
 from .common import (
     _enrich_commitments_for_ui,
     _get_contacts_ro,
@@ -101,7 +102,7 @@ async def get_lorebook(session_id: int, user_id: int | None = Query(None), reque
     )
     lookup_uid = valid_uid or session.get("host_user_id") or 0
     settings = await adb(db.get_settings, lookup_uid) if lookup_uid else {}
-    debug_reveal_all = bool((settings or {}).get("debug_reveal_all_info", 0))
+    debug_reveal_all = await resolve_debug_reveal_all(request, settings)
     phys_st = session.get("physical_state") if isinstance(session.get("physical_state"), dict) else None
 
     from content import scenario_data as _sd_lore
@@ -520,17 +521,17 @@ async def search_session_archive(
     session, auth_uid = await verify_session_participant(request, session_id, user_id)
     lookup_uid = auth_uid or session.get("host_user_id") or 0
     settings = await adb(db.get_settings, lookup_uid) if lookup_uid else {}
-    is_operator = False
-    try:
-        await verify_debug_access(request)
-        is_operator = True
-    except HTTPException:
-        is_operator = False
-    reveal_all = bool(is_operator and (settings or {}).get("debug_reveal_all_info", 0))
+    reveal_all = await resolve_debug_reveal_all(request, settings)
+    quest_redactor = (
+        None
+        if reveal_all
+        else (lambda qd: game_engine.redact_quest_for_fog_of_war(session_id, qd, reveal_all=False))
+    )
     return await adb(
         db.search_session_archive,
         session_id,
         q,
         limit=limit,
         reveal_all=reveal_all,
+        quest_redactor=quest_redactor,
     )

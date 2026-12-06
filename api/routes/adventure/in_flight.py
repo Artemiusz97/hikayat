@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import OrderedDict
 import asyncio
 import sys
 import time
@@ -15,8 +16,10 @@ from ...deps import (
 )
 
 _BACKGROUND_TASKS: set[asyncio.Task] = set()
+_LAST_TURN_ERRORS_MAX = 256
+_LAST_TURN_ERRORS_TTL_SECONDS = 3600.0
 _IN_FLIGHT_TURN_TASKS: dict[int, dict[str, Any]] = {}
-_LAST_TURN_ERRORS: dict[int, dict[str, Any]] = {}
+_LAST_TURN_ERRORS: "OrderedDict[int, dict[str, Any]]" = OrderedDict()
 _IN_FLIGHT_START_TASKS: dict[int, dict[str, Any]] = {}
 _START_JOBS: dict[str, dict[str, Any]] = {}
 
@@ -75,11 +78,24 @@ def _get_enrich_session_fn():
 def _record_last_turn_error(session_id: int | None, error: str, turn_id: str | None = None) -> None:
     if not session_id:
         return
-    _LAST_TURN_ERRORS[int(session_id)] = {
+    now = time.time()
+    cutoff = now - _LAST_TURN_ERRORS_TTL_SECONDS
+    expired = [
+        sid
+        for sid, info in _LAST_TURN_ERRORS.items()
+        if float((info or {}).get("timestamp") or 0.0) <= cutoff
+    ]
+    for sid in expired:
+        _LAST_TURN_ERRORS.pop(sid, None)
+    sid_int = int(session_id)
+    _LAST_TURN_ERRORS[sid_int] = {
         "turn_id": turn_id,
         "error": str(error or "Turn failed"),
-        "timestamp": time.time(),
+        "timestamp": now,
     }
+    _LAST_TURN_ERRORS.move_to_end(sid_int)
+    while len(_LAST_TURN_ERRORS) > _LAST_TURN_ERRORS_MAX:
+        _LAST_TURN_ERRORS.popitem(last=False)
 
 
 def _get_active_in_flight_turn(session_id: int) -> dict[str, Any] | None:
@@ -273,6 +289,9 @@ async def fail_or_broadcast_error(
 ) -> None:
     """Broadcast STREAM_ERROR in async WS mode or raise HTTPException in sync HTTP mode."""
     if broadcast_error:
+        active_entry = _IN_FLIGHT_TURN_TASKS.get(int(session_id))
+        if isinstance(active_entry, dict) and (turn_id is None or active_entry.get("turn_id") == turn_id):
+            active_entry["broadcast_failed"] = True
         await manager.broadcast(session_id, {
             "type": "STREAM_ERROR",
             "session_id": session_id,
@@ -303,6 +322,7 @@ def launch_in_flight_ws_task(
         if entry.get("cancelled_by_endpoint"):
             if idem_handle is not None:
                 idem_handle.evict()
+                idem_handle.handed_off = True
             return JSONResponse(
                 status_code=200,
                 content={"status": "cancelled", "session_id": session_id, "turn_id": turn_id},
@@ -312,7 +332,10 @@ def launch_in_flight_ws_task(
             try:
                 await coro_factory()
                 if idem_handle is not None:
-                    idem_handle.complete(202, accepted_content)
+                    if entry.get("broadcast_failed") or entry.get("cancelled_by_endpoint"):
+                        idem_handle.evict()
+                    else:
+                        idem_handle.complete(202, accepted_content)
             except asyncio.CancelledError:
                 if idem_handle is not None:
                     idem_handle.evict()
@@ -335,10 +358,7 @@ def launch_in_flight_ws_task(
                 raise
             except HTTPException as http_err:
                 if idem_handle is not None:
-                    if http_err.status_code >= 500 or http_err.status_code in (409, 429):
-                        idem_handle.evict()
-                    else:
-                        idem_handle.complete(202, accepted_content)
+                    idem_handle.evict()
                 err_detail = str(http_err.detail or http_error_fallback)
                 _record_last_turn_error(session_id, err_detail, turn_id=turn_id)
                 err_sess = await _load_error_session_snapshot(session_id, user_id)

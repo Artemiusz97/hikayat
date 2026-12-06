@@ -6,6 +6,7 @@ import { isValidSessionId } from '../utils/session';
 export function useGameTurnActions({
   session,
   setSession,
+  replaceLoadedSession = null,
   user,
   t,
   processingTurn,
@@ -210,6 +211,22 @@ export function useGameTurnActions({
     }
   };
 
+  const handleCheckpointLoaded = (loadedSession) => {
+    if (loadedSession) {
+      if (typeof replaceLoadedSession === 'function') {
+        replaceLoadedSession(loadedSession);
+      } else if (setSession) {
+        setSession(loadedSession);
+      }
+    }
+    if (!loadedSession?.id || String(loadedSession.id) === String(session?.id)) {
+      sidebarRefreshRef.current?.refreshCharacter?.();
+      sidebarRefreshRef.current?.refreshInventory?.();
+      sidebarRefreshRef.current?.refreshCodex?.();
+      sidebarRefreshRef.current?.refreshPhone?.();
+    }
+  };
+
   const handleRetryGeneration = useCallback(async () => {
     if (!retryGeneration) return;
     await retryGeneration();
@@ -290,6 +307,7 @@ export function useGameTurnActions({
     handleFastTravel,
     handleCastSpell,
     handleSessionLoaded,
+    handleCheckpointLoaded,
     handleRetryGeneration,
     handleRequestRetry,
     handleConfirmRetry,

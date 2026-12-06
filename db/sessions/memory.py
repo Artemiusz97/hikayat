@@ -11,6 +11,7 @@ import logging
 import re
 import threading
 import time
+from typing import Callable
 
 from ..core import ReadUnitOfWork, UnitOfWork, get_conn, uow_cache_get, uow_cache_set, uow_fast_copy
 
@@ -1131,6 +1132,7 @@ _ARCHIVE_INTERNAL_TAG_RE = re.compile(
     r"\[(?:ITEM_JSON|GEAR_JSON|SPELLBOOK_JSON|SECRET|GM_NOTE)[^\]]*\].*?(?=\n|$)",
     re.IGNORECASE,
 )
+_ARCHIVE_MAX_HISTORY_ENTRIES = 200
 
 
 def _clean_archive_text(val: object) -> str:
@@ -1142,8 +1144,15 @@ def _clean_archive_text(val: object) -> str:
     return " ".join(cleaned.split()).strip()
 
 
-def _extract_archive_snippet(text: str, query_folded: str, tokens: list[str], max_len: int = 160) -> str:
-    clean = _clean_archive_text(text)
+def _extract_archive_snippet(
+    text: str,
+    query_folded: str,
+    tokens: list[str],
+    max_len: int = 160,
+    *,
+    precleaned: bool = False,
+) -> str:
+    clean = str(text or "") if precleaned else _clean_archive_text(text)
     if not clean:
         return ""
     if len(clean) <= max_len:
@@ -1179,13 +1188,14 @@ def _score_archive_match(
     tokens: list[str],
     *,
     fts_bonus: float = 0.0,
+    precleaned: bool = False,
 ) -> float:
     from mechanics.system.memory.tokenization import fold_diacritics
 
     best = 0.0
     combined_parts: list[str] = []
     for raw_text, weight in fields:
-        clean = _clean_archive_text(raw_text)
+        clean = str(raw_text or "") if precleaned else _clean_archive_text(raw_text)
         if not clean:
             continue
         folded = fold_diacritics(clean).lower()
@@ -1218,6 +1228,7 @@ def search_session_archive(
     *,
     limit: int = 20,
     reveal_all: bool = False,
+    quest_redactor: Callable[[dict], dict | None] | None = None,
 ) -> dict:
     """Search indexed session digests (FTS5 BM25) plus history, clues, lorebook, contacts, quests, and DMs while respecting Fog of War."""
     from mechanics.social.relationships.relationships_engine import (
@@ -1334,7 +1345,13 @@ def search_session_archive(
                 if not bullet:
                     continue
                 fts_bonus = fts_ranks.get(str(raw_bullet or "").strip(), 0.0) or fts_ranks.get(bullet, 0.0)
-                score = _score_archive_match([(bullet, 1.4), (loc_tag, 0.8)], query_folded, tokens, fts_bonus=fts_bonus)
+                score = _score_archive_match(
+                    [(bullet, 1.4), (loc_tag, 0.8)],
+                    query_folded,
+                    tokens,
+                    fts_bonus=fts_bonus,
+                    precleaned=True,
+                )
                 if score <= 0.0:
                     continue
                 matched_digest_bullets.add(bullet)
@@ -1344,7 +1361,7 @@ def search_session_archive(
                     "id": f"digest:{d_id}:{b_idx}",
                     "source_type": "digest",
                     "title": title,
-                    "snippet": _extract_archive_snippet(bullet, query_folded, tokens),
+                    "snippet": _extract_archive_snippet(bullet, query_folded, tokens, precleaned=True),
                     "turn_number": t_end or t_start or None,
                     "turn_start": t_start or None,
                     "turn_end": t_end or None,
@@ -1365,17 +1382,24 @@ def search_session_archive(
                 "id": f"digest:fts:{len(matches)}",
                 "source_type": "digest",
                 "title": clean_fb[:64],
-                "snippet": _extract_archive_snippet(clean_fb, query_folded, tokens),
+                "snippet": _extract_archive_snippet(clean_fb, query_folded, tokens, precleaned=True),
                 "turn_number": None,
                 "entity_name": None,
                 "score": round(fts_bonus + 0.5, 4),
                 "jump_target": {"kind": "history", "turn_number": 1, "query": raw_query},
             })
 
-        # 2. Raw turn history (`sessions.history_json`)
+        # 2. Raw turn history (`sessions.history_json`) — bounded tail (older turns indexed in FTS digests)
         history_list = sess.get("history") or []
-        action_turn = 0
-        for h_idx, entry in enumerate(history_list):
+        total_history = len(history_list)
+        start_idx = max(0, total_history - _ARCHIVE_MAX_HISTORY_ENTRIES)
+        action_turn = sum(
+            1
+            for prefix_entry in history_list[:start_idx]
+            if not (isinstance(prefix_entry, dict) and prefix_entry.get("type") == "scene")
+        )
+        for h_idx in range(start_idx, total_history):
+            entry = history_list[h_idx]
             if isinstance(entry, dict):
                 is_scene = entry.get("type") == "scene"
                 if not is_scene:
@@ -1405,6 +1429,7 @@ def search_session_archive(
                 [(scene_title, 1.5), (action_lbl, 1.25), (prose_text, 1.0)],
                 query_folded,
                 tokens,
+                precleaned=True,
             )
             if score <= 0.0:
                 continue
@@ -1415,7 +1440,7 @@ def search_session_archive(
                 "id": f"history:{h_idx}",
                 "source_type": "history",
                 "title": title,
-                "snippet": _extract_archive_snippet(snippet_src, query_folded, tokens),
+                "snippet": _extract_archive_snippet(snippet_src, query_folded, tokens, precleaned=True),
                 "turn_number": turn_num,
                 "history_index": h_idx,
                 "entity_name": None,
@@ -1428,7 +1453,7 @@ def search_session_archive(
                 },
             })
 
-        # 3. Session Clues (`session_clues`)
+        # 3. Session Clues (`session_clues`), respecting NPC discovery FOW
         clue_rows = conn.execute(
             """SELECT id, quest_id, chapter, title, lead_text, category, source_location, linked_npc, turn_created
                FROM session_clues
@@ -1442,10 +1467,18 @@ def search_session_archive(
             c_loc = _clean_archive_text(crow["source_location"])
             c_npc = _clean_archive_text(crow["linked_npc"])
             c_cat = _clean_archive_text(crow["category"])
+            if not reveal_all and c_npc:
+                clue_contact = contacts_by_name.get(c_npc.lower())
+                if not is_npc_discovered_by_player(c_npc, clue_contact, met_names, party_names):
+                    c_npc = ""
+            clue_fields: list[tuple[str, float]] = [(c_title, 1.8), (c_lead, 1.2), (c_loc, 0.9), (c_cat, 0.7)]
+            if c_npc:
+                clue_fields.append((c_npc, 1.1))
             score = _score_archive_match(
-                [(c_title, 1.8), (c_lead, 1.2), (c_npc, 1.1), (c_loc, 0.9), (c_cat, 0.7)],
+                clue_fields,
                 query_folded,
                 tokens,
+                precleaned=True,
             )
             if score <= 0.0:
                 continue
@@ -1454,7 +1487,7 @@ def search_session_archive(
                 "id": f"clue:{crow['id']}",
                 "source_type": "clue",
                 "title": c_title or c_lead[:60],
-                "snippet": _extract_archive_snippet(c_lead or c_title, query_folded, tokens),
+                "snippet": _extract_archive_snippet(c_lead or c_title, query_folded, tokens, precleaned=True),
                 "turn_number": turn_created,
                 "entity_name": c_npc or None,
                 "score": score,
@@ -1467,7 +1500,7 @@ def search_session_archive(
 
         # 4. Lorebook (`lorebook`), respecting FOW on person entities and skipping `_macro_world_state`
         lore_rows = conn.execute(
-            """SELECT id, entity_type, name, description, disposition, faction, traits, motivation, mannerisms
+            """SELECT id, entity_type, name, description, faction, traits, motivation, mannerisms
                FROM lorebook
                WHERE session_id = ?
                ORDER BY id DESC""",
@@ -1494,14 +1527,14 @@ def search_session_archive(
                     (_clean_archive_text(lrow["mannerisms"]), 0.7),
                 ])
 
-            score = _score_archive_match(fields, query_folded, tokens)
+            score = _score_archive_match(fields, query_folded, tokens, precleaned=True)
             if score <= 0.0:
                 continue
             matches.append({
                 "id": f"lore:{lrow['id']}",
                 "source_type": "lore",
                 "title": ent_name,
-                "snippet": _extract_archive_snippet(l_desc or l_faction or ent_name, query_folded, tokens),
+                "snippet": _extract_archive_snippet(l_desc or l_faction or ent_name, query_folded, tokens, precleaned=True),
                 "turn_number": None,
                 "entity_name": ent_name,
                 "score": score,
@@ -1550,7 +1583,7 @@ def search_session_archive(
                 (summary_str, 1.0),
                 (open_thread, 1.05),
             ]
-            score = _score_archive_match(c_fields, query_folded, tokens)
+            score = _score_archive_match(c_fields, query_folded, tokens, precleaned=True)
             if score <= 0.0:
                 continue
 
@@ -1559,7 +1592,7 @@ def search_session_archive(
                 "id": f"contact:{c_dict.get('id')}",
                 "source_type": "contact",
                 "title": c_name,
-                "snippet": _extract_archive_snippet(snippet_src, query_folded, tokens),
+                "snippet": _extract_archive_snippet(snippet_src, query_folded, tokens, precleaned=True),
                 "turn_number": None,
                 "entity_name": c_name,
                 "score": score,
@@ -1570,45 +1603,74 @@ def search_session_archive(
                 },
             })
 
-        # 6. Quests (`quests`), omitting internal anomaly blueprints
+        # 6. Quests (`quests`), omitting internal anomaly blueprints & redacting FOW secrets
         quest_rows = conn.execute(
-            """SELECT id, quest_id, quest_type, title, objective, status, is_story_quest, quest_notes, client_npc, client_location
+            """SELECT id, quest_id, title, objective, status, is_story_quest, quest_notes, client_npc, client_location
                FROM quests
                WHERE session_id = ?
                ORDER BY id DESC""",
             (session_id,),
         ).fetchall()
         for qrow in quest_rows:
-            q_title = _clean_archive_text(qrow["title"])
-            q_obj = _clean_archive_text(qrow["objective"])
-            q_notes = _clean_archive_text(qrow["quest_notes"])
-            q_npc = _clean_archive_text(qrow["client_npc"])
-            q_loc = _clean_archive_text(qrow["client_location"])
+            q_dict = dict(qrow)
+            q_status = str(q_dict.get("status") or "").strip().lower()
+            if not reveal_all and q_status in {"hidden", "draft", "internal"}:
+                continue
+            if not reveal_all and quest_redactor is not None:
+                try:
+                    redacted = quest_redactor(q_dict)
+                except Exception as exc:
+                    log.debug(f"Archive quest redactor error: {exc}")
+                    redacted = None
+                if redacted is None:
+                    continue
+                q_dict = dict(redacted)
+
+            q_title = _clean_archive_text(q_dict.get("title"))
+            q_obj = _clean_archive_text(q_dict.get("objective"))
+            q_notes = _clean_archive_text(q_dict.get("quest_notes")) if reveal_all else ""
+            q_npc = _clean_archive_text(q_dict.get("client_npc"))
+            q_loc = _clean_archive_text(q_dict.get("client_location")) if reveal_all else ""
+            if not reveal_all and q_npc:
+                q_contact = contacts_by_name.get(q_npc.lower())
+                if not is_npc_discovered_by_player(q_npc, q_contact, met_names, party_names):
+                    q_npc = ""
+
+            q_fields: list[tuple[str, float]] = [(q_title, 1.8), (q_obj, 1.25)]
+            if q_npc:
+                q_fields.append((q_npc, 1.0))
+            if reveal_all and q_notes:
+                q_fields.append((q_notes, 1.0))
+            if reveal_all and q_loc:
+                q_fields.append((q_loc, 0.9))
+
             score = _score_archive_match(
-                [(q_title, 1.8), (q_obj, 1.25), (q_notes, 1.0), (q_npc, 1.0), (q_loc, 0.9)],
+                q_fields,
                 query_folded,
                 tokens,
+                precleaned=True,
             )
             if score <= 0.0:
                 continue
+            q_snippet_src = q_obj or q_notes or q_title
             matches.append({
                 "id": f"quest:{qrow['id']}",
                 "source_type": "quest",
                 "title": q_title or q_obj[:60],
-                "snippet": _extract_archive_snippet(q_obj or q_notes or q_title, query_folded, tokens),
+                "snippet": _extract_archive_snippet(q_snippet_src, query_folded, tokens, precleaned=True),
                 "turn_number": None,
                 "entity_name": q_npc or None,
                 "score": score,
                 "jump_target": {
                     "kind": "quest",
-                    "quest_id": str(qrow["quest_id"] or qrow["id"]),
+                    "quest_id": str(q_dict.get("quest_id") or qrow["id"]),
                     "title": q_title,
                 },
             })
 
-        # 7. Phone DMs (`phone_messages`)
+        # 7. Phone DMs (`phone_messages`), failing closed for unlinked or unmet contacts
         msg_rows = conn.execute(
-            """SELECT id, contact_npc_id, sender, message, timestamp
+            """SELECT id, contact_npc_id, sender, message
                FROM phone_messages
                WHERE session_id = ?
                ORDER BY id DESC
@@ -1621,23 +1683,27 @@ def search_session_archive(
             c_nid = str(mrow["contact_npc_id"] or "").strip()
             linked_contact = contacts_by_npc_id.get(c_nid.lower()) or contacts_by_name.get(c_nid.lower())
             partner_name = _clean_archive_text((linked_contact or {}).get("name") or c_nid or m_sender)
-            if not reveal_all and linked_contact and not (
-                is_unlocked_contact(
-                    linked_contact,
-                    party_names=party_names,
-                    met_in_story_names=met_names,
-                    include_party=True,
-                    preloaded_session=sess,
-                    skip_session_lookup=True,
-                )
-                or is_npc_discovered_by_player(partner_name, linked_contact, met_names, party_names)
-            ):
-                continue
+            if not reveal_all:
+                if not linked_contact:
+                    continue
+                if not (
+                    is_unlocked_contact(
+                        linked_contact,
+                        party_names=party_names,
+                        met_in_story_names=met_names,
+                        include_party=True,
+                        preloaded_session=sess,
+                        skip_session_lookup=True,
+                    )
+                    or is_npc_discovered_by_player(partner_name, linked_contact, met_names, party_names)
+                ):
+                    continue
 
             score = _score_archive_match(
                 [(partner_name, 1.4), (m_sender, 1.1), (m_body, 1.25)],
                 query_folded,
                 tokens,
+                precleaned=True,
             )
             if score <= 0.0:
                 continue
@@ -1645,7 +1711,7 @@ def search_session_archive(
                 "id": f"message:{mrow['id']}",
                 "source_type": "message",
                 "title": partner_name or m_sender or "DM",
-                "snippet": _extract_archive_snippet(m_body or m_sender, query_folded, tokens),
+                "snippet": _extract_archive_snippet(m_body or m_sender, query_folded, tokens, precleaned=True),
                 "turn_number": None,
                 "entity_name": partner_name or None,
                 "score": score,

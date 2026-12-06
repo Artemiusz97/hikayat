@@ -498,6 +498,25 @@ async def verify_debug_access(request: Request | None) -> Optional[Dict[str, Any
     return user_row
 
 
+async def is_debug_operator(request: Request | None) -> bool:
+    """Return True when the caller satisfies `verify_debug_access` (localhost or strict-auth admin)."""
+    try:
+        await verify_debug_access(request)
+        return True
+    except HTTPException:
+        return False
+
+
+async def resolve_debug_reveal_all(
+    request: Request | None,
+    settings: Optional[Dict[str, Any]],
+) -> bool:
+    """Return True only when `debug_reveal_all_info` is enabled AND caller is a debug operator."""
+    if not bool(int((settings or {}).get("debug_reveal_all_info") or 0)):
+        return False
+    return await is_debug_operator(request)
+
+
 def _coerce_optional_int(value: Any) -> Optional[int]:
     if isinstance(value, bool) or value is None:
         return None

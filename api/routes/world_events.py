@@ -11,7 +11,7 @@ from db import adb
 from mechanics.world.events.engine import build_client_world_pulse_payload
 from mechanics.world.events.social_hooks import record_break_the_news_gossip
 from ..deps import distributed_session_lock, manager
-from ..security import verify_session_participant
+from ..security import is_debug_operator, verify_session_participant
 
 router = APIRouter()
 
@@ -65,7 +65,8 @@ async def track_session_rumor(
 
         world_pulse = await adb(build_client_world_pulse_payload, session_id)
         from .codex_phone import _build_quests_payload
-        quests_payload = await adb(_build_quests_payload, session_id, req.user_id)
+        allow_reveal = await is_debug_operator(request)
+        quests_payload = await adb(_build_quests_payload, session_id, req.user_id, allow_debug_reveal=allow_reveal)
         quests = quests_payload.get("quests", [])
 
     await manager.broadcast(

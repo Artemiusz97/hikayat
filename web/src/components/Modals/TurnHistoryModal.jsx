@@ -34,6 +34,7 @@ const TurnHistoryModal = ({
   const [activeFilter, setActiveFilter] = useState('all'); // 'all' | 'checks' | 'crits' | 'failures'
   const scrollRef = useRef(null);
   const turnCardRefs = useRef({});
+  const skipAutoBottomRef = useRef(false);
   const effScenario = scenario || session?.scenario || 'fantasy';
 
   const stripRefMarkup = (val) => String(val || '').replace(/<\/?ref\b[^>]*>/gi, '');
@@ -54,7 +55,8 @@ const TurnHistoryModal = ({
             ''
           : '';
       let outcomeSummary = null;
-      if (entry && typeof entry === 'object' && entry.type !== 'scene') {
+      const isSceneEntry = Boolean(entry && typeof entry === 'object' && entry.type === 'scene');
+      if (entry && typeof entry === 'object' && !isSceneEntry) {
         actionCount += 1;
         outcomeSummary = extractTurnOutcomes(
           entry,
@@ -62,7 +64,10 @@ const TurnHistoryModal = ({
           seenClues,
           seenCompletedSubs
         );
+      } else if (entry && typeof entry !== 'object') {
+        actionCount += 1;
       }
+      const actionTurn = isSceneEntry ? 0 : actionCount;
       const isLast = idx === rawHistory.length - 1;
       const imgUrl =
         entry?.scene_image_url ||
@@ -90,6 +95,7 @@ const TurnHistoryModal = ({
 
       return {
         idx,
+        actionTurn,
         entry,
         prevTitle,
         isLast,
@@ -183,25 +189,37 @@ const TurnHistoryModal = ({
 
   useEffect(() => {
     if (!isOpen) {
+      skipAutoBottomRef.current = false;
       setQuery('');
       setJumpHighlightQuery('');
       setHighlightedTurnNumber(null);
       setActiveFilter('all');
       return undefined;
     }
-    if (targetTurnNumber != null && Number.isFinite(Number(targetTurnNumber))) {
+    const hasTargetTurn =
+      targetTurnNumber !== null &&
+      targetTurnNumber !== undefined &&
+      targetTurnNumber !== '' &&
+      Number.isFinite(Number(targetTurnNumber));
+    if (hasTargetTurn) {
       const targetNum = Number(targetTurnNumber);
+      skipAutoBottomRef.current = true;
       setActiveFilter('all');
+      setQuery('');
       setHighlightedTurnNumber(targetNum);
       setJumpHighlightQuery(String(initialQuery || '').trim());
-      onConsumeTargetTurn?.();
       const raf = requestAnimationFrame(() => {
         const node = turnCardRefs.current[targetNum];
         if (node && typeof node.scrollIntoView === 'function') {
           node.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }
+        onConsumeTargetTurn?.();
       });
       return () => cancelAnimationFrame(raf);
+    }
+    if (skipAutoBottomRef.current) {
+      skipAutoBottomRef.current = false;
+      return undefined;
     }
     const raf = requestAnimationFrame(() => {
       const el = scrollRef.current;
@@ -372,7 +390,7 @@ const TurnHistoryModal = ({
             </div>
           ) : (
             filteredRows.map(
-              ({ idx, entry, prevTitle, isLast, imgUrl, outcomeSummary }, rowPos) => {
+              ({ idx, actionTurn, entry, prevTitle, isLast, imgUrl, outcomeSummary }, rowPos) => {
                 const hasMechanics =
                   outcomeSummary &&
                   (outcomeSummary.xpGained > 0 ||
@@ -388,13 +406,14 @@ const TurnHistoryModal = ({
                     )
                   : null;
                 const turnKey = `hist-${session?.id ?? 's'}:${idx}`;
+                const explicitTurn = entry?.turn_number ?? entry?.turn;
+                const hasExplicitTurn =
+                  explicitTurn !== null && explicitTurn !== undefined && explicitTurn !== '';
                 const rowTurnNum =
                   outcomeSummary?.turnNumber ??
-                  (Number.isFinite(Number(entry?.turn_number ?? entry?.turn))
-                    ? Number(entry?.turn_number ?? entry?.turn)
-                    : idx === 0 && entry?.type === 'scene'
-                      ? 0
-                      : idx + 1);
+                  (hasExplicitTurn && Number.isFinite(Number(explicitTurn))
+                    ? Number(explicitTurn)
+                    : actionTurn);
                 const isTargetHighlighted =
                   highlightedTurnNumber !== null && rowTurnNum === highlightedTurnNumber;
 
