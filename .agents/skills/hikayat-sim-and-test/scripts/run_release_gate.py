@@ -259,7 +259,7 @@ def main(argv: List[str] | None = None) -> int:
         timeout=60,
     )
 
-    auth_cmd = [py, ".agents/skills/hikayat-omnichannel-ui/scripts/audit_route_auth.py", "--json"]
+    auth_cmd = [py, ".agents/skills/hikayat-web-ui/scripts/audit_route_auth.py", "--json"]
     if args.strict_auth:
         auth_cmd.append("--strict")
     auth_res = _run_cmd(auth_cmd, timeout=60)

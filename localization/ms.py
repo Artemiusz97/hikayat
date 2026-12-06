@@ -136,32 +136,6 @@ MOVEMENT_PREFIXES = (
 )
 
 
-REALTY_LABELS = {
-    "app_name": "Hartanah & Geran",
-    "app_sub": "Rumah Selamat & Kunci",
-    "tab_owned": "Kediaman Saya",
-    "tab_market": "Senarai Geran",
-    "badge_starter": "Kuarters Permulaan",
-    "badge_owned": "Kediaman Milikan",
-    "badge_for_sale": "Untuk Dijual",
-    "primary_home": "Kediaman Utama",
-    "set_primary": "Jadikan Utama",
-    "buy_deed": "Beli Geran",
-    "deed_owned": "Dimiliki",
-    "give_spare_key": "Beri Kunci",
-    "revoke_key": "Tarik Kunci",
-    "spare_keys_label": "Pemegang Kunci Pendua",
-    "starter_spare_key_note": "Kuarters faksi berpindah apabila bertukar agensi. Beli geran kekal untuk memberi Kunci Pendua.",
-    "no_deeds_owned": "Belum memiliki sebarang geran hartanah kekal.",
-    "no_eligible_contacts": "Capai Keakraban 70+ atau hubungan romantis untuk memberi Kunci Pendua.",
-    "purchased_ok": "Geran hartanah berjaya dibeli!",
-    "purchase_failed": "Pembelian hartanah gagal.",
-    "primary_updated": "Kediaman Utama dikemas kini.",
-    "key_granted": "Kunci pendua diserahkan!",
-    "key_revoked": "Kunci pendua ditarik balik.",
-}
-
-
 FOLKLORE_SANCTUARY_LABELS = {
     "kitsune_spirit_merchant": "Apotekari Roh Inari",
     "bunian_pusaka_merchant": "Tukang Warisan Balai Pusaka",
@@ -176,69 +150,8 @@ FOLKLORE_SANCTUARY_LABELS = {
 
 
 QUEST_UI_LABELS = {
-    "main_objective": "Objektif Utama",
-    "optional_routes": "Laluan Taktikal Pilihan",
-    "peak_chapter": "Kemuncak Bab",
-    "chronicle_tapestry": "Tenunan Hikayat",
-    "fallen_world_ch11": "Dunia Tumbang — Epilog Penentangan Bab 11",
-    "peak_scar": "Parut Kemuncak",
-    "liberation_op": "Operasi Pembebasan",
-    "optional_aid": "Bantuan Taktikal",
-    "optional_bypass": "Laluan Pintas / Penyusupan",
-    "optional_alternative": "Objektif Alternatif",
-    "optional_threatened": "Bahaya / Pengekstrakan",
-    "optional_effect_aid": "Mudahkan Kemuncak",
-    "optional_effect_bypass": "Langkau Tahap Awal",
-    "optional_effect_alternative": "Tawaran Saingan",
-    "optional_effect_threatened": "Triage Krisis",
-    "bonus_claimed": "Bonus Dituntut",
-    "failed_route": "Laluan Gagal",
-    "locked_out": "Terkunci",
-    "fallen_world_epilogue": "Dunia Tumbang — Epilog Penentangan",
-    "base_reward_note": "Ganjaran Asas Penyiapan",
-    "threat_clock": "Jam Ancaman",
-    "threat_paused": "Dijeda (Kemuncak)",
-    "threat_dormant": "Pegun sehingga bab dimulakan",
-    "threat_reinforced": "Bala Bantuan",
-    "threat_pushed_back": "Ancaman Ditunda (-1)",
-    "threat_scar_pending": "Risiko Parut Bab",
-    "clue_sources": "Sumber Petunjuk",
-    "source_open": "Terbuka",
-    "source_burned": "Hangus",
-    "source_cold": "Terputus",
-    "source_claimed": "Diperoleh",
-    "source_bonus": "Petunjuk Bonus",
-    "stage_short": "Tahap",
-    "aid_active": "Bantuan Aktif",
-    "shortcut_active": "Pintasan Aktif",
-    "bypassed": "Dipintas",
     "quest_travel_to": "Pergi ke {dest}",
     "quest_wrap_up_and_head_to": "Tamatkan perbualan dengan {npc} dan menuju ke {dest}",
-}
-
-PACT_UI_LABELS = {
-    "title": "Kontrak Entiti & Perjanjian Iblis",
-    "subtitle": "Perjanjian Sifar-MP • Lejar Darah & Persembahan",
-    "tab_active": "Perjanjian Aktif",
-    "tab_discover": "Temui & Nilai",
-    "tab_compendium": "Kompendium Penaung",
-    "slots_label": "Slot Perjanjian",
-    "remote_ready": "Komuni Jarak Jauh Sedia",
-    "remote_blocked": "Perlu Tempat Suci / Kuarters di Luar Pertempuran",
-    "appraisal_favored": "Diperkenan (Kos 0.65x • Tahap II/III Terbuka)",
-    "appraisal_neutral": "Neutral (Syarat Biasa 1.0x)",
-    "appraisal_disdained": "Dibenci (Caj 1.50x • Tahap III Terkunci)",
-    "sign_btn": "Meterai Perjanjian",
-    "upgrade_btn": "Tingkatkan Tahap",
-    "feed_btn": "Komuni / Bayar Ufti",
-    "sever_scrub_btn": "Pembersihan Klinik / Kuil",
-    "sever_exorcism_btn": "Cabar Manifestasi (Eksorsisme)",
-    "pact_bound_badge": "[Terikat Perjanjian]",
-    "lethal_overdraw": "Hutang Darah Maut",
-    "breach_stage_1": "Murka — Hutang Darah Aktif (24j)",
-    "breach_stage_2": "Pemutusan Ganas — Parut Jiwa",
-    "contracted_badge": "Pernah Diikat",
-    "currently_bound": "Terikat",
 }
 
 ANOMALOUS_SITE_UI_LABELS = {
@@ -250,15 +163,6 @@ ANOMALOUS_SITE_UI_LABELS = {
     "milestone_22_reward": "Naik Taraf Resonator Medan (4 Caj Harian)",
     "milestone_36_title": "Pujian Penjaga Metropolitan (36/36 Tapak)",
     "milestone_36_reward": "+30 Rep., 5 Caj Harian & Relik Kronometer Aether Warden"
-}
-
-CROWD_DENSITY_LABELS = {
-    "quiet": "Tenang",
-    "moderate": "Sederhana",
-    "bustling": "Sibuk",
-    "packed": "Sesak",
-    "crowd_label": "Orang Ramai",
-    "nearby_bystanders": "Orang Awam Berdekatan"
 }
 
 STATURE_LABELS = {
@@ -344,7 +248,6 @@ SPIRIT_COURT_LABELS = {
     "spirit_court_non_joinable_note": "Istana Roh Bebas — raih reputasi melalui jasa, latihan tempur & komisen.",
     "ghoul_track_dark_crime": "Jenayah Gelap (Reputasi Pantas)",
     "ghoul_track_grey_neutral": "Kelabu-Neutral (Tanpa Percikan)",
-    "night_market_wing_selector": "Pilih gerai Sayap Pasar Malam...",
     "spirit_relay_neon_static_note": "⚡ Lonjakan Statik Neon: isyarat Geganti Roh berdesir dengan gangguan astral.",
     "spirit_relay_ghoul_channel": "🦴 Geganti Tulang Rumah Mayat Aktif",
     "pale_wake_toll_waived": "🕯️ Malam Jaga Pucat — tol masuk Rumah Tulang dikecualikan",
@@ -376,30 +279,9 @@ EXCITEMENT_STATUS_LABELS = {
     "band_peak": "Kemuncak",
 }
 
-EXCITEMENT_UI_LABELS = {
-    "sensitive_spot": "Titik Sensitif",
-    "bonus": "bonus!",
-    "mutual_climax": "Kemuncak bersama dicapai bersama-sama!",
-    "partner_climax": "Pasangan mencapai kemuncak serentak!",
-    "shared_climax": "Kemuncak bersama dicapai bersama!",
-    "premature_exhaustion": "Keletihan fizikal: Kemuncak dicapai sebelum pasangan terpuaskan!",
-    "partner_demand_warning": "Pasangan belum terpuaskan dan menuntut sambungan!",
-    "hypersensitive_recoil": "Sentakan hipersensitif!",
-    "turn_off_recoil": "Penolakan Pantang: Pasangan berundur daripada sentuhan yang tidak diingini.",
-    "turn_off_terminated": "Batas Pantang Dilanggar: Hubungan intim dihentikan.",
-}
-
 ROOM_ANCHOR_LABELS = {
-    "room_anchors": "Titik Bilik",
     "focal_point_label": "Kedudukan",
     "talking_with": "Berbual dengan {names}",
-    "cover_heavy": "Lindungan Berat",
-    "cover_light": "Lindungan Ringan",
-    "hiding_spot": "Tempat Sembunyi",
-    "in_cover": "Berlindung",
-    "searched": "Sudah Diperiksa",
-    "looted": "Sudah Diambil",
-    "disturbed": "Terganggu",
     "anchored_npcs": "Berdekatan",
     "here": "Di sini",
     "threshold_barrier": "Laluan Terkunci",

@@ -134,32 +134,6 @@ MOVEMENT_PREFIXES = (
 )
 
 
-REALTY_LABELS = {
-    "app_name": "Immobilien & Urkunden",
-    "app_sub": "Unterschlüpfe & Schlüssel",
-    "tab_owned": "Meine Wohnsitze",
-    "tab_market": "Immobilienmarkt",
-    "badge_starter": "Startquartier",
-    "badge_owned": "Eigener Wohnsitz",
-    "badge_for_sale": "Zu Verkaufen",
-    "primary_home": "Hauptwohnsitz",
-    "set_primary": "Als Hauptwohnsitz",
-    "buy_deed": "Urkunde Kaufen",
-    "deed_owned": "Im Besitz",
-    "give_spare_key": "Schlüssel Geben",
-    "revoke_key": "Schlüssel Entziehen",
-    "spare_keys_label": "Zweitschlüssel-Inhaber",
-    "starter_spare_key_note": "Zugewiesene Fraktionsquartiere wechseln beim Transfer. Kaufe eine Eigentumsurkunde, um Zweitschlüssel zu vergeben.",
-    "no_deeds_owned": "Noch keine dauerhaften Eigentumsurkunden im Besitz.",
-    "no_eligible_contacts": "Erreiche Zuneigung 70+ oder eine Romanze, um einen Zweitschlüssel zu vergeben.",
-    "purchased_ok": "Eigentumsurkunde erworben!",
-    "purchase_failed": "Immobilienkauf fehlgeschlagen.",
-    "primary_updated": "Hauptwohnsitz aktualisiert.",
-    "key_granted": "Zweitschlüssel überreicht!",
-    "key_revoked": "Zweitschlüssel entzogen.",
-}
-
-
 FOLKLORE_SANCTUARY_LABELS = {
     "kitsune_spirit_merchant": "Inari-Geisterapotheke",
     "bunian_pusaka_merchant": "Balai-Pusaka-Erbstückschmiede",
@@ -174,69 +148,8 @@ FOLKLORE_SANCTUARY_LABELS = {
 
 
 QUEST_UI_LABELS = {
-    "main_objective": "Hauptziel",
-    "optional_routes": "Optionale Taktische Routen",
-    "peak_chapter": "Höhepunkt-Kapitel",
-    "chronicle_tapestry": "Chronik-Wandteppich",
-    "fallen_world_ch11": "Gefallene Welt — Kapitel 11 Widerstands-Epilog",
-    "peak_scar": "Höhepunkt-Narbe",
-    "liberation_op": "Befreiungsoperation",
-    "optional_aid": "Taktische Hilfe",
-    "optional_bypass": "Infiltrations-Umgehung",
-    "optional_alternative": "Alternatives Ziel",
-    "optional_threatened": "Gefahr / Extraktion",
-    "optional_effect_aid": "Erleichtert Finale",
-    "optional_effect_bypass": "Überspringt Vorstufe",
-    "optional_effect_alternative": "Rivalen-Deal",
-    "optional_effect_threatened": "Krisen-Triage",
-    "bonus_claimed": "Bonus Beansprucht",
-    "failed_route": "Gescheiterte Route",
-    "locked_out": "Gesperrt",
-    "fallen_world_epilogue": "Gefallene Welt — Widerstands-Epilog",
-    "base_reward_note": "Grundlegende Abschlussbelohnungen",
-    "threat_clock": "Bedrohungsuhr",
-    "threat_paused": "Pausiert (Höhepunkt)",
-    "threat_dormant": "Ruhend bis Kapitelbeginn",
-    "threat_reinforced": "Verstärkung",
-    "threat_pushed_back": "Bedrohung Verzögert (-1)",
-    "threat_scar_pending": "Kapitel-Narbenrisiko",
-    "clue_sources": "Hinweisquellen",
-    "source_open": "Offen",
-    "source_burned": "Verbrannt",
-    "source_cold": "Kalt",
-    "source_claimed": "Gesichert",
-    "source_bonus": "Bonus-Spur",
-    "stage_short": "Phase",
-    "aid_active": "Hilfe Aktiv",
-    "shortcut_active": "Abkürzung Aktiv",
-    "bypassed": "Umgegangen",
     "quest_travel_to": "Begib dich zu {dest}",
     "quest_wrap_up_and_head_to": "Verabschiede dich von {npc} und begib dich zu {dest}",
-}
-
-PACT_UI_LABELS = {
-    "title": "Entitätsverträge & Teufelspakte",
-    "subtitle": "Null-MP-Bündnisse • Blut- & Tributregister",
-    "tab_active": "Aktive Bündnisse",
-    "tab_discover": "Entdecken & Prüfen",
-    "tab_compendium": "Patron-Kompendium",
-    "slots_label": "Paktplätze",
-    "remote_ready": "Fernkommunion Bereit",
-    "remote_blocked": "Erfordert Heiligtum / Quartier außerhalb des Kampfes",
-    "appraisal_favored": "Begünstigt (0.65x Kosten • Stufe II/III Sofort)",
-    "appraisal_neutral": "Neutral (1.0x Standardbedingungen)",
-    "appraisal_disdained": "Verachtet (1.50x Aufschlag • Stufe III Gesperrt)",
-    "sign_btn": "Bündnis Siegeln",
-    "upgrade_btn": "Stufe Vertiefen",
-    "feed_btn": "Kommunion / Tribut Zahlen",
-    "sever_scrub_btn": "Klinik- / Schrein-Reinigung",
-    "sever_exorcism_btn": "Manifestation Herausfordern (Exorzismus)",
-    "pact_bound_badge": "[Paktgebunden]",
-    "lethal_overdraw": "Tödliche Überziehung (Blutschuld)",
-    "breach_stage_1": "Verstimmt — Blutschuld Aktiv (24h)",
-    "breach_stage_2": "Gewaltsame Trennung — Seelennarbe",
-    "contracted_badge": "Vertrag Geschlossen",
-    "currently_bound": "Gebunden",
 }
 
 ANOMALOUS_SITE_UI_LABELS = {
@@ -248,15 +161,6 @@ ANOMALOUS_SITE_UI_LABELS = {
     "milestone_22_reward": "Feldresonator-Upgrade (4 tägliche Ladungen)",
     "milestone_36_title": "Auszeichnung des Stadtwächters (36/36 Stätten)",
     "milestone_36_reward": "+30 Ruf, 5 tägliche Ladungen & Äther-Chronometer-Relikt"
-}
-
-CROWD_DENSITY_LABELS = {
-    "quiet": "Ruhig",
-    "moderate": "Belebt",
-    "bustling": "Lebhaft",
-    "packed": "Überfüllt",
-    "crowd_label": "Menschenmenge",
-    "nearby_bystanders": "Passanten in der Nähe"
 }
 
 STATURE_LABELS = {
@@ -342,7 +246,6 @@ SPIRIT_COURT_LABELS = {
     "spirit_court_non_joinable_note": "Unabhängiger Geisterhof — Ansehen wird durch Taten, Sparring & Aufträge verdient.",
     "ghoul_track_dark_crime": "Dunkler Auftrag (Schnelles Ansehen)",
     "ghoul_track_grey_neutral": "Grau-Neutral (Ohne Nebeneffekt)",
-    "night_market_wing_selector": "Einen Nachtmarkt-Flügelstand wählen...",
     "spirit_relay_neon_static_note": "⚡ Neon-Statik-Leylinienstoß: Das Geister-Relay knistert vor astraler Störung.",
     "spirit_relay_ghoul_channel": "🦴 Gebeinhaus-Knochenrelay aktiv",
     "pale_wake_toll_waived": "🕯️ Nacht der Bleichen Totenwache — Eintrittszoll erlassen",
@@ -374,30 +277,9 @@ EXCITEMENT_STATUS_LABELS = {
     "band_peak": "Höhepunkt",
 }
 
-EXCITEMENT_UI_LABELS = {
-    "sensitive_spot": "Empfindliche Stelle",
-    "bonus": "Bonus!",
-    "mutual_climax": "Gemeinsamer Höhepunkt im Einklang erreicht!",
-    "partner_climax": "Partner erreichten gleichzeitig den Höhepunkt!",
-    "shared_climax": "Gemeinsamer Höhepunkt erreicht!",
-    "premature_exhaustion": "Körperliche Erschöpfung: Höhepunkt erreicht, bevor der Partner befriedigt war!",
-    "partner_demand_warning": "Partner ist unbefriedigt und verlangt nach Fortsetzung!",
-    "hypersensitive_recoil": "Überempfindliche Reaktion!",
-    "turn_off_recoil": "Abtörner-Reaktion: Partner weicht vor einer unerwünschten Handlung zurück.",
-    "turn_off_terminated": "Abtörner-Grenze: Die intime Begegnung wurde abgebrochen.",
-}
-
 ROOM_ANCHOR_LABELS = {
-    "room_anchors": "Raumanker",
     "focal_point_label": "Position",
     "talking_with": "Im Gespräch mit {names}",
-    "cover_heavy": "Schwere Deckung",
-    "cover_light": "Leichte Deckung",
-    "hiding_spot": "Versteck",
-    "in_cover": "In Deckung",
-    "searched": "Durchsucht",
-    "looted": "Geplündert",
-    "disturbed": "Verändert",
     "anchored_npcs": "In der Nähe",
     "here": "Hier",
     "threshold_barrier": "Verschlossener Zugang",

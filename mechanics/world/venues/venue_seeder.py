@@ -1224,8 +1224,8 @@ def resolve_scene_merchant_ui_state(
     preloaded_shop_availability: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
-    Canonical omnichannel resolver for scene-level merchant/shop UI state across
-    Web API enrichment, Discord ChoiceView/SyncChoiceView, and closed-shop indicators.
+    Canonical resolver for scene-level merchant/shop UI state across
+    Web API enrichment and closed-shop indicators.
     """
     sess = session if isinstance(session, Mapping) else {}
     sid = int(session_id if session_id is not None else (sess.get("id") or 0))

@@ -1,6 +1,6 @@
 """In-game smartphone branding, DM simulation, PeerPulse social graph, gossip feed, and phone media engine.
 
-Belongs here: pure phone branding/availability, DM grounding/outcomes, feed generation, and digital photo prompts. Does not belong here: Discord embeds/views (`cogs/phone/`), Web REST phone routes (`api/routes/codex_phone/`), or core SQLite tables (`db/social/`).
+Belongs here: pure phone branding/availability, DM grounding/outcomes, feed generation, and digital photo prompts. Does not belong here: Web REST phone routes (`api/routes/codex_phone/`) or core SQLite tables (`db/social/`).
 """
 from __future__ import annotations
 

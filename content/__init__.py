@@ -1,6 +1,6 @@
 """Static data catalog loaders and procedural name generators for Hikayat.
 
-Belongs here: read-only JSON loaders (`content/json/`) and deterministic catalog helpers. Does not belong here: SQLite persistence (`db/`), mutable turn state (`game_engine/`), or delivery routes (`api/`, `cogs/`).
+Belongs here: read-only JSON loaders (`content/json/`) and deterministic catalog helpers. Does not belong here: SQLite persistence (`db/`), mutable turn state (`game_engine/`), or delivery routes (`api/`).
 """
 from __future__ import annotations
 

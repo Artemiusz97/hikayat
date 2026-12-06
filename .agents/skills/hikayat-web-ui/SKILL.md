@@ -1,11 +1,11 @@
 ---
-name: hikayat-omnichannel-ui
-description: "Use this skill whenever developing, styling, or debugging Hikayat's React 18 Web SPA (web/), FastAPI REST & WebSocket backend (server.py, api/), or Discord Bot UI parity (cogs/)."
+name: hikayat-web-ui
+description: "Use this skill whenever developing, styling, or debugging Hikayat's React 18 Web SPA (web/) or FastAPI REST & WebSocket backend (server.py, api/)."
 ---
 
-# Hikayat Omnichannel UI (React SPA, FastAPI & Discord Parity)
+# Hikayat Web UI (React SPA & FastAPI)
 
-Hikayat delivers **100% gameplay parity** across its React 18 Web SPA (`web/`) and Discord Bot (`cogs/`), both backed by headless `services/turn_service.py`.
+Hikayat delivers its gameplay through a React 18 Web SPA (`web/`) and FastAPI REST & WebSocket backend (`server.py`, `api/`), backed by headless `services/turn_service.py`.
 
 ---
 
@@ -31,7 +31,7 @@ Do **not** send turn actions over WebSockets. Hikayat separates HTTP command sub
 
 ---
 
-## 2. FastAPI Routers (`server.py`, `api/`) & Discord Cogs (`cogs/`)
+## 2. FastAPI Routers (`server.py`, `api/`)
 
 ### FastAPI Backend (`api/`, `api/routes/`)
 - `api/routes/adventure/` (`routes_session.py`, `routes_turn.py`, `locations.py`): Session lifecycle (`/api/adventure/start`, `/join`, `/action`, `/end`, `/active-session/{uid}`, `/session-image/{sid}`).
@@ -39,12 +39,8 @@ Do **not** send turn actions over WebSockets. Hikayat separates HTTP command sub
 - `api/routes/inventory_merchant.py`: Inventory inspector (`vs_equipped` deltas, `[GEAR_JSON]` stripping, Key Item drop protection) & merchant shop/haggle.
 - `api/routes/auth_characters.py`: Guest & Discord ID auth, character creation, starter gear regeneration, switching, and deletion.
 - `api/routes/settings_ws.py` & `api/deps.py`: User settings, debug sandbox (`GET/POST /api/debug/{uid}`, `/api/settings/debug/telemetry`), WebSocket endpoint, and `ConnectionManager`.
-- **Auth & Scope Rule (`api/security.py`)**: Session-scoped routes must verify `verify_session_participant`, user-scoped routes must verify `verify_user_access`, and privileged/debug endpoints must gate on `is_strict_auth_context(request)` (never `is_share_mode_active()`). Keep handler docstrings as the **first** statement before auth checks. Audit routes with `python .agents/skills/hikayat-omnichannel-ui/scripts/audit_route_auth.py`.
+- **Auth & Scope Rule (`api/security.py`)**: Session-scoped routes must verify `verify_session_participant`, user-scoped routes must verify `verify_user_access`, and privileged/debug endpoints must gate on `is_strict_auth_context(request)` (never `is_share_mode_active()`). Keep handler docstrings as the **first** statement before auth checks. Audit routes with `python .agents/skills/hikayat-web-ui/scripts/audit_route_auth.py`.
 - **Serialization Rule**: Always convert `CheckResult` objects via `api/deps.py` (`serializable_action()`; `server._serializable_action` compatibility alias) before returning JSON or calling `ws.send_json()`.
-
-### Discord Parity (`cogs/`)
-- `cogs/adventure/cog.py` composes `game_loop_mixin.py`, `merchant_mixin.py`, `faction_mixin.py`, `cogs/adventure/embeds/`, and interactive `discord.ui.View` classes in `cogs/adventure/views/` (`loadout.py`, `factions.py`, `saves.py`, `locations.py`, `quests.py`, etc.), alongside `cogs/{character,factions,inventory,settings,debug}.py`, `cogs/contacts/` (`contacts_cog.py`, `contacts_routine_views.py`), and `cogs/phone/` (`embeds.py`, `views.py`).
-- When adding a new player-facing capability (e.g., bounty action, faction HQ perk, stealth toggle, phone feature), expose it cleanly through `TurnService` / `mechanics/` so both `api/` + `web/` and `cogs/` stay synchronized.
 
 ---
 
@@ -73,9 +69,9 @@ Do **not** send turn actions over WebSockets. Hikayat separates HTTP command sub
     ```bash
     cd web && npm run lint && npm run lint:tests && npm test
     ```
-  - Route auth & API parity checks:
+  - Route auth & API contract checks:
     ```bash
-    python .agents/skills/hikayat-omnichannel-ui/scripts/audit_route_auth.py
+    python .agents/skills/hikayat-web-ui/scripts/audit_route_auth.py
     python scripts/run_tests.py agent tests/test_web_api.py tests/test_codebase_contracts.py
     ```
   - Live DOM/CSS/network inspection: Use the `chrome-devtools-mcp` tools (`navigate_page`, `take_snapshot`, `get_css_styles`, `list_console_messages`, `list_network_requests`).

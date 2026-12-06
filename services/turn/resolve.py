@@ -230,7 +230,7 @@ async def resolve_action(
     actions: Optional[List[Dict[str, Any]]] = None,
 ) -> TurnResponse:
     """
-    Unifies the turn resolution process across Discord and Web API using non-blocking DB access.
+    Executes the headless turn resolution process for the Web API using non-blocking DB access.
     """
     if os.environ.get("HIKAYAT_CRASH_CAPTURE", "").strip() == "1" and not crash_capture.is_in_crash_capture():
         return await _get_turn_service()._resolve_action_with_crash_capture(
@@ -393,7 +393,7 @@ async def _resolve_action_inner(
     actions: Optional[List[Dict[str, Any]]] = None,
 ) -> TurnResponse:
     """
-    Unifies the turn resolution process across Discord and Web API using non-blocking DB access.
+    Executes the headless turn resolution process for the Web API using non-blocking DB access.
     """
     import dataclasses
     import uuid

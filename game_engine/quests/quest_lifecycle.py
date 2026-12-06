@@ -907,7 +907,7 @@ async def accept_bounty_contract_async(
     haggle_advance: bool = False,
     enrich_llm: bool = False,
 ) -> Dict[str, Any]:
-    """Async lock-safe Stage-2 bounty compiler for REST/WebSocket/Discord adapters."""
+    """Async lock-safe Stage-2 bounty compiler for REST/WebSocket adapters."""
     from mechanics.system.concurrency import distributed_adventure_lock
 
     eff_uid = user_id if (user_id and user_id > 0) else None

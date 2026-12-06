@@ -441,7 +441,7 @@ _NOTICE_SCALAR_FIELDS: tuple[tuple[str, str], ...] = (
 
 @dataclass
 class TurnNotices:
-    """Typed outward player/UI notices projected onto ``outcome`` for cogs and tests."""
+    """Typed outward player/UI notices projected onto ``outcome`` for delivery adapters and tests."""
 
     combat_log: list[Any] = field(default_factory=list)
     combat_resolved_notice: Optional[str] = None

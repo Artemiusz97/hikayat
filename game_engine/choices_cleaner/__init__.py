@@ -1,6 +1,6 @@
 """Hybrid choice post-processing pipeline: deduplication, inventory guardrails, and canonical ordering.
 
-Belongs here: semantic stem filtering, dialogue exit injection, carried-item enforcement, and slot allocation. Does not belong here: fallback choice generation (`mechanics/narrative/scene/choice_generator.py`) or Discord buttons (`cogs/`).
+Belongs here: semantic stem filtering, dialogue exit injection, carried-item enforcement, and slot allocation. Does not belong here: fallback choice generation (`mechanics/narrative/scene/choice_generator.py`) or UI widgets (`web/src/`).
 """
 from __future__ import annotations
 

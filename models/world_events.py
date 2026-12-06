@@ -155,7 +155,7 @@ class WorldPityState(DictAccessibleModel):
 
 
 class WorldPulseClientPayload(DictAccessibleModel):
-    """API & WebSocket payload structure consumed by React SPA and Discord views."""
+    """API & WebSocket payload structure consumed by the React SPA."""
     session_id: int
     current_day: int = 1
     current_minute: int = 480

@@ -1,6 +1,6 @@
 """Universal social hierarchy templates, deference protocols, and rank display formatting.
 
-Belongs here: rank catalogs, deference evaluators, and hierarchy card formatters. Does not belong here: faction HQ mutations or API/Discord handlers (`api/`, `cogs/`).
+Belongs here: rank catalogs, deference evaluators, and hierarchy card formatters. Does not belong here: faction HQ mutations or API handlers (`api/`).
 """
 from __future__ import annotations
 from .catalog import (

@@ -1726,7 +1726,6 @@ def _known_world_text(session_id: int, current_location: str,
 
 def _style_block(session: dict, *, kind: str = "turn") -> str:
     style, pacing, dialogue_mode = resolve_style_and_pacing(session)
-    choices_style = session.get('choices_style', 'dropdown') if isinstance(session, dict) else 'dropdown'
     style_text = VERBOSITY_INSTRUCTIONS.get(style, VERBOSITY_INSTRUCTIONS['vivid'])
     if kind == "opening":
         style_text = (
@@ -1744,10 +1743,7 @@ def _style_block(session: dict, *, kind: str = "turn") -> str:
         )
     else:
         pacing_text = NARRATIVE_PACING_INSTRUCTIONS.get(pacing, NARRATIVE_PACING_INSTRUCTIONS['balanced'])
-        choice_note = PACING_CHOICE_INSTRUCTIONS.get(
-            pacing,
-            CHOICES_STYLE_INSTRUCTIONS.get(choices_style, CHOICES_STYLE_INSTRUCTIONS['dropdown']),
-        )
+        choice_note = PACING_CHOICE_INSTRUCTIONS.get(pacing, PACING_CHOICE_INSTRUCTIONS['balanced'])
         shield_text = CANON_PERSISTENCE_SHIELD
 
     lang_code = (

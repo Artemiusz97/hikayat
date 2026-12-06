@@ -1,7 +1,7 @@
 """mechanics/combat/types.py
 
 Canonical TypedDict data contracts and helper accessors for Hikayat's Phase 2 Unified Combatant Architecture.
-Maintains 100% JSON safety across WebSockets, Discord bot embeds, and SQLite session blobs without OOP hierarchy.
+Maintains 100% JSON safety across WebSockets and SQLite session blobs without OOP hierarchy.
 """
 from __future__ import annotations
 

@@ -998,7 +998,7 @@ def redact_quest_for_fog_of_war(
     reveal_all: bool = False,
 ) -> Dict[str, Any]:
     """
-    Diegetic Fog-of-War Quest Dict Sanitizer for REST/WebSocket/Discord adapters:
+    Diegetic Fog-of-War Quest Dict Sanitizer for REST/WebSocket adapters:
     - Filters `is_discovered == False` Optionals out of BOTH `optional_objectives` and `sub_objectives`.
     - Strips internal JSON tags and raw `DC`/`HP`/`MP` leaks via `sanitize_dossier_prose`.
     - Hides locked `secret`-gate `true_culprit` and secret climax venue from `stages` / `main_objective`.

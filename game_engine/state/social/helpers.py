@@ -1,7 +1,7 @@
 """Shared helpers and typed phase state dataclasses for turn social reduction.
 
 Belongs here: age-group helpers, roster-to-contact promotion, impression bonuses, and inter-phase contexts.
-Does not belong here: SQLite persistence (`db/`) or FastAPI/Discord formatting (`api/`, `cogs/`).
+Does not belong here: SQLite persistence (`db/`) or FastAPI formatting (`api/`).
 """
 from __future__ import annotations
 

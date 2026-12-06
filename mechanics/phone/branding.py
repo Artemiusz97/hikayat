@@ -1,6 +1,6 @@
 """Layer-2 pure smartphone/cyberdeck branding, availability, and local digital media path helpers.
 
-Belongs here: scenario branding tables, localization helpers, smartphone availability checks, and path resolution for saved phone media. Does not belong here: Discord embeds/views (`cogs/phone/`) or FastAPI endpoints (`api/routes/codex_phone/`).
+Belongs here: scenario branding tables, localization helpers, smartphone availability checks, and path resolution for saved phone media. Does not belong here: FastAPI endpoints (`api/routes/codex_phone/`) or SQLite storage (`db/`).
 """
 from __future__ import annotations
 

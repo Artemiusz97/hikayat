@@ -1078,7 +1078,7 @@ def compute_choice_stealth_odds(
     user_id: Optional[int] = None,
 ) -> Optional[int]:
     """
-    Computes unified opposed stealth success_pct for UI choice enrichment (Web & Discord)
+    Computes unified opposed stealth success_pct for UI choice enrichment (Web API)
     when the choice is a covert action or the actor is actively sneaking outside combat.
     Returns None if standard stat-vs-DC odds should be used instead.
     """

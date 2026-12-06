@@ -8,7 +8,7 @@ Manages:
   Temperament, Sapience, Threat Tier Band, Biome/Time, Active Breach Deduplication, Singular Retirement,
   Species Multi-Day Cooldown, Unseen 3.5x Priority, and Gore/Furry Variant Weighting)
 - Deterministic `AnomalyBlueprint` construction (100% consistent stats, elements, behavior & taboos across playthroughs)
-- Headless Omnichannel Encyclopedia payload builder (`build_encyclopedia_payload`) shared by FastAPI and Discord.
+- Headless Encyclopedia payload builder (`build_encyclopedia_payload`) served by FastAPI.
 """
 
 import hashlib
@@ -678,7 +678,7 @@ def build_encyclopedia_payload(
 ) -> Dict[str, Any]:
     """
     Builds the complete progressive Folklore Encyclopedia & Session Field Log payload
-    shared across Web (`GET /api/codex/encyclopedia`) and Discord (`/encyclopedia`).
+    served via Web (`GET /api/codex/encyclopedia`).
     """
     sess = db.get_session(int(session_id)) if session_id else {}
     sess = sess or {}

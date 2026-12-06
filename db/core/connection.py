@@ -763,9 +763,9 @@ async def adb(fn, /, *args, **kwargs):
     """Async wrapper for any synchronous ``db.*`` function.
 
     Offloads the blocking SQLite call to the default thread-pool executor so
-    the asyncio event loop (and Discord gateway heartbeat) are never stalled.
+    the asyncio event loop is never stalled.
 
-    Usage inside an ``async def`` Discord handler::
+    Usage inside an ``async def`` handler::
 
         char = await adb(db.get_character, user_id)
         session = await adb(db.get_session, session_id)

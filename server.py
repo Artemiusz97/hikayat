@@ -287,7 +287,7 @@ def _launch_tunnel_sync(port: int, provider: str):
 async def lifespan(app: FastAPI):
     is_test_mode = os.getenv("HIKAYAT_TEST_MODE", "").strip().lower() in ("1", "true", "yes")
     if not is_test_mode:
-        config.validate_runtime_config(require_discord=False)
+        config.validate_runtime_config()
     await db.adb(db.init_db)
     if not is_test_mode:
         try:
@@ -402,7 +402,7 @@ async def favicon_svg():
     return Response(status_code=204)
 
 
-# Serve locally saved generated scene images (shared across Discord & WebUI)
+# Serve locally saved generated scene images
 app.mount(
     "/images",
     SafeStaticFiles(
@@ -439,7 +439,7 @@ app.mount("/", SafeStaticFiles(directory="web/dist", html=True), name="web")
 
 if __name__ == "__main__":
     import uvicorn
-    config.validate_runtime_config(require_discord=False)
+    config.validate_runtime_config()
 
     parser = argparse.ArgumentParser(description="Hikayat Web RPG Server")
     parser.add_argument("--host", type=str, default=os.getenv("HOST", "0.0.0.0"), help="Host IP to bind to")

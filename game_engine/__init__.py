@@ -1,6 +1,6 @@
 """Layer-3 headless game-engine facade uniting turns, NPC casting, state reducers, prompts, and text.
 
-Belongs here: unified root exports re-exported across `game_engine` subpackages so callers pass AST contracts. Does not belong here: SQLite DDL/queries (`db/`) or FastAPI/Discord UI transport (`api/`, `cogs/`).
+Belongs here: unified root exports re-exported across `game_engine` subpackages so callers pass AST contracts. Does not belong here: SQLite DDL/queries (`db/`) or FastAPI UI transport (`api/`).
 """
 from __future__ import annotations
 

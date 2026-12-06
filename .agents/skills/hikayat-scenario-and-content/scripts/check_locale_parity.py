@@ -24,16 +24,12 @@ PLACEHOLDER_RE = re.compile(r"\{\{([A-Za-z0-9_]+)\}\}|\{([A-Za-z0-9_]+)\}")
 PY_DICT_ATTRS: Tuple[str, ...] = (
     "ENEMY_AFFIXES",
     "ITEM_ICON_KEYWORDS",
-    "REALTY_LABELS",
     "FOLKLORE_SANCTUARY_LABELS",
     "QUEST_UI_LABELS",
-    "PACT_UI_LABELS",
     "ANOMALOUS_SITE_UI_LABELS",
 )
 PY_PLACEHOLDER_DICTS: Tuple[str, ...] = (
-    "REALTY_LABELS",
     "QUEST_UI_LABELS",
-    "PACT_UI_LABELS",
     "ANOMALOUS_SITE_UI_LABELS",
 )
 PY_NONEMPTY_SEQ_ATTRS: Tuple[str, ...] = (

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
 Hikayat Release Packaging Utility
-Creates a clean, portable zip archive of the bot inside the releases/ directory.
+Creates a clean, portable zip archive of the application inside the releases/ directory.
 
 Excludes:
 - Virtual environments (venv, env, .venv)
 - Compiled bytecode & caches (__pycache__, *.pyc, .pytest_cache)
 - Dependency caches & binaries (node_modules, bin/cloudflared.exe)
 - Runtime databases (*.db, *.db-wal, *.db-shm, etc.)
-- Process locks (.bot.pid, .bot.lock) and secrets (.env)
+- Process locks (*.pid, *.lock) and secrets (.env)
 - Temporary/scratch files and existing zip archives
 
 Output is saved exclusively to:

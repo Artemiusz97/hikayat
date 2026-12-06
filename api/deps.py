@@ -245,7 +245,7 @@ def enrich_choices_with_odds(
     user_settings: dict | None = None,
     inv: list | None = None,
 ) -> list:
-    """Enriches scene choices with calculated success_pct, chance, and Discord-matching action icons."""
+    """Enriches scene choices with calculated success_pct, chance, and action icons."""
     from game_engine import (
         get_choice_quest_icon as _get_choice_quest_icon,
         get_choice_skill_emoji as _get_choice_skill_emoji,

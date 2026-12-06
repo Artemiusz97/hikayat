@@ -1044,7 +1044,7 @@ async def prepare_and_roll_action(
 ) -> Dict[str, Any]:
     """
     Single source of truth for pre-turn action classification, MP/Item/Gold deduction,
-    NPC trait & intimate DC modifiers, and deterministic skill check rolling across Web and Discord.
+    NPC trait & intimate DC modifiers, and deterministic skill check rolling for the Web API.
     """
     from mechanics.system import skill_check
     from mechanics.narrative.scene.intent import classify_action_intent
@@ -1093,7 +1093,7 @@ async def prepare_and_roll_action(
         we_snap_val = _pre_bundle.get("world_events_snapshot")
         session["_world_events_snapshot"] = we_snap_val if we_snap_val is not None else {}
 
-    # Normalize payload fields from Web or Discord
+    # Normalize payload fields from client request
     choice_index = raw_pick.get("choice_index")
     custom_text = raw_pick.get("custom_action_text") or raw_pick.get("custom_text")
     direct_choice = raw_pick.get("direct_choice")
@@ -1789,7 +1789,7 @@ async def prepare_and_roll_action(
         if char.get("mp", 0) < mp_cost:
             if not is_custom and enforce_explicit_mp:
                 raise PermissionError("Not enough MP for this action!")
-            # Freeform custom text (or Discord fallback): improvise with 0 MP and +2 DC penalty
+            # Freeform custom text (or fallback): improvise with 0 MP and +2 DC penalty
             label_text += " (couldn't afford the full effort, improvised instead)"
             mp_spent = 0
             if stat not in ("NONE", "FREE", "ITEM"):

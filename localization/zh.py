@@ -128,32 +128,6 @@ MOVEMENT_PREFIXES = (
 )
 
 
-REALTY_LABELS = {
-    "app_name": "房产与地契",
-    "app_sub": "安全屋与备用钥匙",
-    "tab_owned": "我的居所",
-    "tab_market": "房产挂牌",
-    "badge_starter": "初始宿舍",
-    "badge_owned": "私人房产",
-    "badge_for_sale": "待售",
-    "primary_home": "主要居所",
-    "set_primary": "设为主宅",
-    "buy_deed": "购买地契",
-    "deed_owned": "已拥有",
-    "give_spare_key": "赠送钥匙",
-    "revoke_key": "收回钥匙",
-    "spare_keys_label": "备用钥匙持有人",
-    "starter_spare_key_note": "阵营分配宿舍会随转职迁移。购买永久房契后可向亲密联系人赠送备用钥匙。",
-    "no_deeds_owned": "尚未拥有任何永久房产地契。",
-    "no_eligible_contacts": "好感度达到 70+ 或建立恋人关系后可赠送备用钥匙。",
-    "purchased_ok": "成功购入房产地契！",
-    "purchase_failed": "购房失败。",
-    "primary_updated": "主要居所已更新。",
-    "key_granted": "已赠送备用钥匙！",
-    "key_revoked": "已收回备用钥匙。",
-}
-
-
 FOLKLORE_SANCTUARY_LABELS = {
     "kitsune_spirit_merchant": "稻荷灵药铺",
     "bunian_pusaka_merchant": "传世圣物匠师馆",
@@ -168,69 +142,8 @@ FOLKLORE_SANCTUARY_LABELS = {
 
 
 QUEST_UI_LABELS = {
-    "main_objective": "核心主目标",
-    "optional_routes": "可选战术路线",
-    "peak_chapter": "高潮大场面",
-    "chronicle_tapestry": "纪年史挂毯",
-    "fallen_world_ch11": "沦陷世界 — 第11章抵抗军尾声",
-    "peak_scar": "高潮创痕",
-    "liberation_op": "光复行动",
-    "optional_aid": "战术援助",
-    "optional_bypass": "潜入绕行",
-    "optional_alternative": "替代路线",
-    "optional_threatened": "危机营救 / 撤离",
-    "optional_effect_aid": "削弱决战防线",
-    "optional_effect_bypass": "跳过外围阶段",
-    "optional_effect_alternative": "竞争派系方案",
-    "optional_effect_threatened": "危机营救",
-    "bonus_claimed": "奖励已领取",
-    "failed_route": "路线失败",
-    "locked_out": "已封锁",
-    "fallen_world_epilogue": "沦陷世界 — 抵抗军尾声",
-    "base_reward_note": "基础达成奖励",
-    "threat_clock": "威胁时钟",
-    "threat_paused": "已暂停（决战）",
-    "threat_dormant": "章节未触发前暂不计时",
-    "threat_reinforced": "敌方增援",
-    "threat_pushed_back": "威胁已延缓 (-1)",
-    "threat_scar_pending": "章节创痕风险",
-    "clue_sources": "线索途径",
-    "source_open": "可查探",
-    "source_burned": "已失手",
-    "source_cold": "已中断",
-    "source_claimed": "已获取",
-    "source_bonus": "额外线索",
-    "stage_short": "阶段",
-    "aid_active": "援助已激活",
-    "shortcut_active": "捷径已开启",
-    "bypassed": "已绕过",
     "quest_travel_to": "前往{dest}",
     "quest_wrap_up_and_head_to": "结束与{npc}的交谈，前往{dest}",
-}
-
-PACT_UI_LABELS = {
-    "title": "异界契约与恶魔盟约",
-    "subtitle": "零魔耗契约 • 鲜血与供奉账册",
-    "tab_active": "当前盟约",
-    "tab_discover": "寻访与相性审定",
-    "tab_compendium": "契约主图鉴",
-    "slots_label": "契约槽位",
-    "remote_ready": "可进行远程通灵仪式",
-    "remote_blocked": "需脱离战斗并身处圣所或安全居所",
-    "appraisal_favored": "眷顾（0.65倍代价 • 直开二/三阶）",
-    "appraisal_neutral": "中立（1.0倍标准条款）",
-    "appraisal_disdained": "厌弃（1.50倍代价 • 封锁三阶）",
-    "sign_btn": "缔结盟约",
-    "upgrade_btn": "深化位阶",
-    "feed_btn": "通灵供奉 / 偿清血债",
-    "sever_scrub_btn": "医疗 / 神社净除",
-    "sever_exorcism_btn": "迎战显化体（驱魔断契）",
-    "pact_bound_badge": "[契约绑定]",
-    "lethal_overdraw": "致命透支（欠下血债）",
-    "breach_stage_1": "神明震怒 — 24小时血债追索",
-    "breach_stage_2": "暴烈断契 — 灵魂创痕",
-    "contracted_badge": "已缔约",
-    "currently_bound": "契约中",
 }
 
 ANOMALOUS_SITE_UI_LABELS = {
@@ -242,15 +155,6 @@ ANOMALOUS_SITE_UI_LABELS = {
     "milestone_22_reward": "野外谐振器升级（每日 4 次充能）",
     "milestone_36_title": "都市守护者勋章（36/36 站点）",
     "milestone_36_reward": "+30 声望、每日 5 次充能与守护者以太精密时计圣遗物"
-}
-
-CROWD_DENSITY_LABELS = {
-    "quiet": "冷清",
-    "moderate": "适中",
-    "bustling": "热闹",
-    "packed": "拥挤",
-    "crowd_label": "人潮",
-    "nearby_bystanders": "周围路人"
 }
 
 STATURE_LABELS = {
@@ -336,7 +240,6 @@ SPIRIT_COURT_LABELS = {
     "spirit_court_non_joinable_note": "独立灵族宫廷 — 通过善举、比武切磋与宫廷委托赢取声望。",
     "ghoul_track_dark_crime": "暗黑秘行（快速升望）",
     "ghoul_track_grey_neutral": "灰白中立（无跨族波及）",
-    "night_market_wing_selector": "选择鬼市四翼摊位…",
     "spirit_relay_neon_static_note": "⚡ 霓虹静电灵脉暴走：灵讯中继信号夹杂星界静电杂音。",
     "spirit_relay_ghoul_channel": "🦴 骨堂灵波中继已连通",
     "pale_wake_toll_waived": "🕯️ 苍白守夜祭 — 骨堂入城税暂免",
@@ -368,30 +271,9 @@ EXCITEMENT_STATUS_LABELS = {
     "band_peak": "巅峰绽放",
 }
 
-EXCITEMENT_UI_LABELS = {
-    "sensitive_spot": "敏感点",
-    "bonus": "加成！",
-    "mutual_climax": "一同迎来了极致的高潮！",
-    "partner_climax": "双方同时到达了高潮！",
-    "shared_climax": "双方共同到达高潮！",
-    "premature_exhaustion": "体力不支：在伴侣得到满足前已力竭！",
-    "partner_demand_warning": "伴侣尚未满足，强烈要求继续！",
-    "hypersensitive_recoil": "高度敏感的退缩反应！",
-    "turn_off_recoil": "踩雷退缩：伴侣因抗拒的举动而退开。",
-    "turn_off_terminated": "触及雷区底线：亲密互动已中止。",
-}
-
 ROOM_ANCHOR_LABELS = {
-    "room_anchors": "室内锚点",
     "focal_point_label": "当前位置",
     "talking_with": "正在与{names}交谈",
-    "cover_heavy": "重型掩体",
-    "cover_light": "轻型掩体",
-    "hiding_spot": "隐蔽点",
-    "in_cover": "掩护中",
-    "searched": "已搜查",
-    "looted": "已搜刮",
-    "disturbed": "有动静",
     "anchored_npcs": "附近人物",
     "here": "此处",
     "threshold_barrier": "上锁通道",

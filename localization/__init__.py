@@ -1,6 +1,6 @@
 """5-language localization hub aggregating keywords, affixes, and UI label lookups.
 
-Belongs here: static locale modules (`en`, `pl`, `ms`, `zh`, `de`) and pure language-fallback lookup helpers. Does not belong here: SQLite persistence (`db/`), gameplay state transitions (`mechanics/`), or delivery adapters (`api/`, `cogs/`).
+Belongs here: static locale modules (`en`, `pl`, `ms`, `zh`, `de`) and pure language-fallback lookup helpers. Does not belong here: SQLite persistence (`db/`), gameplay state transitions (`mechanics/`), or delivery adapters (`api/`).
 """
 from __future__ import annotations
 from typing import Dict, List, Optional, Tuple, Set
@@ -154,16 +154,6 @@ def get_all_movement_prefixes() -> Tuple[str, ...]:
     return tuple(results)
 
 
-def get_realty_label(key: str, language: str = "en") -> str:
-    """Returns a localized Realty UI string with fallback to English."""
-    lang = (language or "en").lower().strip()
-    mod = LOCALES.get(lang, en)
-    labels = getattr(mod, "REALTY_LABELS", {}) or {}
-    if key in labels:
-        return labels[key]
-    return getattr(en, "REALTY_LABELS", {}).get(key, key)
-
-
 def get_folklore_sanctuary_label(key: str, language: str = "en") -> str:
     """Returns a localized Folklore Sanctuary UI/badge string with fallback to English."""
     lang = (language or "en").lower().strip()
@@ -212,16 +202,6 @@ def format_quest_dialogue_handoff_label(npc: str, destination: str, language: st
     if "{npc}" in tpl or "{dest}" in tpl:
         return tpl.format(npc=npc_clean, dest=dest_clean).strip()
     return f"{tpl} {dest_clean}".strip()
-
-def get_pact_ui_label(key: str, language: str = "en") -> str:
-    """Returns a localized Entity Contracts / Devil Pacts UI string with fallback to English."""
-    lang = (language or "en").lower().strip()[:2]
-    mod = LOCALES.get(lang, en)
-    labels = getattr(mod, "PACT_UI_LABELS", {}) or {}
-    if key in labels:
-        return labels[key]
-    return getattr(en, "PACT_UI_LABELS", {}).get(key, key)
-
 
 def get_anomalous_site_ui_label(key: str, language: str = "en") -> str:
     """Return a localized Anomalous Site Registry / Map UI label with English fallback."""
@@ -404,19 +384,6 @@ def get_excitement_status_label(key: str, language: str = "en") -> str:
     return getattr(en, "EXCITEMENT_STATUS_LABELS", {}).get(norm, norm.replace("_", " ").title())
 
 
-def get_excitement_ui_label(key: str, language: str = "en") -> str:
-    """Return a localized excitement outcome/callout label with English fallback."""
-    norm = str(key or "").strip().lower().replace("-", "_").replace(" ", "_")
-    if not norm:
-        return ""
-    lang = (language or "en").lower().strip()[:2]
-    mod = LOCALES.get(lang, en)
-    labels = getattr(mod, "EXCITEMENT_UI_LABELS", {}) or {}
-    if norm in labels:
-        return labels[norm]
-    return getattr(en, "EXCITEMENT_UI_LABELS", {}).get(norm, norm.replace("_", " ").title())
-
-
 def get_room_anchor_label(key: str, language: str = "en") -> str:
     """Return a localized room-anchor HUD/choice label with English fallback."""
     norm = str(key or "").strip().lower().replace("-", "_").replace(" ", "_")
@@ -507,14 +474,12 @@ __all__ = [
     "get_all_dialogue_exit_phrases",
     "get_all_dialogue_init_prefixes",
     "get_all_movement_prefixes",
-    "get_realty_label",
     "get_folklore_sanctuary_label",
     "SPIRIT_COURT_LABELS",
     "get_spirit_court_label",
     "get_quest_ui_label",
     "format_quest_travel_label",
     "format_quest_dialogue_handoff_label",
-    "get_pact_ui_label",
     "get_anomalous_site_ui_label",
     "get_stature_label",
     "get_physique_label",
@@ -524,7 +489,6 @@ __all__ = [
     "get_rear_texture_label",
     "get_body_preference_label",
     "get_excitement_status_label",
-    "get_excitement_ui_label",
     "get_room_anchor_label",
     "format_room_anchor_template",
     "format_talking_with_label",

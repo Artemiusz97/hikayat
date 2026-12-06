@@ -1,6 +1,6 @@
 """Layer-2 distributed SQLite locks for sessions, users, and hierarchical adventure actions.
 
-Belongs here: cancel-safe lock acquisition/release and pure `LockAcquisitionError` signaling. Does not belong here: HTTP 409 exception mapping (`api/deps.py`, `server.py`) or Discord interaction replies (`cogs/`).
+Belongs here: cancel-safe lock acquisition/release and pure `LockAcquisitionError` signaling. Does not belong here: HTTP 409 exception mapping (`api/deps.py`, `server.py`).
 """
 from __future__ import annotations
 

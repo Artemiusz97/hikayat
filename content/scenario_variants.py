@@ -2,7 +2,7 @@
 
 Preset scenarios form families through their `base_scenario` chain
 (e.g. `nsfw_furry_gore_anomalous_high_school` -> `nsfw_gore_anomalous_high_school`
--> `anomalous_high_school`). Delivery adapters (web wizard, Discord) list only
+-> `anomalous_high_school`). Delivery adapters (web wizard) list only
 family roots in their primary picker and offer the variants in a second step.
 """
 from __future__ import annotations

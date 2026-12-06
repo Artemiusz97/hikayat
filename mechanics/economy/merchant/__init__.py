@@ -1,6 +1,6 @@
 """Merchant economy facade: shop archetypes, faction pricing, stock generation, and rumors.
 
-Belongs here: package-root re-exports and lossless submodule proxy forwarding for all merchant callers and tests. Does not belong here: HTTP/Discord delivery handlers (`api/`, `cogs/`).
+Belongs here: package-root re-exports and lossless submodule proxy forwarding for all merchant callers and tests. Does not belong here: HTTP delivery handlers (`api/`).
 """
 from __future__ import annotations
 

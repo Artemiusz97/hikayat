@@ -48,9 +48,8 @@ def _discover_script_files() -> List[str]:
     return [f"scripts/{p.name}" for p in sorted(scripts_dir.glob("*.py"))]
 
 
-SCAN_TARGETS = ["api", "content", "cogs", "db", "game_engine", "llm_client", "mechanics", "media", "services", "models", "localization", "bin"]
+SCAN_TARGETS = ["api", "content", "db", "game_engine", "llm_client", "mechanics", "media", "services", "models", "localization", "bin"]
 SCAN_ROOT_FILES = [
-    "bot.py",
     "config.py",
     "server.py",
     *_discover_script_files(),
@@ -541,7 +540,7 @@ def analyze_possibly_unbound(path: Path, rel: str) -> List[Finding]:
 # Analyzers 3–5: Bundle B DB/Async/Registry Architecture Contracts
 # ---------------------------------------------------------------------------
 
-_SYNC_DB_ASYNC_PREFIXES = ("api/", "cogs/", "services/", "game_engine/", "mechanics/", "server.py", "bot.py")
+_SYNC_DB_ASYNC_PREFIXES = ("api/", "services/", "game_engine/", "mechanics/", "server.py")
 _ASYNC_SAFE_DB_ATTRS = frozenset({
     "adb",
     "distributed_session_lock",

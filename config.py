@@ -9,9 +9,7 @@ _IS_TEST_MODE = os.getenv("HIKAYAT_TEST_MODE", "").strip().lower() in ("1", "tru
 if not _IS_TEST_MODE:
     load_dotenv()
 
-APP_VERSION = "3.11.0"
-
-DISCORD_TOKEN = os.getenv("DISCORD_TOKEN")
+APP_VERSION = "4.0.0-dev"
 
 # Any OpenAI-compatible chat endpoint: OpenAI itself, OpenRouter, Groq, a local
 # llama.cpp/vLLM/Ollama server, etc. Just point LLM_BASE_URL at it.
@@ -72,44 +70,6 @@ _new_db_path = os.path.join("data", "hikayat.db")
 DB_PATH = os.getenv("DB_PATH", _old_db_path if os.path.exists(_old_db_path) else _new_db_path)
 
 
-def _parse_channel_ids(env_val: str | None) -> set[int]:
-    if not env_val:
-        return set()
-    result = set()
-    for item in env_val.split(","):
-        item = item.strip()
-        if item.isdigit():
-            result.add(int(item))
-    return result
-
-
-ALLOWED_CHANNEL_IDS = _parse_channel_ids(os.getenv("ALLOWED_CHANNEL_IDS"))
-DISALLOWED_CHANNEL_IDS = _parse_channel_ids(os.getenv("DISALLOWED_CHANNEL_IDS"))
-
-
-def is_channel_allowed(channel_id: int | None, parent_id: int | None = None) -> bool:
-    """Check if a channel ID (or its parent channel ID if in a thread) is permitted.
-
-    - If ALLOWED_CHANNEL_IDS is set, only those channel IDs are permitted.
-    - If ALLOWED_CHANNEL_IDS is empty and DISALLOWED_CHANNEL_IDS is set, all channels except those are permitted.
-    - If both are empty, all channels are permitted.
-    """
-    if channel_id is None:
-        return True
-
-    ids_to_check = {channel_id}
-    if parent_id is not None:
-        ids_to_check.add(parent_id)
-
-    if ALLOWED_CHANNEL_IDS:
-        return bool(ids_to_check & ALLOWED_CHANNEL_IDS)
-
-    if DISALLOWED_CHANNEL_IDS:
-        return not bool(ids_to_check & DISALLOWED_CHANNEL_IDS)
-
-    return True
-
-
 # ---------------------------------------------------------------- image gen
 # Supports both cloud ImageRouter and local SD WebUI / Forge via /sdapi/v1/txt2img
 IMAGE_PROVIDER = os.getenv("IMAGE_PROVIDER", "imagerouter").lower().strip()
@@ -125,7 +85,7 @@ IMAGE_ROUTER_API_KEY = os.getenv("IMAGE_ROUTER_API_KEY", "")
 IMAGE_ROUTER_BASE_URL = os.getenv("IMAGE_ROUTER_BASE_URL", "https://api.imagerouter.io/v1/openai/images/generations")
 IMAGE_ROUTER_MODEL = os.getenv("IMAGE_ROUTER_MODEL", "black-forest-labs/flux-2-klein-9b")
 
-# Directory where generated scene images are saved locally across both Discord & WebUI
+# Directory where generated scene images are saved locally for the Web UI
 GENERATED_IMAGES_DIR = os.getenv(
     "GENERATED_IMAGES_DIR",
     os.path.abspath(os.path.join(os.path.dirname(__file__), "data", "generated_images"))
@@ -142,11 +102,9 @@ if not _IS_TEST_MODE:
     os.makedirs(CUSTOM_FONTS_DIR, exist_ok=True)
 
 
-def validate_runtime_config(*, require_discord: bool = True, require_llm: bool = True) -> None:
+def validate_runtime_config(*, require_llm: bool = True) -> None:
     """Validate required runtime secrets and ensure runtime output directories exist."""
     missing: list[str] = []
-    if require_discord and not DISCORD_TOKEN:
-        missing.append("DISCORD_TOKEN")
     if require_llm and not LLM_API_KEY:
         missing.append("LLM_API_KEY")
     if missing:

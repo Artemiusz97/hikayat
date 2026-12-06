@@ -1,6 +1,6 @@
 """Anomalous Incursions event lifecycle: generation, inquiries, vault logging, containment, reputation.
 
-Belongs here: anomaly incursion progression, containment reward resolution, and vault ledger helpers. Does not belong here: containment UI orchestration (`services/anomalous_containment_service.py`) or Discord/Web views (`cogs/`, `api/`).
+Belongs here: anomaly incursion progression, containment reward resolution, and vault ledger helpers. Does not belong here: containment UI orchestration (`services/anomalous_containment_service.py`) or Web API routes (`api/`).
 """
 from __future__ import annotations
 

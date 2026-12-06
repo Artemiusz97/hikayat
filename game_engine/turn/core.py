@@ -532,7 +532,6 @@ __all__ = [
     "format_milestone_memory",
     "format_node_hierarchy",
     "format_openness_prompt_directive",
-    "format_persona_embed_fields",
     "format_persona_summary",
     "format_preference_phrase",
     "format_race_display",
