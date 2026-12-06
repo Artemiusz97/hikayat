@@ -2327,5 +2327,72 @@
   "tab_notify": {
     "turn_ready": "✦ Zug bereit — Hikayat",
     "your_turn": "✦ Du bist dran! — Hikayat"
+  },
+  "lens": {
+    "bar_label": "Aktionsfilter",
+    "all": "Alle",
+    "quest": "Quest",
+    "social": "Sozial",
+    "room": "Raum & Objekte",
+    "travel": "Reisen"
+  },
+  "odds": {
+    "stat_vs_dc": "{{stat}} {{val}} vs SG {{dc}}",
+    "stealth_roll": "Heimlich",
+    "success_chance": "Erfolg",
+    "crit_success": "Krit. Erfolg",
+    "crit_fail": "Krit. Patzer"
+  },
+  "zen": {
+    "exit_pill": "Fokusmodus verlassen (F)",
+    "enter_menu": "Lese-Fokusmodus (F)",
+    "exit_menu": "Fokusmodus verlassen (F)"
+  },
+  "hotkeys": {
+    "title": "Tastaturkürzel",
+    "subtitle": "Schnelle Tastatursteuerung — pausiert automatisch beim Tippen",
+    "section_choices": "Optionen & Zugablauf",
+    "section_panels": "Bereiche & Navigation",
+    "section_interface": "Lesen & Oberfläche",
+    "trigger_choice": "Sichtbare Option 1–9 auslösen",
+    "focus_custom": "Eingabefeld für eigene Aktion fokussieren",
+    "recall_drafts": "Gesendete eigene Aktionen abrufen (bei leerem Feld)",
+    "reroll_turn": "Aktuellen Zug neu generieren",
+    "command_palette": "Befehlspalette öffnen",
+    "world_map": "Weltkarten-Leiste umschalten",
+    "examine": "Untersuchen / Infos öffnen",
+    "phone": "Smartphone öffnen",
+    "inventory": "Inventar umschalten",
+    "codex": "Kodex umschalten",
+    "history": "Zugverlauf öffnen",
+    "zen_focus": "Zen-Lese-Fokusmodus umschalten",
+    "cheat_sheet": "Tastaturkürzel anzeigen",
+    "dismiss": "Oberstes Fenster oder Overlay schließen",
+    "confirm_retry_title": "Aktuellen Zug neu auswürfeln?",
+    "confirm_retry_msg": "Aktuelle Erzählung und Optionen dieses Zugs verwerfen und neu generieren?"
+  },
+  "palette": {
+    "aria_label": "Befehlspalette",
+    "menu_label": "Befehlspalette",
+    "search_placeholder": "Optionen, NPCs, Orte, Gegenstände, Befehle suchen...",
+    "no_matches": "Keine passenden Optionen, Einträge oder Befehle.",
+    "footer_nav": "↑↓ Navigieren • Enter Auswählen • Esc Schließen",
+    "section_choices": "Aktuelle Optionen",
+    "section_navigation": "Navigation & Aktionen",
+    "section_entities": "Aktive Sitzungsobjekte",
+    "section_toggles": "Schnellschalter",
+    "camp_rest": "Lager / Rasten / Zeit vorspulen",
+    "badge_npc": "NPC",
+    "badge_location": "Ort",
+    "badge_item": "Gegenstand",
+    "badge_spell": "Zauber",
+    "current_location": "Aktueller Ort",
+    "switch_continuous": "Zum fortlaufenden Chronik-Feed wechseln",
+    "switch_scene": "Zur aktuellen Szenenansicht wechseln",
+    "hide_percentages": "Wahrscheinlichkeiten bei Proben ausblenden",
+    "show_percentages": "Wahrscheinlichkeiten bei Proben anzeigen",
+    "enter_zen": "Zen-Lese-Fokusmodus aktivieren",
+    "zen_subtitle": "Seitliche Desktop-Leisten für ungestörtes Lesen ausblenden",
+    "cycle_acrylic": "Acrylglas-Modus wechseln"
   }
 }

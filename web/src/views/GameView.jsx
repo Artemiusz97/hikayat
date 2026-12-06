@@ -12,11 +12,14 @@ import {
   Download,
   FlagOff,
   Flame,
+  Focus,
   History,
+  Keyboard,
   LogOut,
   Menu,
   Package,
   ScrollText,
+  Search,
   Share2,
   Sliders,
   User,
@@ -50,6 +53,7 @@ import {
 } from '../components/Common/MotionPrimitives';
 import { copyToClipboard } from '../utils/clipboard';
 import { useEscapeLayer } from '../hooks/useEscapeLayer';
+import { useGameHotkeys } from '../hooks/useGameHotkeys';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useInventory } from '../hooks/useInventory';
 import { useCodex } from '../hooks/useCodex';
@@ -112,6 +116,9 @@ const GameView = ({
     hud,
     clockFormat,
     readingMode,
+    setReadingMode,
+    acrylicMode,
+    cycleAcrylicMode,
     toggleLeftPanel,
     setHudField,
     toggleHudField,
@@ -137,6 +144,16 @@ const GameView = ({
   const [useItemInitialTarget, setUseItemInitialTarget] = useState(null);
   const [giveGiftInitialTarget, setGiveGiftInitialTarget] = useState(null);
   const [contractsModalOpen, setContractsModalOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [hotkeysModalOpen, setHotkeysModalOpen] = useState(false);
+  const [retryConfirmOpen, setRetryConfirmOpen] = useState(false);
+  const [retryingBusy, setRetryingBusy] = useState(false);
+  const [targetItemId, setTargetItemId] = useState(null);
+  const [targetItemPulse, setTargetItemPulse] = useState(0);
+  const [targetSpellName, setTargetSpellName] = useState(null);
+  const [targetSpellPulse, setTargetSpellPulse] = useState(0);
+  const actionPanelRef = useRef(null);
+  const inspectedNpcRequirePresentRef = useRef(true);
 
   const [selectedCombatTarget, setSelectedCombatTarget] = useState(null);
   const [headerCopied, setHeaderCopied] = useState(false);
@@ -214,7 +231,7 @@ const GameView = ({
   );
 
   useEffect(() => {
-    if (!inspectedSceneNpc) return;
+    if (!inspectedSceneNpc || !inspectedNpcRequirePresentRef.current) return;
     const currentList = Array.isArray(session?.current_npcs) ? session.current_npcs : [];
     const stillPresent = currentList.some(
       (entry) =>
@@ -273,6 +290,14 @@ const GameView = ({
     setTargetContactName(null);
   }, []);
 
+  const handleConsumeTargetItem = useCallback(() => {
+    setTargetItemId(null);
+  }, []);
+
+  const handleConsumeTargetSpell = useCallback(() => {
+    setTargetSpellName(null);
+  }, []);
+
   const handleOpenNpcInRoster = (name, preferredTarget = null) => {
     setInspectedSceneNpc(null);
     setTargetContactName(name);
@@ -305,12 +330,26 @@ const GameView = ({
   const handleInspectSceneNpc = (name) => {
     const cleanTarget = normalizeActorName(name).toLowerCase();
     if (!cleanTarget) return;
+    inspectedNpcRequirePresentRef.current = true;
     setInspectedSceneNpc((prev) =>
       prev && (normalizeActorName(prev).toLowerCase() === cleanTarget || matchesNpcIdentity({ name: prev }, name))
         ? null
         : name
     );
   };
+
+  const handleInspectNpcFromPalette = useCallback(
+    (name, { isPresent = false } = {}) => {
+      const cleanName = normalizeActorName(name) || String(name || '').trim();
+      if (!cleanName) return;
+      inspectedNpcRequirePresentRef.current = Boolean(isPresent);
+      setInspectedSceneNpc(cleanName);
+      if (!isDesktop) {
+        setMobileSheet('npcs');
+      }
+    },
+    [isDesktop]
+  );
 
   const handleMessageContact = (npc) => {
     const npcKey = typeof npc === 'string' ? npc : npc?.npc_id || npc?.name;
@@ -322,6 +361,9 @@ const GameView = ({
   };
 
   const openWorldMap = (targetLoc) => {
+    if (isDesktop && hud.zenFocus) {
+      setHudField('zenFocus', false);
+    }
     setWorldMapTargetLocation(typeof targetLoc === 'string' ? targetLoc : null);
     setMobileSheet(null);
     setHudField('leftPanel', 'map');
@@ -579,10 +621,41 @@ const GameView = ({
     }
   };
 
-  const handleRetryGeneration = async () => {
+  const handleRetryGeneration = useCallback(async () => {
     if (!retryGeneration) return;
     await retryGeneration();
-  };
+  }, [retryGeneration]);
+
+  const handleRequestRetry = useCallback(() => {
+    if (!retryGeneration || waitingForParty || processingTurn || phoneModalOpen || retryingBusy) {
+      return;
+    }
+    if (session?.is_fallback_generation || session?.is_truncated_generation) {
+      handleRetryGeneration();
+      return;
+    }
+    setRetryConfirmOpen(true);
+  }, [
+    retryGeneration,
+    waitingForParty,
+    processingTurn,
+    phoneModalOpen,
+    retryingBusy,
+    session?.is_fallback_generation,
+    session?.is_truncated_generation,
+    handleRetryGeneration,
+  ]);
+
+  const handleConfirmRetry = useCallback(async () => {
+    if (!retryGeneration || retryingBusy) return;
+    setRetryingBusy(true);
+    try {
+      await retryGeneration();
+      setRetryConfirmOpen(false);
+    } finally {
+      setRetryingBusy(false);
+    }
+  }, [retryGeneration, retryingBusy]);
 
   const activeQuestCount =
     (codex.activeStoryQuest ? 1 : 0) +
@@ -672,10 +745,36 @@ const GameView = ({
       : []),
   ];
 
-  const handleToggleWorldMapDrawer = () => {
+  const handleToggleWorldMapDrawer = useCallback(() => {
+    if (isDesktop && hud.zenFocus) {
+      setHudField('zenFocus', false);
+      setWorldMapTargetLocation(null);
+      setHudField('leftPanel', 'map');
+      return;
+    }
     setWorldMapTargetLocation(null);
     toggleLeftPanel('map');
-  };
+  }, [isDesktop, hud.zenFocus, setHudField, toggleLeftPanel]);
+
+  const openUtilityTabFromShortcut = useCallback(
+    (tabId, { toggleIfActive = false } = {}) => {
+      if (isDesktop && hud.zenFocus) {
+        setHudField('zenFocus', false);
+        setActiveUtilityTab(tabId);
+        setMobileSheet(null);
+        setHudField('leftPanel', 'utility');
+        return;
+      }
+      if (toggleIfActive && hud.leftPanel === 'utility' && activeUtilityTab === tabId) {
+        setHudField('leftPanel', null);
+        return;
+      }
+      setActiveUtilityTab(tabId);
+      setMobileSheet(null);
+      setHudField('leftPanel', 'utility');
+    },
+    [isDesktop, hud.zenFocus, hud.leftPanel, activeUtilityTab, setHudField]
+  );
 
   const inCombat = Boolean(
     session?.is_in_combat ||
@@ -710,6 +809,56 @@ const GameView = ({
       session?.host_user_id != null &&
       String(session.host_user_id) === String(user.user_id)
   );
+  const isZenDesktop = isDesktop && Boolean(hud.zenFocus);
+  const isAnyModalOpen = Boolean(
+    historyModalOpen ||
+      worldMapExpandedOpen ||
+      phoneModalOpen ||
+      merchantModalOpen ||
+      savesModalOpen ||
+      settingsModalOpen ||
+      examineModalOpen ||
+      quickBeltModalOpen ||
+      giveGiftModalOpen ||
+      contractsModalOpen ||
+      timeSkipModalOpen ||
+      endSessionConfirmOpen ||
+      leaveCoopConfirmOpen ||
+      commandPaletteOpen ||
+      hotkeysModalOpen ||
+      retryConfirmOpen
+  );
+  const isGameOver = Boolean(session?.status === 'finished' || session?.is_game_over);
+
+  useGameHotkeys({
+    enabled: Boolean(session),
+    isModalOpen: isAnyModalOpen,
+    hasOverlayDrawerOpen: hud.leftPanel !== null || mobileSheet !== null,
+    waitingForParty: Boolean(waitingForParty),
+    isActionBusy: Boolean(turnBusy || phoneModalOpen || isGameOver),
+    isRetryBusy: Boolean(processingTurn || phoneModalOpen || retryingBusy || !retryGeneration),
+    onToggleCommandPalette: () => setCommandPaletteOpen((prev) => !prev),
+    onTriggerChoiceIndex: (idx) => actionPanelRef.current?.triggerVisibleChoice?.(idx),
+    onFocusCustomAction: () => actionPanelRef.current?.focusCustomAction?.(),
+    onRequestRetry: handleRequestRetry,
+    onToggleWorldMap: handleToggleWorldMapDrawer,
+    onOpenExamine: () => {
+      if (session?.id) setExamineModalOpen(true);
+    },
+    onOpenPhone: () => {
+      if (isSmartphoneAvailable && !inCombat) {
+        setPhoneModalOpen(true);
+      }
+    },
+    onToggleInventory: () => openUtilityTabFromShortcut('inventory', { toggleIfActive: true }),
+    onToggleCodex: () => openUtilityTabFromShortcut('codex', { toggleIfActive: true }),
+    onToggleHistory: () => setHistoryModalOpen(true),
+    onToggleZenFocus: () => {
+      if (!hud.zenFocus) setInspectedSceneNpc(null);
+      setHudField('zenFocus', !hud.zenFocus);
+    },
+    onToggleHotkeysHelp: () => setHotkeysModalOpen(true),
+  });
 
   const menuItems = [
     {
@@ -744,6 +893,28 @@ const GameView = ({
       label: t('saves.export_md', 'Export Story (.md)'),
       icon: Download,
       onClick: handleExportMarkdown,
+    },
+    {
+      id: 'command_palette',
+      label: `${t('palette.menu_label', 'Command Palette')} (Ctrl+K)`,
+      icon: Search,
+      onClick: () => setCommandPaletteOpen(true),
+    },
+    {
+      id: 'zen_focus',
+      label: hud.zenFocus
+        ? t('zen.exit_menu', 'Exit Focus Mode (F)')
+        : t('zen.enter_menu', 'Focus Reading Mode (F)'),
+      icon: Focus,
+      active: Boolean(hud.zenFocus),
+      onClick: () => setHudField('zenFocus', !hud.zenFocus),
+      hidden: !isDesktop,
+    },
+    {
+      id: 'hotkeys',
+      label: `${t('hotkeys.title', 'Keyboard Shortcuts')} (?)`,
+      icon: Keyboard,
+      onClick: () => setHotkeysModalOpen(true),
     },
     {
       id: 'settings',
@@ -849,6 +1020,12 @@ const GameView = ({
     targetContactPulse,
     setTargetContactPulse,
     handleConsumeTargetContact,
+    targetItemId,
+    targetItemPulse,
+    onConsumeTargetItem: handleConsumeTargetItem,
+    targetSpellName,
+    targetSpellPulse,
+    onConsumeTargetSpell: handleConsumeTargetSpell,
   };
 
   const handlePrefillAction = useCallback((text) => {
@@ -894,13 +1071,13 @@ const GameView = ({
     />
   );
 
-  const renderNarrationCard = ({ compactDesktop = false } = {}) => (
+  const renderNarrationCard = ({ compactDesktop = false, wideFocus = false } = {}) => (
     <AcrylicPanel
       variant="reading"
       origin="center"
       className={
         compactDesktop
-          ? 'w-full max-w-[46rem] min-h-[12rem] max-h-full flex flex-col overflow-hidden pointer-events-auto'
+          ? `w-full ${wideFocus ? 'max-w-[50rem]' : 'max-w-[46rem]'} min-h-[12rem] max-h-full flex flex-col overflow-hidden pointer-events-auto`
           : 'flex-1 min-h-0 flex flex-col overflow-hidden'
       }
     >
@@ -929,6 +1106,7 @@ const GameView = ({
 
   const renderActionPanel = () => (
     <ActionPanel
+      ref={actionPanelRef}
       choices={session.choices || []}
       session={session}
       currentUserId={user?.user_id}
@@ -984,45 +1162,61 @@ const GameView = ({
     >
       {isDesktop ? (
         /* DESKTOP FLOATING SPATIAL HUD (>= 1280px) */
-        <div className="h-full w-full p-3 flex gap-3 min-w-0 overflow-hidden">
+        <div className="h-full w-full p-3 flex gap-3 min-w-0 overflow-hidden relative">
+          {isZenDesktop && (
+            <MotionButton
+              data-testid="zen-exit-pill"
+              onClick={() => setHudField('zenFocus', false)}
+              aria-label={t('zen.exit_pill', 'Exit Focus Mode (F)')}
+              title={t('zen.exit_pill', 'Exit Focus Mode (F)')}
+              className="fixed top-3 right-3 z-30 hk-acrylic-pill h-9 px-3.5 inline-flex items-center gap-1.5 text-xs font-semibold text-gray-100 hover:text-fantasy-accent shadow-lg pointer-events-auto"
+            >
+              <Focus size={14} className="text-fantasy-accent shrink-0" />
+              <span>{t('zen.exit_pill', 'Exit Focus Mode (F)')}</span>
+            </MotionButton>
+          )}
           <main className="flex-1 min-w-0 flex flex-col gap-2.5 h-full min-h-0">
             {/* Stage Row: Floating Top-Left Controls & Drawer + Full-Height Centered Narration */}
             <div className="relative flex-1 min-h-0 flex min-w-0 pointer-events-none">
-              <div className="pointer-events-none absolute inset-y-0 left-0 z-20 flex flex-col gap-2.5 min-h-0 max-w-full">
-                <div className="shrink-0 pointer-events-auto w-fit max-w-[max(var(--hk-right-rail-w),calc(50vw_-_23rem_-_1.75rem))]">
-                  <GameTopLeftControls {...topLeftControlsProps} />
-                </div>
+              {!isZenDesktop && (
+                <div className="pointer-events-none absolute inset-y-0 left-0 z-20 flex flex-col gap-2.5 min-h-0 max-w-full">
+                  <div className="shrink-0 pointer-events-auto w-fit max-w-[max(var(--hk-right-rail-w),calc(50vw_-_23rem_-_1.75rem))]">
+                    <GameTopLeftControls {...topLeftControlsProps} />
+                  </div>
 
-                <AnimatePresence>
-                  {hud.leftPanel !== null && (
-                    <AcrylicPanel
-                      key={`left-rail-${hud.leftPanel}`}
-                      variant="panel"
-                      origin="left"
-                      className={`pointer-events-auto flex-1 min-h-0 flex overflow-hidden ${
-                        hud.leftPanel === 'map'
-                          ? 'w-[min(56vw,clamp(36rem,39vw,47rem))]'
-                          : 'w-[min(46vw,clamp(26.5rem,30vw,37rem))]'
-                      }`}
-                    >
-                      <GameLeftDrawerContent {...leftDrawerProps} />
-                    </AcrylicPanel>
-                  )}
-                </AnimatePresence>
-              </div>
+                  <AnimatePresence>
+                    {hud.leftPanel !== null && (
+                      <AcrylicPanel
+                        key={`left-rail-${hud.leftPanel}`}
+                        variant="panel"
+                        origin="left"
+                        className={`pointer-events-auto flex-1 min-h-0 flex overflow-hidden ${
+                          hud.leftPanel === 'map'
+                            ? 'w-[min(56vw,clamp(36rem,39vw,47rem))]'
+                            : 'w-[min(46vw,clamp(26.5rem,30vw,37rem))]'
+                        }`}
+                      >
+                        <GameLeftDrawerContent {...leftDrawerProps} />
+                      </AcrylicPanel>
+                    )}
+                  </AnimatePresence>
+                </div>
+              )}
 
               <section
                 aria-label={t('nav.reading_scene', 'Current Scene')}
-                className="flex-1 min-w-0 min-h-0 flex flex-col items-center justify-start pl-[calc(var(--hk-right-rail-w)+0.75rem)]"
+                className={`flex-1 min-w-0 min-h-0 flex flex-col items-center justify-start ${
+                  isZenDesktop ? '' : 'pl-[calc(var(--hk-right-rail-w)+0.75rem)]'
+                }`}
               >
                 <GuestNudgeBanner
                   user={user}
                   onOpenAccountSettings={() => openSettings('account')}
                   compact
-                  className="w-full max-w-[46rem] mb-2 pointer-events-auto shrink-0"
+                  className={`w-full ${isZenDesktop ? 'max-w-[50rem]' : 'max-w-[46rem]'} mb-2 pointer-events-auto shrink-0`}
                 />
                 <div className="flex-1 min-h-0 w-full flex flex-col items-center justify-start">
-                  {renderNarrationCard({ compactDesktop: true })}
+                  {renderNarrationCard({ compactDesktop: true, wideFocus: isZenDesktop })}
                 </div>
               </section>
 
@@ -1053,108 +1247,119 @@ const GameView = ({
             </div>
 
             {/* Bottom Dock Row: Collapsible Special Actions Dock + Action Choices */}
-            <div className="shrink-0 flex items-end gap-3 min-w-0">
-              <AcrylicPanel
-                variant="panel"
-                origin="bottom"
-                className="w-[min(34vw,23rem)] 2xl:w-[min(34vw,24.5rem)] shrink-0 overflow-hidden"
-              >
-                <div
-                  className={`px-3 py-2 flex items-center justify-between gap-2 ${
-                    !hud.actionsDockCollapsed ? 'border-b border-fantasy-border/25' : ''
-                  }`}
+            <div
+              className={`shrink-0 flex items-end gap-3 min-w-0 ${
+                isZenDesktop ? 'justify-center' : ''
+              }`}
+            >
+              {!isZenDesktop && (
+                <AcrylicPanel
+                  variant="panel"
+                  origin="bottom"
+                  className="w-[min(34vw,23rem)] 2xl:w-[min(34vw,24.5rem)] shrink-0 overflow-hidden"
                 >
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <Zap size={13} className="text-fantasy-accent shrink-0" />
-                    <span className="text-xs font-semibold uppercase tracking-wider text-gray-200 truncate">
-                      {t('nav.actions_dock', 'Special Actions')}
-                    </span>
-                    {hud.actionsDockCollapsed && isStealthActive && (
-                      <span className="hk-chip hk-chip-accent text-[10px] shrink-0">🥷</span>
-                    )}
-                  </div>
-                  <MotionButton
-                    onClick={() => toggleHudField('actionsDockCollapsed')}
-                    className="hk-icon-btn h-7 min-w-7 text-gray-400 hover:text-gray-100 shrink-0"
-                    aria-expanded={!hud.actionsDockCollapsed}
-                    aria-label={
-                      hud.actionsDockCollapsed
-                        ? t('nav.expand', 'Expand')
-                        : t('nav.collapse', 'Collapse')
-                    }
-                    title={
-                      hud.actionsDockCollapsed
-                        ? t('nav.expand', 'Expand')
-                        : t('nav.collapse', 'Collapse')
-                    }
+                  <div
+                    className={`px-3 py-2 flex items-center justify-between gap-2 ${
+                      !hud.actionsDockCollapsed ? 'border-b border-fantasy-border/25' : ''
+                    }`}
                   >
-                    <ChevronDown
-                      size={14}
-                      className={`transition-transform duration-200 ${
-                        hud.actionsDockCollapsed ? '' : 'rotate-180'
-                      }`}
-                    />
-                  </MotionButton>
-                </div>
-                <CollapsibleSection isOpen={!hud.actionsDockCollapsed}>
-                  <div className="p-2">
-                    <TacticalActionDock
-                      {...dockProps}
-                      onOpenExamine={() => setExamineModalOpen(true)}
-                      onOpenQuickBelt={() => {
-                        setUseItemInitialTarget(null);
-                        setQuickBeltModalOpen(true);
-                      }}
-                      onOpenGiveGift={() => {
-                        setGiveGiftInitialTarget(null);
-                        setGiveGiftModalOpen(true);
-                      }}
-                    />
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <Zap size={13} className="text-fantasy-accent shrink-0" />
+                      <span className="text-xs font-semibold uppercase tracking-wider text-gray-200 truncate">
+                        {t('nav.actions_dock', 'Special Actions')}
+                      </span>
+                      {hud.actionsDockCollapsed && isStealthActive && (
+                        <span className="hk-chip hk-chip-accent text-[10px] shrink-0">🥷</span>
+                      )}
+                    </div>
+                    <MotionButton
+                      onClick={() => toggleHudField('actionsDockCollapsed')}
+                      className="hk-icon-btn h-7 min-w-7 text-gray-400 hover:text-gray-100 shrink-0"
+                      aria-expanded={!hud.actionsDockCollapsed}
+                      aria-label={
+                        hud.actionsDockCollapsed
+                          ? t('nav.expand', 'Expand')
+                          : t('nav.collapse', 'Collapse')
+                      }
+                      title={
+                        hud.actionsDockCollapsed
+                          ? t('nav.expand', 'Expand')
+                          : t('nav.collapse', 'Collapse')
+                      }
+                    >
+                      <ChevronDown
+                        size={14}
+                        className={`transition-transform duration-200 ${
+                          hud.actionsDockCollapsed ? '' : 'rotate-180'
+                        }`}
+                      />
+                    </MotionButton>
                   </div>
-                </CollapsibleSection>
-              </AcrylicPanel>
+                  <CollapsibleSection isOpen={!hud.actionsDockCollapsed}>
+                    <div className="p-2">
+                      <TacticalActionDock
+                        {...dockProps}
+                        onOpenExamine={() => setExamineModalOpen(true)}
+                        onOpenQuickBelt={() => {
+                          setUseItemInitialTarget(null);
+                          setQuickBeltModalOpen(true);
+                        }}
+                        onOpenGiveGift={() => {
+                          setGiveGiftInitialTarget(null);
+                          setGiveGiftModalOpen(true);
+                        }}
+                      />
+                    </div>
+                  </CollapsibleSection>
+                </AcrylicPanel>
+              )}
 
-              <div className="flex-1 min-w-0">
+              <div className={isZenDesktop ? 'w-full max-w-[50rem]' : 'flex-1 min-w-0'}>
                 {renderActionPanel()}
               </div>
             </div>
           </main>
 
           {/* Right Column: Hamburger + Epistemic Watch + NPCs + Latest Outcome/History */}
-          <div className="w-[var(--hk-right-rail-w)] flex flex-col gap-2.5 shrink-0 min-h-0 h-full pointer-events-none">
-            <div className="flex justify-end shrink-0 pointer-events-auto">
-              {renderHamburgerMenu()}
-            </div>
-
-            <div className="flex-1 min-h-0 flex flex-col justify-between gap-2.5">
-              <div className="min-h-0 flex-initial flex flex-col gap-2 pointer-events-auto">
-                <EpistemicWatchStrip
-                  session={session}
-                  collapsed={hud.epistemicCollapsed}
-                  onToggleCollapse={() => toggleHudField('epistemicCollapsed')}
-                />
-                <PresentNpcsCard
-                  session={session}
-                  onSelectContact={handleInspectSceneNpc}
-                  selectedNpcName={inspectedSceneNpc}
-                  onQuickAction={handleAction}
-                  collapsed={hud.npcsCollapsed}
-                  onToggleCollapse={() => toggleHudField('npcsCollapsed')}
-                  className="min-h-0"
-                />
+          {!isZenDesktop && (
+            <div
+              data-testid="desktop-right-rail"
+              className="w-[var(--hk-right-rail-w)] flex flex-col gap-2.5 shrink-0 min-h-0 h-full pointer-events-none"
+            >
+              <div className="flex justify-end shrink-0 pointer-events-auto">
+                {renderHamburgerMenu()}
               </div>
 
-              <div className="min-h-0 shrink-0 flex flex-col justify-end max-h-[42%] pointer-events-auto">
-                <LatestOutcomeCard
-                  session={session}
-                  collapsed={hud.outcomeCollapsed}
-                  onToggleCollapse={() => toggleHudField('outcomeCollapsed')}
-                  onOpenHistory={() => setHistoryModalOpen(true)}
-                  className="max-h-full"
-                />
+              <div className="flex-1 min-h-0 flex flex-col justify-between gap-2.5">
+                <div className="min-h-0 flex-initial flex flex-col gap-2 pointer-events-auto">
+                  <EpistemicWatchStrip
+                    session={session}
+                    collapsed={hud.epistemicCollapsed}
+                    onToggleCollapse={() => toggleHudField('epistemicCollapsed')}
+                  />
+                  <PresentNpcsCard
+                    session={session}
+                    onSelectContact={handleInspectSceneNpc}
+                    selectedNpcName={inspectedSceneNpc}
+                    onQuickAction={handleAction}
+                    collapsed={hud.npcsCollapsed}
+                    onToggleCollapse={() => toggleHudField('npcsCollapsed')}
+                    className="min-h-0"
+                  />
+                </div>
+
+                <div className="min-h-0 shrink-0 flex flex-col justify-end max-h-[42%] pointer-events-auto">
+                  <LatestOutcomeCard
+                    session={session}
+                    collapsed={hud.outcomeCollapsed}
+                    onToggleCollapse={() => toggleHudField('outcomeCollapsed')}
+                    onOpenHistory={() => setHistoryModalOpen(true)}
+                    className="max-h-full"
+                  />
+                </div>
               </div>
             </div>
-          </div>
+          )}
         </div>
       ) : (
         /* TABLET & MOBILE FLOATING HUD (< 1280px) */
@@ -1442,6 +1647,61 @@ const GameView = ({
         setEndSessionConfirmOpen={setEndSessionConfirmOpen}
         endingSessionBusy={endingSessionBusy}
         onConfirmEndSession={handleConfirmEndSession}
+        commandPaletteOpen={commandPaletteOpen}
+        setCommandPaletteOpen={setCommandPaletteOpen}
+        hotkeysModalOpen={hotkeysModalOpen}
+        setHotkeysModalOpen={setHotkeysModalOpen}
+        retryConfirmOpen={retryConfirmOpen}
+        setRetryConfirmOpen={setRetryConfirmOpen}
+        retryingBusy={retryingBusy}
+        onConfirmRetry={handleConfirmRetry}
+        commandPaletteProps={{
+          isSmartphoneAvailable,
+          readingMode,
+          showPercentages: (settings.settings?.show_percentages ?? 1) === 1,
+          zenFocus: Boolean(hud.zenFocus),
+          acrylicMode,
+          onSelectChoice: handleAction,
+          onOpenWorldMap: () => openWorldMap(null),
+          onOpenExamine: () => {
+            if (session?.id) setExamineModalOpen(true);
+          },
+          onOpenPhone: () => {
+            if (isSmartphoneAvailable && !inCombat) setPhoneModalOpen(true);
+          },
+          onOpenSaves: () => setSavesModalOpen(true),
+          onOpenHistory: () => setHistoryModalOpen(true),
+          onOpenInventory: () => openUtilityTabFromShortcut('inventory'),
+          onOpenCodex: () => openUtilityTabFromShortcut('codex'),
+          onOpenQuests: () => openUtilityTabFromShortcut('quests'),
+          onOpenTimeSkip: () => {
+            if (!turnBusy && !inCombat) setTimeSkipModalOpen(true);
+          },
+          onOpenSettings: () => openSettings('preferences'),
+          onOpenHotkeys: () => setHotkeysModalOpen(true),
+          onInspectNpc: handleInspectNpcFromPalette,
+          onOpenLocation: (locName) => openWorldMap(locName),
+          onInspectItem: (item) => {
+            if (!item) return;
+            setTargetItemId(item.id);
+            setTargetItemPulse((prev) => prev + 1);
+            openUtilityTabFromShortcut('inventory');
+          },
+          onInspectSpell: (spellName) => {
+            if (!spellName) return;
+            setTargetSpellName(spellName);
+            setTargetSpellPulse((prev) => prev + 1);
+            openUtilityTabFromShortcut('hero');
+          },
+          onToggleReadingMode: () =>
+            setReadingMode(readingMode === 'scene' ? 'continuous' : 'scene'),
+          onToggleShowPercentages: () => {
+            const cur = (settings.settings?.show_percentages ?? 1) === 1;
+            settings.updateSettings?.({ show_percentages: cur ? 0 : 1 });
+          },
+          onToggleZenFocus: () => setHudField('zenFocus', !hud.zenFocus),
+          onCycleAcrylicMode: cycleAcrylicMode,
+        }}
       />
     </div>
   );

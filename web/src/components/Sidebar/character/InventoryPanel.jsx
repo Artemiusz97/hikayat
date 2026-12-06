@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Shield, Sword, Sparkles, Trash2, BookOpen,
@@ -79,6 +79,9 @@ const InventoryPanel = ({
   onAction = null,
   inCombat = false,
   currentUserId = null,
+  targetItemId = null,
+  targetItemPulse = 0,
+  onConsumeTargetItem = null,
 }) => {
   const { t } = useTranslation();
   const {
@@ -94,6 +97,19 @@ const InventoryPanel = ({
   const [slotPickerItemId, setSlotPickerItemId] = useState(null);
   const [inspectedItemId, setInspectedItemId] = useState(null);
   const [useFeedback, setUseFeedback] = useState(null);
+
+  useEffect(() => {
+    if (!targetItemPulse || targetItemId === null || targetItemId === undefined) return;
+    const match = (items || []).find((it) => it && String(it.id) === String(targetItemId));
+    if (match?.equipped) {
+      setActiveTab('gear');
+    } else {
+      setActiveTab('backpack');
+      setFilterCat('All');
+      setInspectedItemId(targetItemId);
+    }
+    onConsumeTargetItem?.();
+  }, [targetItemPulse, targetItemId, items, onConsumeTargetItem]);
 
   // Extract present NPCs, companions, and nearby enemies for the inline target picker
   const partyCompanions = (session?.party_npcs || [])

@@ -2327,5 +2327,72 @@
   "tab_notify": {
     "turn_ready": "✦ 回合已就绪 — Hikayat",
     "your_turn": "✦ 轮到你了！ — Hikayat"
+  },
+  "lens": {
+    "bar_label": "行动筛选",
+    "all": "全部",
+    "quest": "任务",
+    "social": "社交",
+    "room": "场景与物件",
+    "travel": "移动"
+  },
+  "odds": {
+    "stat_vs_dc": "{{stat}} {{val}} 对比难度 {{dc}}",
+    "stealth_roll": "潜行",
+    "success_chance": "成功率",
+    "crit_success": "大成功",
+    "crit_fail": "大失败"
+  },
+  "zen": {
+    "exit_pill": "退出专注模式 (F)",
+    "enter_menu": "专注阅读模式 (F)",
+    "exit_menu": "退出专注模式 (F)"
+  },
+  "hotkeys": {
+    "title": "键盘快捷键",
+    "subtitle": "高效键盘操作 — 在输入框内输入时自动暂停",
+    "section_choices": "选项与回合流转",
+    "section_panels": "面板与导航",
+    "section_interface": "阅读与界面",
+    "trigger_choice": "触发当前可见的第 1–9 个选项",
+    "focus_custom": "展开并聚焦自定义行动输入框",
+    "recall_drafts": "召回已提交的自定义行动（输入框为空时）",
+    "reroll_turn": "重新生成 / 重试当前回合",
+    "command_palette": "打开命令面板搜索栏",
+    "world_map": "切换世界地图抽屉",
+    "examine": "打开观察 / 情报面板",
+    "phone": "打开手机",
+    "inventory": "切换背包面板",
+    "codex": "切换图鉴百科",
+    "history": "打开回合历史记录",
+    "zen_focus": "切换专注阅读模式",
+    "cheat_sheet": "显示快捷键速查表",
+    "dismiss": "关闭最上层弹窗或浮层",
+    "confirm_retry_title": "重新生成当前回合？",
+    "confirm_retry_msg": "是否放弃当前回合的文本与选项并重新生成？"
+  },
+  "palette": {
+    "aria_label": "命令面板",
+    "menu_label": "命令面板",
+    "search_placeholder": "搜索当前选项、NPC、地点、物品或命令...",
+    "no_matches": "没有匹配的选项、实体或命令。",
+    "footer_nav": "↑↓ 导航 • Enter 执行 • Esc 关闭",
+    "section_choices": "当前选项",
+    "section_navigation": "导航与行动",
+    "section_entities": "当前会话实体",
+    "section_toggles": "快速开关",
+    "camp_rest": "扎营 / 休息 / 跳过时间",
+    "badge_npc": "角色",
+    "badge_location": "地点",
+    "badge_item": "物品",
+    "badge_spell": "法术",
+    "current_location": "当前位置",
+    "switch_continuous": "切换至连续阅读视图",
+    "switch_scene": "切换至当前场景视图",
+    "hide_percentages": "隐藏检定成功率",
+    "show_percentages": "显示检定成功率",
+    "enter_zen": "进入专注阅读模式",
+    "zen_subtitle": "隐藏桌面端左右边栏以沉浸阅读",
+    "cycle_acrylic": "切换亚克力玻璃透明度"
   }
 }

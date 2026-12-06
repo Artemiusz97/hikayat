@@ -2327,5 +2327,72 @@
   "tab_notify": {
     "turn_ready": "✦ Turn Ready — Hikayat",
     "your_turn": "✦ Your Turn! — Hikayat"
+  },
+  "lens": {
+    "bar_label": "Action Filters",
+    "all": "All",
+    "quest": "Quest",
+    "social": "Social",
+    "room": "Room & Props",
+    "travel": "Travel"
+  },
+  "odds": {
+    "stat_vs_dc": "{{stat}} {{val}} vs DC {{dc}}",
+    "stealth_roll": "Stealth",
+    "success_chance": "Success",
+    "crit_success": "Crit Success",
+    "crit_fail": "Crit Fail"
+  },
+  "zen": {
+    "exit_pill": "Exit Focus Mode (F)",
+    "enter_menu": "Focus Reading Mode (F)",
+    "exit_menu": "Exit Focus Mode (F)"
+  },
+  "hotkeys": {
+    "title": "Keyboard Shortcuts",
+    "subtitle": "Fast keyboard ergonomics — automatically paused while typing",
+    "section_choices": "Choices & Turn Flow",
+    "section_panels": "Panels & Navigation",
+    "section_interface": "Reading & Interface",
+    "trigger_choice": "Select visible choice 1–9",
+    "focus_custom": "Focus custom action input",
+    "recall_drafts": "Recall submitted custom actions (when input empty)",
+    "reroll_turn": "Re-roll / retry current turn",
+    "command_palette": "Open Command Palette Omnibar",
+    "world_map": "Toggle World Map drawer",
+    "examine": "Open Examine / Intel",
+    "phone": "Open Smartphone",
+    "inventory": "Toggle Inventory",
+    "codex": "Toggle Codex",
+    "history": "Open Turn History",
+    "zen_focus": "Toggle Zen Reading Focus Mode",
+    "cheat_sheet": "Show Keyboard Shortcuts",
+    "dismiss": "Close top modal or overlay",
+    "confirm_retry_title": "Re-roll Current Turn?",
+    "confirm_retry_msg": "Discard the current turn narration and choices and generate a new version?"
+  },
+  "palette": {
+    "aria_label": "Command Palette",
+    "menu_label": "Command Palette",
+    "search_placeholder": "Search choices, NPCs, locations, items, commands...",
+    "no_matches": "No matching choices, entities, or commands.",
+    "footer_nav": "↑↓ Navigate • Enter Select • Esc Close",
+    "section_choices": "Current Choices",
+    "section_navigation": "Navigation & Actions",
+    "section_entities": "Live Session Entities",
+    "section_toggles": "Quick Toggles",
+    "camp_rest": "Camp / Rest / Skip Time",
+    "badge_npc": "NPC",
+    "badge_location": "Location",
+    "badge_item": "Item",
+    "badge_spell": "Spell",
+    "current_location": "Current Location",
+    "switch_continuous": "Switch to Continuous Reading Feed",
+    "switch_scene": "Switch to Current Scene View",
+    "hide_percentages": "Hide Skill Check Percentages",
+    "show_percentages": "Show Skill Check Percentages",
+    "enter_zen": "Enter Zen Reading Focus Mode",
+    "zen_subtitle": "Hide desktop side rails for distraction-free reading",
+    "cycle_acrylic": "Cycle Acrylic Glass Mode"
   }
 }

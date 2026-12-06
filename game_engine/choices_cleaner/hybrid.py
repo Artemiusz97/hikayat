@@ -13,7 +13,7 @@ from .ordering import (
     order_choices_canonically,
 )
 from .pipeline import clean_choices_impl
-from .stems import _strip_leading_emojis, deduplicate_redundant_choices
+from .stems import _strip_leading_emojis, deduplicate_redundant_choices, truncate_choice_label
 
 
 def _to_choice_dict(item: Any, default_stat: str = "NONE", default_req: int = 0) -> dict:
@@ -663,7 +663,7 @@ def _build_hybrid_turn_choices_impl(
             if tagged_fb:
                 for tc in tagged_fb:
                     if isinstance(tc, dict) and tc.get("label"):
-                        tc["label"] = _strip_leading_emojis(tc["label"])[:190]
+                        tc["label"] = truncate_choice_label(_strip_leading_emojis(tc["label"]))
                 cleaned = deduplicate_redundant_choices(tagged_fb)
         except Exception:
             pass

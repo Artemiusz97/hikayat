@@ -601,6 +601,38 @@ def deduplicate_redundant_choices(
     return deduped
 
 
+MAX_CHOICE_LABEL_LEN = 320
+MAX_CHOICE_PIPELINE_INPUT = 40
+MAX_SCALED_OPEN_CHOICES = 40
+
+
+def truncate_choice_label(label: str, max_len: int = MAX_CHOICE_LABEL_LEN) -> str:
+    """Truncate a choice label on a word boundary with an ellipsis, never chopping mid-word."""
+    text = str(label or "").strip()
+    if max_len <= 0 or not text:
+        return ""
+    if len(text) <= max_len:
+        return text
+    if max_len == 1:
+        return "…"
+
+    budget = max_len - 1
+    if text[budget].isspace():
+        clipped = text[:budget].rstrip()
+    else:
+        prefix = text[:budget]
+        last_space = prefix.rfind(" ")
+        if last_space >= max(1, int(budget * 0.4)):
+            clipped = prefix[:last_space].rstrip()
+        else:
+            clipped = prefix.rstrip()
+
+    trimmed = clipped.rstrip(" ,;:-—–")
+    if not trimmed:
+        trimmed = clipped
+    return f"{trimmed}…"
+
+
 def _get_effective_first_name(name: str) -> str:
     tokens = [t.strip(".,'\"") for t in str(name).lower().split() if t.strip(".,'\"")]
     if not tokens:

@@ -64,20 +64,15 @@ def calculate_hazard_damage(requirement: int, tier: str, max_hp: int) -> int:
     return max(1, int(min(base_dmg, cap)))
 
 
-def resolve_check(stat_value: int, requirement: int = None, luck: int = 3, check_mode: str = "off", **kwargs) -> CheckResult:
-    if requirement is None:
-        requirement = kwargs.get("dc", 10)
-    requirement = int(requirement)
-    if check_mode == "always_success":
-        return CheckResult(MAX_CHANCE, 50.0, "success", "Success", True, requirement=requirement)
-    if check_mode == "always_fail":
-        return CheckResult(MIN_CHANCE, 50.0, "fail", "Failure", False, requirement=requirement)
+def compute_crit_odds(chance: int, luck: int = 3, check_mode: str = "off") -> tuple[float, float]:
+    """Deterministically compute (crit_success_pct, crit_fail_pct) using Luck + threshold rules."""
+    if check_mode in ("always_success", "always_fail"):
+        return 0.0, 0.0
     if check_mode == "always_crit_success":
-        return CheckResult(MAX_CHANCE, 99.0, "crit_success", "Critical Success", True, requirement=requirement)
+        return 100.0, 0.0
     if check_mode == "always_crit_fail":
-        return CheckResult(MIN_CHANCE, 1.0, "crit_fail", "Critical Failure", False, requirement=requirement)
+        return 0.0, 100.0
 
-    chance = success_chance(stat_value, requirement)
     crit_success_pct, crit_fail_pct = crit_chances(luck)
 
     # Threshold rules for critical failure / success chances:
@@ -94,6 +89,25 @@ def resolve_check(stat_value: int, requirement: int = None, luck: int = 3, check
     # 4. Success rate <= 5%: High chance for critical failure.
     if chance <= 5:
         crit_fail_pct = min(50.0, crit_fail_pct * HIGH_CRIT_MULTIPLIER)
+
+    return float(crit_success_pct), float(crit_fail_pct)
+
+
+def resolve_check(stat_value: int, requirement: int = None, luck: int = 3, check_mode: str = "off", **kwargs) -> CheckResult:
+    if requirement is None:
+        requirement = kwargs.get("dc", 10)
+    requirement = int(requirement)
+    if check_mode == "always_success":
+        return CheckResult(MAX_CHANCE, 50.0, "success", "Success", True, requirement=requirement)
+    if check_mode == "always_fail":
+        return CheckResult(MIN_CHANCE, 50.0, "fail", "Failure", False, requirement=requirement)
+    if check_mode == "always_crit_success":
+        return CheckResult(MAX_CHANCE, 99.0, "crit_success", "Critical Success", True, requirement=requirement)
+    if check_mode == "always_crit_fail":
+        return CheckResult(MIN_CHANCE, 1.0, "crit_fail", "Critical Failure", False, requirement=requirement)
+
+    chance = success_chance(stat_value, requirement)
+    crit_success_pct, crit_fail_pct = compute_crit_odds(chance, luck)
 
     roll = random.uniform(0, 100)
 

@@ -15,6 +15,8 @@ const QuickBeltPopover = lazy(() => import('../components/Modals/QuickBeltPopove
 const GiveGiftModal = lazy(() => import('../components/Modals/GiveGiftModal'));
 const ExamineModal = lazy(() => import('../components/Modals/ExamineModal'));
 const EntityContractsModal = lazy(() => import('../components/Modals/EntityContractsModal'));
+const CommandPaletteModal = lazy(() => import('../components/Modals/CommandPaletteModal'));
+const HotkeysCheatSheetModal = lazy(() => import('../components/Modals/HotkeysCheatSheetModal'));
 
 const GameViewModals = ({
   session,
@@ -77,6 +79,15 @@ const GameViewModals = ({
   setEndSessionConfirmOpen,
   endingSessionBusy,
   onConfirmEndSession,
+  commandPaletteOpen = false,
+  setCommandPaletteOpen = null,
+  hotkeysModalOpen = false,
+  setHotkeysModalOpen = null,
+  retryConfirmOpen = false,
+  setRetryConfirmOpen = null,
+  retryingBusy = false,
+  onConfirmRetry = null,
+  commandPaletteProps = null,
 }) => {
   const { t } = useTranslation();
 
@@ -331,6 +342,42 @@ const GameViewModals = ({
         }
         confirmLabel={t('coop.leave_coop', 'Leave Co-op')}
       />
+
+      <ConfirmDialog
+        isOpen={Boolean(retryConfirmOpen)}
+        onClose={() => setRetryConfirmOpen?.(false)}
+        onConfirm={onConfirmRetry}
+        busy={retryingBusy}
+        tone="warn"
+        title={t('hotkeys.confirm_retry_title', 'Re-roll Current Turn?')}
+        message={t(
+          'hotkeys.confirm_retry_msg',
+          'Discard the current turn narration and choices and generate a new version?'
+        )}
+        confirmLabel={t('actions.reroll', 'Re-roll')}
+      />
+
+      <LazyMount open={commandPaletteOpen}>
+        <CommandPaletteModal
+          isOpen={commandPaletteOpen}
+          onClose={() => setCommandPaletteOpen?.(false)}
+          session={session}
+          character={character}
+          inventory={inventory}
+          codex={codex}
+          inCombat={inCombat}
+          waitingForParty={waitingForParty}
+          processingTurn={processingTurn}
+          {...(commandPaletteProps || {})}
+        />
+      </LazyMount>
+
+      <LazyMount open={hotkeysModalOpen}>
+        <HotkeysCheatSheetModal
+          isOpen={hotkeysModalOpen}
+          onClose={() => setHotkeysModalOpen?.(false)}
+        />
+      </LazyMount>
     </>
   );
 };

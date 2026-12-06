@@ -24,6 +24,7 @@ from .inventory_rules import (
 )
 from .stems import (
     DEFAULT_STAT_FALLBACK_LABELS,
+    MAX_CHOICE_PIPELINE_INPUT,
     _RECRUIT_CHOICE_KEYWORDS,
     _get_effective_first_name,
     _is_generic_examine_choice,
@@ -31,6 +32,7 @@ from .stems import (
     _strip_leading_emojis,
     _strip_wrapping_quotes,
     deduplicate_redundant_choices,
+    truncate_choice_label,
 )
 
 _ABSENT_TOKEN_STOPWORDS = frozenset({
@@ -113,6 +115,7 @@ _PRESERVED_EXTRA_CHOICE_KEYS = (
     "target_prop_slug",
     "prop_action",
     "_tactical_cover_choice",
+    "action_lens",
 )
 
 
@@ -158,7 +161,7 @@ def _parse_and_normalize_raw_choices(
 
     cleaned: list[dict] = []
     if isinstance(choices, list):
-        for c in choices[:25]:
+        for c in choices[:MAX_CHOICE_PIPELINE_INPUT]:
             if isinstance(c, str):
                 label_str = _strip_leading_choice_stat_prefix(
                     game_engine.sanitize_internal_tags_and_raw_stats(str(c).strip()).strip()
@@ -432,7 +435,7 @@ def _parse_and_normalize_raw_choices(
             safe_mp_cost = max(0, min(250, mp_cost)) if _has_legit_mp_mechanic else 0
 
             entry_dict = {
-                "label": clean_label_str[:190],
+                "label": truncate_choice_label(clean_label_str),
                 "stat": stat,
                 "requirement": max(0, min(20, requirement)),
                 "mp_cost": safe_mp_cost,
@@ -1362,7 +1365,7 @@ def _finalize_post_enrichment_filters(
             if tagged:
                 for tc in tagged:
                     if isinstance(tc, dict) and tc.get("label"):
-                        tc["label"] = _strip_leading_emojis(tc["label"])[:190]
+                        tc["label"] = truncate_choice_label(_strip_leading_emojis(tc["label"]))
                 cleaned = deduplicate_redundant_choices(tagged, ignore_names=dedup_ignore_names)
         except Exception:
             pass

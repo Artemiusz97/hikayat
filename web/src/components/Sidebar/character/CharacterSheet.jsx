@@ -261,6 +261,9 @@ const CharacterSheet = ({
   onCastSpell,
   onRefreshCharacter = null,
   processingTurn,
+  targetSpellName = null,
+  targetSpellPulse = 0,
+  onConsumeTargetSpell = null,
 }) => {
   const { t } = useTranslation();
   const [allocating, setAllocating] = useState(null);
@@ -274,6 +277,20 @@ const CharacterSheet = ({
   const [specialOpen, setSpecialOpen] = useState(true);
   const [combatStatsOpen, setCombatStatsOpen] = useState(true);
   const [skillsOpen, setSkillsOpen] = useState(true);
+  const [highlightedSpellKey, setHighlightedSpellKey] = useState(null);
+  const spellCardRefs = useRef({});
+
+  useEffect(() => {
+    if (!targetSpellPulse || !targetSpellName) return;
+    setSkillsOpen(true);
+    const needle = String(targetSpellName).trim().toLowerCase();
+    setHighlightedSpellKey(needle);
+    onConsumeTargetSpell?.();
+    const frame = requestAnimationFrame(() => {
+      spellCardRefs.current[needle]?.scrollIntoView?.({ block: 'nearest' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [targetSpellPulse, targetSpellName, onConsumeTargetSpell]);
 
   const isMale = isMaleGender(character?.gender);
   const isFemale = isFemaleGender(character?.gender);
@@ -776,10 +793,19 @@ const CharacterSheet = ({
               {character.learned_spells.map((sp, idx) => {
                 const mpCost = Number(sp.mp_cost || 0);
                 const canAffordMp = (character.mp ?? 0) >= mpCost;
+                const spKey = String(sp.name || '').trim().toLowerCase();
+                const isSpellHighlighted = highlightedSpellKey && highlightedSpellKey === spKey;
                 return (
                   <div
                     key={sp.id || idx}
-                    className="bg-black/60 border border-indigo-900/60 rounded-lg p-2.5 flex flex-col gap-1 shadow-sm"
+                    ref={(el) => {
+                      if (spKey) spellCardRefs.current[spKey] = el;
+                    }}
+                    className={`rounded-lg p-2.5 flex flex-col gap-1 shadow-sm border transition-colors ${
+                      isSpellHighlighted
+                        ? 'bg-indigo-950/75 border-fantasy-accent ring-1 ring-fantasy-accent/60'
+                        : 'bg-black/60 border-indigo-900/60'
+                    }`}
                   >
                     <div className="flex items-center justify-between gap-1.5">
                       <span className="text-[13px] font-bold text-indigo-200 truncate">{sp.name}</span>

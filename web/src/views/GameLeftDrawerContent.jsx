@@ -50,6 +50,12 @@ const GameLeftDrawerContent = ({
   targetContactPulse,
   setTargetContactPulse,
   handleConsumeTargetContact,
+  targetItemId = null,
+  targetItemPulse = 0,
+  onConsumeTargetItem = null,
+  targetSpellName = null,
+  targetSpellPulse = 0,
+  onConsumeTargetSpell = null,
 }) => {
   const { t } = useTranslation();
 
@@ -115,6 +121,9 @@ const GameLeftDrawerContent = ({
             onAction={handleAction}
             inCombat={inCombat}
             currentUserId={user?.user_id}
+            targetItemId={targetItemId}
+            targetItemPulse={targetItemPulse}
+            onConsumeTargetItem={onConsumeTargetItem}
           />
         );
       case 'party':
@@ -203,6 +212,9 @@ const GameLeftDrawerContent = ({
             onCastSpell={handleCastSpell}
             onRefreshCharacter={refreshCharacter}
             processingTurn={processingTurn}
+            targetSpellName={targetSpellName}
+            targetSpellPulse={targetSpellPulse}
+            onConsumeTargetSpell={onConsumeTargetSpell}
           />
         );
     }

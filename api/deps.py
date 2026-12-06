@@ -300,6 +300,162 @@ def serializable_action(action: dict) -> dict:
 _serializable_action = serializable_action
 
 
+_VALID_ACTION_LENSES = frozenset({"quest", "social", "room", "travel", "general"})
+
+
+def infer_choice_action_lens(choice: dict[str, Any]) -> str:
+    """Deterministically classify a non-combat choice into a UI action lens."""
+    if not isinstance(choice, dict):
+        return "general"
+
+    lbl = str(choice.get("label") or choice.get("text") or choice.get("action") or "").strip()
+    lbl_low = lbl.lower()
+    intent_low = str(choice.get("intent") or "").strip().lower()
+    sub_intent_low = str(choice.get("sub_intent") or "").strip().lower()
+    quest_icon = str(choice.get("quest_icon") or "").strip()
+    skill_emoji = str(choice.get("skill_emoji") or "").strip()
+    qid = str(choice.get("quest_id") or "").strip()
+
+    is_board_browse = any(
+        b in lbl_low
+        for b in ("contract board", "notice board", "bounty board", "bulletin board", "quest board")
+    )
+    if (
+        choice.get("is_quest_action")
+        or choice.get("is_story_quest")
+        or choice.get("is_climax_action")
+        or choice.get("_python_verified_quest")
+        or choice.get("_quest_dialogue_handoff")
+        or choice.get("_active_quest_inquiry")
+        or choice.get("clue_pair_ids")
+        or choice.get("incursion_action")
+        or choice.get("site_action")
+        or quest_icon in ("⚡", "⭐", "🎯", "💌")
+        or sub_intent_low == "deduce_clues"
+        or intent_low in ("investigate_clue", "anomalous_incursion_action", "anomalous_site_action")
+        or (bool(qid) and not is_board_browse)
+    ):
+        return "quest"
+
+    if (
+        choice.get("target_prop_slug")
+        or choice.get("prop_action")
+        or choice.get("_tactical_cover_choice")
+        or choice.get("pickup_item_name")
+        or choice.get("_access_barrier")
+        or sub_intent_low in ("pickup_item", "step_out_cover", "hide", "search_prop", "move_to_prop", "redress")
+        or intent_low in ("area_scout", "stealth_covert", "rest_sleep")
+        or any(
+            kw in lbl_low
+            for kw in (
+                "pick up ",
+                "search ",
+                "inspect ",
+                "examine ",
+                "take cover",
+                "step out",
+                "look around",
+                "observe ",
+                "redress",
+                "put down what you are carrying",
+                "sleep ",
+                "camp ",
+                "rest ",
+                "lockpick",
+                "pick the lock",
+            )
+        )
+    ):
+        return "room"
+
+    if (
+        intent_low in ("movement", "fast_travel")
+        or bool(choice.get("target_node_id"))
+        or bool(choice.get("target_location"))
+        or bool(choice.get("target_realm_id"))
+        or skill_emoji == "🚶"
+        or any(
+            kw in lbl_low
+            for kw in (
+                "travel ",
+                "head to ",
+                "head toward ",
+                "head for ",
+                "walk to ",
+                "walk toward ",
+                "go to ",
+                "return to ",
+                "step through",
+                "enter the",
+                "leave the",
+                "depart ",
+                "journey ",
+                "udaj się",
+                "idź do",
+                "pergi ke",
+                "menuju ke",
+                "前往",
+                "去往",
+                "gehe zu",
+                "gehe nach",
+                "reise ",
+            )
+        )
+    ):
+        return "travel"
+
+    if (
+        choice.get("_npc_speak_choice")
+        or choice.get("target_npc")
+        or choice.get("ends_dialogue")
+        or choice.get("dismisses_npc")
+        or choice.get("_pinned_dialogue_exit")
+        or choice.get("_privacy_nudge")
+        or choice.get("is_privacy_nudge")
+        or choice.get("_convince_stay")
+        or choice.get("_intimate_scene_choice")
+        or intent_low
+        in (
+            "dialogue_init",
+            "dialogue_turn",
+            "dialogue_exit",
+            "dialogue",
+            "social_interaction",
+            "flirt",
+            "gift_offer",
+            "phone_contact_exchange",
+            "party_recruit",
+            "join_activity",
+            "epistemic_containment",
+        )
+        or any(
+            kw in lbl_low
+            for kw in (
+                "speak with",
+                "talk to",
+                "talk with",
+                "ask ",
+                "greet ",
+                "chat ",
+                "flirt",
+                "compliment",
+                "tease",
+                "banter",
+                "comfort ",
+                "reassure ",
+                "confront ",
+                "negotiate",
+                "excuse yourself",
+                "say goodbye",
+                "inquire about",
+            )
+        )
+    ):
+        return "social"
+
+    return "general"
+
+
 def enrich_choices_with_odds(
     choices: list,
     user_id: int,
@@ -309,7 +465,7 @@ def enrich_choices_with_odds(
     user_settings: dict | None = None,
     inv: list | None = None,
 ) -> list:
-    """Enriches scene choices with calculated success_pct, chance, and action icons."""
+    """Enriches scene choices with calculated success_pct, chance, odds_breakdown, action_lens, and action icons."""
     from game_engine import (
         get_choice_quest_icon as _get_choice_quest_icon,
         get_choice_skill_emoji as _get_choice_skill_emoji,
@@ -328,6 +484,14 @@ def enrich_choices_with_odds(
     if inv is None and char and choices and isinstance(session, dict):
         inv = db.get_inventory(user_id, char=char) or []
 
+    luck_val = 1
+    if isinstance(char, dict):
+        luck_col = db.STAT_COLUMN.get("LUK", "luk")
+        try:
+            luck_val = int(char.get(luck_col, char.get("luk", 1)) or 1)
+        except (TypeError, ValueError):
+            luck_val = 1
+
     enriched = []
     for c in (choices or []):
         if not isinstance(c, dict):
@@ -342,8 +506,10 @@ def enrich_choices_with_odds(
 
         if char:
             stat_val = char.get(db.STAT_COLUMN.get(stat, "str_"), 1)
-            if stat in ("NONE", "FREE", "ITEM") or req_int <= 0:
+            is_free_choice = stat in ("NONE", "FREE", "ITEM") or req_int <= 0
+            if is_free_choice:
                 pct = 100
+                choice_copy.pop("odds_breakdown", None)
             else:
                 stealth_pct = (
                     compute_choice_stealth_odds(
@@ -356,12 +522,32 @@ def enrich_choices_with_odds(
                     if isinstance(session, dict) and check_mode in ("off", "", None)
                     else None
                 )
-                if stealth_pct is not None:
+                is_stealth_odds = stealth_pct is not None
+                if is_stealth_odds:
                     pct = int(stealth_pct)
-                    stat_val = char.get("agi_", stat_val)
+                    agi_col = db.STAT_COLUMN.get("AGI", "agi")
+                    stat_val = char.get(agi_col, char.get("agi_", stat_val))
                 else:
                     rate = skill_check.success_chance(stat_val, req_int, check_mode=check_mode)
                     pct = int(round(rate))
+
+                crit_succ_pct, crit_fail_pct = skill_check.compute_crit_odds(
+                    pct, luck_val, check_mode=check_mode
+                )
+                try:
+                    stat_num = int(stat_val or 0)
+                except (TypeError, ValueError):
+                    stat_num = 0
+                choice_copy["odds_breakdown"] = {
+                    "stat": "AGI" if is_stealth_odds else stat,
+                    "stat_value": stat_num,
+                    "requirement": req_int,
+                    "chance": pct,
+                    "crit_success_pct": round(float(crit_succ_pct), 1),
+                    "crit_fail_pct": round(float(crit_fail_pct), 1),
+                    "is_stealth": is_stealth_odds,
+                    "stealth_pct": int(stealth_pct) if is_stealth_odds else None,
+                }
             choice_copy["success_pct"] = pct
             choice_copy["chance"] = pct
             choice_copy["stat_val"] = stat_val
@@ -369,6 +555,12 @@ def enrich_choices_with_odds(
         choice_copy["quest_icon"] = _get_choice_quest_icon(choice_copy)
         choice_copy["skill_emoji"] = _get_choice_skill_emoji(choice_copy)
         choice_copy["emoji"] = _get_choice_emoji(choice_copy)
+        existing_lens = str(choice_copy.get("action_lens") or "").strip().lower()
+        choice_copy["action_lens"] = (
+            existing_lens
+            if existing_lens in _VALID_ACTION_LENSES
+            else infer_choice_action_lens(choice_copy)
+        )
         enriched.append(choice_copy)
     return enriched
 

@@ -92,6 +92,7 @@ const DEFAULT_HUD = {
   npcsCollapsed: false,
   outcomeCollapsed: false,
   epistemicCollapsed: false,
+  zenFocus: false,
 };
 
 const DEFAULT_PREFS = {
@@ -222,6 +223,7 @@ export const readStoredPrefs = () => {
         npcsCollapsed: Boolean(rawHud.npcsCollapsed),
         outcomeCollapsed: Boolean(rawHud.outcomeCollapsed),
         epistemicCollapsed: Boolean(rawHud.epistemicCollapsed),
+        zenFocus: Boolean(rawHud.zenFocus),
       },
       phone,
     };

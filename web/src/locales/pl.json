@@ -2327,5 +2327,72 @@
   "tab_notify": {
     "turn_ready": "✦ Tura gotowa — Hikayat",
     "your_turn": "✦ Twoja tura! — Hikayat"
+  },
+  "lens": {
+    "bar_label": "Filtry akcji",
+    "all": "Wszystkie",
+    "quest": "Zadania",
+    "social": "Rozmowy",
+    "room": "Otoczenie",
+    "travel": "Podróż"
+  },
+  "odds": {
+    "stat_vs_dc": "{{stat}} {{val}} vs PT {{dc}}",
+    "stealth_roll": "Skradanie",
+    "success_chance": "Sukces",
+    "crit_success": "Kryt. sukces",
+    "crit_fail": "Kryt. porażka"
+  },
+  "zen": {
+    "exit_pill": "Wyjdź z trybu skupienia (F)",
+    "enter_menu": "Tryb skupienia czytania (F)",
+    "exit_menu": "Wyjdź z trybu skupienia (F)"
+  },
+  "hotkeys": {
+    "title": "Skróty klawiszowe",
+    "subtitle": "Szybka obsługa klawiaturą — wstrzymywana podczas pisania",
+    "section_choices": "Wybory i przebieg tury",
+    "section_panels": "Panele i nawigacja",
+    "section_interface": "Czytanie i interfejs",
+    "trigger_choice": "Wybierz widoczną opcję 1–9",
+    "focus_custom": "Aktywuj pole własnej akcji",
+    "recall_drafts": "Przywołaj poprzednie własne akcje (gdy pole jest puste)",
+    "reroll_turn": "Ponów / przerzuć bieżącą turę",
+    "command_palette": "Otwórz paletę poleceń",
+    "world_map": "Przełącz mapę świata",
+    "examine": "Otwórz zwiad / badanie otoczenia",
+    "phone": "Otwórz smartfon",
+    "inventory": "Przełącz ekwipunek",
+    "codex": "Przełącz kodeks",
+    "history": "Otwórz historię tur",
+    "zen_focus": "Przełącz tryb skupienia Zen",
+    "cheat_sheet": "Pokaż skróty klawiszowe",
+    "dismiss": "Zamknij górne okno lub nakładkę",
+    "confirm_retry_title": "Przerzucić bieżącą turę?",
+    "confirm_retry_msg": "Odrzucić bieżącą narrację oraz opcje tej tury i wygenerować nową wersję?"
+  },
+  "palette": {
+    "aria_label": "Paleta poleceń",
+    "menu_label": "Paleta poleceń",
+    "search_placeholder": "Szukaj opcji, postaci, miejsc, przedmiotów, poleceń...",
+    "no_matches": "Brak pasujących opcji, wpisów ani poleceń.",
+    "footer_nav": "↑↓ Nawigacja • Enter Wybierz • Esc Zamknij",
+    "section_choices": "Bieżące opcje",
+    "section_navigation": "Nawigacja i akcje",
+    "section_entities": "Elementy bieżącej sesji",
+    "section_toggles": "Szybkie przełączniki",
+    "camp_rest": "Obóz / Odpoczynek / Przewiń czas",
+    "badge_npc": "NPC",
+    "badge_location": "Miejsce",
+    "badge_item": "Przedmiot",
+    "badge_spell": "Zaklęcie",
+    "current_location": "Bieżąca lokacja",
+    "switch_continuous": "Przełącz na ciągły zapis fabuły",
+    "switch_scene": "Przełącz na widok bieżącej sceny",
+    "hide_percentages": "Ukryj procenty szans testów",
+    "show_percentages": "Pokaż procenty szans testów",
+    "enter_zen": "Włącz tryb skupienia czytania Zen",
+    "zen_subtitle": "Ukryj boczne panele na komputerze, aby skupić się na tekście",
+    "cycle_acrylic": "Zmień tryb szkła akrylowego"
   }
 }

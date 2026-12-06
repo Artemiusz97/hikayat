@@ -2327,5 +2327,72 @@
   "tab_notify": {
     "turn_ready": "✦ Giliran Sedia — Hikayat",
     "your_turn": "✦ Giliran Anda! — Hikayat"
+  },
+  "lens": {
+    "bar_label": "Penapis Tindakan",
+    "all": "Semua",
+    "quest": "Misi",
+    "social": "Sosial",
+    "room": "Bilik & Objek",
+    "travel": "Perjalanan"
+  },
+  "odds": {
+    "stat_vs_dc": "{{stat}} {{val}} lwn DC {{dc}}",
+    "stealth_roll": "Senyap",
+    "success_chance": "Berjaya",
+    "crit_success": "Kejayaan Kritikal",
+    "crit_fail": "Kegagalan Kritikal"
+  },
+  "zen": {
+    "exit_pill": "Keluar Mod Fokus (F)",
+    "enter_menu": "Mod Fokus Bacaan (F)",
+    "exit_menu": "Keluar Mod Fokus (F)"
+  },
+  "hotkeys": {
+    "title": "Pintasan Papan Kekunci",
+    "subtitle": "Kawalan papan kekunci pantas — dijeda automatik semasa menaip",
+    "section_choices": "Pilihan & Aliran Giliran",
+    "section_panels": "Panel & Navigasi",
+    "section_interface": "Bacaan & Antara Muka",
+    "trigger_choice": "Pilih tindakan kelihatan 1–9",
+    "focus_custom": "Fokus input tindakan tersuai",
+    "recall_drafts": "Panggil semula tindakan tersuai terdahulu (bila input kosong)",
+    "reroll_turn": "Jana semula / cuba lagi giliran semasa",
+    "command_palette": "Buka Palet Perintah",
+    "world_map": "Togol laci Peta Dunia",
+    "examine": "Buka Periksa / Intel",
+    "phone": "Buka Telefon Pintar",
+    "inventory": "Togol Inventori",
+    "codex": "Togol Kodeks",
+    "history": "Buka Sejarah Giliran",
+    "zen_focus": "Togol Mod Fokus Bacaan Zen",
+    "cheat_sheet": "Tunjuk Pintasan Papan Kekunci",
+    "dismiss": "Tutup dialog atau lapisan atas",
+    "confirm_retry_title": "Jana Semula Giliran Semasa?",
+    "confirm_retry_msg": "Buang naratif serta pilihan giliran semasa dan jana versi baharu?"
+  },
+  "palette": {
+    "aria_label": "Palet Perintah",
+    "menu_label": "Palet Perintah",
+    "search_placeholder": "Cari pilihan, NPC, lokasi, item, perintah...",
+    "no_matches": "Tiada pilihan, entiti atau perintah yang sepadan.",
+    "footer_nav": "↑↓ Navigasi • Enter Pilih • Esc Tutup",
+    "section_choices": "Pilihan Semasa",
+    "section_navigation": "Navigasi & Tindakan",
+    "section_entities": "Entiti Sesi Langsung",
+    "section_toggles": "Togol Pantas",
+    "camp_rest": "Kemah / Rehat / Langkau Masa",
+    "badge_npc": "NPC",
+    "badge_location": "Lokasi",
+    "badge_item": "Item",
+    "badge_spell": "Sihir",
+    "current_location": "Lokasi Semasa",
+    "switch_continuous": "Tukar ke Suapan Bacaan Berterusan",
+    "switch_scene": "Tukar ke Paparan Babak Semasa",
+    "hide_percentages": "Sembunyikan Peratusan Ujian Kemahiran",
+    "show_percentages": "Tunjukkan Peratusan Ujian Kemahiran",
+    "enter_zen": "Masuk Mod Fokus Bacaan Zen",
+    "zen_subtitle": "Sembunyikan panel sisi desktop untuk bacaan tanpa gangguan",
+    "cycle_acrylic": "Tukar Mod Kaca Akrilik"
   }
 }

@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Send, Lock, Zap, RefreshCw, ChevronDown, Smartphone, PenLine, X, Loader2, Crosshair, Shield, MessageCircle } from 'lucide-react';
 import { apiCall } from '../../api/client';
 import { AcrylicPanel, CollapsibleSection, MotionButton } from '../Common/MotionPrimitives';
 import { resolvePlayerRoomAnchor } from '../../utils/roomAnchor';
 import { resolveDialoguePartnerList } from '../../utils/npcProfile';
+import { useCustomActionDraft } from '../../hooks/useCustomActionDraft';
+import { ACTION_LENS_TABS, resolveChoiceActionLens } from './actionLens';
+import OddsBreakdownBadge from './OddsBreakdownBadge';
 
 const STAT_EMOJI = {
   STR: '💪',
@@ -316,17 +319,19 @@ const detectMerchantAvailableClient = (session, inCombat) => {
   return { available: isAvailable, label, closedVisible: false, closedMessage: '' };
 };
 
-const getOddsBadgeClass = (pct) => {
-  if (pct > 70) {
-    return 'text-emerald-300 bg-emerald-950/60 border-emerald-700/50';
-  }
-  if (pct < 40) {
-    return 'text-rose-300 bg-rose-950/60 border-rose-700/50';
-  }
-  return 'text-amber-300 bg-amber-950/60 border-amber-700/50';
-};
+const EMPTY_DECK_SPELLS = [];
+const DEFAULT_DECK_ATTACKS = [
+  { label: '⚔️ Standard Strike', stat: 'STR', chance: 75, description: 'Reliable melee/weapon attack.' },
+  { label: '💥 Heavy Power Blow', stat: 'STR', chance: 55, description: 'High-impact strike with extra damage.' },
+  { label: '🗡️ Precision Vital Strike', stat: 'AGI', chance: 65, description: 'Aim for weak points.' },
+];
+const DEFAULT_DECK_TACTICS = [
+  { label: '🛡️ Defensive Stance', stat: 'END', chance: 85, description: 'Brace against incoming attacks.' },
+  { label: '👁️ Analyze Weakness', stat: 'PER', chance: 75, description: 'Study enemy patterns for tactical advantage.' },
+  { label: '💨 Evasive Feint', stat: 'AGI', chance: 70, description: 'Outmaneuver and reposition.' },
+];
 
-const ActionPanel = ({
+const ActionPanel = forwardRef(({
   choices,
   session,
   currentUserId = null,
@@ -354,13 +359,19 @@ const ActionPanel = ({
   prefillActionText = '',
   prefillActionPulse = 0,
   onConsumePrefillAction = null,
-}) => {
+}, ref) => {
   const { t } = useTranslation();
-  const [customAction, setCustomAction] = useState('');
+  const {
+    value: customAction,
+    setValue: setCustomAction,
+    commitSubmitted,
+    handleKeyDown: handleCustomKeyDown,
+  } = useCustomActionDraft(session?.id);
   const customInputRef = useRef(null);
   const prefillFocusFrameRef = useRef(null);
   const [combatTab, setCombatTab] = useState('attacks'); // 'attacks' | 'spells' | 'tactics' | 'choices'
   const combatTabRefs = useRef({});
+  const [activeLens, setActiveLens] = useState('all');
   const [isChoicesCollapsed, setIsChoicesCollapsed] = useState(false);
   const [isCustomCollapsed, setIsCustomCollapsed] = useState(false);
 
@@ -370,6 +381,10 @@ const ActionPanel = ({
       prefillFocusFrameRef.current = null;
     }
   }, []);
+
+  useEffect(() => {
+    setActiveLens('all');
+  }, [session?.id, session?.turn_count]);
 
   useEffect(() => {
     if (prefillActionPulse > 0 && prefillActionText) {
@@ -384,7 +399,7 @@ const ActionPanel = ({
         }
       });
     }
-  }, [prefillActionPulse, prefillActionText, onConsumePrefillAction]);
+  }, [prefillActionPulse, prefillActionText, onConsumePrefillAction, setCustomAction]);
   const [reloading, setReloading] = useState(false);
   const [reloadError, setReloadError] = useState(null);
   const isCollapsed = collapsed !== undefined ? collapsed : isChoicesCollapsed;
@@ -447,18 +462,13 @@ const ActionPanel = ({
     inCombat
   );
 
-  const combatDeck = session?.combat_decks_by_target?.[selectedTargetName] || session?.combat_deck || {};
-  const deckAttacks = combatDeck.attacks || [
-    { label: '⚔️ Standard Strike', stat: 'STR', chance: 75, description: 'Reliable melee/weapon attack.' },
-    { label: '💥 Heavy Power Blow', stat: 'STR', chance: 55, description: 'High-impact strike with extra damage.' },
-    { label: '🗡️ Precision Vital Strike', stat: 'AGI', chance: 65, description: 'Aim for weak points.' }
-  ];
-  const deckSpells = combatDeck.spells || [];
-  const deckTactics = combatDeck.tactics || [
-    { label: '🛡️ Defensive Stance', stat: 'END', chance: 85, description: 'Brace against incoming attacks.' },
-    { label: '👁️ Analyze Weakness', stat: 'PER', chance: 75, description: 'Study enemy patterns for tactical advantage.' },
-    { label: '💨 Evasive Feint', stat: 'AGI', chance: 70, description: 'Outmaneuver and reposition.' }
-  ];
+  const combatDeck = useMemo(
+    () => session?.combat_decks_by_target?.[selectedTargetName] || session?.combat_deck || {},
+    [session?.combat_decks_by_target, session?.combat_deck, selectedTargetName]
+  );
+  const deckAttacks = useMemo(() => combatDeck.attacks || DEFAULT_DECK_ATTACKS, [combatDeck.attacks]);
+  const deckSpells = useMemo(() => combatDeck.spells || EMPTY_DECK_SPELLS, [combatDeck.spells]);
+  const deckTactics = useMemo(() => combatDeck.tactics || DEFAULT_DECK_TACTICS, [combatDeck.tactics]);
   const fleeChoice = combatDeck.flee || {
     label: '🏃 Flee Battle',
     text: 'Attempt to disengage and flee from combat!',
@@ -482,9 +492,128 @@ const ActionPanel = ({
         custom_text: text,
         combat_target: inCombat ? selectedTargetName : null
       });
-      setCustomAction('');
+      commitSubmitted(text);
     }
   };
+
+  const isGameOver = Boolean(session?.status === 'finished' || session?.is_game_over);
+
+  const indexedChoices = useMemo(
+    () =>
+      (Array.isArray(choices) ? choices : []).map((choice, originalIndex) => ({
+        choice,
+        originalIndex,
+        lens: resolveChoiceActionLens(choice),
+      })),
+    [choices]
+  );
+
+  const lensCounts = useMemo(() => {
+    const counts = {
+      all: indexedChoices.length,
+      quest: 0,
+      social: 0,
+      room: 0,
+      travel: 0,
+    };
+    indexedChoices.forEach((entry) => {
+      if (entry.lens in counts && entry.lens !== 'all') {
+        counts[entry.lens] += 1;
+      }
+    });
+    return counts;
+  }, [indexedChoices]);
+
+  const effectiveLens =
+    activeLens !== 'all' && (lensCounts[activeLens] || 0) === 0 ? 'all' : activeLens;
+
+  const visibleNonCombatChoices = useMemo(
+    () =>
+      effectiveLens === 'all'
+        ? indexedChoices
+        : indexedChoices.filter((entry) => entry.lens === effectiveLens),
+    [effectiveLens, indexedChoices]
+  );
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      triggerVisibleChoice: (visibleIdx) => {
+        if (
+          typeof visibleIdx !== 'number' ||
+          visibleIdx < 0 ||
+          visibleIdx >= 9 ||
+          isBusy ||
+          waitingForParty ||
+          isGameOver ||
+          isCollapsed
+        ) {
+          return false;
+        }
+        if (inCombat) {
+          if (combatTab === 'choices') {
+            const targetChoice = (choices || [])[visibleIdx];
+            if (!targetChoice) return false;
+            onAction({
+              choice_index: visibleIdx,
+              direct_choice: targetChoice,
+              combat_target: selectedTargetName,
+            });
+            return true;
+          }
+          const activeList =
+            combatTab === 'attacks'
+              ? deckAttacks
+              : combatTab === 'spells'
+                ? deckSpells
+                : deckTactics;
+          const targetItem = activeList[visibleIdx];
+          if (!targetItem || targetItem.can_afford === false) return false;
+          onAction({
+            direct_choice: targetItem,
+            combat_target: selectedTargetName,
+          });
+          return true;
+        }
+        const entry = visibleNonCombatChoices[visibleIdx];
+        if (!entry) return false;
+        onAction({
+          choice_index: entry.originalIndex,
+          direct_choice: entry.choice,
+        });
+        return true;
+      },
+      focusCustomAction: () => {
+        if (isBusy || waitingForParty || isGameOver) return;
+        setIsCustomCollapsed(false);
+        if (!isCustomCollapsed && customInputRef.current) {
+          customInputRef.current.focus();
+          return;
+        }
+        if (prefillFocusFrameRef.current) cancelAnimationFrame(prefillFocusFrameRef.current);
+        prefillFocusFrameRef.current = requestAnimationFrame(() => {
+          prefillFocusFrameRef.current = null;
+          customInputRef.current?.focus();
+        });
+      },
+    }),
+    [
+      isBusy,
+      waitingForParty,
+      isGameOver,
+      isCollapsed,
+      inCombat,
+      combatTab,
+      choices,
+      deckAttacks,
+      deckSpells,
+      deckTactics,
+      selectedTargetName,
+      visibleNonCombatChoices,
+      onAction,
+      isCustomCollapsed,
+    ]
+  );
 
   if (waitingForParty) {
     return (
@@ -524,8 +653,6 @@ const ActionPanel = ({
   };
 
   const totalChoiceCount = (choices?.length || 0) + (!inCombat && merchantAvailable && onOpenMerchant ? 1 : 0);
-
-  const isGameOver = Boolean(session?.status === 'finished' || session?.is_game_over);
 
   const handleReloadCheckpoint = async () => {
     setReloading(true);
@@ -854,6 +981,14 @@ const ActionPanel = ({
                           }`}
                         >
                           <div className="flex items-center gap-1 shrink-0">
+                            {idx < 9 && (
+                              <kbd
+                                aria-hidden="true"
+                                className="hidden xl:inline-flex items-center justify-center min-w-[1.2rem] h-5 px-1 rounded bg-black/45 border border-fantasy-border/50 text-[10px] font-mono font-bold text-gray-400 group-hover:text-fantasy-accent shrink-0"
+                              >
+                                {idx + 1}
+                              </kbd>
+                            )}
                             {questBadge && (
                               <span
                                 title={questBadge.label}
@@ -883,9 +1018,7 @@ const ActionPanel = ({
                               </span>
                             )}
                             {showPercentages && pct !== undefined && pct !== null && !isPending && (
-                              <span className={`px-1.5 py-0.5 rounded border font-mono text-[9.5px] md:text-[0.765rem] font-bold ${getOddsBadgeClass(pct)}`}>
-                                {pct}%
-                              </span>
+                              <OddsBreakdownBadge pct={pct} oddsBreakdown={choice.odds_breakdown} />
                             )}
                           </div>
                         </button>
@@ -925,6 +1058,14 @@ const ActionPanel = ({
                                     : 'bg-gray-500/10 border-red-500/35 hover:border-amber-400 hover:bg-red-500/15'
                             }`}
                           >
+                            {idx < 9 && (
+                              <kbd
+                                aria-hidden="true"
+                                className="hidden xl:inline-flex items-center justify-center min-w-[1.2rem] h-5 px-1 rounded bg-black/45 border border-red-900/60 text-[10px] font-mono font-bold text-gray-400 group-hover:text-amber-300 shrink-0"
+                              >
+                                {idx + 1}
+                              </kbd>
+                            )}
                             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-950/50 border border-red-800/40 text-[9.5px] md:text-[0.765rem] font-mono font-bold uppercase text-amber-300 shrink-0">
                               <span className="text-xs leading-none">{itemEmoji}</span>
                               <span>{itemStat}</span>
@@ -968,9 +1109,7 @@ const ActionPanel = ({
                                 )
                               )}
                               {showPercentages && pct !== undefined && pct !== null && !isPending && (
-                                <span className={`px-1.5 py-0.5 rounded border font-mono text-[9.5px] md:text-[0.765rem] font-bold ${getOddsBadgeClass(pct)}`}>
-                                  {pct}%
-                                </span>
+                                <OddsBreakdownBadge pct={pct} oddsBreakdown={item.odds_breakdown} />
                               )}
                             </div>
                           </MotionButton>
@@ -1015,8 +1154,48 @@ const ActionPanel = ({
                   </div>
                 )}
 
+                {indexedChoices.length >= 6 && (
+                  <div
+                    role="group"
+                    aria-label={t('lens.bar_label', 'Action Filters')}
+                    className="flex items-center gap-1 flex-wrap"
+                  >
+                    {ACTION_LENS_TABS.map((lensId) => {
+                      const count = lensCounts[lensId] || 0;
+                      if (lensId !== 'all' && count === 0) return null;
+                      const isActive = effectiveLens === lensId;
+                      const lensLabel =
+                        lensId === 'all'
+                          ? t('lens.all', 'All')
+                          : lensId === 'quest'
+                            ? t('lens.quest', 'Quest')
+                            : lensId === 'social'
+                              ? t('lens.social', 'Social')
+                              : lensId === 'room'
+                                ? t('lens.room', 'Room & Props')
+                                : t('lens.travel', 'Travel');
+                      return (
+                        <button
+                          key={lensId}
+                          type="button"
+                          aria-pressed={isActive}
+                          onClick={() => setActiveLens(lensId)}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border transition-colors ${
+                            isActive
+                              ? 'bg-fantasy-accent/20 border-fantasy-accent/70 text-fantasy-accent font-semibold'
+                              : 'bg-black/35 border-fantasy-border/45 text-gray-300 hover:text-white hover:border-fantasy-accent/40'
+                          }`}
+                        >
+                          <span>{lensLabel}</span>
+                          <span className="text-[10px] font-mono opacity-80 tabular-nums">{count}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
                 <div className="hk-choice-grid max-h-[28dvh] sm:max-h-[32dvh] lg:max-h-[36dvh] overflow-y-auto custom-scrollbar pr-0.5">
-                  {(choices || []).map((choice, idx) => {
+                  {visibleNonCombatChoices.map(({ choice, originalIndex }, visibleIdx) => {
                     const pct = choice.success_pct !== undefined ? choice.success_pct : choice.chance;
                     const mpCost = choice.mp_cost || 0;
                     const questIcon = getChoiceQuestIcon(choice);
@@ -1029,12 +1208,12 @@ const ActionPanel = ({
                     const questBadge = getChoiceQuestBadge(questIcon, t);
                     const cleanDisplayLabel = cleanChoiceDisplayLabel(choice, questIcon);
 
-                    const isPending = isChoicePending(choice, idx);
+                    const isPending = isChoicePending(choice, originalIndex);
 
                     return (
                       <MotionButton
-                        key={idx}
-                        onClick={() => onAction({ choice_index: idx, direct_choice: choice })}
+                        key={originalIndex}
+                        onClick={() => onAction({ choice_index: originalIndex, direct_choice: choice })}
                         disabled={isBusy}
                         className={`group flex items-center justify-between gap-1.5 md:gap-2 px-2.5 md:px-3 py-1.5 rounded-xl text-left transition-all disabled:opacity-50 ${
                           isPending
@@ -1044,8 +1223,16 @@ const ActionPanel = ({
                               : 'hk-choice-btn bg-gray-500/10 border border-fantasy-border/40 hover:border-fantasy-accent hover:bg-fantasy-accent/15'
                         }`}
                       >
-                        {/* Left: Quest Marker Badge + Stat Pill */}
+                        {/* Left: Keycap + Quest Marker Badge + Stat Pill */}
                         <div className="flex items-center gap-1 shrink-0">
+                          {visibleIdx < 9 && (
+                            <kbd
+                              aria-hidden="true"
+                              className="hidden xl:inline-flex items-center justify-center min-w-[1.2rem] h-5 px-1 rounded bg-black/45 border border-fantasy-border/50 text-[10px] font-mono font-bold text-gray-400 group-hover:text-fantasy-accent group-hover:border-fantasy-accent/50 shrink-0"
+                            >
+                              {visibleIdx + 1}
+                            </kbd>
+                          )}
                           {questBadge && (
                             <span
                               title={questBadge.label}
@@ -1096,9 +1283,7 @@ const ActionPanel = ({
                             </span>
                           )}
                           {showPercentages && pct !== undefined && pct !== null && !isFreeAction && !isPending && (
-                            <span className={`px-1.5 py-0.5 rounded border font-mono text-[9.5px] md:text-[0.765rem] font-bold ${getOddsBadgeClass(pct)}`}>
-                              {pct}%
-                            </span>
+                            <OddsBreakdownBadge pct={pct} oddsBreakdown={choice.odds_breakdown} />
                           )}
                         </div>
                       </MotionButton>
@@ -1210,6 +1395,7 @@ const ActionPanel = ({
                   type="text"
                   value={customAction}
                   onChange={(e) => setCustomAction(e.target.value)}
+                  onKeyDown={handleCustomKeyDown}
                   disabled={isBusy}
                   placeholder={
                     phoneOpen
@@ -1250,6 +1436,8 @@ const ActionPanel = ({
       </div>
     </AcrylicPanel>
   );
-};
+});
+
+ActionPanel.displayName = 'ActionPanel';
 
 export default ActionPanel;
