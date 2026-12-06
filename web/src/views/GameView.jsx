@@ -13,11 +13,14 @@ import {
   FlagOff,
   Flame,
   Focus,
+  FileJson,
   History,
+  Image as ImageIcon,
   Keyboard,
   LogOut,
   Menu,
   Package,
+  Printer,
   ScrollText,
   Search,
   Share2,
@@ -65,7 +68,14 @@ import { formatCleanLocation } from '../utils/locationFormat';
 import { buildProseEntityIndex } from '../utils/proseEntityLinker';
 import { resolveLocalizedDeviceName } from '../utils/phoneDevice';
 import { buildInviteLink } from '../utils/pendingJoin';
-import { downloadChronicleMarkdown } from '../utils/chronicleExport';
+import {
+  buildChronicleEpubFilename,
+  buildPortableSaveFilename,
+  downloadChronicleEpub,
+  downloadChronicleHtml,
+  downloadChronicleMarkdown,
+  downloadPortableSaveBundle,
+} from '../utils/chronicleExport';
 import { isAnomalousScenarioKey, isCoopSession, isValidSessionId } from '../utils/session';
 import { matchesNpcIdentity, resolveSceneNpcProfile } from '../utils/npcProfile';
 import { isAnomalousNpc, normalizeActorName } from '../utils/sceneTargets';
@@ -78,6 +88,7 @@ const GameView = ({
   authActions = null,
   character,
   refreshCharacter,
+  refreshCharacters = null,
   allocateStatPoint,
   session,
   setSession,
@@ -122,6 +133,8 @@ const GameView = ({
     cycleAcrylicMode,
     rollRevealAnimation,
     proseEntityLinks,
+    exportIncludeArt,
+    setExportIncludeArt,
     toggleLeftPanel,
     setHudField,
     toggleHudField,
@@ -409,18 +422,62 @@ const GameView = ({
     }
   };
 
+  const chronicleTapestry =
+    codex?.campaignSpine?.chronicle_tapestry || session?.chronicle_tapestry || null;
+
+  const hasExportableProse = Boolean(
+    session &&
+      ((Array.isArray(session.history) && session.history.length > 0) ||
+        String(session.narrative || '').trim())
+  );
+
   const handleExportMarkdown = () => {
-    const hasProse = Boolean(
-      session &&
-        ((Array.isArray(session.history) && session.history.length > 0) ||
-          String(session.narrative || '').trim())
-    );
-    if (!hasProse) {
+    if (!hasExportableProse) {
       setSavesModalOpen(true);
       return;
     }
-    downloadChronicleMarkdown(session, { character });
+    downloadChronicleMarkdown(session, { character, tapestry: chronicleTapestry });
   };
+
+  const handleExportHtml = () => {
+    if (!hasExportableProse) {
+      setSavesModalOpen(true);
+      return;
+    }
+    downloadChronicleHtml(session, {
+      character,
+      tapestry: chronicleTapestry,
+      embedImages: Boolean(exportIncludeArt),
+    }).catch(() => {});
+  };
+
+  const handleExportEpub = () => {
+    if (!session?.id) {
+      setSavesModalOpen(true);
+      return;
+    }
+    const incFlag = exportIncludeArt ? 1 : 0;
+    downloadChronicleEpub(
+      `/api/adventure/${session.id}/export/epub?include_images=${incFlag}`,
+      buildChronicleEpubFilename(session)
+    ).catch(() => {});
+  };
+
+  const handleExportSaveBundle = () => {
+    if (!user?.user_id || !session?.id) {
+      setSavesModalOpen(true);
+      return;
+    }
+    downloadPortableSaveBundle(
+      `/api/saves/export/${user.user_id}`,
+      buildPortableSaveFilename(session)
+    ).catch(() => {});
+  };
+
+  const handleCharacterImported = useCallback(async () => {
+    await refreshCharacters?.();
+    await refreshCharacter?.();
+  }, [refreshCharacters, refreshCharacter]);
 
   useEffect(() => {
     const enemies = (
@@ -985,6 +1042,34 @@ const GameView = ({
       label: t('saves.export_md', 'Export Story (.md)'),
       icon: Download,
       onClick: handleExportMarkdown,
+    },
+    {
+      id: 'export_html',
+      label: t('saves.export_html', 'Illustrated HTML (Print-PDF)'),
+      icon: Printer,
+      onClick: handleExportHtml,
+    },
+    {
+      id: 'export_epub',
+      label: t('saves.export_epub', 'Export EPUB (.epub)'),
+      icon: BookOpen,
+      onClick: handleExportEpub,
+    },
+    {
+      id: 'export_save_bundle',
+      label: t('saves.export_hikayat_json', 'Portable Save (.hikayat.json)'),
+      icon: FileJson,
+      onClick: handleExportSaveBundle,
+    },
+    {
+      id: 'export_include_art',
+      label: `${t('saves.include_scene_art', 'Include Scene Art')}: ${
+        exportIncludeArt ? t('common.on', 'ON') : t('common.off', 'OFF')
+      }`,
+      icon: ImageIcon,
+      active: Boolean(exportIncludeArt),
+      keepOpen: true,
+      onClick: () => setExportIncludeArt(!exportIncludeArt),
     },
     {
       id: 'command_palette',
@@ -1710,6 +1795,8 @@ const GameView = ({
         handlePrefillAction={handlePrefillAction}
         handleSessionLoaded={handleSessionLoaded}
         refreshCharacter={refreshCharacter}
+        onCharacterImported={handleCharacterImported}
+        tapestry={chronicleTapestry}
         historyModalOpen={historyModalOpen}
         setHistoryModalOpen={setHistoryModalOpen}
         worldMapExpandedOpen={worldMapExpandedOpen}

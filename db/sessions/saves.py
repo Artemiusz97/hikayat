@@ -1,4 +1,5 @@
 from __future__ import annotations
+from datetime import datetime, timezone
 from typing import Any, Callable, Optional
 import db
 import json
@@ -11,7 +12,30 @@ from ..core import _json_dataclass_default
 from ..core.registry import SessionTableSpec, get_load_specs, get_save_specs
 
 _log = logging.getLogger(__name__)
-MAX_SAVE_SLOTS_PER_CHAR = 6
+MAX_SAVE_SLOTS_PER_CHAR = 50
+MAX_AUTOSAVE_SLOTS_PER_CHAR = 10
+AUTOSAVE_SLOT_PREFIX = "autosave:"
+MAX_SAVE_SLOT_NAME_LEN = 64
+
+_SAVE_SLOT_NAME_RE = re.compile(r"^[\w\s\-]+$", re.UNICODE)
+_PORTABLE_IMAGE_URL_RE = re.compile(r"^/images/[A-Za-z0-9._-]+$")
+
+
+def is_autosave_slot_name(slot_name: str | None) -> bool:
+    """Return True if `slot_name` uses the reserved `autosave:` prefix."""
+    return str(slot_name or "").strip().lower().startswith(AUTOSAVE_SLOT_PREFIX)
+
+
+def extract_autosave_trigger(slot_name: str | None) -> str | None:
+    """Extract the milestone trigger tag (e.g. 'chapter', 'boss', 'realm', 'periodic') from an autosave slot name."""
+    raw = str(slot_name or "").strip()
+    if not raw.lower().startswith(AUTOSAVE_SLOT_PREFIX):
+        return None
+    body = raw[len(AUTOSAVE_SLOT_PREFIX):].strip()
+    if not body:
+        return "milestone"
+    body = re.sub(r"_t\d+$", "", body, flags=re.IGNORECASE).strip("_- ")
+    return body.lower() or "milestone"
 
 def _remap_single_proof_ref(raw_ref: str, clue_id_map: dict[int, int], inv_id_map: dict[int, int]) -> str:
     ref = str(raw_ref or "").strip()
@@ -747,23 +771,157 @@ def _record_loaded_row_identity(
             load_ctx["household_surname_map"][sname] = int(new_id)
 
 
-def count_character_adventure_saves(character_id: int) -> int:
-    """Returns the total number of saved checkpoints for a specific character."""
+def count_character_adventure_saves(character_id: int, *, include_autosaves: bool = False) -> int:
+    """Returns the total number of saved checkpoints for a specific character (manual only by default)."""
+    if not character_id:
+        return 0
+    with get_conn() as conn:
+        if include_autosaves:
+            row = conn.execute(
+                "SELECT COUNT(*) as cnt FROM adventure_saves WHERE character_id = ?",
+                (character_id,),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT COUNT(*) as cnt FROM adventure_saves WHERE character_id = ? AND LOWER(slot_name) NOT LIKE 'autosave:%'",
+                (character_id,),
+            ).fetchone()
+        return row["cnt"] if row else 0
+
+
+def count_character_autosaves(character_id: int) -> int:
+    """Returns the number of rolling auto-checkpoints stored for a specific character."""
     if not character_id:
         return 0
     with get_conn() as conn:
         row = conn.execute(
-            "SELECT COUNT(*) as cnt FROM adventure_saves WHERE character_id = ?",
-            (character_id,)
+            "SELECT COUNT(*) as cnt FROM adventure_saves WHERE character_id = ? AND LOWER(slot_name) LIKE 'autosave:%'",
+            (character_id,),
         ).fetchone()
         return row["cnt"] if row else 0
+
+
+def _build_session_snapshot_in_conn(
+    conn: sqlite3.Connection,
+    user_id: int,
+    char: dict[str, Any],
+    session_id: int,
+    *,
+    mutate_anomaly_profile: bool = True,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Collects an atomic session + child tables + character + inventory snapshot dict."""
+    char_id = char["id"]
+    sess_row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+    if not sess_row or sess_row["status"] != "active":
+        raise ValueError("Your current adventure session is not active.")
+    sess_dict = dict(sess_row)
+
+    # Gather all child table data declaratively from SESSION_TABLE_REGISTRY
+    child_data: dict[str, list[dict[str, Any]]] = {}
+    for spec in get_save_specs():
+        try:
+            if spec.save_row_limit_by_turn and spec.save_order_col:
+                rows = conn.execute(
+                    f"SELECT * FROM {spec.name} WHERE session_id = ? ORDER BY {spec.save_order_col} DESC LIMIT ?",
+                    (session_id, int(spec.save_row_limit_by_turn)),
+                ).fetchall()
+                rows = list(reversed(rows))
+            else:
+                rows = conn.execute(
+                    f"SELECT * FROM {spec.name} WHERE session_id = ?",
+                    (session_id,),
+                ).fetchall()
+            cleaned_rows = []
+            for r in rows:
+                rd = dict(r)
+                if spec.orig_id_alias:
+                    rd[spec.orig_id_alias] = rd.get("id")
+                rd.pop("id", None)
+                cleaned_rows.append(rd)
+            child_data[spec.name] = cleaned_rows
+        except sqlite3.OperationalError as exc:
+            if spec.optional_table and "no such table" in str(exc).lower():
+                child_data[spec.name] = []
+            else:
+                raise
+
+    # Gather character adventure inventory (including session-scoped quest items where character_id IS NULL)
+    inv_rows = conn.execute(
+        "SELECT * FROM inventory WHERE character_id = ? OR (character_id IS NULL AND user_id = ?)",
+        (char_id, user_id),
+    ).fetchall()
+    cleaned_inv = []
+    for r in inv_rows:
+        rd = dict(r)
+        orig_id = rd.pop("id", None)
+        if orig_id is not None:
+            rd["_orig_inventory_id"] = orig_id
+        cleaned_inv.append(rd)
+
+    # Character adventure vitals & 3-axis resonance snapshot
+    char_state = {
+        "hp": char["hp"],
+        "max_hp": char.get("max_hp"),
+        "mp": char["mp"],
+        "max_mp": char.get("max_mp"),
+        "gold": char["gold"],
+        "status_effects": char.get("status_effects", "[]"),
+        "days_adventured": char.get("days_adventured", 1),
+        "attribute": char.get("attribute"),
+        "combat_archetype": char.get("combat_archetype"),
+        "ability_medium": char.get("ability_medium"),
+        "skill_progress": char.get("skill_progress", "{}"),
+        "learned_spells": char.get("learned_spells", "[]"),
+        "joined_faction_id": char.get("joined_faction_id", ""),
+        "faction_rank": char.get("faction_rank", 0),
+        "faction_title": char.get("faction_title", ""),
+    }
+
+    # Eagerly capture world_ending_anomaly in extra_json if scenario is anomalous incursions
+    try:
+        from content.scenario_data import is_anomalous_incursions_scenario
+        if is_anomalous_incursions_scenario(sess_dict.get("scenario", "")):
+            extra_raw = sess_dict.get("extra_json") or "{}"
+            extra_dict = json.loads(extra_raw) if isinstance(extra_raw, str) else dict(extra_raw or {})
+            if "world_ending_anomaly" not in extra_dict:
+                from content import namegen
+                extra_dict["world_ending_anomaly"] = namegen.generate_world_ending_anomaly_profile(hash_val=int(session_id or 1))
+                sess_dict["extra_json"] = json.dumps(extra_dict)
+                if mutate_anomaly_profile:
+                    conn.execute("UPDATE sessions SET extra_json = ? WHERE id = ?", (sess_dict["extra_json"], session_id))
+    except (json.JSONDecodeError, TypeError, ValueError, sqlite3.Error) as exc:
+        _log.warning("Save world_ending_anomaly capture skipped for session %s: %s", session_id, exc)
+
+    # Sanitize mid-combat ephemeral constructs and summons before saving snapshot
+    try:
+        curr_npcs_raw = sess_dict.get("current_npcs_json") or "[]"
+        curr_npcs_list = json.loads(curr_npcs_raw) if isinstance(curr_npcs_raw, str) else list(curr_npcs_raw or [])
+        cleaned_npcs = [
+            n for n in curr_npcs_list
+            if not (isinstance(n, dict) and (n.get("is_summon") or n.get("is_autonomous_construct")))
+        ]
+        sess_dict["current_npcs_json"] = json.dumps(cleaned_npcs)
+    except (json.JSONDecodeError, TypeError, ValueError):
+        pass
+
+    snapshot = {
+        "version": 1,
+        "session": sess_dict,
+        "child_tables": child_data,
+        "character_state": char_state,
+        "inventory": cleaned_inv,
+    }
+    return snapshot, sess_dict
+
 
 def save_adventure_slot(user_id: int, slot_name: str, overwrite: bool = False) -> dict:
     """Creates or overwrites a named checkpoint save slot for the user's active character."""
     cleaned_slot = (slot_name or "").strip()
-    if not cleaned_slot or len(cleaned_slot) > 32:
-        raise ValueError("Save slot name must be between 1 and 32 characters.")
-    if not re.match(r"^[\w\s\-]+$", cleaned_slot, re.UNICODE):
+    if not cleaned_slot or len(cleaned_slot) > MAX_SAVE_SLOT_NAME_LEN:
+        raise ValueError(f"Save slot name must be between 1 and {MAX_SAVE_SLOT_NAME_LEN} characters.")
+    if is_autosave_slot_name(cleaned_slot):
+        raise ValueError("Save slot names cannot start with the reserved 'autosave:' prefix.")
+    if not _SAVE_SLOT_NAME_RE.match(cleaned_slot):
         raise ValueError("Slot name contains invalid characters. Use letters, numbers, spaces, hyphens, or underscores.")
 
     with UnitOfWork() as conn:
@@ -776,122 +934,26 @@ def save_adventure_slot(user_id: int, slot_name: str, overwrite: bool = False) -
         if not session_id:
             raise ValueError("You are not currently in an active adventure to save.")
 
-        sess_row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
-        if not sess_row or sess_row["status"] != "active":
-            raise ValueError("Your current adventure session is not active.")
-        sess_dict = dict(sess_row)
-
         existing = conn.execute(
             "SELECT id, slot_name FROM adventure_saves WHERE character_id = ? AND LOWER(slot_name) = LOWER(?)",
-            (char_id, cleaned_slot)
+            (char_id, cleaned_slot),
         ).fetchone()
 
         if existing and not overwrite:
             return {
                 "status": "exists",
                 "slot_name": existing["slot_name"],
-                "message": f"Save slot **{existing['slot_name']}** already exists. Overwrite?"
+                "message": f"Save slot **{existing['slot_name']}** already exists. Overwrite?",
             }
 
-        total_saves = conn.execute(
-            "SELECT COUNT(*) as cnt FROM adventure_saves WHERE character_id = ?",
-            (char_id,)
+        total_manual_saves = conn.execute(
+            "SELECT COUNT(*) as cnt FROM adventure_saves WHERE character_id = ? AND LOWER(slot_name) NOT LIKE 'autosave:%'",
+            (char_id,),
         ).fetchone()["cnt"]
-        if not existing and total_saves >= MAX_SAVE_SLOTS_PER_CHAR:
+        if not existing and total_manual_saves >= MAX_SAVE_SLOTS_PER_CHAR:
             raise ValueError(f"Maximum save slots reached ({MAX_SAVE_SLOTS_PER_CHAR} slots per character). Delete an older save first.")
 
-        # Gather all child table data declaratively from SESSION_TABLE_REGISTRY
-        child_data = {}
-        for spec in get_save_specs():
-            try:
-                if spec.save_row_limit_by_turn and spec.save_order_col:
-                    rows = conn.execute(
-                        f"SELECT * FROM {spec.name} WHERE session_id = ? ORDER BY {spec.save_order_col} DESC LIMIT ?",
-                        (session_id, int(spec.save_row_limit_by_turn)),
-                    ).fetchall()
-                    rows = list(reversed(rows))
-                else:
-                    rows = conn.execute(
-                        f"SELECT * FROM {spec.name} WHERE session_id = ?",
-                        (session_id,),
-                    ).fetchall()
-                cleaned_rows = []
-                for r in rows:
-                    rd = dict(r)
-                    if spec.orig_id_alias:
-                        rd[spec.orig_id_alias] = rd.get("id")
-                    rd.pop("id", None)
-                    cleaned_rows.append(rd)
-                child_data[spec.name] = cleaned_rows
-            except sqlite3.OperationalError as exc:
-                if spec.optional_table and "no such table" in str(exc).lower():
-                    child_data[spec.name] = []
-                else:
-                    raise
-
-        # Gather character adventure inventory (including session-scoped quest items where character_id IS NULL)
-        inv_rows = conn.execute(
-            "SELECT * FROM inventory WHERE character_id = ? OR (character_id IS NULL AND user_id = ?)",
-            (char_id, user_id),
-        ).fetchall()
-        cleaned_inv = []
-        for r in inv_rows:
-            rd = dict(r)
-            orig_id = rd.pop("id", None)
-            if orig_id is not None:
-                rd["_orig_inventory_id"] = orig_id
-            cleaned_inv.append(rd)
-
-        # Character adventure vitals & 3-axis resonance snapshot
-        char_state = {
-            "hp": char["hp"],
-            "mp": char["mp"],
-            "gold": char["gold"],
-            "status_effects": char.get("status_effects", "[]"),
-            "days_adventured": char.get("days_adventured", 1),
-            "attribute": char.get("attribute"),
-            "combat_archetype": char.get("combat_archetype"),
-            "ability_medium": char.get("ability_medium"),
-            "skill_progress": char.get("skill_progress", "{}"),
-            "learned_spells": char.get("learned_spells", "[]"),
-            "joined_faction_id": char.get("joined_faction_id", ""),
-            "faction_rank": char.get("faction_rank", 0),
-            "faction_title": char.get("faction_title", ""),
-        }
-
-        # Eagerly capture world_ending_anomaly in extra_json if scenario is anomalous incursions
-        try:
-            from content.scenario_data import is_anomalous_incursions_scenario
-            if is_anomalous_incursions_scenario(sess_dict.get("scenario", "")):
-                extra_raw = sess_dict.get("extra_json") or "{}"
-                extra_dict = json.loads(extra_raw) if isinstance(extra_raw, str) else dict(extra_raw or {})
-                if "world_ending_anomaly" not in extra_dict:
-                    from content import namegen
-                    extra_dict["world_ending_anomaly"] = namegen.generate_world_ending_anomaly_profile(hash_val=int(session_id or 1))
-                    sess_dict["extra_json"] = json.dumps(extra_dict)
-                    conn.execute("UPDATE sessions SET extra_json = ? WHERE id = ?", (sess_dict["extra_json"], session_id))
-        except (json.JSONDecodeError, TypeError, ValueError, sqlite3.Error) as exc:
-            _log.warning("Save world_ending_anomaly capture skipped for session %s: %s", session_id, exc)
-
-        # Sanitize mid-combat ephemeral constructs and summons before saving snapshot
-        try:
-            curr_npcs_raw = sess_dict.get("current_npcs_json") or "[]"
-            curr_npcs_list = json.loads(curr_npcs_raw) if isinstance(curr_npcs_raw, str) else list(curr_npcs_raw or [])
-            cleaned_npcs = [
-                n for n in curr_npcs_list
-                if not (isinstance(n, dict) and (n.get("is_summon") or n.get("is_autonomous_construct")))
-            ]
-            sess_dict["current_npcs_json"] = json.dumps(cleaned_npcs)
-        except (json.JSONDecodeError, TypeError, ValueError):
-            pass
-
-        snapshot = {
-            "version": 1,
-            "session": sess_dict,
-            "child_tables": child_data,
-            "character_state": char_state,
-            "inventory": cleaned_inv
-        }
+        snapshot, sess_dict = _build_session_snapshot_in_conn(conn, user_id, char, int(session_id), mutate_anomaly_profile=True)
         snapshot_json = json.dumps(snapshot, default=_json_dataclass_default)
 
         scenario = sess_dict.get("scenario", "fantasy")
@@ -908,7 +970,7 @@ def save_adventure_slot(user_id: int, slot_name: str, overwrite: bool = False) -
                    SET slot_name = ?, scenario = ?, scene_title = ?, narrative_snippet = ?,
                        current_location = ?, saved_at = ?, realm_name = ?, show_realm_badge = ?, snapshot_data = ?
                    WHERE id = ?""",
-                (cleaned_slot, scenario, scene_title, narrative_snippet, current_location, now, realm_name, show_badge_int, snapshot_json, existing["id"])
+                (cleaned_slot, scenario, scene_title, narrative_snippet, current_location, now, realm_name, show_badge_int, snapshot_json, existing["id"]),
             )
             save_id = existing["id"]
         else:
@@ -916,7 +978,7 @@ def save_adventure_slot(user_id: int, slot_name: str, overwrite: bool = False) -
                 """INSERT INTO adventure_saves (user_id, character_id, slot_name, scenario, scene_title,
                                                narrative_snippet, current_location, saved_at, realm_name, show_realm_badge, snapshot_data)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (user_id, char_id, cleaned_slot, scenario, scene_title, narrative_snippet, current_location, now, realm_name, show_badge_int, snapshot_json)
+                (user_id, char_id, cleaned_slot, scenario, scene_title, narrative_snippet, current_location, now, realm_name, show_badge_int, snapshot_json),
             )
             save_id = cur.lastrowid
 
@@ -924,13 +986,111 @@ def save_adventure_slot(user_id: int, slot_name: str, overwrite: bool = False) -
         "status": "saved",
         "save_id": save_id,
         "slot_name": cleaned_slot,
+        "is_autosave": False,
+        "autosave_trigger": None,
         "scenario": scenario,
         "scene_title": scene_title,
         "narrative_snippet": narrative_snippet,
         "current_location": current_location,
         "realm_name": realm_name,
         "show_realm_badge": bool(show_realm_badge),
-        "saved_at": now
+        "saved_at": now,
+    }
+
+
+def save_auto_checkpoint(
+    user_id: int,
+    trigger: str,
+    label: str = "",
+    *,
+    session_id: int | None = None,
+    turn_count: int | None = None,
+) -> dict | None:
+    """Creates or refreshes a rolling `autosave:<trigger>_t<turn>` checkpoint inside a single UoW, keeping at most `MAX_AUTOSAVE_SLOTS_PER_CHAR` newest autosaves per character."""
+    clean_trigger = re.sub(r"[^a-z0-9_]+", "_", str(trigger or "milestone").strip().lower()).strip("_") or "milestone"
+    clean_label = str(label or "").strip()[:120]
+
+    with UnitOfWork() as conn:
+        eff_sid = int(session_id) if session_id else db.get_active_session_id_for_user(user_id)
+        if not eff_sid:
+            return None
+        sess_row = conn.execute("SELECT * FROM sessions WHERE id = ?", (eff_sid,)).fetchone()
+        if not sess_row or sess_row["status"] != "active":
+            return None
+        char = db.get_character(user_id, session_id=eff_sid) or db.get_character(user_id)
+        if not char:
+            return None
+        char_id = int(char["id"])
+        eff_turn = int(turn_count) if turn_count is not None else int(sess_row["turn_count"] or 0)
+
+        max_trigger_len = MAX_SAVE_SLOT_NAME_LEN - len(AUTOSAVE_SLOT_PREFIX) - len(f"_t{eff_turn}")
+        bounded_trigger = clean_trigger[: max(1, max_trigger_len)].strip("_") or "m"
+        slot_name = f"{AUTOSAVE_SLOT_PREFIX}{bounded_trigger}_t{eff_turn}"
+
+        snapshot, sess_dict = _build_session_snapshot_in_conn(conn, user_id, char, eff_sid, mutate_anomaly_profile=True)
+        snapshot["auto_checkpoint_trigger"] = clean_trigger
+        if clean_label:
+            snapshot["auto_checkpoint_label"] = clean_label
+        snapshot_json = json.dumps(snapshot, default=_json_dataclass_default)
+
+        scenario = sess_dict.get("scenario", "fantasy")
+        scene_title = sess_dict.get("scene_title") or "Adventure Continues"
+        narrative_snippet = (sess_dict.get("narrative") or "")[:250].strip()
+        current_location = sess_dict.get("current_location") or ""
+        realm_name, show_realm_badge = _compute_save_realm_meta_from_snapshot(snapshot)
+        show_badge_int = 1 if show_realm_badge else 0
+        now = time.time()
+
+        existing = conn.execute(
+            "SELECT id FROM adventure_saves WHERE character_id = ? AND LOWER(slot_name) = LOWER(?)",
+            (char_id, slot_name),
+        ).fetchone()
+        if existing:
+            conn.execute(
+                """UPDATE adventure_saves
+                   SET user_id = ?, slot_name = ?, scenario = ?, scene_title = ?, narrative_snippet = ?,
+                       current_location = ?, saved_at = ?, realm_name = ?, show_realm_badge = ?, snapshot_data = ?
+                   WHERE id = ?""",
+                (user_id, slot_name, scenario, scene_title, narrative_snippet, current_location, now, realm_name, show_badge_int, snapshot_json, existing["id"]),
+            )
+            save_id = int(existing["id"])
+        else:
+            cur = conn.execute(
+                """INSERT INTO adventure_saves (user_id, character_id, slot_name, scenario, scene_title,
+                                               narrative_snippet, current_location, saved_at, realm_name, show_realm_badge, snapshot_data)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (user_id, char_id, slot_name, scenario, scene_title, narrative_snippet, current_location, now, realm_name, show_badge_int, snapshot_json),
+            )
+            save_id = int(cur.lastrowid)
+
+        # Rolling FIFO ring prune: retain newest MAX_AUTOSAVE_SLOTS_PER_CHAR autosaves only.
+        auto_rows = conn.execute(
+            """SELECT id FROM adventure_saves
+               WHERE character_id = ? AND LOWER(slot_name) LIKE 'autosave:%'
+               ORDER BY saved_at DESC, id DESC""",
+            (char_id,),
+        ).fetchall()
+        if len(auto_rows) > MAX_AUTOSAVE_SLOTS_PER_CHAR:
+            stale_ids = [int(r["id"]) for r in auto_rows[MAX_AUTOSAVE_SLOTS_PER_CHAR:]]
+            if stale_ids:
+                placeholders = ",".join("?" * len(stale_ids))
+                conn.execute(f"DELETE FROM adventure_saves WHERE id IN ({placeholders})", stale_ids)
+
+    return {
+        "status": "saved",
+        "save_id": save_id,
+        "slot_name": slot_name,
+        "is_autosave": True,
+        "autosave_trigger": clean_trigger,
+        "autosave_label": clean_label,
+        "turn_count": eff_turn,
+        "scenario": scenario,
+        "scene_title": scene_title,
+        "narrative_snippet": narrative_snippet,
+        "current_location": current_location,
+        "realm_name": realm_name,
+        "show_realm_badge": bool(show_realm_badge),
+        "saved_at": now,
     }
 
 def load_adventure_slot(user_id: int, slot_name: str) -> dict:
@@ -1447,6 +1607,38 @@ def _compute_save_realm_meta_from_snapshot(snap: Any) -> tuple[str, bool]:
     return realm_name, show_badge
 
 
+def _format_clock_24h(raw_minute: Any) -> str:
+    try:
+        m = int(480 if raw_minute is None else raw_minute)
+    except (TypeError, ValueError):
+        m = 480
+    m = m % 1440
+    return f"{m // 60:02d}:{m % 60:02d}"
+
+
+def _extract_active_quest_title(raw_quests: Any) -> str:
+    quests_list = raw_quests
+    if isinstance(raw_quests, str):
+        try:
+            quests_list = json.loads(raw_quests)
+        except (json.JSONDecodeError, TypeError, ValueError):
+            quests_list = []
+    if not isinstance(quests_list, list):
+        return ""
+    fallback_title = ""
+    for q in quests_list:
+        if not isinstance(q, dict):
+            continue
+        status_low = str(q.get("status") or "").strip().lower()
+        title = str(q.get("title") or "").strip()
+        if status_low == "active" and title:
+            if int(q.get("is_story_quest") or 0) == 1:
+                return title
+            if not fallback_title:
+                fallback_title = title
+    return fallback_title
+
+
 def _extract_save_realm_meta(row_dict: dict[str, Any], conn: Any = None) -> dict[str, Any]:
     """Populates realm_name & show_realm_badge from columns, falling back to snapshot_data only for legacy NULL rows."""
     raw_snap = row_dict.pop("snapshot_data", None)
@@ -1474,36 +1666,174 @@ def _extract_save_realm_meta(row_dict: dict[str, Any], conn: Any = None) -> dict
     return row_dict
 
 
+def _enrich_save_row_summary(
+    row_dict: dict[str, Any],
+    char: dict[str, Any] | None = None,
+    conn: Any = None,
+) -> dict[str, Any]:
+    """Populates lightweight summary metadata on a save listing entry without exposing `snapshot_data`."""
+    snap_turn = row_dict.pop("_snap_turn_count", None)
+    snap_day = row_dict.pop("_snap_current_day", None)
+    snap_min = row_dict.pop("_snap_current_minute", None)
+    snap_hp = row_dict.pop("_snap_hp", None)
+    snap_max_hp = row_dict.pop("_snap_max_hp", None)
+    snap_gold = row_dict.pop("_snap_gold", None)
+    snap_quests = row_dict.pop("_snap_quests", None)
+    snap_auto_trigger = row_dict.pop("_snap_auto_trigger", None)
+    snap_auto_label = row_dict.pop("_snap_auto_label", None)
+
+    raw_snap = row_dict.get("snapshot_data")
+    if raw_snap is not None:
+        try:
+            snap_obj = json.loads(raw_snap) if isinstance(raw_snap, str) else raw_snap
+            if isinstance(snap_obj, dict):
+                sess_meta = snap_obj.get("session") if isinstance(snap_obj.get("session"), dict) else {}
+                cstate = snap_obj.get("character_state") if isinstance(snap_obj.get("character_state"), dict) else {}
+                ctables = snap_obj.get("child_tables") if isinstance(snap_obj.get("child_tables"), dict) else {}
+                if snap_turn is None:
+                    snap_turn = sess_meta.get("turn_count")
+                if snap_day is None:
+                    snap_day = sess_meta.get("current_day")
+                if snap_min is None:
+                    snap_min = sess_meta.get("current_minute")
+                if snap_hp is None:
+                    snap_hp = cstate.get("hp")
+                if snap_max_hp is None:
+                    snap_max_hp = cstate.get("max_hp")
+                if snap_gold is None:
+                    snap_gold = cstate.get("gold")
+                if snap_quests is None:
+                    snap_quests = ctables.get("quests")
+                if snap_auto_trigger is None:
+                    snap_auto_trigger = snap_obj.get("auto_checkpoint_trigger")
+                if snap_auto_label is None:
+                    snap_auto_label = snap_obj.get("auto_checkpoint_label")
+        except (json.JSONDecodeError, TypeError, ValueError):
+            pass
+
+    _extract_save_realm_meta(row_dict, conn=conn)
+    slot_name = str(row_dict.get("slot_name") or "")
+    auto_flag = is_autosave_slot_name(slot_name)
+    auto_trigger = (
+        str(snap_auto_trigger).strip().lower()
+        if (auto_flag and snap_auto_trigger)
+        else extract_autosave_trigger(slot_name)
+    )
+
+    try:
+        turn_count = max(0, int(snap_turn)) if snap_turn is not None else 0
+    except (TypeError, ValueError):
+        turn_count = 0
+    try:
+        current_day = max(1, int(snap_day)) if snap_day is not None else 1
+    except (TypeError, ValueError):
+        current_day = 1
+    try:
+        current_minute = int(snap_min) % 1440 if snap_min is not None else 480
+    except (TypeError, ValueError):
+        current_minute = 480
+
+    hp_val: int | None = None
+    if snap_hp is not None:
+        try:
+            hp_val = int(snap_hp)
+        except (TypeError, ValueError):
+            hp_val = None
+
+    max_hp_val: int | None = None
+    if snap_max_hp is not None:
+        try:
+            max_hp_val = int(snap_max_hp)
+        except (TypeError, ValueError):
+            max_hp_val = None
+    elif isinstance(char, dict) and char.get("max_hp") is not None:
+        try:
+            max_hp_val = int(char["max_hp"])
+        except (TypeError, ValueError):
+            max_hp_val = None
+
+    gold_val: int | None = None
+    if snap_gold is not None:
+        try:
+            gold_val = int(snap_gold)
+        except (TypeError, ValueError):
+            gold_val = None
+
+    row_dict["is_autosave"] = bool(auto_flag)
+    row_dict["autosave_trigger"] = auto_trigger
+    row_dict["autosave_label"] = str(snap_auto_label or "").strip() if auto_flag else ""
+    row_dict["turn_count"] = turn_count
+    row_dict["current_day"] = current_day
+    row_dict["current_minute"] = current_minute
+    row_dict["formatted_time"] = _format_clock_24h(current_minute)
+    row_dict["hp"] = hp_val
+    row_dict["max_hp"] = max_hp_val
+    row_dict["gold"] = gold_val
+    row_dict["active_quest_title"] = _extract_active_quest_title(snap_quests)
+    return row_dict
+
+
+_LIST_SAVES_JSON_EXTRACT_SQL = """
+    SELECT id, user_id, character_id, slot_name, scenario, scene_title,
+           narrative_snippet, current_location, saved_at, realm_name, show_realm_badge,
+           json_extract(snapshot_data, '$.session.turn_count') AS _snap_turn_count,
+           json_extract(snapshot_data, '$.session.current_day') AS _snap_current_day,
+           json_extract(snapshot_data, '$.session.current_minute') AS _snap_current_minute,
+           json_extract(snapshot_data, '$.character_state.hp') AS _snap_hp,
+           json_extract(snapshot_data, '$.character_state.max_hp') AS _snap_max_hp,
+           json_extract(snapshot_data, '$.character_state.gold') AS _snap_gold,
+           json_extract(snapshot_data, '$.child_tables.quests') AS _snap_quests,
+           json_extract(snapshot_data, '$.auto_checkpoint_trigger') AS _snap_auto_trigger,
+           json_extract(snapshot_data, '$.auto_checkpoint_label') AS _snap_auto_label
+    FROM adventure_saves
+"""
+
+
 def list_adventure_saves(user_id: int) -> list[dict]:
-    """Returns metadata for all save slots owned by the user's active character without loading snapshot blobs."""
+    """Returns enriched summary metadata for all save slots owned by the user's active character without returning snapshot blobs."""
     char = db.get_character(user_id)
     if not char:
         return []
     with get_conn() as conn:
-        rows = conn.execute(
-            """SELECT id, user_id, character_id, slot_name, scenario, scene_title,
-                      narrative_snippet, current_location, saved_at, realm_name, show_realm_badge
-               FROM adventure_saves
-               WHERE character_id = ?
-               ORDER BY saved_at DESC""",
-            (char["id"],)
-        ).fetchall()
-        return [_extract_save_realm_meta(dict(r), conn=conn) for r in rows]
+        try:
+            rows = conn.execute(
+                _LIST_SAVES_JSON_EXTRACT_SQL + " WHERE character_id = ? ORDER BY saved_at DESC, id DESC",
+                (char["id"],),
+            ).fetchall()
+        except sqlite3.OperationalError:
+            rows = conn.execute(
+                """SELECT id, user_id, character_id, slot_name, scenario, scene_title,
+                          narrative_snippet, current_location, saved_at, realm_name, show_realm_badge, snapshot_data
+                   FROM adventure_saves
+                   WHERE character_id = ?
+                   ORDER BY saved_at DESC, id DESC""",
+                (char["id"],),
+            ).fetchall()
+        return [_enrich_save_row_summary(dict(r), char=char, conn=conn) for r in rows]
+
 
 def get_adventure_save_metadata(user_id: int, slot_name: str) -> dict | None:
-    """Returns metadata for a specific save slot owned by the user's active character without loading snapshot blobs."""
+    """Returns enriched summary metadata for a specific save slot owned by the user's active character."""
     char = db.get_character(user_id)
     if not char:
         return None
+    clean_slot = (slot_name or "").strip()
     with get_conn() as conn:
-        row = conn.execute(
-            """SELECT id, user_id, character_id, slot_name, scenario, scene_title,
-                      narrative_snippet, current_location, saved_at, realm_name, show_realm_badge
-               FROM adventure_saves
-               WHERE character_id = ? AND LOWER(slot_name) = LOWER(?)""",
-            (char["id"], (slot_name or "").strip())
-        ).fetchone()
-        return _extract_save_realm_meta(dict(row), conn=conn) if row else None
+        try:
+            row = conn.execute(
+                _LIST_SAVES_JSON_EXTRACT_SQL + " WHERE character_id = ? AND LOWER(slot_name) = LOWER(?)",
+                (char["id"], clean_slot),
+            ).fetchone()
+        except sqlite3.OperationalError:
+            row = conn.execute(
+                """SELECT id, user_id, character_id, slot_name, scenario, scene_title,
+                          narrative_snippet, current_location, saved_at, realm_name, show_realm_badge, snapshot_data
+                   FROM adventure_saves
+                   WHERE character_id = ? AND LOWER(slot_name) = LOWER(?)""",
+                (char["id"], clean_slot),
+            ).fetchone()
+        return _enrich_save_row_summary(dict(row), char=char, conn=conn) if row else None
+
 
 def delete_adventure_save(user_id: int, slot_name: str) -> bool:
     """Permanently deletes a save slot for the user's active character."""
@@ -1513,7 +1843,431 @@ def delete_adventure_save(user_id: int, slot_name: str) -> bool:
     with get_conn() as conn:
         res = conn.execute(
             "DELETE FROM adventure_saves WHERE character_id = ? AND LOWER(slot_name) = LOWER(?)",
-            (char["id"], (slot_name or "").strip())
+            (char["id"], (slot_name or "").strip()),
         )
         return res.rowcount > 0
+
+
+def _validate_or_sanitize_image_url(url: Any, *, strict_reject: bool) -> str | None:
+    """Allows only safe relative `/images/<filename>` refs without `..`; raises when `strict_reject=True`."""
+    if url is None:
+        return None
+    if not isinstance(url, str):
+        if strict_reject:
+            raise ValueError("Save bundle contains an invalid scene_image_url.")
+        return None
+    val = url.strip()
+    if not val:
+        return None
+    if (
+        not _PORTABLE_IMAGE_URL_RE.match(val)
+        or ".." in val
+        or "\\" in val
+        or val.rstrip("/") == "/images"
+    ):
+        if strict_reject:
+            raise ValueError("Save bundle contains an unsafe scene_image_url.")
+        return None
+    return val
+
+
+def _validate_nested_image_urls(obj: Any) -> None:
+    """Recursively validates any `scene_image_url` field inside untrusted imported structures."""
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if k == "scene_image_url":
+                _validate_or_sanitize_image_url(v, strict_reject=True)
+            else:
+                _validate_nested_image_urls(v)
+    elif isinstance(obj, list):
+        for item in obj:
+            _validate_nested_image_urls(item)
+
+
+def _scrub_snapshot_for_export(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """Produces a portable, scrubbed snapshot copy with user IDs removed and only relative image URLs kept."""
+    clean_snap = json.loads(json.dumps(snapshot, default=_json_dataclass_default))
+    sess = clean_snap.get("session")
+    if isinstance(sess, dict):
+        sess["host_user_id"] = None
+        if "user_id" in sess:
+            sess["user_id"] = None
+        sess["turn_order"] = "[]"
+        sess["invite_code"] = ""
+        sess["is_public"] = 0
+        sess["scene_image_url"] = _validate_or_sanitize_image_url(sess.get("scene_image_url"), strict_reject=False)
+
+        raw_hist = sess.get("history_json")
+        hist_obj: Any = raw_hist
+        was_str = isinstance(raw_hist, str)
+        if was_str:
+            try:
+                hist_obj = json.loads(raw_hist or "[]")
+            except (json.JSONDecodeError, TypeError, ValueError):
+                hist_obj = None
+        if isinstance(hist_obj, list):
+            for entry in hist_obj:
+                if not isinstance(entry, dict):
+                    continue
+                entry.pop("user_id", None)
+                if "scene_image_url" in entry:
+                    entry["scene_image_url"] = _validate_or_sanitize_image_url(
+                        entry.get("scene_image_url"), strict_reject=False
+                    )
+            sess["history_json"] = json.dumps(hist_obj) if was_str else hist_obj
+
+    child_tables = clean_snap.get("child_tables")
+    if isinstance(child_tables, dict):
+        for rows in child_tables.values():
+            if not isinstance(rows, list):
+                continue
+            for row in rows:
+                if not isinstance(row, dict):
+                    continue
+                if "user_id" in row:
+                    row["user_id"] = None
+                if "scene_image_url" in row:
+                    row["scene_image_url"] = _validate_or_sanitize_image_url(
+                        row.get("scene_image_url"), strict_reject=False
+                    )
+
+    inv = clean_snap.get("inventory")
+    if isinstance(inv, list):
+        for item in inv:
+            if not isinstance(item, dict):
+                continue
+            item["user_id"] = None
+            item["character_id"] = None
+
+    return clean_snap
+
+
+def export_adventure_save_bundle(user_id: int, slot_name: str | None = None) -> dict:
+    """Exports a portable lightweight `.hikayat.json` bundle from a saved slot or the user's active session (read-only)."""
+    clean_slot = str(slot_name).strip() if slot_name is not None else None
+    if clean_slot == "":
+        clean_slot = None
+
+    with ReadUnitOfWork() as conn:
+        char = db.get_character(user_id)
+        if not char:
+            raise ValueError("No active character found to export.")
+
+        raw_snapshot: dict[str, Any]
+        eff_slot_name: str
+        saved_at_val: float
+
+        if clean_slot is not None:
+            row = conn.execute(
+                "SELECT * FROM adventure_saves WHERE character_id = ? AND LOWER(slot_name) = LOWER(?)",
+                (char["id"], clean_slot),
+            ).fetchone()
+            if not row:
+                raise ValueError(f"Save slot '{clean_slot}' not found.")
+            raw_snapshot = json.loads(row["snapshot_data"])
+            eff_slot_name = str(row["slot_name"] or clean_slot)
+            saved_at_val = float(row["saved_at"] or time.time())
+        else:
+            session_id = db.get_active_session_id_for_user(user_id)
+            if not session_id:
+                raise ValueError("You are not currently in an active adventure to export.")
+            raw_snapshot, sess_dict = _build_session_snapshot_in_conn(
+                conn, user_id, char, int(session_id), mutate_anomaly_profile=False
+            )
+            eff_slot_name = str(sess_dict.get("scene_title") or "Active Adventure").strip() or "Active Adventure"
+            saved_at_val = time.time()
+
+        scrubbed_snapshot = _scrub_snapshot_for_export(raw_snapshot)
+        sess_meta = scrubbed_snapshot.get("session") if isinstance(scrubbed_snapshot.get("session"), dict) else {}
+        cstate = scrubbed_snapshot.get("character_state") if isinstance(scrubbed_snapshot.get("character_state"), dict) else {}
+
+        base_stats = char.get("_base_stats") if isinstance(char.get("_base_stats"), dict) else {}
+        stat_cols = {
+            "STR": int(base_stats.get("STR", char.get("str_", 5)) or 5),
+            "PER": int(base_stats.get("PER", char.get("per_", 5)) or 5),
+            "END": int(base_stats.get("END", char.get("end_", 5)) or 5),
+            "CHA": int(base_stats.get("CHA", char.get("cha", 5)) or 5),
+            "INT": int(base_stats.get("INT", char.get("int_", 5)) or 5),
+            "AGI": int(base_stats.get("AGI", char.get("agi", 5)) or 5),
+            "LUK": int(base_stats.get("LUK", char.get("luk", 5)) or 5),
+        }
+        try:
+            app_obj = json.loads(char.get("appearance_json") or "{}") if isinstance(char.get("appearance_json"), str) else dict(char.get("appearance_json") or {})
+        except (json.JSONDecodeError, TypeError, ValueError):
+            app_obj = {}
+
+        profile_scenario = str(sess_meta.get("scenario") or char.get("scenario") or "fantasy")
+        character_profile = {
+            "name": str(char.get("name") or "Adventurer"),
+            "char_class": str(char.get("char_class") or "Adventurer"),
+            "class_description": str(char.get("class_description") or ""),
+            "gender": str(char.get("gender") or "Male"),
+            "scenario": profile_scenario,
+            "race": str(char.get("race") or "human"),
+            "race_description": str(char.get("race_description") or ""),
+            "stats": stat_cols,
+            "level": int(char.get("level") or 1),
+            "xp": int(char.get("xp") or 0),
+            "pending_stat_points": int(char.get("pending_stat_points") or 0),
+            "gold": int(cstate.get("gold") if cstate.get("gold") is not None else (char.get("gold") or 0)),
+            "appearance": app_obj if isinstance(app_obj, dict) else {},
+            "attribute": cstate.get("attribute") if cstate.get("attribute") is not None else char.get("attribute"),
+            "combat_archetype": cstate.get("combat_archetype") if cstate.get("combat_archetype") is not None else char.get("combat_archetype"),
+            "ability_medium": cstate.get("ability_medium") if cstate.get("ability_medium") is not None else char.get("ability_medium"),
+        }
+
+    return {
+        "format": "hikayat_save",
+        "version": 1,
+        "exported_at": datetime.fromtimestamp(saved_at_val, tz=timezone.utc).isoformat().replace("+00:00", "Z"),
+        "slot_name": eff_slot_name,
+        "scenario": profile_scenario,
+        "character_profile": character_profile,
+        "snapshot": scrubbed_snapshot,
+    }
+
+
+def _sanitize_imported_slot_name(raw_name: str | None) -> str:
+    candidate = str(raw_name or "").strip()
+    if is_autosave_slot_name(candidate):
+        trig = extract_autosave_trigger(candidate) or "checkpoint"
+        candidate = f"Imported {trig}"
+    cleaned = re.sub(r"[^\w\s\-]+", " ", candidate, flags=re.UNICODE)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    if not cleaned:
+        cleaned = "Imported Save"
+    return cleaned[:MAX_SAVE_SLOT_NAME_LEN].strip() or "Imported Save"
+
+
+def _uniquify_slot_name(conn: sqlite3.Connection, char_id: int, base_name: str) -> str:
+    clean_base = _sanitize_imported_slot_name(base_name)
+    exists = conn.execute(
+        "SELECT 1 FROM adventure_saves WHERE character_id = ? AND LOWER(slot_name) = LOWER(?)",
+        (char_id, clean_base),
+    ).fetchone()
+    if not exists:
+        return clean_base
+    suffix_idx = 2
+    while suffix_idx < 1000:
+        suffix = f" {suffix_idx}"
+        cand = clean_base[: MAX_SAVE_SLOT_NAME_LEN - len(suffix)].rstrip() + suffix
+        if not conn.execute(
+            "SELECT 1 FROM adventure_saves WHERE character_id = ? AND LOWER(slot_name) = LOWER(?)",
+            (char_id, cand),
+        ).fetchone():
+            return cand
+        suffix_idx += 1
+    return f"Import {int(time.time())}"[:MAX_SAVE_SLOT_NAME_LEN]
+
+
+def _uniquify_character_name(conn: sqlite3.Connection, user_id: int, base_name: str) -> str:
+    from mechanics.system.input_sanitizer import sanitize_character_name
+
+    clean_base = sanitize_character_name(base_name or "Adventurer", max_len=54, fallback="Adventurer")
+    existing_names = {
+        str(r["name"] or "").strip().lower()
+        for r in conn.execute("SELECT name FROM characters WHERE user_id = ?", (user_id,)).fetchall()
+    }
+    if clean_base.lower() not in existing_names:
+        return clean_base
+    idx = 2
+    while idx < 1000:
+        cand = f"{clean_base[:54]} {idx}"
+        if cand.lower() not in existing_names:
+            return cand
+        idx += 1
+    return f"{clean_base[:48]} {int(time.time()) % 10000}"
+
+
+def import_adventure_save_bundle(
+    user_id: int,
+    bundle: dict,
+    *,
+    slot_name: str | None = None,
+    create_new_character: bool = False,
+) -> dict:
+    """Validates an untrusted `.hikayat.json` save bundle and imports it under the active or newly created character inside a single UnitOfWork."""
+    if not isinstance(bundle, dict):
+        raise ValueError("Invalid save bundle: expected a JSON object.")
+    if bundle.get("format") != "hikayat_save":
+        raise ValueError("Invalid save bundle format: expected 'hikayat_save'.")
+    ver = bundle.get("version")
+    if isinstance(ver, bool) or ver != 1:
+        raise ValueError("Unsupported save bundle version.")
+
+    raw_snapshot = bundle.get("snapshot")
+    if not isinstance(raw_snapshot, dict):
+        raise ValueError("Invalid save bundle: missing snapshot object.")
+    raw_session = raw_snapshot.get("session")
+    if not isinstance(raw_session, dict):
+        raise ValueError("Invalid save bundle: missing snapshot session object.")
+
+    child_tables = raw_snapshot.get("child_tables")
+    if child_tables is None:
+        child_tables = {}
+    if not isinstance(child_tables, dict):
+        raise ValueError("Invalid save bundle: child_tables must be a mapping.")
+
+    allowed_tables = {spec.name for spec in get_save_specs()}
+    for tbl_name, tbl_rows in child_tables.items():
+        if tbl_name not in allowed_tables:
+            raise ValueError(f"Save bundle contains disallowed child table '{tbl_name}'.")
+        if not isinstance(tbl_rows, list) or any(not isinstance(r, dict) for r in tbl_rows):
+            raise ValueError(f"Save bundle child table '{tbl_name}' must be a list of row objects.")
+
+    char_state = raw_snapshot.get("character_state")
+    if char_state is None:
+        char_state = {}
+    if not isinstance(char_state, dict):
+        raise ValueError("Invalid save bundle: character_state must be an object.")
+
+    raw_inv = raw_snapshot.get("inventory")
+    if raw_inv is None:
+        raw_inv = []
+    if not isinstance(raw_inv, list) or any(not isinstance(item, dict) for item in raw_inv):
+        raise ValueError("Invalid save bundle: inventory must be a list of item objects.")
+
+    # Reject any unsafe image URLs inside session, history, or child tables
+    _validate_or_sanitize_image_url(raw_session.get("scene_image_url"), strict_reject=True)
+    raw_hist = raw_session.get("history_json")
+    hist_parsed: Any = raw_hist
+    if isinstance(raw_hist, str):
+        try:
+            hist_parsed = json.loads(raw_hist or "[]")
+        except (json.JSONDecodeError, TypeError, ValueError):
+            raise ValueError("Invalid save bundle: malformed session history_json.")
+    if isinstance(hist_parsed, list):
+        _validate_nested_image_urls(hist_parsed)
+    _validate_nested_image_urls(child_tables)
+
+    bundle_scenario = str(raw_session.get("scenario") or "").strip()
+    if not bundle_scenario:
+        raise ValueError("Invalid save bundle: snapshot session missing scenario.")
+
+    # Deep copy snapshot safely for normalized storage
+    snapshot_copy = json.loads(json.dumps(raw_snapshot, default=_json_dataclass_default))
+    sess_copy = snapshot_copy.setdefault("session", {})
+    sess_copy["host_user_id"] = int(user_id)
+    sess_copy["turn_order"] = json.dumps([int(user_id)])
+    sess_copy["invite_code"] = ""
+    sess_copy["is_public"] = 0
+
+    from content import character_data as cd
+
+    validated_stats: dict[str, int] = {}
+    raw_profile = bundle.get("character_profile")
+    if create_new_character:
+        if raw_profile is None:
+            raw_profile = {}
+        if not isinstance(raw_profile, dict):
+            raise ValueError("Invalid save bundle: character_profile must be an object.")
+        raw_stats = raw_profile.get("stats")
+        if raw_stats is None:
+            raw_stats = {}
+        if not isinstance(raw_stats, dict):
+            raise ValueError("Invalid save bundle: character_profile.stats must be an object.")
+        for stat_key in cd.STATS:
+            stat_col = {"STR": "str_", "PER": "per_", "END": "end_", "CHA": "cha", "INT": "int_", "AGI": "agi", "LUK": "luk"}[stat_key]
+            raw_val = raw_stats.get(stat_key)
+            if raw_val is None:
+                raw_val = raw_stats.get(stat_key.lower())
+            if raw_val is None:
+                raw_val = raw_stats.get(stat_col)
+            if raw_val is None:
+                val = 5
+            else:
+                if isinstance(raw_val, bool) or not isinstance(raw_val, int):
+                    raise ValueError(f"Character stat '{stat_key}' must be an integer between 1 and 10.")
+                if raw_val < 1 or raw_val > 10:
+                    raise ValueError(f"Character stat '{stat_key}' must be between 1 and 10.")
+                val = raw_val
+            validated_stats[stat_key] = val
+
+    with UnitOfWork() as conn:
+        active_char = db.get_character(user_id)
+        if not create_new_character:
+            if not active_char:
+                raise ValueError("No active character found. Enable 'Import as New Character + Save Slot'.")
+            active_scen = str(active_char.get("scenario") or "").strip().lower()
+            if active_scen != bundle_scenario.lower():
+                raise ValueError(
+                    f"Scenario mismatch: save scenario '{bundle_scenario}' does not match active character scenario '{active_char.get('scenario')}'. Use 'Import as New Character + Save Slot'."
+                )
+            target_char = dict(active_char)
+        else:
+            raw_profile = raw_profile or {}
+            unique_char_name = _uniquify_character_name(conn, user_id, str(raw_profile.get("name") or "Adventurer"))
+            c_gold = max(0, int(raw_profile.get("gold") if isinstance(raw_profile.get("gold"), int) and not isinstance(raw_profile.get("gold"), bool) else cd.STARTING_GOLD))
+            c_pend = max(0, int(raw_profile.get("pending_stat_points") if isinstance(raw_profile.get("pending_stat_points"), int) and not isinstance(raw_profile.get("pending_stat_points"), bool) else 0))
+            c_app = raw_profile.get("appearance") if isinstance(raw_profile.get("appearance"), dict) else None
+
+            created_char = db.create_character(
+                user_id,
+                unique_char_name,
+                char_class=str(raw_profile.get("char_class") or "Adventurer"),
+                class_description=str(raw_profile.get("class_description") or ""),
+                stats=validated_stats,
+                gold=c_gold,
+                pending_stat_points=c_pend,
+                gender=str(raw_profile.get("gender") or "Male"),
+                scenario=bundle_scenario,
+                race=str(raw_profile.get("race") or "human"),
+                race_description=str(raw_profile.get("race_description") or ""),
+                appearance=c_app,
+                attribute=raw_profile.get("attribute"),
+                combat_archetype=raw_profile.get("combat_archetype"),
+                ability_medium=raw_profile.get("ability_medium"),
+            )
+            new_cid = int(created_char["id"])
+            c_level = max(1, min(cd.MAX_LEVEL, int(raw_profile.get("level") or 1)))
+            c_xp = max(0, int(raw_profile.get("xp") or 0))
+            max_hp_bound = int(created_char.get("max_hp") or 100)
+            max_mp_bound = int(created_char.get("max_mp") or 50)
+            c_hp = max(1, min(max_hp_bound, int(char_state.get("hp") if char_state.get("hp") is not None else max_hp_bound)))
+            c_mp = max(0, min(max_mp_bound, int(char_state.get("mp") if char_state.get("mp") is not None else max_mp_bound)))
+            c_days = max(1, int(char_state.get("days_adventured") or 1))
+            conn.execute(
+                "UPDATE characters SET level = ?, xp = ?, hp = ?, mp = ?, days_adventured = ? WHERE id = ?",
+                (c_level, c_xp, c_hp, c_mp, c_days, new_cid),
+            )
+            target_char = db.get_character_by_id(new_cid) or created_char
+
+        target_char_id = int(target_char["id"])
+        total_manual = conn.execute(
+            "SELECT COUNT(*) as cnt FROM adventure_saves WHERE character_id = ? AND LOWER(slot_name) NOT LIKE 'autosave:%'",
+            (target_char_id,),
+        ).fetchone()["cnt"]
+        if total_manual >= MAX_SAVE_SLOTS_PER_CHAR:
+            raise ValueError(f"Maximum save slots reached ({MAX_SAVE_SLOTS_PER_CHAR} slots per character). Delete an older save first.")
+
+        desired_slot = slot_name or bundle.get("slot_name") or sess_copy.get("scene_title") or "Imported Save"
+        final_slot_name = _uniquify_slot_name(conn, target_char_id, str(desired_slot))
+
+        snapshot_json = json.dumps(snapshot_copy, default=_json_dataclass_default)
+        scene_title = str(sess_copy.get("scene_title") or "Adventure Continues")
+        narrative_snippet = str(sess_copy.get("narrative") or "")[:250].strip()
+        current_location = str(sess_copy.get("current_location") or "")
+        realm_name, show_realm_badge = _compute_save_realm_meta_from_snapshot(snapshot_copy)
+        show_badge_int = 1 if show_realm_badge else 0
+        now = time.time()
+
+        cur = conn.execute(
+            """INSERT INTO adventure_saves (user_id, character_id, slot_name, scenario, scene_title,
+                                           narrative_snippet, current_location, saved_at, realm_name, show_realm_badge, snapshot_data)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (user_id, target_char_id, final_slot_name, bundle_scenario, scene_title, narrative_snippet, current_location, now, realm_name, show_badge_int, snapshot_json),
+        )
+        save_id = int(cur.lastrowid)
+
+    return {
+        "status": "imported",
+        "save_id": save_id,
+        "slot_name": final_slot_name,
+        "character_id": target_char_id,
+        "character_name": str(target_char.get("name") or ""),
+        "created_new_character": bool(create_new_character),
+        "scenario": bundle_scenario,
+        "scene_title": scene_title,
+        "saved_at": now,
+    }
 

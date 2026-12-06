@@ -87,6 +87,8 @@ const SettingsModal = ({
     setRollRevealAnimation,
     proseEntityLinks,
     setProseEntityLinks,
+    autosavePeriodic,
+    setAutosavePeriodic,
   } = useUiPreferences();
 
   const [activeTab, setActiveTab] = useState(
@@ -504,6 +506,29 @@ const SettingsModal = ({
                     setTimeSkipControl(timeSkipControl === 'dial' ? 'slider' : 'dial')
                   }
                   className={`hk-toggle ${timeSkipControl === 'dial' ? 'is-on' : ''}`}
+                />
+              </div>
+
+              {/* Periodic Milestone Auto-Checkpoints (Every 10 Turns) */}
+              <div className="flex items-center justify-between gap-4 pt-3 border-t border-fantasy-border/25">
+                <div>
+                  <span className="text-xs font-semibold text-gray-200 block">
+                    {t('settings.autosave_periodic', 'Periodic Auto-Checkpoints (Every 10 Turns)')}
+                  </span>
+                  <span className="text-[11px] text-gray-400 block mt-0.5">
+                    {t(
+                      'settings.autosave_periodic_desc',
+                      'Automatically keep rolling safety checkpoints every 10 turns alongside chapter, boss, and realm milestones.'
+                    )}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={autosavePeriodic}
+                  aria-label={t('settings.autosave_periodic', 'Periodic Auto-Checkpoints (Every 10 Turns)')}
+                  onClick={() => setAutosavePeriodic(!autosavePeriodic)}
+                  className={`hk-toggle ${autosavePeriodic ? 'is-on' : ''}`}
                 />
               </div>
             </div>

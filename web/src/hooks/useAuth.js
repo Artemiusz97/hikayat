@@ -574,6 +574,7 @@ export const useAuth = () => {
   };
 
   const refreshCharacter = useCallback(() => fetchActiveCharacter(), [fetchActiveCharacter]);
+  const refreshCharacters = useCallback(() => fetchCharacters(), [fetchCharacters]);
 
   return {
     user,
@@ -594,5 +595,6 @@ export const useAuth = () => {
     deleteCharacter,
     allocateStatPoint,
     refreshCharacter,
+    refreshCharacters,
   };
 };

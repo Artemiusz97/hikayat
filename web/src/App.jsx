@@ -39,6 +39,7 @@ function App() {
     switchCharacter,
     deleteCharacter,
     refreshCharacter,
+    refreshCharacters,
     allocateStatPoint,
   } = useAuth();
 
@@ -246,6 +247,7 @@ function App() {
         authActions={authActions}
         character={character}
         refreshCharacter={refreshCharacter}
+        refreshCharacters={refreshCharacters}
         allocateStatPoint={allocateStatPoint}
         session={session}
         setSession={setSession}

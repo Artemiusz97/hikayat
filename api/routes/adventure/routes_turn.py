@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import time
 import db
 import game_engine
@@ -202,7 +203,16 @@ async def _execute_action_locked(
             hb_task = asyncio.create_task(_stream_heartbeat())
 
             try:
-                turn_response = await TurnService.resolve_action(req.session_id, eff_uid, action, mode=mode, stream_callback=stream_callback)
+                resolve_kwargs: dict[str, Any] = {"mode": mode, "stream_callback": stream_callback}
+                if getattr(req, "autosave_periodic", None) is not None and callable(
+                    getattr(TurnService.resolve_action, "__call__", None)
+                ):
+                    try:
+                        if "autosave_periodic" in inspect.signature(TurnService.resolve_action).parameters:
+                            resolve_kwargs["autosave_periodic"] = bool(req.autosave_periodic)
+                    except (TypeError, ValueError):
+                        pass
+                turn_response = await TurnService.resolve_action(req.session_id, eff_uid, action, **resolve_kwargs)
             finally:
                 heartbeat_stop.set()
                 try:
@@ -583,10 +593,16 @@ async def _execute_retry_narration_locked(
 
         hb_task = asyncio.create_task(_retry_heartbeat()) if in_flight_entry is not None else None
         try:
+            retry_kwargs: dict[str, Any] = {}
             if stream_callback is not None:
-                turn_response = await TurnService.retry_narration(req.session_id, eff_uid, stream_callback=stream_callback)
-            else:
-                turn_response = await TurnService.retry_narration(req.session_id, eff_uid)
+                retry_kwargs["stream_callback"] = stream_callback
+            if getattr(req, "autosave_periodic", None) is not None:
+                try:
+                    if "autosave_periodic" in inspect.signature(TurnService.retry_narration).parameters:
+                        retry_kwargs["autosave_periodic"] = bool(req.autosave_periodic)
+                except (TypeError, ValueError):
+                    pass
+            turn_response = await TurnService.retry_narration(req.session_id, eff_uid, **retry_kwargs)
             if is_started_fn() and flush_buffer is not None:
                 await flush_buffer()
             if getattr(turn_response, "scene_persisted", None) is not True:

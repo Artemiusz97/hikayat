@@ -1,3 +1,19 @@
+export const getAuthHeaders = () => {
+  const authHeaders = {};
+  try {
+    const rawUser = localStorage.getItem('cf_user');
+    if (rawUser) {
+      const parsed = JSON.parse(rawUser);
+      if (parsed && typeof parsed.auth_token === 'string' && parsed.auth_token.trim()) {
+        authHeaders['X-Hikayat-Token'] = parsed.auth_token.trim();
+      }
+    }
+  } catch {
+    // Ignore storage parse issues
+  }
+  return authHeaders;
+};
+
 export const apiCall = async (endpoint, options = {}) => {
   const timeoutMs = options.timeout || 120000;
   let timedOut = false;
@@ -15,18 +31,7 @@ export const apiCall = async (endpoint, options = {}) => {
     }
   }
 
-  let authHeaders = {};
-  try {
-    const rawUser = localStorage.getItem('cf_user');
-    if (rawUser) {
-      const parsed = JSON.parse(rawUser);
-      if (parsed && typeof parsed.auth_token === 'string' && parsed.auth_token.trim()) {
-        authHeaders['X-Hikayat-Token'] = parsed.auth_token.trim();
-      }
-    }
-  } catch {
-    // Ignore storage parse issues
-  }
+  const authHeaders = getAuthHeaders();
 
   try {
     const res = await fetch(endpoint, {

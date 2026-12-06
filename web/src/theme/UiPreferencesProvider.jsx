@@ -109,6 +109,8 @@ const DEFAULT_PREFS = {
   ambientSceneBackdrop: false,
   rollRevealAnimation: true,
   proseEntityLinks: true,
+  autosavePeriodic: true,
+  exportIncludeArt: true,
   hud: DEFAULT_HUD,
   phone: DEFAULT_PHONE_PREFS,
 };
@@ -172,6 +174,14 @@ export const readStoredPrefs = () => {
       typeof parsed.proseEntityLinks === 'boolean'
         ? parsed.proseEntityLinks
         : DEFAULT_PREFS.proseEntityLinks;
+    const autosavePeriodic =
+      typeof parsed.autosavePeriodic === 'boolean'
+        ? parsed.autosavePeriodic
+        : DEFAULT_PREFS.autosavePeriodic;
+    const exportIncludeArt =
+      typeof parsed.exportIncludeArt === 'boolean'
+        ? parsed.exportIncludeArt
+        : DEFAULT_PREFS.exportIncludeArt;
 
     const rawHud = parsed.hud && typeof parsed.hud === 'object' ? parsed.hud : {};
     const leftPanel =
@@ -228,6 +238,8 @@ export const readStoredPrefs = () => {
       ambientSceneBackdrop,
       rollRevealAnimation,
       proseEntityLinks,
+      autosavePeriodic,
+      exportIncludeArt,
       hud: {
         leftPanel,
         actionBarCollapsed: Boolean(rawHud.actionBarCollapsed),
@@ -426,6 +438,24 @@ export const UiPreferencesProvider = ({ children }) => {
     );
   }, []);
 
+  const setAutosavePeriodic = useCallback((enabled) => {
+    const next = Boolean(enabled);
+    setPrefs((prev) =>
+      prev.autosavePeriodic === next
+        ? prev
+        : { ...prev, autosavePeriodic: next }
+    );
+  }, []);
+
+  const setExportIncludeArt = useCallback((enabled) => {
+    const next = Boolean(enabled);
+    setPrefs((prev) =>
+      prev.exportIncludeArt === next
+        ? prev
+        : { ...prev, exportIncludeArt: next }
+    );
+  }, []);
+
   const setHudField = useCallback((key, value) => {
     if (!(key in DEFAULT_HUD)) return;
     setPrefs((prev) => ({
@@ -544,6 +574,10 @@ export const UiPreferencesProvider = ({ children }) => {
       setRollRevealAnimation,
       proseEntityLinks: prefs.proseEntityLinks,
       setProseEntityLinks,
+      autosavePeriodic: prefs.autosavePeriodic,
+      setAutosavePeriodic,
+      exportIncludeArt: prefs.exportIncludeArt,
+      setExportIncludeArt,
       hud: prefs.hud,
       setHudField,
       toggleHudField,
@@ -571,6 +605,8 @@ export const UiPreferencesProvider = ({ children }) => {
       setAmbientSceneBackdrop,
       setRollRevealAnimation,
       setProseEntityLinks,
+      setAutosavePeriodic,
+      setExportIncludeArt,
       setHudField,
       toggleHudField,
       toggleLeftPanel,
@@ -593,3 +629,5 @@ export const useUiPreferences = () => {
   }
   return ctx;
 };
+
+export const useOptionalUiPreferences = () => useContext(UiPreferencesContext);

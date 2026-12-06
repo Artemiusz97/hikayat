@@ -933,6 +933,7 @@ class ActionRequest(BaseModel):
     target_user_id: Optional[int] = None
     use_mode: Optional[str] = None
     async_ws: Optional[bool] = False
+    autosave_periodic: Optional[bool] = True
 
 
 class ToggleStealthRequest(BaseModel):
@@ -956,6 +957,7 @@ class RetryAdventureRequest(BaseModel):
     session_id: int
     user_id: Optional[int] = None
     async_ws: Optional[bool] = False
+    autosave_periodic: Optional[bool] = True
 
 
 class CancelTurnRequest(BaseModel):

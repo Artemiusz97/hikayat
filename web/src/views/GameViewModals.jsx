@@ -39,6 +39,8 @@ const GameViewModals = ({
   handlePrefillAction,
   handleSessionLoaded,
   refreshCharacter,
+  onCharacterImported = null,
+  tapestry = null,
   historyModalOpen,
   setHistoryModalOpen,
   worldMapExpandedOpen,
@@ -171,7 +173,9 @@ const GameViewModals = ({
           user={user}
           session={session}
           character={character}
+          tapestry={tapestry}
           onSessionLoaded={handleSessionLoaded}
+          onCharacterImported={onCharacterImported}
         />
       </LazyMount>
 

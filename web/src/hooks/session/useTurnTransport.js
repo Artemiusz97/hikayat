@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { apiCall } from '../../api/client';
+import { readStoredPrefs } from '../../theme/UiPreferencesProvider';
 import { isAutoSceneImageGen } from './useSceneImagePoll';
 
 export const useTurnTransport = ({
@@ -277,6 +278,7 @@ export const useTurnTransport = ({
       stance: actionData?.stance || null,
       action: actionData,
       async_ws: canAsyncWs,
+      autosave_periodic: Boolean(readStoredPrefs().autosavePeriodic),
     };
 
     return runTurnRequest({
@@ -366,6 +368,7 @@ export const useTurnTransport = ({
         session_id: session.id,
         user_id: user.user_id,
         async_ws: canAsyncWs,
+        autosave_periodic: Boolean(readStoredPrefs().autosavePeriodic),
       },
       optimisticAction: {
         label: 'Regenerating scene...',
