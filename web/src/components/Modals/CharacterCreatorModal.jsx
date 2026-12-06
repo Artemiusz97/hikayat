@@ -1,6 +1,6 @@
 import { useState, useEffect, useId, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { X, Sparkles, Heart, Zap, Package, RotateCcw } from 'lucide-react';
+import { X, Sparkles, Heart, Zap, Package, RotateCcw, Swords, Wand2, Crosshair, Wind, Dices, BookOpen } from 'lucide-react';
 import { AcrylicModal, MotionButton } from '../Common/MotionPrimitives';
 import { PLAYER_AGE_GROUP_OPTIONS } from '../../utils/npcDemographics';
 import {
@@ -51,10 +51,8 @@ const CharacterCreatorModal = ({ isOpen, onClose, onCreateCharacter }) => {
 
   const { t } = useTranslation();
   const creatorResId = useId();
-  const [previewMediumSynergy, setPreviewMediumSynergy] = useState('');
 
   const [stats, setStats] = useState({ ...DEFAULT_STATS });
-  const [focusedStat, setFocusedStat] = useState('STR');
 
   const resetForm = useCallback(() => {
     setSubmitting(false);
@@ -68,9 +66,7 @@ const CharacterCreatorModal = ({ isOpen, onClose, onCreateCharacter }) => {
     setAgeGroup('young_adult');
     setStature('');
     setPhysique('');
-    setPreviewMediumSynergy('');
     setStats({ ...DEFAULT_STATS });
-    setFocusedStat('STR');
   }, []);
 
   useEffect(() => {
@@ -86,6 +82,13 @@ const CharacterCreatorModal = ({ isOpen, onClose, onCreateCharacter }) => {
   const derivedHp = 200 + stats.end * 100;
   const derivedMp = 50 + stats.end * 25;
   const derivedCap = 30 + stats.str * 3;
+  // Level-1, gear-free mirrors of content/character_data.py + mechanics/combat/attributes.py.
+  const derivedAtk = 10 + stats.str * 10 + stats.agi * 2;
+  const derivedMatk = 10 + stats.int * 10 + stats.per * 2;
+  const derivedAcc = 60 + stats.per * 4 + stats.agi * 2;
+  const derivedEva = 5 + stats.agi * 4 + stats.luk * 2;
+  const derivedCrit = Math.min(15, 3 + stats.luk * 0.6).toFixed(1);
+  const derivedXp = (1 + 0.06 * stats.int).toFixed(2);
 
   const effectiveGender = gender === '__custom__' ? customGender.trim() || 'Non-binary' : gender;
   const effectiveRace = race === '__custom__' ? customRace.trim() || 'Human' : race;
@@ -147,6 +150,7 @@ const CharacterCreatorModal = ({ isOpen, onClose, onCreateCharacter }) => {
     }
   };
 
+
   const statEffects = {
     STR: t('creator.stat_effects.STR', 'Strength determines physical power, carry capacity, and melee damage.'),
     PER: t('creator.stat_effects.PER', 'Perception affects accuracy, observation skills, and detecting hidden objects.'),
@@ -157,37 +161,61 @@ const CharacterCreatorModal = ({ isOpen, onClose, onCreateCharacter }) => {
     LUK: t('creator.stat_effects.LUK', 'Luck influences critical hit chance, finding rare loot, and random encounters.'),
   };
 
+  const vitals = [
+    { key: 'hp', icon: Heart, tone: 'text-red-300', label: t('creator.max_hp', 'Max HP'), value: derivedHp },
+    { key: 'mp', icon: Zap, tone: 'text-blue-300', label: t('creator.max_mp', 'Max MP'), value: derivedMp },
+    { key: 'atk', icon: Swords, tone: 'text-orange-300', label: t('creator.vital_atk', 'Attack'), value: derivedAtk },
+    { key: 'matk', icon: Wand2, tone: 'text-violet-300', label: t('creator.vital_matk', 'Magic'), value: derivedMatk },
+    { key: 'acc', icon: Crosshair, tone: 'text-emerald-300', label: t('creator.vital_acc', 'Accuracy'), value: derivedAcc },
+    { key: 'eva', icon: Wind, tone: 'text-sky-300', label: t('creator.vital_eva', 'Evasion'), value: derivedEva },
+    { key: 'crit', icon: Dices, tone: 'text-yellow-300', label: t('creator.vital_crit', 'Crit'), value: `${derivedCrit}%` },
+    { key: 'xp', icon: BookOpen, tone: 'text-teal-300', label: t('creator.vital_xp', 'XP Gain'), value: `×${derivedXp}` },
+    { key: 'pack', icon: Package, tone: 'text-amber-300', label: t('creator.pack_slots', 'Pack Slots'), value: derivedCap },
+  ];
+
+  const labelCls = 'block text-[10px] uppercase tracking-[0.14em] font-semibold text-gray-500 mb-1.5';
+  const fieldCls =
+    'w-full bg-black/30 border border-white/10 px-3 py-2 rounded-lg text-sm text-gray-100 focus:outline-none focus:border-fantasy-accent/70 focus:bg-black/40 transition-colors';
+
   return (
     <AcrylicModal
       isOpen={isOpen}
       onClose={onClose}
-      label={t('creator.title', 'Character Creation Studio')}
+      label={t('creator.title', 'Character Creation')}
       maxWidthClass="max-w-4xl"
       zIndexClass="z-[60]"
     >
         {/* Header */}
-        <div className="px-4 py-3.5 border-b border-fantasy-border/35 flex items-center justify-between shrink-0">
+        <div className="px-5 py-3.5 border-b border-white/5 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="p-2 rounded-xl bg-fantasy-accent/15 border border-fantasy-accent/40 text-fantasy-accent shrink-0">
-              <Sparkles size={18} />
+            <div className="p-1.5 rounded-lg bg-fantasy-accent/15 text-fantasy-accent shrink-0">
+              <Sparkles size={16} />
             </div>
-            <div className="min-w-0">
-              <h2 className="font-rpg font-bold text-lg text-fantasy-accent truncate">
-                {t('creator.title', 'Character Creation Studio')}
-              </h2>
-              <p className="text-xs text-gray-400 truncate">
-                {t('creator.subtitle', "Define your hero's basic identity and allocate S.P.E.C.I.A.L. stats.")}
-              </p>
-            </div>
+            <h2 className="font-rpg font-bold text-lg text-fantasy-accent truncate">
+              {t('creator.title', 'Character Creation')}
+            </h2>
           </div>
-
           <MotionButton onClick={onClose} aria-label={t('common.close', 'Close')} className="hk-icon-btn h-8 min-w-8 shrink-0">
             <X size={18} />
           </MotionButton>
         </div>
 
+        {/* Live derived vitals strip */}
+        <div className="px-5 py-3 border-b border-white/5 bg-black/20 shrink-0">
+          <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-1.5" aria-live="polite">
+            {vitals.map(({ key, icon: Icon, tone, label, value }) => (
+              <div key={key} className="rounded-lg bg-white/[0.03] border border-white/5 px-2 py-1.5 text-center">
+                <div className="text-[9px] uppercase tracking-wider text-gray-500 flex items-center justify-center gap-1 truncate">
+                  <Icon size={10} className={tone} /> {label}
+                </div>
+                <div className={`text-sm font-bold font-mono tabular-nums ${tone}`}>{value}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+
         {error && (
-          <div className="mx-5 mt-3 p-2.5 rounded-xl bg-red-500/15 border border-red-500/40 text-red-200 text-xs flex items-center justify-between shrink-0">
+          <div className="mx-5 mt-3 p-2.5 rounded-lg bg-red-500/15 border border-red-500/40 text-red-200 text-xs flex items-center justify-between shrink-0">
             <span>{error}</span>
             <button type="button" onClick={() => setError(null)} className="text-gray-400 hover:text-white">
               <X size={13} />
@@ -195,392 +223,275 @@ const CharacterCreatorModal = ({ isOpen, onClose, onCreateCharacter }) => {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar px-5 py-3">
-          <section className="hk-flat-section space-y-4">
-            <div className="flex items-center justify-between border-b border-fantasy-border/35 pb-2.5">
-              <div className="flex items-center gap-2">
-                <span className="px-2 py-0.5 rounded bg-fantasy-accent/20 border border-fantasy-accent/50 text-fantasy-accent text-[10px] font-bold uppercase tracking-wider">
-                  {t('creator.section_1', 'Section 1')}
-                </span>
-                <h3 className="text-xs uppercase tracking-wider font-bold text-gray-100">
-                  {t('creator.identity_heading', 'Basic Character Identity & S.P.E.C.I.A.L. Allocation')}
-                </h3>
+        <form onSubmit={handleSubmit} className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar px-5 py-4">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            {/* Identity */}
+            <div className="lg:col-span-5 space-y-4">
+              <div>
+                <label htmlFor={`${creatorResId}-name`} className={labelCls}>
+                  {t('creator.hero_name', 'Hero Name')}
+                </label>
+                <input
+                  id={`${creatorResId}-name`}
+                  type="text"
+                  placeholder={t('creator.name_placeholder', 'e.g. Alistair, Lyra, Kael...')}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  maxLength={40}
+                  className={`${fieldCls} py-2.5`}
+                />
               </div>
-              <span className="text-[11px] text-gray-400 hidden sm:inline">
-                {t('creator.persist_hint', 'Core identity & attributes persist across scenarios')}
-              </span>
-            </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              {/* Left Side: Name, Gender, Race */}
-              <div className="lg:col-span-5 flex flex-col justify-between space-y-4">
-                <div className="space-y-3.5">
-                  <div>
-                    <label className="block text-[11px] uppercase tracking-wider font-bold text-gray-400 mb-1">
-                      {t('creator.hero_name', 'Hero Name')}
-                    </label>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor={`${creatorResId}-gender`} className={labelCls}>
+                    {t('creator.gender', 'Gender')}
+                  </label>
+                  <select id={`${creatorResId}-gender`} value={gender} onChange={(e) => setGender(e.target.value)} className={fieldCls}>
+                    {GENDER_OPTIONS.map((g) => (
+                      <option key={g.value} value={g.value}>
+                        {t(g.labelKey, g.fallback)}
+                      </option>
+                    ))}
+                    <option value="__custom__">{t('creator.custom_option', 'Custom...')}</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor={`${creatorResId}-race`} className={labelCls}>
+                    {t('creator.race_label', 'Race / Species')}
+                  </label>
+                  <select id={`${creatorResId}-race`} value={race} onChange={(e) => setRace(e.target.value)} className={fieldCls}>
+                    {RACE_OPTIONS.map((r) => (
+                      <option key={r.value} value={r.value}>
+                        {t(r.labelKey, r.fallback)}
+                      </option>
+                    ))}
+                    <option value="__custom__">{t('creator.custom_race_option', 'Custom Race...')}</option>
+                  </select>
+                </div>
+              </div>
+
+              {(gender === '__custom__' || race === '__custom__') && (
+                <div className="space-y-2">
+                  {gender === '__custom__' && (
                     <input
                       type="text"
-                      placeholder={t('creator.name_placeholder', 'e.g. Alistair, Lyra, Kael...')}
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      maxLength={40}
-                      className="w-full bg-fantasy-dark border border-fantasy-border p-2.5 rounded text-sm text-gray-100 focus:outline-none focus:border-fantasy-accent"
+                      placeholder={t('creator.custom_gender_placeholder', 'Custom gender identity...')}
+                      value={customGender}
+                      onChange={(e) => setCustomGender(e.target.value)}
+                      className={fieldCls}
                     />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[11px] uppercase tracking-wider font-bold text-gray-400 mb-1">
-                        {t('creator.gender', 'Gender')}
-                      </label>
-                      <select
-                        value={gender}
-                        onChange={(e) => setGender(e.target.value)}
-                        className="w-full bg-fantasy-dark border border-fantasy-border p-2 rounded text-sm text-gray-100 focus:outline-none focus:border-fantasy-accent"
-                      >
-                        {GENDER_OPTIONS.map((g) => (
-                          <option key={g.value} value={g.value}>
-                            {t(g.labelKey, g.fallback)}
-                          </option>
-                        ))}
-                        <option value="__custom__">{t('creator.custom_option', 'Custom...')}</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] uppercase tracking-wider font-bold text-gray-400 mb-1">
-                        {t('creator.race_label', 'Race / Species')}
-                      </label>
-                      <select
-                        value={race}
-                        onChange={(e) => setRace(e.target.value)}
-                        className="w-full bg-fantasy-dark border border-fantasy-border p-2 rounded text-sm text-gray-100 focus:outline-none focus:border-fantasy-accent"
-                      >
-                        {RACE_OPTIONS.map((r) => (
-                          <option key={r.value} value={r.value}>
-                            {t(r.labelKey, r.fallback)}
-                          </option>
-                        ))}
-                        <option value="__custom__">{t('creator.custom_race_option', 'Custom Race...')}</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  {(gender === '__custom__' || race === '__custom__') && (
-                    <div className="space-y-2 pt-2 border-t border-fantasy-border/40">
-                      {gender === '__custom__' && (
-                        <input
-                          type="text"
-                          placeholder={t('creator.custom_gender_placeholder', 'Custom gender identity...')}
-                          value={customGender}
-                          onChange={(e) => setCustomGender(e.target.value)}
-                          className="w-full bg-fantasy-dark border border-fantasy-border p-2 rounded text-xs text-gray-100"
-                        />
-                      )}
-                      {race === '__custom__' && (
-                        <div className="grid grid-cols-1 gap-2">
-                          <input
-                            type="text"
-                            placeholder={t('creator.custom_race_placeholder', 'Custom race/species name...')}
-                            value={customRace}
-                            onChange={(e) => setCustomRace(e.target.value)}
-                            className="w-full bg-fantasy-dark border border-fantasy-border p-2 rounded text-xs text-gray-100"
-                          />
-                          <input
-                            type="text"
-                            placeholder={t('creator.custom_traits_placeholder', 'Optional physical/species traits...')}
-                            value={raceDescription}
-                            onChange={(e) => setRaceDescription(e.target.value)}
-                            className="w-full bg-fantasy-dark border border-fantasy-border p-2 rounded text-xs text-gray-100"
-                          />
-                        </div>
-                      )}
-                    </div>
                   )}
+                  {race === '__custom__' && (
+                    <>
+                      <input
+                        type="text"
+                        placeholder={t('creator.custom_race_placeholder', 'Custom race/species name...')}
+                        value={customRace}
+                        onChange={(e) => setCustomRace(e.target.value)}
+                        className={fieldCls}
+                      />
+                      <input
+                        type="text"
+                        placeholder={t('creator.custom_traits_placeholder', 'Optional physical/species traits...')}
+                        value={raceDescription}
+                        onChange={(e) => setRaceDescription(e.target.value)}
+                        className={fieldCls}
+                      />
+                    </>
+                  )}
+                </div>
+              )}
 
-                  {/* Optional Age Group Selector */}
+              <div>
+                <label htmlFor={`${creatorResId}-age-group`} className={labelCls}>
+                  {t('creator.age_group_label', 'Age Group')}
+                </label>
+                <select
+                  id={`${creatorResId}-age-group`}
+                  value={ageGroup}
+                  onChange={(e) => setAgeGroup(e.target.value)}
+                  className={fieldCls}
+                >
+                  {PLAYER_AGE_GROUP_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {t(opt.i18nKey, opt.fallback)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="pt-1 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] uppercase tracking-[0.14em] font-semibold text-gray-500">
+                    {t('build.build_label', 'Physical Build')}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const rolled = rollClientBuild(effectiveRace, effectiveGender);
+                      setStature(rolled.stature);
+                      setPhysique(rolled.physique);
+                    }}
+                    className="text-[11px] text-fantasy-accent hover:text-amber-300 font-semibold transition-colors"
+                  >
+                    🎲 {t('build.roll_build', 'Roll Build')}
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label
-                      htmlFor={`${creatorResId}-age-group`}
-                      className="block text-[11px] uppercase tracking-wider font-bold text-gray-400 mb-1"
-                    >
-                      {t('creator.age_group_label', 'Age Group')}
+                    <label htmlFor={`${creatorResId}-height`} className={labelCls}>
+                      {t('build.height_label', 'Height')}
                     </label>
                     <select
-                      id={`${creatorResId}-age-group`}
-                      value={ageGroup}
-                      onChange={(e) => setAgeGroup(e.target.value)}
-                      className="w-full bg-fantasy-dark border border-fantasy-border p-2 rounded text-sm text-gray-100 focus:outline-none focus:border-fantasy-accent"
+                      id={`${creatorResId}-height`}
+                      value={stature}
+                      onChange={(e) => {
+                        const nextStature = e.target.value;
+                        setStature(nextStature);
+                        if (physique) {
+                          setPhysique(healPhysiqueForSelection(physique, effectiveGender, nextStature, effectiveRace));
+                        }
+                      }}
+                      className={fieldCls}
                     >
-                      {PLAYER_AGE_GROUP_OPTIONS.map((opt) => (
+                      <option value="">{t('build.auto_roll', 'Auto-Roll')}</option>
+                      {STATURE_OPTIONS.map((opt) => (
                         <option key={opt.value} value={opt.value}>
                           {t(opt.i18nKey, opt.fallback)}{opt.rangeHint ? ` ${opt.rangeHint}` : ''}
                         </option>
                       ))}
                     </select>
-                    <p className="mt-1 text-[10px] text-gray-400">
-                      {t('creator.age_group_hint', 'Apparent adult life stage (school scenarios automatically use Teen).')}
-                    </p>
                   </div>
-
-                  {/* Optional Height & Physique Build Controls */}
-                  <div className="pt-2 border-t border-fantasy-border/40 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] uppercase tracking-wider font-bold text-gray-400">
-                        📐 {t('build.build_label', 'Physical Build')}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const rolled = rollClientBuild(effectiveRace, effectiveGender);
-                          setStature(rolled.stature);
-                          setPhysique(rolled.physique);
-                        }}
-                        className="text-[11px] text-fantasy-accent hover:text-amber-300 font-semibold transition-colors"
-                      >
-                        🎲 {t('build.roll_build', 'Roll Build')}
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-[10px] uppercase tracking-wider font-semibold text-gray-400 mb-1">
-                          {t('build.height_label', 'Height')}
-                        </label>
-                        <select
-                          value={stature}
-                          onChange={(e) => {
-                            const nextStature = e.target.value;
-                            setStature(nextStature);
-                            if (physique) {
-                              setPhysique(healPhysiqueForSelection(physique, effectiveGender, nextStature, effectiveRace));
-                            }
-                          }}
-                          className="w-full bg-fantasy-dark border border-fantasy-border p-2 rounded text-xs text-gray-100 focus:outline-none focus:border-fantasy-accent"
-                        >
-                          <option value="">{t('build.auto_roll', 'Auto-Roll')}</option>
-                          {STATURE_OPTIONS.map((opt) => (
-                            <option key={opt.value} value={opt.value}>
-                              {t(opt.i18nKey, opt.fallback)}{opt.rangeHint ? ` ${opt.rangeHint}` : ''}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div>
-                        <label className="block text-[10px] uppercase tracking-wider font-semibold text-gray-400 mb-1">
-                          {t('build.physique_label', 'Physique')}
-                        </label>
-                        <select
-                          value={physique}
-                          onChange={(e) => setPhysique(e.target.value)}
-                          className="w-full bg-fantasy-dark border border-fantasy-border p-2 rounded text-xs text-gray-100 focus:outline-none focus:border-fantasy-accent"
-                        >
-                          <option value="">{t('build.auto_roll', 'Auto-Roll')}</option>
-                          {allowedPhysiques.map((opt) => (
-                            <option key={opt.value} value={opt.value}>
-                              {t(opt.i18nKey, opt.fallback)}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Live Derived Vitals Preview */}
-                <div className="space-y-1.5">
-                  <span className="block text-[10px] uppercase tracking-wider font-bold text-gray-400">
-                    {t('creator.derived_vitals', 'Derived Starting Vitals')}
-                  </span>
-                  <div className="grid grid-cols-3 gap-2 text-center">
-                    <div className="bg-gray-500/10 border border-red-500/30 rounded-xl p-2">
-                      <div className="text-[10px] uppercase text-gray-400 flex items-center justify-center gap-1">
-                        <Heart size={11} className="text-red-400" /> {t('creator.max_hp', 'Max HP')}
-                      </div>
-                      <div className="text-sm font-bold font-mono tabular-nums text-red-300 mt-0.5">{derivedHp}</div>
-                    </div>
-                    <div className="bg-gray-500/10 border border-blue-500/30 rounded-xl p-2">
-                      <div className="text-[10px] uppercase text-gray-400 flex items-center justify-center gap-1">
-                        <Zap size={11} className="text-blue-400" /> {t('creator.max_mp', 'Max MP')}
-                      </div>
-                      <div className="text-sm font-bold font-mono tabular-nums text-blue-300 mt-0.5">{derivedMp}</div>
-                    </div>
-                    <div className="bg-gray-500/10 border border-amber-500/30 rounded-xl p-2">
-                      <div className="text-[10px] uppercase text-gray-400 flex items-center justify-center gap-1">
-                        <Package size={11} className="text-amber-400" /> {t('creator.pack_slots', 'Pack Slots')}
-                      </div>
-                      <div className="text-sm font-bold font-mono tabular-nums text-amber-300 mt-0.5">{derivedCap}</div>
-                    </div>
-                  </div>
-                </div>
-
-                <p className="pt-2 border-t border-fantasy-border/35 text-[10px] text-gray-400 leading-relaxed">
-                  {t('creator.anatomy_deferred_hint', '🔞 Intimate anatomy is configured when you embark on an NSFW scenario, then remembered for future NSFW adventures.')}
-                </p>
-              </div>
-
-              {/* Right Side: S.P.E.C.I.A.L. Point-Buy */}
-              <div className="lg:col-span-7 lg:border-l lg:border-fantasy-border/35 lg:pl-5 flex flex-col justify-between space-y-3">
-                <div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                    <div>
-                      <h4 className="text-xs uppercase tracking-wider font-bold text-fantasy-accent">
-                        {t('creator.point_buy_title', 'S.P.E.C.I.A.L. Point-Buy')}
-                      </h4>
-                      <p className="text-[11px] text-gray-400">
-                        {t('creator.point_buy_sub', {
-                          max: maxTotalPoints,
-                          defaultValue: `Base 1 per stat • 5 bonus points (${maxTotalPoints} total)`,
-                        })}
-                      </p>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={handleResetStats}
-                        className="py-1 px-2 rounded bg-black/50 hover:bg-black/80 border border-fantasy-border text-gray-300 text-xs flex items-center gap-1 transition-colors"
-                      >
-                        <RotateCcw size={12} />
-                        <span>{t('creator.reset', 'Reset')}</span>
-                      </button>
-                      <span
-                        className={`px-2.5 py-1 rounded text-xs font-mono tabular-nums font-bold border ${
-                          pointsRemaining > 0
-                            ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
-                            : 'bg-emerald-950/60 border-emerald-700/50 text-emerald-300'
-                        }`}
-                      >
-                        {t('creator.pts_left', { count: pointsRemaining, defaultValue: `${pointsRemaining} pts left` })}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="mb-2.5 flex items-center justify-between gap-2 bg-cyan-950/15 border border-cyan-900/40 rounded px-2.5 py-1.5">
-                    <label htmlFor={`${creatorResId}-med-syn`} className="text-[10px] font-bold uppercase tracking-wider text-cyan-300">
-                      🧬 {t('creator.medium_synergy_preview', 'Medium Synergy Preview')}:
+                  <div>
+                    <label htmlFor={`${creatorResId}-physique`} className={labelCls}>
+                      {t('build.physique_label', 'Physique')}
                     </label>
                     <select
-                      id={`${creatorResId}-med-syn`}
-                      value={previewMediumSynergy}
-                      onChange={(e) => setPreviewMediumSynergy(e.target.value)}
-                      className="bg-fantasy-dark border border-cyan-800/50 rounded px-2 py-0.5 text-[11px] text-gray-200"
+                      id={`${creatorResId}-physique`}
+                      value={physique}
+                      onChange={(e) => setPhysique(e.target.value)}
+                      className={fieldCls}
                     >
-                      <option value="">{t('creator.all_realms', 'All Realms (No Filter)')}</option>
-                      <option value="direct_manifestation">{t('awakened.mediums.direct_manifestation', 'Direct Manifestation (INT / CHA)')}</option>
-                      <option value="ordnance_imbuement">{t('awakened.mediums.ordnance_imbuement', 'Ordnance Imbuement (PER / STR / AGI)')}</option>
-                      <option value="somatic_overdrive">{t('awakened.mediums.somatic_overdrive', 'Somatic Overdrive (STR / AGI / END)')}</option>
-                      <option value="autonomous_construct">{t('awakened.mediums.autonomous_construct', 'Autonomous Construct (INT / PER + END HP)')}</option>
+                      <option value="">{t('build.auto_roll', 'Auto-Roll')}</option>
+                      {allowedPhysiques.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {t(opt.i18nKey, opt.fallback)}
+                        </option>
+                      ))}
                     </select>
                   </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                    {STAT_KEYS.map((s) => {
-                      const val = stats[s.key] ?? 1;
-                      const isFocused = focusedStat === s.code;
-                      const synLookup = {
-                        direct_manifestation: ['INT', 'CHA'],
-                        ordnance_imbuement: ['PER', 'STR', 'AGI'],
-                        somatic_overdrive: ['STR', 'AGI', 'END'],
-                        autonomous_construct: ['INT', 'PER', 'END'],
-                      };
-                      const hasMedSyn = Boolean(previewMediumSynergy && (synLookup[previewMediumSynergy] || []).includes(s.code));
-                      return (
-                        <div
-                          key={s.key}
-                          onClick={() => setFocusedStat(s.code)}
-                          className={`flex items-center justify-between p-2 rounded border cursor-pointer transition-colors ${
-                            isFocused
-                              ? 'bg-black/70 border-fantasy-accent/60'
-                              : 'bg-black/30 border-fantasy-border/50 hover:border-gray-600'
-                          }`}
-                        >
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <span className="text-sm shrink-0">{s.emoji}</span>
-                            <div className="truncate">
-                              <span className="text-xs font-bold text-gray-200">{s.code}</span>
-                              <span className="text-[11px] text-gray-400 ml-1 truncate">
-                                {t(`creator.stat_labels.${s.key}`, s.label)}
-                              </span>
-                              {hasMedSyn && (
-                                <span className="ml-1 text-[9px] px-1 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 font-mono uppercase">
-                                  ⚡
-                                </span>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                adjustStat(s.key, -1);
-                              }}
-                              disabled={val <= 1}
-                              className="w-6 h-6 rounded bg-fantasy-dark border border-fantasy-border text-gray-200 hover:border-fantasy-accent disabled:opacity-30 text-xs font-bold flex items-center justify-center"
-                            >
-                              -
-                            </button>
-                            <span className="w-5 text-center font-mono tabular-nums text-sm font-bold text-fantasy-accent">
-                              {val}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                adjustStat(s.key, 1);
-                              }}
-                              disabled={pointsRemaining <= 0 || val >= 10}
-                              className="w-6 h-6 rounded bg-fantasy-dark border border-fantasy-border text-gray-200 hover:border-fantasy-accent disabled:opacity-30 text-xs font-bold flex items-center justify-center"
-                            >
-                              +
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Focused Stat Tooltip */}
-                <div className="p-2.5 rounded-xl bg-gray-500/10 border border-fantasy-border/35 text-[11px] text-gray-300 leading-relaxed min-h-[40px]">
-                  <strong className="text-fantasy-accent">{focusedStat}:</strong>{' '}
-                  {statEffects[focusedStat]}
                 </div>
               </div>
             </div>
-          </section>
+
+            {/* Attributes */}
+            <div className="lg:col-span-7 lg:border-l lg:border-white/5 lg:pl-6">
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <h3 className="text-[10px] uppercase tracking-[0.14em] font-semibold text-gray-500">
+                  {t('creator.attributes_title', 'Attributes')}
+                </h3>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleResetStats}
+                    aria-label={t('creator.reset', 'Reset')}
+                    title={t('creator.reset', 'Reset')}
+                    className="h-7 w-7 rounded-lg bg-white/[0.03] hover:bg-white/10 border border-white/10 text-gray-300 flex items-center justify-center transition-colors"
+                  >
+                    <RotateCcw size={12} />
+                  </button>
+                  <span
+                    className={`px-2.5 py-1 rounded-lg text-xs font-mono tabular-nums font-bold border ${
+                      pointsRemaining > 0
+                        ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                        : 'bg-emerald-950/50 border-emerald-700/40 text-emerald-300'
+                    }`}
+                  >
+                    {t('creator.pts_left', { count: pointsRemaining, defaultValue: `${pointsRemaining} pts left` })}
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {STAT_KEYS.map((s) => {
+                  const val = stats[s.key] ?? 1;
+                  const tipId = `${creatorResId}-tip-${s.key}`;
+                  return (
+                    <div
+                      key={s.key}
+                      className="group relative flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white/[0.03] border border-white/5 hover:border-fantasy-accent/40 focus-within:border-fantasy-accent/40 transition-colors"
+                    >
+                      <div tabIndex={0} aria-describedby={tipId} className="flex items-center gap-2 min-w-0 cursor-help outline-none">
+                        <span className="text-sm shrink-0">{s.emoji}</span>
+                        <div className="truncate">
+                          <span className="text-xs font-bold text-gray-100">{s.code}</span>
+                          <span className="text-[11px] text-gray-500 ml-1.5">{t(`creator.stat_labels.${s.key}`, s.label)}</span>
+                        </div>
+                      </div>
+                      <div
+                        id={tipId}
+                        role="tooltip"
+                        className="pointer-events-none absolute left-2 right-2 bottom-full mb-1.5 z-20 rounded-lg bg-black/95 border border-white/10 px-2.5 py-1.5 text-[11px] leading-snug text-gray-300 shadow-xl opacity-0 translate-y-1 transition-all group-hover:opacity-100 group-hover:translate-y-0 group-focus-within:opacity-100 group-focus-within:translate-y-0"
+                      >
+                        {statEffects[s.code]}
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => adjustStat(s.key, -1)}
+                          disabled={val <= 1}
+                          aria-label={`- ${s.code}`}
+                          className="w-6 h-6 rounded-md bg-black/40 border border-white/10 text-gray-200 hover:border-fantasy-accent disabled:opacity-30 text-xs font-bold flex items-center justify-center"
+                        >
+                          −
+                        </button>
+                        <span className="w-5 text-center font-mono tabular-nums text-sm font-bold text-fantasy-accent">{val}</span>
+                        <button
+                          type="button"
+                          onClick={() => adjustStat(s.key, 1)}
+                          disabled={pointsRemaining <= 0 || val >= 10}
+                          aria-label={`+ ${s.code}`}
+                          className="w-6 h-6 rounded-md bg-black/40 border border-white/10 text-gray-200 hover:border-fantasy-accent disabled:opacity-30 text-xs font-bold flex items-center justify-center"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
         </form>
 
-        {/* Footer Submit */}
-        <div className="px-4 py-3 border-t border-fantasy-border/35 flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <span className="text-xs text-gray-400">
-            {pointsRemaining > 0
-              ? t('creator.unspent_points_hint', {
-                  count: pointsRemaining,
-                  defaultValue: `${pointsRemaining} unspent point(s) will be saved for later allocation.`,
-                })
-              : t('creator.all_points_allocated', 'All starting attribute points allocated!')}
-          </span>
-          <div className="flex items-center gap-2.5">
-            <MotionButton
-              onClick={onClose}
-              className="px-4 py-2 rounded-lg border border-fantasy-border/60 text-xs text-gray-300 hover:text-white hover:bg-gray-500/10"
-            >
-              {t('common.cancel', 'Cancel')}
-            </MotionButton>
-            <MotionButton
-              type="submit"
-              onClick={handleSubmit}
-              disabled={submitting || !name.trim()}
-              className="px-5 py-2 rounded-lg bg-fantasy-accent hover:bg-amber-400 text-black font-bold text-xs uppercase tracking-wider disabled:opacity-40 transition-colors"
-            >
-              {submitting
-                ? t('creator.forging_hero', 'Forging Hero...')
-                : t('creator.forge_hero', 'Forge Hero')}
-            </MotionButton>
-          </div>
+        {/* Footer */}
+        <div className="px-5 py-3 border-t border-white/5 flex items-center justify-end gap-2.5 shrink-0">
+          <MotionButton
+            onClick={onClose}
+            className="px-4 py-2 rounded-lg border border-white/10 text-xs text-gray-300 hover:text-white hover:bg-white/5"
+          >
+            {t('common.cancel', 'Cancel')}
+          </MotionButton>
+          <MotionButton
+            type="submit"
+            onClick={handleSubmit}
+            disabled={submitting || !name.trim()}
+            title={
+              pointsRemaining > 0
+                ? t('creator.unspent_points_hint', {
+                    count: pointsRemaining,
+                    defaultValue: `${pointsRemaining} unspent point(s) will be saved for later allocation.`,
+                  })
+                : undefined
+            }
+            className={`px-5 py-2 rounded-lg bg-fantasy-accent hover:bg-amber-400 text-black font-bold text-xs uppercase tracking-wider disabled:opacity-40 transition-all ${
+              name.trim() && !submitting ? 'shadow-[0_0_18px_rgba(251,191,36,0.35)]' : ''
+            }`}
+          >
+            {submitting ? t('creator.forging_hero', 'Forging Hero...') : t('creator.forge_hero', 'Forge Hero')}
+          </MotionButton>
         </div>
     </AcrylicModal>
   );

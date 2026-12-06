@@ -1658,6 +1658,11 @@ def validate_and_repair_dossier(session_id: int, dossier: Dict[str, Any]) -> Dic
                     t_str = t_str.replace(climax_short, lead_short)
                 ld[k_title] = t_str
 
+    from mechanics.narrative.quests.optional_objectives import repair_dossier_optional_leads
+    dos["climax_spec"] = climax
+    dos["leads_graph"] = leads
+    _, leads = repair_dossier_optional_leads(session_id, dos, lang=eff_lang_rep, scen_key=scen_key)
+
     # 5. Clue-Based Stage Sources & Threat Clock Repair
     from mechanics.narrative.quests.chapter_plan import build_chapter_plan_candidates, is_clue_based_quest
     from mechanics.narrative.quests.threat_clock import build_initial_threat_clock
@@ -2011,8 +2016,9 @@ def compile_quest_dossier(
     if engine == "INTIMATE_LIAISON":
         role_plan = ["aid" if r == "alternative" else r for r in role_plan]
 
+    from mechanics.narrative.quests.chapter_plan import build_chapter_plan_candidates, is_clue_based_quest
+
     unlock_triggers = ("clue_found", "npc_dialogue", "incoming_comms")
-    opt_venue_short = format_short_venue_display(lead_loc) or lead_loc
     gate_mode = str(eng_info.get("climax_gate_mode") or "open")
     masked_target_opt = eff_target
     if gate_mode == "secret":
@@ -2024,20 +2030,79 @@ def compile_quest_dossier(
             "de": "der Vorhut des Ziels",
         }.get(eff_lang, "the target's vanguard")
 
-    opt_slots = {
-        "client": eff_client,
-        "target": masked_target_opt,
-        "informant": inner_ally if (use_threatened and inner_ally) else eff_informant,
-        "accomplice": eff_accomplice,
-        "venue": opt_venue_short,
-        "zone": lead_loc.split("➔")[0].strip() if "➔" in lead_loc else lead_loc,
-    }
+    opt_room_pool: List[str] = []
+    seen_opt_leaves: Set[str] = set()
+    clx_leaf_cmp = climax_loc.split("➔")[-1].split("->")[-1].strip().lower()
+
+    def _push_opt_room(raw_room: str) -> None:
+        r_clean = str(raw_room or "").strip()
+        if not r_clean or is_safe_sanctuary_location(r_clean):
+            return
+        r_leaf = r_clean.split("➔")[-1].split("->")[-1].strip().lower()
+        if not r_leaf or (clx_leaf_cmp and r_leaf == clx_leaf_cmp) or r_leaf in seen_opt_leaves:
+            return
+        seen_opt_leaves.add(r_leaf)
+        opt_room_pool.append(r_clean)
+
+    _push_opt_room(lead_loc)
+    opt_cands_npcs: List[str] = []
+    if session_id:
+        try:
+            opt_cands = build_chapter_plan_candidates(
+                session_id,
+                {"climax_spec": {"location": climax_loc}, "target_npc": eff_target},
+                climax_location=climax_loc,
+            )
+            for cand_r in (opt_cands.get("rooms") or []):
+                _push_opt_room(cand_r)
+            opt_cands_npcs = [
+                str(n).strip()
+                for n in (opt_cands.get("npcs") or [])
+                if str(n or "").strip() and str(n).strip().lower() != eff_target.lower()
+            ]
+        except Exception:
+            pass
+    if not opt_room_pool:
+        opt_room_pool = [lead_loc]
 
     leads_graph: List[Dict[str, Any]] = []
     for idx, opt_role in enumerate(role_plan):
         sub_obj_id = idx + 1
         lt = lead_tmpls[idx % len(lead_tmpls)] if lead_tmpls else {}
-        rendered_opt = render_optional_objective_template(opt_role, opt_slots, lang=eff_lang)
+        opt_loc = opt_room_pool[idx] if idx < len(opt_room_pool) else opt_room_pool[idx % len(opt_room_pool)]
+        opt_venue_short = format_short_venue_display(opt_loc) or opt_loc
+        opt_zone_short = opt_loc.split("➔")[0].strip() if "➔" in opt_loc else opt_loc
+
+        is_combat_lead = bool(idx == 0 and encounter_roster)
+        if opt_role == "threatened":
+            opt_target_npc = inner_ally or eff_informant
+        elif opt_role == "alternative":
+            opt_target_npc = eff_accomplice
+        elif idx == 0:
+            opt_target_npc = eff_informant
+        elif gate_mode == "secret":
+            opt_target_npc = next(
+                (n for n in opt_cands_npcs if n.lower() not in {eff_informant.lower(), eff_target.lower()}),
+                eff_accomplice,
+            )
+        else:
+            opt_target_npc = eff_target
+
+        opt_slots = {
+            "client": eff_client,
+            "target": masked_target_opt,
+            "informant": opt_target_npc or eff_informant,
+            "accomplice": eff_accomplice,
+            "venue": opt_venue_short,
+            "zone": opt_zone_short,
+        }
+        rendered_opt = render_optional_objective_template(
+            opt_role,
+            opt_slots,
+            lang=eff_lang,
+            seed_idx=_det_int(f"opt_tmpl:{quest_id}:{idx}", 16),
+            scenario_key=eff_scen,
+        )
 
         # Hybrid Discovery: `1-2` upfront tactical Optionals (`is_discovered=True`);
         # `alternative` (when >=2 optionals exist) starts hidden (`is_discovered=False`) to be uncovered mid-quest!
@@ -2045,17 +2110,7 @@ def compile_quest_dossier(
         is_discovered = not is_secret_opt
         trig = "upfront" if is_discovered else unlock_triggers[_det_int(f"utrig:{quest_id}:{idx}", len(unlock_triggers))]
 
-        if opt_role == "aid" and lt.get("labels"):
-            lbl_map = lt.get("labels") or {}
-            raw_lbl = str(lbl_map.get(eff_lang) or lbl_map.get("en") or rendered_opt["label"])
-            opt_label = raw_lbl.format(
-                venue=opt_venue_short,
-                informant=eff_informant,
-                target=masked_target_opt,
-                client=eff_client,
-            )
-        else:
-            opt_label = rendered_opt["label"]
+        opt_label = rendered_opt["label"]
 
         role_stats = (
             list(lt.get("stats") or ["PER", "STR", "INT"])
@@ -2065,12 +2120,6 @@ def compile_quest_dossier(
                 if opt_role == "bypass"
                 else (["CHA", "INT", "BRIBE"] if opt_role == "alternative" else ["END", "STR", "CHA"])
             )
-        )
-        is_combat_lead = bool(idx == 0 and encounter_roster)
-        opt_target_npc = (
-            (inner_ally or eff_informant)
-            if opt_role == "threatened"
-            else (eff_accomplice if opt_role == "alternative" else (eff_informant if idx == 0 else eff_target))
         )
 
         rival_slug = ""
@@ -2092,8 +2141,9 @@ def compile_quest_dossier(
                 "role": opt_role,
                 "badge": rendered_opt["badge"],
                 "stakes_hint": rendered_opt["stakes_hint"],
+                "optional_source": "deterministic_template",
                 "target_npc": "" if any(kw in opt_label.lower() for kw in ("inspect physical", "traces", "search site", "examine")) else opt_target_npc,
-                "target_location": lead_loc,
+                "target_location": opt_loc,
                 "follow_npc_schedule": 0 if any(kw in opt_label.lower() for kw in ("inspect physical", "traces", "search site", "examine")) else int(bool(opt_target_npc)),
                 "approaches": build_engine_lead_approaches(
                     role_stats,
@@ -2267,7 +2317,6 @@ def compile_quest_dossier(
         mid_loc=eff_mid_for_stages,
         custom_stage_labels=custom_stg_lbls if custom_stg_lbls else None,
     )
-    from mechanics.narrative.quests.chapter_plan import build_chapter_plan_candidates, is_clue_based_quest
     from mechanics.narrative.quests.threat_clock import build_initial_threat_clock
 
     if is_clue_based_quest(eff_family, engine):
@@ -2450,13 +2499,18 @@ def compile_micro_dossier(
     import db
 
     eff_lang = normalize_quest_locale(lang)
+    sess_micro = db.get_session(session_id) if session_id else {}
+    scen_micro = str((sess_micro or {}).get("scenario") or "fantasy")
     engine = "SOCIAL_BROKERAGE" if not is_minor else "CRISIS_DEFENSE"
     family_tier = "minor" if is_minor else "rumor"
     opt_role = "aid"
+    venue_short_m = format_short_venue_display(location_name) or location_name
     rendered_opt = render_optional_objective_template(
         opt_role,
-        {"venue": location_name, "zone": location_name.split("➔")[0].strip(), "informant": "local witnesses", "target": title},
+        {"venue": venue_short_m, "zone": location_name.split("➔")[0].strip(), "informant": "local witnesses", "target": title},
         lang=eff_lang,
+        seed_idx=_det_int(f"micro_opt:{quest_id}", 16),
+        scenario_key=scen_micro,
     )
     leads = [
         {
@@ -2469,6 +2523,7 @@ def compile_micro_dossier(
             "role": opt_role,
             "badge": rendered_opt["badge"],
             "stakes_hint": rendered_opt["stakes_hint"],
+            "optional_source": "deterministic_template",
             "target_npc": "",
             "target_location": location_name,
             "follow_npc_schedule": 0,

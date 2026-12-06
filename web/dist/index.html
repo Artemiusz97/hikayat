@@ -12,7 +12,8 @@
       (function () {
         try {
           var m = localStorage.getItem('hikayat_theme_mode');
-          var light = { daylight: 1, aero: 1, crystal: 1 };
+          if (m === 'aero') m = 'crystal';
+          var light = { daylight: 1, sakura: 1, crystal: 1 };
           if (m && m !== 'auto') {
             document.documentElement.setAttribute('data-theme', m);
             document.documentElement.setAttribute('data-scheme', light[m] ? 'light' : 'dark');
@@ -36,8 +37,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-    <script type="module" crossorigin src="/assets/index-Q_yNhFXF.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-TAKhySVs.css">
+    <script type="module" crossorigin src="/assets/index-DgQBG0hz.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-CKd_WQ3d.css">
   </head>
   <body class="text-gray-200 antialiased overflow-hidden">
     <div id="root"></div>

@@ -1340,7 +1340,7 @@ def check_action_matches_waypoint(
         "the", "and", "for", "with", "from", "into", "onto", "among", "using", "about",
         "your", "their", "this", "that", "some", "what", "which", "when", "where",
         "search", "check", "area", "place", "room", "rooms", "zone", "find", "reach", "travel",
-        "examine", "inspect", "investigate", "look", "stage", "task", "objective",
+        "examine", "inspect", "investigate", "look", "watch", "observe", "stage", "task", "objective",
         "make", "take", "give", "help", "need", "must", "will", "have",
         "are", "you", "was", "has", "had", "can", "not", "but", "she", "him", "her", "his",
         "our", "out", "off", "all", "any", "one", "two",

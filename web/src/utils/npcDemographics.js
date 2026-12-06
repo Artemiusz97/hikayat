@@ -113,13 +113,14 @@ export const formatAgeCategory = (rawAgeGroup, t) => {
 };
 
 export const PLAYER_AGE_GROUP_OPTIONS = [
+  { value: 'teen', i18nKey: 'scene.age_teen', fallback: 'Teen', rangeHint: '(13–19)' },
   { value: 'young_adult', i18nKey: 'scene.age_young_adult', fallback: 'Young Adult', rangeHint: '(20–29)' },
   { value: 'adult', i18nKey: 'scene.age_adult', fallback: 'Adult', rangeHint: '(30–39)' },
   { value: 'middle_aged', i18nKey: 'scene.age_middle_aged', fallback: 'Middle-Aged', rangeHint: '(40–59)' },
   { value: 'elder', i18nKey: 'scene.age_elder', fallback: 'Elder', rangeHint: '(60+)' },
 ];
 
-const PLAYER_AGE_GROUP_SET = new Set(['young_adult', 'adult', 'middle_aged', 'elder']);
+const PLAYER_AGE_GROUP_SET = new Set(['teen', 'young_adult', 'adult', 'middle_aged', 'elder']);
 
 export const normalizePlayerAgeGroupClient = (raw) => {
   const cleaned = cleanDemoValue(raw).toLowerCase().replace(/[-\s]+/g, '_');

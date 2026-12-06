@@ -23,6 +23,7 @@ Hikayat uses a product-adapted **Semantic Versioning** scheme (`MAJOR.MINOR.PATC
 
 | Version | Release Date | Type | Primary Milestone / Theme |
 | :--- | :--- | :--- | :--- |
+| **v3.11.0** | 2026-12-06 | Minor | Final Dual-Channel (Discord + Web) Milestone: Optional Objectives Validation & Self-Healing (`mechanics/narrative/quests/optional_objectives.py`, `OptionalSpecsEnvelope`, `optional_templates_by_bucket`, 5-locale effect badges), Web Theme Overhaul (`Sakura` & `Christmas` OKLCH themes + `ThemeParticlesOverlay.jsx` ambient canvas particles), Character Creator Redesign with Selectable `teen` Age Group (`PLAYER_SELECTABLE_AGE_GROUPS`), and Cast Stage-Role / Dialogue Focal Continuity (`Talking with {names}`, choice stat-prefix stripping & direct `venv` launchers). |
 | **v3.10.0** | 2026-12-05 | Minor | ~5× Non-LLM Turn Hot-Path Speedup (`~1,891 ms` → `~355 ms` mature mean via write-invalidated UoW read cache, column-pruned `db.get_session_meta()`, deduplicated quest/world/contact/physical-state reads, and compiled `person_names` token cache), Vitest + RTL Frontend Smoke Suite (`web/vitest.config.js`, `27` smoke tests wired into `run_release_gate.py`), Static Content Consolidation (`content/` & `content/json/`), Adversarial MoA Audit Hardening (savepoint/DDL/path/cancel safety, deep-copied preload bundles & `tests/test_hot_path_budgets.py` gate), and Static Web Asset Deduplication (`copyPublicDir: false` + direct FastAPI `web/public/` mounts, `-3.23 MB` clean release size). |
 | **v3.9.0** | 2026-12-04 | Minor | 4-Layer Domain Architecture Overhaul (`DIRECTORY_MAP.md`, zero-exception boundary enforcement across `623` logic files), Split JSON Catalogs with Cached Loaders (`data/catalogs/`), 10 Core Monolith Decompositions (`merchant/`, `namegen/`, `physical_state/`, `factions/`, `bounty`, `intimate_excitement/`, `quest_engine/`, `state/social/`, `state/reducers/`, `stage_manager/`), React Domain Consolidation (`Modals/`, `Sidebar/`), and Player/NPC Age-Group Demographics (`age_group`, `2,047` locale keys). |
 | **v3.8.0** | 2026-12-01 | Minor | Spatial Graph Consolidation & Migration 65 (`SpatialGraphView`, floorplans, 1-hop acoustic/sightline propagation, Room Anchors & Prop Cover), Social Hierarchy & Cultural Deference Engine (`mechanics/social/hierarchy/`), Closed-World Cast Continuity, Non-Blocking Embarkation Polling, Browser Auto-Open & Qualitative Excitement Mode. |
@@ -63,6 +64,21 @@ Hikayat uses a product-adapted **Semantic Versioning** scheme (`MAJOR.MINOR.PATC
 ---
 
 ## Release Details
+
+### [v3.11.0] - 2026-12-06
+
+#### Added & Enhanced
+- **Optional Objectives Quality, Synthesis & Self-Healing (`mechanics/narrative/quests/optional_objectives.py`, `chapter_plan.py`, `dossier_compiler.py`, `models/llm_schemas.py`, `content/json/narrative/campaign_storylets.json`, `web/`, `cogs/`, `localization/`)**:
+  - Added 5-locale optional-objective concreteness checks, anti-meta leak linting, room/cast disjointness healing, focused `OptionalSpecsEnvelope` utility-LLM recovery, `optional_templates_by_bucket` storylets, and role payoff badges (`Eases Climax`, `Skips Outer Stage`, `Rival Deal`, `Crisis Triage`) across Web & Discord.
+- **Web Theme Overhaul & Ambient Particles (`web/src/components/Common/ThemeParticlesOverlay.jsx`, `web/src/theme/themes.js`, `ThemeProvider.jsx`, `web/src/index.css`, `web/src/App.jsx`)**:
+  - Added `Sakura` (`🌸`) and `Christmas` (`🎄`) themes (replacing `Frutiger Aero`), refined OKLCH theme palettes, and introduced a DPR-aware, reduced-motion-safe ambient canvas particle overlay (`snow`, `sakura`, `midas`).
+- **Character Creator Redesign & Selectable Teen Age Group (`web/src/components/Modals/CharacterCreatorModal.jsx`, `mechanics/characters/rosters/roster_tags.py`, `origin_mode.py`, `api/routes/auth_characters.py`, `cogs/character.py`)**:
+  - Streamlined Character Creation with derived combat/vital previews (`Attack`, `Magic`, `Accuracy`, `Evasion`, `Crit`, `XP Gain`) and enabled explicit `teen` selection (`PLAYER_SELECTABLE_AGE_GROUPS`) outside school-locked scenarios.
+- **Cast Continuity, Dialogue Focal Points, Choice Sanitization & Launchers (`game_engine/npcs/cast_planner.py`, `game_engine/turn/`, `game_engine/choices_cleaner/pipeline.py`, `llm_client/parsing.py`, `localization/`, `run_web.bat`, `launchers/`)**:
+  - Synchronized NPC stage-role/attention-ring transitions, added localized `Talking with {names}` dialogue focal persistence, added `_strip_leading_choice_stat_prefix()`, and updated Windows `.bat` launchers to invoke `venv\Scripts\python.exe` directly.
+- **UoW `contextvars` Scope Isolation (`db/core/connection.py`, `chapter_plan.py`, `optional_objectives.py`)**:
+  - Guarded `_uow_conn_var` with thread/liveness scope tracking (`_uow_scope_var`), rolled back stray open transactions on pooled connection release, and scheduled background quest tasks with detached `contextvars.Context()` instances to prevent cross-thread pooled SQLite connection reuse/deadlocks.
+- **Distribution Milestone**: Preserved as the final dual-channel (**Discord + Web**) baseline (`release/v3.11.0`, `backup/v3.11.0`, `v3.11.0-full`) before transitioning **v4.0.0** to Web-only on `release/v4.0.0`.
 
 ### [v3.10.0] - 2026-12-05
 

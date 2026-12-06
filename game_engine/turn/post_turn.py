@@ -1177,7 +1177,7 @@ async def run_post_turn_phase(
                         if isinstance(n, dict):
                             if n.get("stage_role") == "active_partner":
                                 n["stage_role"] = "room_bystander"
-                            if n.get("attention_ring") == "ring_1_partner":
+                            if n.get("attention_ring") in ("ring_1_primary", "ring_1_partner"):
                                 n["attention_ring"] = "ring_3_bystander"
                             if isinstance(n.get("micro_blocking"), dict) and n["micro_blocking"].get("proximity") == "conversational_distance":
                                 n["micro_blocking"]["proximity"] = "across_room"
@@ -1189,7 +1189,7 @@ async def run_post_turn_phase(
                     if isinstance(n, dict):
                         if n.get("stage_role") == "active_partner":
                             n["stage_role"] = "room_bystander"
-                        if n.get("attention_ring") == "ring_1_partner":
+                        if n.get("attention_ring") in ("ring_1_primary", "ring_1_partner"):
                             n["attention_ring"] = "ring_3_bystander"
                         if isinstance(n.get("micro_blocking"), dict) and n["micro_blocking"].get("proximity") == "conversational_distance":
                             n["micro_blocking"]["proximity"] = "across_room"
@@ -1949,6 +1949,86 @@ async def run_post_turn_phase(
                         )
                         cur_res["focal_point"] = _clean_stage_fp
                         session["focal_point"] = _clean_stage_fp
+                    from localization import format_talking_with_label, is_dialogue_focal_label
+
+                    _stage_st_end = session.setdefault("scene_stage_state", {}) if isinstance(session, dict) else {}
+                    _p_anchors_end = _stage_st_end.setdefault("player_anchors", {}) if isinstance(_stage_st_end, dict) else {}
+                    _lead_rec_end = dict(_p_anchors_end.get(_lead_end_key) or {}) if isinstance(_p_anchors_end, dict) else {}
+                    _has_real_prop_anchor = bool(
+                        _lead_took_struct
+                        or _llm_pose_fp
+                        or _lead_rec_end.get("anchor_prop_slug")
+                        or _lead_rec_end.get("cover_active")
+                        or (isinstance(_stage_st_end, dict) and _stage_st_end.get("active_threshold_barrier"))
+                    )
+                    _in_active_noncombat_dlg = bool(
+                        cur_partners
+                        and not _in_intimate_for_core
+                        and not is_in_combat(session)
+                        and not game_engine.get_active_enemies(cur_res)
+                    )
+
+                    def _ensure_stage_state_persisted() -> None:
+                        if not (_end_sid_fp and isinstance(_stage_st_end, dict)):
+                            return
+                        if deferred_writes is not None:
+                            has_patch = any(
+                                isinstance(getattr(fn, "_session_extra_patch", None), tuple)
+                                and len(getattr(fn, "_session_extra_patch")) == 2
+                                and isinstance(getattr(fn, "_session_extra_patch")[1], dict)
+                                and "scene_stage_state" in getattr(fn, "_session_extra_patch")[1]
+                                for fn in deferred_writes
+                            )
+                            if not has_patch:
+                                def _flush_dlg_stage(_sid: Any = _end_sid_fp, _st: dict = _stage_st_end) -> None:
+                                    try:
+                                        db.update_session(_sid, extra={"scene_stage_state": _st})
+                                    except Exception:
+                                        pass
+
+                                _flush_dlg_stage._session_extra_patch = (int(_end_sid_fp), {"scene_stage_state": _stage_st_end})
+                                deferred_writes.append(_flush_dlg_stage)
+                        else:
+                            try:
+                                db.update_session(int(_end_sid_fp), extra={"scene_stage_state": _stage_st_end})
+                            except Exception:
+                                pass
+
+                    if _in_active_noncombat_dlg and not _has_real_prop_anchor:
+                        _sess_lang_fp = str(session.get("narration_language") or session.get("language") or "en")
+                        _dlg_fp = format_talking_with_label(cur_partners, language=_sess_lang_fp)
+                        if _dlg_fp:
+                            cur_res["focal_point"] = _dlg_fp
+                            session["focal_point"] = _dlg_fp
+                            _dlg_anchor = {
+                                "focal_point": _dlg_fp,
+                                "anchor_prop_slug": "",
+                                "cover_active": False,
+                                "is_dialogue_focal": True,
+                            }
+                            if _lead_fp_cname:
+                                _dlg_anchor["char_name"] = _lead_fp_cname
+                            _p_anchors_end[_lead_end_key] = _dlg_anchor
+                            _ensure_stage_state_persisted()
+                    elif not _in_active_noncombat_dlg and not _lead_took_struct and not _llm_pose_fp:
+                        _cur_fp_val = str(
+                            cur_res.get("focal_point")
+                            if cur_res.get("focal_point") is not None
+                            else (session.get("focal_point") or "")
+                        )
+                        if _lead_rec_end.get("is_dialogue_focal") or is_dialogue_focal_label(_cur_fp_val):
+                            cur_res["focal_point"] = ""
+                            session["focal_point"] = ""
+                            _clr_anchor = {
+                                "focal_point": "",
+                                "anchor_prop_slug": "",
+                                "cover_active": False,
+                                "is_dialogue_focal": False,
+                            }
+                            if _lead_fp_cname:
+                                _clr_anchor["char_name"] = _lead_fp_cname
+                            _p_anchors_end[_lead_end_key] = _clr_anchor
+                            _ensure_stage_state_persisted()
                     if session.get("id"):
                         if "previous_node_id" in session:
                             cur_res["_staged_previous_node_id"] = session["previous_node_id"]

@@ -214,6 +214,20 @@ def resolve_player_age_profile(
             "age_locked_by_scenario": True,
         }
 
+    raw_choice = app_dict.get("age_group") or char_dict.get("age_group")
+    if normalize_age_group(raw_choice) == AGE_GROUP_TEEN:
+        return {
+            "age_bracket": "teen",
+            "age_group": AGE_GROUP_TEEN,
+            "age_tag": AGE_GROUP_LABELS[AGE_GROUP_TEEN],
+            "origin_mode": ORIGIN_ADULT,
+            "is_student": False,
+            "is_adult_field_agent": False,
+            "student_grade": None,
+            "badge_label": AGE_GROUP_LABELS[AGE_GROUP_TEEN],
+            "age_locked_by_scenario": False,
+        }
+
     chosen, label = _resolve_player_adult_age_group(char_dict, app_dict)
     return {
         "age_bracket": "adult",

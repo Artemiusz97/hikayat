@@ -311,6 +311,7 @@ def create_contextual_story_quest_data(
             },
             seed_idx=seed_val + idx_opt,
             lang=eff_lang,
+            scenario_key=scen_key,
         )
         is_disc = False if (opt_role == "alternative" and idx_opt >= 2) else True
         opt_text = clean_narrative_location_arrows(resolve_session_location_tokens(session_id, rendered["label"], scen_key))

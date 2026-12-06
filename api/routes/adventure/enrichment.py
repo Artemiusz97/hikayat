@@ -1428,6 +1428,8 @@ def _enrich_session_for_client_body(
             }
             if pv_cname:
                 _pv_entry["char_name"] = pv_cname
+            if pv.get("is_dialogue_focal"):
+                _pv_entry["is_dialogue_focal"] = True
             clean_p_anchors[str(pk)] = _pv_entry
     raw_barrier = stage_st_raw.get("active_threshold_barrier")
     clean_barrier = None

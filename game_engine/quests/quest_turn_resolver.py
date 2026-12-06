@@ -1603,7 +1603,7 @@ def resolve_quest_optional_objective(
         contract_economy=econ,
     )
     db.sync_quest_projection_from_dossier(session_id, quest_id, dossier=updated)
-    if role == "aid" and not climax.get("completed"):
+    if role == "aid" and not climax.get("completed") and not db.is_in_rollback_savepoint():
         try:
             from mechanics.narrative.quests.chapter_plan import (
                 apply_deterministic_downstream_restitch,

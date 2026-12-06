@@ -18,6 +18,12 @@ echo    Double-click: launchers\run_web_tailscale.bat
 echo.
 echo =======================================================
 cd /d "%~dp0"
-call venv\Scripts\activate.bat
-python server.py %*
+if not exist "venv\Scripts\python.exe" (
+    echo Error: Virtual environment not found at venv\Scripts\python.exe
+    echo Please create it with: python -m venv venv ^&^& venv\Scripts\python.exe -m pip install -r requirements.txt
+    echo.
+    pause
+    exit /b 1
+)
+venv\Scripts\python.exe server.py %*
 pause

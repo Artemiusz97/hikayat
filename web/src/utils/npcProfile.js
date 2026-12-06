@@ -37,7 +37,7 @@ export const matchesNpcIdentity = (entry, targetNameOrKey) => {
   return false;
 };
 
-export const resolveDialoguePartnerSet = (session) => {
+export const resolveDialoguePartnerList = (session) => {
   let list = [];
   if (Array.isArray(session?.dialogue_partners)) {
     list = session.dialogue_partners;
@@ -59,12 +59,21 @@ export const resolveDialoguePartnerSet = (session) => {
       }
     }
   }
-  return new Set(
-    list
-      .map((n) => String(n || '').toLowerCase().trim())
-      .filter(Boolean)
-  );
+  const out = [];
+  const seen = new Set();
+  for (const entry of list) {
+    const clean = String(entry || '').trim();
+    const low = clean.toLowerCase();
+    if (clean && !seen.has(low)) {
+      seen.add(low);
+      out.push(clean);
+    }
+  }
+  return out;
 };
+
+export const resolveDialoguePartnerSet = (session) =>
+  new Set(resolveDialoguePartnerList(session).map((n) => n.toLowerCase()));
 
 export const unwrapDebugProfile = (raw) => {
   if (!raw || typeof raw !== 'object') return {};

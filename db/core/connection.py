@@ -70,6 +70,10 @@ _VERIFIED_TABLE_GROUPS_LOCK = threading.Lock()
 
 _uow_conn_var = contextvars.ContextVar("_uow_conn_var", default=None)
 
+_uow_scope_var: contextvars.ContextVar[Optional[tuple[list[bool], int]]] = contextvars.ContextVar(
+    "_uow_scope_var", default=None
+)
+
 _uow_db_path_var = contextvars.ContextVar("_uow_db_path_var", default=None)
 
 _uow_is_readonly_var: contextvars.ContextVar[bool] = contextvars.ContextVar("_uow_is_readonly_var", default=False)
@@ -112,8 +116,31 @@ def _bump_global_write_epoch() -> None:
         _GLOBAL_WRITE_EPOCH += 1
 
 
+def _is_uow_scope_live() -> bool:
+    """Return True only when `_uow_conn_var` belongs to an active, unclosed scope on the current thread."""
+    if _uow_conn_var.get() is None:
+        return False
+    scope = _uow_scope_var.get()
+    if scope is None:
+        return True
+    active_flag, owner_tid = scope
+    return bool(active_flag[0]) and owner_tid == threading.get_ident()
+
+
+def _get_active_uow_conn(norm_path: str) -> Optional[sqlite3.Connection]:
+    """Return the context-bound connection only if its owning scope is live on this thread and matches `norm_path`."""
+    if not _is_uow_scope_live():
+        return None
+    existing_conn = _uow_conn_var.get()
+    if existing_conn is not None and _uow_db_path_var.get() == norm_path:
+        return existing_conn
+    return None
+
+
 def invalidate_uow_cache() -> None:
     """Clears the active UoW read cache and bumps the local UoW cache epoch."""
+    if not _is_uow_scope_live():
+        return
     _uow_cache_epoch_var.set(_uow_cache_epoch_var.get() + 1)
     cache = _uow_read_cache_var.get()
     if cache is not None:
@@ -124,6 +151,8 @@ def _uow_cache_ctx(
     conn: Optional[sqlite3.Connection] = None,
 ) -> tuple[Optional[dict[Any, Any]], Optional[tuple[int, int, int]]]:
     """Returns `(cache_dict, stamp)` only inside an active explicit UoW on the bound connection."""
+    if not _is_uow_scope_live():
+        return None, None
     if not _uow_explicit_var.get():
         return None, None
     cache = _uow_read_cache_var.get()
@@ -216,17 +245,17 @@ def uow_fast_copy(val: Any) -> Any:
 
 def is_in_uow() -> bool:
     """Return True when executing inside an active explicit `UnitOfWork` or `ReadUnitOfWork` context."""
-    return bool(_uow_explicit_var.get())
+    return _is_uow_scope_live() and bool(_uow_explicit_var.get())
 
 
 def is_in_readonly_uow() -> bool:
     """Return True when executing inside an active `ReadUnitOfWork` context."""
-    return bool(_uow_is_readonly_var.get())
+    return _is_uow_scope_live() and bool(_uow_is_readonly_var.get())
 
 
 def is_in_rollback_savepoint() -> bool:
     """Return True when executing inside an active `savepoint(..., rollback_always=True)` dry-run."""
-    return _uow_rollback_savepoint_depth_var.get() > 0
+    return _is_uow_scope_live() and _uow_rollback_savepoint_depth_var.get() > 0
 
 def _publish_verified_table_groups(groups: Optional[set[tuple[str, str]]]) -> None:
     """Publishes transaction-verified lazy-DDL table groups only after commit or clean read verification."""
@@ -255,7 +284,7 @@ def savepoint(conn: sqlite3.Connection, name: str = "sp_nested", *, rollback_alw
     clean_name = _SP_SAFE_NAME_RE.sub("_", str(name or "sp_nested")).strip("_") or "sp_nested"
     if clean_name[0].isdigit():
         clean_name = f"sp_{clean_name}"
-    pending = _uow_added_table_groups_var.get() if conn is _uow_conn_var.get() else None
+    pending = _uow_added_table_groups_var.get() if (conn is _uow_conn_var.get() and _is_uow_scope_live()) else None
     pending_before = set(pending) if pending is not None else None
     sp_before_changes = conn.total_changes
     sp_before_schema = _read_schema_version(conn) if rollback_always else None
@@ -271,7 +300,7 @@ def savepoint(conn: sqlite3.Connection, name: str = "sp_nested", *, rollback_alw
             pending_changed = pending is not None and pending_before is not None and pending != pending_before
             if pending is not None and pending_before is not None:
                 pending.intersection_update(pending_before)
-            if conn is _uow_conn_var.get() and (
+            if (conn is _uow_conn_var.get() and _is_uow_scope_live()) and (
                 conn.total_changes != sp_before_changes
                 or pending_changed
                 or (sp_before_schema is not None and _read_schema_version(conn) != sp_before_schema)
@@ -290,7 +319,7 @@ def savepoint(conn: sqlite3.Connection, name: str = "sp_nested", *, rollback_alw
             pass
         if pending is not None and pending_before is not None:
             pending.intersection_update(pending_before)
-        if conn is _uow_conn_var.get():
+        if conn is _uow_conn_var.get() and _is_uow_scope_live():
             invalidate_uow_cache()
         raise
     finally:
@@ -303,7 +332,7 @@ def ensure_table_group_once(
     check_and_create_fn: Callable[[sqlite3.Connection], None],
 ) -> None:
     """Runs lazy DDL guard at most once per active db_path (publishing to shared cache only after commit)."""
-    uow_conn = _uow_conn_var.get()
+    uow_conn = _uow_conn_var.get() if _is_uow_scope_live() else None
     if uow_conn is not None and conn is uow_conn:
         active_db_path = _uow_db_path_var.get()
         if active_db_path:
@@ -339,6 +368,15 @@ def _acquire_pooled_conn(db_path: str) -> tuple[queue.Queue, sqlite3.Connection]
     return pool, conn
 
 def _release_pooled_conn(pool: queue.Queue, conn: sqlite3.Connection) -> None:
+    if conn.in_transaction:
+        try:
+            conn.rollback()
+        except sqlite3.Error:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+            return
     try:
         pool.put_nowait(conn)
     except queue.Full:
@@ -409,6 +447,8 @@ def _get_independent_conn(db_path: str = None):
     before_changes = conn.total_changes
     before_schema_version = _read_schema_version(conn)
     ind_added_groups: set[tuple[str, str]] = set()
+    active_flag = [True]
+    scope_token = _uow_scope_var.set((active_flag, threading.get_ident()))
     token = _uow_conn_var.set(conn)
     path_token = _uow_db_path_var.set(norm_path)
     ro_token = _uow_is_readonly_var.set(False)
@@ -441,6 +481,8 @@ def _get_independent_conn(db_path: str = None):
         _uow_is_readonly_var.reset(ro_token)
         _uow_db_path_var.reset(path_token)
         _uow_conn_var.reset(token)
+        active_flag[0] = False
+        _uow_scope_var.reset(scope_token)
         _release_pooled_conn(pool, conn)
 
 @contextmanager
@@ -449,8 +491,8 @@ def UnitOfWork(db_path: str = None):
     raw_path = _resolve_db_path() if db_path is None else str(db_path)
     norm_path = _normalize_db_path(raw_path)
 
-    existing_conn = _uow_conn_var.get()
-    if existing_conn is not None and _uow_db_path_var.get() == norm_path:
+    existing_conn = _get_active_uow_conn(norm_path)
+    if existing_conn is not None:
         if _uow_strict_readonly_var.get():
             raise RuntimeError(
                 f"Cannot nest UnitOfWork inside ReadUnitOfWork(strict_readonly=True) on {raw_path}"
@@ -476,6 +518,8 @@ def UnitOfWork(db_path: str = None):
     before_changes = conn.total_changes
     before_schema_version: Optional[int] = None
     added_groups: set[tuple[str, str]] = set()
+    active_flag = [True]
+    scope_token = _uow_scope_var.set((active_flag, threading.get_ident()))
     token = _uow_conn_var.set(conn)
     path_token = _uow_db_path_var.set(norm_path)
     ro_token = _uow_is_readonly_var.set(False)
@@ -515,6 +559,8 @@ def UnitOfWork(db_path: str = None):
         _uow_is_readonly_var.reset(ro_token)
         _uow_db_path_var.reset(path_token)
         _uow_conn_var.reset(token)
+        active_flag[0] = False
+        _uow_scope_var.reset(scope_token)
         _release_pooled_conn(pool, conn)
 
 @contextmanager
@@ -523,8 +569,8 @@ def ReadUnitOfWork(db_path: str | None = None, *, strict_readonly: bool = False)
     raw_path = _resolve_db_path() if db_path is None else str(db_path)
     norm_path = _normalize_db_path(raw_path)
 
-    existing_conn = _uow_conn_var.get()
-    if existing_conn is not None and _uow_db_path_var.get() == norm_path:
+    existing_conn = _get_active_uow_conn(norm_path)
+    if existing_conn is not None:
         if not strict_readonly or _uow_strict_readonly_var.get():
             nested_exp_token = _uow_explicit_var.set(True)
             nested_cache_token = _uow_read_cache_var.set({}) if _uow_read_cache_var.get() is None else None
@@ -547,6 +593,8 @@ def ReadUnitOfWork(db_path: str | None = None, *, strict_readonly: bool = False)
     before_schema_version: Optional[int] = None if strict_readonly else _read_schema_version(conn)
     added_groups: set[tuple[str, str]] = set()
     query_only_enabled = False
+    active_flag = [True]
+    scope_token = _uow_scope_var.set((active_flag, threading.get_ident()))
     token = _uow_conn_var.set(conn)
     path_token = _uow_db_path_var.set(norm_path)
     ro_token = _uow_is_readonly_var.set(True)
@@ -589,6 +637,8 @@ def ReadUnitOfWork(db_path: str | None = None, *, strict_readonly: bool = False)
         _uow_is_readonly_var.reset(ro_token)
         _uow_db_path_var.reset(path_token)
         _uow_conn_var.reset(token)
+        active_flag[0] = False
+        _uow_scope_var.reset(scope_token)
         release_to_pool = True
         if query_only_enabled:
             try:
@@ -607,14 +657,16 @@ def get_conn():
     """Returns the active context connection if inside one, else acquires a pooled connection and binds it to context."""
     raw_path = _resolve_db_path()
     norm_path = _normalize_db_path(raw_path)
-    existing_conn = _uow_conn_var.get()
-    if existing_conn is not None and _uow_db_path_var.get() == norm_path:
+    existing_conn = _get_active_uow_conn(norm_path)
+    if existing_conn is not None:
         yield existing_conn
     else:
         pool, conn = _acquire_pooled_conn(raw_path)
         before_changes = conn.total_changes
         before_schema_version = _read_schema_version(conn)
         added_groups: set[tuple[str, str]] = set()
+        active_flag = [True]
+        scope_token = _uow_scope_var.set((active_flag, threading.get_ident()))
         token = _uow_conn_var.set(conn)
         path_token = _uow_db_path_var.set(norm_path)
         ro_token = _uow_is_readonly_var.set(False)
@@ -647,6 +699,8 @@ def get_conn():
             _uow_is_readonly_var.reset(ro_token)
             _uow_db_path_var.reset(path_token)
             _uow_conn_var.reset(token)
+            active_flag[0] = False
+            _uow_scope_var.reset(scope_token)
             _release_pooled_conn(pool, conn)
 
 def _conn_ctx(conn: sqlite3.Connection | None):

@@ -39,6 +39,81 @@ _AMBIENT_ROLE_KEYWORDS = {
     "officer", "recruit", "apprentice", "alchemist", "innkeeper", "shopkeeper"
 }
 
+_NON_DIALOGUE_GENERAL_VERBS_RE = re.compile(
+    r"\b(?:watch|watching|observe|observing|study|studying|inspect|inspecting|"
+    r"examine|examining|search|searching|avoid|avoiding|ignore|ignoring|"
+    r"evade|evading|dodge|dodging|hide|hiding|sneak|sneaking|eavesdrop|eavesdropping|"
+    r"spy|spying|tail|tailing|shadow|shadowing|steal|stealing|pickpocket|"
+    r"loot|looting|attack|attacking|strike|striking|ambush|shoot|shooting|stab|stabbing)\b",
+    re.IGNORECASE,
+)
+
+_TARGETED_CONVERSATIONAL_RE = re.compile(
+    r"\b(?:ask|asking|inquire|inquiring|question|questioning|speak|speaking|"
+    r"talk|talking|tell|telling|say|saying|reply|replying|respond|responding|"
+    r"answer|answering|explain|explaining|apologize|apologizing|apologise|apologising|"
+    r"reassure|reassuring|comfort|comforting|thank|thanking|confront|confronting|"
+    r"challenge|challenging|persuade|persuading|convince|convincing|negotiate|negotiating|"
+    r"bargain|bargaining|plead|pleading|defend|defending|justify|justifying|"
+    r"suggest|suggesting|propose|proposing|tease|teasing|flirt|flirting|"
+    r"compliment|complimenting|praise|praising|joke|joking|banter|greet|greeting|"
+    r"address|addressing|consult|consulting|confide|confiding|whisper|whispering|"
+    r"warn|warning|demand|demanding|interrogate|interrogating|argue|arguing|"
+    r"reason|reasoning|calm|calming|soothe|soothing|appeal|appealing|"
+    r"listen\s+to|wait\s+for\b[^.!?]*\bto\s+speak|let\b[^.!?]*\bspeak)\b",
+    re.IGNORECASE,
+)
+
+_DIRECT_SPEECH_ACT_RE = re.compile(
+    r"\b(?:apologize|apologizing|apologise|apologising|reply|replying|"
+    r"respond|responding|answer|answering|reassure|reassuring|comfort|comforting|"
+    r"persuade|persuading|convince|convincing|negotiate|negotiating|bargain|bargaining|"
+    r"plead|pleading|confide|confiding|interject|clarify|defend\s+yourself|"
+    r"offer\s+an?\s+apology|offer\s+an?\s+explanation)\b",
+    re.IGNORECASE,
+)
+
+_CHA_UNAMBIGUOUS_DIALOGUE_RE = re.compile(
+    r"\b(?:ask|explain|suggest|propose|thank|tease|flirt|compliment|praise|"
+    r"joke|banter|confront|promise|admit|confess|reason|calm|soothe|reassure|"
+    r"apologize|apologise|reply|respond|answer)\b",
+    re.IGNORECASE,
+)
+
+
+def sync_npc_stage_roles_with_partners(
+    present_npcs: list,
+    active_partners: list[str],
+    party_companion_lowers: Optional[set[str]] = None,
+) -> None:
+    """Keep `stage_role`, `attention_ring`, and `micro_blocking` synchronized with active dialogue partners."""
+    if not isinstance(present_npcs, list):
+        return
+    partner_lowers = {
+        str(p).strip().lower()
+        for p in (active_partners or [])
+        if str(p or "").strip()
+    }
+    comp_lowers = {str(c).strip().lower() for c in (party_companion_lowers or set()) if str(c or "").strip()}
+    for n in present_npcs:
+        if not isinstance(n, dict):
+            continue
+        nm_low = game_engine._get_npc_name(n).strip().lower()
+        if nm_low and nm_low in partner_lowers:
+            n["stage_role"] = "active_partner"
+            n["attention_ring"] = "ring_1_primary"
+            mb = n.get("micro_blocking")
+            if isinstance(mb, dict):
+                if mb.get("proximity") == "across_room":
+                    mb["proximity"] = "conversational_distance"
+                if mb.get("prop_focus") == "absorbed":
+                    mb["prop_focus"] = "paused_attentive"
+        else:
+            if n.get("stage_role") == "active_partner":
+                n["stage_role"] = "party_companion" if nm_low in comp_lowers else "room_bystander"
+            if n.get("attention_ring") in ("ring_1_primary", "ring_1_partner"):
+                n["attention_ring"] = "ring_2_attentive_peer" if n.get("stage_role") == "party_companion" else "ring_3_bystander"
+
 
 def _matches_name_boundary(needle: str, text: str) -> bool:
     """Case-insensitive whole-word boundary check so short names like 'Ken' never match 'token'."""
@@ -330,7 +405,7 @@ def plan_pre_turn(
             if isinstance(n, dict):
                 if n.get("stage_role") == "active_partner":
                     n["stage_role"] = "room_bystander"
-                if n.get("attention_ring") == "ring_1_partner":
+                if n.get("attention_ring") in ("ring_1_primary", "ring_1_partner"):
                     n["attention_ring"] = "ring_3_bystander"
                 if isinstance(n.get("micro_blocking"), dict) and n["micro_blocking"].get("proximity") == "conversational_distance":
                     n["micro_blocking"]["proximity"] = "across_room"
@@ -407,11 +482,29 @@ def plan_pre_turn(
                 intent_cat = r_intent.get("intent")
                 target_npc = str(a.get("target_npc") or r_intent.get("target_npc") or "").strip()
                 a_label = str(a.get("label") or a.get("text") or "")
-                if (
+                a_stat = str(a.get("stat") or "").strip().upper()
+                is_exit_or_dismiss = bool(
+                    a.get("ends_dialogue")
+                    or a.get("dismisses_npc")
+                    or r_intent.get("ends_dialogue")
+                )
+                is_explicit_social = bool(
                     intent_cat in social_intents
                     or a.get("is_anomaly_inquiry")
                     or str(a.get("approach") or "").startswith(("anomaly_inquiry", "anomaly_pattern"))
-                ):
+                )
+                is_targeted_conv = bool(
+                    not is_explicit_social
+                    and not is_exit_or_dismiss
+                    and intent_cat in ("", "general_action")
+                    and (
+                        a.get("_npc_speak_choice") is True
+                        or _TARGETED_CONVERSATIONAL_RE.search(a_label)
+                        or (a_stat == "CHA" and not _NON_DIALOGUE_GENERAL_VERBS_RE.search(a_label))
+                    )
+                )
+                matched_any_for_action = False
+                if is_explicit_social or is_targeted_conv:
                     for n in current_npcs:
                         if isinstance(n, dict) and n.get("is_anomalous_entity") and (n.get("talkable") is False and not n.get("pattern_observable")):
                             continue
@@ -431,6 +524,7 @@ def plan_pre_turn(
                             or any(_matches_name_boundary(tok, a_label) for tok in n_toks if len(tok) >= 2)
                         )
                         if matches_target or appears_in_label:
+                            matched_any_for_action = True
                             if n_name not in current_partners:
                                 current_partners.append(n_name)
                             idle_turns[n_low] = 0
@@ -460,6 +554,35 @@ def plan_pre_turn(
                                         current_partners.append(p_canon)
                                     idle_turns[p_canon.lower()] = 0
                                     disengaged_at_turn.pop(p_canon.lower(), None)
+
+                # Rule B: 1-on-1 untargeted direct speech act engages the sole talkable non-hostile NPC if off cooldown
+                if (
+                    not matched_any_for_action
+                    and not current_partners
+                    and not is_exit_or_dismiss
+                    and intent_cat in ("", "general_action")
+                ):
+                    talkable_npcs = [
+                        n for n in current_npcs
+                        if not (isinstance(n, dict) and n.get("is_anomalous_entity") and n.get("talkable") is False and not n.get("pattern_observable"))
+                        and not (isinstance(n, dict) and str(n.get("disposition") or "").lower() == "hostile")
+                        and game_engine._get_npc_name(n).strip()
+                    ]
+                    if len(talkable_npcs) == 1:
+                        solo_npc = talkable_npcs[0]
+                        s_name = game_engine._get_npc_name(solo_npc).strip()
+                        s_low = s_name.lower()
+                        last_dis = disengaged_at_turn.get(s_low)
+                        on_cooldown = last_dis is not None and (current_turn_index - int(last_dis)) < 2
+                        has_direct_speech = bool(_DIRECT_SPEECH_ACT_RE.search(a_label)) or bool(
+                            a_stat == "CHA"
+                            and _CHA_UNAMBIGUOUS_DIALOGUE_RE.search(a_label)
+                            and not _NON_DIALOGUE_GENERAL_VERBS_RE.search(a_label)
+                        )
+                        if not on_cooldown and has_direct_speech:
+                            current_partners.append(s_name)
+                            idle_turns[s_low] = 0
+                            logger.info("[CastPlanner] Direct 1-on-1 speech act engaged '%s'", s_name)
 
     # 7. Idle Turn Counter (3 non-involving turns -> automatic disengagement)
     if not has_exited_convo and current_partners:
@@ -493,6 +616,12 @@ def plan_pre_turn(
                 else:
                     surviving_partners.append(p_clean)
         current_partners = surviving_partners
+
+    sync_npc_stage_roles_with_partners(
+        current_npcs,
+        current_partners,
+        party_companion_lowers=party_names,
+    )
 
     # Calculate bystanders (all present NPCs not actively conversing or departing)
     partner_lowers = {p.strip().lower() for p in current_partners}
@@ -572,6 +701,7 @@ def render_stage_plan(plan: CastPlan) -> str:
         lines.extend([
             "- CLOSED-WORLD CAST LOCK: ONLY characters explicitly listed under PRESENT CHARACTERS IN IMMEDIATE SCENE are physically in this room right now.",
             "- NEVER invent new named strangers or pull off-screen characters (from RECENT HISTORY, facility rosters, or quest leads) into the room as speaking/acting participants unless a lawful known contact or companion arrives via an `@@META` `cast: arrive | Exact Name | ...` line. Assign active scene roles strictly to the named characters listed in PRESENT CHARACTERS IN IMMEDIATE SCENE.",
+            "- If a present character organically confronts or begins speaking directly with the player (or leaves the room), emit an `@@META` `cast: engage | Exact Name | brief reason` (or `cast: depart | Exact Name | brief reason`) line so conversation state stays synchronized.",
         ])
     else:
         lines.extend([
@@ -1237,6 +1367,17 @@ def apply_cast_events(
                 if matched_name not in updated_partners:
                     updated_partners.append(matched_name)
                 logger.info("[CastPlanner] Approved cast event engage: '%s' (%s)", matched_name, reason)
+
+    comp_lowers = {
+        game_engine._get_npc_name(c).strip().lower()
+        for c in (list(session.get("party_npcs") or []) + list(session.get("temporary_companions") or []))
+        if game_engine._get_npc_name(c)
+    }
+    sync_npc_stage_roles_with_partners(
+        updated_present,
+        updated_partners,
+        party_companion_lowers=comp_lowers,
+    )
 
     partner_lowers = {p.strip().lower() for p in updated_partners}
     departing_lowers = {d.strip().lower() for d in updated_departures}

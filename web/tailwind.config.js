@@ -58,6 +58,7 @@ export default {
         'fantasy-border': 'oklch(var(--border) / <alpha-value>)',
         'fantasy-accent': 'oklch(var(--accent) / <alpha-value>)',
         'fantasy-accent-hover': 'oklch(var(--accent-hover) / <alpha-value>)',
+        'fantasy-accent-2': 'oklch(var(--accent-2) / <alpha-value>)',
         'health': '#e53935',
         'mana': '#1e88e5',
         'stamina': '#43a047',

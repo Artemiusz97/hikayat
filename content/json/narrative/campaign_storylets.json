@@ -389,6 +389,912 @@
       }
     }
   },
+  "optional_templates_by_bucket": {
+    "school_slice_of_life": {
+      "aid": {
+        "labels": {
+          "en": [
+            "Audit the clubroom sign-out sheet with {informant} at {venue}",
+            "Check the disciplinary notice drafts with {informant} near {venue}",
+            "Gather hallway witness accounts from {informant} around {venue}"
+          ],
+          "pl": [
+            "Sprawdź listę obecności w klubie z pomocą {informant} w: {venue}",
+            "Przejrzyj szkice notatek dyscyplinarnych z {informant} przy {venue}",
+            "Zbierz relacje świadków na korytarzu od {informant} w: {venue}"
+          ],
+          "ms": [
+            "Semak buku log bilik kelab bersama {informant} di {venue}",
+            "Periksa draf notis disiplin bersama {informant} berhampiran {venue}",
+            "Kumpul keterangan saksi koridor daripada {informant} sekitar {venue}"
+          ],
+          "zh": [
+            "向{venue}的{informant}核对社团活动室出入登记表",
+            "与{informant}一起核查{venue}附近的纪律处分草稿",
+            "在{venue}周边向{informant}收集走廊目击学生的证词"
+          ],
+          "de": [
+            "Prüfe mit {informant} die Klub-Anwesenheitsliste bei {venue}",
+            "Sieh mit {informant} die Disziplinarentwürfe nahe {venue} durch",
+            "Sammle Flur-Zeugenberichte von {informant} rund um {venue}"
+          ]
+        },
+        "stakes_hints": {
+          "en": [
+            "Confirms who stayed late near {venue}, rattling the culprit's alibi when you confront them.",
+            "Exposes who signed off on the pressure campaign, putting the ringleader on the defensive.",
+            "Pins down the timeline around {venue} so their cover story collapses under questioning."
+          ],
+          "pl": [
+            "Ujawnia, kto został po godzinach w {venue}, podważając alibi sprawcy w finale.",
+            "Wskazuje osobę stojącą za naciskami i zmusza przywódcę do obrony.",
+            "Ustala dokładny harmonogram przy {venue}, krusząc ich wymówki podczas konfrontacji."
+          ],
+          "ms": [
+            "Mengesahkan siapa yang tinggal lewat di {venue}, menggoyahkan alibi dalang ketika bersemuka.",
+            "Mendedahkan penandatangan tekanan itu lalu meletakkan ketua dalam keadaan bertahan.",
+            "Mengunci garis masa di {venue} agar helah mereka runtuh semasa soal siasat."
+          ],
+          "zh": [
+            "核实在{venue}深夜逗留的人员名单，令幕后主使在最终对质时无法圆谎。",
+            "查明是谁暗中签发了施压指令，迫使主导者在最终交锋中陷入被动。",
+            "锁定{venue}前后的准确时间线，当面戳穿对方精心编织的借口。"
+          ],
+          "de": [
+            "Belegt, wer spät bei {venue} blieb, und bringt das Alibi der Gegenseite ins Wanken.",
+            "Deckt auf, wer die Druckkampagne abzeichnete, und drängt den Drahtzieher in die Defensive.",
+            "Fixiert den Zeitablauf rund um {venue}, sodass Ausreden bei der Konfrontation zerbrechen."
+          ]
+        }
+      },
+      "bypass": {
+        "labels": {
+          "en": [
+            "Borrow the spare wing key from {informant} near {venue}",
+            "Trade cafeteria vouchers with {informant} for the back stairs pass at {venue}",
+            "Slip through the courtyard maintenance gate mapped by {informant} near {venue}"
+          ],
+          "pl": [
+            "Pożycz zapasowy klucz do skrzydła od {informant} przy {venue}",
+            "Wymień kupony ze stołówki u {informant} na przepustkę na tylne schody w: {venue}",
+            "Przemknij przez furtkę techniczną na dziedzińcu wskazaną przez {informant} przy {venue}"
+          ],
+          "ms": [
+            "Pinjam kunci sayap pendua daripada {informant} berdekatan {venue}",
+            "Tukar baucar kantin dengan {informant} untuk pas tangga belakang di {venue}",
+            "Susup masuk melalui pintu penyelenggaraan halaman yang ditanda {informant} dekat {venue}"
+          ],
+          "zh": [
+            "向{venue}附近的{informant}借取旧侧翼备用钥匙",
+            "用食堂餐券向{informant}换取通往{venue}后楼梯的门禁卡",
+            "从{informant}标出的{venue}庭院维修小门悄悄潜入"
+          ],
+          "de": [
+            "Leihe dir bei {informant} nahe {venue} den Zweitschlüssel für den Seitentrakt",
+            "Tausche mit {informant} Mensa-Gutscheine gegen den Hintertreppen-Pass bei {venue}",
+            "Schleiche durch das von {informant} genannte Hof-Wartungstor bei {venue}"
+          ]
+        },
+        "stakes_hints": {
+          "en": [
+            "Opens an unguarded side corridor straight past the outer student patrol.",
+            "Grants quiet back-stair access so you skip the crowded hallway checkpoint.",
+            "Lets you bypass the locked perimeter doors without tipping off campus monitors."
+          ],
+          "pl": [
+            "Otwiera niestrzeżony korytarz boczny, omijając zewnętrzny patrol uczniowski.",
+            "Zapewnia ciche wejście tylnymi schodami z pominięciem zatłoczonej blokady.",
+            "Pozwala ominąć zamknięte drzwi zewnętrzne bez alarmowania dyżurnych."
+          ],
+          "ms": [
+            "Membuka koridor sisi tanpa kawalan terus melepasi rondaan pelajar luar.",
+            "Memberi laluan tangga belakang yang senyap tanpa perlu melalui sekatan sesak.",
+            "Membolehkan anda memintas pintu luar berkunci tanpa disedari pengawas."
+          ],
+          "zh": [
+            "打开无人值守的侧翼走廊，直接绕开外围的学生巡查岗。",
+            "凭借安静的后楼梯通道，省去在拥挤走廊口应付盘查的麻烦。",
+            "让你避开上锁的外围门禁，在不惊动风纪委员的情况下直插内部。"
+          ],
+          "de": [
+            "Öffnet einen unbewachten Seitenflur direkt vorbei an der äußeren Schülerwache.",
+            "Verschafft ruhigen Zugang über die Hintertreppe und spart die Flurkontrolle.",
+            "Umgeht die verschlossenen Außentüren, ohne die Schulaufsicht aufzuschrecken."
+          ]
+        }
+      },
+      "alternative": {
+        "labels": {
+          "en": [
+            "Broker a student-council truce through {accomplice} at {venue}",
+            "Cut a quiet quorum deal with rival club envoy {accomplice} at {venue}",
+            "Seal a backroom budget compromise with {accomplice} near {venue}"
+          ],
+          "pl": [
+            "Wynegocjuj rozejm w samorządzie przez {accomplice} w: {venue}",
+            "Zawrzyj cichy układ o kworum z rywalem ({accomplice}) w: {venue}",
+            "Uzgodnij zakulisowy kompromis budżetowy z {accomplice} przy {venue}"
+          ],
+          "ms": [
+            "Meterai gencatan majlis pelajar melalui {accomplice} di {venue}",
+            "Capai perjanjian kuorum senyap dengan wakil kelab saingan {accomplice} di {venue}",
+            "Tutup kompromi bajet belakang tabir bersama {accomplice} di {venue}"
+          ],
+          "zh": [
+            "通过{venue}的{accomplice}促成学生会派系私下停火协议",
+            "在{venue}与竞争社团代表{accomplice}达成秘密法定人数妥协",
+            "在{venue}附近与{accomplice}敲定幕后经费让步方案"
+          ],
+          "de": [
+            "Vermittle über {accomplice} bei {venue} einen Waffenstillstand im Schülerrat",
+            "Schließe mit Klub-Rivale {accomplice} bei {venue} einen stillen Quorum-Deal",
+            "Besiegle mit {accomplice} nahe {venue} einen Hinterzimmer-Budgetkompromiss"
+          ]
+        },
+        "stakes_hints": {
+          "en": [
+            "Settles the campus dispute under rival club conditions, shifting council influence.",
+            "Closes the chapter through factional bargaining instead of an open showdown.",
+            "Forces a backroom settlement that spares confrontation while tilting campus politics."
+          ],
+          "pl": [
+            "Zamyka spór na warunkach rywalizującego klubu, zmieniając wpływy w samorządzie.",
+            "Kończy rozdział układem frakcyjnym zamiast otwartej konfrontacji.",
+            "Wymusza cichą ugodę bez starcia, lecz przesuwa układ sił w szkole."
+          ],
+          "ms": [
+            "Menamatkan pertikaian mengikut syarat kelab saingan, mengubah pengaruh majlis.",
+            "Menutup bab melalui rundingan puak tanpa pertembungan terbuka.",
+            "Memaksa penyelesaian belakang tabir yang mengelak konfrontasi namun mengubah kuasa kampus."
+          ],
+          "zh": [
+            "按竞争社团的条件直接收束校园风波，重塑学生会各派系话语权。",
+            "以幕后派系交易代替正面冲突，提前敲定本章结局。",
+            "在不动用正面对决的情况下达成私下妥协，使校园势力天平发生倾斜。"
+          ],
+          "de": [
+            "Beendet den Schulstreit zu Bedingungen der Rivalen und verschiebt den Rats-Einfluss.",
+            "Schließt das Kapitel per Fraktionshandel statt offener Konfrontation.",
+            "Erzwingt eine stille Einigung ohne Showdown, verändert aber die Campus-Machtverhältnisse."
+          ]
+        }
+      },
+      "threatened": {
+        "labels": {
+          "en": [
+            "Intercept the rumor ambush targeting {informant} at {venue}",
+            "Back up {informant} during the locker confrontation at {venue}",
+            "Escort {informant} safely past the pressuring clique near {venue}"
+          ],
+          "pl": [
+            "Udaremnij nagonkę plotek wymierzoną w osobę {informant} w: {venue}",
+            "Wesprzyj {informant} podczas spięcia przy szafkach w: {venue}",
+            "Wyprowadź {informant} bezpiecznie mimo nacisku kliki przy {venue}"
+          ],
+          "ms": [
+            "Pintas serang hendap khabar angin terhadap {informant} di {venue}",
+            "Sokong {informant} semasa konfrontasi di loker sekitar {venue}",
+            "Iring {informant} keluar dengan selamat daripada tekanan kumpulan di {venue}"
+          ],
+          "zh": [
+            "赶往{venue}拦截针对{informant}的流言围堵",
+            "在{venue}的储物柜冲突中站出来替{informant}解围",
+            "从{venue}附近强硬派系学生的包围中护送{informant}脱身"
+          ],
+          "de": [
+            "Fange die Gerüchte-Falle gegen {informant} bei {venue} rechtzeitig ab",
+            "Stehe {informant} bei der Konfrontation an den Spinden bei {venue} bei",
+            "Eskortiere {informant} sicher an der bedrängenden Clique nahe {venue} vorbei"
+          ]
+        },
+        "stakes_hints": {
+          "en": [
+            "Leaves {informant} isolated and scarred by fallout if you rush past {venue}.",
+            "Protects {informant}'s standing at school before pressure turns irreversible.",
+            "Keeps {informant} out of disciplinary trouble that would sour campus morale."
+          ],
+          "pl": [
+            "Zostawienie {informant} bez pomocy wywoła trwały skandal w {venue}.",
+            "Chroni reputację {informant} w szkole, zanim naciski staną się nieodwracalne.",
+            "Ocala {informant} przed karą dyscyplinarną i pogorszeniem nastrojów."
+          ],
+          "ms": [
+            "Meninggalkan {informant} akan meninggalkan kesan skandal kekal di {venue}.",
+            "Melindungi kedudukan {informant} di sekolah sebelum tekanan tidak dapat dipulihkan.",
+            "Menyelamatkan {informant} daripada tindakan disiplin yang menjejaskan moral kampus."
+          ],
+          "zh": [
+            "若放任不管，{informant}将在{venue}遭到孤立并留下难以挽回的校园创痕。",
+            "在流言压力彻底失控前护住{informant}在校园中的声誉与处境。",
+            "避免{informant}背上处分记录，保住盟友对你的信任。"
+          ],
+          "de": [
+            "Überlässt {informant} den Folgen und hinterlässt bleibende Spuren bei {venue}.",
+            "Schützt {informant}s Ruf an der Schule, bevor der Druck unumkehrbar wird.",
+            "Bewahrt {informant} vor disziplinarischen Schäden, die das Schulklima belasten."
+          ]
+        }
+      }
+    },
+    "fantasy_mythic": {
+      "aid": {
+        "labels": {
+          "en": [
+            "Spoil the supply ward and alert {informant}'s watch near {venue}",
+            "Obtain patrol countersigns from {informant} outside {venue}",
+            "Disrupt the vanguard signal brazier near {venue} with {informant}"
+          ],
+          "pl": [
+            "Zniszcz pieczęć zaopatrzenia i ostrzeż straż {informant} przy {venue}",
+            "Zdobądź odzew patrolu od {informant} pod {venue}",
+            "Wygaszaj ognisko sygnałowe straży przy {venue} razem z {informant}"
+          ],
+          "ms": [
+            "Rosakkan azimat bekalan dan maklumkan pengawal {informant} dekat {venue}",
+            "Dapatkan kata laluan rondaan daripada {informant} di luar {venue}",
+            "Padamkan pedupaan isyarat barisan hadapan dekat {venue} bersama {informant}"
+          ],
+          "zh": [
+            "在{venue}附近破坏敌方补给结界并联络{informant}的哨兵",
+            "从{venue}外的{informant}手中取得巡逻队暗语口令",
+            "联手{informant}熄灭{venue}外围先锋的警报烽火台"
+          ],
+          "de": [
+            "Sabotiere das Nachschubsiegel und warne {informant}s Wache bei {venue}",
+            "Besorge dir von {informant} vor {venue} die aktuellen Patrouillen-Losungen",
+            "Lösche mit {informant} das Signalfeuer der Vorhut nahe {venue}"
+          ]
+        },
+        "stakes_hints": {
+          "en": [
+            "Thins the hostile guard cordon so the decisive clash meets fewer defenders.",
+            "Cuts off vanguard reinforcements before the final confrontation begins.",
+            "Breaks their outer ward coordination and leaves their leaders exposed."
+          ],
+          "pl": [
+            "Przerzedza wrogi kordon, dzięki czemu w finale czeka mniej obrońców.",
+            "Odcina posiłki straży przedniej przed decydującym starciem.",
+            "Rozbija koordynację zewnętrznych barier i odsłania dowódców."
+          ],
+          "ms": [
+            "Menipiskan kepungan musuh agar pertarungan penentu berdepan kurang pertahanan.",
+            "Memutuskan bala bantuan barisan hadapan sebelum pertempuran akhir bermula.",
+            "Mematahkan penyelarasan azimat luar dan mendedahkan ketua mereka."
+          ],
+          "zh": [
+            "削弱敌方防卫人手，让你在最终决战时面临更轻的阻力。",
+            "在决战打响前提前切断先头部队的增援通道。",
+            "瓦解外围警戒联动，让幕后对手的核心防线暴露破绽。"
+          ],
+          "de": [
+            "Dünnt die feindliche Wache aus, sodass das Finale weniger Verteidiger trifft.",
+            "Schneidet Verstärkungen der Vorhut noch vor der Entscheidungsschlacht ab.",
+            "Bricht die äußere Bannkoordination und legt die Anführer bloß."
+          ]
+        }
+      },
+      "bypass": {
+        "labels": {
+          "en": [
+            "Secure the smuggler postern key from {informant} near {venue}",
+            "Trace the sealed aqueduct grate shown by {informant} under {venue}",
+            "Bribe or persuade {informant} for the guild courier seal at {venue}"
+          ],
+          "pl": [
+            "Zdobądź klucz do przemytniczej furty od {informant} przy {venue}",
+            "Odszukaj kratę starego akweduktu wskazaną przez {informant} pod {venue}",
+            "Wynegocjuj od {informant} pieczęć kuriera gildii w: {venue}"
+          ],
+          "ms": [
+            "Dapatkan kunci pintu rahsia penyeludup daripada {informant} dekat {venue}",
+            "Jejaki jeriji akueduk lama yang ditunjuk {informant} di bawah {venue}",
+            "Dapatkan mohor utusan persatuan daripada {informant} di {venue}"
+          ],
+          "zh": [
+            "从{venue}附近的{informant}处拿到走私暗门钥匙",
+            "沿{informant}指点的旧引水渠铁栅潜入{venue}下层",
+            "向{venue}的{informant}讨要或买通商团信使通关火漆印"
+          ],
+          "de": [
+            "Sichere dir bei {informant} nahe {venue} den Schlüssel zur Schmugglerpforte",
+            "Folge dem von {informant} gezeigten Aquädukt-Gitter unter {venue}",
+            "Verschaffe dir über {informant} bei {venue} das Gildenkurier-Siegel"
+          ]
+        },
+        "stakes_hints": {
+          "en": [
+            "Opens a hidden stone passage past the outer gatehouse.",
+            "Lets you slip beneath the fortified approach without sounding the alarm.",
+            "Bypasses the outer ward checks straight toward the inner chamber."
+          ],
+          "pl": [
+            "Otwiera ukryte przejście kamienne za zewnętrzną bramą.",
+            "Pozwala przemknąć pod umocnieniami bez wywoływania alarmu.",
+            "Omija zewnętrzne warty prosto w stronę wewnętrznej komnaty."
+          ],
+          "ms": [
+            "Membuka laluan batu tersembunyi melepasi rumah pengawal luar.",
+            "Membolehkan anda menyusup di bawah kubu tanpa membunyikan penggera.",
+            "Memintas pemeriksaan benteng luar terus ke dewan dalaman."
+          ],
+          "zh": [
+            "开启隐蔽的石砌密道，直接绕过外城门卫戍关卡。",
+            "让你从地下暗渠悄然穿行，无需硬闯正门哨塔。",
+            "凭通关印信略过外围盘查，直抵核心区域外缘。"
+          ],
+          "de": [
+            "Öffnet einen geheimen Steingang vorbei am äußeren Torhaus.",
+            "Lässt dich unbemerkt unter den Befestigungen hindurchschlüpfen.",
+            "Umgeht die äußeren Kontrollposten direkt Richtung innere Kammer."
+          ]
+        }
+      },
+      "alternative": {
+        "labels": {
+          "en": [
+            "Negotiate a sealed charter pact with rival envoy {accomplice} at {venue}",
+            "Strike a secret guild-ledger bargain with {accomplice} near {venue}",
+            "Transfer the disputed claim to {accomplice}'s banner at {venue}"
+          ],
+          "pl": [
+            "Wynegocjuj zapieczętowany pakt z wysłannikiem {accomplice} w: {venue}",
+            "Zawrzyj tajny układ księgowy z {accomplice} przy {venue}",
+            "Przekaż sporny przywilej pod sztandar {accomplice} w: {venue}"
+          ],
+          "ms": [
+            "Rundingkan pakta piagam termeterai bersama utusan {accomplice} di {venue}",
+            "Meterai perjanjian lejar rahsia dengan {accomplice} dekat {venue}",
+            "Serahkan tuntutan bertikai di bawah panji {accomplice} di {venue}"
+          ],
+          "zh": [
+            "在{venue}与竞争势力特使{accomplice}密议签署替代盟约",
+            "在{venue}附近与{accomplice}达成隐秘账册交易",
+            "于{venue}将争议权柄让渡给{accomplice}所属阵营以换取撤军"
+          ],
+          "de": [
+            "Handle mit dem Rivalen-Gesandten {accomplice} bei {venue} einen geheimen Charta-Pakt aus",
+            "Schließe mit {accomplice} nahe {venue} einen verdeckten Gildenbuch-Handel",
+            "Übertrage den strittigen Anspruch bei {venue} an das Banner von {accomplice}"
+          ]
+        },
+        "stakes_hints": {
+          "en": [
+            "Resolves the crisis on a rival faction's charter instead of open bloodshed.",
+            "Closes the chapter through back-channel statecraft, reshaping realm standing.",
+            "Hands leverage to {accomplice}'s faction to end the standoff immediately."
+          ],
+          "pl": [
+            "Rozwiązuje kryzys na warunkach rywala zamiast otwartego rozlewu krwi.",
+            "Kończy rozdział dyplomacją zza kulis, zmieniając układ sił frakcji.",
+            "Przekazuje przewagę stronnictwu {accomplice}, kończąc impas od razu."
+          ],
+          "ms": [
+            "Menamatkan krisis mengikut piagam faksi saingan tanpa pertumpahan darah terbuka.",
+            "Menutup bab melalui diplomasi sulit sambil membentuk semula reputasi wilayah.",
+            "Memberi kelebihan kepada puak {accomplice} untuk menamatkan kebuntuan serta-merta."
+          ],
+          "zh": [
+            "以敌对派系的特许盟约直接化解危机，避免正面血战。",
+            "用暗中外交手腕终结本章冲突，同时重塑各方声望格局。",
+            "将关键筹码交予{accomplice}一方，换取对手当场撤出争端。"
+          ],
+          "de": [
+            "Löst die Krise nach der Charta einer Rivalenfraktion statt offenem Blutvergießen.",
+            "Beendet das Kapitel durch verdeckte Diplomatie und verschiebt Bündnisse.",
+            "Verschafft {accomplice}s Fraktion die Oberhand und beendet die Pattsituation sofort."
+          ]
+        }
+      },
+      "threatened": {
+        "labels": {
+          "en": [
+            "Break the encirclement trapping {informant}'s outpost at {venue}",
+            "Evacuate {informant} and seal the crumbling shrine gate at {venue}",
+            "Hold the bridgehead beside {informant} under siege near {venue}"
+          ],
+          "pl": [
+            "Przełam okrążenie wokół posterunku {informant} w: {venue}",
+            "Ewakuuj {informant} i zamknij walącą się bramę kaplicy w: {venue}",
+            "Utrzymaj przyczółek u boku {informant} podczas oblężenia przy {venue}"
+          ],
+          "ms": [
+            "Pecahkan kepungan yang memerangkap pos {informant} di {venue}",
+            "Pindahkan {informant} dan tutup pintu kuil yang runtuh di {venue}",
+            "Pertahankan jambatan bersama {informant} yang dikepung dekat {venue}"
+          ],
+          "zh": [
+            "杀出重围救出被困在{venue}哨所的{informant}",
+            "护送{informant}撤离并封稳{venue}摇摇欲坠的圣所石门",
+            "赶赴{venue}外围死守阵线，协助{informant}抵御夜袭"
+          ],
+          "de": [
+            "Durchbrich den Belagerungsring um {informant}s Außenposten bei {venue}",
+            "Evakuiere {informant} und versiegle das wankende Schreintor bei {venue}",
+            "Halte den Brückenkopf neben {informant} im Gefecht nahe {venue}"
+          ]
+        },
+        "stakes_hints": {
+          "en": [
+            "Leaving {informant} behind lets {venue} fall and inflicts a lasting realm scar.",
+            "Saves {informant} from capture before the assault overwhelms the district.",
+            "Stabilizes the threatened garrison so your allies survive the chapter."
+          ],
+          "pl": [
+            "Porzucenie {informant} doprowadzi do upadku {venue} i trwałej blizny krainy.",
+            "Ratuje {informant} przed niewolą, zanim szturm zmiecie dzielnicę.",
+            "Stabilizuje zagrożoną załogę, by sojusznicy przetrwali ten rozdział."
+          ],
+          "ms": [
+            "Mengabaikan {informant} menyebabkan {venue} jatuh dan meninggalkan parut kekal.",
+            "Menyelamatkan {informant} daripada ditawan sebelum serangan menelan daerah ini.",
+            "Menstabilkan garison terancam agar sekutu terselamat menamatkan bab."
+          ],
+          "zh": [
+            "若只顾追击主线，{venue}守军将陷落并使{informant}付出沉重代价。",
+            "赶在敌军合围前救下{informant}，保住重要盟友不被俘虏。",
+            "稳住危急据点，防止区域在章节结束时留下永久创痕。"
+          ],
+          "de": [
+            "Lässt du {informant} zurück, fällt {venue} und hinterlässt eine dauerhafte Narbe.",
+            "Rettet {informant} vor Gefangenschaft, bevor der Angriff den Bezirk überrollt.",
+            "Stabilisiert den bedrohten Posten, damit Verbündete das Kapitel überstehen."
+          ]
+        }
+      }
+    },
+    "scifi_frontier": {
+      "aid": {
+        "labels": {
+          "en": [
+            "Scramble the relay drone telemetry with {informant} at {venue}",
+            "Patch into the security turret grid with {informant} near {venue}",
+            "Drain backup capacitor cells around {venue} with {informant}"
+          ],
+          "pl": [
+            "Zakłóć telemetrię dronów przekaźnikowych z {informant} w: {venue}",
+            "Wepnij się w sieć wieżyczek z {informant} przy {venue}",
+            "Rozładuj zapasowe ogniwa kondensatorów wokół {venue} z {informant}"
+          ],
+          "ms": [
+            "Ganggu telemetri dron geganti bersama {informant} di {venue}",
+            "Sertai grid turet keselamatan dengan {informant} berhampiran {venue}",
+            "Nyahcas sel kapasitor sandaran sekitar {venue} bersama {informant}"
+          ],
+          "zh": [
+            "与{venue}的{informant}联手干扰中继无人机遥测信号",
+            "在{venue}附近配合{informant}接入自动炮塔安防电网",
+            "协同{informant}排空{venue}周边的备用电容供电组"
+          ],
+          "de": [
+            "Störe mit {informant} bei {venue} die Telemetrie der Relaisdrohnen",
+            "Klinke dich mit {informant} nahe {venue} ins Geschütznetz ein",
+            "Entlade mit {informant} die Reserve-Kondensatoren rund um {venue}"
+          ]
+        },
+        "stakes_hints": {
+          "en": [
+            "Blinds automated tracking feeds and strips defensive shield uptime in the climax.",
+            "Turns perimeter sentry systems offline before the final breach.",
+            "Cuts tactical power reserves so opposition units deploy under-equipped."
+          ],
+          "pl": [
+            "Oślepia automatyczne śledzenie i osłabia tarcze w finałowym starciu.",
+            "Wyłącza obwodowe systemy strażnicze przed ostatecznym włamaniem.",
+            "Odcina rezerwy mocy, osłabiając wyposażenie sił wroga."
+          ],
+          "ms": [
+            "Membutakan suapan penjejak automatik dan mengurangkan masa aktif perisai di kemuncak.",
+            "Mematikan sistem pengawal perimeter sebelum penembusan terakhir.",
+            "Memotong simpanan kuasa taktikal supaya unit lawan kekurangan kelengkapan."
+          ],
+          "zh": [
+            "致盲自动追踪传感器，大幅削弱最终对决时敌方的护盾与支援火力。",
+            "在总攻前提前瘫痪外围哨戒网络。",
+            "切断战术备用电源，迫使敌方守卫仓促应战。"
+          ],
+          "de": [
+            "Blindet automatisches Tracking und schwächt feindliche Schilde im Finale.",
+            "Schaltet äußere Wachsysteme vor dem entscheidenden Zugriff ab.",
+            "Kappt taktische Energiereserven, sodass Gegner geschwächt antreten."
+          ]
+        }
+      },
+      "bypass": {
+        "labels": {
+          "en": [
+            "Clone a maintenance root badge from {informant} at {venue}",
+            "Map the unshielded coolant conduit via {informant} under {venue}",
+            "Extract docked freight manifests and airlock codes from {informant} at {venue}"
+          ],
+          "pl": [
+            "Sklonuj plakietkę serwisową root od {informant} w: {venue}",
+            "Zmapuj nieekranowany kanał chłodzący przez {informant} pod {venue}",
+            "Wydobądź kody śluz i listy frachtowe od {informant} w: {venue}"
+          ],
+          "ms": [
+            "Klon lencana penyelenggaraan akar daripada {informant} di {venue}",
+            "Petakan saluran penyejuk tanpa perisai melalui {informant} di bawah {venue}",
+            "Dapatkan manifes kargo dan kod pintu udara daripada {informant} di {venue}"
+          ],
+          "zh": [
+            "在{venue}从{informant}处复制维修权限根密钥卡",
+            "请{informant}标出{venue}下方未设监控的冷却管道路径",
+            "在{venue}向{informant}套取停泊货运清单与气闸密码"
+          ],
+          "de": [
+            "Klone bei {informant} in {venue} eine Root-Wartungskennung",
+            "Kartiere über {informant} die ungeschützte Kühlmittelleitung unter {venue}",
+            "Beschaffe von {informant} bei {venue} Frachtlisten und Schleusencodes"
+          ]
+        },
+        "stakes_hints": {
+          "en": [
+            "Grants spoofed root clearance that skips the outer security airlock.",
+            "Opens a sensor-dead service shaft directly past the outer perimeter.",
+            "Lets you bypass initial biometric scanners without triggering a sector lockdown."
+          ],
+          "pl": [
+            "Daje podrobione uprawnienia root omijające zewnętrzną śluzę.",
+            "Otwiera martwy dla czujników szyb serwisowy za pierwszym kordonem.",
+            "Pozwala ominąć skanery biometryczne bez alarmu blokady sektora."
+          ],
+          "ms": [
+            "Memberi pelepasan akar palsu yang melangkau pintu udara keselamatan luar.",
+            "Membuka aci servis bebas pengesan terus melepasi perimeter awal.",
+            "Memintas pengimbas biometrik awal tanpa mencetuskan penguncian sektor."
+          ],
+          "zh": [
+            "借助伪造的维修根权限直接跳过外层安全气闸封锁。",
+            "沿着无传感器的管线通道直插内部，彻底避开外围警卫。",
+            "无需触发生物识别警报即可跨过主线第一道防线。"
+          ],
+          "de": [
+            "Gewährt gefälschte Root-Freigabe, die die äußere Sicherheitsschleuse umgeht.",
+            "Öffnet einen sensorfreien Wartungsschacht direkt hinter den Außenring.",
+            "Umgeht die ersten Biometrie-Scanner ohne Sektor-Alarm."
+          ]
+        }
+      },
+      "alternative": {
+        "labels": {
+          "en": [
+            "Transfer encryption keys to rival syndicate broker {accomplice} at {venue}",
+            "Cut a quiet data-routing deal with {accomplice} inside {venue}",
+            "Sell orbital slot concessions to {accomplice}'s union near {venue}"
+          ],
+          "pl": [
+            "Przekaż klucze szyfrujące maklerowi rywali ({accomplice}) w: {venue}",
+            "Zawrzyj cichy układ o przekierowaniu danych z {accomplice} w: {venue}",
+            "Odstąp koncesje orbitalne unii {accomplice} przy {venue}"
+          ],
+          "ms": [
+            "Pindahkan kunci penyulitan kepada broker saingan {accomplice} di {venue}",
+            "Meterai perjanjian penghalaan data sulit bersama {accomplice} di {venue}",
+            "Serahkan konsesi slot orbit kepada kesatuan {accomplice} dekat {venue}"
+          ],
+          "zh": [
+            "在{venue}将核心加密密钥移交竞争掮客{accomplice}",
+            "在{venue}内部与{accomplice}敲定静默数据分流协议",
+            "在{venue}附近将轨道泊位特许权让渡给{accomplice}所属工会"
+          ],
+          "de": [
+            "Übergebe Verschlüsselungsschlüssel an Rivalen-Makler {accomplice} bei {venue}",
+            "Schließe mit {accomplice} in {venue} einen stillen Datenrouting-Deal",
+            "Tritt Orbit-Konzessionen bei {venue} an {accomplice}s Gewerkschaft ab"
+          ]
+        },
+        "stakes_hints": {
+          "en": [
+            "Closes the sector contract through syndicate leverage instead of a direct raid.",
+            "Reroutes the core payload to a rival faction, reshaping sector authority.",
+            "Ends the standoff under back-channel corporate terms with extra payout."
+          ],
+          "pl": [
+            "Zamyka kontrakt sektora układami syndykatu zamiast szturmu.",
+            "Przekierowuje główny ładunek do rywalizującej frakcji.",
+            "Kończy impas na warunkach korporacyjnych za dodatkową premię."
+          ],
+          "ms": [
+            "Menutup kontrak sektor melalui pengaruh sindiket tanpa serbuan langsung.",
+            "Mengalihkan muatan teras ke faksi saingan, mengubah kuasa sektor.",
+            "Menamatkan kebuntuan di bawah syarat korporat sulit dengan ganjaran tambahan."
+          ],
+          "zh": [
+            "借助暗市与派系制衡直接完结本章委托，免去正面强攻。",
+            "将核心数据改道至竞争势力手中，重塑扇区权力版图。",
+            "以幕后商业条款收束局势，同时换取额外佣金收益。"
+          ],
+          "de": [
+            "Beendet den Sektorauftrag über Syndikat-Hebel statt eines direkten Sturms.",
+            "Leitet die Kernfracht an eine Rivalenfraktion um und verändert Machtverhältnisse.",
+            "Schließt den Konflikt per Geheimvertrag zu Firmenbedingungen ab."
+          ]
+        }
+      },
+      "threatened": {
+        "labels": {
+          "en": [
+            "Restore life-support seals for {informant}'s trapped crew at {venue}",
+            "Pull {informant} clear of the lockdown sweep near {venue}",
+            "Override the toxic vent purge threatening {informant} at {venue}"
+          ],
+          "pl": [
+            "Przywróć szczelność podtrzymywania życia dla {informant} w: {venue}",
+            "Wyciągnij {informant} z obławy blokady przy {venue}",
+            "Przerwij toksyczne czyszczenie wentylacji zagrażające {informant} w: {venue}"
+          ],
+          "ms": [
+            "Pulihkan pengedap sokongan hayat kru {informant} di {venue}",
+            "Tarik {informant} keluar daripada sekatan penguncian dekat {venue}",
+            "Batalkan pembersihan lubang toksik yang mengancam {informant} di {venue}"
+          ],
+          "zh": [
+            "赶往{venue}抢修{informant}被困小组的维生密封舱",
+            "在{venue}封锁清剿行动合拢前救出{informant}",
+            "在{venue}强行中止威胁{informant}安全的有毒气体排放"
+          ],
+          "de": [
+            "Stelle bei {venue} die Lebenserhaltung für {informant}s eingeschlossene Crew her",
+            "Hole {informant} aus der Abriegelungsrazzia nahe {venue} heraus",
+            "Stoppe bei {venue} die giftige Schachtspülung, die {informant} bedroht"
+          ]
+        },
+        "stakes_hints": {
+          "en": [
+            "Ignoring the emergency at {venue} causes lasting district lockouts and ally losses.",
+            "Saves {informant} before automated containment seals the sector.",
+            "Prevents collateral crew casualties that would scar the ward."
+          ],
+          "pl": [
+            "Zignorowanie alarmu w {venue} grozi trwałą blokadą i stratą sojusznika.",
+            "Ratuje {informant}, zanim automatyczna kwarantanna odetnie sektor.",
+            "Zapobiega ofiarom w załodze i trwałym szkodom w dzielnicy."
+          ],
+          "ms": [
+            "Mengabaikan kecemasan di {venue} menyebabkan sekatan kekal dan kehilangan sekutu.",
+            "Menyelamatkan {informant} sebelum pembendungan automatik mengunci sektor.",
+            "Mengelak korban kru yang akan meninggalkan parut kekal."
+          ],
+          "zh": [
+            "若弃之不顾，{venue}的封锁事故将造成盟友重创与永久区域损毁。",
+            "赶在自动隔离程序锁死扇区前把{informant}安全带出。",
+            "避免无辜技术人员伤亡，守住当地联络网。"
+          ],
+          "de": [
+            "Wird der Notfall bei {venue} ignoriert, drohen dauerhafte Sperren und Verluste.",
+            "Rettet {informant}, bevor die automatische Abriegelung greift.",
+            "Verhindert Verluste in der Crew, die den Sektor dauerhaft zeichnen würden."
+          ]
+        }
+      }
+    },
+    "anomalous_occult": {
+      "aid": {
+        "labels": {
+          "en": [
+            "Dissolve the resonance anchor near {venue} with {informant}",
+            "Verify containment field readings with {informant} outside {venue}",
+            "Disrupt the occult sigil chalkwork around {venue} flagged by {informant}"
+          ],
+          "pl": [
+            "Rozprosz kotwicę rezonansu przy {venue} razem z {informant}",
+            "Zweryfikuj odczyty pola ochronnego z {informant} przed {venue}",
+            "Zatrzyj okultystyczne znaki wokół {venue} wskazane przez {informant}"
+          ],
+          "ms": [
+            "Leraikan sauh resonans dekat {venue} bersama {informant}",
+            "Sahkan bacaan medan pembendungan dengan {informant} di luar {venue}",
+            "Padamkan lakaran sigil ghaib sekitar {venue} yang ditanda {informant}"
+          ],
+          "zh": [
+            "与{informant}合力消解{venue}周边的异常共鸣锚点",
+            "在{venue}外围与{informant}核验灵异收容力场读数",
+            "照{informant}的标记擦除{venue}周围刻画的异常仪式符阵"
+          ],
+          "de": [
+            "Löse mit {informant} den Resonanzanker nahe {venue} auf",
+            "Überprüfe mit {informant} die Eindämmungswerte vor {venue}",
+            "Zerstöre mit {informant} die okkulten Kreidezeichen rund um {venue}"
+          ]
+        },
+        "stakes_hints": {
+          "en": [
+            "Drops the anomaly's distortion shroud before you face the core threat.",
+            "Weakens the manifested threshold so your containment strike lands cleanly.",
+            "Strips away protective resonance layers guarding the final encounter."
+          ],
+          "pl": [
+            "Osłabia całun zniekształceń anomalii przed finałowym starciem.",
+            "Redukuje napięcie bariery ochronnej przed próbą opanowania zagrożenia.",
+            "Zrywa warstwy rezonansu osłaniające główny cel."
+          ],
+          "ms": [
+            "Melemahkan selubung herotan anomali sebelum anda berdepan ancaman teras.",
+            "Mengurangkan rintangan medan supaya tindakan pembendungan lebih berkesan.",
+            "Melucutkan lapisan resonans yang melindungi pertemuan akhir."
+          ],
+          "zh": [
+            "在直面核心异象前先行削弱其扭曲力场护幕。",
+            "降低边界抗性，使最终收容或交锋更容易奏效。",
+            "剥除守护主线目标的外层共鸣屏障。"
+          ],
+          "de": [
+            "Schwächt den Verzerrungsschleier der Anomalie vor der Kernkonfrontation.",
+            "Senkt den Widerstand des Manifestationsfelds für den finalen Zugriff.",
+            "Entfernt schützende Resonanzschichten rund um das Hauptziel."
+          ]
+        }
+      },
+      "bypass": {
+        "labels": {
+          "en": [
+            "Obtain an attuned ward passkey from {informant} near {venue}",
+            "Trace the phase-thinned service corridor charted by {informant} at {venue}",
+            "Borrow chalk-seal talismans from {informant} to slip past {venue}'s ward"
+          ],
+          "pl": [
+            "Zdobądź dostrojony klucz ochronny od {informant} przy {venue}",
+            "Przejdź wyciszonym korytarzem technicznym wskazanym przez {informant} w: {venue}",
+            "Pożycz od {informant} talizmany kredowe, by minąć barierę w: {venue}"
+          ],
+          "ms": [
+            "Dapatkan pas azimat selaras daripada {informant} berhampiran {venue}",
+            "Ikuti koridor servis berfasa nipis yang dipeta {informant} di {venue}",
+            "Pinjam tangkal kapur daripada {informant} untuk melepasi penghadang {venue}"
+          ],
+          "zh": [
+            "向{venue}附近的{informant}取得已调谐的结界通行证",
+            "沿{informant}标出的{venue}相位薄弱维修走廊悄然穿过",
+            "向{informant}借用白垩镇符，绕开{venue}的外围灵障封锁"
+          ],
+          "de": [
+            "Hole dir bei {informant} nahe {venue} einen eingestimmten Bann-Pass",
+            "Nutze den von {informant} kartierten phasendünnen Gang bei {venue}",
+            "Leihe dir von {informant} Kreidesiegel, um die Barriere bei {venue} zu passieren"
+          ]
+        },
+        "stakes_hints": {
+          "en": [
+            "Skirts the unstable perimeter threshold without triggering a ward backlash.",
+            "Opens a quiet phase-gap route straight past the first containment barrier.",
+            "Lets you bypass the outer distortion cordon undetected."
+          ],
+          "pl": [
+            "Omija niestabilny próg zewnętrzny bez wywołania reakcji bariery.",
+            "Otwiera ciche przejście przez szczelinę fazową za pierwszą zaporą.",
+            "Pozwala ominąć zewnętrzny kordon zniekształceń bez wykrycia."
+          ],
+          "ms": [
+            "Mengelak ambang luar yang tidak stabil tanpa mencetuskan tindak balas azimat.",
+            "Membuka laluan celah fasa senyap terus melepasi halangan pertama.",
+            "Memintas kepungan herotan luar tanpa dikesan."
+          ],
+          "zh": [
+            "让你避开不稳定的外围灵异门槛，避免触发结界反噬。",
+            "开辟一条相位缝隙捷径，直接跳过主线的第一道封锁。",
+            "在不惊动异常警戒的前提下绕过外围扭曲防线。"
+          ],
+          "de": [
+            "Umgeht die instabile Außenschwelle, ohne eine Bann-Rückkopplung auszulösen.",
+            "Öffnet einen ruhigen Phasenspalt direkt vorbei an der ersten Sperre.",
+            "Lässt dich den äußeren Verzerrungsring unbemerkt umgehen."
+          ]
+        }
+      },
+      "alternative": {
+        "labels": {
+          "en": [
+            "Negotiate a quiet containment handover with {accomplice} at {venue}",
+            "Broker a sealed occult covenant through rival liaison {accomplice} near {venue}",
+            "Trade the anomaly's binding cipher to {accomplice}'s bureau at {venue}"
+          ],
+          "pl": [
+            "Wynegocjuj ciche przekazanie anomalii z {accomplice} w: {venue}",
+            "Zawrzyj zapieczętowany pakt okultystyczny przez {accomplice} przy {venue}",
+            "Przekaż szyfr wiążący anomalii agencji {accomplice} w: {venue}"
+          ],
+          "ms": [
+            "Rundingkan penyerahan pembendungan senyap bersama {accomplice} di {venue}",
+            "Meterai perjanjian ghaib termeterai melalui {accomplice} dekat {venue}",
+            "Tukar sifir pengikat anomali kepada biro {accomplice} di {venue}"
+          ],
+          "zh": [
+            "在{venue}与{accomplice}密谈达成静默收容交接协议",
+            "在{venue}附近通过竞争联络员{accomplice}签署封存密约",
+            "于{venue}将异常束缚密匙移交{accomplice}所属机构换取结案"
+          ],
+          "de": [
+            "Handle mit {accomplice} bei {venue} eine stille Eindämmungs-Übergabe aus",
+            "Schließe über Rivalen-Kontakt {accomplice} nahe {venue} einen versiegelten Pakt",
+            "Übergib den Bindecode der Anomalie an {accomplice}s Büro bei {venue}"
+          ]
+        },
+        "stakes_hints": {
+          "en": [
+            "Seals the incident under a rival agency's terms, shifting faction trust.",
+            "Resolves the chapter through covert protocol compromise rather than direct purge.",
+            "Hands custody to {accomplice}'s faction to close the crisis immediately."
+          ],
+          "pl": [
+            "Zamyka incydent na warunkach konkurencyjnej agencji, zmieniając zaufanie frakcji.",
+            "Rozwiązuje rozdział przez tajny kompromis protokołów zamiast czystki.",
+            "Przekazuje pieczęć frakcji {accomplice}, kończąc kryzys natychmiast."
+          ],
+          "ms": [
+            "Menutup insiden mengikut syarat agensi saingan dan mengubah kepercayaan faksi.",
+            "Menyelesaikan bab melalui kompromi protokol sulit tanpa pembersihan langsung.",
+            "Menyerahkan jagaan kepada puak {accomplice} untuk menamatkan krisis serta-merta."
+          ],
+          "zh": [
+            "按竞争机构的条件直接接管并封存此次异常事件，改变各方信任格局。",
+            "以隐秘协议折中代替强行净化，提前完结本章主线目标。",
+            "将收容管辖权交由{accomplice}一方，当即平息现场危机。"
+          ],
+          "de": [
+            "Versiegelt den Vorfall zu Bedingungen einer Rivalenbehörde und verschiebt Vertrauen.",
+            "Löst das Kapitel durch verdeckten Protokollkompromiss statt direkter Säuberung.",
+            "Übergibt die Verwahrung an {accomplice}s Fraktion und beendet die Krise sofort."
+          ]
+        }
+      },
+      "threatened": {
+        "labels": {
+          "en": [
+            "Pull {informant} out of the encroaching spatial bleed near {venue}",
+            "Shield {informant}'s ward anchor before the rupture widens at {venue}",
+            "Evacuate {informant} from the unstable static pocket at {venue}"
+          ],
+          "pl": [
+            "Wyciągnij {informant} z narastającego wycieku przestrzeni przy {venue}",
+            "Osłoń kotwicę ochronną {informant}, zanim pęknięcie rozszerzy się w: {venue}",
+            "Ewakuuj {informant} z niestabilnej kieszeni zakłóceń w: {venue}"
+          ],
+          "ms": [
+            "Tarik {informant} keluar daripada rembesan ruang yang merebak dekat {venue}",
+            "Lindungi sauh pelindung {informant} sebelum rekahan membesar di {venue}",
+            "Pindahkan {informant} dari poket statik tidak stabil di {venue}"
+          ],
+          "zh": [
+            "赶往{venue}将{informant}从蔓延的空间渗漏区拉出",
+            "在{venue}裂隙扩大前抢先护住{informant}维持的镇压锚点",
+            "将受困于{venue}不稳定静电畸变区的{informant}紧急撤离"
+          ],
+          "de": [
+            "Ziehe {informant} nahe {venue} aus dem vordringenden Raumriss heraus",
+            "Schütze {informant}s Bannanker bei {venue}, bevor der Riss sich weitet",
+            "Evakuiere {informant} aus der instabilen Statiktasche bei {venue}"
+          ]
+        },
+        "stakes_hints": {
+          "en": [
+            "Abandoning {informant} leaves {venue} scarred by permanent anomalous fallout.",
+            "Rescues {informant} before resonance exposure leaves lasting trauma.",
+            "Contains the local bleed before the district suffers irreversible damage."
+          ],
+          "pl": [
+            "Porzucenie {informant} pozostawi w {venue} trwałą bliznę anomalii.",
+            "Ratuje {informant}, zanim skażenie rezonansem wywoła trwałe skutki.",
+            "Opanowuje lokalny wyciek, nim dzielnica dozna nieodwracalnych szkód."
+          ],
+          "ms": [
+            "Meninggalkan {informant} membiarkan {venue} berparut kesan anomali kekal.",
+            "Menyelamatkan {informant} sebelum pendedahan resonans meninggalkan trauma kekal.",
+            "Membendung rembesan setempat sebelum daerah mengalami kerosakan kekal."
+          ],
+          "zh": [
+            "若放任不管，{venue}将爆发永久异常污染并令{informant}遭受重创。",
+            "在灵异共鸣彻底侵蚀前救出{informant}。",
+            "及时稳住局部空间渗漏，避免街区留下无法逆转的异常创痕。"
+          ],
+          "de": [
+            "Wird {informant} zurückgelassen, bleibt {venue} dauerhaft anomal gezeichnet.",
+            "Rettet {informant}, bevor die Resonanzbelastung bleibende Schäden hinterlässt.",
+            "Dämmt das lokale Leck ein, bevor der Bezirk irreparablen Schaden nimmt."
+          ]
+        }
+      }
+    }
+  },
   "endings": {
     "golden_restoration": {
       "title": {"en": "Golden Restoration", "pl": "Złota Odnowa", "ms": "Pemulihan Keemasan", "zh": "黄金复兴", "de": "Goldene Wiederherstellung"},

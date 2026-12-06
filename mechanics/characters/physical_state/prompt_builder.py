@@ -264,14 +264,19 @@ def build_physical_prompt_block(session: dict, party: list, is_combat: bool = Fa
             lines.append(actor_line)
 
         lines.append(f"- Intimate Contact Stage: {intimate_contact}")
+        from localization import is_dialogue_focal_label
         grounded_surface = str(session.get("focal_point") or "").strip() if isinstance(session, dict) else ""
+        if is_dialogue_focal_label(grounded_surface):
+            grounded_surface = ""
         if not grounded_surface and isinstance(session, dict) and isinstance(session.get("scene_stage_state"), dict):
             _pa_map = session["scene_stage_state"].get("player_anchors")
             if isinstance(_pa_map, dict):
                 for _pa_rec in _pa_map.values():
-                    if isinstance(_pa_rec, dict) and _pa_rec.get("focal_point"):
-                        grounded_surface = str(_pa_rec["focal_point"]).strip()
-                        break
+                    if isinstance(_pa_rec, dict) and _pa_rec.get("focal_point") and not _pa_rec.get("is_dialogue_focal"):
+                        _cand_sf = str(_pa_rec["focal_point"]).strip()
+                        if not is_dialogue_focal_label(_cand_sf):
+                            grounded_surface = _cand_sf
+                            break
         if grounded_surface and "outside the locked entrance" not in grounded_surface.lower():
             lines.append(f"- [GROUNDED SCENE SURFACE: {grounded_surface}]")
         exc_info = state.get("excitement", {}) if isinstance(state, dict) else {}

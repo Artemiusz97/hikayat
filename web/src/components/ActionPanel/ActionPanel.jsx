@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Send, Lock, Zap, RefreshCw, ChevronDown, Smartphone, PenLine, X, Loader2, Crosshair, Shield } from 'lucide-react';
+import { Send, Lock, Zap, RefreshCw, ChevronDown, Smartphone, PenLine, X, Loader2, Crosshair, Shield, MessageCircle } from 'lucide-react';
 import { apiCall } from '../../api/client';
 import { AcrylicPanel, CollapsibleSection, MotionButton } from '../Common/MotionPrimitives';
 import { resolvePlayerRoomAnchor } from '../../utils/roomAnchor';
+import { resolveDialoguePartnerList } from '../../utils/npcProfile';
 
 const STAT_EMOJI = {
   STR: '💪',
@@ -411,7 +412,7 @@ const ActionPanel = ({
   const livingEnemies = (session?.nearby_enemies || session?.monsters || []).filter(
     (e) => e && e.name && (e.hp ?? 1) > 0
   );
-  const { focalPoint, coverActive } = resolvePlayerRoomAnchor(session, currentUserId);
+  const { focalPoint, coverActive, isDialogueFocal } = resolvePlayerRoomAnchor(session, currentUserId);
   const activeBarrier =
     session?.active_threshold_barrier &&
     typeof session.active_threshold_barrier === 'object' &&
@@ -419,6 +420,19 @@ const ActionPanel = ({
       ? session.active_threshold_barrier
       : null;
   const inCombat = Boolean(session?.is_in_combat || livingEnemies.length > 0);
+  const activeDialoguePartners = !inCombat ? resolveDialoguePartnerList(session) : [];
+  const talkingStatusLabel =
+    activeDialoguePartners.length > 0
+      ? t('scene.talking_with', {
+          names: activeDialoguePartners.join(', '),
+          defaultValue: `Talking with ${activeDialoguePartners.join(', ')}`,
+        })
+      : '';
+  const focalIsTalking = Boolean(
+    isDialogueFocal ||
+      (talkingStatusLabel && focalPoint && focalPoint.toLowerCase() === talkingStatusLabel.toLowerCase())
+  );
+  const physicalFocalPoint = focalIsTalking ? '' : focalPoint;
   const activeTargetObj =
     livingEnemies.find((e) => e.name === selectedCombatTarget || (e.id && String(e.id) === String(selectedCombatTarget))) || livingEnemies[0] || null;
   const selectedTargetName = activeTargetObj?.name || selectedCombatTarget || null;
@@ -626,24 +640,44 @@ const ActionPanel = ({
         )}
 
         <CollapsibleSection isOpen={!isCollapsed}>
-            {(focalPoint || activeBarrier) && (
+            {(physicalFocalPoint || activeBarrier || talkingStatusLabel) && (
               <div
                 className={`mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 px-2.5 py-1.5 rounded-lg border text-xs ${
                   coverActive
                     ? 'bg-emerald-950/35 border-emerald-500/40 text-emerald-100'
                     : activeBarrier
                       ? 'bg-amber-950/35 border-amber-500/40 text-amber-100'
-                      : 'bg-gray-500/10 border-fantasy-border/35 text-gray-200'
+                      : !physicalFocalPoint && talkingStatusLabel
+                        ? 'bg-purple-950/30 border-purple-500/40 text-purple-100'
+                        : 'bg-gray-500/10 border-fantasy-border/35 text-gray-200'
                 }`}
                 title={
                   activeBarrier?.label ||
-                  (focalPoint ? `${t('scene.focal_point_label', 'Position')}: ${focalPoint}` : '')
+                  (physicalFocalPoint
+                    ? `${t('scene.focal_point_label', 'Position')}: ${physicalFocalPoint}`
+                    : talkingStatusLabel)
                 }
               >
-                <Crosshair size={13} className="text-fantasy-accent shrink-0" aria-hidden="true" />
-                {focalPoint && (
+                {(physicalFocalPoint || activeBarrier) && (
+                  <Crosshair size={13} className="text-fantasy-accent shrink-0" aria-hidden="true" />
+                )}
+                {physicalFocalPoint && (
                   <span className="min-w-0 font-medium leading-snug whitespace-normal break-words">
-                    {focalPoint}
+                    {physicalFocalPoint}
+                  </span>
+                )}
+                {!physicalFocalPoint && !activeBarrier && talkingStatusLabel && (
+                  <>
+                    <MessageCircle size={13} className="text-purple-300 shrink-0" aria-hidden="true" />
+                    <span className="min-w-0 font-medium leading-snug whitespace-normal break-words">
+                      {talkingStatusLabel}
+                    </span>
+                  </>
+                )}
+                {(physicalFocalPoint || activeBarrier) && talkingStatusLabel && (
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-500/20 border border-purple-400/40 text-[10px] font-semibold text-purple-200 max-w-full min-w-0">
+                    <MessageCircle size={10} className="shrink-0" aria-hidden="true" />
+                    <span className="whitespace-normal break-words">{talkingStatusLabel}</span>
                   </span>
                 )}
                 {coverActive && (
@@ -1004,10 +1038,10 @@ const ActionPanel = ({
                         disabled={isBusy}
                         className={`group flex items-center justify-between gap-1.5 md:gap-2 px-2.5 md:px-3 py-1.5 rounded-xl text-left transition-all disabled:opacity-50 ${
                           isPending
-                            ? 'bg-amber-950/70 border border-amber-400 ring-2 ring-amber-400 shadow-[0_0_15px_rgba(245,158,11,0.35)] !opacity-100'
+                            ? 'bg-amber-950/70 border border-amber-400 ring-2 ring-amber-400 shadow-[0_0_15px_oklch(var(--accent)/0.35)] !opacity-100'
                             : isQuestHighlighted
-                              ? 'bg-amber-500/15 border border-amber-400/65 hover:border-amber-300 hover:bg-amber-500/25 shadow-[0_0_12px_rgba(245,158,11,0.14)]'
-                              : 'bg-gray-500/10 border border-fantasy-border/40 hover:border-fantasy-accent hover:bg-fantasy-accent/15'
+                              ? 'bg-amber-500/15 border border-amber-400/65 hover:border-amber-300 hover:bg-amber-500/25 shadow-[0_0_12px_oklch(var(--accent)/0.16)]'
+                              : 'hk-choice-btn bg-gray-500/10 border border-fantasy-border/40 hover:border-fantasy-accent hover:bg-fantasy-accent/15'
                         }`}
                       >
                         {/* Left: Quest Marker Badge + Stat Pill */}

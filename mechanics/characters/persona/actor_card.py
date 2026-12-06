@@ -799,15 +799,20 @@ def build_actor_direction_card(
         lines.append(f"  * [CHOICE & PROP GROUNDING: `next_choices` should include at least 1 option that interacts with {name}'s physical spot, proximity, or active prop ({prop}).]")
     else:
         grounded_surface = ""
+        from localization import is_dialogue_focal_label
         if isinstance(session, dict):
             grounded_surface = str(session.get("focal_point") or "").strip()
+            if is_dialogue_focal_label(grounded_surface):
+                grounded_surface = ""
             if not grounded_surface and isinstance(session.get("scene_stage_state"), dict):
                 p_anc_map = session["scene_stage_state"].get("player_anchors")
                 if isinstance(p_anc_map, dict):
                     for _anc_v in p_anc_map.values():
-                        if isinstance(_anc_v, dict) and _anc_v.get("focal_point"):
-                            grounded_surface = str(_anc_v["focal_point"]).strip()
-                            break
+                        if isinstance(_anc_v, dict) and _anc_v.get("focal_point") and not _anc_v.get("is_dialogue_focal"):
+                            _cand_sf = str(_anc_v["focal_point"]).strip()
+                            if not is_dialogue_focal_label(_cand_sf):
+                                grounded_surface = _cand_sf
+                                break
         if not grounded_surface and isinstance(blocking, dict):
             grounded_surface = str(blocking.get("anchor_prop_name") or "").strip()
         if grounded_surface and "outside the locked entrance" not in grounded_surface.lower():

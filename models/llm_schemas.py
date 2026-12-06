@@ -1957,6 +1957,7 @@ class ChapterPlanOptionalSpec(DictAccessibleModel):
     target_location: str = ""
     target_npc: str = ""
     approach_hint: str = ""
+    approaches: List[str] = Field(default_factory=list)
 
     @model_validator(mode="before")
     @classmethod
@@ -1975,7 +1976,17 @@ class ChapterPlanOptionalSpec(DictAccessibleModel):
         if not d.get("target_npc"):
             d["target_npc"] = d.get("npc_name") or d.get("npc") or ""
         if not d.get("approach_hint"):
-            d["approach_hint"] = d.get("hint") or d.get("stakes_hint") or d.get("description") or ""
+            d["approach_hint"] = (
+                d.get("hint")
+                or d.get("stakes_hint")
+                or d.get("payoff")
+                or d.get("payoff_hint")
+                or d.get("tactical_payoff")
+                or d.get("description")
+                or ""
+            )
+        if "approaches" not in d:
+            d["approaches"] = d.get("stats") or d.get("skills") or []
         return d
 
     @field_validator("role", mode="before")
@@ -1990,6 +2001,26 @@ class ChapterPlanOptionalSpec(DictAccessibleModel):
         if v is None or isinstance(v, (dict, list)):
             return ""
         return str(v).replace("\x00", "").strip()[:220]
+
+    @field_validator("approaches", mode="before")
+    @classmethod
+    def coerce_opt_approaches(cls, v: Any) -> List[str]:
+        if isinstance(v, str):
+            v = [part.strip() for part in v.replace("/", ",").split(",") if part.strip()]
+        if not isinstance(v, list):
+            return []
+        out: List[str] = []
+        seen: set[str] = set()
+        for raw in v:
+            tok = ""
+            if isinstance(raw, dict):
+                tok = str(raw.get("stat") or raw.get("approach") or raw.get("id") or "").strip().upper()
+            elif raw is not None:
+                tok = str(raw).strip().upper()
+            if tok in _VALID_PLAN_APPROACHES and tok not in seen:
+                seen.add(tok)
+                out.append(tok)
+        return out[:4]
 
 
 class ChapterPlanStage(DictAccessibleModel):
@@ -2145,3 +2176,37 @@ class ChapterPlan(DictAccessibleModel):
         if not isinstance(v, list):
             return []
         return [str(x).replace("\x00", "").strip()[:200] for x in v if str(x or "").strip()][:4]
+
+
+class OptionalSpecsEnvelope(DictAccessibleModel):
+    """Focused envelope for regenerating optional_specs when main stages succeed but optionals fail."""
+
+    model_config = ConfigDict(extra="allow")
+    optional_specs: List[ChapterPlanOptionalSpec] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def coerce_envelope_aliases(cls, data: Any) -> Any:
+        if isinstance(data, cls):
+            return data
+        if isinstance(data, list):
+            return {"optional_specs": data}
+        if isinstance(data, dict):
+            d = dict(data)
+            if "optional_specs" not in d:
+                d["optional_specs"] = (
+                    d.get("optionals")
+                    or d.get("optional_objectives")
+                    or d.get("leads")
+                    or d.get("routes")
+                    or []
+                )
+            return d
+        return {"optional_specs": []}
+
+    @field_validator("optional_specs", mode="before")
+    @classmethod
+    def coerce_env_opt_specs(cls, v: Any) -> List[Any]:
+        if not isinstance(v, list):
+            return []
+        return [item for item in v if isinstance(item, (dict, str, BaseModel))][:4]

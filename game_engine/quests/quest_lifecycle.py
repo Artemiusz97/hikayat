@@ -360,18 +360,32 @@ def sync_dossier_main_stage_advance(
 
 def heal_session_quests_on_load(session_id: int) -> bool:
     """Idempotently heals placeholder lieutenants, splices missing mid-stages,
-    repairs Optional titles, and converts active legacy clue-eligible stages (Q2)
+    repairs Optional titles/rooms/spoilers, and converts active legacy clue-eligible stages (Q2)
     without DDL changes or N+1 query storms."""
     if not session_id:
         return False
     from mechanics.narrative.quests.campaign_spine import heal_campaign_spine_if_stale, _PLACEHOLDER_ACTOR_RE
-    from mechanics.narrative.quests.chapter_plan import build_chapter_plan_candidates, is_clue_based_quest
+    from mechanics.narrative.quests.chapter_plan import (
+        build_chapter_plan_candidates,
+        is_clue_based_quest,
+        is_full_arc_blueprint_eligible,
+    )
+    from mechanics.narrative.quests.optional_objectives import (
+        is_corrupted_or_generic_optional_lead,
+        is_optional_lead_untouched,
+        repair_dossier_optional_leads,
+        schedule_background_optional_repair,
+    )
     from mechanics.narrative.scene.dossier_compiler import (
         format_short_venue_display,
         get_protected_quest_cast_names,
         populate_stage_clue_sources,
     )
     from mechanics.narrative.quests.threat_clock import build_initial_threat_clock
+
+    sess_meta = db.get_session(session_id) or {}
+    lang_meta = normalize_quest_locale(sess_meta.get("narration_language") or sess_meta.get("language") or "en")
+    scen_meta = str(sess_meta.get("scenario") or "fantasy")
 
     spine = db.get_campaign_spine(session_id)
     active_dossiers = db.get_session_quest_dossiers(session_id, status_stage="compiled") or []
@@ -406,6 +420,49 @@ def heal_session_quests_on_load(session_id: int) -> bool:
         ch_num = int(cs_s.get("chapter") or 1)
         if ch_num < 11 and not isinstance(cs_s.get("threat_clock"), dict):
             needs_clock_init = True
+
+    dossiers_needing_opt_heal: List[Dict[str, Any]] = []
+    for dos_opt in active_dossiers:
+        cs_o = dos_opt.get("climax_spec") or {}
+        if cs_o.get("completed"):
+            continue
+        clx_o = str(cs_o.get("location") or "")
+        gate_o = str(cs_o.get("gate_type") or cs_o.get("gate_mode") or "open").lower()
+        if cs_o.get("is_unlocked"):
+            gate_o = "open"
+        culp_o = str(cs_o.get("true_culprit") or dos_opt.get("target_npc") or cs_o.get("target_npc") or "")
+        burned_o = dos_opt.get("burned_approaches") or {}
+        eng_o = str(dos_opt.get("engine") or "MYSTERY_CASE")
+        seen_leaves_o: set[str] = set()
+        dup_untouched = False
+        bad_found = False
+        for ld_o in (dos_opt.get("leads_graph") or []):
+            if not isinstance(ld_o, dict) or not ld_o.get("is_optional"):
+                continue
+            untouched_o = is_optional_lead_untouched(ld_o, burned_map=burned_o)
+            t_loc_o = str(ld_o.get("target_location") or "").strip()
+            lf_o = t_loc_o.split("➔")[-1].split("->")[-1].strip().lower() if t_loc_o else ""
+            if lf_o and lf_o in seen_leaves_o and untouched_o:
+                dup_untouched = True
+            if lf_o:
+                seen_leaves_o.add(lf_o)
+            if untouched_o and is_corrupted_or_generic_optional_lead(
+                ld_o,
+                lang=lang_meta,
+                scen_key=scen_meta,
+                engine=eng_o,
+                secret_culprit=culp_o,
+                climax_location=clx_o,
+                gate_mode=gate_o,
+            )[0]:
+                bad_found = True
+                break
+        if not bad_found and dup_untouched:
+            cands_chk = build_chapter_plan_candidates(session_id, dos_opt, climax_location=clx_o)
+            if len(cands_chk.get("rooms") or []) >= 2:
+                bad_found = True
+        if bad_found:
+            dossiers_needing_opt_heal.append(dos_opt)
 
     # Q2: Check active stage ONLY of existing clue-eligible quests lacking >=3 clue_sources
     dossiers_needing_q2: List[Dict[str, Any]] = []
@@ -445,12 +502,14 @@ def heal_session_quests_on_load(session_id: int) -> bool:
         and not needs_target_fix
         and not needs_opt_fix
         and not needs_clock_init
+        and not dossiers_needing_opt_heal
         and not dossiers_needing_q2
         and not split_brain_healed
         and healed_spine == spine
     ):
         return False  # Fast early-return: 0 writes
 
+    qids_for_bg_opt_polish: List[str] = []
     with db.UnitOfWork() as conn:
         if spine and healed_spine is not None and healed_spine != spine:
             db.upsert_campaign_spine(session_id, healed_spine, conn=conn)
@@ -475,6 +534,32 @@ def heal_session_quests_on_load(session_id: int) -> bool:
 
         if story_dos and healed_spine is not None and (rename_map or needs_splice or needs_target_fix or needs_opt_fix):
             _heal_story_dossier_atomic(session_id, story_dos, healed_spine, rename_map, needs_splice, conn=conn)
+
+        for dos_opt in dossiers_needing_opt_heal:
+            qid_opt = str(dos_opt.get("quest_id") or "")
+            if not qid_opt:
+                continue
+            fresh_opt = db.get_quest_dossier(session_id, qid_opt, conn=conn) or dos_opt
+            opt_changed, rep_leads = repair_dossier_optional_leads(
+                session_id,
+                fresh_opt,
+                lang=lang_meta,
+                scen_key=scen_meta,
+            )
+            if opt_changed:
+                db.upsert_quest_dossier(
+                    session_id,
+                    qid_opt,
+                    leads_graph=rep_leads,
+                    sync_projection=True,
+                    conn=conn,
+                )
+                if is_full_arc_blueprint_eligible(
+                    str(fresh_opt.get("family_tier") or ""),
+                    str(fresh_opt.get("engine") or ""),
+                    qid_opt,
+                ):
+                    qids_for_bg_opt_polish.append(qid_opt)
 
         # Q2: Initialize missing threat_clock and convert active stage ONLY for clue-eligible dossiers
         sess_h = db.get_session(session_id) or {}
@@ -525,6 +610,12 @@ def heal_session_quests_on_load(session_id: int) -> bool:
                 saved_q2 = db.upsert_quest_dossier(session_id, qid_q2, climax_spec=clx_q2, conn=conn)
                 if saved_q2:
                     db.sync_quest_projection_from_dossier(session_id, qid_q2, dossier=saved_q2, conn=conn)
+
+    for qid_bg in qids_for_bg_opt_polish:
+        try:
+            schedule_background_optional_repair(session_id, qid_bg)
+        except Exception:
+            pass
 
     return True
 

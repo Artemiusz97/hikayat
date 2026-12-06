@@ -43,6 +43,36 @@ const getOptionalRoleStyle = (role) => {
   };
 };
 
+const getOptionalEffectChip = (role, t) => {
+  const norm = String(role || 'aid').toLowerCase();
+  if (norm === 'bypass') {
+    return {
+      icon: '⏭️',
+      label: t('quests.optional_effect_bypass', 'Skips Outer Stage'),
+      className: 'bg-amber-950/50 text-amber-200 border-amber-700/45',
+    };
+  }
+  if (norm === 'alternative') {
+    return {
+      icon: '⚖️',
+      label: t('quests.optional_effect_alternative', 'Rival Deal'),
+      className: 'bg-purple-950/50 text-purple-200 border-purple-700/45',
+    };
+  }
+  if (norm === 'threatened') {
+    return {
+      icon: '🛡️',
+      label: t('quests.optional_effect_threatened', 'Crisis Triage'),
+      className: 'bg-rose-950/50 text-rose-200 border-rose-700/45',
+    };
+  }
+  return {
+    icon: '⚔️',
+    label: t('quests.optional_effect_aid', 'Eases Climax'),
+    className: 'bg-cyan-950/50 text-cyan-200 border-cyan-700/45',
+  };
+};
+
 const stripLeadingEmoji = (str, emoji) => String(str || '').replace(new RegExp(`^${emoji}\\s*`), '');
 
 export const StructuredObjectives = ({
@@ -395,6 +425,7 @@ export const StructuredObjectives = ({
               const isTerminal = isDone || isFailed || isBypassed || isLockedOut;
               const roleKey = String(opt.role || 'aid').toLowerCase();
               const roleStyle = getOptionalRoleStyle(roleKey);
+              const effectChip = getOptionalEffectChip(roleKey, t);
 
               return (
                 <div
@@ -408,6 +439,11 @@ export const StructuredObjectives = ({
                       <span className={`text-[10px] px-1.5 py-0.5 rounded border uppercase font-bold ${roleStyle.badge}`}>
                         {cleanProseLocations(opt.badge || t(`quests.optional_role_${roleKey}`, `Optional — ${roleKey}`))}
                       </span>
+                      {!isFailed && !isLockedOut && (
+                        <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${effectChip.className}`}>
+                          {effectChip.icon} {effectChip.label}
+                        </span>
+                      )}
                       {(roleKey === 'aid' || roleKey === 'bypass') && !isFailed && !isLockedOut && (
                         <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-teal-950/60 text-teal-300 border border-teal-700/50">
                           ⏪ -1 {t('quests.threat_clock', 'Threat')}

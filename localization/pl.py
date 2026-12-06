@@ -187,6 +187,10 @@ QUEST_UI_LABELS = {
     "optional_bypass": "Obejście / Infiltracja",
     "optional_alternative": "Cel Alternatywny",
     "optional_threatened": "Zagrożenie / Ewakuacja",
+    "optional_effect_aid": "Osłabia Finał",
+    "optional_effect_bypass": "Omija 1. Etap",
+    "optional_effect_alternative": "Układ Rywala",
+    "optional_effect_threatened": "Kryzys / Ratunek",
     "bonus_claimed": "Premia Odebrana",
     "failed_route": "Ścieżka Przerwana",
     "locked_out": "Zablokowane",
@@ -388,6 +392,7 @@ EXCITEMENT_UI_LABELS = {
 ROOM_ANCHOR_LABELS = {
     "room_anchors": "Punkty w pokoju",
     "focal_point_label": "Pozycja",
+    "talking_with": "Rozmowa z {names}",
     "cover_heavy": "Ciężka osłona",
     "cover_light": "Lekka osłona",
     "hiding_spot": "Kryjówka",

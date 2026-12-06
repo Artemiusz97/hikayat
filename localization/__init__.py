@@ -437,6 +437,45 @@ def format_room_anchor_template(key: str, prop: str, language: str = "en") -> st
     return tmpl.replace("{prop}", prop_clean)
 
 
+def format_talking_with_label(partners: list[str] | str, language: str = "en") -> str:
+    """Format the localized 'Talking with <names>' label for active dialogue partners."""
+    if isinstance(partners, str):
+        raw_list = [partners]
+    elif isinstance(partners, (list, tuple, set)):
+        raw_list = list(partners)
+    else:
+        return ""
+    names: list[str] = []
+    seen: set[str] = set()
+    for p in raw_list:
+        clean = str(p or "").strip()
+        if clean and clean.lower() not in seen:
+            seen.add(clean.lower())
+            names.append(clean)
+    if not names:
+        return ""
+    tmpl = get_room_anchor_label("talking_with", language=language)
+    return tmpl.replace("{names}", ", ".join(names))
+
+
+def is_dialogue_focal_label(text: str) -> bool:
+    """Return True when `text` matches a localized 'Talking with {names}' focal label."""
+    clean = str(text or "").strip().lower()
+    if not clean:
+        return False
+    for mod in LOCALES.values():
+        labels = getattr(mod, "ROOM_ANCHOR_LABELS", {}) or {}
+        tmpl = str(labels.get("talking_with") or "").strip().lower()
+        if "{names}" not in tmpl:
+            continue
+        prefix, suffix = tmpl.split("{names}", 1)
+        if clean.startswith(prefix) and clean.endswith(suffix):
+            end_idx = len(clean) - len(suffix) if suffix else len(clean)
+            if clean[len(prefix):end_idx].strip():
+                return True
+    return False
+
+
 def get_phone_device_name(device_key: str, language: str = "en") -> str:
     """Return the localized display name for a scenario phone/hub device key."""
     norm = str(device_key or "").strip().lower().replace("-", "_").replace(" ", "_")
@@ -488,6 +527,8 @@ __all__ = [
     "get_excitement_ui_label",
     "get_room_anchor_label",
     "format_room_anchor_template",
+    "format_talking_with_label",
+    "is_dialogue_focal_label",
     "get_phone_device_name",
     "en",
     "pl",

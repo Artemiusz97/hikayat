@@ -373,6 +373,7 @@ def render_optional_objective_template(
     slots: Dict[str, Any],
     lang: str = "en",
     seed_idx: int = 0,
+    scenario_key: str = "",
     **kwargs: Any,
 ) -> Dict[str, str]:
     storylets = load_campaign_storylets_catalog()
@@ -380,10 +381,16 @@ def render_optional_objective_template(
     norm_role = str(role or "aid").strip().lower()
     if norm_role not in OPTIONAL_OBJECTIVE_ROLES:
         norm_role = "aid"
-    opt_cfg = (storylets.get("optional_templates") or {}).get(norm_role) or {}
-    badge_map = opt_cfg.get("badge") or {}
-    label_map = opt_cfg.get("labels") or {}
-    hint_map = opt_cfg.get("stakes_hint") or {}
+
+    base_opt_cfg = (storylets.get("optional_templates") or {}).get(norm_role) or {}
+    bucket_opt_cfg: Dict[str, Any] = {}
+    if scenario_key:
+        bucket = get_scenario_bible_bucket(scenario_key)
+        bucket_opt_cfg = ((storylets.get("optional_templates_by_bucket") or {}).get(bucket) or {}).get(norm_role) or {}
+
+    badge_map = bucket_opt_cfg.get("badge") or base_opt_cfg.get("badge") or {}
+    label_map = bucket_opt_cfg.get("labels") or base_opt_cfg.get("labels") or {}
+    hint_map = bucket_opt_cfg.get("stakes_hints") or bucket_opt_cfg.get("stakes_hint") or base_opt_cfg.get("stakes_hint") or {}
 
     safe_slots = {
         "client": str(slots.get("client") or "Local Patron"),
@@ -394,12 +401,20 @@ def render_optional_objective_template(
         "zone": str(slots.get("zone") or "Central Ward"),
     }
     raw_badge = str(badge_map.get(loc) or badge_map.get("en") or f"Optional — {norm_role.title()}")
-    lbl_val = label_map.get(loc) or label_map.get("en") or "Pursue tactical optional lead near {venue}"
+
+    lbl_val = label_map.get(loc) or label_map.get("en") or "Check leads near {venue} with {informant}"
+    variant_pos = abs(int(seed_idx or 0))
     if isinstance(lbl_val, list) and lbl_val:
-        raw_label = str(lbl_val[int(seed_idx or 0) % len(lbl_val)])
+        raw_label = str(lbl_val[variant_pos % len(lbl_val)])
     else:
         raw_label = str(lbl_val)
-    raw_hint = str(hint_map.get(loc) or hint_map.get("en") or "Provides an optional tactical angle on the Main Objective.")
+
+    hint_val = hint_map.get(loc) or hint_map.get("en") or "Provides a concrete tactical edge for {venue}."
+    if isinstance(hint_val, list) and hint_val:
+        raw_hint = str(hint_val[variant_pos % len(hint_val)])
+    else:
+        raw_hint = str(hint_val)
+
     return {
         "role": norm_role,
         "badge": raw_badge,

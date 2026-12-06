@@ -1772,7 +1772,7 @@ export const LatestOutcomeCard = ({
     <AcrylicPanel
       variant="panel"
       origin="right"
-      className={`flex flex-col min-h-0 overflow-hidden ${className}`.trim()}
+      className={`flex flex-col min-h-0 overflow-clip isolate [backface-visibility:hidden] ${className}`.trim()}
     >
       {header}
       <CollapsibleSection

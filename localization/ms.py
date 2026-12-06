@@ -187,6 +187,10 @@ QUEST_UI_LABELS = {
     "optional_bypass": "Laluan Pintas / Penyusupan",
     "optional_alternative": "Objektif Alternatif",
     "optional_threatened": "Bahaya / Pengekstrakan",
+    "optional_effect_aid": "Mudahkan Kemuncak",
+    "optional_effect_bypass": "Langkau Tahap Awal",
+    "optional_effect_alternative": "Tawaran Saingan",
+    "optional_effect_threatened": "Triage Krisis",
     "bonus_claimed": "Bonus Dituntut",
     "failed_route": "Laluan Gagal",
     "locked_out": "Terkunci",
@@ -388,6 +392,7 @@ EXCITEMENT_UI_LABELS = {
 ROOM_ANCHOR_LABELS = {
     "room_anchors": "Titik Bilik",
     "focal_point_label": "Kedudukan",
+    "talking_with": "Berbual dengan {names}",
     "cover_heavy": "Lindungan Berat",
     "cover_light": "Lindungan Ringan",
     "hiding_spot": "Tempat Sembunyi",
