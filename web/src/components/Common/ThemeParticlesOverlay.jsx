@@ -1,11 +1,33 @@
 import { useEffect, useRef, useState } from 'react';
+import {
+  MAX_INTERACTIVE_PARTICLES,
+  MOBILE_BREAKPOINT,
+  HYBRID_AMBIENT_COUNTS,
+  getReadingBandOpacity,
+  createHybridAmbientParticle,
+  createPointerMoveParticles,
+  createPointerDownParticles,
+  tickHybridThemeEffects,
+} from './themeParticleEffects';
 
-const MOBILE_BREAKPOINT = 768;
 const MAX_DPR = 2;
 const MARGIN = 18;
 
-const DESKTOP_COUNTS = { snow: 46, sakura: 32, midas: 14 };
-const MOBILE_COUNTS = { snow: 22, sakura: 16, midas: 7 };
+const DESKTOP_COUNTS = {
+  snow: 46,
+  sakura: 32,
+  midas: 14,
+  halloween: HYBRID_AMBIENT_COUNTS.halloween.desktop,
+  cny: HYBRID_AMBIENT_COUNTS.cny.desktop,
+};
+const MOBILE_COUNTS = {
+  snow: 22,
+  sakura: 16,
+  midas: 7,
+  halloween: HYBRID_AMBIENT_COUNTS.halloween.mobile,
+  cny: HYBRID_AMBIENT_COUNTS.cny.mobile,
+};
+const INTERACTIVE_VARIANTS = new Set(['halloween', 'cny']);
 
 const SAKURA_PALETTE = [
   [245, 168, 198],
@@ -48,6 +70,9 @@ const pickPerimeterPosition = (width, height) => {
 };
 
 const createParticle = (variant, width, height, staggered = false) => {
+  if (INTERACTIVE_VARIANTS.has(variant)) {
+    return createHybridAmbientParticle(variant, width, height, staggered);
+  }
   if (variant === 'midas') {
     const { x, y } = pickPerimeterPosition(width, height);
     const duration = 1.6 + Math.random() * 1.4;
@@ -104,13 +129,6 @@ const createParticle = (variant, width, height, staggered = false) => {
     rot: Math.random() * Math.PI * 2,
     vRot: (Math.random() - 0.5) * 0.7,
   };
-};
-
-const getReadingBandOpacity = (x, width) => {
-  if (width < MOBILE_BREAKPOINT) return 0.82;
-  const dist = Math.min(1, Math.abs(x - width * 0.5) / (width * 0.34));
-  const smooth = dist * dist * (3 - 2 * dist);
-  return 0.42 + 0.58 * smooth;
 };
 
 const traceFourPointStar = (ctx, arm, waist) => {
@@ -215,7 +233,7 @@ const drawSakuraPetal = (ctx, p, effectiveAlpha) => {
   ctx.restore();
 };
 
-/** Foreground particle & ambient light overlay for special themes ('snow' | 'sakura' | 'midas'). */
+/** Foreground particle & ambient light overlay for special themes ('snow' | 'sakura' | 'midas' | 'halloween' | 'cny'). */
 const ThemeParticlesOverlay = ({ variant = 'snow' }) => {
   const canvasRef = useRef(null);
   const [reducedMotion, setReducedMotion] = useState(getPrefersReducedMotion);
@@ -256,9 +274,22 @@ const ThemeParticlesOverlay = ({ variant = 'snow' }) => {
     let height = window.innerHeight || 720;
     let dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
     let particles = [];
+    let interactiveParticles = [];
     let rafId = null;
     let lastTime = 0;
     let elapsed = 0;
+    const isHybrid = INTERACTIVE_VARIANTS.has(variant);
+    const lastPointer = { x: Number.NaN, y: Number.NaN, ts: 0 };
+
+    const pushInteractiveParticles = (batch) => {
+      if (!batch?.length) return;
+      interactiveParticles.push(...batch);
+      if (interactiveParticles.length > MAX_INTERACTIVE_PARTICLES) {
+        interactiveParticles = interactiveParticles.slice(
+          interactiveParticles.length - MAX_INTERACTIVE_PARTICLES,
+        );
+      }
+    };
 
     const targetCount = (w) => {
       const mobile = w < MOBILE_BREAKPOINT;
@@ -312,6 +343,21 @@ const ThemeParticlesOverlay = ({ variant = 'snow' }) => {
       elapsed += dt;
 
       ctx.clearRect(0, 0, width, height);
+
+      if (isHybrid) {
+        tickHybridThemeEffects({
+          ctx,
+          variant,
+          ambientParticles: particles,
+          interactiveParticles,
+          width,
+          height,
+          dt,
+          elapsed,
+        });
+        rafId = window.requestAnimationFrame(tick);
+        return;
+      }
 
       if (variant === 'midas') {
         for (const p of particles) {
@@ -388,12 +434,30 @@ const ThemeParticlesOverlay = ({ variant = 'snow' }) => {
     };
 
     const onResize = () => syncDimensions(false);
+    const onPointerMove = (e) => {
+      if (!Number.isFinite(e.clientX) || !Number.isFinite(e.clientY)) return;
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      if (Number.isFinite(lastPointer.x)) {
+        const dx = e.clientX - lastPointer.x;
+        const dy = e.clientY - lastPointer.y;
+        if (Math.hypot(dx, dy) < 12 || now - lastPointer.ts < 24) return;
+      }
+      lastPointer.x = e.clientX;
+      lastPointer.y = e.clientY;
+      lastPointer.ts = now;
+      pushInteractiveParticles(createPointerMoveParticles(variant, e.clientX, e.clientY));
+    };
+    const onPointerDown = (e) => {
+      if (!Number.isFinite(e.clientX) || !Number.isFinite(e.clientY)) return;
+      pushInteractiveParticles(createPointerDownParticles(variant, e.clientX, e.clientY));
+    };
     const onVisibilityChange = () => {
       if (typeof document !== 'undefined' && document.hidden) {
         if (rafId !== null) {
           window.cancelAnimationFrame(rafId);
           rafId = null;
         }
+        interactiveParticles = [];
         lastTime = 0;
       } else {
         scheduleTick();
@@ -401,6 +465,10 @@ const ThemeParticlesOverlay = ({ variant = 'snow' }) => {
     };
 
     window.addEventListener('resize', onResize);
+    if (isHybrid) {
+      window.addEventListener('pointermove', onPointerMove, { passive: true });
+      window.addEventListener('pointerdown', onPointerDown, { passive: true });
+    }
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', onVisibilityChange);
     }
@@ -413,6 +481,10 @@ const ThemeParticlesOverlay = ({ variant = 'snow' }) => {
         rafId = null;
       }
       window.removeEventListener('resize', onResize);
+      if (isHybrid) {
+        window.removeEventListener('pointermove', onPointerMove);
+        window.removeEventListener('pointerdown', onPointerDown);
+      }
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', onVisibilityChange);
       }

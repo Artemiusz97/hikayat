@@ -868,6 +868,8 @@ const DashboardView = ({
           onClose={() => setSettingsModalOpen(false)}
           settingsHook={settings}
           user={user}
+          session={activeSession}
+          character={character}
           initialTab={settingsInitialTab}
           authActions={authActions}
         />

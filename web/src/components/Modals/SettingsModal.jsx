@@ -4,17 +4,23 @@ import {
   Activity,
   BookOpen,
   Globe,
+  Keyboard,
   Monitor,
+  MoreHorizontal,
   Sliders,
   User,
+  Volume2,
   X,
 } from 'lucide-react';
 import { AcrylicModal, MotionButton } from '../Common/MotionPrimitives';
 import AccountSettingsTab from './AccountSettingsTab';
 import SettingsPreferencesTab from './settings/SettingsPreferencesTab';
 import SettingsInterfaceTab from './settings/SettingsInterfaceTab';
+import SettingsAudioTab from './settings/SettingsAudioTab';
 import SettingsNarrationTab from './settings/SettingsNarrationTab';
+import SettingsShortcutsTab from './settings/SettingsShortcutsTab';
 import SettingsLanguageTab from './settings/SettingsLanguageTab';
+import SettingsOthersTab from './settings/SettingsOthersTab';
 import SettingsTelemetryTab from './settings/SettingsTelemetryTab';
 
 const SettingsModal = ({
@@ -23,6 +29,9 @@ const SettingsModal = ({
   settingsHook,
   user,
   session,
+  character = null,
+  tapestry = null,
+  onOpenSaves = null,
   onSessionUpdated,
   onRefreshCharacter,
   onRefreshCodex,
@@ -34,7 +43,7 @@ const SettingsModal = ({
 
   const [activeTab, setActiveTab] = useState(
     initialTab === 'account' && !user ? 'preferences' : initialTab || 'preferences'
-  ); // 'preferences' | 'interface' | 'narration' | 'language' | 'account' | 'telemetry'
+  ); // 'preferences' | 'interface' | 'audio' | 'narration' | 'shortcuts' | 'language' | 'account' | 'others' | 'telemetry'
   const settingsTabRefs = useRef({});
 
   useEffect(() => {
@@ -54,13 +63,13 @@ const SettingsModal = ({
       isOpen={isOpen}
       onClose={onClose}
       label={t('settings.modal_title', 'Settings')}
-      maxWidthClass="max-w-3xl"
+      maxWidthClass="max-w-6xl"
     >
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3.5 border-b border-fantasy-border/35 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <Sliders className="text-fantasy-accent shrink-0" size={18} />
-          <h2 className="font-rpg font-bold text-lg text-gray-100 truncate">
+          <h2 className="font-rpg font-bold text-lg text-gray-100 leading-snug">
             {t('settings.modal_title', 'Settings')}
           </h2>
         </div>
@@ -77,14 +86,17 @@ const SettingsModal = ({
       <div
         role="tablist"
         aria-label={t('settings.modal_title', 'Settings')}
-        className="flex items-center flex-nowrap overflow-x-auto custom-scrollbar border-b border-fantasy-border/35 px-4 py-2 gap-1.5 shrink-0"
+        className="flex flex-wrap items-center border-b border-fantasy-border/35 px-4 py-2 gap-1.5 shrink-0"
       >
         {[
           { id: 'preferences', icon: Sliders, label: t('settings.tab_preferences', 'Preferences') },
           { id: 'interface', icon: Monitor, label: t('settings.tab_interface', 'Interface') },
+          { id: 'audio', icon: Volume2, label: t('settings.tab_audio', 'Audio') },
           { id: 'narration', icon: BookOpen, label: t('settings.tab_narration', 'Narration') },
+          { id: 'shortcuts', icon: Keyboard, label: t('settings.tab_shortcuts', 'Shortcuts') },
           { id: 'language', icon: Globe, label: t('settings.tab_language', t('settings.language', 'Language')) },
           ...(user ? [{ id: 'account', icon: User, label: t('settings.tab_account', 'Account') }] : []),
+          { id: 'others', icon: MoreHorizontal, label: t('settings.tab_others', 'Others') },
           { id: 'telemetry', icon: Activity, label: t('settings.tab_telemetry', 'Telemetry & Sandbox') },
         ].map((tab, idx, arr) => {
           const Icon = tab.icon;
@@ -92,6 +104,8 @@ const SettingsModal = ({
           return (
             <MotionButton
               key={tab.id}
+              id={`settings-tab-${tab.id}`}
+              type="button"
               ref={(el) => {
                 settingsTabRefs.current[tab.id] = el;
               }}
@@ -112,10 +126,10 @@ const SettingsModal = ({
                   settingsTabRefs.current[nextId]?.focus();
                 }
               }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold uppercase tracking-wide flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
                 active
-                  ? 'bg-fantasy-accent/20 text-fantasy-accent border border-fantasy-accent/40'
-                  : 'text-gray-400 hover:text-gray-200 hover:bg-gray-500/10'
+                  ? 'bg-fantasy-accent/20 text-fantasy-accent border-fantasy-accent/50'
+                  : 'border-transparent text-gray-400 hover:text-gray-200 hover:bg-gray-500/10'
               }`}
             >
               <Icon size={13} className="shrink-0" />
@@ -126,7 +140,11 @@ const SettingsModal = ({
       </div>
 
       {/* Content */}
-      <div className="flex-1 min-h-0 px-4 sm:px-5 py-2 overflow-y-auto overscroll-contain custom-scrollbar">
+      <div
+        role="tabpanel"
+        aria-labelledby={`settings-tab-${activeTab}`}
+        className="flex-1 min-h-0 px-4 sm:px-5 py-2 overflow-y-auto overscroll-contain custom-scrollbar"
+      >
         {activeTab === 'preferences' && (
           <SettingsPreferencesTab
             settings={settings}
@@ -142,9 +160,10 @@ const SettingsModal = ({
             settings={settings}
             saving={saving}
             updateSettings={updateSettings}
-            user={user}
           />
         )}
+
+        {activeTab === 'audio' && <SettingsAudioTab isOpen={isOpen} />}
 
         {activeTab === 'narration' && (
           <SettingsNarrationTab
@@ -152,6 +171,8 @@ const SettingsModal = ({
             updateSettings={updateSettings}
           />
         )}
+
+        {activeTab === 'shortcuts' && <SettingsShortcutsTab />}
 
         {activeTab === 'language' && (
           <SettingsLanguageTab
@@ -170,6 +191,17 @@ const SettingsModal = ({
             onDeleteAccount={authActions?.deleteAccount}
             onLogout={authActions?.logout}
             onCloseModal={onClose}
+          />
+        )}
+
+        {activeTab === 'others' && (
+          <SettingsOthersTab
+            isOpen={isOpen}
+            user={user}
+            session={session}
+            character={character}
+            tapestry={tapestry}
+            onOpenSaves={onOpenSaves}
           />
         )}
 

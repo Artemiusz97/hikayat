@@ -979,7 +979,19 @@
     "notice_enemy_spawned": "已生成训练假人敌人！",
     "notice_sandbox_reset": "所有沙盒覆盖已重置！",
     "done": "完成",
-    "tab_account": "账号"
+    "tab_account": "账号",
+    "tab_audio": "音频",
+    "tab_shortcuts": "快捷键",
+    "tab_others": "其他",
+    "others_exports_title": "编年史导出与便携存档",
+    "others_exports_desc": "下载当前冒险编年史，用于离线阅读、打印、电子书阅读器或便携备份。",
+    "others_include_art_desc": "在插图 HTML 和 EPUB 导出中嵌入生成的场景插画。",
+    "others_no_session_hint": "开始或继续一次冒险会话后，即可导出当前编年史或便携存档。",
+    "others_export_md_desc": "纯净的 Markdown 格式冒险故事文稿。",
+    "others_export_html_desc": "独立可打印的编年史小册子，支持内嵌场景插画。",
+    "others_export_epub_desc": "适用于 Kindle、Apple Books 和 Kobo 的章节式电子书。",
+    "others_export_json_desc": "完整的便携 JSON 备份，方便迁移或分享你的战役存档。",
+    "others_manage_checkpoints": "打开存档点与导入"
   },
   "dashboard": {
     "welcome": "欢迎归来，",
@@ -1322,12 +1334,19 @@
       "midas": "土豪金",
       "crystal": "流光水晶",
       "obsidian": "流体黑曜石",
-      "christmas": "圣诞节"
+      "christmas": "圣诞节",
+      "halloween": "万圣夜",
+      "cny": "农历新年"
     },
     "acrylic_mode": "亚克力模糊",
     "acrylic_full": "完整亚克力",
     "acrylic_focused": "半透明",
-    "acrylic_solid": "纯色"
+    "acrylic_solid": "纯色",
+    "groups": {
+      "scenario": "剧本主题",
+      "signature": "典藏质感",
+      "seasonal": "节日限定"
+    }
   },
   "stealth_dock": {
     "stealth": "潜行",
@@ -2440,7 +2459,9 @@
     "cheat_sheet": "显示快捷键速查表",
     "dismiss": "关闭最上层弹窗或浮层",
     "confirm_retry_title": "重新生成当前回合？",
-    "confirm_retry_msg": "是否放弃当前回合的文本与选项并重新生成？"
+    "confirm_retry_msg": "是否放弃当前回合的文本与选项并重新生成？",
+    "enable_label": "启用游戏内键盘快捷键",
+    "enable_desc": "在冒险过程中使用单键快捷方式触发选项、侧栏面板以及命令面板（Ctrl+K）。"
   },
   "palette": {
     "aria_label": "命令面板",

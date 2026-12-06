@@ -152,7 +152,7 @@ const ChronicleTapestryModal = ({
       className="hk-chronicle-dialog overflow-y-auto overflow-x-hidden custom-scrollbar"
     >
       <div
-        className={`hk-acrylic p-4 sm:p-5 space-y-4 ${
+        className={`hk-acrylic hk-modal-surface p-4 sm:p-5 space-y-4 ${
           isFallenWorld
             ? 'border-rose-500/60 shadow-[0_0_32px_rgba(225,29,72,0.22)]'
             : 'border-fantasy-accent/60 shadow-[0_0_32px_rgba(201,162,94,0.2)]'

@@ -21,6 +21,14 @@ import {
 
 const OfflineChronicleModal = lazy(() => import('./components/Modals/OfflineChronicleModal'));
 
+const PARTICLE_THEME_VARIANTS = {
+  christmas: 'snow',
+  sakura: 'sakura',
+  midas: 'midas',
+  halloween: 'halloween',
+  cny: 'cny',
+};
+
 const Splash = ({ label }) => (
   <div className="flex h-full items-center justify-center p-4">
     <div className="hk-acrylic-pill px-6 py-4 flex items-center gap-3.5 hk-enter">
@@ -365,16 +373,8 @@ function App() {
           />
         </LazyMount>
       )}
-      {(activeTheme === 'christmas' || activeTheme === 'sakura' || activeTheme === 'midas') && (
-        <ThemeParticlesOverlay
-          variant={
-            activeTheme === 'sakura'
-              ? 'sakura'
-              : activeTheme === 'midas'
-                ? 'midas'
-                : 'snow'
-          }
-        />
+      {PARTICLE_THEME_VARIANTS[activeTheme] && (
+        <ThemeParticlesOverlay variant={PARTICLE_THEME_VARIANTS[activeTheme]} />
       )}
     </div>
   );

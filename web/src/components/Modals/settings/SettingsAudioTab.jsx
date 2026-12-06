@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Volume2 } from 'lucide-react';
 import {
@@ -7,33 +8,48 @@ import {
   MAX_TTS_RATE,
   MIN_TTS_PITCH,
   MIN_TTS_RATE,
+  useUiPreferences,
 } from '../../../theme/UiPreferencesProvider';
 import { playSfx, unlockAudio } from '../../../utils/audioEngine';
-import { getVoiceLanguageGroup, stopSpeech } from '../../../utils/speechNarrator';
+import {
+  getAvailableVoices,
+  getVoiceLanguageGroup,
+  isSpeechSupported,
+  stopSpeech,
+  subscribeVoices,
+} from '../../../utils/speechNarrator';
 
-const SettingsAudioTtsSection = ({
-  sfxEnabled,
-  setSfxEnabled,
-  sfxVolume,
-  setSfxVolume,
-  speechSupported,
-  voices,
-  ttsVoiceUri,
-  setTtsVoiceUri,
-  ttsRate,
-  setTtsRate,
-  ttsPitch,
-  setTtsPitch,
-  ttsAutoRead,
-  setTtsAutoRead,
-}) => {
+const SettingsAudioTab = ({ isOpen }) => {
   const { t } = useTranslation();
+  const {
+    sfxEnabled,
+    setSfxEnabled,
+    sfxVolume,
+    setSfxVolume,
+    ttsVoiceUri,
+    setTtsVoiceUri,
+    ttsRate,
+    setTtsRate,
+    ttsPitch,
+    setTtsPitch,
+    ttsAutoRead,
+    setTtsAutoRead,
+  } = useUiPreferences();
+
+  const [voices, setVoices] = useState(() => getAvailableVoices());
+  const speechSupported = isSpeechSupported();
+
+  useEffect(() => {
+    if (!isOpen || !speechSupported) return undefined;
+    setVoices(getAvailableVoices());
+    return subscribeVoices(() => setVoices(getAvailableVoices()));
+  }, [isOpen, speechSupported]);
 
   return (
     <div className="hk-flat-section space-y-3.5">
       <div className="flex items-center justify-between gap-2">
         <label className="text-xs font-semibold text-gray-300 uppercase tracking-wider flex items-center gap-1.5">
-          <Volume2 size={14} className="text-fantasy-accent" />
+          <Volume2 size={14} className="text-fantasy-accent shrink-0" />
           <span>{t('audio.section_title', 'Audio & Voice Narration')}</span>
         </label>
         <button
@@ -42,7 +58,7 @@ const SettingsAudioTtsSection = ({
             unlockAudio();
             playSfx('checkSuccess', { enabled: true, volume: sfxVolume > 0 ? sfxVolume : 0.35 });
           }}
-          className="text-[10.5px] font-semibold px-2.5 py-0.5 rounded-lg border border-fantasy-border/50 bg-gray-500/10 text-gray-200 hover:text-fantasy-accent hover:border-fantasy-accent/50 transition-colors"
+          className="text-[10.5px] font-semibold px-2.5 py-0.5 rounded-lg border border-fantasy-border/50 bg-gray-500/10 text-gray-200 hover:text-fantasy-accent hover:border-fantasy-accent/50 transition-colors shrink-0"
         >
           {t('audio.test_sfx', 'Test Sound')}
         </button>
@@ -50,7 +66,7 @@ const SettingsAudioTtsSection = ({
 
       {/* SFX Enabled Toggle */}
       <div className="flex items-center justify-between gap-4">
-        <div>
+        <div className="min-w-0">
           <span className="text-xs font-semibold text-gray-200 block">
             {t('audio.sfx_enabled', 'Procedural UI & Check Sound Effects')}
           </span>
@@ -214,7 +230,7 @@ const SettingsAudioTtsSection = ({
             </div>
 
             <div className="flex items-center justify-between gap-4 pt-1">
-              <div>
+              <div className="min-w-0">
                 <span className="text-xs font-semibold text-gray-200 block">
                   {t('tts.auto_read', 'Auto-read new turns')}
                 </span>
@@ -238,4 +254,4 @@ const SettingsAudioTtsSection = ({
   );
 };
 
-export default SettingsAudioTtsSection;
+export default SettingsAudioTab;

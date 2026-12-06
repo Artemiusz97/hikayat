@@ -136,6 +136,7 @@ const DEFAULT_PREFS = {
   ambientSceneBackdrop: false,
   rollRevealAnimation: true,
   proseEntityLinks: true,
+  hotkeysEnabled: true,
   autosavePeriodic: true,
   exportIncludeArt: true,
   sfxEnabled: true,
@@ -209,6 +210,10 @@ export const readStoredPrefs = () => {
       typeof parsed.proseEntityLinks === 'boolean'
         ? parsed.proseEntityLinks
         : DEFAULT_PREFS.proseEntityLinks;
+    const hotkeysEnabled =
+      typeof parsed.hotkeysEnabled === 'boolean'
+        ? parsed.hotkeysEnabled
+        : DEFAULT_PREFS.hotkeysEnabled;
     const autosavePeriodic =
       typeof parsed.autosavePeriodic === 'boolean'
         ? parsed.autosavePeriodic
@@ -306,6 +311,7 @@ export const readStoredPrefs = () => {
       ambientSceneBackdrop,
       rollRevealAnimation,
       proseEntityLinks,
+      hotkeysEnabled,
       autosavePeriodic,
       exportIncludeArt,
       sfxEnabled,
@@ -518,6 +524,15 @@ export const UiPreferencesProvider = ({ children }) => {
     );
   }, []);
 
+  const setHotkeysEnabled = useCallback((enabled) => {
+    const next = Boolean(enabled);
+    setPrefs((prev) =>
+      prev.hotkeysEnabled === next
+        ? prev
+        : { ...prev, hotkeysEnabled: next }
+    );
+  }, []);
+
   const setAutosavePeriodic = useCallback((enabled) => {
     const next = Boolean(enabled);
     setPrefs((prev) =>
@@ -708,6 +723,8 @@ export const UiPreferencesProvider = ({ children }) => {
       setRollRevealAnimation,
       proseEntityLinks: prefs.proseEntityLinks,
       setProseEntityLinks,
+      hotkeysEnabled: prefs.hotkeysEnabled,
+      setHotkeysEnabled,
       autosavePeriodic: prefs.autosavePeriodic,
       setAutosavePeriodic,
       exportIncludeArt: prefs.exportIncludeArt,
@@ -756,6 +773,7 @@ export const UiPreferencesProvider = ({ children }) => {
       setAmbientSceneBackdrop,
       setRollRevealAnimation,
       setProseEntityLinks,
+      setHotkeysEnabled,
       setAutosavePeriodic,
       setExportIncludeArt,
       setSfxEnabled,

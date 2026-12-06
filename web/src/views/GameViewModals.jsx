@@ -222,6 +222,12 @@ const GameViewModals = ({
           settingsHook={settings}
           user={user}
           session={session}
+          character={character}
+          tapestry={tapestry}
+          onOpenSaves={() => {
+            setSettingsModalOpen(false);
+            setSavesModalOpen(true);
+          }}
           initialTab={settingsInitialTab}
           authActions={authActions}
           onSessionUpdated={handleCheckpointLoaded || handleSessionLoaded}

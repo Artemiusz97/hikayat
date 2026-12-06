@@ -70,7 +70,7 @@ const GameMenu = ({
                     if (!it.keepOpen) setOpen(false);
                     it.onClick?.();
                   }}
-                  className={`flex items-center gap-3 rounded-lg px-3 h-10 text-sm font-medium text-left ${toneClass(
+                  className={`flex items-center gap-3 rounded-lg px-3 min-h-[2.5rem] py-2 text-sm font-medium text-left ${toneClass(
                     it.tone,
                     it.active
                   )}`}
@@ -78,7 +78,7 @@ const GameMenu = ({
                   {it.icon && (
                     <it.icon size={16} className="shrink-0 opacity-80" />
                   )}
-                  <span className="truncate">{it.label}</span>
+                  <span className="leading-snug">{it.label}</span>
                 </MotionButton>
               )
             )}

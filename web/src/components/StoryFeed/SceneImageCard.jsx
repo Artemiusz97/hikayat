@@ -152,7 +152,7 @@ export const SceneImageCard = ({
             aria-modal="true"
             aria-label={title || t('feed.view_full_res', 'View full resolution')}
             tabIndex={-1}
-            className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-6 bg-black/90 backdrop-blur-md animate-fadeIn outline-none"
+            className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-6 hk-modal-backdrop-deep animate-fadeIn outline-none"
             onClick={() => setLightboxOpen(false)}
           >
             <div className="relative max-w-5xl max-h-[calc(var(--app-height,100dvh)-1.5rem)] flex flex-col items-center">

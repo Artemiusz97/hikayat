@@ -57,6 +57,10 @@ Do **not** send turn actions over WebSockets. Hikayat separates HTTP command sub
   - Accents & Vitals: `text-fantasy-accent` (`#c9a25e`), `hover:text-fantasy-accent-hover` (`#e3b86b`), `health` (`#e53935`), `mana` (`#1e88e5`), `stamina` (`#43a047`).
   - Fonts & Icons: `font-rpg` (`Cinzel`), `font-sans` (`Inter`), icons from `lucide-react`.
 - **5-Locale Sync**: Add every new UI string via `useTranslation()` (`react-i18next`) across all 5 files in `web/src/locales/{en,pl,ms,de,zh}.json`.
+- **Layout Hygiene (No Horizontal Scrollbars or Truncated Labels)**:
+  - Never add `overflow-x-auto` or `overflow-x-scroll` in `web/src/` JSX (enforced by `web/eslint.config.js` `no-restricted-syntax` and layout tests in `web/tests/`). Widen containers (`max-w-4xl`–`max-w-6xl`), use `flex-wrap`, or use responsive grids instead of forcing horizontal scrollbars.
+  - Never apply `truncate` / `text-ellipsis` to static UI labels (tabs, buttons, menu items, headers); allow wrapping (`leading-snug`) or size the container so labels fit in full across all 5 languages (`en`, `pl`, `ms`, `de`, `zh`) and elevated `--ui-text-scale` (up to `130%`). Reserve `truncate` strictly for unbounded user/dynamic text paired with a full `title` attribute or secondary reveal.
+  - Verify modal tablists and desktop menus in real viewports via `web/e2e/` (`scrollWidth <= clientWidth` and single-row tab alignment).
 
 ---
 
@@ -84,3 +88,4 @@ Do **not** send turn actions over WebSockets. Hikayat separates HTTP command sub
 - **`window.location.reload()` or stale races in React**: Never reload the browser in `ActionPanel.jsx` / views; use state updates + `useTurnTransport.js` / `useAuth.js` abort + epoch guards.
 - **Skipping `useEscapeLayer.js`**: Building new modals with raw `keydown` listeners instead of `useEscapeLayer.js` breaks stacked Escape dismissal.
 - **Forgetting `web/dist/` sync**: Editing `web/src/` without `npm run lint && npm run build` leaves `server.py` serving stale frontend bundles.
+- **Horizontal scrollbars or `truncate` on UI chrome**: Adding `overflow-x-auto` or truncating tab/menu labels instead of sizing or wrapping cleanly breaks ESLint (`web/eslint.config.js`), layout tests in `web/tests/`, and non-English (`pl`, `ms`, `de`) UI legibility.

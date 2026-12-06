@@ -979,7 +979,19 @@
     "notice_enemy_spawned": "Dummy enemy spawned!",
     "notice_sandbox_reset": "All sandbox overrides reset!",
     "done": "Done",
-    "tab_account": "Account"
+    "tab_account": "Account",
+    "tab_audio": "Audio",
+    "tab_shortcuts": "Shortcuts",
+    "tab_others": "Others",
+    "others_exports_title": "Chronicle Exports & Portable Saves",
+    "others_exports_desc": "Download your active chronicle for offline reading, printing, e-readers, or portable backup.",
+    "others_include_art_desc": "Embed generated scene artwork into Illustrated HTML and EPUB exports.",
+    "others_no_session_hint": "Start or resume an adventure session to export its active chronicle or portable save.",
+    "others_export_md_desc": "Clean Markdown manuscript of your adventure prose.",
+    "others_export_html_desc": "Standalone print-ready chronicle booklet with optional scene art.",
+    "others_export_epub_desc": "E-reader chapter book formatted for Kindle, Apple Books, and Kobo.",
+    "others_export_json_desc": "Complete portable JSON backup for moving or sharing your campaign state.",
+    "others_manage_checkpoints": "Open Checkpoints & Imports"
   },
   "dashboard": {
     "welcome": "Welcome back,",
@@ -1322,12 +1334,19 @@
       "midas": "Pimped Out",
       "crystal": "Liquid Crystal",
       "obsidian": "Obsidian Fluid",
-      "christmas": "Christmas"
+      "christmas": "Christmas",
+      "halloween": "Halloween",
+      "cny": "Chinese New Year"
     },
     "acrylic_mode": "Acrylic Blur",
     "acrylic_full": "Full Acrylic",
     "acrylic_focused": "Translucent",
-    "acrylic_solid": "Solid"
+    "acrylic_solid": "Solid",
+    "groups": {
+      "scenario": "Scenarios",
+      "signature": "Signature",
+      "seasonal": "Seasonal"
+    }
   },
   "stealth_dock": {
     "stealth": "Stealth",
@@ -2440,7 +2459,9 @@
     "cheat_sheet": "Show Keyboard Shortcuts",
     "dismiss": "Close top modal or overlay",
     "confirm_retry_title": "Re-roll Current Turn?",
-    "confirm_retry_msg": "Discard the current turn narration and choices and generate a new version?"
+    "confirm_retry_msg": "Discard the current turn narration and choices and generate a new version?",
+    "enable_label": "Enable In-Game Keyboard Shortcuts",
+    "enable_desc": "Use single-key shortcuts for choices, drawers, and Command Palette (Ctrl+K) during active adventures."
   },
   "palette": {
     "aria_label": "Command Palette",

@@ -979,7 +979,19 @@
     "notice_enemy_spawned": "Übungsgegner beschworen!",
     "notice_sandbox_reset": "Alle Sandbox-Überschreibungen zurückgesetzt!",
     "done": "Fertig",
-    "tab_account": "Konto"
+    "tab_account": "Konto",
+    "tab_audio": "Audio",
+    "tab_shortcuts": "Kürzel",
+    "tab_others": "Sonstiges",
+    "others_exports_title": "Chronik-Exporte & Portable Spielstände",
+    "others_exports_desc": "Laden Sie Ihre aktive Chronik zum Offline-Lesen, Drucken, für E-Reader oder als portables Backup herunter.",
+    "others_include_art_desc": "Generierte Szenenillustrationen in illustrierte HTML- und EPUB-Exporte einbetten.",
+    "others_no_session_hint": "Starten oder setzen Sie eine Abenteuersitzung fort, um ihre aktive Chronik oder einen portablen Spielstand zu exportieren.",
+    "others_export_md_desc": "Sauberes Markdown-Manuskript Ihrer Abenteuerprosa.",
+    "others_export_html_desc": "Eigenständiges druckfertiges Chronik-Heft mit optionaler Szenenkunst.",
+    "others_export_epub_desc": "E-Book mit Kapiteln, formatiert für Kindle, Apple Books und Kobo.",
+    "others_export_json_desc": "Vollständiges portables JSON-Backup zum Übertragen oder Teilen Ihres Kampagnenstands.",
+    "others_manage_checkpoints": "Speicherpunkte & Import öffnen"
   },
   "dashboard": {
     "welcome": "Willkommen zurück,",
@@ -1322,12 +1334,19 @@
       "midas": "Protzig",
       "crystal": "Flüssigkristall",
       "obsidian": "Flüssigobsidian",
-      "christmas": "Weihnachten"
+      "christmas": "Weihnachten",
+      "halloween": "Halloween",
+      "cny": "Chinesisches Neujahr"
     },
     "acrylic_mode": "Acryl-Weichzeichner",
     "acrylic_full": "Volles Acryl",
     "acrylic_focused": "Durchscheinend",
-    "acrylic_solid": "Deckend"
+    "acrylic_solid": "Deckend",
+    "groups": {
+      "scenario": "Szenarien",
+      "signature": "Signatur",
+      "seasonal": "Saisonal"
+    }
   },
   "stealth_dock": {
     "stealth": "Schleichen",
@@ -2440,7 +2459,9 @@
     "cheat_sheet": "Tastaturkürzel anzeigen",
     "dismiss": "Oberstes Fenster oder Overlay schließen",
     "confirm_retry_title": "Aktuellen Zug neu auswürfeln?",
-    "confirm_retry_msg": "Aktuelle Erzählung und Optionen dieses Zugs verwerfen und neu generieren?"
+    "confirm_retry_msg": "Aktuelle Erzählung und Optionen dieses Zugs verwerfen und neu generieren?",
+    "enable_label": "Tastaturkürzel im Spiel aktivieren",
+    "enable_desc": "Einzelne Tasten als Kürzel für Auswahlmöglichkeiten, Leisten und die Befehlspalette (Strg+K) während aktiver Abenteuer verwenden."
   },
   "palette": {
     "aria_label": "Befehlspalette",
