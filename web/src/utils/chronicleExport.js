@@ -240,7 +240,8 @@ function extractEntryFields(entry) {
  * @param {object|null|undefined} session
  * @param {object} [options]
  * @param {object|null} [options.character]
- * @param {object} [options.labels]
+ * @param {Record<string, any>} [options.labels]
+ * @param {{ slides?: Array<Record<string, any>>, ending_title?: string, earned_title?: string } | null} [options.tapestry]
  * @returns {string}
  */
 export function formatChronicleMarkdown(session, options = {}) {
@@ -1066,7 +1067,7 @@ export async function downloadAuthenticatedFile(endpoint, fallbackFilename) {
     } catch {
       // Ignore non-JSON error body
     }
-    const err = new Error(detail);
+    const err = /** @type {import('../api/types').ApiError} */ (new Error(detail));
     err.status = res.status;
     throw err;
   }

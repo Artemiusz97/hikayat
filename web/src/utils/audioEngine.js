@@ -29,13 +29,19 @@ function clampVolume(value) {
 
 function getAudioContextConstructor() {
   if (typeof window === 'undefined') return null;
-  return window.AudioContext || window.webkitAudioContext || null;
+  const win = /** @type {Window & typeof globalThis & { webkitAudioContext?: typeof AudioContext }} */ (
+    window
+  );
+  return win.AudioContext || win.webkitAudioContext || null;
 }
 
 export function isAudioSupported() {
   return Boolean(getAudioContextConstructor());
 }
 
+/**
+ * @param {{ enabled?: boolean, volume?: number }} [options]
+ */
 export function configureAudio({ enabled, volume } = {}) {
   if (typeof enabled === 'boolean') {
     audioConfig.enabled = enabled;

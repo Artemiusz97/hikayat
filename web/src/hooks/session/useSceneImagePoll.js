@@ -1,11 +1,22 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { apiCall } from '../../api/client';
 
+/**
+ * @param {import('../../api/types').SessionState | null | undefined} s
+ * @returns {boolean}
+ */
 export const isAutoSceneImageGen = (s) =>
   s?.image_gen_enabled === true ||
   Number(s?.image_gen_enabled) === 1 ||
   String(s?.image_gen_enabled || '').trim().toLowerCase() === 'auto';
 
+/**
+ * @param {{
+ *   session: import('../../api/types').SessionState | null,
+ *   user: import('../../api/types').AuthUser | null,
+ *   setSession: (updater: any) => void,
+ * }} params
+ */
 export const useSceneImagePoll = ({ session, user, setSession }) => {
   const imagePollIntervalRef = useRef(null);
   const imagePollAbortRef = useRef(null);

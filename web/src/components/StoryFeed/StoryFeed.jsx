@@ -588,9 +588,14 @@ const StoryFeed = ({
               isLast &&
               !isProcessingOrStreaming &&
               (!currentNar || isCurrentSceneAlreadyInHistory);
+            const isOffscreenCandidate = idx < histList.length - 3;
             const turnKey = `feed-${currentScene?.id ?? 's'}:${idx}`;
             return (
-              <div key={idx} ref={isLatestBlock ? latestTurnRef : undefined}>
+              <div
+                key={idx}
+                ref={isLatestBlock ? latestTurnRef : undefined}
+                className={isOffscreenCandidate ? 'hk-history-card-offscreen' : undefined}
+              >
                 <HistoryCard
                   entry={entry}
                   prevSceneTitle={prevTitle}

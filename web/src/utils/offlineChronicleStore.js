@@ -147,7 +147,11 @@ function sanitizeHistoryEntryForCache(entry) {
   };
 }
 
-export function sanitizeSessionForOfflineCache(session, { userId, character = null, updatedAt = null } = {}) {
+/**
+ * @param {any} session
+ * @param {{ userId?: string | number | null, character?: any, updatedAt?: number | null }} [options]
+ */
+export function sanitizeSessionForOfflineCache(session, { userId = null, character = null, updatedAt = null } = {}) {
   if (userId == null || String(userId).trim() === '') return null;
   if (!session || typeof session !== 'object') return null;
   if (session.id == null || session.id === '' || session.id === 'embarking') return null;
@@ -212,6 +216,12 @@ async function queryUserRecords(store, userId) {
   return Array.isArray(allRows) ? allRows.filter((r) => r && String(r.user_id) === uidStr) : [];
 }
 
+/**
+ * @param {string | number} userId
+ * @param {any} session
+ * @param {{ character?: any, isShareMode?: boolean, updatedAt?: number | null }} [options]
+ * @returns {Promise<boolean>}
+ */
 export async function saveOfflineChronicle(userId, session, options = {}) {
   const { character = null, isShareMode = false, updatedAt = null } = options || {};
   if (shareModeOfflineDisabled || isShareMode) {

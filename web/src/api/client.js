@@ -1,4 +1,6 @@
+/** @returns {Record<string, string>} */
 export const getAuthHeaders = () => {
+  /** @type {Record<string, string>} */
   const authHeaders = {};
   try {
     const rawUser = localStorage.getItem('cf_user');
@@ -14,6 +16,11 @@ export const getAuthHeaders = () => {
   return authHeaders;
 };
 
+/**
+ * @param {string} endpoint
+ * @param {import('./types').ApiCallOptions} [options]
+ * @returns {Promise<any>}
+ */
 export const apiCall = async (endpoint, options = {}) => {
   const timeoutMs = options.timeout || 120000;
   let timedOut = false;
@@ -54,7 +61,9 @@ export const apiCall = async (endpoint, options = {}) => {
       if (res.status === 401 && !String(endpoint).startsWith('/api/auth/')) {
         window.dispatchEvent(new CustomEvent('hikayat:auth-expired'));
       }
-      const apiError = new Error(data.detail || 'API Error');
+      const apiError = /** @type {import('./types').ApiError} */ (
+        new Error(data.detail || 'API Error')
+      );
       apiError.status = res.status;
       throw apiError;
     }

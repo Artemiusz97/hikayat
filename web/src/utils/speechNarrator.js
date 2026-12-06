@@ -411,6 +411,19 @@ export function speakTurn(
   return true;
 }
 
+/**
+ * @param {any[]} entries
+ * @param {number} [startIndex]
+ * @param {{
+ *   getTurnId?: (entry: any, idx: number, queueIndex?: number) => string,
+ *   lang?: string,
+ *   voiceUri?: string,
+ *   rate?: number,
+ *   pitch?: number,
+ *   maxChars?: number,
+ * }} [options]
+ * @returns {boolean}
+ */
 export function speakQueueFrom(
   entries,
   startIndex = 0,

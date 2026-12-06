@@ -2,6 +2,40 @@ import { useState, useCallback, useRef } from 'react';
 import { apiCall } from '../../api/client';
 import { isAutoSceneImageGen } from './useSceneImagePoll';
 
+/**
+ * @param {{
+ *   user: import('../../api/types').AuthUser | null,
+ *   socketRef: { current: import('../../api/types').HikayatWebSocket | null },
+ *   activeSessionIdRef: { current: number | string | null },
+ *   safetyTimerRef: { current: ReturnType<typeof setTimeout> | null },
+ *   clearImagePoll: () => void,
+ *   pollForSceneImage: (sessionId: number | string, maxAttempts?: number) => void,
+ *   clearSafetyTimer: () => void,
+ *   armSafetyTimer: (ms?: number) => void,
+ *   recordCompletedTurnId: (turnId: string | null | undefined) => void,
+ *   completedTurnIdsRef: { current: Set<string> },
+ *   activeTurnIdRef: { current: string | null },
+ *   processingTurnRef: { current: boolean },
+ *   cancellingTurnRef: { current: boolean },
+ *   syncTurnRequestRef: { current: boolean },
+ *   setProcessingState: (next: boolean) => void,
+ *   setPendingAction: (action: any) => void,
+ *   setIsThinking: (thinking: boolean) => void,
+ *   setCancellingTurn: (cancelling: boolean) => void,
+ *   setIsStreaming: (streaming: boolean) => void,
+ *   setStreamingNarrative: (text: any) => void,
+ *   setStreamingState: (state: any) => void,
+ *   setActionError: (err: string | null) => void,
+ *   setSession: (updater: any) => void,
+ *   setWaitingForParty: (waiting: boolean) => void,
+ *   setPartyStatus: (status: any) => void,
+ *   setLastSyncTimestamp: (ts: number) => void,
+ *   onKicked?: ((reason: string | null, sessionId: number | string) => void) | null,
+ *   onLeftSession?: ((reason: string | null, sessionId: number | string) => void) | null,
+ *   onAccountDeleted?: (() => void) | null,
+ *   onPresenceMembersChanged?: ((members: Array<Record<string, any>>) => void) | null,
+ * }} params
+ */
 export const useSessionSocket = ({
   user,
   socketRef,
@@ -114,7 +148,7 @@ export const useSessionSocket = ({
     const tokenParam = authToken ? `&token=${encodeURIComponent(authToken)}` : '';
     const wsUrl = `${protocol}//${window.location.host}/ws/session/${sessionId}?user_id=${userId}${tokenParam}`;
 
-    const ws = new WebSocket(wsUrl);
+    const ws = /** @type {import('../../api/types').HikayatWebSocket} */ (new WebSocket(wsUrl));
     ws._sessionId = sessionId;
     ws._authToken = authToken || '';
     socketRef.current = ws;
@@ -125,6 +159,7 @@ export const useSessionSocket = ({
         (turnId && activeTurnIdRef.current && turnId !== activeTurnIdRef.current)
       );
 
+    /** @param {import('../../api/types').WsEvent} payload */
     const applyCompletedScenePayload = (payload) => {
       if (isStaleTurnEvent(payload?.turn_id)) return;
       clearSafetyTimer();
@@ -198,6 +233,7 @@ export const useSessionSocket = ({
 
     ws.onmessage = (event) => {
       if (socketRef.current !== ws) return;
+      /** @type {import('../../api/types').WsEvent} */
       let data;
       try {
         data = JSON.parse(event.data);

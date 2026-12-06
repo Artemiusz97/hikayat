@@ -3,6 +3,19 @@ import { apiCall } from '../../api/client';
 import { readStoredPrefs } from '../../theme/UiPreferencesProvider';
 import { isAutoSceneImageGen } from './useSceneImagePoll';
 
+/**
+ * @param {{
+ *   session: import('../../api/types').SessionState | null,
+ *   user: import('../../api/types').AuthUser | null,
+ *   setSession: (updater: any) => void,
+ *   setWaitingForParty: (waiting: boolean) => void,
+ *   setPartyStatus: (status: any) => void,
+ *   setLastSyncTimestamp: (ts: number) => void,
+ *   setActionError: (err: string | null) => void,
+ *   pollForSceneImage: (sessionId: number | string, maxAttempts?: number) => void,
+ *   socketRef: { current: import('../../api/types').HikayatWebSocket | null },
+ * }} params
+ */
 export const useTurnTransport = ({
   session,
   user,
@@ -250,11 +263,16 @@ export const useTurnTransport = ({
     }
   };
 
+  /**
+   * @param {Record<string, any>} actionData
+   * @returns {Promise<any>}
+   */
   const submitAction = async (actionData) => {
     if (processingTurnRef.current || cancellingTurnRef.current) return;
     const prevTurnCount = session?.turn_count ?? 0;
     const prevHistLen = Array.isArray(session?.history) ? session.history.length : 0;
     const canAsyncWs = Boolean(socketRef.current && socketRef.current.readyState === WebSocket.OPEN);
+    /** @type {import('../../api/types').TurnActionPayload} */
     const payload = {
       session_id: session.id,
       user_id: user.user_id,
