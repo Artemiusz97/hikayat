@@ -586,14 +586,19 @@ export const MultiplayerSubModal = ({
                     <div className="text-sm font-medium text-gray-100 truncate">
                       {lobby.scene_title}
                     </div>
-                    <div className="text-xs text-gray-400 truncate">
-                      {lobby.host_name}
+                    <div className="text-xs text-gray-400 truncate flex items-center gap-2">
+                      <span className="truncate">{lobby.host_name}</span>
+                      {lobby.capacity > 1 && (
+                        <span className="hk-chip text-[10px] tabular-nums shrink-0">
+                          {lobby.member_count ?? 1}/{lobby.capacity}
+                        </span>
+                      )}
                     </div>
                   </div>
                   <MotionButton
                     onClick={() => {
                       onClose();
-                      onJoinSession(lobby.id);
+                      onJoinSession(lobby.invite_code || lobby.id);
                     }}
                     className="hk-btn hk-btn-ghost h-8 px-3 text-xs shrink-0"
                   >

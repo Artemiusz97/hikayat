@@ -1,12 +1,13 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { X, Save, RotateCcw, Trash2, MapPin, Clock, Bookmark } from 'lucide-react';
+import { X, Save, RotateCcw, Trash2, MapPin, Clock, Bookmark, Download } from 'lucide-react';
 import { apiCall } from '../../api/client';
 import { AcrylicModal, MotionButton } from '../Common/MotionPrimitives';
 import ConfirmDialog from '../Common/ConfirmDialog';
 import { formatSaveDate } from '../../utils/timeFormat';
+import { downloadChronicleMarkdown } from '../../utils/chronicleExport';
 
-const SavesModal = ({ isOpen, onClose, user, onSessionLoaded }) => {
+const SavesModal = ({ isOpen, onClose, user, onSessionLoaded, session = null, character = null }) => {
   const { t } = useTranslation();
   const [saves, setSaves] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -124,6 +125,29 @@ const SavesModal = ({ isOpen, onClose, user, onSessionLoaded }) => {
       await executeDelete(target);
     }
     setConfirmState(null);
+  };
+
+  const handleExportMarkdown = () => {
+    const hasProse = Boolean(
+      session &&
+        ((Array.isArray(session.history) && session.history.length > 0) ||
+          String(session.narrative || '').trim())
+    );
+    if (!hasProse) {
+      setFeedback({
+        type: 'error',
+        text: t('saves.export_empty', 'No story prose to export yet.'),
+      });
+      return;
+    }
+    const { filename } = downloadChronicleMarkdown(session, { character });
+    setFeedback({
+      type: 'success',
+      text: t('saves.export_success', {
+        filename,
+        defaultValue: `Exported story chronicle (${filename}).`,
+      }),
+    });
   };
 
   return (
@@ -256,6 +280,22 @@ const SavesModal = ({ isOpen, onClose, user, onSessionLoaded }) => {
           </div>
         )}
       </div>
+
+      {session && (
+        <div className="px-4 py-3 border-t border-fantasy-border/35 flex items-center justify-between gap-2 shrink-0">
+          <span className="text-[11px] text-gray-400 truncate">
+            {t('saves.export_tooltip', 'Download chronicle narrative as clean Markdown')}
+          </span>
+          <MotionButton
+            onClick={handleExportMarkdown}
+            className="hk-btn hk-btn-ghost h-8 px-3 text-xs text-fantasy-accent border border-fantasy-accent/40 shrink-0"
+            title={t('saves.export_tooltip', 'Download chronicle narrative as clean Markdown')}
+          >
+            <Download size={13} />
+            <span>{t('saves.export_md', 'Export Story (.md)')}</span>
+          </MotionButton>
+        </div>
+      )}
 
       <ConfirmDialog
         isOpen={Boolean(confirmState)}

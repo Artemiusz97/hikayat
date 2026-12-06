@@ -9,7 +9,6 @@ export const useSettings = (userId) => {
     narrative_pacing: 'balanced',
     dialogue_mode: 'adaptive',
     result_display: 'detailed',
-    choices_style: 'dropdown',
     show_percentages: 1,
     show_enemy_hp: 1,
     show_enemy_intent: 1,

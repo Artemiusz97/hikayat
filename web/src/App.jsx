@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useAuth } from './hooks/useAuth';
 import { useGameSession } from './hooks/useGameSession';
@@ -8,6 +9,7 @@ import ScenarioBackdrop from './components/Common/ScenarioBackdrop';
 import ThemeParticlesOverlay from './components/Common/ThemeParticlesOverlay';
 import { EASE_OUT } from './components/Common/MotionPrimitives';
 import { useScenarioTheme, useTheme } from './theme/ThemeProvider';
+import { capturePendingJoinFromUrl, clearPendingJoinCode } from './utils/pendingJoin';
 
 const Splash = ({ label }) => (
   <div className="flex h-full items-center justify-center p-4">
@@ -20,21 +22,158 @@ const Splash = ({ label }) => (
 
 function App() {
   const {
-    user, character, characters, loading: authLoading,
-    loginGuest, loginDiscord, logout, createCharacter, switchCharacter,
-    deleteCharacter, refreshCharacter, allocateStatPoint
+    user,
+    character,
+    characters,
+    characterLoaded,
+    loading: authLoading,
+    loginGuest,
+    loginAccount,
+    registerAccount,
+    upgradeGuest,
+    updateProfile,
+    changePassword,
+    deleteAccount,
+    logout,
+    createCharacter,
+    switchCharacter,
+    deleteCharacter,
+    refreshCharacter,
+    allocateStatPoint,
   } = useAuth();
 
   const {
-    session, setSession, pausedOnDashboard, loading: sessionLoading, processingTurn, pendingAction, isStreaming, isThinking, cancellingTurn, streamingNarrative, streamingState,
-    waitingForParty, partyStatus, lastSyncTimestamp, wsStatus,
-    partyChatMessages, onlineUserIds, sendPartyChat,
-    startSession, joinSession, submitAction, cancelTurn,
-    exitToDashboard, resumeSession, resumeSessionSlot, endSession, endSessionById, retryGeneration,
-    rerollImage, rerollingImage,
-    actionError, clearActionError,
-    refreshSession
+    session,
+    setSession,
+    pausedOnDashboard,
+    loading: sessionLoading,
+    processingTurn,
+    pendingAction,
+    isStreaming,
+    isThinking,
+    cancellingTurn,
+    streamingNarrative,
+    streamingState,
+    waitingForParty,
+    partyStatus,
+    lastSyncTimestamp,
+    wsStatus,
+    partyChatMessages,
+    onlineUserIds,
+    sendPartyChat,
+    startSession,
+    joinSession,
+    regenerateInviteCode,
+    kickPartyMember,
+    leaveCoopSession,
+    submitAction,
+    cancelTurn,
+    exitToDashboard,
+    resumeSession,
+    resumeSessionSlot,
+    endSession,
+    endSessionById,
+    retryGeneration,
+    rerollImage,
+    rerollingImage,
+    actionError,
+    clearActionError,
+    sessionNotice,
+    clearSessionNotice,
+    refreshSession,
   } = useGameSession(user, character);
+
+  const [pendingJoinCode, setPendingJoinCode] = useState(() => capturePendingJoinFromUrl());
+  const [joiningPendingInvite, setJoiningPendingInvite] = useState(false);
+  const [joinError, setJoinError] = useState(null);
+  const joinAttemptedCodeRef = useRef(null);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  const clearPendingJoin = useCallback(() => {
+    clearPendingJoinCode();
+    joinAttemptedCodeRef.current = null;
+    setPendingJoinCode(null);
+  }, []);
+
+  const clearJoinError = useCallback(() => {
+    setJoinError(null);
+  }, []);
+
+  // Reset attempt tracker on logout so re-signing with a different account can still consume the queued link
+  useEffect(() => {
+    if (!user) {
+      joinAttemptedCodeRef.current = null;
+    }
+  }, [user]);
+
+  // Carry ?join=<code> seamlessly across Auth and Character Creation until a character is ready
+  useEffect(() => {
+    if (!pendingJoinCode) {
+      joinAttemptedCodeRef.current = null;
+      return;
+    }
+    if (!user || authLoading || sessionLoading || !characterLoaded || !character) {
+      return;
+    }
+    if (
+      session?.invite_code &&
+      String(session.invite_code).trim().toUpperCase() === String(pendingJoinCode).trim().toUpperCase()
+    ) {
+      clearPendingJoinCode();
+      joinAttemptedCodeRef.current = null;
+      setPendingJoinCode(null);
+      return;
+    }
+    if (joinAttemptedCodeRef.current === pendingJoinCode) {
+      return;
+    }
+    joinAttemptedCodeRef.current = pendingJoinCode;
+    setJoiningPendingInvite(true);
+    setJoinError(null);
+
+    Promise.resolve(joinSession(pendingJoinCode))
+      .catch((err) => {
+        if (!isMountedRef.current) return;
+        setJoinError({
+          status: Number(err?.status || 0),
+          message: err?.message || '',
+        });
+      })
+      .finally(() => {
+        clearPendingJoinCode();
+        if (isMountedRef.current) {
+          setPendingJoinCode(null);
+          setJoiningPendingInvite(false);
+        }
+      });
+  }, [
+    pendingJoinCode,
+    user,
+    authLoading,
+    sessionLoading,
+    characterLoaded,
+    character,
+    session?.invite_code,
+    joinSession,
+  ]);
+
+  const authActions = useMemo(
+    () => ({
+      upgradeGuest,
+      updateProfile,
+      changePassword,
+      deleteAccount,
+      logout,
+    }),
+    [upgradeGuest, updateProfile, changePassword, deleteAccount, logout]
+  );
 
   // Auto theme follows whichever scenario is in focus (active or paused session).
   useScenarioTheme(session);
@@ -49,7 +188,14 @@ function App() {
     view = <Splash label="Loading..." />;
   } else if (!user) {
     viewKey = 'auth';
-    view = <AuthView loginGuest={loginGuest} loginDiscord={loginDiscord} />;
+    view = (
+      <AuthView
+        loginAccount={loginAccount}
+        registerAccount={registerAccount}
+        loginGuest={loginGuest}
+        pendingJoinCode={pendingJoinCode}
+      />
+    );
   } else if (sessionLoading && !session && !pausedOnDashboard) {
     viewKey = 'splash';
     view = <Splash label="Summoning Reality..." />;
@@ -60,7 +206,9 @@ function App() {
         user={user}
         character={character}
         characters={characters}
+        characterLoaded={characterLoaded}
         logout={logout}
+        authActions={authActions}
         createCharacter={createCharacter}
         switchCharacter={switchCharacter}
         deleteCharacter={deleteCharacter}
@@ -74,6 +222,13 @@ function App() {
         refreshCharacter={refreshCharacter}
         actionError={actionError}
         clearActionError={clearActionError}
+        pendingJoinCode={pendingJoinCode}
+        clearPendingJoin={clearPendingJoin}
+        joiningPendingInvite={joiningPendingInvite}
+        joinError={joinError}
+        clearJoinError={clearJoinError}
+        sessionNotice={sessionNotice}
+        clearSessionNotice={clearSessionNotice}
         onSessionLoaded={(s) => {
           setSession(s);
           resumeSession();
@@ -88,6 +243,7 @@ function App() {
     view = (
       <GameView
         user={user}
+        authActions={authActions}
         character={character}
         refreshCharacter={refreshCharacter}
         allocateStatPoint={allocateStatPoint}
@@ -108,6 +264,9 @@ function App() {
         partyChatMessages={partyChatMessages}
         onlineUserIds={onlineUserIds}
         sendPartyChat={sendPartyChat}
+        regenerateInviteCode={regenerateInviteCode}
+        kickPartyMember={kickPartyMember}
+        leaveCoopSession={leaveCoopSession}
         submitAction={submitAction}
         cancelTurn={cancelTurn}
         exitToDashboard={exitToDashboard}

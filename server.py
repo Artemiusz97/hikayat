@@ -415,6 +415,22 @@ async def favicon_svg():
     return Response(status_code=204)
 
 
+@app.get("/manifest.webmanifest", include_in_schema=False)
+async def web_manifest():
+    """Serve the Web App Manifest explicitly (Vite builds with copyPublicDir=False)."""
+    for candidate in [
+        Path("web/dist/manifest.webmanifest"),
+        Path("web/public/manifest.webmanifest"),
+    ]:
+        if candidate.is_file():
+            return FileResponse(
+                candidate,
+                media_type="application/manifest+json",
+                headers={"Cache-Control": "no-cache"},
+            )
+    return Response(status_code=404)
+
+
 # Serve locally saved generated scene images
 app.mount(
     "/images",

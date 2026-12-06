@@ -1,11 +1,66 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { apiCall } from '../api/client';
 
+const CF_USER_STORAGE_KEY = 'cf_user';
+
+export function normalizeAuthUser(raw, fallbackToken = null) {
+  if (!raw || typeof raw !== 'object') return null;
+  const rawId = raw.user_id_str ?? raw.user_id;
+  if (rawId === null || rawId === undefined || String(rawId).trim() === '') {
+    return null;
+  }
+  const userIdStr = String(rawId).trim();
+  const isGuest = Boolean(raw.is_guest);
+  const isAdmin = Boolean(raw.is_admin) && !isGuest;
+  const username =
+    String(raw.username || raw.display_name || '').trim() || `User-${userIdStr.slice(-4)}`;
+  const displayName = String(raw.display_name || raw.username || '').trim() || username;
+  const token =
+    typeof raw.auth_token === 'string' && raw.auth_token.trim()
+      ? raw.auth_token.trim()
+      : typeof fallbackToken === 'string' && fallbackToken.trim()
+        ? fallbackToken.trim()
+        : '';
+
+  const normalized = {
+    ...raw,
+    user_id: userIdStr,
+    user_id_str: userIdStr,
+    username,
+    display_name: displayName,
+    is_guest: isGuest,
+    is_admin: isAdmin,
+  };
+  if (token) {
+    normalized.auth_token = token;
+  } else {
+    delete normalized.auth_token;
+  }
+  return normalized;
+}
+
+function readPersistedUser() {
+  try {
+    const raw = localStorage.getItem(CF_USER_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    const normalized = normalizeAuthUser(parsed);
+    if (!normalized || !normalized.auth_token) {
+      return null;
+    }
+    return normalized;
+  } catch {
+    return null;
+  }
+}
+
 export const useAuth = () => {
   const [user, setUser] = useState(null);
   const [character, setCharacter] = useState(null);
   const [characters, setCharacters] = useState([]);
+  const [characterLoaded, setCharacterLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
+
   const authEpochRef = useRef(0);
   const fetchAbortRef = useRef(null);
   const charFetchSeqRef = useRef(0);
@@ -15,25 +70,108 @@ export const useAuth = () => {
   const userRef = useRef(user);
   userRef.current = user;
 
-  // Re-hydrate from localStorage on mount
-  useEffect(() => {
-    const storedUser = localStorage.getItem('cf_user');
-    if (storedUser) {
+  const cancelAuthFetches = useCallback(() => {
+    charFetchSeqRef.current += 1;
+    if (charFetchAbortRef.current) {
       try {
-        const parsed = JSON.parse(storedUser);
-        const resolvedId = parsed.user_id != null ? String(parsed.user_id) : null;
-        const resolvedName = parsed.username || parsed.display_name || (resolvedId ? `User-${resolvedId.slice(-4)}` : 'Guest');
-        setUser({
-          ...parsed,
-          user_id: resolvedId,
-          username: resolvedName,
-          display_name: resolvedName
-        });
-      } catch {
-        localStorage.removeItem('cf_user');
-      }
+        charFetchAbortRef.current.abort();
+      } catch {}
+      charFetchAbortRef.current = null;
     }
-    setLoading(false);
+    rosterFetchSeqRef.current += 1;
+    if (rosterFetchAbortRef.current) {
+      try {
+        rosterFetchAbortRef.current.abort();
+      } catch {}
+      rosterFetchAbortRef.current = null;
+    }
+    if (fetchAbortRef.current) {
+      try {
+        fetchAbortRef.current.abort();
+      } catch {}
+      fetchAbortRef.current = null;
+    }
+  }, []);
+
+  // Re-hydrate from localStorage on mount and validate token against GET /api/auth/me
+  useEffect(() => {
+    let cancelled = false;
+    const mountEpoch = authEpochRef.current;
+    const rawStored = (() => {
+      try {
+        return localStorage.getItem(CF_USER_STORAGE_KEY);
+      } catch {
+        return null;
+      }
+    })();
+
+    if (!rawStored) {
+      setLoading(false);
+      return undefined;
+    }
+
+    const persisted = readPersistedUser();
+    if (!persisted) {
+      try {
+        localStorage.removeItem(CF_USER_STORAGE_KEY);
+      } catch {}
+      setUser(null);
+      setLoading(false);
+      return undefined;
+    }
+
+    const controller = new AbortController();
+
+    apiCall('/api/auth/me', { signal: controller.signal })
+      .then((data) => {
+        if (cancelled || controller.signal.aborted || authEpochRef.current !== mountEpoch) return;
+        const fresh = normalizeAuthUser(data, persisted.auth_token);
+        if (!fresh) {
+          try {
+            localStorage.removeItem(CF_USER_STORAGE_KEY);
+          } catch {}
+          setUser(null);
+          return;
+        }
+        try {
+          localStorage.setItem(CF_USER_STORAGE_KEY, JSON.stringify(fresh));
+        } catch {}
+        setUser(fresh);
+      })
+      .catch((err) => {
+        if (
+          cancelled ||
+          err?.isUserAbort ||
+          err?.name === 'AbortError' ||
+          controller.signal.aborted ||
+          authEpochRef.current !== mountEpoch
+        ) {
+          return;
+        }
+        const status = Number(err?.status || 0);
+        if (status === 400 || status === 401 || status === 403 || status === 404) {
+          try {
+            localStorage.removeItem(CF_USER_STORAGE_KEY);
+          } catch {}
+          setUser(null);
+          setCharacter(null);
+          setCharacters([]);
+          setCharacterLoaded(false);
+        } else {
+          // Transient offline/5xx error: keep cached session so guest tokens are not orphaned.
+          setUser(persisted);
+        }
+      })
+      .finally(() => {
+        if (!cancelled && authEpochRef.current === mountEpoch) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
   }, []);
 
   const userId = user?.user_id;
@@ -61,7 +199,7 @@ export const useAuth = () => {
       setCharacters([...roster].sort((a, b) => (a.id || 0) - (b.id || 0)));
     } catch (e) {
       if (e?.name === 'AbortError' || effSignal?.aborted || epoch !== authEpochRef.current || seq !== rosterFetchSeqRef.current) return;
-      console.warn("Failed to fetch characters roster");
+      console.warn('Failed to fetch characters roster');
     } finally {
       if (localAbort && rosterFetchAbortRef.current === localAbort) {
         rosterFetchAbortRef.current = null;
@@ -84,15 +222,26 @@ export const useAuth = () => {
       charFetchAbortRef.current = localAbort;
     }
     const effSignal = signal || localAbort?.signal;
+    let wasAborted = false;
     try {
       const data = await apiCall(`/api/character/${curUser.user_id}`, effSignal ? { signal: effSignal } : {});
-      if (effSignal?.aborted || epoch !== authEpochRef.current || seq !== charFetchSeqRef.current) return;
+      if (effSignal?.aborted || epoch !== authEpochRef.current || seq !== charFetchSeqRef.current) {
+        wasAborted = true;
+        return;
+      }
       if (data && data.character) {
         const canonicalId = data.character.user_id_str || String(data.character.user_id);
         if (userRef.current && userRef.current.user_id !== canonicalId) {
-          const updatedUser = { ...userRef.current, user_id: canonicalId, user_id_str: canonicalId };
-          localStorage.setItem('cf_user', JSON.stringify(updatedUser));
-          setUser(updatedUser);
+          const updatedUser = normalizeAuthUser(
+            { ...userRef.current, user_id: canonicalId, user_id_str: canonicalId },
+            userRef.current.auth_token
+          );
+          if (updatedUser) {
+            try {
+              localStorage.setItem(CF_USER_STORAGE_KEY, JSON.stringify(updatedUser));
+            } catch {}
+            setUser(updatedUser);
+          }
         }
         setCharacter({
           ...data.character,
@@ -103,23 +252,35 @@ export const useAuth = () => {
           learned_spells: data.learned_spells,
           equipment: data.equipment,
           stat_names: data.stat_names,
-          stat_effects: data.stat_effects
+          stat_effects: data.stat_effects,
         });
       } else {
-        setCharacter(data);
+        setCharacter(null);
       }
     } catch (e) {
-      if (e?.name === 'AbortError' || effSignal?.aborted || epoch !== authEpochRef.current || seq !== charFetchSeqRef.current) return;
+      if (e?.name === 'AbortError' || e?.isUserAbort || effSignal?.aborted || epoch !== authEpochRef.current || seq !== charFetchSeqRef.current) {
+        wasAborted = true;
+        return;
+      }
       setCharacter(null);
     } finally {
       if (localAbort && charFetchAbortRef.current === localAbort) {
         charFetchAbortRef.current = null;
       }
+      if (!wasAborted && !effSignal?.aborted && epoch === authEpochRef.current && seq === charFetchSeqRef.current) {
+        setCharacterLoaded(true);
+      }
     }
   }, []);
 
   useEffect(() => {
-    if (!userId) return undefined;
+    if (!userId) {
+      setCharacter(null);
+      setCharacters([]);
+      setCharacterLoaded(false);
+      return undefined;
+    }
+    setCharacterLoaded(false);
     if (fetchAbortRef.current) {
       fetchAbortRef.current.abort();
     }
@@ -136,121 +297,229 @@ export const useAuth = () => {
     };
   }, [userId, fetchCharacters, fetchActiveCharacter]);
 
-  const loginGuest = async (displayName) => {
+  const commitAuthenticatedUser = useCallback((rawUser, { preserveCharacters = false } = {}) => {
+    const fallbackTok = preserveCharacters ? userRef.current?.auth_token : null;
+    const normalized = normalizeAuthUser(rawUser, fallbackTok);
+    if (!normalized) return null;
+    try {
+      localStorage.setItem(CF_USER_STORAGE_KEY, JSON.stringify(normalized));
+    } catch {}
+    userRef.current = normalized;
+    setUser(normalized);
+    return normalized;
+  }, []);
+
+  const loginGuest = useCallback(async (displayName = '') => {
     const cleanName = (displayName || '').trim();
     const loginEpoch = ++authEpochRef.current;
-    charFetchSeqRef.current += 1;
-    if (charFetchAbortRef.current) {
-      try {
-        charFetchAbortRef.current.abort();
-      } catch {}
-      charFetchAbortRef.current = null;
-    }
-    rosterFetchSeqRef.current += 1;
-    if (rosterFetchAbortRef.current) {
-      try {
-        rosterFetchAbortRef.current.abort();
-      } catch {}
-      rosterFetchAbortRef.current = null;
-    }
-    if (fetchAbortRef.current) {
-      fetchAbortRef.current.abort();
-      fetchAbortRef.current = null;
-    }
+    cancelAuthFetches();
     const data = await apiCall('/api/auth/guest', {
       method: 'POST',
-      body: JSON.stringify({ guest_name: cleanName, display_name: cleanName })
+      body: JSON.stringify({ guest_name: cleanName, display_name: cleanName }),
     });
     if (authEpochRef.current !== loginEpoch) {
       return null;
     }
-    const userObj = {
+    return commitAuthenticatedUser({
       ...data,
-      user_id: data.user_id_str || String(data.user_id),
       username: data.username || data.display_name || cleanName || 'Guest',
-      display_name: data.display_name || data.username || cleanName || 'Guest'
-    };
-    localStorage.setItem('cf_user', JSON.stringify(userObj));
-    setUser(userObj);
-    return userObj;
-  };
+      display_name: data.display_name || data.username || cleanName || 'Guest',
+      is_guest: true,
+    });
+  }, [cancelAuthFetches, commitAuthenticatedUser]);
 
-  const loginDiscord = async (discordId) => {
-    const cleanId = (discordId || '').trim();
+  const loginAccount = useCallback(async (username, password) => {
+    const cleanUsername = String(username || '').trim();
     const loginEpoch = ++authEpochRef.current;
-    charFetchSeqRef.current += 1;
-    if (charFetchAbortRef.current) {
-      try {
-        charFetchAbortRef.current.abort();
-      } catch {}
-      charFetchAbortRef.current = null;
-    }
-    rosterFetchSeqRef.current += 1;
-    if (rosterFetchAbortRef.current) {
-      try {
-        rosterFetchAbortRef.current.abort();
-      } catch {}
-      rosterFetchAbortRef.current = null;
-    }
-    if (fetchAbortRef.current) {
-      fetchAbortRef.current.abort();
-      fetchAbortRef.current = null;
-    }
-    const data = await apiCall('/api/auth/discord', {
+    cancelAuthFetches();
+    const data = await apiCall('/api/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ user_id_or_name: cleanId, discord_id: cleanId })
+      body: JSON.stringify({ username: cleanUsername, password }),
     });
     if (authEpochRef.current !== loginEpoch) {
       return null;
     }
-    const userObj = {
-      ...data,
-      user_id: data.user_id_str || String(data.user_id),
-      username: data.username || data.display_name || cleanId || 'Discord User',
-      display_name: data.display_name || data.username || cleanId || 'Discord User'
+    return commitAuthenticatedUser(data);
+  }, [cancelAuthFetches, commitAuthenticatedUser]);
+
+  const registerAccount = useCallback(async ({ username, password, displayName = '', inviteCode = '' }) => {
+    const cleanUsername = String(username || '').trim();
+    const cleanDisplay = String(displayName || '').trim();
+    const cleanInvite = String(inviteCode || '').trim();
+    const loginEpoch = ++authEpochRef.current;
+    cancelAuthFetches();
+    const payload = {
+      username: cleanUsername,
+      password,
     };
-    localStorage.setItem('cf_user', JSON.stringify(userObj));
-    setUser(userObj);
-    return userObj;
-  };
+    if (cleanDisplay) payload.display_name = cleanDisplay;
+    if (cleanInvite) payload.invite_code = cleanInvite;
+
+    const data = await apiCall('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    if (authEpochRef.current !== loginEpoch) {
+      return null;
+    }
+    return commitAuthenticatedUser(data);
+  }, [cancelAuthFetches, commitAuthenticatedUser]);
+
+  const upgradeGuest = useCallback(async ({ username, password, displayName = '', inviteCode = '' }) => {
+    const cleanUsername = String(username || '').trim();
+    const cleanDisplay = String(displayName || '').trim();
+    const cleanInvite = String(inviteCode || '').trim();
+    const payload = {
+      username: cleanUsername,
+      password,
+    };
+    if (cleanDisplay) payload.display_name = cleanDisplay;
+    if (cleanInvite) payload.invite_code = cleanInvite;
+
+    const data = await apiCall('/api/auth/upgrade-guest', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    return commitAuthenticatedUser(data, { preserveCharacters: true });
+  }, [commitAuthenticatedUser]);
+
+  const updateProfile = useCallback(async (displayName) => {
+    const cleanDisplay = String(displayName || '').trim();
+    const data = await apiCall('/api/auth/profile', {
+      method: 'PATCH',
+      body: JSON.stringify({ display_name: cleanDisplay }),
+    });
+    return commitAuthenticatedUser(data, { preserveCharacters: true });
+  }, [commitAuthenticatedUser]);
+
+  const changePassword = useCallback(async (currentPassword, newPassword) => {
+    const data = await apiCall('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({
+        current_password: currentPassword,
+        new_password: newPassword,
+      }),
+    });
+    return commitAuthenticatedUser(data, { preserveCharacters: true });
+  }, [commitAuthenticatedUser]);
 
   const logout = useCallback(() => {
+    const hadStored = (() => {
+      try {
+        return Boolean(localStorage.getItem(CF_USER_STORAGE_KEY));
+      } catch {
+        return false;
+      }
+    })();
+    if (!userRef.current && !hadStored) {
+      setCharacter(null);
+      setCharacters([]);
+      setCharacterLoaded(false);
+      return;
+    }
     authEpochRef.current += 1;
-    charFetchSeqRef.current += 1;
-    if (charFetchAbortRef.current) {
-      try {
-        charFetchAbortRef.current.abort();
-      } catch {}
-      charFetchAbortRef.current = null;
-    }
-    rosterFetchSeqRef.current += 1;
-    if (rosterFetchAbortRef.current) {
-      try {
-        rosterFetchAbortRef.current.abort();
-      } catch {}
-      rosterFetchAbortRef.current = null;
-    }
-    if (fetchAbortRef.current) {
-      fetchAbortRef.current.abort();
-      fetchAbortRef.current = null;
-    }
-    localStorage.removeItem('cf_user');
+    cancelAuthFetches();
+    try {
+      localStorage.removeItem(CF_USER_STORAGE_KEY);
+    } catch {}
+    userRef.current = null;
     setUser(null);
     setCharacter(null);
     setCharacters([]);
-  }, []);
+    setCharacterLoaded(false);
+  }, [cancelAuthFetches]);
 
+  const deleteAccount = useCallback(async (password = null) => {
+    const payload = password != null ? { password } : {};
+    const res = await apiCall('/api/auth/account', {
+      method: 'DELETE',
+      body: JSON.stringify(payload),
+    });
+    logout();
+    return res;
+  }, [logout]);
+
+  // Global 401 listener from non-auth API calls
   useEffect(() => {
     const handleExpired = () => logout();
     window.addEventListener('hikayat:auth-expired', handleExpired);
     return () => window.removeEventListener('hikayat:auth-expired', handleExpired);
   }, [logout]);
 
+  // Multi-tab sync via browser storage events
+  useEffect(() => {
+    const handleStorage = (event) => {
+      if (event.key !== CF_USER_STORAGE_KEY && event.key !== null) {
+        return;
+      }
+      if (!event.newValue) {
+        if (!userRef.current) return;
+        authEpochRef.current += 1;
+        cancelAuthFetches();
+        userRef.current = null;
+        setUser(null);
+        setCharacter(null);
+        setCharacters([]);
+        setCharacterLoaded(false);
+        setLoading(false);
+        return;
+      }
+
+      let parsed = null;
+      try {
+        parsed = JSON.parse(event.newValue);
+      } catch {
+        parsed = null;
+      }
+      const next = normalizeAuthUser(parsed);
+      if (!next || !next.auth_token) {
+        if (!userRef.current) return;
+        authEpochRef.current += 1;
+        cancelAuthFetches();
+        userRef.current = null;
+        setUser(null);
+        setCharacter(null);
+        setCharacters([]);
+        setCharacterLoaded(false);
+        setLoading(false);
+        return;
+      }
+
+      const prev = userRef.current;
+      if (prev && String(prev.user_id) === String(next.user_id)) {
+        const samePayload =
+          prev.auth_token === next.auth_token &&
+          prev.token_version === next.token_version &&
+          prev.display_name === next.display_name &&
+          prev.username === next.username &&
+          Boolean(prev.is_guest) === Boolean(next.is_guest) &&
+          Boolean(prev.is_admin) === Boolean(next.is_admin);
+        if (!samePayload) {
+          userRef.current = next;
+          setUser(next);
+        }
+        return;
+      }
+
+      authEpochRef.current += 1;
+      cancelAuthFetches();
+      userRef.current = next;
+      setCharacter(null);
+      setCharacters([]);
+      setCharacterLoaded(false);
+      setUser(next);
+      setLoading(false);
+    };
+
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, [cancelAuthFetches]);
+
   const allocateStatPoint = async (stat) => {
     if (!user?.user_id) return null;
     const res = await apiCall('/api/character/allocate', {
       method: 'POST',
-      body: JSON.stringify({ user_id: user.user_id, stat })
+      body: JSON.stringify({ user_id: user.user_id, stat }),
     });
     await fetchActiveCharacter();
     return res;
@@ -258,12 +527,13 @@ export const useAuth = () => {
 
   const createCharacter = async (nameOrPayload, class_name) => {
     if (!user?.user_id) return null;
-    const payload = typeof nameOrPayload === 'object' && nameOrPayload !== null
-      ? { user_id: user.user_id, ...nameOrPayload }
-      : { user_id: user.user_id, name: nameOrPayload, char_class: class_name || 'Warrior' };
+    const payload =
+      typeof nameOrPayload === 'object' && nameOrPayload !== null
+        ? { user_id: user.user_id, ...nameOrPayload }
+        : { user_id: user.user_id, name: nameOrPayload, char_class: class_name || 'Warrior' };
     const res = await apiCall('/api/character/create', {
       method: 'POST',
-      body: JSON.stringify(payload)
+      body: JSON.stringify(payload),
     });
     await fetchCharacters();
     await fetchActiveCharacter();
@@ -274,7 +544,7 @@ export const useAuth = () => {
     if (!user?.user_id) return null;
     const res = await apiCall('/api/character/switch', {
       method: 'POST',
-      body: JSON.stringify({ user_id: user.user_id, character_id: charId })
+      body: JSON.stringify({ user_id: user.user_id, character_id: charId }),
     });
     await fetchCharacters();
     await fetchActiveCharacter();
@@ -284,25 +554,33 @@ export const useAuth = () => {
   const deleteCharacter = async (characterId) => {
     if (!user || !characterId) return null;
     const res = await apiCall(`/api/character/${user.user_id}/${characterId}`, {
-      method: 'DELETE'
+      method: 'DELETE',
     });
     await fetchCharacters();
     await fetchActiveCharacter();
     return res;
   };
 
+  const refreshCharacter = useCallback(() => fetchActiveCharacter(), [fetchActiveCharacter]);
+
   return {
     user,
     character,
     characters,
+    characterLoaded,
     loading,
     loginGuest,
-    loginDiscord,
+    loginAccount,
+    registerAccount,
+    upgradeGuest,
+    updateProfile,
+    changePassword,
+    deleteAccount,
     logout,
     createCharacter,
     switchCharacter,
     deleteCharacter,
     allocateStatPoint,
-    refreshCharacter: useCallback(() => fetchActiveCharacter(), [fetchActiveCharacter])
+    refreshCharacter,
   };
 };

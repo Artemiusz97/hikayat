@@ -20,6 +20,7 @@ const GameViewModals = ({
   session,
   setSession,
   user,
+  authActions = null,
   character,
   inventory,
   codex,
@@ -52,6 +53,12 @@ const GameViewModals = ({
   setSavesModalOpen,
   settingsModalOpen,
   setSettingsModalOpen,
+  settingsInitialTab = 'preferences',
+  leaveCoopConfirmOpen = false,
+  setLeaveCoopConfirmOpen = null,
+  leavingCoopBusy = false,
+  onConfirmLeaveCoop = null,
+  isCoopHost = false,
   examineModalOpen,
   setExamineModalOpen,
   quickBeltModalOpen,
@@ -144,6 +151,8 @@ const GameViewModals = ({
           isOpen={savesModalOpen}
           onClose={() => setSavesModalOpen(false)}
           user={user}
+          session={session}
+          character={character}
           onSessionLoaded={handleSessionLoaded}
         />
       </LazyMount>
@@ -156,6 +165,8 @@ const GameViewModals = ({
           settingsHook={settings}
           user={user}
           session={session}
+          initialTab={settingsInitialTab}
+          authActions={authActions}
           onSessionUpdated={handleSessionLoaded}
           onRefreshCharacter={refreshCharacter}
           onRefreshCodex={codex.refreshCodex}
@@ -301,6 +312,24 @@ const GameViewModals = ({
         title={t('dashboard.confirm_end_session_title', 'End Adventure Session?')}
         message={t('dashboard.confirm_end_session', 'End this adventure session?')}
         confirmLabel={t('dashboard.end', 'End')}
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(leaveCoopConfirmOpen)}
+        onClose={() => setLeaveCoopConfirmOpen?.(false)}
+        onConfirm={onConfirmLeaveCoop}
+        busy={leavingCoopBusy}
+        tone="danger"
+        title={t('coop.leave_confirm_title', 'Leave Co-op Party?')}
+        message={
+          isCoopHost && (session?.party_members?.length || 0) > 1
+            ? t(
+                'coop.leave_host_confirm_msg',
+                'Leave this co-op session? Host privileges will automatically pass to another party member.'
+              )
+            : t('coop.leave_confirm_msg', 'Leave this co-op party and return to the dashboard?')
+        }
+        confirmLabel={t('coop.leave_coop', 'Leave Co-op')}
       />
     </>
   );
