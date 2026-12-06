@@ -107,6 +107,7 @@ from contextlib import asynccontextmanager
 from typing import Callable, Optional
 import llm_client
 from bin import tunnel
+from services.task_supervisor import task_supervisor
 
 logging.basicConfig(level=logging.INFO)
 
@@ -288,6 +289,8 @@ def _launch_tunnel_sync(port: int, provider: str):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if task_supervisor.is_shutting_down:
+        task_supervisor.reset()
     is_test_mode = os.getenv("HIKAYAT_TEST_MODE", "").strip().lower() in ("1", "true", "yes")
     if not is_test_mode:
         config.validate_runtime_config()
@@ -316,14 +319,28 @@ async def lifespan(app: FastAPI):
 
     # Pre-warm LLM model capability cache in background so turns have zero parameter mismatches
     if not is_test_mode:
-        asyncio.create_task(llm_client.probe_all_configured_models())
+        task_supervisor.spawn(
+            llm_client.probe_all_configured_models(),
+            name="probe_llm_models",
+            drain_on_shutdown=False,
+        )
         _notify_startup_ready()
 
     yield
 
     tunnel.stop_tunnel()
+    stats = await task_supervisor.shutdown(drain_timeout=5.0, cancel_timeout=3.0)
     if not is_test_mode:
         await llm_client.close_llm_clients()
+    timed_out = int((stats or {}).get("timed_out") or 0) if isinstance(stats, dict) else 0
+    if timed_out > 0:
+        logging.getLogger("hikayat-server").warning(
+            "TaskSupervisor shutdown had %d timed-out background task(s); running PASSIVE WAL checkpoint.",
+            timed_out,
+        )
+        await db.adb(db.shutdown_checkpoint, 2000, passive_only=True)
+    else:
+        await db.adb(db.shutdown_checkpoint, 2000)
 
 
 app = FastAPI(title="Hikayat Web API", version=config.APP_VERSION, lifespan=lifespan)
@@ -427,6 +444,25 @@ async def web_manifest():
                 candidate,
                 media_type="application/manifest+json",
                 headers={"Cache-Control": "no-cache"},
+            )
+    return Response(status_code=404)
+
+
+@app.get("/sw.js", include_in_schema=False)
+async def service_worker_js():
+    """Serve the PWA Service Worker explicitly (Vite builds with copyPublicDir=False)."""
+    for candidate in [
+        Path("web/dist/sw.js"),
+        Path("web/public/sw.js"),
+    ]:
+        if candidate.is_file():
+            return FileResponse(
+                candidate,
+                media_type="application/javascript",
+                headers={
+                    "Cache-Control": "no-cache",
+                    "Service-Worker-Allowed": "/",
+                },
             )
     return Response(status_code=404)
 

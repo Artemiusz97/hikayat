@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from typing import Any, Callable, Optional
 
 from .generation import log
@@ -89,6 +90,7 @@ async def _resolve_turn_inner(
     pre_state: Optional[Any] = None,
 ) -> TurnOutcome:
     if pre_state is None:
+        t_pre = time.perf_counter()
         pre_state = await run_pre_turn_phase(
             session,
             party,
@@ -96,6 +98,11 @@ async def _resolve_turn_inner(
             is_retry=is_retry,
             ctx=ctx,
         )
+        if pre_state.ctx is not None:
+            pre_state.ctx.phase_timings["mechanics_ms"] = (
+                float(pre_state.ctx.phase_timings.get("mechanics_ms", 0.0) or 0.0)
+                + (time.perf_counter() - t_pre) * 1000.0
+            )
     ctx = pre_state.ctx
     llm_state = await assemble_and_call_turn_llm(
         session,
@@ -110,7 +117,8 @@ async def _resolve_turn_inner(
     }
     if post_llm_hook is not None:
         post_kwargs["post_llm_hook"] = post_llm_hook
-    return await run_post_turn_phase(
+    t_post = time.perf_counter()
+    outcome = await run_post_turn_phase(
         session,
         party,
         actions,
@@ -118,6 +126,12 @@ async def _resolve_turn_inner(
         llm_state,
         **post_kwargs,
     )
+    if ctx is not None:
+        ctx.phase_timings["post_process_total_ms"] = (
+            float(ctx.phase_timings.get("post_process_total_ms", 0.0) or 0.0)
+            + (time.perf_counter() - t_post) * 1000.0
+        )
+    return outcome
 
 
 async def evaluate_action(

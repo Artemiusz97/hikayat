@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X, ShoppingBag, Tag, MessageCircle, Package, Handshake, Ear, CheckCircle2 } from 'lucide-react';
-import { apiCall } from '../../api/client';
+import { apiCall, createIdempotencyKey } from '../../api/client';
 import CurrencyBadge from '../Common/CurrencyBadge';
 import { formatScenarioCurrency } from '../../utils/currency';
 import { AcrylicModal, MotionButton } from '../Common/MotionPrimitives';
@@ -83,6 +83,7 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
     try {
       const res = await apiCall('/api/merchant/buy', {
         method: 'POST',
+        idempotencyKey: createIdempotencyKey(),
         body: JSON.stringify({
           session_id: session.id,
           user_id: user.user_id,
@@ -129,6 +130,7 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
     try {
       const res = await apiCall('/api/merchant/sell', {
         method: 'POST',
+        idempotencyKey: createIdempotencyKey(),
         body: JSON.stringify({
           session_id: session.id,
           user_id: user.user_id,

@@ -4,12 +4,13 @@ from collections import OrderedDict, deque
 import hashlib
 import hmac
 import ipaddress
+import math
 import os
 import secrets
 import sys
 import threading
 import time
-from typing import Any, Deque, Dict, Optional, Tuple
+from typing import Any, Deque, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException, Request, WebSocket
 
@@ -24,6 +25,10 @@ _CACHED_DB_AUTH_SECRET: Optional[Tuple[str, str]] = None
 _AUTH_RATE_LOCK = threading.Lock()
 _AUTH_RATE_MAX_BUCKETS = 4096
 _AUTH_RATE_BUCKETS: "OrderedDict[Tuple[str, str], Deque[float]]" = OrderedDict()
+
+_LLM_RATE_LOCK = threading.Lock()
+_LLM_RATE_MAX_BUCKETS = 2048
+_LLM_RATE_BUCKETS: "OrderedDict[Tuple[Any, ...], Tuple[float, float, float, float]]" = OrderedDict()
 
 _TRUSTED_LOCAL_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
 _TAILSCALE_IPV4_NET = ipaddress.ip_network("100.64.0.0/10")
@@ -318,6 +323,105 @@ def reset_auth_rate_limits() -> None:
         _AUTH_RATE_BUCKETS.clear()
 
 
+def _evict_one_llm_bucket_locked(now: float) -> None:
+    """Evict the oldest fully refilled bucket, or else the highest-ratio bucket (never dropping empty limits first)."""
+    if not _LLM_RATE_BUCKETS:
+        return
+    best_key: Optional[Tuple[Any, ...]] = None
+    best_ratio = -1.0
+    for b_key, (b_tok, b_ts, b_cap, b_rate) in _LLM_RATE_BUCKETS.items():
+        cap_safe = max(1.0, float(b_cap))
+        refilled = min(cap_safe, float(b_tok) + max(0.0, now - float(b_ts)) * max(1e-6, float(b_rate)))
+        if refilled >= cap_safe - 1e-6:
+            _LLM_RATE_BUCKETS.pop(b_key, None)
+            return
+        ratio = refilled / cap_safe
+        if best_key is None or ratio > best_ratio:
+            best_key = b_key
+            best_ratio = ratio
+    if best_key is not None:
+        _LLM_RATE_BUCKETS.pop(best_key, None)
+    else:
+        _LLM_RATE_BUCKETS.popitem(last=False)
+
+
+def _consume_llm_buckets_locked(
+    specs: List[Tuple[Tuple[Any, ...], float, float, str]],
+    now: float,
+) -> None:
+    """Evaluate all rate buckets atomically; only deduct when every bucket has >= 1.0 token."""
+    evaluated: List[Tuple[Tuple[Any, ...], float, float, float, str]] = []
+    for key, cap, rate, label in specs:
+        state = _LLM_RATE_BUCKETS.get(key)
+        if state is not None:
+            prev_tokens, prev_ts, _, _ = state
+            tokens = min(cap, float(prev_tokens) + max(0.0, now - float(prev_ts)) * rate)
+        else:
+            tokens = cap
+        evaluated.append((key, cap, rate, tokens, label))
+
+    for key, cap, rate, tokens, label in evaluated:
+        if tokens < 1.0:
+            if key not in _LLM_RATE_BUCKETS and len(_LLM_RATE_BUCKETS) >= _LLM_RATE_MAX_BUCKETS:
+                _evict_one_llm_bucket_locked(now)
+            _LLM_RATE_BUCKETS[key] = (tokens, now, cap, rate)
+            _LLM_RATE_BUCKETS.move_to_end(key)
+            retry_after_sec = max(1, int(math.ceil((1.0 - tokens) / rate)))
+            raise HTTPException(
+                status_code=429,
+                detail=f"Rate limit exceeded for {label}. Please wait {retry_after_sec}s before retrying.",
+                headers={"Retry-After": str(retry_after_sec)},
+            )
+
+    for key, cap, rate, tokens, _ in evaluated:
+        if key not in _LLM_RATE_BUCKETS and len(_LLM_RATE_BUCKETS) >= _LLM_RATE_MAX_BUCKETS:
+            _evict_one_llm_bucket_locked(now)
+        _LLM_RATE_BUCKETS[key] = (tokens - 1.0, now, cap, rate)
+        _LLM_RATE_BUCKETS.move_to_end(key)
+
+
+def check_llm_rate_limit(
+    request: Request | None,
+    user_id: int,
+    *,
+    bucket: str,
+    capacity: float,
+    refill_per_sec: float,
+) -> None:
+    """Enforce per-user (+ secondary per-IP in strict/Share Mode) token-bucket rate limits."""
+    force_limit = os.getenv("HIKAYAT_LLM_RATE_LIMIT", "").strip().lower() in ("1", "true", "yes")
+    strict_ctx = is_strict_auth_context(request)
+    if not force_limit and not strict_ctx:
+        return
+    try:
+        raw_uid = int(user_id)
+    except (TypeError, ValueError):
+        raw_uid = 0
+    canon_uid = int(db.resolve_canonical_user_id(raw_uid) or raw_uid) if raw_uid > 0 else raw_uid
+    bucket_name = str(bucket or "turn").strip() or "turn"
+    cap = max(1.0, float(capacity))
+    rate = max(1e-6, float(refill_per_sec))
+    specs: List[Tuple[Tuple[Any, ...], float, float, str]] = [
+        (("user", bucket_name, canon_uid), cap, rate, bucket_name),
+    ]
+    if strict_ctx:
+        client_ip = extract_client_ip(request)
+        if client_ip and client_ip not in ("local", "unknown"):
+            specs.append(
+                (("ip", bucket_name, client_ip), max(cap * 4.0, 20.0), rate * 4.0, f"{bucket_name} (network)"),
+            )
+    now = time.monotonic()
+
+    with _LLM_RATE_LOCK:
+        _consume_llm_buckets_locked(specs, now)
+
+
+def reset_llm_rate_limits() -> None:
+    """Clear all in-memory LLM/image token-bucket states (used in test isolation)."""
+    with _LLM_RATE_LOCK:
+        _LLM_RATE_BUCKETS.clear()
+
+
 def extract_actor_token(request_or_ws: Request | WebSocket | None) -> Optional[str]:
     if request_or_ws is None:
         return None
@@ -439,6 +543,25 @@ async def verify_debug_access(request: Request | None) -> Optional[Dict[str, Any
             detail="Debug endpoints require localhost access or an administrator account.",
         )
     return user_row
+
+
+async def is_debug_operator(request: Request | None) -> bool:
+    """Return True when the caller satisfies `verify_debug_access` (localhost or strict-auth admin)."""
+    try:
+        await verify_debug_access(request)
+        return True
+    except HTTPException:
+        return False
+
+
+async def resolve_debug_reveal_all(
+    request: Request | None,
+    settings: Optional[Dict[str, Any]],
+) -> bool:
+    """Return True only when `debug_reveal_all_info` is enabled AND caller is a debug operator."""
+    if not bool(int((settings or {}).get("debug_reveal_all_info") or 0)):
+        return False
+    return await is_debug_operator(request)
 
 
 def _coerce_optional_int(value: Any) -> Optional[int]:

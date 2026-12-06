@@ -1123,3 +1123,7 @@ def get_npc_memories_batch(
             key = d.pop("npc_key", str(d.get("npc_name") or "").strip().lower())
             grouped.setdefault(key, []).append(d)
     return grouped
+
+
+
+

@@ -2,6 +2,41 @@ import { useState, useCallback, useRef } from 'react';
 import { apiCall } from '../../api/client';
 import { isAutoSceneImageGen } from './useSceneImagePoll';
 
+/**
+ * @param {{
+ *   user: import('../../api/types').AuthUser | null,
+ *   socketRef: { current: import('../../api/types').HikayatWebSocket | null },
+ *   activeSessionIdRef: { current: number | string | null },
+ *   safetyTimerRef: { current: ReturnType<typeof setTimeout> | null },
+ *   clearImagePoll: () => void,
+ *   pollForSceneImage: (sessionId: number | string, maxAttempts?: number) => void,
+ *   clearSafetyTimer: () => void,
+ *   armSafetyTimer: (ms?: number) => void,
+ *   recordCompletedTurnId: (turnId: string | null | undefined) => void,
+ *   completedTurnIdsRef: { current: Set<string> },
+ *   activeTurnIdRef: { current: string | null },
+ *   processingTurnRef: { current: boolean },
+ *   cancellingTurnRef: { current: boolean },
+ *   syncTurnRequestRef: { current: boolean },
+ *   setProcessingState: (next: boolean) => void,
+ *   setPendingAction: (action: any) => void,
+ *   setIsThinking?: ((thinking: boolean) => void) | null,
+ *   setCancellingTurn: (cancelling: boolean) => void,
+ *   setIsStreaming?: ((streaming: boolean) => void) | null,
+ *   setStreamingNarrative?: ((text: any) => void) | null,
+ *   setStreamingState?: ((state: any) => void) | null,
+ *   streamingStore?: import('../../api/types').StreamingStore | null,
+ *   setActionError: (err: string | null) => void,
+ *   setSession: (updater: any) => void,
+ *   setWaitingForParty: (waiting: boolean) => void,
+ *   setPartyStatus: (status: any) => void,
+ *   setLastSyncTimestamp: (ts: number) => void,
+ *   onKicked?: ((reason: string | null, sessionId: number | string) => void) | null,
+ *   onLeftSession?: ((reason: string | null, sessionId: number | string) => void) | null,
+ *   onAccountDeleted?: (() => void) | null,
+ *   onPresenceMembersChanged?: ((members: Array<Record<string, any>>) => void) | null,
+ * }} params
+ */
 export const useSessionSocket = ({
   user,
   socketRef,
@@ -19,11 +54,12 @@ export const useSessionSocket = ({
   syncTurnRequestRef,
   setProcessingState,
   setPendingAction,
-  setIsThinking,
+  setIsThinking = null,
   setCancellingTurn,
-  setIsStreaming,
-  setStreamingNarrative,
-  setStreamingState,
+  setIsStreaming = null,
+  setStreamingNarrative = null,
+  setStreamingState = null,
+  streamingStore = null,
   setActionError,
   setSession,
   setWaitingForParty,
@@ -40,6 +76,8 @@ export const useSessionSocket = ({
 
   const reconnectTimeoutRef = useRef(null);
   const hasConnectedOnceRef = useRef(false);
+  const streamingStoreRef = useRef(streamingStore);
+  streamingStoreRef.current = streamingStore;
   const onKickedRef = useRef(onKicked);
   onKickedRef.current = onKicked;
   const onLeftSessionRef = useRef(onLeftSession);
@@ -114,7 +152,7 @@ export const useSessionSocket = ({
     const tokenParam = authToken ? `&token=${encodeURIComponent(authToken)}` : '';
     const wsUrl = `${protocol}//${window.location.host}/ws/session/${sessionId}?user_id=${userId}${tokenParam}`;
 
-    const ws = new WebSocket(wsUrl);
+    const ws = /** @type {import('../../api/types').HikayatWebSocket} */ (new WebSocket(wsUrl));
     ws._sessionId = sessionId;
     ws._authToken = authToken || '';
     socketRef.current = ws;
@@ -125,16 +163,75 @@ export const useSessionSocket = ({
         (turnId && activeTurnIdRef.current && turnId !== activeTurnIdRef.current)
       );
 
+    const setStreamThinking = (val) => {
+      if (streamingStoreRef.current) {
+        streamingStoreRef.current.setIsThinking(val);
+      } else {
+        setIsThinking?.(val);
+      }
+    };
+
+    const startStreamState = (actionPayload) => {
+      if (streamingStoreRef.current) {
+        streamingStoreRef.current.startStream(actionPayload);
+      } else {
+        setIsThinking?.(false);
+        setIsStreaming?.(true);
+        setStreamingNarrative?.('');
+        setStreamingState?.({
+          action: actionPayload || null,
+          outcomeText: '',
+          nextText: '',
+        });
+      }
+    };
+
+    const appendStreamChunk = (chunkText, field) => {
+      if (streamingStoreRef.current) {
+        streamingStoreRef.current.appendChunk(chunkText, field);
+      } else {
+        setIsThinking?.(false);
+        setIsStreaming?.(true);
+        setStreamingNarrative?.((prev) => (prev || '') + chunkText);
+        setStreamingState?.((prev) => {
+          const base = prev || { action: null, outcomeText: '', nextText: '' };
+          if (field === 'next_narrative') {
+            return { ...base, nextText: base.nextText + chunkText };
+          }
+          return { ...base, outcomeText: base.outcomeText + chunkText };
+        });
+      }
+    };
+
+    const resetStreamBody = () => {
+      if (streamingStoreRef.current) {
+        streamingStoreRef.current.resetStreamText();
+      } else {
+        setIsThinking?.(false);
+        setStreamingNarrative?.('');
+        setStreamingState?.((prev) => (prev ? { ...prev, outcomeText: '', nextText: '' } : null));
+      }
+    };
+
+    const clearStreamAll = () => {
+      if (streamingStoreRef.current) {
+        streamingStoreRef.current.clearStream();
+      } else {
+        setIsThinking?.(false);
+        setIsStreaming?.(false);
+        setStreamingNarrative?.(null);
+        setStreamingState?.(null);
+      }
+    };
+
+    /** @param {import('../../api/types').WsEvent} payload */
     const applyCompletedScenePayload = (payload) => {
       if (isStaleTurnEvent(payload?.turn_id)) return;
       clearSafetyTimer();
       recordCompletedTurnId(payload?.turn_id);
       activeTurnIdRef.current = null;
-      setIsThinking(false);
       setCancellingTurn(false);
-      setIsStreaming(false);
-      setStreamingNarrative(null);
-      setStreamingState(null);
+      clearStreamAll();
       setActionError(null);
       setSession(payload.session);
       setWaitingForParty(false);
@@ -166,7 +263,7 @@ export const useSessionSocket = ({
           ) {
             if (res.session.in_flight_turn) {
               setPendingAction(res.session.in_flight_turn.action || { label: 'Resolving Action...' });
-              setIsThinking(res.session.in_flight_turn.status === 'thinking');
+              setStreamThinking(res.session.in_flight_turn.status === 'thinking');
             } else if (processingTurnRef.current && !syncTurnRequestRef.current && !cancellingTurnRef?.current) {
               clearSafetyTimer();
               setSession(prev => ({
@@ -175,11 +272,8 @@ export const useSessionSocket = ({
               }));
               setProcessingState(false);
               setPendingAction(null);
-              setIsThinking(false);
               setCancellingTurn(false);
-              setIsStreaming(false);
-              setStreamingNarrative(null);
-              setStreamingState(null);
+              clearStreamAll();
               setLastSyncTimestamp(Date.now());
               const missedErr = res.session.last_turn_error;
               if (missedErr?.error && (!activeTurnIdRef.current || missedErr.turn_id === activeTurnIdRef.current)) {
@@ -198,6 +292,7 @@ export const useSessionSocket = ({
 
     ws.onmessage = (event) => {
       if (socketRef.current !== ws) return;
+      /** @type {import('../../api/types').WsEvent} */
       let data;
       try {
         data = JSON.parse(event.data);
@@ -210,7 +305,7 @@ export const useSessionSocket = ({
         if (cancellingTurnRef?.current || isStaleTurnEvent(data?.turn_id)) return;
         setProcessingState(true);
         setWaitingForParty(false);
-        setIsThinking(true);
+        setStreamThinking(true);
         if (data.action) {
           setPendingAction(prev => prev || data.action);
         }
@@ -219,47 +314,26 @@ export const useSessionSocket = ({
         if (cancellingTurnRef?.current || isStaleTurnEvent(data?.turn_id)) return;
         setProcessingState(true);
         setWaitingForParty(false);
-        setIsThinking(false);
-        setIsStreaming(true);
-        setStreamingNarrative('');
-        setStreamingState({
-          action: data.action || null,
-          outcomeText: '',
-          nextText: '',
-        });
+        startStreamState(data.action || null);
       } else if (data.type === 'STREAM_CHUNK') {
         if (cancellingTurnRef?.current || isStaleTurnEvent(data?.turn_id)) return;
         const chunkText = data.text || '';
         const field = data.field || 'outcome_narrative';
-        setIsThinking(false);
-        setIsStreaming(true);
         armSafetyTimer(182000);
-        setStreamingNarrative(prev => (prev || '') + chunkText);
-        setStreamingState(prev => {
-          const base = prev || { action: null, outcomeText: '', nextText: '' };
-          if (field === 'next_narrative') {
-            return { ...base, nextText: base.nextText + chunkText };
-          }
-          return { ...base, outcomeText: base.outcomeText + chunkText };
-        });
+        appendStreamChunk(chunkText, field);
       } else if (data.type === 'STREAM_END' || data.type === 'NEW_SCENE') {
         if (isStaleTurnEvent(data?.turn_id)) return;
         applyCompletedScenePayload(data);
       } else if (data.type === 'STREAM_RESET') {
         if (cancellingTurnRef?.current || isStaleTurnEvent(data?.turn_id)) return;
-        setIsThinking(false);
-        setStreamingNarrative('');
-        setStreamingState(prev => (prev ? { ...prev, outcomeText: '', nextText: '' } : null));
+        resetStreamBody();
       } else if (data.type === 'STREAM_ERROR') {
         if (isStaleTurnEvent(data?.turn_id)) return;
         clearSafetyTimer();
         recordCompletedTurnId(data?.turn_id);
         activeTurnIdRef.current = null;
-        setIsThinking(false);
         setCancellingTurn(false);
-        setIsStreaming(false);
-        setStreamingNarrative(null);
-        setStreamingState(null);
+        clearStreamAll();
         setProcessingState(false);
         setPendingAction(null);
         if (data.session) {
@@ -277,11 +351,8 @@ export const useSessionSocket = ({
         clearSafetyTimer();
         recordCompletedTurnId(data?.turn_id);
         activeTurnIdRef.current = null;
-        setIsThinking(false);
         setCancellingTurn(false);
-        setIsStreaming(false);
-        setStreamingNarrative(null);
-        setStreamingState(null);
+        clearStreamAll();
         setWaitingForParty(false);
         setProcessingState(false);
         setPendingAction(null);

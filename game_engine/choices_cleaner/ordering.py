@@ -5,16 +5,15 @@ import re
 from typing import Any, Dict, Tuple
 
 import game_engine
+from .stems import MAX_SCALED_OPEN_CHOICES, truncate_choice_label
 
 
 def _sanitize_choice_labels(choices: list) -> list:
     """Strip any leaked internal tags or raw HP/MP/DC tokens from final choice labels."""
     for ch in choices:
         if isinstance(ch, dict) and isinstance(ch.get("label"), str) and ch["label"]:
-            ch["label"] = (
-                game_engine.sanitize_internal_tags_and_raw_stats(ch["label"]).strip()[:190]
-                or ch["label"]
-            )
+            sanitized = game_engine.sanitize_internal_tags_and_raw_stats(ch["label"]).strip()
+            ch["label"] = truncate_choice_label(sanitized) or ch["label"]
     return choices
 
 
@@ -150,7 +149,10 @@ def _scale_open_exploration_choices(merged_choices: list[dict], eff_npcs: list) 
         if (
             ch.get("_priority_slot")
             or ch.get("is_quest_action")
+            or ch.get("is_story_quest")
             or ch.get("is_climax_action")
+            or ch.get("_python_verified_quest")
+            or ch.get("_quest_dialogue_handoff")
             or ch.get("_npc_speak_choice")
         ):
             return True
@@ -165,19 +167,21 @@ def _scale_open_exploration_choices(merged_choices: list[dict], eff_npcs: list) 
                 return True
         return False
 
-    essential_count = sum(1 for ch in merged_choices if _is_essential_open_choice(ch))
-    max_filler = 3 if essential_count >= 3 else max(2, 5 - essential_count)
-    filler_kept = 0
-    scaled_choices: list[dict] = []
-    for ch in merged_choices:
-        if len(scaled_choices) >= 22:
-            break
+    essential_indices: list[int] = []
+    filler_indices: list[int] = []
+    for idx, ch in enumerate(merged_choices):
         if _is_essential_open_choice(ch):
-            scaled_choices.append(ch)
-        elif filler_kept < max_filler:
-            filler_kept += 1
-            scaled_choices.append(ch)
-    return scaled_choices
+            essential_indices.append(idx)
+        else:
+            filler_indices.append(idx)
+
+    essential_count = len(essential_indices)
+    max_filler = 3 if essential_count >= 3 else max(2, 5 - essential_count)
+    kept_essential = essential_indices[:MAX_SCALED_OPEN_CHOICES]
+    remaining_slots = max(0, MAX_SCALED_OPEN_CHOICES - len(kept_essential))
+    kept_filler = filler_indices[:min(max_filler, remaining_slots)]
+    kept_set = set(kept_essential) | set(kept_filler)
+    return [ch for idx, ch in enumerate(merged_choices) if idx in kept_set]
 
 
 def _append_utility_free_actions(

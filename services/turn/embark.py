@@ -9,7 +9,7 @@ import game_engine
 from content import scenario_data
 from mechanics.economy.merchant import apply_merchant_encounter_result
 from typing import Any, Callable, Dict, List, Optional
-from .models import _get_turn_service, log, logger
+from .models import _get_turn_service, active_turn_timer, log, logger
 
 async def start_adventure(
     user_id: int,
@@ -290,7 +290,13 @@ async def start_adventure(
             sq_ch1 = await adb(game_engine.ensure_story_quest_exists, session)
             sq_qid = str((sq_ch1 or {}).get("quest_id") or "")
             if sq_qid:
-                eager_task = asyncio.create_task(_run_eager_ch1_plan(sq_qid))
+                from services.task_supervisor import task_supervisor
+                with active_turn_timer(None):
+                    eager_task = task_supervisor.spawn(
+                        _run_eager_ch1_plan(sq_qid),
+                        name=f"eager_ch1_plan_{session_id}",
+                        drain_on_shutdown=False,
+                    )
                 try:
                     scene = await game_engine.generate_opening_scene(session, party)
                     eager_plan = await eager_task

@@ -1,11 +1,16 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import asyncio
+from collections import deque
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+import inspect
 import json
 import logging
-import asyncio
 from typing import Any, AsyncGenerator, Dict, Iterable, List, Optional, Tuple
-from fastapi import HTTPException, WebSocket
+from fastapi import HTTPException, Request, WebSocket
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
 import db
@@ -19,6 +24,12 @@ from mechanics.system.concurrency import (
 )
 from content import character_data as cd
 from services.crash_capture import to_json_safe as _crash_to_json_safe
+from services.idempotency import (
+    IdempotencyKeyTuple,
+    IdempotencyStore,
+    idempotency_store,
+)
+from services.task_supervisor import task_supervisor
 
 logger = logging.getLogger("hikayat-server")
 
@@ -79,35 +90,299 @@ async def ensure_realm_comms_available(
     return comms
 
 
-class ConnectionManager:
-    """WebSocket Connection Manager for Multiplayer Lobbies & Live Streaming."""
+_CRITICAL_WS_FRAME_TYPES = frozenset({
+    "STREAM_START",
+    "STREAM_RESET",
+    "TURN_COMPLETE",
+    "STREAM_END",
+    "NEW_SCENE",
+    "STREAM_ERROR",
+    "TURN_CANCELLED",
+    "KICKED",
+    "PRESENCE_UPDATE",
+})
 
-    def __init__(self):
+_TERMINAL_OR_BOUNDARY_WS_TYPES = frozenset({
+    "STREAM_START",
+    "STREAM_RESET",
+    "STREAM_END",
+    "NEW_SCENE",
+    "TURN_COMPLETE",
+    "TURN_CANCELLED",
+    "STREAM_ERROR",
+})
+
+
+class ConnectionManager:
+    """WebSocket Connection Manager with bounded per-client send queues and supervised writers."""
+
+    def __init__(
+        self,
+        *,
+        queue_maxsize: int = 64,
+        send_timeout: float = 10.0,
+        coalesce_depth_threshold: int = 32,
+    ):
         self.active_connections: Dict[int, List[Dict[str, Any]]] = {}
+        self.queue_maxsize = max(1, int(queue_maxsize))
+        self.send_timeout = max(0.05, float(send_timeout))
+        self.coalesce_depth_threshold = max(0, int(coalesce_depth_threshold))
+
+    @staticmethod
+    def _normalize_session_id(session_id: int | str) -> int | str:
+        try:
+            return int(session_id)
+        except (ValueError, TypeError):
+            return session_id
+
+    def _get_session_entries(self, clean_sid: int | str) -> List[Dict[str, Any]]:
+        conns = self.active_connections.get(clean_sid)
+        if conns is not None:
+            return conns
+        if isinstance(clean_sid, int):
+            return self.active_connections.get(str(clean_sid), [])
+        if isinstance(clean_sid, str) and clean_sid.isdigit():
+            return self.active_connections.get(int(clean_sid), [])
+        return []
+
+    def _is_entry_active(self, clean_sid: int | str, entry: Dict[str, Any]) -> bool:
+        if entry.get("closed"):
+            return False
+        return any(c is entry for c in self._get_session_entries(clean_sid))
+
+    def _schedule_close_ws(self, ws: Any, *, code: int = 1008) -> None:
+        if ws is None:
+            return
+        async def _close_coro():
+            try:
+                res = ws.close(code=int(code))
+                if inspect.isawaitable(res):
+                    await asyncio.wait_for(res, timeout=0.5)
+            except Exception:
+                pass
+
+        if not task_supervisor.is_shutting_down:
+            try:
+                task_supervisor.spawn(
+                    _close_coro(),
+                    name="ws_close_stalled",
+                    drain_on_shutdown=False,
+                )
+                return
+            except RuntimeError:
+                pass
+        try:
+            res = ws.close(code=int(code))
+            if inspect.isawaitable(res):
+                res.close()
+        except Exception:
+            pass
+
+    def _stop_entry_writer(self, entry: Dict[str, Any]) -> Optional[asyncio.Task]:
+        entry["closed"] = True
+        q = entry.get("queue")
+        if isinstance(q, deque):
+            q.clear()
+        wake = entry.get("wake")
+        if isinstance(wake, asyncio.Event):
+            wake.set()
+        task = entry.get("writer_task")
+        entry["writer_task"] = None
+        if isinstance(task, asyncio.Task) and not task.done():
+            try:
+                task.cancel()
+            except RuntimeError:
+                pass
+            return task
+        return None
+
+    def _ensure_entry_runtime(self, clean_sid: int | str, entry: Dict[str, Any]) -> None:
+        if "queue" not in entry or not isinstance(entry["queue"], deque):
+            entry["queue"] = deque()
+        if "wake" not in entry or not isinstance(entry["wake"], asyncio.Event):
+            entry["wake"] = asyncio.Event()
+        if "closed" not in entry:
+            entry["closed"] = False
+        task = entry.get("writer_task")
+        if (task is None or (isinstance(task, asyncio.Task) and task.done())) and not entry.get("closed"):
+            if not task_supervisor.is_shutting_down:
+                try:
+                    entry["writer_task"] = task_supervisor.spawn(
+                        self._ws_writer(clean_sid, entry),
+                        name=f"ws_writer_{clean_sid}_{entry.get('user_id')}",
+                        drain_on_shutdown=False,
+                    )
+                except RuntimeError:
+                    entry["writer_task"] = None
+
+    async def _ws_writer(self, clean_sid: int | str, entry: Dict[str, Any]) -> None:
+        q: deque = entry["queue"]
+        wake: asyncio.Event = entry["wake"]
+        ws = entry.get("ws")
+        try:
+            while not entry.get("closed"):
+                if not q:
+                    if not self._is_entry_active(clean_sid, entry):
+                        break
+                    wake.clear()
+                    if not q:
+                        await wake.wait()
+                    continue
+                msg = q.popleft()
+                if entry.get("closed") or ws is None:
+                    break
+                try:
+                    await asyncio.wait_for(ws.send_json(msg), timeout=self.send_timeout)
+                except asyncio.TimeoutError:
+                    logger.warning(
+                        "WebSocket send timed out after %.1fs for user %s in session %s; disconnecting stalled client.",
+                        self.send_timeout,
+                        entry.get("user_id"),
+                        clean_sid,
+                    )
+                    self._schedule_close_ws(ws, code=1008)
+                    self.disconnect(clean_sid, ws)
+                    break
+                except Exception as exc:
+                    logger.error(f"Error broadcasting to user {entry.get('user_id')}: {exc}")
+                    self.disconnect(clean_sid, ws)
+                    break
+        except asyncio.CancelledError:
+            raise
+
+    def _enqueue_frame(self, entry: Dict[str, Any], safe_message: dict) -> bool:
+        q: deque = entry["queue"]
+        wake: asyncio.Event = entry["wake"]
+        msg = dict(safe_message) if isinstance(safe_message, dict) else safe_message
+        msg_type = str(msg.get("type") or "") if isinstance(msg, dict) else ""
+
+        if msg_type == "STREAM_CHUNK" and isinstance(msg, dict):
+            field = msg.get("field")
+            turn_id = msg.get("turn_id")
+            chunk_text = str(msg.get("text") or "")
+
+            def _same_turn(item_obj: dict[str, Any]) -> bool:
+                return item_obj.get("turn_id") == turn_id
+
+            if (
+                q
+                and isinstance(q[-1], dict)
+                and q[-1].get("type") == "STREAM_CHUNK"
+                and q[-1].get("field") == field
+                and _same_turn(q[-1])
+            ):
+                q[-1]["text"] = str(q[-1].get("text") or "") + chunk_text
+                wake.set()
+                return True
+            if len(q) > self.coalesce_depth_threshold or len(q) >= self.queue_maxsize:
+                for idx in range(len(q) - 1, -1, -1):
+                    item = q[idx]
+                    if not isinstance(item, dict):
+                        continue
+                    itype = item.get("type")
+                    if itype in _TERMINAL_OR_BOUNDARY_WS_TYPES:
+                        break
+                    if itype == "STREAM_CHUNK":
+                        if item.get("field") != field or not _same_turn(item):
+                            break
+                        item["text"] = str(item.get("text") or "") + chunk_text
+                        wake.set()
+                        return True
+
+        if len(q) >= self.queue_maxsize:
+            if msg_type in _CRITICAL_WS_FRAME_TYPES:
+                # 1. Shed coalescible prose chunks first.
+                retained = [
+                    item
+                    for item in q
+                    if not (isinstance(item, dict) and item.get("type") == "STREAM_CHUNK")
+                ]
+                q.clear()
+                q.extend(retained)
+                # 2. If still full, shed non-critical control/heartbeat/thinking frames.
+                if len(q) >= self.queue_maxsize:
+                    retained = [
+                        item
+                        for item in q
+                        if isinstance(item, dict) and item.get("type") in _CRITICAL_WS_FRAME_TYPES
+                    ]
+                    q.clear()
+                    q.extend(retained)
+                # 3. If still full, supersede older PRESENCE_UPDATE snapshots.
+                if len(q) >= self.queue_maxsize:
+                    latest_presence_idx = None
+                    if msg_type != "PRESENCE_UPDATE":
+                        for idx, item in enumerate(q):
+                            if isinstance(item, dict) and item.get("type") == "PRESENCE_UPDATE":
+                                latest_presence_idx = idx
+                    retained = [
+                        item
+                        for idx, item in enumerate(q)
+                        if not (isinstance(item, dict) and item.get("type") == "PRESENCE_UPDATE")
+                        or idx == latest_presence_idx
+                    ]
+                    q.clear()
+                    q.extend(retained)
+            if len(q) >= self.queue_maxsize:
+                return False
+
+        q.append(msg)
+        wake.set()
+        return True
 
     async def connect(self, session_id: int, user_id: int, websocket: WebSocket):
         await websocket.accept()
-        try:
-            clean_sid = int(session_id)
-        except (ValueError, TypeError):
-            clean_sid = session_id
+        clean_sid = self._normalize_session_id(session_id)
         if clean_sid not in self.active_connections:
             self.active_connections[clean_sid] = []
-        self.active_connections[clean_sid].append({"ws": websocket, "user_id": user_id})
+        entry: Dict[str, Any] = {
+            "ws": websocket,
+            "user_id": user_id,
+            "queue": deque(),
+            "wake": asyncio.Event(),
+            "closed": False,
+            "writer_task": None,
+        }
+        self.active_connections[clean_sid].append(entry)
+        self._ensure_entry_runtime(clean_sid, entry)
         logger.info(f"User {user_id} connected to WebSocket session {clean_sid}")
         await self.broadcast_presence(clean_sid)
 
     def disconnect(self, session_id: int, websocket: WebSocket):
-        try:
-            clean_sid = int(session_id)
-        except (ValueError, TypeError):
-            clean_sid = session_id
-        if clean_sid in self.active_connections:
-            self.active_connections[clean_sid] = [
-                c for c in self.active_connections[clean_sid] if c["ws"] != websocket
-            ]
-            if not self.active_connections[clean_sid]:
-                del self.active_connections[clean_sid]
+        clean_sid = self._normalize_session_id(session_id)
+        removed: List[Dict[str, Any]] = []
+        keys_to_check = [clean_sid]
+        if isinstance(clean_sid, int):
+            keys_to_check.append(str(clean_sid))
+        elif isinstance(clean_sid, str) and clean_sid.isdigit():
+            keys_to_check.append(int(clean_sid))
+        for k in keys_to_check:
+            conns = self.active_connections.get(k)
+            if not conns:
+                continue
+            kept = []
+            for c in conns:
+                if c.get("ws") == websocket:
+                    removed.append(c)
+                else:
+                    kept.append(c)
+            if kept:
+                self.active_connections[k] = kept
+            else:
+                self.active_connections.pop(k, None)
+        for entry in removed:
+            self._stop_entry_writer(entry)
+
+    def reset(self) -> None:
+        """Stop all active writer tasks and clear tracked connections for clean test teardown."""
+        all_entries = [
+            entry
+            for conns in list(self.active_connections.values())
+            for entry in conns
+        ]
+        self.active_connections.clear()
+        for entry in all_entries:
+            self._stop_entry_writer(entry)
 
     async def disconnect_user(
         self,
@@ -119,10 +394,7 @@ class ConnectionManager:
         close_code: int = 4003,
     ) -> int:
         """Send a terminal frame to all sockets owned by `user_id` in `session_id` and close them."""
-        try:
-            clean_sid = int(session_id)
-        except (ValueError, TypeError):
-            clean_sid = session_id
+        clean_sid = self._normalize_session_id(session_id)
         target_uid = int(user_id)
         conns = self.active_connections.get(clean_sid)
         if conns is None and isinstance(clean_sid, int):
@@ -158,27 +430,30 @@ class ConnectionManager:
             }
         )
         for entry in removed:
+            writer_task = self._stop_entry_writer(entry)
+            if writer_task is not None:
+                try:
+                    await asyncio.wait_for(asyncio.gather(writer_task, return_exceptions=True), timeout=0.5)
+                except Exception:
+                    pass
             ws = entry.get("ws")
             if ws is None:
                 continue
             lock = entry.setdefault("lock", asyncio.Lock())
             async with lock:
                 try:
-                    await ws.send_json(payload)
+                    await asyncio.wait_for(ws.send_json(payload), timeout=self.send_timeout)
                 except Exception:
                     pass
                 try:
-                    await ws.close(code=int(close_code))
+                    await asyncio.wait_for(ws.close(code=int(close_code)), timeout=0.5)
                 except Exception:
                     pass
         return len(removed)
 
     async def broadcast_presence(self, session_id: int):
-        try:
-            clean_sid = int(session_id)
-        except (ValueError, TypeError):
-            clean_sid = session_id
-        if clean_sid not in self.active_connections:
+        clean_sid = self._normalize_session_id(session_id)
+        if not self._get_session_entries(clean_sid):
             return
         def _load_presence_bundle() -> tuple[list, dict[int, dict]]:
             with db.ReadUnitOfWork():
@@ -197,7 +472,7 @@ class ConnectionManager:
                 return sess_members, sess_chars
 
         members, chars_by_uid = await adb(_load_presence_bundle)
-        conns = list(self.active_connections.get(clean_sid) or [])
+        conns = list(self._get_session_entries(clean_sid))
         if not conns:
             return
         connected_uids = [c["user_id"] for c in conns]
@@ -220,52 +495,46 @@ class ConnectionManager:
         await self.broadcast(clean_sid, payload)
 
     async def broadcast(self, session_id: int, message: dict):
-        try:
-            clean_sid = int(session_id)
-        except (ValueError, TypeError):
-            clean_sid = session_id
-        conns = self.active_connections.get(clean_sid, [])
-        if not conns and isinstance(clean_sid, int):
-            conns = self.active_connections.get(str(clean_sid), [])
-        elif not conns and isinstance(clean_sid, str) and clean_sid.isdigit():
-            conns = self.active_connections.get(int(clean_sid), [])
+        clean_sid = self._normalize_session_id(session_id)
+        conns = list(self._get_session_entries(clean_sid))
         if not conns:
             return
         safe_message = _to_json_safe(message)
-        async def _safe_send(conn):
-            lock = conn.setdefault("lock", asyncio.Lock())
-            async with lock:
-                try:
-                    await conn["ws"].send_json(safe_message)
-                except Exception as e:
-                    logger.error(f"Error broadcasting to user {conn['user_id']}: {e}")
-                    self.disconnect(clean_sid, conn["ws"])
+        stalled: List[Dict[str, Any]] = []
+        for entry in conns:
+            if entry.get("closed"):
+                continue
+            self._ensure_entry_runtime(clean_sid, entry)
+            if not self._enqueue_frame(entry, safe_message):
+                stalled.append(entry)
 
-        await asyncio.gather(*[_safe_send(c) for c in list(conns)], return_exceptions=True)
+        for entry in stalled:
+            ws = entry.get("ws")
+            logger.warning(
+                "WebSocket send queue overflow (maxsize=%d) for user %s in session %s; evicting stalled client.",
+                self.queue_maxsize,
+                entry.get("user_id"),
+                clean_sid,
+            )
+            self._schedule_close_ws(ws, code=1008)
+            self.disconnect(clean_sid, ws)
+
+        await asyncio.sleep(0)
 
     async def send_personal(self, session_id: int, websocket: WebSocket, message: dict) -> None:
-        """Send a serialized JSON message to a single socket under its connection lock."""
-        try:
-            clean_sid = int(session_id)
-        except (ValueError, TypeError):
-            clean_sid = session_id
-        conns = self.active_connections.get(clean_sid, [])
-        if not conns and isinstance(clean_sid, int):
-            conns = self.active_connections.get(str(clean_sid), [])
-        elif not conns and isinstance(clean_sid, str) and clean_sid.isdigit():
-            conns = self.active_connections.get(int(clean_sid), [])
-        target = next((c for c in list(conns) if c.get("ws") is websocket), None)
+        """Send a serialized JSON message to a single socket via its bounded send queue."""
+        clean_sid = self._normalize_session_id(session_id)
+        conns = list(self._get_session_entries(clean_sid))
+        target = next((c for c in conns if c.get("ws") is websocket), None)
         safe_message = _to_json_safe(message)
         if target is None:
-            await websocket.send_json(safe_message)
+            await asyncio.wait_for(websocket.send_json(safe_message), timeout=self.send_timeout)
             return
-        lock = target.setdefault("lock", asyncio.Lock())
-        async with lock:
-            try:
-                await websocket.send_json(safe_message)
-            except Exception as e:
-                logger.error(f"Error sending personal WS frame to user {target.get('user_id')}: {e}")
-                self.disconnect(clean_sid, target["ws"])
+        self._ensure_entry_runtime(clean_sid, target)
+        if not self._enqueue_frame(target, safe_message):
+            self._schedule_close_ws(websocket, code=1008)
+            self.disconnect(clean_sid, websocket)
+        await asyncio.sleep(0)
 
 
 manager = ConnectionManager()
@@ -294,10 +563,308 @@ def serializable_action(action: dict) -> dict:
     """Returns a deep copy of the action dict safe for json.dumps (no raw dataclass objects at any depth)."""
     if not isinstance(action, dict):
         return {}
-    return _to_json_safe(action)
+    safe = _to_json_safe(action)
+    if (
+        isinstance(safe, dict)
+        and isinstance(safe.get("check"), dict)
+        and isinstance(safe.get("check_breakdown"), dict)
+        and "breakdown" not in safe["check"]
+    ):
+        safe["check"]["breakdown"] = dict(safe["check_breakdown"])
+    return safe
 
 
 _serializable_action = serializable_action
+
+
+@dataclass
+class IdempotencyHandle:
+    """Handle passed to mutation executors so async 202 jobs can hand off completion."""
+
+    store: IdempotencyStore
+    key: IdempotencyKeyTuple
+    handed_off: bool = False
+    evicted: bool = False
+
+    def record_accepted(self, status_code: int, body: Any) -> None:
+        self.handed_off = True
+        self.store.record_accepted(self.key, status_code, body)
+
+    def complete(self, status_code: int, body: Any) -> None:
+        self.store.complete(self.key, status_code, body)
+
+    def evict(self) -> None:
+        self.evicted = True
+        self.store.evict(self.key)
+
+
+def extract_idempotency_key(request: Request | None) -> Optional[str]:
+    """Extract an optional trimmed `Idempotency-Key` header (validated by `IdempotencyStore`)."""
+    if request is None:
+        return None
+    headers = getattr(request, "headers", None)
+    if headers is None or not hasattr(headers, "get"):
+        return None
+    raw = headers.get("idempotency-key")
+    if raw is None:
+        return None
+    val = str(raw).strip()
+    return val or None
+
+
+async def run_idempotent_mutation(
+    request: Request | None,
+    canonical_user_id: int,
+    route_key: str,
+    executor: Callable[[Optional[IdempotencyHandle]], Awaitable[Any]],
+    *,
+    method: str = "POST",
+    payload: Any = None,
+) -> Any:
+    """Deduplicate mutations keyed by `(canonical_user_id, method, route_key, Idempotency-Key)`."""
+    raw_key = extract_idempotency_key(request)
+    if raw_key is None:
+        return await executor(None)
+
+    payload_hash: Optional[str] = None
+    if payload is not None:
+        try:
+            payload_bytes = json.dumps(
+                _to_json_safe(payload),
+                sort_keys=True,
+                separators=(",", ":"),
+                ensure_ascii=False,
+            ).encode("utf-8")
+            qs = str(getattr(getattr(request, "url", None), "query", "") or "") if request is not None else ""
+            payload_hash = IdempotencyStore.hash_payload(payload_bytes, query_string=qs)
+        except Exception:
+            payload_hash = None
+    elif request is not None:
+        body_fn = getattr(request, "body", None)
+        if callable(body_fn):
+            try:
+                raw_body = await body_fn()
+                qs = str(getattr(getattr(request, "url", None), "query", "") or "")
+                payload_hash = IdempotencyStore.hash_payload(raw_body, query_string=qs)
+            except Exception:
+                payload_hash = None
+
+    try:
+        state, entry = idempotency_store.begin(
+            int(canonical_user_id),
+            method,
+            route_key,
+            raw_key,
+            payload_hash=payload_hash,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if state == "mismatch":
+        raise HTTPException(
+            status_code=422,
+            detail="Idempotency-Key was already used with a different request payload.",
+        )
+    if state == "replay":
+        return JSONResponse(
+            status_code=int(entry.status_code or 200),
+            content=entry.body,
+            headers={"X-Idempotency-Replayed": "true"},
+        )
+    if state == "in_flight":
+        if entry.accepted_response is not None:
+            acc_status, acc_body = entry.accepted_response
+            return JSONResponse(
+                status_code=int(acc_status),
+                content=acc_body,
+                headers={"X-Idempotency-Replayed": "true"},
+            )
+        raise HTTPException(
+            status_code=409,
+            detail="A request with this Idempotency-Key is already in progress.",
+        )
+
+    handle = IdempotencyHandle(store=idempotency_store, key=entry.key)
+    try:
+        result = await executor(handle)
+        if handle.handed_off or handle.evicted:
+            return result
+        if isinstance(result, JSONResponse):
+            status_code = int(result.status_code)
+            try:
+                json_body = json.loads(result.body.decode("utf-8"))
+            except Exception:
+                json_body = {}
+        else:
+            status_code = 200
+            json_body = _to_json_safe(result)
+        if status_code >= 400:
+            handle.evict()
+        else:
+            handle.complete(status_code, json_body)
+        return result
+    except HTTPException:
+        handle.evict()
+        raise
+    except BaseException:
+        handle.evict()
+        raise
+
+
+_VALID_ACTION_LENSES = frozenset({"quest", "social", "room", "travel", "general"})
+
+
+def infer_choice_action_lens(choice: dict[str, Any]) -> str:
+    """Deterministically classify a non-combat choice into a UI action lens."""
+    if not isinstance(choice, dict):
+        return "general"
+
+    lbl = str(choice.get("label") or choice.get("text") or choice.get("action") or "").strip()
+    lbl_low = lbl.lower()
+    intent_low = str(choice.get("intent") or "").strip().lower()
+    sub_intent_low = str(choice.get("sub_intent") or "").strip().lower()
+    quest_icon = str(choice.get("quest_icon") or "").strip()
+    skill_emoji = str(choice.get("skill_emoji") or "").strip()
+    qid = str(choice.get("quest_id") or "").strip()
+
+    is_board_browse = any(
+        b in lbl_low
+        for b in ("contract board", "notice board", "bounty board", "bulletin board", "quest board")
+    )
+    if (
+        choice.get("is_quest_action")
+        or choice.get("is_story_quest")
+        or choice.get("is_climax_action")
+        or choice.get("_python_verified_quest")
+        or choice.get("_quest_dialogue_handoff")
+        or choice.get("_active_quest_inquiry")
+        or choice.get("clue_pair_ids")
+        or choice.get("incursion_action")
+        or choice.get("site_action")
+        or quest_icon in ("⚡", "⭐", "🎯", "💌")
+        or sub_intent_low == "deduce_clues"
+        or intent_low in ("investigate_clue", "anomalous_incursion_action", "anomalous_site_action")
+        or (bool(qid) and not is_board_browse)
+    ):
+        return "quest"
+
+    if (
+        choice.get("target_prop_slug")
+        or choice.get("prop_action")
+        or choice.get("_tactical_cover_choice")
+        or choice.get("pickup_item_name")
+        or choice.get("_access_barrier")
+        or sub_intent_low in ("pickup_item", "step_out_cover", "hide", "search_prop", "move_to_prop", "redress")
+        or intent_low in ("area_scout", "stealth_covert", "rest_sleep")
+        or any(
+            kw in lbl_low
+            for kw in (
+                "pick up ",
+                "search ",
+                "inspect ",
+                "examine ",
+                "take cover",
+                "step out",
+                "look around",
+                "observe ",
+                "redress",
+                "put down what you are carrying",
+                "sleep ",
+                "camp ",
+                "rest ",
+                "lockpick",
+                "pick the lock",
+            )
+        )
+    ):
+        return "room"
+
+    if (
+        intent_low in ("movement", "fast_travel")
+        or bool(choice.get("target_node_id"))
+        or bool(choice.get("target_location"))
+        or bool(choice.get("target_realm_id"))
+        or skill_emoji == "🚶"
+        or any(
+            kw in lbl_low
+            for kw in (
+                "travel ",
+                "head to ",
+                "head toward ",
+                "head for ",
+                "walk to ",
+                "walk toward ",
+                "go to ",
+                "return to ",
+                "step through",
+                "enter the",
+                "leave the",
+                "depart ",
+                "journey ",
+                "udaj się",
+                "idź do",
+                "pergi ke",
+                "menuju ke",
+                "前往",
+                "去往",
+                "gehe zu",
+                "gehe nach",
+                "reise ",
+            )
+        )
+    ):
+        return "travel"
+
+    if (
+        choice.get("_npc_speak_choice")
+        or choice.get("target_npc")
+        or choice.get("ends_dialogue")
+        or choice.get("dismisses_npc")
+        or choice.get("_pinned_dialogue_exit")
+        or choice.get("_privacy_nudge")
+        or choice.get("is_privacy_nudge")
+        or choice.get("_convince_stay")
+        or choice.get("_intimate_scene_choice")
+        or intent_low
+        in (
+            "dialogue_init",
+            "dialogue_turn",
+            "dialogue_exit",
+            "dialogue",
+            "social_interaction",
+            "flirt",
+            "gift_offer",
+            "phone_contact_exchange",
+            "party_recruit",
+            "join_activity",
+            "epistemic_containment",
+        )
+        or any(
+            kw in lbl_low
+            for kw in (
+                "speak with",
+                "talk to",
+                "talk with",
+                "ask ",
+                "greet ",
+                "chat ",
+                "flirt",
+                "compliment",
+                "tease",
+                "banter",
+                "comfort ",
+                "reassure ",
+                "confront ",
+                "negotiate",
+                "excuse yourself",
+                "say goodbye",
+                "inquire about",
+            )
+        )
+    ):
+        return "social"
+
+    return "general"
 
 
 def enrich_choices_with_odds(
@@ -309,7 +876,7 @@ def enrich_choices_with_odds(
     user_settings: dict | None = None,
     inv: list | None = None,
 ) -> list:
-    """Enriches scene choices with calculated success_pct, chance, and action icons."""
+    """Enriches scene choices with calculated success_pct, chance, odds_breakdown, action_lens, and action icons."""
     from game_engine import (
         get_choice_quest_icon as _get_choice_quest_icon,
         get_choice_skill_emoji as _get_choice_skill_emoji,
@@ -328,6 +895,14 @@ def enrich_choices_with_odds(
     if inv is None and char and choices and isinstance(session, dict):
         inv = db.get_inventory(user_id, char=char) or []
 
+    luck_val = 1
+    if isinstance(char, dict):
+        luck_col = db.STAT_COLUMN.get("LUK", "luk")
+        try:
+            luck_val = int(char.get(luck_col, char.get("luk", 1)) or 1)
+        except (TypeError, ValueError):
+            luck_val = 1
+
     enriched = []
     for c in (choices or []):
         if not isinstance(c, dict):
@@ -342,8 +917,10 @@ def enrich_choices_with_odds(
 
         if char:
             stat_val = char.get(db.STAT_COLUMN.get(stat, "str_"), 1)
-            if stat in ("NONE", "FREE", "ITEM") or req_int <= 0:
+            is_free_choice = stat in ("NONE", "FREE", "ITEM") or req_int <= 0
+            if is_free_choice:
                 pct = 100
+                choice_copy.pop("odds_breakdown", None)
             else:
                 stealth_pct = (
                     compute_choice_stealth_odds(
@@ -356,12 +933,32 @@ def enrich_choices_with_odds(
                     if isinstance(session, dict) and check_mode in ("off", "", None)
                     else None
                 )
-                if stealth_pct is not None:
+                is_stealth_odds = stealth_pct is not None
+                if is_stealth_odds:
                     pct = int(stealth_pct)
-                    stat_val = char.get("agi_", stat_val)
+                    agi_col = db.STAT_COLUMN.get("AGI", "agi")
+                    stat_val = char.get(agi_col, char.get("agi_", stat_val))
                 else:
                     rate = skill_check.success_chance(stat_val, req_int, check_mode=check_mode)
                     pct = int(round(rate))
+
+                crit_succ_pct, crit_fail_pct = skill_check.compute_effective_crit_slivers(
+                    pct, luck_val, check_mode=check_mode
+                )
+                try:
+                    stat_num = int(stat_val or 0)
+                except (TypeError, ValueError):
+                    stat_num = 0
+                choice_copy["odds_breakdown"] = {
+                    "stat": "AGI" if is_stealth_odds else stat,
+                    "stat_value": stat_num,
+                    "requirement": req_int,
+                    "chance": pct,
+                    "crit_success_pct": round(float(crit_succ_pct), 1),
+                    "crit_fail_pct": round(float(crit_fail_pct), 1),
+                    "is_stealth": is_stealth_odds,
+                    "stealth_pct": int(stealth_pct) if is_stealth_odds else None,
+                }
             choice_copy["success_pct"] = pct
             choice_copy["chance"] = pct
             choice_copy["stat_val"] = stat_val
@@ -369,6 +966,12 @@ def enrich_choices_with_odds(
         choice_copy["quest_icon"] = _get_choice_quest_icon(choice_copy)
         choice_copy["skill_emoji"] = _get_choice_skill_emoji(choice_copy)
         choice_copy["emoji"] = _get_choice_emoji(choice_copy)
+        existing_lens = str(choice_copy.get("action_lens") or "").strip().lower()
+        choice_copy["action_lens"] = (
+            existing_lens
+            if existing_lens in _VALID_ACTION_LENSES
+            else infer_choice_action_lens(choice_copy)
+        )
         enriched.append(choice_copy)
     return enriched
 
@@ -733,6 +1336,7 @@ class ActionRequest(BaseModel):
     target_user_id: Optional[int] = None
     use_mode: Optional[str] = None
     async_ws: Optional[bool] = False
+    autosave_periodic: Optional[bool] = True
 
 
 class ToggleStealthRequest(BaseModel):
@@ -756,6 +1360,7 @@ class RetryAdventureRequest(BaseModel):
     session_id: int
     user_id: Optional[int] = None
     async_ws: Optional[bool] = False
+    autosave_periodic: Optional[bool] = True
 
 
 class CancelTurnRequest(BaseModel):

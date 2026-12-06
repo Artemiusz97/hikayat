@@ -20,6 +20,7 @@ export function usePhoneSocialControllers({
   onRefreshInventory,
   onRefreshCodex,
   commsOffline = false,
+  turnBusy = false,
   t,
 }) {
   const {
@@ -434,7 +435,7 @@ export function usePhoneSocialControllers({
 
   const handleSendDm = async (e) => {
     e.preventDefault();
-    if (!dmInput.trim() || !activeChatNpc || sendingChat) return;
+    if (!dmInput.trim() || !activeChatNpc || sendingChat || turnBusy) return;
     const text = dmInput.trim();
     setDmInput('');
     setDmOutcomeBanner(null);
@@ -452,7 +453,7 @@ export function usePhoneSocialControllers({
   };
 
   const handleInstantIntentSend = async (intentId) => {
-    if (!activeChatNpc || sendingChat) return;
+    if (!activeChatNpc || sendingChat || turnBusy) return;
     setSelectedIntent(intentId);
     setDmOutcomeBanner(null);
     try {

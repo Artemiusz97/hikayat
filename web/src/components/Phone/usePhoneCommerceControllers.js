@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { apiCall } from '../../api/client';
+import { apiCall, createIdempotencyKey } from '../../api/client';
 
 export function usePhoneCommerceControllers({
   isOpen,
@@ -136,6 +136,7 @@ export function usePhoneCommerceControllers({
     try {
       const data = await apiCall('/api/merchant/buy', {
         method: 'POST',
+        idempotencyKey: createIdempotencyKey(),
         body: JSON.stringify({
           user_id: user.user_id,
           session_id: reqSid,
@@ -406,6 +407,7 @@ export function usePhoneCommerceControllers({
     try {
       const res = await apiCall(`/api/realty/${session.id}/purchase`, {
         method: 'POST',
+        idempotencyKey: createIdempotencyKey(),
         body: JSON.stringify({ user_id: user?.user_id, property_id: propertyId }),
       });
       setRealtyData(res);

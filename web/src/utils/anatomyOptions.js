@@ -257,6 +257,7 @@ export const rollClientBuild = (race = '', gender = '') => {
       ? { Slim: 1.4, Average: 1.25, Athletic: 1.0, Voluptuous: 0.95, Stocky: 0.25, Chubby: 0.15 }
       : { Average: 1.0, Slim: 1.0, Athletic: 0.95, Muscular: 0.6, Voluptuous: 0.6, Stocky: 0.35, Chubby: 0.15 };
 
+  /** @type {Record<string, number>} */
   const pWeights = {};
   for (const p of allowed) {
     pWeights[p] = baseWeights[p] ?? 0.5;
@@ -466,6 +467,7 @@ export const rollClientAssetTexture = (isMale = false, sizeTier = 'average', rac
   if (allowed.length === 0) return isMale ? 'Firm' : 'Supple';
 
   const tier = String(sizeTier || 'average').trim().toLowerCase();
+  /** @type {Record<string, number>} */
   const weights = {};
   for (const item of allowed) weights[item] = 1.0;
 
@@ -741,6 +743,7 @@ export const rollClientRearTexture = (sizeTier = 'average', race = '', physique 
   if (allowed.length === 0) return 'Supple';
 
   const tier = String(sizeTier || 'average').trim().toLowerCase();
+  /** @type {Record<string, number>} */
   const weights = {};
   for (const item of allowed) weights[item] = 1.0;
 

@@ -1,104 +1,118 @@
-import { useState } from 'react';
+import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PlayCircle, Square, Volume2 } from 'lucide-react';
 import SceneImageCard from './SceneImageCard';
+import CheckBreakdownPopover from './CheckBreakdownPopover';
+import EntityQuickPeekPopover from './EntityQuickPeekPopover';
+import { splitHighlightedSegments, tokenizeProseParagraph } from '../../utils/proseEntityLinker';
+import { extractSpeakableTurnText } from '../../utils/speechNarrator';
 
-export const PronounTooltip = ({ charName, charRole, children }) => {
-  const [isOpen, setIsOpen] = useState(false);
-
-  return (
-    <span
-      className="relative inline-block group"
-      onClick={(e) => {
-        e.stopPropagation();
-        setIsOpen((prev) => !prev);
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          e.stopPropagation();
-          setIsOpen((prev) => !prev);
-        } else if (e.key === 'Escape' && isOpen) {
-          e.preventDefault();
-          e.stopPropagation();
-          setIsOpen(false);
-        }
-      }}
-      onMouseLeave={() => setIsOpen(false)}
-      tabIndex={0}
-      role="button"
-      aria-expanded={isOpen}
-      aria-label={`Refers to ${charName}`}
-    >
-      <span className="border-b border-dotted border-fantasy-accent/60 text-fantasy-accent/95 hover:text-fantasy-accent hover:border-solid hover:bg-fantasy-accent/15 rounded px-0.5 cursor-pointer transition-all duration-150 font-medium select-none">
-        {children}
-      </span>
-
-      {/* Tooltip Popup */}
-      <span
-        className={`pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-50 flex-col items-center px-2.5 py-1.5 rounded-lg bg-neutral-900/95 border border-fantasy-accent/50 text-xs shadow-2xl backdrop-blur-md whitespace-nowrap transition-all duration-150 ${
-          isOpen ? 'flex' : 'hidden group-hover:flex'
-        }`}
-      >
-        <span className="font-bold text-fantasy-accent text-[12px] leading-tight flex items-center gap-1.5 font-sans">
-          <span className="text-[13px]">👤</span>
-          <span>{charName}</span>
-        </span>
-        {charRole && (
-          <span className="text-[10px] text-gray-300/90 font-sans tracking-tight mt-0.5">
-            {charRole}
-          </span>
-        )}
-        <span className="absolute top-full left-1/2 -translate-x-1/2 -mt-[1px] border-solid border-t-neutral-900/95 border-t-[5px] border-x-transparent border-x-[5px] border-b-0" />
-      </span>
-    </span>
+export const renderHighlightedText = (text, highlightQuery = '') => {
+  const str = String(text ?? '');
+  if (!str || !String(highlightQuery || '').trim()) {
+    return str;
+  }
+  const segments = splitHighlightedSegments(str, highlightQuery);
+  return segments.map((seg, idx) =>
+    seg.matched ? (
+      <mark key={idx} className="bg-fantasy-accent/35 text-amber-100 rounded px-0.5">
+        {seg.text}
+      </mark>
+    ) : (
+      <Fragment key={idx}>{seg.text}</Fragment>
+    )
   );
 };
 
-export const parseNarrativeWithPronounRefs = (paragraph) => {
-  if (!paragraph || !paragraph.includes('<ref')) {
+export const PronounTooltip = ({ charName, charRole, children, entity = null, onEntityJump = null }) => {
+  const resolvedEntity = entity || {
+    type: 'npc',
+    name: charName,
+    key: String(charName || '').toLowerCase(),
+    presence: 'elsewhere',
+    subtitle: charRole || '',
+    snippet: '',
+  };
+  return (
+    <EntityQuickPeekPopover
+      entity={resolvedEntity}
+      isRefPronoun
+      refRole={charRole}
+      onEntityJump={onEntityJump}
+    >
+      {children}
+    </EntityQuickPeekPopover>
+  );
+};
+
+export const parseNarrativeWithPronounRefs = (paragraph, options = {}) => {
+  if (!paragraph || typeof paragraph !== 'string') {
     return paragraph;
   }
 
-  const regex = /<ref\s+char="([^"]+)"(?:\s+role="([^"]*)")?>([\s\S]*?)<\/ref>/gi;
-  const elements = [];
-  let lastIndex = 0;
-  let match;
+  const {
+    entityIndex = null,
+    proseEntityLinks = true,
+    onEntityJump = null,
+    highlightQuery = '',
+  } = options || {};
 
-  while ((match = regex.exec(paragraph)) !== null) {
-    const matchStart = match.index;
-    const matchEnd = regex.lastIndex;
+  const hasRef = paragraph.includes('<ref');
+  const hasAutoIndex = Boolean(proseEntityLinks && entityIndex?.matcherRegex);
+  const hasHighlight = Boolean(String(highlightQuery || '').trim());
 
-    if (matchStart > lastIndex) {
-      elements.push(paragraph.substring(lastIndex, matchStart));
+  if (!hasRef && !hasAutoIndex && !hasHighlight) {
+    return paragraph;
+  }
+
+  const tokens = tokenizeProseParagraph(paragraph, entityIndex, {
+    enabled: Boolean(proseEntityLinks),
+  });
+
+  if (tokens.length === 1 && tokens[0].type === 'text' && !hasHighlight) {
+    return paragraph;
+  }
+
+  return tokens.map((tok, idx) => {
+    if (tok.type === 'ref') {
+      return (
+        <EntityQuickPeekPopover
+          key={`ref-${idx}-${tok.charName}`}
+          entity={tok.entity}
+          isRefPronoun
+          refRole={tok.charRole}
+          onEntityJump={onEntityJump}
+        >
+          {renderHighlightedText(tok.text, highlightQuery)}
+        </EntityQuickPeekPopover>
+      );
     }
-
-    const charName = match[1];
-    const charRole = match[2] || '';
-    const pronounText = match[3];
-    const key = `ref-${matchStart}-${charName}`;
-
-    elements.push(
-      <PronounTooltip key={key} charName={charName} charRole={charRole}>
-        {pronounText}
-      </PronounTooltip>
+    if (tok.type === 'entity') {
+      return (
+        <EntityQuickPeekPopover
+          key={`ent-${idx}-${tok.entity?.key || tok.text}`}
+          entity={tok.entity}
+          isRefPronoun={false}
+          onEntityJump={onEntityJump}
+        >
+          {renderHighlightedText(tok.text, highlightQuery)}
+        </EntityQuickPeekPopover>
+      );
+    }
+    return (
+      <Fragment key={`txt-${idx}`}>
+        {renderHighlightedText(tok.text, highlightQuery)}
+      </Fragment>
     );
-
-    lastIndex = matchEnd;
-  }
-
-  if (lastIndex < paragraph.length) {
-    elements.push(paragraph.substring(lastIndex));
-  }
-
-  return elements;
+  });
 };
 
-export const formatNarrative = (text) => {
+export const formatNarrative = (text, options = {}) => {
   if (!text) return null;
   return text.split('\n').map((para, idx) => (
     para.trim() ? (
       <p key={idx} className="mb-2.5 last:mb-0 leading-relaxed">
-        {parseNarrativeWithPronounRefs(para)}
+        {parseNarrativeWithPronounRefs(para, options)}
       </p>
     ) : null
   ));
@@ -181,14 +195,88 @@ const HistoryCard = ({
   imageGenMode = 1,
   onRerollImage = null,
   isRerollingImage = false,
+  showPercentages = true,
+  rollRevealAnimation = true,
+  animateRollReveal = false,
+  entityIndex = null,
+  proseEntityLinks = true,
+  onEntityJump = null,
+  highlightQuery = '',
+  speechSupported = false,
+  isSpeakingThisTurn = false,
+  onToggleReadAloud = null,
+  onPlayAllFromHere = null,
 }) => {
   const { t } = useTranslation();
   if (!entry) return null;
 
+  const canSpeak = Boolean(
+    speechSupported && onToggleReadAloud && extractSpeakableTurnText(entry)
+  );
+  const readAloudControls = canSpeak ? (
+    <div className="inline-flex items-center gap-1 shrink-0">
+      <button
+        type="button"
+        onClick={onToggleReadAloud}
+        aria-label={
+          isSpeakingThisTurn
+            ? t('tts.stop_turn', 'Stop Reading')
+            : t('tts.read_turn', 'Read Aloud')
+        }
+        aria-pressed={isSpeakingThisTurn}
+        title={
+          isSpeakingThisTurn
+            ? t('tts.stop_turn', 'Stop Reading')
+            : t('tts.read_turn', 'Read Aloud')
+        }
+        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-semibold transition-colors cursor-pointer shrink-0 ${
+          isSpeakingThisTurn
+            ? 'bg-fantasy-accent/25 text-fantasy-accent border-fantasy-accent/60'
+            : 'bg-white/5 text-gray-300 border-white/10 hover:text-fantasy-accent hover:border-fantasy-accent/40'
+        }`}
+      >
+        {isSpeakingThisTurn ? (
+          <Square size={10} className="fill-current" />
+        ) : (
+          <Volume2 size={11} />
+        )}
+        <span className="hidden sm:inline">
+          {isSpeakingThisTurn
+            ? t('tts.stop_short', 'Stop')
+            : t('tts.listen_short', 'Listen')}
+        </span>
+      </button>
+      {onPlayAllFromHere && (
+        <button
+          type="button"
+          onClick={onPlayAllFromHere}
+          aria-label={t('tts.play_from_here', 'Play All from Here')}
+          title={t('tts.play_from_here', 'Play All from Here')}
+          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-white/10 bg-white/5 text-[10px] font-semibold text-gray-300 hover:text-fantasy-accent hover:border-fantasy-accent/40 transition-colors cursor-pointer shrink-0"
+        >
+          <PlayCircle size={10} />
+          <span className="hidden md:inline">
+            {t('tts.play_from_here_short', 'Play All')}
+          </span>
+        </button>
+      )}
+    </div>
+  ) : null;
+
+  const narrativeOptions = {
+    entityIndex,
+    proseEntityLinks,
+    onEntityJump,
+    highlightQuery,
+  };
+
   if (typeof entry === 'string') {
     return (
       <div className="mb-5 text-gray-100 font-serif text-[13.5px] sm:text-sm md:text-lg tracking-wide">
-        {formatNarrative(entry)}
+        {readAloudControls && (
+          <div className="flex justify-end mb-1.5">{readAloudControls}</div>
+        )}
+        {formatNarrative(entry, narrativeOptions)}
       </div>
     );
   }
@@ -200,10 +288,19 @@ const HistoryCard = ({
     const showTitle = Boolean(title && title !== prevSceneTitle);
     return (
       <div className="mb-6">
-        {showTitle && (
-          <h2 className="hk-scene-title font-rpg text-xl md:text-2xl text-fantasy-accent mb-3 pb-1.5">
-            {title}
-          </h2>
+        {(showTitle || readAloudControls) && (
+          <div
+            className={`flex items-center gap-2 ${
+              showTitle ? 'hk-scene-title mb-3 pb-1.5 justify-between' : 'mb-2 justify-end'
+            }`}
+          >
+            {showTitle && (
+              <h2 className="font-rpg text-xl md:text-2xl text-fantasy-accent min-w-0">
+                {renderHighlightedText(title, highlightQuery)}
+              </h2>
+            )}
+            {readAloudControls}
+          </div>
         )}
         <SceneImageCard
           imageUrl={sceneImageUrl}
@@ -214,7 +311,7 @@ const HistoryCard = ({
           isRerolling={isRerollingImage}
         />
         <div className="text-gray-100 font-serif text-[13.5px] sm:text-sm md:text-lg tracking-wide">
-          {formatNarrative(sceneText)}
+          {formatNarrative(sceneText, narrativeOptions)}
         </div>
       </div>
     );
@@ -226,10 +323,17 @@ const HistoryCard = ({
   }
 
   const rawCheck = entry?.check || outcome?.check || outcome?.skill_check || {};
+  const checkBreakdown =
+    entry?.check_breakdown ||
+    rawCheck?.breakdown ||
+    outcome?.check_breakdown ||
+    null;
   const checkTier = entry?.tier || entry?.check_tier || outcome?.check_tier || rawCheck.check_tier || rawCheck.tier || null;
   const tierLabel = entry?.tier_label || outcome?.tier_label || rawCheck.tier_label || checkTier || null;
   const checkChance = entry?.chance ?? outcome?.chance ?? rawCheck.chance ?? rawCheck.success_pct ?? null;
   const checkStat = entry?.stat || outcome?.stat || rawCheck.stat || null;
+  const checkReq = entry?.requirement ?? outcome?.requirement ?? rawCheck.requirement ?? null;
+  const checkRoll = entry?.roll ?? outcome?.roll ?? rawCheck.roll ?? null;
   const actionLabel = entry?.label || entry?.summary || null;
 
   const outcomeNarrative = (
@@ -269,9 +373,29 @@ const HistoryCard = ({
   };
   const displayTierText = getLocalizedTierText().toUpperCase();
   const chanceSuffix =
-    checkChance !== null && checkChance !== undefined && checkStat !== 'NONE' && checkStat !== 'FREE'
+    showPercentages &&
+    checkChance !== null &&
+    checkChance !== undefined &&
+    checkStat !== 'NONE' &&
+    checkStat !== 'FREE'
       ? ` (${Math.round(Number(checkChance))}%)`
       : '';
+
+  const badgeInner = (
+    <>
+      <span>{theme.icon}</span>
+      <span>{displayStatPrefix}{displayTierText}{chanceSuffix}</span>
+    </>
+  );
+
+  const legacyCheck = {
+    stat: checkStat,
+    chance: checkChance,
+    tier: checkTier || theme.key,
+    tier_label: tierLabel || displayTierText,
+    requirement: checkReq,
+    roll: checkRoll,
+  };
 
   return (
     <div className="mb-7 md:mb-8">
@@ -279,19 +403,34 @@ const HistoryCard = ({
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 pt-2 border-t border-white/5">
         <div className="flex items-center gap-2 min-w-0 text-xs text-gray-400/90 italic">
           <span className="text-fantasy-accent/70 not-italic font-mono text-[11px]">▸</span>
-          <span className="truncate pr-1">{actionLabel || t('history.action_resolved')}</span>
+          <span className="truncate pr-1">
+            {renderHighlightedText(actionLabel || t('history.action_resolved'), highlightQuery)}
+          </span>
         </div>
 
-        <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[10px] font-mono font-bold uppercase tracking-wider shrink-0 ${theme.badgeClass}`}>
-          <span>{theme.icon}</span>
-          <span>{displayStatPrefix}{displayTierText}{chanceSuffix}</span>
-        </span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {readAloudControls}
+          {theme.key === 'free' ? (
+            <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[10px] font-mono font-bold uppercase tracking-wider shrink-0 ${theme.badgeClass}`}>
+              {badgeInner}
+            </span>
+          ) : (
+            <CheckBreakdownPopover
+              breakdown={checkBreakdown}
+              legacyCheck={legacyCheck}
+              theme={theme}
+              badgeContent={badgeInner}
+              shouldAnimateSweep={Boolean(animateRollReveal && rollRevealAnimation && showPercentages)}
+              showPercentages={showPercentages}
+            />
+          )}
+        </div>
       </div>
 
       {/* Result Narration (colored by check outcome tier, seamless typography) */}
       {outcomeNarrative && (
         <div className={`border-l-2 ${theme.accentBorderClass} pl-3.5 md:pl-4 py-0.5 font-serif text-[13.5px] sm:text-sm md:text-lg tracking-wide ${theme.textClass}`}>
-          {formatNarrative(outcomeNarrative)}
+          {formatNarrative(outcomeNarrative, narrativeOptions)}
         </div>
       )}
 
@@ -300,7 +439,7 @@ const HistoryCard = ({
         <div className="mt-4 md:mt-5">
           {showSceneTitle && (
             <h2 className="hk-scene-title font-rpg text-lg md:text-2xl text-fantasy-accent mb-3 md:mb-3.5 pb-1.5 md:pb-2">
-              {entrySceneTitle}
+              {renderHighlightedText(entrySceneTitle, highlightQuery)}
             </h2>
           )}
           <SceneImageCard
@@ -312,7 +451,7 @@ const HistoryCard = ({
             isRerolling={isRerollingImage}
           />
           <div className="text-gray-100 font-serif text-[13.5px] sm:text-sm md:text-lg tracking-wide">
-            {formatNarrative(nextNarrative)}
+            {formatNarrative(nextNarrative, narrativeOptions)}
           </div>
         </div>
       )}

@@ -54,6 +54,7 @@ const PhoneDmsApp = ({
   onSelectPhoto,
   onGenerateMediaPhoto,
   commsOffline = false,
+  turnBusy = false,
   supportsSpiritRelay = false,
   spiritRelayStaticActive = false,
   spiritRelayStaticNote = '',
@@ -65,7 +66,8 @@ const PhoneDmsApp = ({
   const activeHasSpiritRelay = Boolean(
     supportsSpiritRelay && !isDispatchThread && activeContactEntry?.spirit_relay_unlocked
   );
-  const dmComposerDisabled = commsOffline && !activeHasSpiritRelay;
+  const realmOfflineBlocked = commsOffline && !activeHasSpiritRelay;
+  const dmComposerDisabled = realmOfflineBlocked || Boolean(turnBusy);
 
   return (
     <div className="flex-1 flex flex-col h-full min-h-0">
@@ -583,7 +585,13 @@ const PhoneDmsApp = ({
                   value={dmInput}
                   onChange={(e) => onChangeDmInput(e.target.value)}
                   disabled={sendingChat || dmComposerDisabled}
-                  placeholder={dmComposerDisabled ? t('phone.no_signal_banner', 'No Signal — Isolated Realm') : `Custom message to ${activeDisplayTitle}...`}
+                  placeholder={
+                    realmOfflineBlocked
+                      ? t('phone.no_signal_banner', 'No Signal — Isolated Realm')
+                      : turnBusy
+                        ? t('phone.dms.turn_in_progress', 'Waiting for scene turn to finish...')
+                        : `Custom message to ${activeDisplayTitle}...`
+                  }
                   className="flex-1 bg-neutral-900 border border-neutral-800 focus:border-cyan-500 rounded-xl px-3.5 py-2.5 text-xs text-gray-200 placeholder-gray-500 focus:outline-none disabled:opacity-50 transition-colors"
                 />
                 <button

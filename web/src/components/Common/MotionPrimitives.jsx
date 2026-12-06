@@ -17,6 +17,8 @@ export const isTopEscapeLayer = (token) =>
   _escapeLayerStack.length > 0 &&
   _escapeLayerStack[_escapeLayerStack.length - 1] === token;
 
+export const hasActiveEscapeLayer = () => _escapeLayerStack.length > 0;
+
 const LazyChunkFallback = ({ onRetry }) => {
   const { t } = useTranslation();
   return (

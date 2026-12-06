@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import re
 import time
 import uuid
 import db
@@ -12,14 +14,24 @@ from fastapi import (
     HTTPException,
     Request,
 )
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from db import adb
 from content.scenario_data import get_scenario_display_name
 from services.examine_service import invalidate_examine_cache
+from services.storybook_export import (
+    build_epub_bytes,
+    build_storybook_filename,
+    load_save_slot_chronicle_payload,
+    load_session_chronicle_payload,
+)
 from services.turn_service import TurnService
 from ...security import (
     check_auth_rate_limit,
+    check_llm_rate_limit,
+    extract_actor_token,
+    extract_verified_token_claims,
     is_local_or_tailscale_origin,
+    is_strict_auth_context,
     verify_optional_strict_actor,
     verify_session_participant,
     verify_user_access,
@@ -37,6 +49,7 @@ from ...deps import (
     distributed_adventure_lock,
     logger,
     manager,
+    run_idempotent_mutation,
 )
 from .in_flight import (
     _IN_FLIGHT_START_TASKS,
@@ -262,7 +275,7 @@ async def _execute_start_adventure_locked(
             raise HTTPException(status_code=404, detail=str(e))
         except PermissionError as e:
             raise HTTPException(status_code=403, detail=str(e))
-        except ValueError as e:
+        except (ValueError, OverflowError) as e:
             raise HTTPException(status_code=400, detail=str(e))
         except RuntimeError as e:
             raise HTTPException(status_code=500, detail=str(e))
@@ -300,6 +313,13 @@ async def start_adventure(req: StartAdventureRequest, request: Request = None):
     """Starts a new adventure session (Solo or Multiplayer) and generates the opening scene."""
     await verify_user_access(request, req.user_id)
     canonical_id = await adb(db.resolve_canonical_user_id, req.user_id)
+    check_llm_rate_limit(
+        request,
+        canonical_id,
+        bucket="turn",
+        capacity=4.0,
+        refill_per_sec=0.2,
+    )
     pre_char = None
     if req.character_id is not None:
         pre_char = await adb(db.get_character_by_id, int(req.character_id))
@@ -597,31 +617,205 @@ async def end_adventure(req: EndAdventureRequest, request: Request = None):
     return {"success": True, "session_id": req.session_id}
 
 
+MAX_SAVE_IMPORT_BYTES = 15 * 1024 * 1024
+_HEADER_SAFE_SLUG_RE = re.compile(r"[^a-z0-9]+")
+
+
+def _build_safe_download_filename(raw_title: Optional[str], suffix: str) -> str:
+    slug = _HEADER_SAFE_SLUG_RE.sub("-", str(raw_title or "hikayat-save").lower()).strip("-")[:56] or "hikayat-save"
+    return f"{slug}{suffix}"
+
+
+@router.get("/api/saves/export/{user_id}")
+async def export_save_bundle(user_id: int, slot_name: Optional[str] = None, request: Request = None):
+    """Exports a portable `.hikayat.json` save bundle for a named slot or the active session."""
+    await verify_user_access(request, user_id)
+    try:
+        bundle = await adb(db.export_adventure_save_bundle, user_id, slot_name=slot_name)
+    except ValueError as e:
+        msg = str(e)
+        status = 404 if "not found" in msg.lower() else 400
+        raise HTTPException(status_code=status, detail=msg)
+    fname = _build_safe_download_filename(bundle.get("slot_name") or bundle.get("scenario"), ".hikayat.json")
+    return JSONResponse(
+        content=bundle,
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
+
+
+@router.post("/api/saves/import")
+async def import_save_bundle(request: Request):
+    """Validates and imports a portable `.hikayat.json` save bundle (capped at 15 MB)."""
+    pre_token = extract_actor_token(request)
+    if pre_token is not None:
+        if extract_verified_token_claims(pre_token) is None:
+            raise HTTPException(status_code=401, detail="Authentication required or invalid actor token.")
+    elif is_strict_auth_context(request):
+        raise HTTPException(status_code=401, detail="Authentication required or invalid actor token.")
+
+    raw_cl = request.headers.get("content-length")
+    if raw_cl is not None:
+        try:
+            if int(raw_cl) > MAX_SAVE_IMPORT_BYTES:
+                raise HTTPException(status_code=413, detail="Save bundle exceeds the 15 MB import limit.")
+        except ValueError:
+            pass
+
+    chunks: list[bytes] = []
+    total_bytes = 0
+    async for chunk in request.stream():
+        if not chunk:
+            continue
+        total_bytes += len(chunk)
+        if total_bytes > MAX_SAVE_IMPORT_BYTES:
+            raise HTTPException(status_code=413, detail="Save bundle exceeds the 15 MB import limit.")
+        chunks.append(chunk)
+
+    try:
+        payload = json.loads(b"".join(chunks).decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise HTTPException(status_code=400, detail="Invalid JSON payload.")
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Expected a JSON object payload.")
+
+    raw_uid = payload.get("user_id")
+    if isinstance(raw_uid, bool) or raw_uid is None:
+        raise HTTPException(status_code=400, detail="user_id is required.")
+    try:
+        req_user_id = int(raw_uid)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Invalid user_id.")
+
+    bundle = payload.get("bundle")
+    if not isinstance(bundle, dict):
+        raise HTTPException(status_code=400, detail="bundle object is required.")
+    slot_name = payload.get("slot_name")
+    if slot_name is not None and not isinstance(slot_name, str):
+        raise HTTPException(status_code=400, detail="slot_name must be a string.")
+    create_new_char = bool(payload.get("create_new_character", False))
+
+    eff_uid = await verify_user_access(request, req_user_id)
+    active_sid = await adb(db.get_active_session_id_for_user, eff_uid)
+    async with distributed_adventure_lock(eff_uid, active_sid):
+        try:
+            res = await adb(
+                db.import_adventure_save_bundle,
+                eff_uid,
+                bundle,
+                slot_name=slot_name,
+                create_new_character=create_new_char,
+            )
+            return {"success": True, **res}
+        except (ValueError, OverflowError) as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/api/saves/{user_id}/{slot_name}/export/epub")
+async def export_save_slot_epub(
+    user_id: int,
+    slot_name: str,
+    include_images: bool = True,
+    request: Request = None,
+):
+    """Exports an EPUB3 storybook built from a saved adventure checkpoint."""
+    await verify_user_access(request, user_id)
+    try:
+        payload = await adb(load_save_slot_chronicle_payload, user_id, slot_name)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    epub_bytes = await adb(build_epub_bytes, payload, include_images=bool(include_images))
+    filename = build_storybook_filename(payload, ".epub")
+    return Response(
+        content=epub_bytes,
+        media_type="application/epub+zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/api/saves/{user_id}/{slot_name}/chronicle")
+async def get_save_slot_chronicle(user_id: int, slot_name: str, request: Request = None):
+    """Returns a sanitized chronicle payload for a saved slot so Markdown/HTML can be exported client-side."""
+    await verify_user_access(request, user_id)
+    try:
+        payload = await adb(load_save_slot_chronicle_payload, user_id, slot_name)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return {
+        "success": True,
+        "chronicle": payload,
+        "session": payload,
+        "character": payload.get("character"),
+        "tapestry": payload.get("tapestry"),
+    }
+
+
+@router.get("/api/adventure/{session_id}/export/epub")
+async def export_adventure_epub(
+    session_id: int,
+    include_images: bool = True,
+    request: Request = None,
+):
+    """Exports an EPUB3 storybook for a live adventure session."""
+    _, eff_uid = await verify_session_participant(request, session_id)
+    try:
+        payload = await adb(load_session_chronicle_payload, session_id, eff_uid)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    epub_bytes = await adb(build_epub_bytes, payload, include_images=bool(include_images))
+    filename = build_storybook_filename(payload, ".epub")
+    return Response(
+        content=epub_bytes,
+        media_type="application/epub+zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
 @router.get("/api/saves/{user_id}")
 async def list_saves(user_id: int, request: Request = None):
     """Lists all adventure save slots for the user's active character."""
     await verify_user_access(request, user_id)
     saves = await adb(db.list_adventure_saves, user_id)
     enriched_saves = []
+    manual_count = 0
+    autosave_count = 0
     for s in saves:
         sd = dict(s)
         if sd.get("scenario"):
             sd["scenario_display_name"] = get_scenario_display_name(sd["scenario"])
+        if sd.get("is_autosave"):
+            autosave_count += 1
+        else:
+            manual_count += 1
         enriched_saves.append(sd)
-    return {"saves": enriched_saves}
+    return {
+        "saves": enriched_saves,
+        "manual_count": manual_count,
+        "autosave_count": autosave_count,
+        "manual_limit": db.MAX_SAVE_SLOTS_PER_CHAR,
+        "autosave_limit": db.MAX_AUTOSAVE_SLOTS_PER_CHAR,
+    }
 
 
 @router.post("/api/saves/save")
 async def save_slot(req: SaveSlotRequest, request: Request = None):
     """Creates or overwrites a named adventure checkpoint save slot."""
-    await verify_user_access(request, req.user_id)
-    active_sid = await adb(db.get_active_session_id_for_user, req.user_id)
-    async with distributed_adventure_lock(req.user_id, active_sid):
-        try:
-            res = await adb(db.save_adventure_slot, req.user_id, req.slot_name, overwrite=req.overwrite)
-            return res
-        except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e))
+    canonical_uid = await verify_user_access(request, req.user_id)
+
+    async def _exec(_handle=None):
+        active_sid = await adb(db.get_active_session_id_for_user, req.user_id)
+        async with distributed_adventure_lock(req.user_id, active_sid):
+            try:
+                res = await adb(db.save_adventure_slot, req.user_id, req.slot_name, overwrite=req.overwrite)
+                return res
+            except (ValueError, OverflowError) as e:
+                raise HTTPException(status_code=400, detail=str(e))
+
+    return await run_idempotent_mutation(
+        request,
+        canonical_uid,
+        "/api/saves/save",
+        _exec,
+    )
 
 
 @router.post("/api/saves/load")

@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { apiCall } from '../api/client';
+import { useStreamingStore } from '../context/StreamingContext';
 import { isValidSessionId } from '../utils/session';
 import { useSceneImagePoll } from './session/useSceneImagePoll';
 import { useTurnTransport } from './session/useTurnTransport';
@@ -62,6 +63,7 @@ export const useGameSession = (user, character) => {
   const userId = user?.user_id;
   const activeCharacterId = character?.id;
   const prevUserIdRef = useRef(userId);
+  const streamingStore = useStreamingStore();
 
   const {
     clearImagePoll,
@@ -74,17 +76,14 @@ export const useGameSession = (user, character) => {
     processingTurn,
     pendingAction,
     setPendingAction,
-    isStreaming,
     setIsStreaming,
-    isThinking,
     setIsThinking,
     cancellingTurn,
     setCancellingTurn,
     cancellingTurnRef,
-    streamingNarrative,
     setStreamingNarrative,
-    streamingState,
     setStreamingState,
+    clearStream,
     safetyTimerRef,
     turnAbortControllerRef,
     syncTurnRequestRef,
@@ -109,6 +108,7 @@ export const useGameSession = (user, character) => {
     setActionError,
     pollForSceneImage,
     socketRef,
+    streamingStore,
   });
 
   const tearDownActiveSession = useCallback((notice = null) => {
@@ -133,10 +133,7 @@ export const useGameSession = (user, character) => {
     activeTurnIdRef.current = null;
     setProcessingState(false);
     setPendingAction(null);
-    setIsStreaming(false);
-    setIsThinking(false);
-    setStreamingNarrative(null);
-    setStreamingState(null);
+    clearStream();
     setCancellingTurn(false);
     setWaitingForParty(false);
     setPartyStatus(null);
@@ -156,10 +153,7 @@ export const useGameSession = (user, character) => {
     activeTurnIdRef,
     setProcessingState,
     setPendingAction,
-    setIsStreaming,
-    setIsThinking,
-    setStreamingNarrative,
-    setStreamingState,
+    clearStream,
     setCancellingTurn,
     setWaitingForParty,
     setPartyStatus,
@@ -245,6 +239,7 @@ export const useGameSession = (user, character) => {
     setIsStreaming,
     setStreamingNarrative,
     setStreamingState,
+    streamingStore,
     setActionError,
     setSession,
     setWaitingForParty,
@@ -262,10 +257,7 @@ export const useGameSession = (user, character) => {
     activeTurnIdRef.current = null;
     setProcessingState(false);
     setPendingAction(null);
-    setIsStreaming(false);
-    setIsThinking(false);
-    setStreamingNarrative(null);
-    setStreamingState(null);
+    clearStream();
     setCancellingTurn(false);
     setWaitingForParty(false);
     setPartyStatus(null);
@@ -276,10 +268,7 @@ export const useGameSession = (user, character) => {
     activeTurnIdRef,
     setProcessingState,
     setPendingAction,
-    setIsStreaming,
-    setIsThinking,
-    setStreamingNarrative,
-    setStreamingState,
+    clearStream,
     setCancellingTurn,
     setWaitingForParty,
     setPartyStatus,
@@ -338,11 +327,8 @@ export const useGameSession = (user, character) => {
           clearSafetyTimer();
           setProcessingState(false);
           setPendingAction(null);
-          setIsThinking(false);
           setCancellingTurn(false);
-          setIsStreaming(false);
-          setStreamingNarrative(null);
-          setStreamingState(null);
+          clearStream();
         }
         connectWebSocket(data.session.id);
       } else {
@@ -387,9 +373,7 @@ export const useGameSession = (user, character) => {
     setPendingAction,
     setIsThinking,
     setCancellingTurn,
-    setIsStreaming,
-    setStreamingNarrative,
-    setStreamingState,
+    clearStream,
   ]);
   fetchActiveSessionRef.current = fetchActiveSession;
 
@@ -784,6 +768,37 @@ export const useGameSession = (user, character) => {
     setPausedOnDashboard(false);
   }, []);
 
+  const replaceLoadedSession = useCallback(
+    (loadedSession) => {
+      if (!loadedSession) return;
+      turnGenerationRef.current += 1;
+      if (fetchSessionAbortRef.current) {
+        try {
+          fetchSessionAbortRef.current.abort();
+        } catch {}
+        fetchSessionAbortRef.current = null;
+      }
+      if (turnAbortControllerRef.current) {
+        try {
+          turnAbortControllerRef.current.abort();
+        } catch {}
+        turnAbortControllerRef.current = null;
+      }
+      syncTurnRequestRef.current = false;
+      clearImagePoll();
+      resetTransientTurnState();
+      setSessionNotice(null);
+      setSession(loadedSession);
+    },
+    [
+      turnGenerationRef,
+      turnAbortControllerRef,
+      syncTurnRequestRef,
+      clearImagePoll,
+      resetTransientTurnState,
+    ]
+  );
+
   const resumeSessionSlot = useCallback(async (sessionObj) => {
     if (!sessionObj?.id || !user?.user_id) return null;
     const resumeGen = ++turnGenerationRef.current;
@@ -946,17 +961,15 @@ export const useGameSession = (user, character) => {
   const refreshSession = useCallback(() => fetchActiveSession({ silent: true }), [fetchActiveSession]);
 
   return {
+    streamingStore,
     session,
     setSession,
+    replaceLoadedSession,
     pausedOnDashboard,
     loading,
     processingTurn,
     pendingAction,
-    isStreaming,
-    isThinking,
     cancellingTurn,
-    streamingNarrative,
-    streamingState,
     waitingForParty,
     partyStatus,
     lastSyncTimestamp,

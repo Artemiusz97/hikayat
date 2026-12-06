@@ -1,29 +1,27 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import HistoryCard, {
-  formatNarrative,
-  getOutcomeTierTheme,
-} from './HistoryCard';
+import { useStreamingSelector } from '../../context/StreamingContext';
+import HistoryCard, { formatNarrative } from './HistoryCard';
+import LiveStreamingSection from './LiveStreamingSection';
 import SceneImageCard from './SceneImageCard';
 import {
-  Feather,
   Heart,
   History,
+  PlayCircle,
   Skull,
-  Sparkles,
   Square,
   Swords,
+  Volume2,
 } from 'lucide-react';
-import { MotionButton } from '../Common/MotionPrimitives';
 
 const StoryFeed = ({
   history,
   currentScene,
-  isStreaming,
-  isThinking = false,
+  isStreaming = undefined,
+  isThinking = undefined,
   cancellingTurn = false,
-  streamingNarrative,
-  streamingState,
+  streamingNarrative = undefined,
+  streamingState = undefined,
   selectedCombatTarget,
   onSelectCombatTarget,
   showEnemyHp = true,
@@ -35,15 +33,42 @@ const StoryFeed = ({
   onCancelTurn = null,
   onRerollImage = null,
   rerollingImage = false,
+  showPercentages = true,
+  rollRevealAnimation = true,
+  entityIndex = null,
+  proseEntityLinks = true,
+  onEntityJump = null,
+  speakingTurnId = null,
+  speechSupported = false,
+  onToggleReadAloudTurn = null,
+  onPlayAllFromStory = null,
+  onStopSpeech = null,
 }) => {
   const { t } = useTranslation();
   const scrollContainerRef = useRef(null);
   const latestTurnRef = useRef(null);
   const shouldStickToBottomRef = useRef(true);
   const prevSessionIdRef = useRef(currentScene?.id);
+  const prevProcessingRef = useRef(Boolean(processing));
   const hasInitialScrolledRef = useRef(false);
 
   const histList = Array.isArray(history) ? history : [];
+  const seenHistCountRef = useRef(histList.length);
+  const seenRollSessionIdRef = useRef(currentScene?.id);
+  const [newlyArrivedIdx, setNewlyArrivedIdx] = useState(-1);
+
+  useEffect(() => {
+    if (seenRollSessionIdRef.current !== currentScene?.id) {
+      seenRollSessionIdRef.current = currentScene?.id;
+      seenHistCountRef.current = histList.length;
+      setNewlyArrivedIdx(-1);
+      return;
+    }
+    if (histList.length > seenHistCountRef.current) {
+      setNewlyArrivedIdx(histList.length - 1);
+    }
+    seenHistCountRef.current = histList.length;
+  }, [currentScene?.id, histList.length]);
   const lastHist = histList.length > 0 ? histList[histList.length - 1] : null;
   const lastHistNextNar = (
     lastHist?.next_narrative ||
@@ -64,7 +89,10 @@ const StoryFeed = ({
     isSceneOnly && histList.length > 0
       ? [{ entry: histList[histList.length - 1], idx: histList.length - 1 }]
       : histList.map((entry, idx) => ({ entry, idx }));
-  const isProcessingOrStreaming = Boolean(processing || isStreaming);
+  const storeIsStreaming = useStreamingSelector((s) => s.isStreaming);
+  const effectiveIsStreaming =
+    isStreaming !== undefined ? Boolean(isStreaming) : storeIsStreaming;
+  const isProcessingOrStreaming = Boolean(processing || effectiveIsStreaming);
 
   const handleScroll = () => {
     const el = scrollContainerRef.current;
@@ -78,9 +106,16 @@ const StoryFeed = ({
     const isInstant =
       !hasInitialScrolledRef.current ||
       prevSessionIdRef.current !== currentScene?.id;
+    const startedProcessing = Boolean(processing) && !prevProcessingRef.current;
     prevSessionIdRef.current = currentScene?.id;
+    prevProcessingRef.current = Boolean(processing);
     hasInitialScrolledRef.current = true;
-    shouldStickToBottomRef.current = true;
+
+    if (isInstant || startedProcessing) {
+      shouldStickToBottomRef.current = true;
+    } else if (!shouldStickToBottomRef.current) {
+      return undefined;
+    }
 
     const rafId = requestAnimationFrame(() => {
       const el = scrollContainerRef.current;
@@ -107,57 +142,12 @@ const StoryFeed = ({
     return () => cancelAnimationFrame(rafId);
   }, [currentScene?.id, histList.length, currentNar, processing, readingMode]);
 
-  // Follow live streamed prose chunks unless the user scrolled up to re-read earlier turns
-  useEffect(() => {
-    if (
-      isStreaming &&
-      shouldStickToBottomRef.current &&
-      scrollContainerRef.current
-    ) {
-      scrollContainerRef.current.scrollTop =
-        scrollContainerRef.current.scrollHeight;
-    }
-  }, [
-    isStreaming,
-    streamingNarrative,
-    streamingState?.outcomeText,
-    streamingState?.nextText,
-  ]);
-
   const rawMonsters =
     currentScene?.nearby_enemies || currentScene?.monsters || [];
   const activeMonsters = Array.isArray(rawMonsters)
     ? rawMonsters.filter((m) => m && m.name)
     : [];
   const conversationLock = currentScene?.conversation_lock;
-
-  const streamAction = streamingState?.action || null;
-  const streamOutcomeText = streamingState?.outcomeText || '';
-  const streamNextText = streamingState?.nextText || '';
-  const streamTheme = getOutcomeTierTheme(
-    streamAction?.tier || streamAction?.check?.tier,
-    streamAction?.check?.tier_label || streamAction?.tier_label,
-    streamAction?.stat
-  );
-  const streamStat = streamAction?.stat;
-  const streamStatPrefix =
-    streamStat && streamStat !== 'NONE' && streamStat !== 'FREE'
-      ? `${streamStat} • `
-      : '';
-  const streamTierLabel = (
-    streamAction?.check?.tier_label ||
-    streamAction?.tier_label ||
-    streamTheme.defaultLabel
-  ).toUpperCase();
-  const streamChance =
-    streamAction?.check?.chance ?? streamAction?.rate ?? null;
-  const streamChanceSuffix =
-    streamChance !== null &&
-    streamChance !== undefined &&
-    streamStat !== 'NONE' &&
-    streamStat !== 'FREE'
-      ? ` (${Math.round(Number(streamChance))}%)`
-      : '';
 
   return (
     <div className="flex flex-col flex-auto min-h-0 max-h-full w-full min-w-0 relative z-10">
@@ -497,21 +487,44 @@ const StoryFeed = ({
         className="flex-auto min-h-0 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] custom-scrollbar px-5 sm:px-7 py-5"
       >
         <div className="max-w-[70ch] mx-auto relative">
-          {priorTurnCount > 0 && onOpenHistory && (
-            <div className="mb-3 flex justify-center">
-              <button
-                type="button"
-                onClick={onOpenHistory}
-                className="hk-chip inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gray-500/15 hover:bg-fantasy-accent/15 border border-fantasy-border/40 hover:border-fantasy-accent/50 text-xs text-gray-300 hover:text-fantasy-accent transition-colors cursor-pointer"
-              >
-                <History size={12} />
-                <span>
-                  {t('history.view_earlier', {
-                    count: priorTurnCount,
-                    defaultValue: `View Turn History (${priorTurnCount} earlier)`,
-                  })}
-                </span>
-              </button>
+          {((priorTurnCount > 0 && onOpenHistory) || (speechSupported && visibleEntries.length > 0 && onPlayAllFromStory)) && (
+            <div className="mb-3 flex flex-wrap items-center justify-center gap-2">
+              {priorTurnCount > 0 && onOpenHistory && (
+                <button
+                  type="button"
+                  onClick={onOpenHistory}
+                  className="hk-chip inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gray-500/15 hover:bg-fantasy-accent/15 border border-fantasy-border/40 hover:border-fantasy-accent/50 text-xs text-gray-300 hover:text-fantasy-accent transition-colors cursor-pointer"
+                >
+                  <History size={12} />
+                  <span>
+                    {t('history.view_earlier', {
+                      count: priorTurnCount,
+                      defaultValue: `View Turn History (${priorTurnCount} earlier)`,
+                    })}
+                  </span>
+                </button>
+              )}
+              {speechSupported && visibleEntries.length > 0 && onPlayAllFromStory && (
+                speakingTurnId ? (
+                  <button
+                    type="button"
+                    onClick={() => onStopSpeech?.()}
+                    className="hk-chip inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-fantasy-accent/20 border border-fantasy-accent/60 text-xs text-fantasy-accent transition-colors cursor-pointer"
+                  >
+                    <Square size={10} className="fill-current" />
+                    <span>{t('tts.stop_reading', 'Stop Reading')}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onPlayAllFromStory(visibleEntries, 0)}
+                    className="hk-chip inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gray-500/15 hover:bg-fantasy-accent/15 border border-fantasy-border/40 hover:border-fantasy-accent/50 text-xs text-gray-300 hover:text-fantasy-accent transition-colors cursor-pointer"
+                  >
+                    <PlayCircle size={12} />
+                    <span>{t('tts.play_from_here', 'Play All from Here')}</span>
+                  </button>
+                )
+              )}
             </div>
           )}
 
@@ -533,8 +546,14 @@ const StoryFeed = ({
               isLast &&
               !isProcessingOrStreaming &&
               (!currentNar || isCurrentSceneAlreadyInHistory);
+            const isOffscreenCandidate = idx < histList.length - 3;
+            const turnKey = `feed-${currentScene?.id ?? 's'}:${idx}`;
             return (
-              <div key={idx} ref={isLatestBlock ? latestTurnRef : undefined}>
+              <div
+                key={idx}
+                ref={isLatestBlock ? latestTurnRef : undefined}
+                className={isOffscreenCandidate ? 'hk-history-card-offscreen' : undefined}
+              >
                 <HistoryCard
                   entry={entry}
                   prevSceneTitle={prevTitle}
@@ -543,6 +562,17 @@ const StoryFeed = ({
                   imageGenMode={currentScene?.image_gen_enabled ?? 1}
                   onRerollImage={onRerollImage}
                   isRerollingImage={rerollingImage}
+                  showPercentages={showPercentages}
+                  rollRevealAnimation={rollRevealAnimation}
+                  animateRollReveal={idx === newlyArrivedIdx}
+                  entityIndex={entityIndex}
+                  proseEntityLinks={proseEntityLinks}
+                  onEntityJump={onEntityJump}
+                  speechSupported={speechSupported}
+                  isSpeakingThisTurn={Boolean(speakingTurnId && speakingTurnId === turnKey)}
+                  onToggleReadAloud={
+                    onToggleReadAloudTurn ? () => onToggleReadAloudTurn(entry, turnKey) : null
+                  }
                 />
               </div>
             );
@@ -554,9 +584,44 @@ const StoryFeed = ({
               ref={!isProcessingOrStreaming ? latestTurnRef : undefined}
               className="mb-6 md:mb-8"
             >
-              <h2 className="hk-scene-title font-rpg text-xl md:text-2xl text-fantasy-accent mb-3 md:mb-4 pb-2">
-                {currentScene.scene_title || 'Adventure'}
-              </h2>
+              <div className="hk-scene-title flex items-center justify-between gap-2 mb-3 md:mb-4 pb-2">
+                <h2 className="font-rpg text-xl md:text-2xl text-fantasy-accent min-w-0">
+                  {currentScene.scene_title || 'Adventure'}
+                </h2>
+                {speechSupported && onToggleReadAloudTurn && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onToggleReadAloudTurn(
+                        { type: 'scene', narrative: currentNar },
+                        `feed-open-${currentScene?.id ?? 's'}`
+                      )
+                    }
+                    aria-label={
+                      speakingTurnId === `feed-open-${currentScene?.id ?? 's'}`
+                        ? t('tts.stop_turn', 'Stop Reading')
+                        : t('tts.read_turn', 'Read Aloud')
+                    }
+                    aria-pressed={speakingTurnId === `feed-open-${currentScene?.id ?? 's'}`}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-semibold transition-colors cursor-pointer shrink-0 ${
+                      speakingTurnId === `feed-open-${currentScene?.id ?? 's'}`
+                        ? 'bg-fantasy-accent/25 text-fantasy-accent border-fantasy-accent/60'
+                        : 'bg-white/5 text-gray-300 border-white/10 hover:text-fantasy-accent hover:border-fantasy-accent/40'
+                    }`}
+                  >
+                    {speakingTurnId === `feed-open-${currentScene?.id ?? 's'}` ? (
+                      <Square size={10} className="fill-current" />
+                    ) : (
+                      <Volume2 size={11} />
+                    )}
+                    <span className="hidden sm:inline">
+                      {speakingTurnId === `feed-open-${currentScene?.id ?? 's'}`
+                        ? t('tts.stop_short', 'Stop')
+                        : t('tts.listen_short', 'Listen')}
+                    </span>
+                  </button>
+                )}
+              </div>
               <SceneImageCard
                 imageUrl={currentScene.scene_image_url}
                 title={currentScene.scene_title}
@@ -566,191 +631,29 @@ const StoryFeed = ({
                 isRerolling={rerollingImage}
               />
               <div className="text-gray-100 font-serif text-[14px] sm:text-[0.96875rem] md:text-[1.0625rem] leading-[1.75] tracking-wide">
-                {formatNarrative(currentNar)}
+                {formatNarrative(currentNar, {
+                  entityIndex,
+                  proseEntityLinks,
+                  onEntityJump,
+                })}
               </div>
             </div>
           )}
 
-          {/* Turn Processing Banner */}
-          {processing && !isStreaming && (
-            <div className="mb-6 md:mb-8 animate-fadeIn">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 pt-2 border-t border-fantasy-border/30">
-                <div className="flex items-center gap-2 min-w-0 text-xs text-amber-300 font-medium">
-                  <span className="text-fantasy-accent not-italic font-mono text-[11px]">
-                    ▸
-                  </span>
-                  <span className="truncate">
-                    {pendingAction?.label ||
-                      pendingAction?.direct_choice?.label ||
-                      pendingAction?.direct_choice?.text ||
-                      pendingAction?.custom_action_text ||
-                      t('feed.resolving_action', 'Resolving Action...')}
-                  </span>
-                  <span
-                    className={`hk-chip font-mono ${
-                      isThinking
-                        ? 'text-violet-300 bg-violet-500/15 animate-pulse'
-                        : 'text-amber-300 bg-amber-500/15'
-                    }`}
-                  >
-                    <Sparkles size={10} className="animate-spin" />
-                    {isThinking
-                      ? t('feed.thinking', 'Thinking...')
-                      : t('feed.resolving', 'Resolving')}
-                  </span>
-                </div>
-                {onCancelTurn &&
-                  currentScene?.id !== 'embarking' &&
-                  !pendingAction?.isSyncTurnZeroRetry && (
-                    <MotionButton
-                      onClick={onCancelTurn}
-                      disabled={cancellingTurn}
-                      className="hk-chip bg-red-500/20 hover:bg-red-500/30 text-red-200 font-mono uppercase tracking-wider shrink-0 cursor-pointer disabled:opacity-50"
-                      title={t('feed.cancel_turn', 'Stop')}
-                    >
-                      <Square size={9} className="fill-current" />
-                      <span>
-                        {cancellingTurn
-                          ? t('feed.cancelling_turn', 'Stopping...')
-                          : t('feed.cancel_turn', 'Stop')}
-                      </span>
-                    </MotionButton>
-                  )}
-              </div>
-              <div className="border-l-2 border-amber-500/60 pl-4 py-2.5 flex items-center gap-3 text-sm text-amber-200/90">
-                <div className="w-4 h-4 border-2 border-amber-400 border-t-transparent rounded-full animate-spin shrink-0" />
-                <div className="flex flex-col">
-                  <span className="font-semibold text-xs tracking-wider uppercase text-amber-300">
-                    {isThinking
-                      ? t(
-                          'feed.chronicler_thinking',
-                          'The Chronicler is thinking through your move...'
-                        )
-                      : t(
-                          'feed.chronicler_resolving',
-                          'The Chronicler is resolving your choice...'
-                        )}
-                  </span>
-                  <span className="text-[11px] text-gray-400 mt-0.5">
-                    {t(
-                      'feed.calculating_outcomes',
-                      'Calculating outcomes, dice checks, and world reactions...'
-                    )}
-                  </span>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Real-Time Streaming Turn */}
-          {isStreaming && (
-            <div className="mb-6 md:mb-8 animate-fadeIn">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 pt-2 border-t border-fantasy-border/30">
-                <div className="flex items-center gap-2 min-w-0 text-xs text-gray-400 italic">
-                  <span className="text-fantasy-accent not-italic font-mono text-[11px]">
-                    ▸
-                  </span>
-                  <span className="truncate">
-                    {streamAction?.label ||
-                      t('feed.resolving_action', 'Resolving Action...')}
-                  </span>
-                  <span
-                    className={`hk-chip font-mono not-italic ${
-                      isThinking
-                        ? 'text-violet-300 bg-violet-500/15 animate-pulse'
-                        : 'text-amber-300 bg-amber-500/15'
-                    }`}
-                  >
-                    <Feather size={10} className="animate-bounce" />
-                    {isThinking
-                      ? t('feed.thinking', 'Thinking...')
-                      : t('feed.live', 'Live')}
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  {streamAction && (
-                    <span
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[10px] font-mono font-bold uppercase tracking-wider shrink-0 ${streamTheme.badgeClass}`}
-                    >
-                      <span>{streamTheme.icon}</span>
-                      <span>
-                        {streamStatPrefix}
-                        {streamTierLabel}
-                        {streamChanceSuffix}
-                      </span>
-                    </span>
-                  )}
-                  {onCancelTurn &&
-                    currentScene?.id !== 'embarking' &&
-                    !pendingAction?.isSyncTurnZeroRetry && (
-                      <MotionButton
-                        onClick={onCancelTurn}
-                        disabled={cancellingTurn}
-                        className="hk-chip bg-red-500/20 hover:bg-red-500/30 text-red-200 font-mono uppercase tracking-wider cursor-pointer disabled:opacity-50"
-                        title={t('feed.cancel_turn', 'Stop')}
-                      >
-                        <Square size={9} className="fill-current" />
-                        <span>
-                          {cancellingTurn
-                            ? t('feed.cancelling_turn', 'Stopping...')
-                            : t('feed.cancel_turn', 'Stop')}
-                        </span>
-                      </MotionButton>
-                    )}
-                </div>
-              </div>
-
-              {streamOutcomeText || streamNextText || streamingNarrative ? (
-                <div>
-                  {(streamOutcomeText ||
-                    (!streamNextText && streamingNarrative)) && (
-                    <div
-                      className={`border-l-2 ${streamTheme.accentBorderClass} pl-3.5 md:pl-4 py-0.5 font-serif text-[14px] sm:text-[0.96875rem] md:text-[1.0625rem] leading-[1.75] tracking-wide ${streamTheme.textClass}`}
-                    >
-                      {formatNarrative(
-                        streamOutcomeText || streamingNarrative
-                      )}
-                      {!streamNextText && (
-                        <span className="inline-block w-2 h-4 ml-1 bg-fantasy-accent animate-pulse align-middle" />
-                      )}
-                    </div>
-                  )}
-
-                  {streamNextText && (
-                    <div className="mt-4 md:mt-5 text-gray-100 font-serif text-[14px] sm:text-[0.96875rem] md:text-[1.0625rem] leading-[1.75] tracking-wide">
-                      {formatNarrative(streamNextText)}
-                      <span className="inline-block w-2 h-4 ml-1 bg-fantasy-accent animate-pulse align-middle" />
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div
-                  className={`border-l-2 ${streamTheme.accentBorderClass} pl-4 py-2 flex items-center gap-2 text-sm italic ${
-                    isThinking ? 'text-violet-300' : 'text-gray-400'
-                  }`}
-                >
-                  <Sparkles
-                    size={14}
-                    className={`${
-                      isThinking ? 'text-violet-400' : 'text-amber-400'
-                    } animate-spin`}
-                  />
-                  <span>
-                    {isThinking
-                      ? t(
-                          'feed.chronicler_thinking',
-                          'The Chronicler is thinking through your move...'
-                        )
-                      : t(
-                          'feed.chronicler_weaving',
-                          'The Chronicler is weaving your fate...'
-                        )}
-                  </span>
-                </div>
-              )}
-            </div>
-          )}
+          <LiveStreamingSection
+            processing={processing}
+            pendingAction={pendingAction}
+            cancellingTurn={cancellingTurn}
+            onCancelTurn={onCancelTurn}
+            currentSceneId={currentScene?.id}
+            showPercentages={showPercentages}
+            scrollContainerRef={scrollContainerRef}
+            shouldStickToBottomRef={shouldStickToBottomRef}
+            isStreaming={isStreaming}
+            isThinking={isThinking}
+            streamingNarrative={streamingNarrative}
+            streamingState={streamingState}
+          />
 
           {/* Conversation Lock Indicator */}
           {conversationLock && (

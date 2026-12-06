@@ -118,6 +118,7 @@ from .lifecycle import (
     preload_turn_party_bundle,
     prune_session_turn_snapshots,
     purge_session_records,
+    shutdown_checkpoint,
     use_temporary_db,
     vacuum_database,
 )
@@ -185,6 +186,7 @@ __all__ = [
     "run_schema_migrations",
     "savepoint",
     "set_db_path",
+    "shutdown_checkpoint",
     "uow_cache_get",
     "uow_cache_set",
     "uow_fast_copy",

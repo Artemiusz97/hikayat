@@ -490,6 +490,7 @@ export const usePhone = (sessionId, user) => {
     appointments: phoneData?.appointments || [],
     commitments: phoneData?.commitments || phoneData?.appointments || [],
     gossipFeed: phoneData?.gossip_feed || [],
+    recentIncomingDms: phoneData?.recent_incoming_dms || [],
     mediaGallery: phoneData?.media_gallery || [],
     contacts: phoneData?.contacts || [],
     dispatchChannels: phoneData?.dispatch_channels || [],

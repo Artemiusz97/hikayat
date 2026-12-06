@@ -50,6 +50,18 @@ const GameLeftDrawerContent = ({
   targetContactPulse,
   setTargetContactPulse,
   handleConsumeTargetContact,
+  targetItemId = null,
+  targetItemPulse = 0,
+  onConsumeTargetItem = null,
+  targetSpellName = null,
+  targetSpellPulse = 0,
+  onConsumeTargetSpell = null,
+  targetQuestSubTab = null,
+  targetQuestSubTabPulse = 0,
+  onConsumeTargetQuestSubTab = null,
+  targetLoreName = null,
+  targetLorePulse = 0,
+  onConsumeTargetLore = null,
 }) => {
   const { t } = useTranslation();
 
@@ -115,6 +127,9 @@ const GameLeftDrawerContent = ({
             onAction={handleAction}
             inCombat={inCombat}
             currentUserId={user?.user_id}
+            targetItemId={targetItemId}
+            targetItemPulse={targetItemPulse}
+            onConsumeTargetItem={onConsumeTargetItem}
           />
         );
       case 'party':
@@ -161,6 +176,9 @@ const GameLeftDrawerContent = ({
             playerProfile={session?.player_profile || null}
             scenario={session?.scenario || character?.scenario}
             onOpenWorldMap={(targetLoc) => openWorldMap(targetLoc)}
+            targetSubTab={targetQuestSubTab}
+            targetSubTabPulse={targetQuestSubTabPulse}
+            onConsumeTargetSubTab={onConsumeTargetQuestSubTab}
           />
         );
       case 'codex':
@@ -176,6 +194,9 @@ const GameLeftDrawerContent = ({
             targetContactName={targetContactName}
             targetContactPulse={targetContactPulse}
             onConsumeTargetContact={handleConsumeTargetContact}
+            targetLoreName={targetLoreName}
+            targetLorePulse={targetLorePulse}
+            onConsumeTargetLore={onConsumeTargetLore}
             isStreaming={isStreaming}
             processingTurn={processingTurn}
             onJumpToSavedContact={(npcName) => {
@@ -203,6 +224,9 @@ const GameLeftDrawerContent = ({
             onCastSpell={handleCastSpell}
             onRefreshCharacter={refreshCharacter}
             processingTurn={processingTurn}
+            targetSpellName={targetSpellName}
+            targetSpellPulse={targetSpellPulse}
+            onConsumeTargetSpell={onConsumeTargetSpell}
           />
         );
     }

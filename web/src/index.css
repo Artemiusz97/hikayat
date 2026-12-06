@@ -2171,4 +2171,11 @@ dialog::backdrop {
   }
 }
 
+/* Defer offscreen layout/paint for older story feed cards while remembering measured height */
+@supports (content-visibility: auto) {
+  .hk-history-card-offscreen {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 360px;
+  }
+}
 

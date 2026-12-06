@@ -6,6 +6,7 @@ import json
 import os
 import random
 import tempfile
+import time
 from content.character_data import MAX_LEVEL, XP_PER_LEVEL, XP_REWARDS, xp_multiplier
 import db
 from db import adb
@@ -15,8 +16,19 @@ from content import scenario_data
 from mechanics.economy.merchant import apply_merchant_encounter_result
 from mechanics.narrative.scene.intent import is_movement_intent
 from services import crash_capture
+from services.task_supervisor import task_supervisor
 from typing import Any, Dict, List, Optional, Tuple
-from .models import TurnResponse, _BACKGROUND_TASKS, _callable_accepts_kwarg, _get_turn_service, _is_llm_unavailable_exception, log
+from .models import (
+    TurnPhaseTimer,
+    TurnResponse,
+    _BACKGROUND_TASKS,
+    _callable_accepts_kwarg,
+    _get_turn_service,
+    _is_llm_unavailable_exception,
+    active_turn_timer,
+    get_active_turn_timer,
+    log,
+)
 
 
 def _resolve_action_serialized_targets(act: dict) -> tuple[Any, Any, Any]:
@@ -61,6 +73,192 @@ def _flush_deferred_dossier_discoveries(session_id: int, actions: List[Any], tar
                 )
             except (ValueError, TypeError, KeyError) as _dd_err:
                 log.warning("Deferred dossier discovery write skipped (invalid entry): %s", _dd_err)
+
+def _has_boss_or_climax_enemy(
+    enemies: Any,
+    sess_obj: Optional[Dict[str, Any]] = None,
+    outcome: Optional[Dict[str, Any]] = None,
+) -> Tuple[bool, str]:
+    """Return `(True, label)` when an active boss or climax encounter is present."""
+    living: List[Dict[str, Any]] = []
+    if isinstance(enemies, list):
+        for e in enemies:
+            if not isinstance(e, dict):
+                continue
+            hp_val = e.get("hp")
+            if hp_val is not None:
+                try:
+                    if float(hp_val) <= 0:
+                        continue
+                except (TypeError, ValueError):
+                    pass
+            living.append(e)
+
+    for e in living:
+        rank_low = str(e.get("rank") or e.get("tier") or "").strip().lower()
+        try:
+            t_rank = int(e.get("tier_rank") or 1)
+        except (TypeError, ValueError):
+            t_rank = 1
+        if (
+            e.get("is_boss")
+            or e.get("is_climax")
+            or rank_low in ("boss", "climax", "world_boss", "mini_boss")
+            or t_rank >= 5
+        ):
+            return True, str(e.get("name") or "Boss Encounter").strip()
+
+    if living and (
+        (isinstance(sess_obj, dict) and sess_obj.get("is_climax_encounter"))
+        or (isinstance(outcome, dict) and (outcome.get("is_climax_encounter") or outcome.get("is_boss_encounter")))
+    ):
+        return True, str(living[0].get("name") or "Climax Encounter").strip()
+    if isinstance(outcome, dict) and outcome.get("is_boss_encounter"):
+        return True, "Boss Encounter"
+    return False, ""
+
+
+def _resolve_session_realm_id_safe(
+    session_id: int,
+    sess_obj: Optional[Dict[str, Any]] = None,
+    outcome: Optional[Dict[str, Any]] = None,
+) -> str:
+    """Resolve current realm ID from outcome/session metadata or world graph without raising."""
+    explicit = ""
+    if isinstance(outcome, dict) and outcome.get("active_realm_id"):
+        explicit = str(outcome.get("active_realm_id") or "").strip()
+    if not explicit and isinstance(sess_obj, dict) and sess_obj.get("active_realm_id"):
+        explicit = str(sess_obj.get("active_realm_id") or "").strip()
+    if explicit:
+        return explicit
+    node_id = ""
+    if isinstance(outcome, dict) and outcome.get("current_node_id"):
+        node_id = str(outcome.get("current_node_id") or "").strip()
+    if not node_id and isinstance(sess_obj, dict) and sess_obj.get("current_node_id"):
+        node_id = str(sess_obj.get("current_node_id") or "").strip()
+    if not session_id or not node_id:
+        return ""
+    try:
+        from mechanics.world.locations.realms import get_node_realm_id
+        return str(get_node_realm_id(int(session_id), node_id) or "").strip()
+    except Exception:
+        return ""
+
+
+def _detect_auto_checkpoint_trigger(
+    pre_turn: Dict[str, Any],
+    post_sess: Dict[str, Any],
+    outcome: Optional[Dict[str, Any]] = None,
+    *,
+    autosave_periodic: bool = True,
+    post_realm_id: str = "",
+) -> Optional[Tuple[str, str]]:
+    """Detect whether the committed turn crossed an auto-checkpoint milestone."""
+    try:
+        pre_ch = int(pre_turn.get("current_chapter") or 1)
+    except (TypeError, ValueError):
+        pre_ch = 1
+    try:
+        post_ch = int(post_sess.get("current_chapter") or 1)
+    except (TypeError, ValueError):
+        post_ch = 1
+    if post_ch > pre_ch:
+        return ("chapter", f"Chapter {post_ch}")
+
+    pre_in_boss = bool(pre_turn.get("in_boss_combat"))
+    post_in_boss, boss_label = _has_boss_or_climax_enemy(
+        post_sess.get("nearby_enemies"), post_sess, outcome
+    )
+    if post_in_boss and not pre_in_boss:
+        return ("boss", boss_label or "Boss Encounter")
+
+    pre_realm = str(pre_turn.get("active_realm_id") or "").strip()
+    eff_post_realm = str(
+        post_realm_id
+        or (outcome.get("active_realm_id") if isinstance(outcome, dict) else "")
+        or post_sess.get("active_realm_id")
+        or ""
+    ).strip()
+    if (
+        eff_post_realm
+        and eff_post_realm != pre_realm
+        and (pre_realm or eff_post_realm.lower() not in ("realm_primary", "primary"))
+    ):
+        return ("realm", eff_post_realm)
+
+    try:
+        turn_num = int(post_sess.get("turn_count") or 0)
+    except (TypeError, ValueError):
+        turn_num = 0
+    if autosave_periodic and turn_num > 0 and turn_num % 10 == 0:
+        return ("periodic", f"Turn {turn_num}")
+
+    return None
+
+
+def _maybe_save_auto_checkpoint_sync(
+    session_id: int,
+    fallback_user_id: int,
+    pre_turn: Dict[str, Any],
+    post_sess: Optional[Dict[str, Any]],
+    outcome: Optional[Dict[str, Any]] = None,
+    *,
+    autosave_periodic: bool = True,
+    forced_trigger: Optional[Tuple[str, str]] = None,
+) -> Optional[Dict[str, Any]]:
+    """Commit host-only milestone auto-checkpoint after a turn without blocking gameplay on failure."""
+    if os.environ.get("HIKAYAT_DISABLE_AUTOSAVE", "").strip() == "1":
+        return None
+    if not isinstance(post_sess, dict) or post_sess.get("status") != "active":
+        return None
+    if isinstance(outcome, dict) and outcome.get("_is_fallback_narrative"):
+        return None
+    try:
+        host_uid = int(post_sess.get("host_user_id") or fallback_user_id or 0)
+    except (TypeError, ValueError):
+        host_uid = 0
+    if not host_uid:
+        return None
+
+    try:
+        if forced_trigger and forced_trigger[0]:
+            eff_trigger: Optional[Tuple[str, str]] = (str(forced_trigger[0]), str(forced_trigger[1] or ""))
+        else:
+            post_realm_id = _resolve_session_realm_id_safe(session_id, post_sess, outcome)
+            eff_trigger = _detect_auto_checkpoint_trigger(
+                pre_turn if isinstance(pre_turn, dict) else {},
+                post_sess,
+                outcome,
+                autosave_periodic=bool(autosave_periodic),
+                post_realm_id=post_realm_id,
+            )
+        if not eff_trigger:
+            return None
+
+        trig_name, trig_label = eff_trigger
+        eff_turn = int(post_sess.get("turn_count") or 0)
+        with db.UnitOfWork():
+            saved_cp = db.save_auto_checkpoint(
+                host_uid,
+                trig_name,
+                label=trig_label,
+                session_id=session_id,
+                turn_count=eff_turn,
+            )
+            if saved_cp is not None:
+                cur_snap = db.get_turn_snapshot(session_id)
+                if isinstance(cur_snap, dict):
+                    cur_snap["auto_checkpoint"] = {
+                        "trigger": trig_name,
+                        "label": trig_label,
+                        "turn": eff_turn,
+                    }
+                    db.set_turn_snapshot(session_id, cur_snap)
+            return saved_cp
+    except Exception as exc:
+        log.warning("Post-turn auto-checkpoint failed (non-fatal) for session %s: %s", session_id, exc)
+        return None
+
 
 def _commit_scene_in_active_uow(
     *,
@@ -228,6 +426,7 @@ async def resolve_action(
     mode: str = "solo",
     stream_callback=None,
     actions: Optional[List[Dict[str, Any]]] = None,
+    autosave_periodic: bool = True,
 ) -> TurnResponse:
     """
     Executes the headless turn resolution process for the Web API using non-blocking DB access.
@@ -240,6 +439,7 @@ async def resolve_action(
             mode=mode,
             stream_callback=stream_callback,
             actions=actions,
+            autosave_periodic=autosave_periodic,
         )
     return await _get_turn_service()._resolve_action_inner(
         session_id=session_id,
@@ -248,6 +448,7 @@ async def resolve_action(
         mode=mode,
         stream_callback=stream_callback,
         actions=actions,
+        autosave_periodic=autosave_periodic,
     )
 
 
@@ -259,6 +460,7 @@ async def _resolve_action_with_crash_capture(
     mode: str = "solo",
     stream_callback=None,
     actions: Optional[List[Dict[str, Any]]] = None,
+    autosave_periodic: bool = True,
 ) -> TurnResponse:
     """Captures pre-turn SQLite snapshot and LLM tape when `HIKAYAT_CRASH_CAPTURE=1`."""
     sess_meta = await adb(db.get_session, session_id) or {}
@@ -296,6 +498,7 @@ async def _resolve_action_with_crash_capture(
                             mode=mode,
                             stream_callback=stream_callback,
                             actions=actions,
+                            autosave_periodic=autosave_periodic,
                         )
                     except BaseException as exc:
                         if not (isinstance(exc, ValueError) and str(exc) == "waiting_for_party"):
@@ -352,6 +555,7 @@ async def _resolve_action_with_crash_capture(
                         mode=mode,
                         stream_callback=stream_callback,
                         actions=actions,
+                        autosave_periodic=autosave_periodic,
                     )
                 except BaseException as exc:
                     if not (isinstance(exc, ValueError) and str(exc) == "waiting_for_party"):
@@ -391,6 +595,7 @@ async def _resolve_action_inner(
     mode: str = "solo",
     stream_callback=None,
     actions: Optional[List[Dict[str, Any]]] = None,
+    autosave_periodic: bool = True,
 ) -> TurnResponse:
     """
     Executes the headless turn resolution process for the Web API using non-blocking DB access.
@@ -428,6 +633,7 @@ async def _resolve_action_inner(
 
     def _serialize_action(a):
         c = a.get("check")
+        check_breakdown = copy.deepcopy(a["check_breakdown"]) if isinstance(a.get("check_breakdown"), dict) else None
         check_dict = None
         if c:
             check_dict = {
@@ -435,8 +641,11 @@ async def _resolve_action_inner(
                 "roll": getattr(c, "roll", None),
                 "tier": getattr(c, "tier", a.get("tier", "fail")),
                 "tier_label": getattr(c, "tier_label", "Action"),
-                "succeeded": getattr(c, "succeeded", False)
+                "succeeded": getattr(c, "succeeded", False),
+                "requirement": getattr(c, "requirement", a.get("requirement", 0)),
             }
+            if check_breakdown is not None:
+                check_dict["breakdown"] = copy.deepcopy(check_breakdown)
         ser_t_name, ser_t_npc, ser_t_combat = _resolve_action_serialized_targets(a)
         return {
             "user_id": a.get("user_id", a.get("char", {}).get("user_id", 0)),
@@ -446,6 +655,7 @@ async def _resolve_action_inner(
             "mp_spent": a.get("mp_spent", 0),
             "gold_spent": a.get("gold_spent", 0),
             "check": check_dict,
+            "check_breakdown": check_breakdown,
             "item_name": a.get("item_name"),
             "intent": a.get("intent"),
             "property_id": a.get("property_id") or "",
@@ -547,6 +757,7 @@ async def _resolve_action_inner(
                     )
                 except Exception:
                     pass
+        pt_in_boss_pre, _ = _has_boss_or_climax_enemy(sess_obj.get("nearby_enemies"), sess_obj)
         snap_obj = {
             "turn_id": t_id,
             "status": "pending",
@@ -557,6 +768,10 @@ async def _resolve_action_inner(
             "actions": [_serialize_action(a) for a in acts],
             "pre_turn": {
                 "pre_turn_count": pt_count_val,
+                "current_chapter": int(sess_obj.get("current_chapter") or 1),
+                "in_boss_combat": bool(pt_in_boss_pre),
+                "active_realm_id": str(sess_obj.get("active_realm_id") or "").strip(),
+                "autosave_periodic": bool(autosave_periodic),
                 "location": sess_obj.get("current_location", ""),
                 "current_node_id": sess_obj.get("current_node_id", ""),
                 "focal_point": sess_obj.get("focal_point", ""),
@@ -637,10 +852,16 @@ async def _resolve_action_inner(
             db.snapshot_session_social_state_for_turn(session_id, pt_count_val)
         except Exception as _ps_pre_err:
             log.warning("Pre-turn physical/social snapshot failed (non-fatal): %s", _ps_pre_err)
+        if isinstance(snap_obj.get("pre_turn"), dict) and not snap_obj["pre_turn"].get("active_realm_id"):
+            snap_obj["pre_turn"]["active_realm_id"] = _resolve_session_realm_id_safe(session_id, sess_obj)
         db.set_turn_snapshot(session_id, snap_obj)
         return we_snap_res
 
     turn_id = str(uuid.uuid4())
+    _outer_phase_timer = get_active_turn_timer()
+    _owns_phase_timer = _outer_phase_timer is None
+    _phase_timer = _outer_phase_timer or TurnPhaseTimer(session_id=session_id, turn_id=turn_id)
+    _hook_db_commit_ms = 0.0
     sync_picks_rollback_json: Optional[str] = None
     _pre_resolved_state: Any = None
     _pre_resolved_ctx: Any = None
@@ -648,6 +869,8 @@ async def _resolve_action_inner(
 
     if mode != "sync":
         def _preload_and_setup_pre_turn_sync():
+            _t_pt_preload = time.perf_counter()
+            _pt_mech_ms = 0.0
             with db.UnitOfWork() as uow_conn:
                 sess_local, party_local = db.preload_turn_party_bundle(session_id)
                 if not sess_local:
@@ -744,6 +967,7 @@ async def _resolve_action_inner(
                 pre_turn_err_local: Optional[BaseException] = None
                 if _can_merge_pre_turn:
                     from game_engine.turn.pre_turn import _run_pre_turn_phase_impl
+                    _t_pt_mech = time.perf_counter()
                     try:
                         with db.savepoint(uow_conn, "sp_merged_pre_turn"):
                             pre_state_local = _run_pre_turn_phase_impl(
@@ -758,6 +982,8 @@ async def _resolve_action_inner(
                             raise
                         pre_turn_err_local = _pt_exc
                         sess_local.pop("_ctx", None)
+                    finally:
+                        _pt_mech_ms += (time.perf_counter() - _t_pt_mech) * 1000.0
 
                 try:
                     _sct_kw: Dict[str, Any] = {}
@@ -778,8 +1004,11 @@ async def _resolve_action_inner(
                     db.snapshot_session_social_state_for_turn(session_id, pt_count_local)
                 except Exception as _ps_pre_err:
                     log.warning("Pre-turn physical/social snapshot failed (non-fatal): %s", _ps_pre_err)
+                if isinstance(snap_obj_local.get("pre_turn"), dict) and not snap_obj_local["pre_turn"].get("active_realm_id"):
+                    snap_obj_local["pre_turn"]["active_realm_id"] = _resolve_session_realm_id_safe(session_id, sess_local)
                 db.set_turn_snapshot(session_id, snap_obj_local)
 
+                _total_pt_sync_ms = (time.perf_counter() - _t_pt_preload) * 1000.0
                 return (
                     sess_local,
                     party_local,
@@ -795,6 +1024,8 @@ async def _resolve_action_inner(
                     pre_nb_snap_local,
                     pre_had_tl_local,
                     pre_had_bt_local,
+                    max(0.0, _total_pt_sync_ms - _pt_mech_ms),
+                    _pt_mech_ms,
                 )
 
         (
@@ -812,7 +1043,11 @@ async def _resolve_action_inner(
             pre_turn_nearby_enemies_snapshot,
             pre_turn_had_threat_ledger,
             pre_turn_had_boss_telegraph,
+            _pt_preload_ms,
+            _pt_mech_ms_val,
         ) = await adb(_preload_and_setup_pre_turn_sync)
+        _phase_timer.add_ms("preload_ms", _pt_preload_ms)
+        _phase_timer.add_ms("mechanics_ms", _pt_mech_ms_val)
         pre_turn_count_val = _pre_meta["pre_turn_count_val"]
         pre_turn_history_snapshot = _pre_meta["pre_turn_history_snapshot"]
         target_turn = _pre_meta["target_turn"]
@@ -885,7 +1120,8 @@ async def _resolve_action_inner(
             with db.UnitOfWork():
                 return _run_pre_turn_setup_ops(session, actions, snapshot, pre_turn_count_val)
 
-        we_snap = await adb(_pre_turn_setup_bundle)
+        with _phase_timer.measure("preload_ms"):
+            we_snap = await adb(_pre_turn_setup_bundle)
         if isinstance(session, dict):
             session["_target_turn"] = target_turn
             session["_just_advanced_quest_ids"] = []
@@ -1739,6 +1975,19 @@ async def _resolve_action_inner(
             "witnessed_by": witnesses,
             "is_fallback": bool(outcome.get("_is_fallback_narrative") or outcome.get("is_fallback")),
         }
+        raw_bd = action.get("check_breakdown")
+        if isinstance(raw_bd, dict):
+            bd_copy = copy.deepcopy(raw_bd)
+            history_entry["check_breakdown"] = bd_copy
+            history_entry["check"] = {
+                "chance": history_entry["chance"],
+                "roll": history_entry["roll"],
+                "tier": history_entry["tier"],
+                "tier_label": history_entry["tier_label"],
+                "succeeded": history_entry["success"],
+                "requirement": history_entry["requirement"],
+                "breakdown": copy.deepcopy(bd_copy),
+            }
         combat_log = outcome.get("combat_log") or outcome.get("_combat_log")
         if combat_log:
             history_entry["combat_log"] = combat_log
@@ -1880,11 +2129,14 @@ async def _resolve_action_inner(
         )
 
     def _post_llm_hook(res_outcome: Any, active_uow_conn: Any, post_deferred_writes: list) -> None:
+        nonlocal _hook_db_commit_ms
+        t_hook = time.perf_counter()
         _hook_result[0] = _apply_and_finalize_core(
             res_outcome,
             active_uow_conn,
             post_deferred_writes=post_deferred_writes,
         )
+        _hook_db_commit_ms += (time.perf_counter() - t_hook) * 1000.0
 
     def _apply_and_finalize_fallback_sync(res_outcome: Any) -> Tuple[
         Dict[Any, List[str]],
@@ -1921,6 +2173,7 @@ async def _resolve_action_inner(
             outcome["stealth_state"] = session.get("stealth_state")
 
         if _hook_result[0] is not None:
+            _phase_timer.add_ms("db_commit_ms", _hook_db_commit_ms)
             (
                 items_gained,
                 fresh_session,
@@ -1934,30 +2187,34 @@ async def _resolve_action_inner(
                 committed_scene,
             ) = _hook_result[0]
         else:
-            (
-                items_gained,
-                fresh_session,
-                new_char,
-                new_hist,
-                xp_gained,
-                levels_gained,
-                xp_by_user,
-                levels_by_user,
-                prewarm_args,
-                committed_scene,
-            ) = await _get_turn_service()._await_uninterruptible(
-                adb(_apply_and_finalize_fallback_sync, outcome), reraise_cancel=True
-            )
+            with _phase_timer.measure("db_commit_ms"):
+                (
+                    items_gained,
+                    fresh_session,
+                    new_char,
+                    new_hist,
+                    xp_gained,
+                    levels_gained,
+                    xp_by_user,
+                    levels_by_user,
+                    prewarm_args,
+                    committed_scene,
+                ) = await _get_turn_service()._await_uninterruptible(
+                    adb(_apply_and_finalize_fallback_sync, outcome), reraise_cancel=True
+                )
         if prewarm_args is not None:
             pw_cur_ch, pw_next_ch = prewarm_args
             from game_engine.quests.quest_lifecycle import prewarm_chapter_ahead
-            pw_task = asyncio.create_task(
-                prewarm_chapter_ahead(
-                    session_id=session_id,
-                    current_chapter=pw_cur_ch,
-                    target_chapter=pw_next_ch,
+            with active_turn_timer(None):
+                pw_task = task_supervisor.spawn(
+                    prewarm_chapter_ahead(
+                        session_id=session_id,
+                        current_chapter=pw_cur_ch,
+                        target_chapter=pw_next_ch,
+                    ),
+                    name=f"prewarm_chapter_{session_id}_{pw_next_ch}",
+                    drain_on_shutdown=True,
                 )
-            )
             _BACKGROUND_TASKS.add(pw_task)
             pw_task.add_done_callback(_BACKGROUND_TASKS.discard)
     except BaseException as post_err:
@@ -2013,7 +2270,12 @@ async def _resolve_action_inner(
             retry_committed = False
             turn_advanced = False
             try:
-                recovered_response = await _get_turn_service().retry_narration(session_id, user_id, stream_callback=stream_callback)
+                recovered_response = await _get_turn_service().retry_narration(
+                    session_id,
+                    user_id,
+                    stream_callback=stream_callback,
+                    autosave_periodic=bool(autosave_periodic),
+                )
                 retry_committed = True
                 if mode in ("turn", "multi"):
                     await _get_turn_service()._await_uninterruptible(
@@ -2082,18 +2344,19 @@ async def _resolve_action_inner(
         except Exception:
             pass
     else:
-        scene_title, next_narrative, cleaned_choices = await _get_turn_service()._await_uninterruptible(
-            _get_turn_service()._finalize_and_save_scene(
-                session_id=session_id,
-                session_obj=fresh_session,
-                outcome=outcome,
-                lead_char=lead_char_for_scene,
-                history=new_hist,
-                mode=mode,
-                is_retry=False,
-            ),
-            reraise_cancel=False,
-        )
+        with _phase_timer.measure("db_commit_ms"):
+            scene_title, next_narrative, cleaned_choices = await _get_turn_service()._await_uninterruptible(
+                _get_turn_service()._finalize_and_save_scene(
+                    session_id=session_id,
+                    session_obj=fresh_session,
+                    outcome=outcome,
+                    lead_char=lead_char_for_scene,
+                    history=new_hist,
+                    mode=mode,
+                    is_retry=False,
+                ),
+                reraise_cancel=False,
+            )
 
     def _finalize_memory_and_load_final_session_sync() -> Optional[Dict[str, Any]]:
         _finalize_memory_sync(new_hist, outcome)
@@ -2119,12 +2382,35 @@ async def _resolve_action_inner(
                 pass
             return s_row
 
-    refreshed_base_sess = await _get_turn_service()._await_uninterruptible(
-        adb(_finalize_memory_and_load_final_session_sync),
-        reraise_cancel=False,
-    )
+    with _phase_timer.measure("db_commit_ms"):
+        refreshed_base_sess = await _get_turn_service()._await_uninterruptible(
+            adb(_finalize_memory_and_load_final_session_sync),
+            reraise_cancel=False,
+        )
     if not isinstance(refreshed_base_sess, dict):
         refreshed_base_sess = fresh_session
+
+    with _phase_timer.measure("db_commit_ms"):
+        await adb(
+            _maybe_save_auto_checkpoint_sync,
+            session_id,
+            user_id,
+            snapshot.get("pre_turn") or {},
+            refreshed_base_sess,
+            outcome,
+            autosave_periodic=bool(autosave_periodic),
+        )
+
+    _ctx_timings = getattr(turn_ctx, "phase_timings", None)
+    if isinstance(_ctx_timings, dict):
+        _phase_timer.add_ms("mechanics_ms", float(_ctx_timings.get("mechanics_ms", 0.0) or 0.0))
+        _phase_timer.add_ms("prompt_build_ms", float(_ctx_timings.get("prompt_build_ms", 0.0) or 0.0))
+        _phase_timer.add_ms("llm_ttft_ms", float(_ctx_timings.get("llm_ttft_ms", 0.0) or 0.0))
+        _phase_timer.add_ms("llm_stream_ms", float(_ctx_timings.get("llm_stream_ms", 0.0) or 0.0))
+        _post_tot = float(_ctx_timings.get("post_process_total_ms", 0.0) or 0.0)
+        _phase_timer.add_ms("post_process_ms", max(0.0, _post_tot - _hook_db_commit_ms))
+    if _owns_phase_timer:
+        _phase_timer.commit()
 
     return TurnResponse(
         success=True,
@@ -2145,7 +2431,12 @@ async def _resolve_action_inner(
     )
 
 
-async def retry_narration(session_id: int, user_id: int, stream_callback=None) -> TurnResponse:
+async def retry_narration(
+    session_id: int,
+    user_id: int,
+    stream_callback=None,
+    autosave_periodic: bool = True,
+) -> TurnResponse:
     """Runs the lightweight narration pass for a retry, updating only prose and choices while freezing cast & spatial state (D13)."""
     session = await adb(db.get_session, session_id)
     if not session:
@@ -2290,6 +2581,25 @@ async def retry_narration(session_id: int, user_id: int, stream_callback=None) -
         saved_retry_session["world_pulse"] = fresh_session.get("world_pulse") if isinstance(fresh_session, dict) else None
     else:
         saved_retry_session = fresh_session
+
+    _prev_ac = snapshot.get("auto_checkpoint") if isinstance(snapshot.get("auto_checkpoint"), dict) else {}
+    _forced_ac = (
+        (str(_prev_ac["trigger"]), str(_prev_ac.get("label") or ""))
+        if _prev_ac.get("trigger")
+        else None
+    )
+    _retry_pre = snapshot.get("pre_turn") if isinstance(snapshot.get("pre_turn"), dict) else {}
+    _eff_periodic_retry = bool(autosave_periodic and _retry_pre.get("autosave_periodic", True))
+    await adb(
+        _maybe_save_auto_checkpoint_sync,
+        session_id,
+        user_id,
+        _retry_pre,
+        saved_retry_session,
+        merged_outcome,
+        autosave_periodic=_eff_periodic_retry,
+        forced_trigger=_forced_ac,
+    )
 
     action = snapshot.get("actions", [{}])[0]
     return TurnResponse(

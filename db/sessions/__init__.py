@@ -6,11 +6,13 @@ from __future__ import annotations
 
 from ..core.module_proxy import install_submodule_proxy as _install_submodule_proxy
 from . import (
+    archive_search as _mod_archive_search,
     memory as _mod_memory,
     saves as _mod_saves,
     sessions_repo as _mod_sessions_repo,
     settings as _mod_settings,
 )
+from .archive_search import search_session_archive
 from .memory import (
     MAX_DIGEST_BULLETS,
     MAX_ROLLING_DIGEST_BULLETS,
@@ -38,6 +40,9 @@ from .memory import (
     search_chapter_digests,
 )
 from .saves import (
+    AUTOSAVE_SLOT_PREFIX,
+    MAX_AUTOSAVE_SLOTS_PER_CHAR,
+    MAX_SAVE_SLOT_NAME_LEN,
     MAX_SAVE_SLOTS_PER_CHAR,
     _POST_INVENTORY_HOOKS,
     _POST_LOAD_HOOKS,
@@ -46,11 +51,17 @@ from .saves import (
     _rewrite_session_key_id,
     _rewrite_spine_embedded_ids,
     count_character_adventure_saves,
+    count_character_autosaves,
     delete_adventure_save,
+    export_adventure_save_bundle,
+    extract_autosave_trigger,
     get_adventure_save_metadata,
+    import_adventure_save_bundle,
+    is_autosave_slot_name,
     list_adventure_saves,
     load_adventure_slot,
     save_adventure_slot,
+    save_auto_checkpoint,
 )
 from .sessions_repo import (
     add_session_member,
@@ -121,14 +132,17 @@ from .settings import (
     update_settings,
 )
 
-_SUBMODULES = (_mod_settings, _mod_memory, _mod_saves, _mod_sessions_repo)
-_SUBMODULE_NAMES = frozenset({"settings", "memory", "saves", "sessions_repo"})
+_SUBMODULES = (_mod_settings, _mod_memory, _mod_archive_search, _mod_saves, _mod_sessions_repo)
+_SUBMODULE_NAMES = frozenset({"settings", "memory", "archive_search", "saves", "sessions_repo"})
 
 _install_submodule_proxy(__name__, _SUBMODULES, _SUBMODULE_NAMES, cls_name="_SessionsPackageModule")
 
 __all__ = [
+    "AUTOSAVE_SLOT_PREFIX",
+    "MAX_AUTOSAVE_SLOTS_PER_CHAR",
     "MAX_DIGEST_BULLETS",
     "MAX_ROLLING_DIGEST_BULLETS",
+    "MAX_SAVE_SLOT_NAME_LEN",
     "MAX_SAVE_SLOTS_PER_CHAR",
     "VALID_COMMITMENT_TYPES",
     "_POST_INVENTORY_HOOKS",
@@ -150,11 +164,14 @@ __all__ = [
     "clear_pending_picks",
     "clear_temporary_companions",
     "count_character_adventure_saves",
+    "count_character_autosaves",
     "create_session",
     "current_turn_user_id",
     "delete_adventure_save",
     "delete_session",
     "ensure_turn_node_props_snapshot",
+    "export_adventure_save_bundle",
+    "extract_autosave_trigger",
     "finalize_overwritten_slot_session",
     "finalize_turn_memory",
     "finish_session",
@@ -187,7 +204,9 @@ __all__ = [
     "get_temporary_companions",
     "get_turn_snapshot",
     "get_user_settings",
+    "import_adventure_save_bundle",
     "increment_days_adventured",
+    "is_autosave_slot_name",
     "join_multiplayer_session",
     "join_session",
     "leave_or_kick_multiplayer_session",
@@ -210,9 +229,11 @@ __all__ = [
     "rollback_session_normalized_state_after_turn",
     "run_deterministic_tier3_compaction",
     "save_adventure_slot",
+    "save_auto_checkpoint",
     "save_session_scene",
     "save_user_settings",
     "search_chapter_digests",
+    "search_session_archive",
     "set_pending_pick",
     "set_session_active",
     "set_session_party_npcs",

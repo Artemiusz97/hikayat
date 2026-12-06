@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
+import { sendBackgroundNotification } from '../utils/webNotifications';
 
 const DEFAULT_BASE_TITLE = 'Hikayat — Living Chronicles · Interactive RPG';
 
@@ -16,9 +17,9 @@ function resolveIsMyTurn(session, userId) {
 }
 
 /**
- * Updates `document.title` when a turn resolves or becomes the player's turn in
- * turn-based co-op while the browser tab is hidden, and restores the base title
- * automatically when the tab regains focus/visibility or unmounts.
+ * Updates `document.title` and triggers optional privacy-safe Web Notifications
+ * when a turn resolves or becomes the player's turn in turn-based co-op while
+ * the browser tab is hidden, restoring the base title on focus/visibility.
  */
 export function useTabTurnNotification({
   session,
@@ -29,6 +30,10 @@ export function useTabTurnNotification({
   lastSyncTimestamp = 0,
   readyTitle = '✦ Turn Ready — Hikayat',
   yourTurnTitle = '✦ Your Turn! — Hikayat',
+  notificationsEnabled = false,
+  notificationPreviews = false,
+  onBecameMyTurn = null,
+  notificationCopy = null,
 }) {
   const baseTitleRef = useRef(
     typeof document !== 'undefined' && document.title ? document.title : DEFAULT_BASE_TITLE
@@ -36,6 +41,12 @@ export function useTabTurnNotification({
   const prevSessionIdRef = useRef(session?.id ?? null);
   const prevBusyRef = useRef(Boolean(processingTurn || isStreaming));
   const prevSyncTsRef = useRef(lastSyncTimestamp || 0);
+  const onBecameMyTurnRef = useRef(onBecameMyTurn);
+  onBecameMyTurnRef.current = onBecameMyTurn;
+  const notificationCopyRef = useRef(notificationCopy);
+  notificationCopyRef.current = notificationCopy;
+  const sceneTitleRef = useRef(session?.scene_title || '');
+  sceneTitleRef.current = session?.scene_title || '';
 
   const isTurnCoop = useMemo(
     () =>
@@ -96,23 +107,84 @@ export function useTabTurnNotification({
       !waitingForParty;
     const becameMyTurn = isSameSession && isTurnCoop && !prevIsMyTurnRef.current && isMyTurn;
 
+    if (becameMyTurn) {
+      onBecameMyTurnRef.current?.();
+    }
+
+    const copy = notificationCopyRef.current || {};
+    const sceneTitle = String(sceneTitleRef.current || '').trim();
+
     if (!isSameSession || isBusy || !document.hidden) {
       if (document.title !== baseTitle && (!isSameSession || isBusy || !document.hidden)) {
         document.title = baseTitle;
       }
     } else if (becameMyTurn) {
       document.title = yourTurnTitle;
+      sendBackgroundNotification({
+        enabled: notificationsEnabled,
+        previewsEnabled: notificationPreviews,
+        title: copy.appTitle || 'Hikayat',
+        genericBody: copy.yourTurnGeneric || 'Your turn in co-op',
+        previewBody: sceneTitle
+          ? `${copy.yourTurnGeneric || 'Your turn in co-op'} — ${sceneTitle}`
+          : '',
+        tag: `hikayat-turn-${currentSid}`,
+      });
     } else if (isTurnCoop && prevIsMyTurnRef.current && !isMyTurn) {
       if (document.title !== baseTitle) {
         document.title = baseTitle;
       }
+      if (syncAdvanced) {
+        sendBackgroundNotification({
+          enabled: notificationsEnabled,
+          previewsEnabled: notificationPreviews,
+          title: copy.appTitle || 'Hikayat',
+          genericBody: copy.coopUpdateGeneric || 'Co-op chronicle updated',
+          previewBody: sceneTitle
+            ? `${copy.coopUpdateGeneric || 'Co-op chronicle updated'} — ${sceneTitle}`
+            : '',
+          tag: `hikayat-coop-${currentSid}`,
+        });
+      }
     } else if (turnFinished || syncAdvanced) {
       if (!isTurnCoop) {
         document.title = readyTitle;
+        sendBackgroundNotification({
+          enabled: notificationsEnabled,
+          previewsEnabled: notificationPreviews,
+          title: copy.appTitle || 'Hikayat',
+          genericBody: copy.turnReadyGeneric || 'Your scene is ready',
+          previewBody: sceneTitle
+            ? `${copy.turnReadyGeneric || 'Your scene is ready'} — ${sceneTitle}`
+            : '',
+          tag: `hikayat-turn-${currentSid}`,
+        });
       } else if (isMyTurn) {
         document.title = yourTurnTitle;
-      } else if (document.title !== baseTitle) {
-        document.title = baseTitle;
+        sendBackgroundNotification({
+          enabled: notificationsEnabled,
+          previewsEnabled: notificationPreviews,
+          title: copy.appTitle || 'Hikayat',
+          genericBody: copy.yourTurnGeneric || 'Your turn in co-op',
+          previewBody: sceneTitle
+            ? `${copy.yourTurnGeneric || 'Your turn in co-op'} — ${sceneTitle}`
+            : '',
+          tag: `hikayat-turn-${currentSid}`,
+        });
+      } else {
+        if (document.title !== baseTitle) {
+          document.title = baseTitle;
+        }
+        sendBackgroundNotification({
+          enabled: notificationsEnabled,
+          previewsEnabled: notificationPreviews,
+          title: copy.appTitle || 'Hikayat',
+          genericBody: copy.coopUpdateGeneric || 'Co-op chronicle updated',
+          previewBody: sceneTitle
+            ? `${copy.coopUpdateGeneric || 'Co-op chronicle updated'} — ${sceneTitle}`
+            : '',
+          tag: `hikayat-coop-${currentSid}`,
+        });
       }
     }
 
@@ -130,5 +202,7 @@ export function useTabTurnNotification({
     isMyTurn,
     readyTitle,
     yourTurnTitle,
+    notificationsEnabled,
+    notificationPreviews,
   ]);
 }

@@ -1,0 +1,122 @@
+import { useTranslation } from 'react-i18next';
+import { AlertTriangle, Map, MapPin, Maximize2, RefreshCw, X } from 'lucide-react';
+import { MotionButton } from '../../Common/MotionPrimitives';
+
+const WorldMapHeader = ({
+  titleId,
+  isDrawer,
+  mapData,
+  activeQuestDestinations,
+  cleanCurrLoc,
+  fullCurrLocTooltip,
+  loading,
+  canTravel,
+  travelBlockedReason,
+  onRefresh,
+  onExpandModal,
+  onClose,
+}) => {
+  const { t } = useTranslation();
+
+  return (
+    <>
+      <header className={`hk-atlas-header ${isDrawer ? 'px-3.5 py-2.5' : 'px-4 sm:px-6 py-3.5'} border-b border-fantasy-border/40 flex items-start justify-between gap-2.5 shrink-0`}>
+        <div className="flex items-start gap-2.5 min-w-0 flex-1">
+          {!isDrawer && (
+            <div className="w-10 h-10 rounded-xl bg-fantasy-accent/15 border border-fantasy-accent/40 flex items-center justify-center text-fantasy-accent shrink-0 mt-0.5">
+              <Map size={20} aria-hidden="true" />
+            </div>
+          )}
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="flex items-center flex-wrap gap-2">
+              <h2 id={titleId} className={`hk-atlas-heading font-rpg font-bold ${isDrawer ? 'text-sm' : 'text-base sm:text-lg'} text-gray-100 tracking-wide truncate`}>
+                {t('atlas.title', 'World Atlas & Fast-Travel')}
+              </h2>
+              {mapData?.show_realm_badge && mapData?.current_realm && (
+                <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-cyan-950/70 text-cyan-200 border border-cyan-500/50 inline-flex items-center gap-1">
+                  <span aria-hidden="true">{mapData.current_realm.portal_icon || '🌀'}</span>
+                  <span>{mapData.current_realm.name}</span>
+                  {mapData.current_realm.comms_isolated && (
+                    <span className="text-rose-300" title={t('phone.no_signal_banner', 'No Signal — Isolated Realm')}>📵</span>
+                  )}
+                  {Number(mapData.current_realm.time_scale ?? 1) <= 0 && (
+                    <span className="text-sky-300" title={t('atlas.stasis_badge', 'Temporal Stasis')}>⏳</span>
+                  )}
+                </span>
+              )}
+              {activeQuestDestinations.length > 0 && (
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-200 border border-amber-500/45">
+                  {activeQuestDestinations.length === 1
+                    ? t('atlas.active_leads', { count: 1, defaultValue: '⭐ 1 Active Quest Lead' })
+                    : t('atlas.active_leads_plural', { count: activeQuestDestinations.length, defaultValue: `⭐ ${activeQuestDestinations.length} Active Quest Leads` })}
+                </span>
+              )}
+            </div>
+            <p className={`${isDrawer ? 'text-xs' : 'text-sm'} text-gray-300 flex items-start gap-1.5 hk-atlas-prose`} title={fullCurrLocTooltip}>
+              <MapPin size={14} className="text-fantasy-accent shrink-0 mt-0.5" aria-hidden="true" />
+              <span className="min-w-0 truncate">
+                {!isDrawer && <span className="text-gray-400 mr-1.5">{t('atlas.current_position', 'Current Position:')}</span>}
+                <strong className="text-gray-100 font-semibold">{cleanCurrLoc}</strong>
+              </span>
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          <MotionButton
+            onClick={onRefresh}
+            disabled={loading}
+            className={`hk-icon-btn ${isDrawer ? 'h-8 min-w-8' : 'min-h-[44px] min-w-[44px] md:min-h-[36px] md:min-w-[36px]'}`}
+            title={t('atlas.refresh', 'Refresh Atlas')}
+            aria-label={t('atlas.refresh', 'Refresh Atlas')}
+          >
+            <RefreshCw size={15} className={loading ? 'animate-spin text-fantasy-accent' : ''} aria-hidden="true" />
+          </MotionButton>
+          {isDrawer && onExpandModal && (
+            <MotionButton
+              onClick={onExpandModal}
+              className="hk-icon-btn h-8 min-w-8"
+              title={t('nav.expand_atlas', 'Expand Full Atlas')}
+              aria-label={t('nav.expand_atlas', 'Expand Full Atlas')}
+            >
+              <Maximize2 size={14} aria-hidden="true" />
+            </MotionButton>
+          )}
+          {isDrawer ? (
+            <MotionButton
+              onClick={onClose}
+              className="hk-icon-btn is-danger h-8 min-w-8"
+              title={t('atlas.close_atlas', 'Close World Atlas')}
+              aria-label={t('atlas.close_atlas', 'Close World Atlas')}
+            >
+              <X size={16} aria-hidden="true" />
+            </MotionButton>
+          ) : (
+            <form method="dialog">
+              <button
+                type="submit"
+                value="close"
+                autoFocus
+                className="hk-icon-btn is-danger min-h-[44px] min-w-[44px] md:min-h-[36px] md:min-w-[36px]"
+                title={t('atlas.close_atlas', 'Close World Atlas')}
+                aria-label={t('atlas.close_atlas', 'Close World Atlas')}
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </form>
+          )}
+        </div>
+      </header>
+
+      {/* Travel Blocked Banner (if player is restrained) */}
+      {!canTravel && travelBlockedReason && (
+        <div className="px-4 sm:px-6 py-2.5 bg-rose-950/70 border-b border-rose-700/50 text-rose-200 text-sm flex items-center gap-2 shrink-0">
+          <AlertTriangle size={16} className="text-rose-300 shrink-0" aria-hidden="true" />
+          <span className="hk-atlas-prose">{travelBlockedReason}</span>
+        </div>
+      )}
+    </>
+  );
+};
+
+export default WorldMapHeader;

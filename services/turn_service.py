@@ -22,12 +22,19 @@ from .turn import models as _models_mod
 from .turn import prepare as _prepare_mod
 from .turn import resolve as _resolve_mod
 from .turn.models import (
+    TurnPhaseTimer,
     TurnResponse,
+    WATERFALL_PHASES,
     _BACKGROUND_TASKS,
     _callable_accepts_kwarg,
     _is_llm_unavailable_exception,
+    active_turn_timer,
+    get_active_turn_timer,
+    get_recent_turn_waterfalls,
     log,
     logger,
+    record_turn_waterfall,
+    reset_turn_waterfalls,
 )
 
 
@@ -102,21 +109,28 @@ _install_submodule_proxy(__name__, _SUBMODULES, _SUBMODULE_NAMES, cls_name="_Tur
 
 __all__ = [
     "OpenAIAPIError",
+    "TurnPhaseTimer",
     "TurnResponse",
     "TurnService",
+    "WATERFALL_PHASES",
     "XP_REWARDS",
     "_BACKGROUND_TASKS",
     "_callable_accepts_kwarg",
     "_is_llm_unavailable_exception",
+    "active_turn_timer",
     "adb",
     "apply_merchant_encounter_result",
     "cd",
     "crash_capture",
     "db",
     "game_engine",
+    "get_active_turn_timer",
+    "get_recent_turn_waterfalls",
     "httpx",
     "llm_client",
     "log",
     "logger",
+    "record_turn_waterfall",
+    "reset_turn_waterfalls",
     "scenario_data",
 ]

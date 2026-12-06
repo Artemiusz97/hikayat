@@ -4,6 +4,7 @@ import json
 import math
 import random
 import re
+import time
 import db
 from db import adb
 import game_engine
@@ -12,7 +13,7 @@ from content import scenario_data
 from mechanics.world.locations.seeds import get_detailed_node_props
 from models.llm_schemas import _coerce_prop_action, _coerce_target_prop_slug
 from typing import Any, Dict, List, Optional
-from .models import _get_turn_service, log, logger
+from .models import _get_turn_service, get_active_turn_timer, log, logger
 
 
 def _safe_minute(val: Any, default: int = 480) -> int:
@@ -1072,7 +1073,13 @@ async def prepare_and_roll_action(
             )
         return raw_pick
 
+    _pt_timer = get_active_turn_timer()
+    _t_prep_start = time.perf_counter()
+    _prep_preload_ms = 0.0
+    _prep_classify_ms = 0.0
+
     _caller_supplied_session = session is not None
+    _t_bundle_start = time.perf_counter()
     _pre_bundle = await adb(
         db.preload_prepare_action_bundle,
         session_id,
@@ -1080,6 +1087,7 @@ async def prepare_and_roll_action(
         session=session,
         char=char,
     )
+    _prep_preload_ms += (time.perf_counter() - _t_bundle_start) * 1000.0
     if session is None:
         if not _pre_bundle.get("session"):
             raise ValueError(f"Session {session_id} not found")
@@ -1584,7 +1592,9 @@ async def prepare_and_roll_action(
                 classification = dict(_matched_site_free)
                 chosen = dict(_matched_site_free)
             else:
+                _t_cls_custom = time.perf_counter()
                 classification = await game_engine.classify_custom_action(session, char, inventory, custom_text)
+                _prep_classify_ms += (time.perf_counter() - _t_cls_custom) * 1000.0
                 if not isinstance(classification, dict):
                     classification = dict(classification) if hasattr(classification, "items") else {}
                 chosen = dict(classification)
@@ -1678,6 +1688,12 @@ async def prepare_and_roll_action(
         chosen["target_node_id"] = _cat_prop["bedroom_node_id"]
         chosen["target_location"] = f"{_cat_prop['zone_name']} ➔ {_cat_prop['name']} ➔ {_cat_prop['bedroom_name']}"
         label_text = f"[For Sale — {_cat_prop['price']}g] Purchase {_cat_prop['name']} Deed"
+
+    _initial_req_val = req_val
+    _domain_dc_penalty = 0
+    _etq_dc_delta = 0
+    _urg_dc_delta = 0
+    _sc_stat_bonus = 0
 
     # ── Invariant 12 (A4): Restraint Hard-Gate on Travel / Movement ──────
     if session_id:
@@ -2330,6 +2346,7 @@ async def prepare_and_roll_action(
                     inventory,
                 )
                 req_val += int(_dom_chk.get("dc_penalty") or 0)
+                _domain_dc_penalty = int(_dom_chk.get("dc_penalty") or 0)
                 _domain_stat_bonus = int(_dom_chk.get("stat_bonus") or 0)
         except Exception as _dom_dc_err:
             log.debug("Anomalous domain DC modifier skipped: %s", _dom_dc_err)
@@ -2442,11 +2459,13 @@ async def prepare_and_roll_action(
 
                 _etiquette_eval = await adb(_resolve_etiquette_bundle)
                 if isinstance(_etiquette_eval, dict) and stat not in ("NONE", "FREE", "ITEM") and req_val > 0:
+                    _req_before_etq = req_val
                     _etq_mod = int(_etiquette_eval.get("dc_mod") or 0)
                     if _etq_mod < 0 and stat == "CHA":
                         req_val = max(1, req_val + _etq_mod)
                     elif _etq_mod > 0:
                         req_val = min(15, max(1, req_val + _etq_mod))
+                    _etq_dc_delta = req_val - _req_before_etq
             except (NameError, UnboundLocalError, ImportError):
                 raise
             except Exception as _etq_err:
@@ -2457,6 +2476,7 @@ async def prepare_and_roll_action(
 
     # ── Urgent Schedule Departure Hurry & Stage 2 Custom Auto-Fail ───────
     stage2_custom_auto_fail = False
+    _req_before_urg = req_val
     if target_candidates and isinstance(session, dict):
         from mechanics.social.conversation.conversation_choices import get_npc_departure_states, is_convince_stay_action
         from mechanics.narrative.scene.intent import is_conversational_exit
@@ -2486,33 +2506,57 @@ async def prepare_and_roll_action(
                         req_val = min(15, max(7, req_val + 3))
                     break
 
+    _urg_dc_delta = req_val - _req_before_urg
+
     # ── Roll Skill Check ─────────────────────────────────────────────────
     stat_col = db.STAT_COLUMN.get(stat, "str_" if not is_custom else "agi_")
     hit_chance = chosen.get("hit_chance")
+    _bd_has_check = False
+    _bd_stat = stat
+    _bd_base_stat = _safe_int(char.get(stat_col, 5), 5)
+    _bd_effective_stat = _bd_base_stat
+    _bd_bonuses: List[Dict[str, Any]] = []
+    _bd_dc_modifiers: List[Dict[str, Any]] = []
+    _bd_luck = _safe_int(char.get("luk", 3), 3)
+    _bd_is_hit_chance = False
+    _bd_is_stealth = False
+    _bd_crit_succ = 0.0
+    _bd_crit_fail = 0.0
     if stage2_custom_auto_fail:
         res = skill_check.CheckResult(
             chance=0, roll=100.0, tier="fail", tier_label="Failed", succeeded=False, requirement=req_val
         )
         rate = 0
+        _bd_has_check = True
+        _bd_stat = stat
+        _bd_base_stat = _safe_int(char.get(stat_col, 5), 5)
+        _bd_effective_stat = _bd_base_stat
     elif stat == "ITEM":
         res = skill_check.CheckResult(
             chance=100, roll=100.0, tier="success", tier_label="Item Used", succeeded=True, requirement=req_val
         )
         rate = 100
+        _bd_has_check = False
     elif hit_chance is not None:
         rate = int(hit_chance)
         roll = round(random.uniform(0, 100), 1)
         if check_mode == "always_crit_success":
             tier, succeeded = "crit_success", True
+            _bd_crit_succ, _bd_crit_fail = 100.0, 0.0
         elif check_mode == "always_success":
             tier, succeeded = "success", True
+            _bd_crit_succ, _bd_crit_fail = 0.0, 0.0
         elif check_mode == "always_fail":
             tier, succeeded = "fail", False
+            _bd_crit_succ, _bd_crit_fail = 0.0, 0.0
         elif check_mode == "always_crit_fail":
             tier, succeeded = "crit_fail", False
+            _bd_crit_succ, _bd_crit_fail = 0.0, 100.0
         else:
             succeeded = roll <= rate
             crit_s_thresh = max(1, rate // 5)
+            _bd_crit_succ = float(crit_s_thresh)
+            _bd_crit_fail = max(0.0, 100.0 - max(95.0, float(rate)))
             if succeeded and roll <= crit_s_thresh:
                 tier = "crit_success"
             elif succeeded:
@@ -2529,11 +2573,15 @@ async def prepare_and_roll_action(
             succeeded=succeeded,
             requirement=req_val,
         )
+        _bd_has_check = True
+        _bd_is_hit_chance = True
+        _bd_effective_stat = _bd_base_stat
     elif stat in ("NONE", "FREE") or req_val <= 0:
         res = skill_check.CheckResult(
             chance=100, roll=100.0, tier="success", tier_label="Success", succeeded=True, requirement=req_val
         )
         rate = 100
+        _bd_has_check = False
     else:
         _sc_stat_bonus = 0
         if isinstance(session, dict) and session.get("id"):
@@ -2550,6 +2598,18 @@ async def prepare_and_roll_action(
         luk_val = char.get("luk", 3)
         rate = skill_check.success_chance(stat_val, req_val, check_mode=check_mode)
         res = skill_check.resolve_check(stat_val, req_val, luk_val, check_mode=check_mode)
+        _bd_has_check = True
+        _bd_stat = stat
+        _bd_base_stat = _safe_int(char.get(stat_col, 5), 5)
+        _bd_effective_stat = int(stat_val)
+        _bd_luck = _safe_int(luk_val, 3)
+        if _domain_stat_bonus != 0:
+            _bd_bonuses.append({"source": "domain", "delta": int(_domain_stat_bonus)})
+        if _sc_stat_bonus != 0:
+            _bd_bonuses.append({"source": "spirit_court", "delta": int(_sc_stat_bonus)})
+        _bd_crit_succ, _bd_crit_fail = skill_check.compute_effective_crit_slivers(
+            res.chance, _bd_luck, check_mode=check_mode
+        )
 
     # ── Intent & Category Normalization ──────────────────────────────────
     act_intent = req_intent or chosen.get("intent") or (classification.get("intent") if is_custom else None)
@@ -2593,7 +2653,9 @@ async def prepare_and_roll_action(
         if not act_intent:
             logger.warning("[TurnService] Action missing structured intent; falling back to regex classifier for '%s'", label_text)
             intent_source = "regex_fallback"
+        _t_cls_re = time.perf_counter()
         parsed_i = classify_action_intent(label_text)
+        _prep_classify_ms += (time.perf_counter() - _t_cls_re) * 1000.0
         if not act_cat or act_cat == "custom":
             act_cat = classification.get("action_category") or parsed_i.category.value
         if not act_intent:
@@ -2650,6 +2712,7 @@ async def prepare_and_roll_action(
         res = skill_check.CheckResult(
             chance=0, roll=100.0, tier="fail", tier_label="Blocked", succeeded=False, requirement=0
         )
+        _bd_has_check = False
         deferred_dossier_discoveries.clear()
 
     resolved_intent = {
@@ -2827,6 +2890,35 @@ async def prepare_and_roll_action(
         if not _caller_supplied_session and session.get("id") and session.get("stealth_state") != prev_stealth_state:
             await adb(db.update_session, session["id"], stealth_state=session["stealth_state"])
 
+    if isinstance(stealth_outcome, dict):
+        if stealth_outcome.get("was_free_distraction"):
+            _bd_has_check = False
+        else:
+            _bd_has_check = True
+            _bd_is_stealth = True
+            _bd_is_hit_chance = False
+            _bd_stat = "AGI"
+            _agi_col_bd = db.STAT_COLUMN.get("AGI", "agi")
+            _bd_base_stat = _safe_int(char.get(_agi_col_bd, char.get("agi_", 5)), 5)
+            _st_odds = stealth_outcome.get("odds") if isinstance(stealth_outcome.get("odds"), dict) else {}
+            _bd_effective_stat = _safe_int(_st_odds.get("stealth_rating"), _bd_base_stat)
+            _bd_bonuses = []
+            _g_st_bonus = _safe_int(_st_odds.get("gear_stealth_bonus"), 0)
+            if _g_st_bonus != 0:
+                _bd_bonuses.append({"source": "stealth_gear", "delta": _g_st_bonus})
+            _cv_st_bonus = _safe_int(_st_odds.get("cover_bonus"), 0)
+            if _cv_st_bonus != 0:
+                _bd_bonuses.append({"source": "cover", "delta": _cv_st_bonus})
+            _arm_noise = _safe_int(_st_odds.get("armor_noise"), 0)
+            if _arm_noise != 0:
+                _bd_bonuses.append({"source": "armor_noise", "delta": -abs(_arm_noise)})
+            _comp_pen = _safe_int(_st_odds.get("companion_penalty"), 0)
+            if _comp_pen != 0:
+                _bd_bonuses.append({"source": "companions", "delta": -abs(_comp_pen)})
+            _bd_crit_succ, _bd_crit_fail = skill_check.compute_effective_crit_slivers(
+                res.chance, _bd_luck, check_mode=check_mode
+            )
+
     # D7: Deduct gold_spent only on succeeded checks OR gamble forfeitures (staged for atomic commit)
     if requested_gold > 0:
         should_spend_gold = bool(res.succeeded or str(act_sub_intent or "").lower() == "gamble")
@@ -2842,6 +2934,35 @@ async def prepare_and_roll_action(
             chosen.get("skip_minutes") if chosen.get("skip_minutes") is not None else chosen.get("wait_minutes")
         )
     )
+    if _domain_dc_penalty != 0:
+        _bd_dc_modifiers.append({"source": "domain", "delta": int(_domain_dc_penalty)})
+    if _etq_dc_delta != 0:
+        _bd_dc_modifiers.append({"source": "etiquette", "delta": int(_etq_dc_delta)})
+    if _urg_dc_delta != 0:
+        _bd_dc_modifiers.append({"source": "urgency", "delta": int(_urg_dc_delta)})
+
+    check_breakdown: Optional[Dict[str, Any]] = None
+    if _bd_has_check:
+        check_breakdown = {
+            "stat": str(_bd_stat if _bd_is_stealth else stat or "").upper(),
+            "base_stat": int(_bd_base_stat),
+            "bonuses": list(_bd_bonuses),
+            "effective_stat": int(_bd_effective_stat),
+            "requirement": int(getattr(res, "requirement", req_val) or 0),
+            "base_requirement": int(_initial_req_val),
+            "dc_modifiers": list(_bd_dc_modifiers),
+            "luck": int(_bd_luck),
+            "chance": int(getattr(res, "chance", rate) or 0),
+            "crit_fail_pct": round(float(_bd_crit_fail), 1),
+            "crit_success_pct": round(float(_bd_crit_succ), 1),
+            "roll": round(float(getattr(res, "roll", 0.0) or 0.0), 1),
+            "tier": str(getattr(res, "tier", "fail") or "fail"),
+            "tier_label": str(getattr(res, "tier_label", "Action") or "Action"),
+            "check_mode": str(check_mode or "off"),
+            "is_hit_chance": bool(_bd_is_hit_chance),
+            "is_stealth": bool(_bd_is_stealth),
+        }
+
     action = dict(chosen) if not is_custom else {}
     action.update({
         "is_non_lethal": bool(session.get("non_lethal_mode") or action.get("is_non_lethal") or (isinstance(chosen, dict) and chosen.get("is_non_lethal"))),
@@ -2859,6 +2980,7 @@ async def prepare_and_roll_action(
         "_gold_shortfall_note": gold_shortfall_note,
         "rate": rate,
         "check": res,
+        "check_breakdown": check_breakdown,
         "label": label_text,
         "success": res.succeeded,
         "tier": res.tier,
@@ -2958,4 +3080,10 @@ async def prepare_and_roll_action(
         recall_hits = await adb(_run_direct_choice_recall)
         if recall_hits:
             action["active_recall"] = recall_hits
+    if _pt_timer is not None:
+        _total_prep_ms = max(0.0, (time.perf_counter() - _t_prep_start) * 1000.0)
+        _mech_prep_ms = max(0.0, _total_prep_ms - _prep_preload_ms - _prep_classify_ms)
+        _pt_timer.add_ms("preload_ms", _prep_preload_ms)
+        _pt_timer.add_ms("classify_ms", _prep_classify_ms)
+        _pt_timer.add_ms("mechanics_ms", _mech_prep_ms)
     return action

@@ -5,7 +5,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   X, Camera, MessageSquare, Rss, Wifi,
   Calendar, ChevronLeft, ShoppingBag, ShieldAlert, Home,
-  Settings,
+  Settings, PanelRightClose, PanelRightOpen,
 } from 'lucide-react';
 import { formatClockTime } from '../../utils/timeFormat';
 import { resolveLocalizedDeviceName } from '../../utils/phoneDevice';
@@ -38,6 +38,12 @@ const PhoneModal = ({
   session,
   user,
   inCombat = false,
+  docked = false,
+  turnBusy = false,
+  onToggleDock = null,
+  controlledActiveApp = undefined,
+  onActiveAppChange = null,
+  preserveActiveAppOnOpen = false,
   imageGenMode = null,
   initialChatNpc = null,
   onClearInitialChatNpc = null,
@@ -54,7 +60,17 @@ const PhoneModal = ({
     setSessionPhoneWallpaper,
   } = useUiPreferences();
   const reduced = useReducedMotion();
-  const [activeApp, setActiveApp] = useState('home'); // 'home' | 'photos' | 'dms' | 'feed' | 'shop' | 'school_shop' | 'planner' | 'bounties' | 'school_bounties' | 'realty' | 'settings'
+  const [internalActiveApp, setInternalActiveApp] = useState('home'); // 'home' | 'photos' | 'dms' | 'feed' | 'shop' | 'school_shop' | 'planner' | 'bounties' | 'school_bounties' | 'realty' | 'settings'
+  const activeApp = controlledActiveApp !== undefined ? controlledActiveApp : internalActiveApp;
+  const setActiveApp = (nextApp) => {
+    if (onActiveAppChange) {
+      onActiveAppChange(nextApp);
+    } else {
+      setInternalActiveApp(nextApp);
+    }
+  };
+  const setActiveAppRef = useRef(setActiveApp);
+  setActiveAppRef.current = setActiveApp;
 
   const {
     branding,
@@ -115,6 +131,7 @@ const PhoneModal = ({
     onRefreshInventory,
     onRefreshCodex,
     commsOffline,
+    turnBusy,
     t,
   });
 
@@ -155,7 +172,7 @@ const PhoneModal = ({
     const nextSid = session?.id ?? null;
     if (prevSessionIdRef.current === nextSid) return;
     prevSessionIdRef.current = nextSid;
-    setActiveApp('home');
+    setActiveAppRef.current?.('home');
   }, [session?.id]);
 
   useEffect(() => {
@@ -164,9 +181,14 @@ const PhoneModal = ({
       (activeApp === 'bounties' && !showGeneralBounties) ||
       (activeApp === 'school_bounties' && !showSchoolBounties)
     ) {
-      setActiveApp('home');
+      setActiveAppRef.current?.('home');
     }
   }, [activeApp, showSchoolShop, showGeneralBounties, showSchoolBounties]);
+
+  const dockedRef = useRef(docked);
+  dockedRef.current = docked;
+  const isOpenRef = useRef(isOpen);
+  isOpenRef.current = isOpen;
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -175,6 +197,7 @@ const PhoneModal = ({
   useEffect(() => {
     if (!isOpen) return undefined;
     refreshPhoneRef.current?.();
+    if (docked) return undefined;
 
     const token = Symbol('phone-modal');
     const unregister = registerEscapeLayer(token);
@@ -204,12 +227,14 @@ const PhoneModal = ({
       unregister();
       cancelAnimationFrame(frame);
       window.removeEventListener('keydown', handleKeyDown, true);
-      const prev = previousFocusRef.current;
-      if (prev && typeof prev.focus === 'function' && prev.isConnected) {
-        prev.focus({ preventScroll: true });
+      if (!(isOpenRef.current && dockedRef.current)) {
+        const prev = previousFocusRef.current;
+        if (prev && typeof prev.focus === 'function' && prev.isConnected) {
+          prev.focus({ preventScroll: true });
+        }
       }
     };
-  }, [isOpen]);
+  }, [isOpen, docked]);
 
   const loadChatMessagesRef = useRef(loadChatMessages);
   loadChatMessagesRef.current = loadChatMessages;
@@ -232,7 +257,7 @@ const PhoneModal = ({
     if (initialChatNpc) {
       s.setSelectedPhoto(null);
       s.setPhotoActionError(null);
-      setActiveApp('dms');
+      setActiveAppRef.current?.('dms');
       s.setMessagesSubTab('contacts');
       s.setDmOutcomeBanner(null);
       if (loadChatMessagesRef.current) {
@@ -241,12 +266,12 @@ const PhoneModal = ({
       if (onClearInitialChatNpcRef.current) {
         onClearInitialChatNpcRef.current();
       }
-    } else if (justOpened) {
+    } else if (justOpened && !preserveActiveAppOnOpen) {
       s.setSelectedPhoto(null);
       s.setPhotoActionError(null);
-      setActiveApp('home');
+      setActiveAppRef.current?.('home');
     }
-  }, [isOpen, initialChatNpc]);
+  }, [isOpen, initialChatNpc, preserveActiveAppOnOpen]);
 
   let displayTime = formatClockTime(581, clockFormat);
   if (session && session.current_minute !== undefined) {
@@ -400,34 +425,19 @@ const PhoneModal = ({
   const showWallpaperBackdrop = isGlass || activeApp === 'home';
   const blurWallpaperNow = isGlass && activeApp !== 'home' && phonePrefs?.blurInApps !== false;
 
-  const modalContent = (
-    <AnimatePresence>
-      {isOpen && (
-        <motion.div
-          data-motion="true"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: reduced ? 0.12 : 0.2, ease: EASE_OUT }}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) onClose();
-          }}
-          className="fixed inset-0 z-50 flex flex-col md:items-center md:justify-center md:p-4 hk-phone-backdrop md:backdrop-blur-md text-gray-100 select-none overflow-hidden"
-        >
-          {/* Phone Shell: Full-screen on mobile, centered phone shell on desktop */}
-          <motion.div
-            ref={phoneDialogRef}
-            role="dialog"
-            aria-modal="true"
-            aria-label={resolveLocalizedDeviceName(t, branding, session)}
-            data-phone-style={uiStyle}
-            tabIndex={-1}
-            initial={reduced ? { opacity: 0 } : { opacity: 0, y: 18, scale: 0.96 }}
-            animate={reduced ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
-            exit={reduced ? { opacity: 0 } : { opacity: 0, y: 14, scale: 0.96 }}
-            transition={reduced ? { duration: 0.14 } : SPRING_PANEL}
-            className="hk-phone-shell w-full h-full md:max-w-[420px] md:h-[840px] md:max-h-[calc(var(--app-height,100dvh)-1.5rem)] md:rounded-[44px] md:border-[6px] md:border-neutral-800 md:shadow-[0_0_50px_rgba(0,0,0,0.85)] md:ring-1 md:ring-neutral-700/50 flex flex-col bg-neutral-950 overflow-hidden relative pb-[max(0.6rem,env(safe-area-inset-bottom))] md:pb-0 focus:outline-none"
-          >
+  const handleDockToggleClick = () => {
+    if (onToggleDock) {
+      onToggleDock();
+    } else {
+      setPhonePref('docked', !phonePrefs?.docked);
+    }
+  };
+
+  const phoneDeviceName = resolveLocalizedDeviceName(t, branding, session);
+  const isDockedNow = Boolean(docked || phonePrefs?.docked);
+
+  const phoneBody = (
+    <>
             {/* Full-Bleed Wallpaper Layer */}
             {showWallpaperBackdrop && (
               <div className="absolute inset-0 z-0 overflow-hidden pointer-events-none">
@@ -463,7 +473,7 @@ const PhoneModal = ({
 
             {/* Dynamic Island / Speaker Notch & Status Bar */}
             <div
-              className={`hidden md:flex relative px-6 pt-3 pb-2 justify-between items-center text-xs font-semibold z-20 shrink-0 ${
+              className={`${docked ? 'flex' : 'hidden md:flex'} relative px-5 pt-2.5 pb-2 justify-between items-center text-xs font-semibold z-20 shrink-0 ${
                 isGlass
                   ? 'hk-phone-chrome border-b text-gray-100'
                   : activeApp === 'home'
@@ -473,12 +483,31 @@ const PhoneModal = ({
             >
               <span className="font-mono tabular-nums text-[11px] tracking-tight select-none">{displayTime}</span>
 
-              <div className="absolute left-1/2 -translate-x-1/2 top-1/2 -translate-y-1/2 w-24 h-4 bg-black rounded-full flex items-center justify-center gap-1.5 border border-neutral-800/80 shadow-inner pointer-events-none">
-                <span className="w-2 h-2 rounded-full bg-neutral-800" />
+              <div className="absolute left-1/2 -translate-x-1/2 top-1/2 -translate-y-1/2 w-20 h-3.5 bg-black rounded-full flex items-center justify-center gap-1.5 border border-neutral-800/80 shadow-inner pointer-events-none">
+                <span className="w-1.5 h-1.5 rounded-full bg-neutral-800" />
                 <span className="w-1.5 h-1.5 rounded-full bg-cyan-950/80" />
               </div>
 
               <div className="flex items-center gap-1.5 select-none">
+                <button
+                  type="button"
+                  data-testid="phone-dock-toggle"
+                  onClick={handleDockToggleClick}
+                  aria-pressed={isDockedNow}
+                  title={
+                    isDockedNow
+                      ? t('phone.undock_title', 'Undock to Floating Modal')
+                      : t('phone.dock_title', 'Dock Phone beside Story')
+                  }
+                  aria-label={
+                    isDockedNow
+                      ? t('phone.undock_title', 'Undock to Floating Modal')
+                      : t('phone.dock_title', 'Dock Phone beside Story')
+                  }
+                  className="hidden xl:inline-flex items-center justify-center p-1 rounded-full bg-black/35 hover:bg-black/60 text-gray-200 hover:text-fantasy-accent border border-white/15 transition-colors cursor-pointer"
+                >
+                  {isDockedNow ? <PanelRightClose size={12} /> : <PanelRightOpen size={12} />}
+                </button>
                 <Wifi size={12} />
                 <span className="text-[10px] font-mono">{t('phone.status_bar.network', '5G')}</span>
                 <div
@@ -680,6 +709,7 @@ const PhoneModal = ({
                   }}
                   onGenerateMediaPhoto={(itemId) => social.handleGenerateMediaPhoto(itemId)}
                   commsOffline={commsOffline}
+                  turnBusy={turnBusy}
                   supportsSpiritRelay={supportsSpiritRelay}
                   spiritRelayStaticActive={spiritRelayStaticActive}
                   spiritRelayStaticNote={spiritRelayStaticNote}
@@ -844,6 +874,53 @@ const PhoneModal = ({
                 <X size={14} />
               </button>
             </div>
+    </>
+  );
+
+  if (docked) {
+    if (!isOpen) return null;
+    return (
+      <div
+        role="complementary"
+        aria-label={phoneDeviceName}
+        data-phone-docked="true"
+        data-phone-style={uiStyle}
+        className="hk-phone-shell w-full h-full min-h-0 rounded-[24px] border-[3px] border-neutral-800 shadow-[0_12px_36px_rgba(0,0,0,0.65)] ring-1 ring-neutral-700/50 flex flex-col bg-neutral-950 text-gray-100 select-none overflow-hidden relative focus:outline-none"
+      >
+        {phoneBody}
+      </div>
+    );
+  }
+
+  const modalContent = (
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          data-motion="true"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: reduced ? 0.12 : 0.2, ease: EASE_OUT }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) onClose();
+          }}
+          className="fixed inset-0 z-50 flex flex-col md:items-center md:justify-center md:p-4 hk-phone-backdrop md:backdrop-blur-md text-gray-100 select-none overflow-hidden"
+        >
+          {/* Phone Shell: Full-screen on mobile, centered phone shell on desktop */}
+          <motion.div
+            ref={phoneDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label={phoneDeviceName}
+            data-phone-style={uiStyle}
+            tabIndex={-1}
+            initial={reduced ? { opacity: 0 } : { opacity: 0, y: 18, scale: 0.96 }}
+            animate={reduced ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
+            exit={reduced ? { opacity: 0 } : { opacity: 0, y: 14, scale: 0.96 }}
+            transition={reduced ? { duration: 0.14 } : SPRING_PANEL}
+            className="hk-phone-shell w-full h-full md:max-w-[420px] md:h-[840px] md:max-h-[calc(var(--app-height,100dvh)-1.5rem)] md:rounded-[44px] md:border-[6px] md:border-neutral-800 md:shadow-[0_0_50px_rgba(0,0,0,0.85)] md:ring-1 md:ring-neutral-700/50 flex flex-col bg-neutral-950 overflow-hidden relative pb-[max(0.6rem,env(safe-area-inset-bottom))] md:pb-0 focus:outline-none"
+          >
+            {phoneBody}
           </motion.div>
         </motion.div>
       )}

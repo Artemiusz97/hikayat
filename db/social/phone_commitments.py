@@ -63,6 +63,23 @@ def get_phone_messages(session_id: int, contact_npc_id: str, limit: int = 15) ->
         ).fetchall()
         return [dict(r) for r in rows]
 
+
+def get_recent_incoming_phone_messages(session_id: int, limit: int = 10) -> list[dict]:
+    """Return recent non-player phone messages for a session ordered newest-first."""
+    if not session_id:
+        return []
+    safe_limit = max(1, min(100, int(limit or 10)))
+    with get_conn() as conn:
+        rows = conn.execute(
+            """SELECT id, session_id, contact_npc_id, sender, message, intent, timestamp
+               FROM phone_messages
+               WHERE session_id=? AND LOWER(COALESCE(sender, '')) NOT IN ('player', 'you')
+               ORDER BY id DESC
+               LIMIT ?""",
+            (session_id, safe_limit),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
 def update_contact_in_person_timestamp(session_id: int, npc_name_or_id: str | dict, ts: float = None) -> None:
     """Updates the last_in_person_ts timestamp in contact basic_info to mark recent phone messages as acknowledged in person."""
     if not session_id or not npc_name_or_id:

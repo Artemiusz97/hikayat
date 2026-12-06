@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import nullcontext
+import time
 import db
 from db import adb
 import game_engine
@@ -20,6 +21,7 @@ async def assemble_and_call_turn_llm(
     *,
     stream_callback=None,
 ) -> PromptAssemblyState:
+    t_prompt_start = time.perf_counter()
     _in_aftercare_for_core = pre_state._in_aftercare_for_core
     _in_intimate_for_core = pre_state._in_intimate_for_core
     _we_snap = pre_state._we_snap
@@ -321,9 +323,17 @@ async def assemble_and_call_turn_llm(
     is_nsfw_flag = False if _has_child_romance_block else uses_nsfw_model(session.get("scenario"))
     response_schema = DeterministicCombatNarration if mode == "combat" else DeterministicTurnNarration
 
+    if pre_state.ctx is not None:
+        pre_state.ctx.phase_timings["prompt_build_ms"] = (
+            float(pre_state.ctx.phase_timings.get("prompt_build_ms", 0.0) or 0.0)
+            + (time.perf_counter() - t_prompt_start) * 1000.0
+        )
+
     result = None
+    t_llm_call = time.perf_counter()
     try:
         import llm_client
+        llm_client.set_last_stream_metrics(None)
         with llm_client.narration_sampling_context(session, is_nsfw=is_nsfw_flag):
             if stream_callback:
                 result = await game_engine.call_llm_json_stream(
@@ -359,6 +369,20 @@ async def assemble_and_call_turn_llm(
             "choices": [],
             "next_choices": [],
         }
+    finally:
+        llm_elapsed_ms = max(0.0, (time.perf_counter() - t_llm_call) * 1000.0)
+        if pre_state.ctx is not None:
+            try:
+                import llm_client as _lc_metrics
+                stream_metrics = _lc_metrics.get_last_stream_metrics()
+            except Exception:
+                stream_metrics = None
+            if stream_metrics and stream_metrics.get("ttft_ms") is not None:
+                pre_state.ctx.phase_timings["llm_ttft_ms"] = float(stream_metrics["ttft_ms"])
+                pre_state.ctx.phase_timings["llm_stream_ms"] = float(stream_metrics.get("stream_ms") or 0.0)
+            else:
+                pre_state.ctx.phase_timings["llm_ttft_ms"] = llm_elapsed_ms
+                pre_state.ctx.phase_timings["llm_stream_ms"] = 0.0
     return PromptAssemblyState(
         _next_prompt_epoch=_next_prompt_epoch,
         departing_for_schedule=departing_for_schedule,

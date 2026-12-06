@@ -4,7 +4,9 @@ from __future__ import annotations
 import asyncio
 import copy
 import logging
+import math
 import os
+import threading
 import time
 from collections import deque
 from contextlib import contextmanager
@@ -104,6 +106,20 @@ _IN_STREAM_CALL: ContextVar[bool] = ContextVar("_in_stream_call", default=False)
 _ACTIVE_SAMPLING_PROFILE: ContextVar[dict[str, float] | None] = ContextVar(
     "_active_sampling_profile", default=None
 )
+_LAST_STREAM_METRICS: ContextVar[dict[str, Any] | None] = ContextVar(
+    "_last_stream_metrics", default=None
+)
+
+
+def set_last_stream_metrics(metrics: dict[str, Any] | None) -> None:
+    """Record timing metrics from the most recent streaming call in the active async context."""
+    _LAST_STREAM_METRICS.set(dict(metrics) if isinstance(metrics, dict) else None)
+
+
+def get_last_stream_metrics() -> dict[str, Any] | None:
+    """Return timing metrics from the most recent streaming call in the active async context."""
+    val = _LAST_STREAM_METRICS.get()
+    return dict(val) if isinstance(val, dict) else None
 
 
 def resolve_narration_sampling_params(
@@ -207,7 +223,9 @@ def _append_llm_tape_entry(
 # Per-Model Cooldown Circuit Breaker & Rolling Telemetry
 # ---------------------------------------------------------------------------
 _model_cooldowns: dict[str, float] = {}
+_TELEMETRY_LOCK = threading.Lock()
 _recent_calls: deque = deque(maxlen=50)
+_recent_ttft_ms: deque[float] = deque(maxlen=50)
 _telemetry_totals: dict[str, Any] = {
     "total_calls": 0,
     "successful_calls": 0,
@@ -219,6 +237,10 @@ _telemetry_totals: dict[str, Any] = {
     "cache_reported_prompt_tokens": 0,
     "cache_reported_calls": 0,
     "total_latency_ms": 0.0,
+    "ttft_total_ms": 0.0,
+    "ttft_calls": 0,
+    "tps_total": 0.0,
+    "tps_calls": 0,
 }
 
 
@@ -267,11 +289,23 @@ def reset_circuit_breakers() -> None:
     _model_cooldowns.clear()
 
 
+def increment_fallback_activations() -> None:
+    """Thread-safely increment fallback activation counter in telemetry totals."""
+    with _TELEMETRY_LOCK:
+        _telemetry_totals["fallback_activations"] = (
+            int(_telemetry_totals.get("fallback_activations", 0) or 0) + 1
+        )
+
+
 def reset_llm_telemetry() -> None:
     """Clears recent LLM call records and resets rolling telemetry counters in-place."""
-    _recent_calls.clear()
-    for key in list(_telemetry_totals.keys()):
-        _telemetry_totals[key] = 0.0 if key == "total_latency_ms" else 0
+    with _TELEMETRY_LOCK:
+        _recent_calls.clear()
+        _recent_ttft_ms.clear()
+        float_keys = {"total_latency_ms", "ttft_total_ms", "tps_total"}
+        for key in list(_telemetry_totals.keys()):
+            _telemetry_totals[key] = 0.0 if key in float_keys else 0
+    set_last_stream_metrics(None)
 
 
 def record_llm_telemetry(
@@ -280,37 +314,56 @@ def record_llm_telemetry(
     usage: object = None,
     success: bool = True,
     error: str | None = None,
+    *,
+    ttft_ms: float | None = None,
+    tokens_per_sec: float | None = None,
 ) -> None:
     """Records token usage and latency for an LLM call."""
     prompt_tokens = int(getattr(usage, "prompt_tokens", 0) or 0) if usage else 0
     completion_tokens = int(getattr(usage, "completion_tokens", 0) or 0) if usage else 0
     cached_tokens = _extract_cached_tokens(usage)
-    _telemetry_totals["total_calls"] += 1
-    if success:
-        _telemetry_totals["successful_calls"] += 1
-    else:
-        _telemetry_totals["failed_calls"] += 1
-    _telemetry_totals["total_prompt_tokens"] += prompt_tokens
-    _telemetry_totals["total_completion_tokens"] += completion_tokens
-    _telemetry_totals["total_latency_ms"] += float(latency_ms)
+    with _TELEMETRY_LOCK:
+        _telemetry_totals["total_calls"] += 1
+        if success:
+            _telemetry_totals["successful_calls"] += 1
+        else:
+            _telemetry_totals["failed_calls"] += 1
+        _telemetry_totals["total_prompt_tokens"] += prompt_tokens
+        _telemetry_totals["total_completion_tokens"] += completion_tokens
+        _telemetry_totals["total_latency_ms"] += float(latency_ms)
 
-    if cached_tokens is not None:
-        _telemetry_totals["total_cached_prompt_tokens"] += cached_tokens
-        _telemetry_totals["cache_reported_prompt_tokens"] += prompt_tokens
-        _telemetry_totals["cache_reported_calls"] += 1
+        clean_ttft: float | None = None
+        if ttft_ms is not None and float(ttft_ms) >= 0.0:
+            clean_ttft = round(float(ttft_ms), 1)
+            _telemetry_totals["ttft_total_ms"] = float(_telemetry_totals.get("ttft_total_ms", 0.0) or 0.0) + float(ttft_ms)
+            _telemetry_totals["ttft_calls"] = int(_telemetry_totals.get("ttft_calls", 0) or 0) + 1
+            _recent_ttft_ms.append(float(ttft_ms))
 
-    _recent_calls.append(
-        {
-            "timestamp": time.time(),
-            "model": model_name,
-            "latency_ms": round(latency_ms, 1),
-            "prompt_tokens": prompt_tokens,
-            "completion_tokens": completion_tokens,
-            "cached_tokens": cached_tokens,
-            "success": success,
-            "error": error[:160] if error else None,
-        }
-    )
+        clean_tps: float | None = None
+        if tokens_per_sec is not None and float(tokens_per_sec) >= 0.0:
+            clean_tps = round(float(tokens_per_sec), 1)
+            _telemetry_totals["tps_total"] = float(_telemetry_totals.get("tps_total", 0.0) or 0.0) + float(tokens_per_sec)
+            _telemetry_totals["tps_calls"] = int(_telemetry_totals.get("tps_calls", 0) or 0) + 1
+
+        if cached_tokens is not None:
+            _telemetry_totals["total_cached_prompt_tokens"] += cached_tokens
+            _telemetry_totals["cache_reported_prompt_tokens"] += prompt_tokens
+            _telemetry_totals["cache_reported_calls"] += 1
+
+        _recent_calls.append(
+            {
+                "timestamp": time.time(),
+                "model": model_name,
+                "latency_ms": round(latency_ms, 1),
+                "ttft_ms": clean_ttft,
+                "tokens_per_sec": clean_tps,
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "cached_tokens": cached_tokens,
+                "success": success,
+                "error": error[:160] if error else None,
+            }
+        )
 
     if success or usage is not None:
         log.info(
@@ -328,38 +381,62 @@ def get_llm_telemetry() -> dict:
     active_cooldowns = {
         m: round(exp - now, 1) for m, exp in list(_model_cooldowns.items()) if exp > now
     }
-    total = _telemetry_totals["total_calls"]
-    avg_latency = round(_telemetry_totals["total_latency_ms"] / total, 1) if total > 0 else 0.0
-
-    rep_calls = _telemetry_totals["cache_reported_calls"]
-    cache_reporting = "reported" if rep_calls > 0 else "not reported"
-    rep_prompt_tokens = int(_telemetry_totals.get("cache_reported_prompt_tokens", 0) or 0)
-    cache_hit_ratio = 0.0
-    if rep_calls > 0 and rep_prompt_tokens > 0:
-        cache_hit_ratio = round(
-            _telemetry_totals["total_cached_prompt_tokens"] / rep_prompt_tokens, 3
+    with _TELEMETRY_LOCK:
+        total = _telemetry_totals["total_calls"]
+        avg_latency = round(_telemetry_totals["total_latency_ms"] / total, 1) if total > 0 else 0.0
+        ttft_calls = int(_telemetry_totals.get("ttft_calls", 0) or 0)
+        avg_ttft_ms = (
+            round(float(_telemetry_totals.get("ttft_total_ms", 0.0) or 0.0) / ttft_calls, 1)
+            if ttft_calls > 0
+            else 0.0
+        )
+        p95_ttft_ms = 0.0
+        if _recent_ttft_ms:
+            ordered_ttft = sorted(_recent_ttft_ms)
+            p95_idx = min(
+                len(ordered_ttft) - 1,
+                max(0, int(math.ceil(0.95 * len(ordered_ttft))) - 1),
+            )
+            p95_ttft_ms = round(float(ordered_ttft[p95_idx]), 1)
+        tps_calls = int(_telemetry_totals.get("tps_calls", 0) or 0)
+        avg_tokens_per_sec = (
+            round(float(_telemetry_totals.get("tps_total", 0.0) or 0.0) / tps_calls, 1)
+            if tps_calls > 0
+            else 0.0
         )
 
-    return {
-        "total_calls": total,
-        "successful_calls": _telemetry_totals["successful_calls"],
-        "failed_calls": _telemetry_totals["failed_calls"],
-        "fallback_activations": int(_telemetry_totals.get("fallback_activations", 0) or 0),
-        "total_prompt_tokens": _telemetry_totals["total_prompt_tokens"],
-        "total_completion_tokens": _telemetry_totals["total_completion_tokens"],
-        "total_cached_prompt_tokens": _telemetry_totals["total_cached_prompt_tokens"],
-        "cache_reported_prompt_tokens": rep_prompt_tokens,
-        "cache_reported_calls": rep_calls,
-        "cache_reporting": cache_reporting,
-        "cache_hit_ratio": cache_hit_ratio,
-        "avg_latency_ms": avg_latency,
-        "active_cooldowns": active_cooldowns,
-        "circuit_breakers": {
-            m: {"is_open": True, "cooldown_remaining_s": rem_s}
-            for m, rem_s in active_cooldowns.items()
-        },
-        "recent_calls": list(_recent_calls),
-    }
+        rep_calls = _telemetry_totals["cache_reported_calls"]
+        cache_reporting = "reported" if rep_calls > 0 else "not reported"
+        rep_prompt_tokens = int(_telemetry_totals.get("cache_reported_prompt_tokens", 0) or 0)
+        cache_hit_ratio = 0.0
+        if rep_calls > 0 and rep_prompt_tokens > 0:
+            cache_hit_ratio = round(
+                _telemetry_totals["total_cached_prompt_tokens"] / rep_prompt_tokens, 3
+            )
+
+        return {
+            "total_calls": total,
+            "successful_calls": _telemetry_totals["successful_calls"],
+            "failed_calls": _telemetry_totals["failed_calls"],
+            "fallback_activations": int(_telemetry_totals.get("fallback_activations", 0) or 0),
+            "total_prompt_tokens": _telemetry_totals["total_prompt_tokens"],
+            "total_completion_tokens": _telemetry_totals["total_completion_tokens"],
+            "total_cached_prompt_tokens": _telemetry_totals["total_cached_prompt_tokens"],
+            "cache_reported_prompt_tokens": rep_prompt_tokens,
+            "cache_reported_calls": rep_calls,
+            "cache_reporting": cache_reporting,
+            "cache_hit_ratio": cache_hit_ratio,
+            "avg_latency_ms": avg_latency,
+            "avg_ttft_ms": avg_ttft_ms,
+            "p95_ttft_ms": p95_ttft_ms,
+            "avg_tokens_per_sec": avg_tokens_per_sec,
+            "active_cooldowns": active_cooldowns,
+            "circuit_breakers": {
+                m: {"is_open": True, "cooldown_remaining_s": rem_s}
+                for m, rem_s in active_cooldowns.items()
+            },
+            "recent_calls": list(_recent_calls),
+        }
 
 
 async def close_llm_clients() -> None:

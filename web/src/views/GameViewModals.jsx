@@ -15,6 +15,8 @@ const QuickBeltPopover = lazy(() => import('../components/Modals/QuickBeltPopove
 const GiveGiftModal = lazy(() => import('../components/Modals/GiveGiftModal'));
 const ExamineModal = lazy(() => import('../components/Modals/ExamineModal'));
 const EntityContractsModal = lazy(() => import('../components/Modals/EntityContractsModal'));
+const CommandPaletteModal = lazy(() => import('../components/Modals/CommandPaletteModal'));
+const HotkeysCheatSheetModal = lazy(() => import('../components/Modals/HotkeysCheatSheetModal'));
 
 const GameViewModals = ({
   session,
@@ -36,9 +38,17 @@ const GameViewModals = ({
   handleAction,
   handlePrefillAction,
   handleSessionLoaded,
+  handleCheckpointLoaded = null,
   refreshCharacter,
+  onCharacterImported = null,
+  onOpenOfflineReader = null,
+  tapestry = null,
   historyModalOpen,
   setHistoryModalOpen,
+  historyTargetTurn = null,
+  historyTargetPulse = 0,
+  historyInitialQuery = '',
+  onConsumeHistoryTarget = null,
   worldMapExpandedOpen,
   setWorldMapExpandedOpen,
   worldMapTargetLocation,
@@ -47,6 +57,11 @@ const GameViewModals = ({
   setMerchantModalOpen,
   phoneModalOpen,
   setPhoneModalOpen,
+  phoneTurnBusy = false,
+  onTogglePhoneDock = null,
+  phoneActiveApp = undefined,
+  onPhoneActiveAppChange = null,
+  preservePhoneAppOnOpen = false,
   phoneInitialNpc,
   setPhoneInitialNpc,
   savesModalOpen,
@@ -77,6 +92,23 @@ const GameViewModals = ({
   setEndSessionConfirmOpen,
   endingSessionBusy,
   onConfirmEndSession,
+  commandPaletteOpen = false,
+  setCommandPaletteOpen = null,
+  hotkeysModalOpen = false,
+  setHotkeysModalOpen = null,
+  retryConfirmOpen = false,
+  setRetryConfirmOpen = null,
+  retryingBusy = false,
+  onConfirmRetry = null,
+  commandPaletteProps = null,
+  proseEntityIndex = null,
+  proseEntityLinks = true,
+  entityJumpHandlers = null,
+  speakingTurnId = null,
+  speechSupported = false,
+  onToggleReadAloudTurn = null,
+  onPlayAllFromHistory = null,
+  onStopSpeech = null,
 }) => {
   const { t } = useTranslation();
 
@@ -86,11 +118,27 @@ const GameViewModals = ({
       <LazyMount open={historyModalOpen}>
         <TurnHistoryModal
           isOpen={historyModalOpen}
-          onClose={() => setHistoryModalOpen(false)}
+          onClose={() => {
+            onConsumeHistoryTarget?.();
+            setHistoryModalOpen(false);
+          }}
           session={session}
           scenario={session?.scenario || character?.scenario}
           onRerollImage={rerollImage}
           rerollingImage={rerollingImage}
+          showPercentages={(settings?.settings?.show_percentages ?? 1) === 1}
+          entityIndex={proseEntityIndex}
+          proseEntityLinks={proseEntityLinks}
+          onEntityJump={entityJumpHandlers}
+          speakingTurnId={speakingTurnId}
+          speechSupported={speechSupported}
+          onToggleReadAloudTurn={onToggleReadAloudTurn}
+          onPlayAllFromHistory={onPlayAllFromHistory}
+          onStopSpeech={onStopSpeech}
+          targetTurnNumber={historyTargetTurn}
+          targetTurnPulse={historyTargetPulse}
+          initialQuery={historyInitialQuery}
+          onConsumeTargetTurn={onConsumeHistoryTarget}
         />
       </LazyMount>
 
@@ -126,7 +174,7 @@ const GameViewModals = ({
         />
       </LazyMount>
 
-      {/* Smartphone OS Modal */}
+      {/* Smartphone OS Modal (Floating/Overlay Mode) */}
       <LazyMount open={phoneModalOpen}>
         <PhoneModal
           isOpen={phoneModalOpen}
@@ -136,6 +184,12 @@ const GameViewModals = ({
           session={session}
           user={user}
           inCombat={inCombat}
+          docked={false}
+          turnBusy={phoneTurnBusy}
+          onToggleDock={onTogglePhoneDock}
+          controlledActiveApp={phoneActiveApp}
+          onActiveAppChange={onPhoneActiveAppChange}
+          preserveActiveAppOnOpen={preservePhoneAppOnOpen}
           imageGenMode={settings.settings?.image_gen_enabled}
           initialChatNpc={phoneInitialNpc}
           onClearInitialChatNpc={() => setPhoneInitialNpc(null)}
@@ -153,7 +207,10 @@ const GameViewModals = ({
           user={user}
           session={session}
           character={character}
-          onSessionLoaded={handleSessionLoaded}
+          tapestry={tapestry}
+          onSessionLoaded={handleCheckpointLoaded || handleSessionLoaded}
+          onCharacterImported={onCharacterImported}
+          onOpenOfflineReader={onOpenOfflineReader}
         />
       </LazyMount>
 
@@ -167,7 +224,7 @@ const GameViewModals = ({
           session={session}
           initialTab={settingsInitialTab}
           authActions={authActions}
-          onSessionUpdated={handleSessionLoaded}
+          onSessionUpdated={handleCheckpointLoaded || handleSessionLoaded}
           onRefreshCharacter={refreshCharacter}
           onRefreshCodex={codex.refreshCodex}
           onImageModeSaved={(nextMode) => {
@@ -331,6 +388,42 @@ const GameViewModals = ({
         }
         confirmLabel={t('coop.leave_coop', 'Leave Co-op')}
       />
+
+      <ConfirmDialog
+        isOpen={Boolean(retryConfirmOpen)}
+        onClose={() => setRetryConfirmOpen?.(false)}
+        onConfirm={onConfirmRetry}
+        busy={retryingBusy}
+        tone="warn"
+        title={t('hotkeys.confirm_retry_title', 'Re-roll Current Turn?')}
+        message={t(
+          'hotkeys.confirm_retry_msg',
+          'Discard the current turn narration and choices and generate a new version?'
+        )}
+        confirmLabel={t('actions.reroll', 'Re-roll')}
+      />
+
+      <LazyMount open={commandPaletteOpen}>
+        <CommandPaletteModal
+          isOpen={commandPaletteOpen}
+          onClose={() => setCommandPaletteOpen?.(false)}
+          session={session}
+          character={character}
+          inventory={inventory}
+          codex={codex}
+          inCombat={inCombat}
+          waitingForParty={waitingForParty}
+          processingTurn={processingTurn}
+          {...(commandPaletteProps || {})}
+        />
+      </LazyMount>
+
+      <LazyMount open={hotkeysModalOpen}>
+        <HotkeysCheatSheetModal
+          isOpen={hotkeysModalOpen}
+          onClose={() => setHotkeysModalOpen?.(false)}
+        />
+      </LazyMount>
     </>
   );
 };

@@ -31,6 +31,9 @@ from .ordering import _sanitize_choice_labels, order_choices_canonically
 from .pipeline import clean_choices_impl, sanitize_and_diversify_choices
 from .stems import (
     DEFAULT_STAT_FALLBACK_LABELS,
+    MAX_CHOICE_LABEL_LEN,
+    MAX_CHOICE_PIPELINE_INPUT,
+    MAX_SCALED_OPEN_CHOICES,
     TITLE_AND_ARTICLE_PREFIXES,
     _CHOICE_PREP_VERBS,
     _CHOICE_SPEECH_VERBS,
@@ -51,6 +54,7 @@ from .stems import (
     _tokenize_multilingual_stems,
     are_choices_semantically_redundant,
     deduplicate_redundant_choices,
+    truncate_choice_label,
 )
 
 _SUBMODULES = (
@@ -72,6 +76,9 @@ _install_submodule_proxy(
 __all__ = [
     "DEFAULT_STAT_FALLBACK_LABELS",
     "EXEMPT_OFFERING_WORDS",
+    "MAX_CHOICE_LABEL_LEN",
+    "MAX_CHOICE_PIPELINE_INPUT",
+    "MAX_SCALED_OPEN_CHOICES",
     "TITLE_AND_ARTICLE_PREFIXES",
     "_CHOICE_PREP_VERBS",
     "_CHOICE_SPEECH_VERBS",
@@ -107,4 +114,5 @@ __all__ = [
     "is_malformed_choice_label",
     "order_choices_canonically",
     "sanitize_and_diversify_choices",
+    "truncate_choice_label",
 ]

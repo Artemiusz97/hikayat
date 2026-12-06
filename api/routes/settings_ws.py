@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisco
 from ..security import verify_debug_access, verify_session_participant, verify_user_access
 from .adventure import enrich_session_for_client
 from services.examine_service import invalidate_examine_cache
+from services.turn_service import get_recent_turn_waterfalls
 
 import config
 import db
@@ -28,12 +29,15 @@ async def get_telemetry(request: Request = None):
     await verify_debug_access(request)
     raw = llm_client.get_llm_telemetry()
     data = dict(raw) if isinstance(raw, dict) else {}
+    waterfalls = get_recent_turn_waterfalls()
     primary_model = data.get("primary_model") or getattr(config, "LLM_MODEL", "")
     fallback_models = data.get("fallback_models") or list(getattr(config, "LLM_FALLBACK_MODELS", []))
     data.setdefault("primary_model", primary_model)
     data.setdefault("fallback_models", fallback_models)
+    data["turn_waterfalls"] = waterfalls
     return {
         "telemetry": data,
+        "turn_waterfalls": waterfalls,
         "primary_model": primary_model,
         "fallback_models": fallback_models,
     }
@@ -78,12 +82,17 @@ async def get_debug_settings(user_id: int, request: Request = None):
     await verify_debug_access(request)
     await verify_user_access(request, user_id)
     s = await adb(db.get_settings, user_id)
+    raw_tel = llm_client.get_llm_telemetry()
+    tel_data = dict(raw_tel) if isinstance(raw_tel, dict) else {}
+    waterfalls = get_recent_turn_waterfalls()
+    tel_data["turn_waterfalls"] = waterfalls
     return {
         "user_id": user_id,
         "debug_stat_mode": s.get("debug_stat_mode", "off"),
         "debug_check_mode": s.get("debug_check_mode", "off"),
         "debug_reveal_all_info": s.get("debug_reveal_all_info", 0),
-        "telemetry": llm_client.get_llm_telemetry(),
+        "telemetry": tel_data,
+        "turn_waterfalls": waterfalls,
     }
 
 

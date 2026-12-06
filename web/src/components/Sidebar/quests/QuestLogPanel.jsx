@@ -44,6 +44,9 @@ const QuestLogPanel = ({
   playerProfile = null,
   scenario = null,
   onOpenWorldMap,
+  targetSubTab = null,
+  targetSubTabPulse = 0,
+  onConsumeTargetSubTab = null,
 }) => {
   const { t } = useTranslation();
   const effScenario = scenario || session?.scenario || character?.scenario || 'fantasy';
@@ -96,6 +99,26 @@ const QuestLogPanel = ({
   }, [session?.id]);
 
   const tabRefs = useRef({});
+  const lastHandledSubTabPulseRef = useRef(0);
+
+  useEffect(() => {
+    if (
+      !targetSubTab ||
+      targetSubTabPulse <= 0 ||
+      targetSubTabPulse === lastHandledSubTabPulseRef.current
+    ) {
+      return;
+    }
+    if (!['story', 'bounties', 'caseboard', 'campaign', 'history'].includes(targetSubTab)) {
+      return;
+    }
+    lastHandledSubTabPulseRef.current = targetSubTabPulse;
+    setSubTab(targetSubTab);
+    if (targetSubTab === 'caseboard') {
+      setSelectedSuspect('__all__');
+    }
+    onConsumeTargetSubTab?.();
+  }, [targetSubTab, targetSubTabPulse, onConsumeTargetSubTab]);
 
   const toggleSideQuest = (id) => {
     setExpandedSideQuests((prev) => ({ ...prev, [id]: !prev[id] }));
