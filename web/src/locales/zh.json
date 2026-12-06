@@ -2466,7 +2466,19 @@
     "zen_subtitle": "隐藏桌面端左右边栏以沉浸阅读",
     "cycle_acrylic": "切换亚克力玻璃透明度",
     "mute_audio": "切换音效静音（静音 SFX）",
-    "unmute_audio": "切换音效静音（取消静音 SFX）"
+    "unmute_audio": "切换音效静音（取消静音 SFX）",
+    "archive_section": "档案与编年史",
+    "archive_searching": "正在检索档案...",
+    "archive_no_results": "未找到匹配的档案记录。",
+    "archive_error": "档案搜索失败",
+    "archive_turn_badge": "第 {{turn}} 回合",
+    "archive_src_digest": "摘要",
+    "archive_src_history": "编年史",
+    "archive_src_clue": "线索",
+    "archive_src_lore": "设定百科",
+    "archive_src_contact": "联系人",
+    "archive_src_quest": "任务",
+    "archive_src_message": "消息"
   },
   "check_breakdown": {
     "title": "技能检定详情",

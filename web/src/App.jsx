@@ -65,11 +65,7 @@ function App() {
     loading: sessionLoading,
     processingTurn,
     pendingAction,
-    isStreaming,
-    isThinking,
     cancellingTurn,
-    streamingNarrative,
-    streamingState,
     waitingForParty,
     partyStatus,
     lastSyncTimestamp,
@@ -295,11 +291,7 @@ function App() {
         wsStatus={wsStatus}
         processingTurn={processingTurn}
         pendingAction={pendingAction}
-        isStreaming={isStreaming}
-        isThinking={isThinking}
         cancellingTurn={cancellingTurn}
-        streamingNarrative={streamingNarrative}
-        streamingState={streamingState}
         waitingForParty={waitingForParty}
         partyStatus={partyStatus}
         partyChatMessages={partyChatMessages}

@@ -7,8 +7,10 @@ import {
   Focus,
   History,
   Keyboard,
+  Loader2,
   Map as MapIcon,
   MapPin,
+  MessageSquare,
   Moon,
   Package,
   Percent,
@@ -24,11 +26,45 @@ import {
   Zap,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { apiCall } from '../../api/client';
 import { AcrylicModal, MotionButton } from '../Common/MotionPrimitives';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
 import { fuzzyMatchItem } from '../../utils/fuzzySearch';
 import { isAnomalousNpc, normalizeActorName } from '../../utils/sceneTargets';
 import { formatCleanLocation } from '../../utils/locationFormat';
+import { isValidSessionId } from '../../utils/session';
+
+const ARCHIVE_SOURCE_META = {
+  digest: { icon: BookOpen, badgeKey: 'palette.archive_src_digest', fallback: 'Digest' },
+  history: { icon: History, badgeKey: 'palette.archive_src_history', fallback: 'Chronicle' },
+  clue: { icon: Sparkles, badgeKey: 'palette.archive_src_clue', fallback: 'Clue' },
+  lore: { icon: Compass, badgeKey: 'palette.archive_src_lore', fallback: 'Lore' },
+  contact: { icon: User, badgeKey: 'palette.archive_src_contact', fallback: 'Contact' },
+  quest: { icon: Bookmark, badgeKey: 'palette.archive_src_quest', fallback: 'Quest' },
+  message: { icon: MessageSquare, badgeKey: 'palette.archive_src_message', fallback: 'Message' },
+};
+
+function renderHighlightedText(text, query) {
+  const str = String(text || '');
+  const q = String(query || '').trim();
+  if (!str || q.length < 2) return str;
+  const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  try {
+    const parts = str.split(new RegExp(`(${escaped})`, 'gi'));
+    if (parts.length <= 1) return str;
+    return parts.map((part, idx) =>
+      part.toLowerCase() === q.toLowerCase() ? (
+        <mark key={idx} className="bg-fantasy-accent/30 text-amber-100 rounded px-0.5">
+          {part}
+        </mark>
+      ) : (
+        part
+      )
+    );
+  } catch {
+    return str;
+  }
+}
 
 const CommandPaletteModal = ({
   isOpen,
@@ -62,6 +98,9 @@ const CommandPaletteModal = ({
   onOpenLocation,
   onInspectItem,
   onInspectSpell,
+  onOpenClues,
+  onOpenMessageContact,
+  onOpenLoreEntity,
   onToggleReadingMode,
   onToggleShowPercentages,
   onToggleZenFocus,
@@ -71,21 +110,89 @@ const CommandPaletteModal = ({
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
+  const [archiveState, setArchiveState] = useState({ status: 'idle', results: [], error: null });
   const inputRef = useRef(null);
   const optionRefs = useRef({});
+  const archiveAbortRef = useRef(null);
   const listboxId = useId();
 
   useEscapeLayer(isOpen, onClose, 'command-palette-esc');
 
   useEffect(() => {
-    if (!isOpen) return undefined;
+    if (!isOpen) {
+      if (archiveAbortRef.current) {
+        archiveAbortRef.current.abort();
+        archiveAbortRef.current = null;
+      }
+      setArchiveState({ status: 'idle', results: [], error: null });
+      return undefined;
+    }
     setQuery('');
     setActiveIndex(0);
+    setArchiveState({ status: 'idle', results: [], error: null });
     const frame = requestAnimationFrame(() => {
       inputRef.current?.focus();
     });
     return () => cancelAnimationFrame(frame);
   }, [isOpen]);
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!isOpen || !isValidSessionId(session?.id) || trimmed.length < 2) {
+      if (archiveAbortRef.current) {
+        archiveAbortRef.current.abort();
+        archiveAbortRef.current = null;
+      }
+      setArchiveState({ status: 'idle', results: [], error: null });
+      return undefined;
+    }
+
+    let cancelled = false;
+    setArchiveState((prev) => ({
+      status: 'loading',
+      results: prev.results,
+      error: null,
+    }));
+
+    const timer = setTimeout(() => {
+      if (cancelled) return;
+      if (archiveAbortRef.current) {
+        archiveAbortRef.current.abort();
+      }
+      const controller = new AbortController();
+      archiveAbortRef.current = controller;
+
+      apiCall(
+        `/api/search/${session.id}?q=${encodeURIComponent(trimmed)}&limit=15`,
+        { signal: controller.signal }
+      )
+        .then((res) => {
+          if (cancelled) return;
+          setArchiveState({
+            status: 'done',
+            results: Array.isArray(res?.results) ? res.results : [],
+            error: null,
+          });
+        })
+        .catch((err) => {
+          if (cancelled || err?.name === 'AbortError' || err?.isUserAbort) return;
+          setArchiveState({
+            status: 'error',
+            results: [],
+            error: err?.message || t('palette.archive_error', 'Archive search failed'),
+          });
+        });
+    }, 150);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      if (archiveAbortRef.current) {
+        archiveAbortRef.current.abort();
+        archiveAbortRef.current = null;
+      }
+    };
+  }, [isOpen, query, session?.id, t]);
 
   const rawItems = useMemo(() => {
     if (!isOpen) return [];
@@ -542,8 +649,80 @@ const CommandPaletteModal = ({
         return diff !== 0 ? diff : a._secIdx - b._secIdx;
       });
     }
+
+    if (trimmed.length >= 2 && archiveState.results.length > 0) {
+      const archiveItems = archiveState.results.map((hit) => {
+        const meta = ARCHIVE_SOURCE_META[hit.source_type] || ARCHIVE_SOURCE_META.history;
+        const turnBadge =
+          hit.turn_number && Number(hit.turn_number) > 0
+            ? t('palette.archive_turn_badge', {
+                turn: hit.turn_number,
+                defaultValue: `Turn ${hit.turn_number}`,
+              })
+            : null;
+        const typeBadge = t(meta.badgeKey, meta.fallback);
+        return {
+          id: `archive-${hit.id}`,
+          section: 'archive',
+          icon: meta.icon,
+          title: hit.title || hit.snippet,
+          subtitle: hit.snippet || undefined,
+          rawQuery: trimmed,
+          badge: turnBadge ? `${typeBadge} • ${turnBadge}` : typeBadge,
+          disabled: false,
+          onRun: () => {
+            const jt = hit.jump_target || {};
+            if (jt.kind === 'history') {
+              onOpenHistory?.(jt.turn_number ?? hit.turn_number ?? null, jt.query || trimmed);
+            } else if (jt.kind === 'clue') {
+              if (onOpenClues) onOpenClues(jt);
+              else onOpenQuests?.();
+            } else if (jt.kind === 'quest') {
+              onOpenQuests?.();
+            } else if (jt.kind === 'contact') {
+              onInspectNpc?.(jt.name || hit.entity_name || hit.title, { isPresent: false });
+            } else if (jt.kind === 'lore') {
+              const targetName = jt.name || hit.entity_name || hit.title;
+              if (jt.entity_type === 'person') {
+                onInspectNpc?.(targetName, { isPresent: false });
+              } else if (onOpenLoreEntity) {
+                onOpenLoreEntity(targetName);
+              } else {
+                onOpenCodex?.();
+              }
+            } else if (jt.kind === 'message') {
+              if (onOpenMessageContact && jt.contact_npc_id) {
+                onOpenMessageContact(jt.contact_npc_id);
+              } else {
+                onOpenPhone?.();
+              }
+            }
+          },
+        };
+      });
+      out.push({
+        id: 'archive',
+        label: t('palette.archive_section', 'Archive & Chronicle'),
+        items: archiveItems,
+      });
+    }
+
     return out;
-  }, [query, rawItems, sectionsMeta]);
+  }, [
+    query,
+    rawItems,
+    sectionsMeta,
+    archiveState.results,
+    t,
+    onOpenHistory,
+    onOpenClues,
+    onOpenQuests,
+    onInspectNpc,
+    onOpenLoreEntity,
+    onOpenCodex,
+    onOpenMessageContact,
+    onOpenPhone,
+  ]);
 
   const flatItems = useMemo(
     () => groupedSections.flatMap((sec) => sec.items),
@@ -658,9 +837,11 @@ const CommandPaletteModal = ({
         aria-label={t('palette.aria_label', 'Command Palette')}
         className="max-h-[60dvh] overflow-y-auto custom-scrollbar p-2.5 space-y-3"
       >
-        {groupedSections.length === 0 ? (
+        {groupedSections.length === 0 && archiveState.status !== 'loading' ? (
           <div className="py-10 text-center text-xs text-gray-400">
-            {t('palette.no_matches', 'No matching choices, entities, or commands.')}
+            {query.trim().length >= 2 && archiveState.status === 'done'
+              ? t('palette.archive_no_results', 'No matching archive entries found.')
+              : t('palette.no_matches', 'No matching choices, entities, or commands.')}
           </div>
         ) : (
           groupedSections.map((group) => (
@@ -703,11 +884,15 @@ const CommandPaletteModal = ({
                         />
                         <div className="min-w-0 flex-1">
                           <div className="text-xs sm:text-sm font-medium truncate">
-                            {item.title}
+                            {item.section === 'archive'
+                              ? renderHighlightedText(item.title, item.rawQuery)
+                              : item.title}
                           </div>
                           {item.subtitle && (
                             <div className="text-[10.5px] text-gray-400 truncate">
-                              {item.subtitle}
+                              {item.section === 'archive'
+                                ? renderHighlightedText(item.subtitle, item.rawQuery)
+                                : item.subtitle}
                             </div>
                           )}
                         </div>
@@ -730,6 +915,17 @@ const CommandPaletteModal = ({
               </div>
             </div>
           ))
+        )}
+        {query.trim().length >= 2 && archiveState.status === 'loading' && (
+          <div className="px-3 py-2 flex items-center gap-2 text-xs text-gray-400">
+            <Loader2 size={13} className="animate-spin text-fantasy-accent" />
+            <span>{t('palette.archive_searching', 'Searching archive...')}</span>
+          </div>
+        )}
+        {query.trim().length >= 2 && archiveState.status === 'error' && archiveState.error && (
+          <div className="px-3 py-1.5 text-[11px] text-amber-300/90">
+            {archiveState.error}
+          </div>
         )}
       </div>
 

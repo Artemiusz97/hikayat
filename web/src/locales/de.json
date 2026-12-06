@@ -2466,7 +2466,19 @@
     "zen_subtitle": "Seitliche Desktop-Leisten für ungestörtes Lesen ausblenden",
     "cycle_acrylic": "Acrylglas-Modus wechseln",
     "mute_audio": "Audio stummschalten / aktivieren (SFX aus)",
-    "unmute_audio": "Audio stummschalten / aktivieren (SFX an)"
+    "unmute_audio": "Audio stummschalten / aktivieren (SFX an)",
+    "archive_section": "Archiv & Chronik",
+    "archive_searching": "Archiv wird durchsucht...",
+    "archive_no_results": "Keine passenden Archiveinträge gefunden.",
+    "archive_error": "Archivsuche fehlgeschlagen",
+    "archive_turn_badge": "Zug {{turn}}",
+    "archive_src_digest": "Zusammenfassung",
+    "archive_src_history": "Chronik",
+    "archive_src_clue": "Hinweis",
+    "archive_src_lore": "Wissen",
+    "archive_src_contact": "Kontakt",
+    "archive_src_quest": "Quest",
+    "archive_src_message": "Nachricht"
   },
   "check_breakdown": {
     "title": "Fertigkeitsproben-Aufschlüsselung",

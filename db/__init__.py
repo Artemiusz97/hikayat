@@ -470,6 +470,7 @@ from .sessions.memory import (
     resync_latest_digest_turn,
     run_deterministic_tier3_compaction,
     search_chapter_digests,
+    search_session_archive,
 )
 from .world.world_events import (
     apply_contact_loyalty_bonus,
@@ -1022,6 +1023,7 @@ __all__ = [
     "save_world_node",
     "savepoint",
     "search_chapter_digests",
+    "search_session_archive",
     "seed_npc_entity_contract",
     "sell_inventory_item",
     "set_character_3axis",

@@ -2466,7 +2466,19 @@
     "zen_subtitle": "Sembunyikan panel sisi desktop untuk bacaan tanpa gangguan",
     "cycle_acrylic": "Tukar Mod Kaca Akrilik",
     "mute_audio": "Togol Bisu Audio (Bisu SFX)",
-    "unmute_audio": "Togol Bisu Audio (Bunyikan SFX)"
+    "unmute_audio": "Togol Bisu Audio (Bunyikan SFX)",
+    "archive_section": "Arkib & Riwayat",
+    "archive_searching": "Mencari dalam arkib...",
+    "archive_no_results": "Tiada rekod arkib yang sepadan ditemui.",
+    "archive_error": "Carian arkib gagal",
+    "archive_turn_badge": "Giliran {{turn}}",
+    "archive_src_digest": "Ringkasan",
+    "archive_src_history": "Riwayat",
+    "archive_src_clue": "Petunjuk",
+    "archive_src_lore": "Lore",
+    "archive_src_contact": "Kenalan",
+    "archive_src_quest": "Misi",
+    "archive_src_message": "Mesej"
   },
   "check_breakdown": {
     "title": "Perincian Ujian Kemahiran",

@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client'
 import { MotionConfig } from 'motion/react'
 import './i18n.js'
 import App from './App.jsx'
+import { StreamingProvider } from './context/StreamingContext.jsx'
 import { ThemeProvider } from './theme/ThemeProvider.jsx'
 import { UiPreferencesProvider } from './theme/UiPreferencesProvider.jsx'
 import './index.css'
@@ -75,7 +76,9 @@ ReactDOM.createRoot(document.getElementById('root')).render(
       <ThemeProvider>
         <UiPreferencesProvider>
           <MotionConfig reducedMotion="user">
-            <App />
+            <StreamingProvider>
+              <App />
+            </StreamingProvider>
           </MotionConfig>
         </UiPreferencesProvider>
       </ThemeProvider>

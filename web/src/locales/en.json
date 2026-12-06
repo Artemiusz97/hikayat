@@ -2466,7 +2466,19 @@
     "zen_subtitle": "Hide desktop side rails for distraction-free reading",
     "cycle_acrylic": "Cycle Acrylic Glass Mode",
     "mute_audio": "Toggle Audio Mute (Mute SFX)",
-    "unmute_audio": "Toggle Audio Mute (Unmute SFX)"
+    "unmute_audio": "Toggle Audio Mute (Unmute SFX)",
+    "archive_section": "Archive & Chronicle",
+    "archive_searching": "Searching archive...",
+    "archive_no_results": "No matching archive entries found.",
+    "archive_error": "Archive search failed",
+    "archive_turn_badge": "Turn {{turn}}",
+    "archive_src_digest": "Digest",
+    "archive_src_history": "Chronicle",
+    "archive_src_clue": "Clue",
+    "archive_src_lore": "Lore",
+    "archive_src_contact": "Contact",
+    "archive_src_quest": "Quest",
+    "archive_src_message": "Message"
   },
   "check_breakdown": {
     "title": "Skill Check Breakdown",

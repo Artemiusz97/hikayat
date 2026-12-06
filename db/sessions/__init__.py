@@ -36,6 +36,7 @@ from .memory import (
     resync_latest_digest_turn,
     run_deterministic_tier3_compaction,
     search_chapter_digests,
+    search_session_archive,
 )
 from .saves import (
     AUTOSAVE_SLOT_PREFIX,
@@ -231,6 +232,7 @@ __all__ = [
     "save_session_scene",
     "save_user_settings",
     "search_chapter_digests",
+    "search_session_archive",
     "set_pending_pick",
     "set_session_active",
     "set_session_party_npcs",

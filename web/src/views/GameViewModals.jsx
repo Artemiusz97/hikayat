@@ -44,6 +44,10 @@ const GameViewModals = ({
   tapestry = null,
   historyModalOpen,
   setHistoryModalOpen,
+  historyTargetTurn = null,
+  historyTargetPulse = 0,
+  historyInitialQuery = '',
+  onConsumeHistoryTarget = null,
   worldMapExpandedOpen,
   setWorldMapExpandedOpen,
   worldMapTargetLocation,
@@ -113,7 +117,10 @@ const GameViewModals = ({
       <LazyMount open={historyModalOpen}>
         <TurnHistoryModal
           isOpen={historyModalOpen}
-          onClose={() => setHistoryModalOpen(false)}
+          onClose={() => {
+            onConsumeHistoryTarget?.();
+            setHistoryModalOpen(false);
+          }}
           session={session}
           scenario={session?.scenario || character?.scenario}
           onRerollImage={rerollImage}
@@ -127,6 +134,10 @@ const GameViewModals = ({
           onToggleReadAloudTurn={onToggleReadAloudTurn}
           onPlayAllFromHistory={onPlayAllFromHistory}
           onStopSpeech={onStopSpeech}
+          targetTurnNumber={historyTargetTurn}
+          targetTurnPulse={historyTargetPulse}
+          initialQuery={historyInitialQuery}
+          onConsumeTargetTurn={onConsumeHistoryTarget}
         />
       </LazyMount>
 

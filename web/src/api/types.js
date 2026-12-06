@@ -269,4 +269,36 @@
  * }} TelemetrySnapshot
  */
 
+/**
+ * @typedef {{
+ *   action?: Record<string, any> | null,
+ *   outcomeText: string,
+ *   nextText: string,
+ * }} StreamingStateData
+ */
+
+/**
+ * @typedef {{
+ *   isStreaming: boolean,
+ *   isThinking: boolean,
+ *   streamingNarrative: string | null,
+ *   streamingState: StreamingStateData | null,
+ * }} StreamingSnapshot
+ */
+
+/**
+ * @typedef {{
+ *   getSnapshot: () => StreamingSnapshot,
+ *   subscribe: (listener: () => void) => () => void,
+ *   setIsStreaming: (next: boolean | ((prev: boolean) => boolean)) => void,
+ *   setIsThinking: (next: boolean | ((prev: boolean) => boolean)) => void,
+ *   setStreamingNarrative: (next: string | null | ((prev: string | null) => string | null)) => void,
+ *   setStreamingState: (next: StreamingStateData | null | ((prev: StreamingStateData | null) => StreamingStateData | null)) => void,
+ *   startStream: (action?: Record<string, any> | null) => void,
+ *   appendChunk: (chunkText: string, field?: string) => void,
+ *   resetStreamText: () => void,
+ *   clearStream: () => void,
+ * }} StreamingStore
+ */
+
 export {};

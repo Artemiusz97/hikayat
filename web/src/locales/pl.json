@@ -2466,7 +2466,19 @@
     "zen_subtitle": "Ukryj boczne panele na komputerze, aby skupić się na tekście",
     "cycle_acrylic": "Zmień tryb szkła akrylowego",
     "mute_audio": "Wycisz / włącz dźwięki (Wycisz SFX)",
-    "unmute_audio": "Wycisz / włącz dźwięki (Włącz SFX)"
+    "unmute_audio": "Wycisz / włącz dźwięki (Włącz SFX)",
+    "archive_section": "Archiwum i kronika",
+    "archive_searching": "Przeszukiwanie archiwum...",
+    "archive_no_results": "Nie znaleziono pasujących wpisów w archiwum.",
+    "archive_error": "Błąd wyszukiwania w archiwum",
+    "archive_turn_badge": "Tura {{turn}}",
+    "archive_src_digest": "Podsumowanie",
+    "archive_src_history": "Kronika",
+    "archive_src_clue": "Trop",
+    "archive_src_lore": "Wiedza",
+    "archive_src_contact": "Kontakt",
+    "archive_src_quest": "Zadanie",
+    "archive_src_message": "Wiadomość"
   },
   "check_breakdown": {
     "title": "Rozkład testu umiejętności",

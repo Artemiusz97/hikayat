@@ -30,7 +30,7 @@ EXCLUDE_DIRS = {
     '__pycache__', '.pytest_cache',
     'node_modules', '.git', '.idea', '.vscode',
     'scratch', 'releases', 'icon', 'backups', 'tests', 'generated_images', 'custom_fonts', '_norton_', 'reports',
-    'crash_reports', 'htmlcov', '.local', 'logs'
+    'crash_reports', 'htmlcov', '.local', 'logs', 'e2e', 'playwright-report', 'test-results'
 }
 
 EXCLUDE_EXTS = {
@@ -45,6 +45,7 @@ EXCLUDE_EXACT_FILES = {
     'AGENTS.md', 'GEMINI.md', '.testmon', '.testmondata',
     'run_tests.py', 'package_release.py', 'playthrough_bot.py',
     'static_check.py', 'static_baseline.json', '.coverage',
+    'playwright.config.js', 'run_e2e_server.py',
 }
 
 

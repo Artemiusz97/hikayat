@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { apiCall, createIdempotencyKey } from '../../api/client';
+import { useStreamingStore } from '../../context/StreamingContext';
 import { readStoredPrefs } from '../../theme/UiPreferencesProvider';
 import { isAutoSceneImageGen } from './useSceneImagePoll';
 
@@ -14,6 +15,7 @@ import { isAutoSceneImageGen } from './useSceneImagePoll';
  *   setActionError: (err: string | null) => void,
  *   pollForSceneImage: (sessionId: number | string, maxAttempts?: number) => void,
  *   socketRef: { current: import('../../api/types').HikayatWebSocket | null },
+ *   streamingStore?: import('../../api/types').StreamingStore | null,
  * }} params
  */
 export const useTurnTransport = ({
@@ -26,14 +28,32 @@ export const useTurnTransport = ({
   setActionError,
   pollForSceneImage,
   socketRef,
+  streamingStore = null,
 }) => {
+  const contextStreamingStore = useStreamingStore();
+  const activeStreamingStore = streamingStore || contextStreamingStore;
+  const streamingStoreRef = useRef(activeStreamingStore);
+  streamingStoreRef.current = activeStreamingStore;
+
   const [processingTurn, setProcessingTurn] = useState(false);
   const [pendingAction, setPendingAction] = useState(null);
-  const [isStreaming, setIsStreaming] = useState(false);
-  const [isThinking, setIsThinking] = useState(false);
   const [cancellingTurn, setCancellingTurn] = useState(false);
-  const [streamingNarrative, setStreamingNarrative] = useState(null);
-  const [streamingState, setStreamingState] = useState(null);
+
+  const setIsStreaming = useCallback((next) => {
+    streamingStoreRef.current.setIsStreaming(next);
+  }, []);
+  const setIsThinking = useCallback((next) => {
+    streamingStoreRef.current.setIsThinking(next);
+  }, []);
+  const setStreamingNarrative = useCallback((next) => {
+    streamingStoreRef.current.setStreamingNarrative(next);
+  }, []);
+  const setStreamingState = useCallback((next) => {
+    streamingStoreRef.current.setStreamingState(next);
+  }, []);
+  const clearStream = useCallback(() => {
+    streamingStoreRef.current.clearStream();
+  }, []);
 
   const safetyTimerRef = useRef(null);
   const turnAbortControllerRef = useRef(null);
@@ -101,14 +121,11 @@ export const useTurnTransport = ({
       console.warn(`Action processing exceeded safety window (${Math.round(ms / 1000)}s), releasing lock.`);
       setProcessingState(false);
       setPendingAction(null);
-      setIsThinking(false);
       setCancellingState(false);
-      setIsStreaming(false);
-      setStreamingNarrative(null);
-      setStreamingState(null);
+      clearStream();
       safetyTimerRef.current = null;
     }, ms);
-  }, [clearSafetyTimer, setProcessingState, setCancellingState]);
+  }, [clearSafetyTimer, clearStream, setProcessingState, setCancellingState]);
 
   useEffect(() => {
     if (!processingTurn || !session?.id || session.id === 'embarking' || !user?.user_id) {
@@ -136,11 +153,8 @@ export const useTurnTransport = ({
             }));
             setProcessingState(false);
             setPendingAction(null);
-            setIsThinking(false);
             setCancellingState(false);
-            setIsStreaming(false);
-            setStreamingNarrative(null);
-            setStreamingState(null);
+            clearStream();
             setLastSyncTimestamp(Date.now());
             const missedErr = res.session.last_turn_error;
             if (missedErr?.error && (!activeTurnIdRef.current || missedErr.turn_id === activeTurnIdRef.current)) {
@@ -165,10 +179,12 @@ export const useTurnTransport = ({
     user?.user_id,
     socketRef,
     clearSafetyTimer,
+    clearStream,
     pollForSceneImage,
     recordCompletedTurnId,
     setProcessingState,
     setCancellingState,
+    setIsThinking,
     setSession,
     setLastSyncTimestamp,
     setActionError,
@@ -188,11 +204,10 @@ export const useTurnTransport = ({
     setProcessingState(true);
     armSafetyTimer(245000);
     if (resetStreamBeforeRequest) {
-      setIsStreaming(false);
-      setStreamingNarrative(null);
-      setStreamingState(null);
+      clearStream();
+    } else {
+      setIsThinking(false);
     }
-    setIsThinking(false);
     setPendingAction(optimisticAction);
     setActionError(null);
 
@@ -231,9 +246,7 @@ export const useTurnTransport = ({
     } catch (e) {
       if (e?.name === 'AbortError' || e?.isUserAbort || turnGenerationRef.current !== reqGen) {
         if (!resetStreamBeforeRequest && turnGenerationRef.current === reqGen) {
-          setIsStreaming(false);
-          setStreamingNarrative(null);
-          setStreamingState(null);
+          clearStream();
         }
         return null;
       }
@@ -322,9 +335,7 @@ export const useTurnTransport = ({
             scene_image_url: data.session?.scene_image_url || prev?.scene_image_url || null,
           }));
           setWaitingForParty(false);
-          setIsStreaming(false);
-          setStreamingNarrative(null);
-          setStreamingState(null);
+          clearStream();
           setLastSyncTimestamp(Date.now());
           if (isAutoSceneImageGen(data.session) && !data.session?.scene_image_url) {
             pollForSceneImage(data.session.id);
@@ -358,9 +369,7 @@ export const useTurnTransport = ({
               setIsThinking(inFlight.status === 'thinking');
               armSafetyTimer(245000);
             } else {
-              setIsStreaming(false);
-              setStreamingNarrative(null);
-              setStreamingState(null);
+              clearStream();
               setLastSyncTimestamp(Date.now());
             }
             return undefined;
@@ -369,9 +378,7 @@ export const useTurnTransport = ({
           console.error('State recovery check failed:', recErr);
         }
         if (turnGenerationRef.current !== reqGen) return undefined;
-        setIsStreaming(false);
-        setStreamingNarrative(null);
-        setStreamingState(null);
+        clearStream();
         throw e;
       },
     });
@@ -450,10 +457,7 @@ export const useTurnTransport = ({
       if (turnGenerationRef.current === cancelGen) {
         clearSafetyTimer();
         activeTurnIdRef.current = null;
-        setIsStreaming(false);
-        setStreamingNarrative(null);
-        setStreamingState(null);
-        setIsThinking(false);
+        clearStream();
         setProcessingState(false);
         setPendingAction(null);
         setWaitingForParty(false);
@@ -486,9 +490,11 @@ export const useTurnTransport = ({
     session?.id,
     user?.user_id,
     clearSafetyTimer,
+    clearStream,
     recordCompletedTurnId,
     setProcessingState,
     setCancellingState,
+    setIsThinking,
     setWaitingForParty,
     setActionError,
     setSession,
@@ -496,20 +502,18 @@ export const useTurnTransport = ({
   ]);
 
   return {
+    streamingStore: activeStreamingStore,
     processingTurn,
     pendingAction,
     setPendingAction,
-    isStreaming,
     setIsStreaming,
-    isThinking,
     setIsThinking,
     cancellingTurn,
     setCancellingTurn: setCancellingState,
     cancellingTurnRef,
-    streamingNarrative,
     setStreamingNarrative,
-    streamingState,
     setStreamingState,
+    clearStream,
     safetyTimerRef,
     turnAbortControllerRef,
     syncTurnRequestRef,

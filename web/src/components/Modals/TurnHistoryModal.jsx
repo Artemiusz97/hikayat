@@ -22,11 +22,18 @@ const TurnHistoryModal = ({
   onToggleReadAloudTurn = null,
   onPlayAllFromHistory = null,
   onStopSpeech = null,
+  targetTurnNumber = null,
+  targetTurnPulse = 0,
+  initialQuery = '',
+  onConsumeTargetTurn = null,
 }) => {
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
+  const [jumpHighlightQuery, setJumpHighlightQuery] = useState('');
+  const [highlightedTurnNumber, setHighlightedTurnNumber] = useState(null);
   const [activeFilter, setActiveFilter] = useState('all'); // 'all' | 'checks' | 'crits' | 'failures'
   const scrollRef = useRef(null);
+  const turnCardRefs = useRef({});
   const effScenario = scenario || session?.scenario || 'fantasy';
 
   const stripRefMarkup = (val) => String(val || '').replace(/<\/?ref\b[^>]*>/gi, '');
@@ -177,8 +184,24 @@ const TurnHistoryModal = ({
   useEffect(() => {
     if (!isOpen) {
       setQuery('');
+      setJumpHighlightQuery('');
+      setHighlightedTurnNumber(null);
       setActiveFilter('all');
       return undefined;
+    }
+    if (targetTurnNumber != null && Number.isFinite(Number(targetTurnNumber))) {
+      const targetNum = Number(targetTurnNumber);
+      setActiveFilter('all');
+      setHighlightedTurnNumber(targetNum);
+      setJumpHighlightQuery(String(initialQuery || '').trim());
+      onConsumeTargetTurn?.();
+      const raf = requestAnimationFrame(() => {
+        const node = turnCardRefs.current[targetNum];
+        if (node && typeof node.scrollIntoView === 'function') {
+          node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      });
+      return () => cancelAnimationFrame(raf);
     }
     const raf = requestAnimationFrame(() => {
       const el = scrollRef.current;
@@ -187,7 +210,7 @@ const TurnHistoryModal = ({
       }
     });
     return () => cancelAnimationFrame(raf);
-  }, [isOpen, trimmedQueryLow, activeFilter]);
+  }, [isOpen, targetTurnNumber, targetTurnPulse, initialQuery, onConsumeTargetTurn, trimmedQueryLow, activeFilter]);
 
   const totalActions = historyRows.filter((r) => r.outcomeSummary).length;
 
@@ -365,9 +388,31 @@ const TurnHistoryModal = ({
                     )
                   : null;
                 const turnKey = `hist-${session?.id ?? 's'}:${idx}`;
+                const rowTurnNum =
+                  outcomeSummary?.turnNumber ??
+                  (Number.isFinite(Number(entry?.turn_number ?? entry?.turn))
+                    ? Number(entry?.turn_number ?? entry?.turn)
+                    : idx === 0 && entry?.type === 'scene'
+                      ? 0
+                      : idx + 1);
+                const isTargetHighlighted =
+                  highlightedTurnNumber !== null && rowTurnNum === highlightedTurnNumber;
 
                 return (
-                  <div key={idx} className="pb-4">
+                  <div
+                    key={idx}
+                    ref={(el) => {
+                      if (el) {
+                        turnCardRefs.current[rowTurnNum] = el;
+                      } else {
+                        delete turnCardRefs.current[rowTurnNum];
+                      }
+                    }}
+                    data-testid={`history-turn-${rowTurnNum}`}
+                    className={`pb-4 rounded-xl transition-all ${
+                      isTargetHighlighted ? 'ring-2 ring-fantasy-accent bg-fantasy-accent/5 p-2 -mx-2' : ''
+                    }`}
+                  >
                     <HistoryCard
                       entry={entry}
                       prevSceneTitle={prevTitle}
@@ -381,7 +426,7 @@ const TurnHistoryModal = ({
                       entityIndex={entityIndex}
                       proseEntityLinks={proseEntityLinks}
                       onEntityJump={wrappedEntityJump}
-                      highlightQuery={trimmedQuery}
+                      highlightQuery={trimmedQuery || jumpHighlightQuery}
                       speechSupported={speechSupported}
                       isSpeakingThisTurn={Boolean(speakingTurnId && speakingTurnId === turnKey)}
                       onToggleReadAloud={

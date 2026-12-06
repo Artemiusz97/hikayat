@@ -97,3 +97,10 @@ scorecard.png
 reports/
 _norton_/
 probe_*
+
+# Local-only Playwright E2E harness
+web/e2e/
+web/playwright.config.js
+web/playwright-report/
+web/test-results/
+scripts/run_e2e_server.py
