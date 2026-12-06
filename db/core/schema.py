@@ -1114,8 +1114,6 @@ SESSION_CHILD_TABLES = get_session_child_table_names()
 STAT_COLUMN = {"STR": "str_", "PER": "per_", "END": "end_", "CHA": "cha",
                "INT": "int_", "AGI": "agi", "LUK": "luk"}
 
-DISCORD_SNOWFLAKE_MIN = 10_000_000_000_000_000  # 10^16 (covers all 17-19 digit Discord snowflakes, back to 2015)
-
 DEFAULT_SNAPSHOT_KEEP_LAST = 10
 
 WAL_MAINTENANCE_TURN_INTERVAL = 25

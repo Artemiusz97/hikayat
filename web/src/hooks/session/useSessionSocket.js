@@ -52,6 +52,7 @@ export const useSessionSocket = ({
   const closeSocket = useCallback(() => {
     hasConnectedOnceRef.current = false;
     setWsStatus('idle');
+    setOnlineUserIds([]);
     if (reconnectTimeoutRef.current) {
       clearTimeout(reconnectTimeoutRef.current);
       reconnectTimeoutRef.current = null;
@@ -85,6 +86,7 @@ export const useSessionSocket = ({
     if (
       socketRef.current &&
       String(socketRef.current._sessionId) === String(sessionId) &&
+      String(socketRef.current._authToken || '') === String(authToken || '') &&
       (socketRef.current.readyState === WebSocket.OPEN || socketRef.current.readyState === WebSocket.CONNECTING)
     ) {
       return;
@@ -114,6 +116,7 @@ export const useSessionSocket = ({
 
     const ws = new WebSocket(wsUrl);
     ws._sessionId = sessionId;
+    ws._authToken = authToken || '';
     socketRef.current = ws;
 
     const isStaleTurnEvent = (turnId) =>

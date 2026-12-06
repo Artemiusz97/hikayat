@@ -171,6 +171,20 @@ async def websocket_session(websocket: WebSocket, session_id: int, user_id: int 
         return
     await manager.connect(session_id, verified_uid, websocket)
     try:
+        # Close TOCTOU gap if the host kicked this member during websocket.accept()
+        await verify_session_participant(websocket, session_id, verified_uid)
+    except HTTPException:
+        manager.disconnect(session_id, websocket)
+        try:
+            await websocket.close(code=4003)
+        except Exception:
+            pass
+        try:
+            await manager.broadcast_presence(session_id)
+        except Exception:
+            pass
+        return
+    try:
         while True:
             try:
                 data = await websocket.receive_json()

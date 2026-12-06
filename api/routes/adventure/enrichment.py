@@ -1240,7 +1240,7 @@ def _enrich_session_for_client_body(
                             _bi_clean.pop(_hk, None)
                     n_dict["basic_info"] = _bi_clean
 
-            # Omnichannel Spotlight vs Bystander UI classification
+            # Spotlight vs Bystander UI classification
             _adv_origin = str(n_dict.get("origin") or (c_rec.get("origin") if isinstance(c_rec, dict) else "") or "").strip().lower()
             _adv_tier = str(n_dict.get("tier_status") or "").strip().lower()
             _adv_dps = {

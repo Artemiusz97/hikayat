@@ -39,6 +39,14 @@ def _pick_unique_invite_code(conn: sqlite3.Connection, *, exclude_code: str = ""
     return generate_invite_code(10)
 
 
+def generate_unique_invite_code(conn: Optional[sqlite3.Connection] = None, *, exclude_code: str = "") -> str:
+    """Generate a unique co-op invite code not currently in use by any active/waiting session."""
+    if conn is not None:
+        return _pick_unique_invite_code(conn, exclude_code=exclude_code)
+    with get_conn() as active_conn:
+        return _pick_unique_invite_code(active_conn, exclude_code=exclude_code)
+
+
 def create_session(host_user_id: int, mode: str, capacity: int, verbosity: str,
                     dialogue_mode: str, image_gen_enabled: int | bool = 0,
                     scenario: str = "fantasy",
@@ -77,7 +85,7 @@ def create_session(host_user_id: int, mode: str, capacity: int, verbosity: str,
     eff_public = 1 if (is_public and is_coop) else 0
     with get_conn() as conn:
         if invite_code is not None:
-            eff_invite = str(invite_code).strip().upper()
+            eff_invite = re.sub(r"[\s-]+", "", str(invite_code).strip()).upper()
         elif is_coop:
             eff_invite = _pick_unique_invite_code(conn)
         else:

@@ -369,6 +369,7 @@ export const useAuth = () => {
     const cleanUsername = String(username || '').trim();
     const cleanDisplay = String(displayName || '').trim();
     const cleanInvite = String(inviteCode || '').trim();
+    const reqEpoch = authEpochRef.current;
     const payload = {
       username: cleanUsername,
       password,
@@ -380,19 +381,27 @@ export const useAuth = () => {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+    if (authEpochRef.current !== reqEpoch || !userRef.current) {
+      return null;
+    }
     return commitAuthenticatedUser(data, { preserveCharacters: true });
   }, [commitAuthenticatedUser]);
 
   const updateProfile = useCallback(async (displayName) => {
     const cleanDisplay = String(displayName || '').trim();
+    const reqEpoch = authEpochRef.current;
     const data = await apiCall('/api/auth/profile', {
       method: 'PATCH',
       body: JSON.stringify({ display_name: cleanDisplay }),
     });
+    if (authEpochRef.current !== reqEpoch || !userRef.current) {
+      return null;
+    }
     return commitAuthenticatedUser(data, { preserveCharacters: true });
   }, [commitAuthenticatedUser]);
 
   const changePassword = useCallback(async (currentPassword, newPassword) => {
+    const reqEpoch = authEpochRef.current;
     const data = await apiCall('/api/auth/change-password', {
       method: 'POST',
       body: JSON.stringify({
@@ -400,6 +409,9 @@ export const useAuth = () => {
         new_password: newPassword,
       }),
     });
+    if (authEpochRef.current !== reqEpoch || !userRef.current) {
+      return null;
+    }
     return commitAuthenticatedUser(data, { preserveCharacters: true });
   }, [commitAuthenticatedUser]);
 

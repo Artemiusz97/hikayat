@@ -24,7 +24,6 @@ from .connection import (
 )
 from .schema import (
     DEFAULT_SNAPSHOT_KEEP_LAST,
-    DISCORD_SNOWFLAKE_MIN,
     WAL_MAINTENANCE_TURN_INTERVAL,
 )
 
@@ -548,14 +547,6 @@ def _sanitize_npcs_list(session_id: int, npcs: list) -> list:
             seen[key] = len(deduped)
             deduped.append(entry)
     return deduped
-
-def is_discord_snowflake(user_id: Any) -> bool:
-    """Returns True if the ID falls in the 64-bit Discord snowflake range (17-19 digits)."""
-    try:
-        val = int(str(user_id).strip())
-        return val >= DISCORD_SNOWFLAKE_MIN
-    except (ValueError, TypeError):
-        return False
 
 def _find_anomalous_agent_entry(
     conn: sqlite3.Connection,

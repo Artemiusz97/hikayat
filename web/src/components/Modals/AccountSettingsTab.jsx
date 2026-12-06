@@ -58,6 +58,22 @@ const AccountSettingsTab = ({
   }, [user?.user_id, user?.display_name, user?.username]);
 
   useEffect(() => {
+    setUpgradeUsername('');
+    setUpgradeDisplayName('');
+    setUpgradePassword('');
+    setUpgradeInviteCode('');
+    setUpgradeFeedback(null);
+    setProfileFeedback(null);
+    setCurrentPassword('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setPasswordFeedback(null);
+    setDeleteConfirmOpen(false);
+    setDeletePassword('');
+    setDeleteError(null);
+  }, [user?.user_id]);
+
+  useEffect(() => {
     if (!isGuest) return undefined;
     const controller = new AbortController();
     apiCall('/api/auth/config', { signal: controller.signal })
@@ -261,6 +277,19 @@ const AccountSettingsTab = ({
         </div>
       </div>
 
+      {upgradeFeedback && (
+        <div
+          role={upgradeFeedback.type === 'error' ? 'alert' : 'status'}
+          className={`px-3 py-2 rounded-lg border text-xs ${
+            upgradeFeedback.type === 'error'
+              ? 'bg-red-500/15 border-red-500/40 text-red-200'
+              : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
+          }`}
+        >
+          {upgradeFeedback.text}
+        </div>
+      )}
+
       {isGuest ? (
         /* Guest -> Upgrade to Full Account */
         <div className="hk-flat-section space-y-3">
@@ -346,19 +375,6 @@ const AccountSettingsTab = ({
                   value={upgradeInviteCode}
                   onChange={(e) => setUpgradeInviteCode(e.target.value)}
                 />
-              </div>
-            )}
-
-            {upgradeFeedback && (
-              <div
-                role={upgradeFeedback.type === 'error' ? 'alert' : 'status'}
-                className={`px-3 py-2 rounded-lg border text-xs ${
-                  upgradeFeedback.type === 'error'
-                    ? 'bg-red-500/15 border-red-500/40 text-red-200'
-                    : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
-                }`}
-              >
-                {upgradeFeedback.text}
               </div>
             )}
 

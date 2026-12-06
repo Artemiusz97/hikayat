@@ -701,7 +701,7 @@ def get_available_patrons_for_context(
 
 
 # ---------------------------------------------------------------------------
-# 3. Omnichannel Contracts Overview & Ritual Execution
+# 3. Web UI Contracts Overview & Ritual Execution
 # ---------------------------------------------------------------------------
 
 def build_contracts_overview_payload(

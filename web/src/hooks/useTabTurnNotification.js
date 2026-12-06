@@ -102,11 +102,17 @@ export function useTabTurnNotification({
       }
     } else if (becameMyTurn) {
       document.title = yourTurnTitle;
+    } else if (isTurnCoop && prevIsMyTurnRef.current && !isMyTurn) {
+      if (document.title !== baseTitle) {
+        document.title = baseTitle;
+      }
     } else if (turnFinished || syncAdvanced) {
       if (!isTurnCoop) {
         document.title = readyTitle;
       } else if (isMyTurn) {
         document.title = yourTurnTitle;
+      } else if (document.title !== baseTitle) {
+        document.title = baseTitle;
       }
     }
 

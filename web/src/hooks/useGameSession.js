@@ -61,6 +61,7 @@ export const useGameSession = (user, character) => {
 
   const userId = user?.user_id;
   const activeCharacterId = character?.id;
+  const prevUserIdRef = useRef(userId);
 
   const {
     clearImagePoll,
@@ -299,8 +300,9 @@ export const useGameSession = (user, character) => {
       }
       resetTransientTurnState();
       setSession(null);
+      setPausedOnDashboard(false);
       setLoading(false);
-      isInitialLoadRef.current = false;
+      isInitialLoadRef.current = true;
       return;
     }
     if (fetchSessionAbortRef.current) {
@@ -394,6 +396,18 @@ export const useGameSession = (user, character) => {
   useEffect(() => {
     if (!userId) {
       setSessionNotice(null);
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    if (prevUserIdRef.current !== userId) {
+      prevUserIdRef.current = userId;
+      isInitialLoadRef.current = true;
+      setSession(null);
+      setPausedOnDashboard(false);
+      if (userId) {
+        setLoading(true);
+      }
     }
   }, [userId]);
 
@@ -742,6 +756,7 @@ export const useGameSession = (user, character) => {
           ...prev,
           party_members: remaining,
           ...(res?.new_host_user_id != null ? { host_user_id: res.new_host_user_id } : {}),
+          ...(res?.invite_code ? { invite_code: res.invite_code } : {}),
         };
       });
       fetchActiveSessionRef.current?.({ silent: true });

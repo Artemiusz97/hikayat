@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import hmac
 import os
+import unicodedata
 from typing import Any, Optional
 from fastapi import APIRouter, Body, HTTPException, Request
 from ..security import (
     check_auth_rate_limit,
-    is_local_or_tailscale_origin,
+    is_direct_localhost_origin,
     is_share_mode_active,
     issue_actor_token,
     require_authenticated_user,
@@ -430,14 +431,46 @@ router = APIRouter()
 
 
 _INVITE_CODE_ERR = "Invalid or missing server invite code."
+_DISALLOWED_UNICODE_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Cn"})
+_DUMMY_PASSWORD_HASH: Optional[str] = None
+
+
+def _get_dummy_password_hash() -> str:
+    global _DUMMY_PASSWORD_HASH
+    if _DUMMY_PASSWORD_HASH is None:
+        _DUMMY_PASSWORD_HASH = db.hash_password("hikayat-dummy-timing-guard")
+    return _DUMMY_PASSWORD_HASH
+
+
+def _has_disallowed_unicode(text: str) -> bool:
+    return any(unicodedata.category(ch) in _DISALLOWED_UNICODE_CATEGORIES for ch in text)
 
 
 def _validate_username(username: Any) -> str:
-    clean = str(username or "").strip()
+    clean = unicodedata.normalize("NFKC", str(username or "")).strip()
     if len(clean) < 2 or len(clean) > 32:
         raise HTTPException(status_code=400, detail="Username must be between 2 and 32 characters.")
-    if any(ch.isspace() or ord(ch) < 32 for ch in clean):
-        raise HTTPException(status_code=400, detail="Username cannot contain whitespace or control characters.")
+    if any(ch.isspace() or ord(ch) < 32 for ch in clean) or _has_disallowed_unicode(clean):
+        raise HTTPException(
+            status_code=400,
+            detail="Username cannot contain whitespace or control/invisible characters.",
+        )
+    return clean
+
+
+def _validate_display_name(raw: Any, *, fallback: str = "", allow_empty: bool = False) -> str:
+    clean = unicodedata.normalize("NFKC", str(raw or "")).strip()
+    if not clean:
+        if allow_empty:
+            return fallback
+        raise HTTPException(status_code=400, detail="Display name must be between 1 and 64 characters.")
+    if _has_disallowed_unicode(clean) or any(ord(ch) < 32 for ch in clean):
+        raise HTTPException(
+            status_code=400,
+            detail="Display name cannot contain control or invisible formatting characters.",
+        )
+    if len(clean) > 64:
+        raise HTTPException(status_code=400, detail="Display name must be at most 64 characters.")
     return clean
 
 
@@ -499,11 +532,9 @@ async def auth_register(req: RegisterAuthRequest, request: Request = None):
     check_auth_rate_limit(request, bucket="register", limit=10, window_seconds=60.0)
     clean_username = _validate_username(req.username)
     clean_password = _validate_password(req.password)
-    clean_display = str(req.display_name or "").strip() or clean_username
-    if len(clean_display) > 64:
-        raise HTTPException(status_code=400, detail="Display name must be at most 64 characters.")
+    clean_display = _validate_display_name(req.display_name, fallback=clean_username, allow_empty=True)
     _check_server_invite_code(req.invite_code)
-    allow_auto_admin = is_local_or_tailscale_origin(request)
+    allow_auto_admin = is_direct_localhost_origin(request)
     try:
         user_row = await adb(
             db.create_user,
@@ -523,16 +554,17 @@ async def auth_register(req: RegisterAuthRequest, request: Request = None):
 async def auth_login(req: LoginAuthRequest, request: Request = None):
     """Authenticate an existing registered local user and return a signed actor token."""
     check_auth_rate_limit(request, bucket="login", limit=15, window_seconds=60.0)
-    clean_username = str(req.username or "").strip()
+    clean_username = unicodedata.normalize("NFKC", str(req.username or "")).strip()
     raw_password = req.password if isinstance(req.password, str) else ""
     if not clean_username or not raw_password:
         raise HTTPException(status_code=400, detail="Username and password are required.")
+    if len(raw_password) > 256:
+        raise HTTPException(status_code=401, detail="Invalid username or password.")
     user_row = await adb(db.get_user_by_username, clean_username)
-    if (
-        user_row is None
-        or int(user_row.get("is_guest") or 0) != 0
-        or not await adb(db.verify_password, raw_password, str(user_row.get("password_hash") or ""))
-    ):
+    if user_row is None or int(user_row.get("is_guest") or 0) != 0:
+        await adb(db.verify_password, raw_password, _get_dummy_password_hash())
+        raise HTTPException(status_code=401, detail="Invalid username or password.")
+    if not await adb(db.verify_password, raw_password, str(user_row.get("password_hash") or "")):
         raise HTTPException(status_code=401, detail="Invalid username or password.")
     uid = int(user_row["id"])
     char = await adb(db.get_character, uid)
@@ -570,14 +602,10 @@ async def auth_upgrade_guest(req: UpgradeGuestRequest, request: Request = None):
     _check_server_invite_code(req.invite_code)
     clean_username = _validate_username(req.username)
     clean_password = _validate_password(req.password)
-    clean_display = (
-        str(req.display_name).strip()
-        if req.display_name is not None and str(req.display_name).strip()
-        else None
-    )
-    if clean_display is not None and len(clean_display) > 64:
-        raise HTTPException(status_code=400, detail="Display name must be at most 64 characters.")
-    allow_auto_admin = is_local_or_tailscale_origin(request)
+    clean_display: Optional[str] = None
+    if req.display_name is not None and str(req.display_name).strip():
+        clean_display = _validate_display_name(req.display_name, allow_empty=False)
+    allow_auto_admin = is_direct_localhost_origin(request)
     try:
         upgraded = await adb(
             db.upgrade_guest_user,
@@ -602,9 +630,7 @@ async def auth_update_profile(req: ProfileUpdateRequest, request: Request = None
     """Update the authenticated user's display name."""
     user_row = await require_authenticated_user(request)
     uid = int(user_row["id"])
-    clean_display = str(req.display_name or "").strip()
-    if not clean_display or len(clean_display) > 64:
-        raise HTTPException(status_code=400, detail="Display name must be between 1 and 64 characters.")
+    clean_display = _validate_display_name(req.display_name, allow_empty=False)
     updated = await adb(db.update_user_display_name, uid, clean_display)
     if updated is None:
         raise HTTPException(status_code=404, detail="User not found.")
@@ -620,7 +646,11 @@ async def auth_change_password(req: ChangePasswordRequest, request: Request = No
     uid = int(user_row["id"])
     if int(user_row.get("is_guest") or 0) != 0:
         raise HTTPException(status_code=400, detail="Guest accounts must upgrade before changing password.")
-    if not await adb(db.verify_password, req.current_password, str(user_row.get("password_hash") or "")):
+    if (
+        not isinstance(req.current_password, str)
+        or len(req.current_password) > 256
+        or not await adb(db.verify_password, req.current_password, str(user_row.get("password_hash") or ""))
+    ):
         raise HTTPException(status_code=401, detail="Current password is incorrect.")
     clean_new = _validate_password(req.new_password)
     updated = await adb(db.update_user_password, uid, clean_new)
@@ -642,7 +672,11 @@ async def auth_delete_account(
     is_guest = int(user_row.get("is_guest") or 0) != 0
     if not is_guest:
         pw = req.password if req is not None else None
-        if not isinstance(pw, str) or not await adb(db.verify_password, pw, str(user_row.get("password_hash") or "")):
+        if (
+            not isinstance(pw, str)
+            or len(pw) > 256
+            or not await adb(db.verify_password, pw, str(user_row.get("password_hash") or ""))
+        ):
             raise HTTPException(status_code=401, detail="Valid password is required to delete your account.")
 
     session_ids = await adb(db.get_user_session_ids, uid)

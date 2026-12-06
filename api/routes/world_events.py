@@ -31,7 +31,7 @@ async def get_session_world_events(
     user_id: int | None = Query(None),
     request: Request = None,
 ) -> dict[str, Any]:
-    """Returns safe omnichannel World Pulse state (active macro events + ONLY discovered rumors)."""
+    """Returns safe World Pulse state (active macro events + ONLY discovered rumors)."""
     uid = user_id if isinstance(user_id, int) and not isinstance(user_id, bool) else None
     await verify_session_participant(request, session_id, uid)
     return await adb(build_client_world_pulse_payload, session_id)

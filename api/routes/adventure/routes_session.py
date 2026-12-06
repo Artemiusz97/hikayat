@@ -18,6 +18,7 @@ from content.scenario_data import get_scenario_display_name
 from services.examine_service import invalidate_examine_cache
 from services.turn_service import TurnService
 from ...security import (
+    check_auth_rate_limit,
     is_local_or_tailscale_origin,
     verify_optional_strict_actor,
     verify_session_participant,
@@ -428,6 +429,7 @@ async def get_start_adventure_status(user_id: int, start_id: str, request: Reque
 @router.post("/api/adventure/join")
 async def join_adventure(req: JoinAdventureRequest, request: Request = None):
     """Joins an existing multiplayer adventure session by invite code (or session ID on localhost/Tailscale)."""
+    check_auth_rate_limit(request, bucket="adventure_join", limit=15, window_seconds=60.0)
     eff_uid = await verify_user_access(request, req.user_id)
     canonical_id = await adb(db.resolve_canonical_user_id, eff_uid)
     raw_code = str(req.invite_code or req.join_code or "").strip()
@@ -516,8 +518,11 @@ async def kick_session_member(
     if target_uid in (int(eff_uid), int(canonical_id)):
         raise HTTPException(status_code=400, detail="Cannot kick yourself. Use leave session instead.")
 
+    new_invite_code: Optional[str] = None
     async with distributed_adventure_lock(canonical_id, session_id):
         result, err = await adb(db.leave_or_kick_multiplayer_session, session_id, target_uid)
+        if err not in ("not_found", "not_member") and result is not None and not result.get("session_finished"):
+            new_invite_code = await adb(db.regenerate_session_invite_code, session_id)
     if err in ("not_found", "not_member") or result is None:
         raise HTTPException(status_code=404, detail="Target member not found in this session.")
 
@@ -538,6 +543,7 @@ async def kick_session_member(
         "new_host_user_id": result["new_host_user_id"],
         "host_transferred": result["host_transferred"],
         "session_finished": result["session_finished"],
+        "invite_code": new_invite_code,
     }
 
 

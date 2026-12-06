@@ -410,11 +410,6 @@ def delete_user_account(user_id: int) -> dict[str, Any]:
             ).fetchall()
             remaining_members = [int(r["user_id"]) for r in rem_rows if r["user_id"] is not None]
 
-            if not remaining_members:
-                purge_session_records(conn, sid)
-                purged_sessions += 1
-                continue
-
             sess_row = conn.execute(
                 """SELECT host_user_id, turn_order, current_turn_index, pending_picks_json, character_id
                    FROM sessions WHERE id = ? LIMIT 1""",
@@ -427,11 +422,23 @@ def delete_user_account(user_id: int) -> dict[str, Any]:
                 old_to = [int(x) for x in json.loads(sess_row["turn_order"] or "[]") if x is not None]
             except (ValueError, TypeError):
                 old_to = []
+
+            # Preserve surviving co-op participants present in either session_members or turn_order
+            remaining_all: list[int] = list(remaining_members)
+            for member_id in old_to:
+                if member_id != uid and member_id not in remaining_all:
+                    remaining_all.append(member_id)
+
+            if not remaining_all:
+                purge_session_records(conn, sid)
+                purged_sessions += 1
+                continue
+
             old_idx = int(sess_row["current_turn_index"] or 0)
             removed_before = sum(1 for idx, member_id in enumerate(old_to) if member_id == uid and idx < old_idx)
             new_to = [member_id for member_id in old_to if member_id != uid]
             if not new_to:
-                new_to = [remaining_members[0]]
+                new_to = [remaining_all[0]]
                 new_idx = 0
             else:
                 new_idx = max(0, old_idx - removed_before) % len(new_to)
@@ -444,11 +451,21 @@ def delete_user_account(user_id: int) -> dict[str, Any]:
                 picks = {}
             picks.pop(str(uid), None)
 
-            new_host_id = int(sess_row["host_user_id"]) if sess_row["host_user_id"] is not None else remaining_members[0]
+            new_host_id = int(sess_row["host_user_id"]) if sess_row["host_user_id"] is not None else remaining_all[0]
             new_char_id = sess_row["character_id"]
-            if sess_row["host_user_id"] is None or int(sess_row["host_user_id"]) == uid:
-                new_host_id = remaining_members[0]
+            host_changed = sess_row["host_user_id"] is None or int(sess_row["host_user_id"]) == uid
+            deleted_char_match = False
+            if new_char_id is not None:
+                c_owner = conn.execute(
+                    "SELECT user_id FROM characters WHERE id = ? LIMIT 1",
+                    (new_char_id,),
+                ).fetchone()
+                if c_owner is not None and int(c_owner["user_id"]) == uid:
+                    deleted_char_match = True
+            if host_changed:
+                new_host_id = remaining_all[0]
                 transferred_sessions[sid] = new_host_id
+            if host_changed or deleted_char_match:
                 nh_char = conn.execute(
                     """SELECT id FROM characters
                        WHERE user_id = ?
@@ -474,6 +491,7 @@ def delete_user_account(user_id: int) -> dict[str, Any]:
                 ),
             )
 
+        conn.execute("DELETE FROM session_members WHERE user_id = ?", (uid,))
         conn.execute(
             "DELETE FROM inventory WHERE user_id = ? OR character_id IN (SELECT id FROM characters WHERE user_id = ?)",
             (uid, uid),
@@ -501,7 +519,8 @@ def delete_user_account(user_id: int) -> dict[str, Any]:
 
 def prune_abandoned_guests(max_age_days: int = 7) -> int:
     """Prune stale empty guest accounts older than `max_age_days` that own zero game data."""
-    cutoff = time.time() - max(0.0, float(max_age_days)) * 86400.0
+    now = time.time()
+    cutoff = now - max(0.0, float(max_age_days)) * 86400.0
     with UnitOfWork() as conn:
         rows = conn.execute(
             """SELECT u.id FROM users u
@@ -511,7 +530,10 @@ def prune_abandoned_guests(max_age_days: int = 7) -> int:
                  AND NOT EXISTS (SELECT 1 FROM characters c WHERE c.user_id = u.id)
                  AND NOT EXISTS (SELECT 1 FROM adventure_saves a WHERE a.user_id = u.id)
                  AND NOT EXISTS (SELECT 1 FROM session_members sm WHERE sm.user_id = u.id)
-                 AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.host_user_id = u.id)""",
+                 AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.host_user_id = u.id)
+                 AND NOT EXISTS (SELECT 1 FROM inventory i WHERE i.user_id = u.id)
+                 AND NOT EXISTS (SELECT 1 FROM user_folklore_codex fc WHERE fc.user_id = u.id)
+                 AND NOT EXISTS (SELECT 1 FROM user_patron_compendium pc WHERE pc.user_id = u.id)""",
             (cutoff, cutoff),
         ).fetchall()
         stale_ids = [int(r["id"]) for r in rows if r["id"] is not None]
@@ -526,4 +548,8 @@ def prune_abandoned_guests(max_age_days: int = 7) -> int:
             "DELETE FROM users WHERE id IN (SELECT value FROM json_each(?))",
             (ids_json,),
         )
-        return int(cur.rowcount or 0)
+        deleted_cnt = int(cur.rowcount or 0)
+        if deleted_cnt > 0:
+            for gid in stale_ids:
+                _record_revoked_user_conn(conn, gid, now)
+        return deleted_cnt

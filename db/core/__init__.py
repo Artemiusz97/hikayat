@@ -25,7 +25,6 @@ from .registry import (
 )
 from .schema import (
     DEFAULT_SNAPSHOT_KEEP_LAST,
-    DISCORD_SNOWFLAKE_MIN,
     SCHEMA,
     SESSION_CHILD_TABLES,
     STAT_COLUMN,
@@ -112,7 +111,6 @@ from .lifecycle import (
     _to_str,
     cleanup_simulation_db,
     create_database_snapshot,
-    is_discord_snowflake,
     isolate_simulation_db,
     maybe_run_wal_maintenance,
     nullify_orphaned_implicated_contacts,
@@ -141,7 +139,6 @@ __all__ = [
     "CURRENT_SCHEMA_VERSION",
     "DB_PATH",
     "DEFAULT_SNAPSHOT_KEEP_LAST",
-    "DISCORD_SNOWFLAKE_MIN",
     "FTS5_VIRTUAL_TABLES",
     "GLOBAL_TABLES",
     "MAX_CONNECTIONS",
@@ -173,7 +170,6 @@ __all__ = [
     "get_snapshot_prune_specs",
     "init_db",
     "invalidate_uow_cache",
-    "is_discord_snowflake",
     "is_in_readonly_uow",
     "is_in_rollback_savepoint",
     "is_in_uow",

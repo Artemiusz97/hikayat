@@ -14,6 +14,14 @@ const PAIRED_TAG_RE = new RegExp(
   `\\[(${ENGINE_TAG_NAMES.join('|')})(?:\\b|:)[\\s\\S]*?\\[\\/\\1\\]`,
   'gi'
 );
+const UNCLOSED_PAIRED_JSON_RE = new RegExp(
+  `\\[(?:${ENGINE_TAG_NAMES.join('|')})\\]\\s*\\{[\\s\\S]*$`,
+  'i'
+);
+const UNCLOSED_INLINE_JSON_RE = new RegExp(
+  `\\[(?:${ENGINE_TAG_NAMES.join('|')}):[\\s\\S]*$`,
+  'i'
+);
 const INLINE_TAG_HEAD_RE = new RegExp(
   `\\[(?:${ENGINE_TAG_NAMES.join('|')})(?::|\\s|\\])`,
   'i'
@@ -101,9 +109,11 @@ export function sanitizeProseForMarkdown(rawText) {
   // Unwrap interactive pronoun reference markup while preserving inner prose.
   text = text.replace(/<ref\b[^>]*>([\s\S]*?)<\/ref>/gi, '$1');
 
-  // Strip paired and inline engine JSON/directive tags.
+  // Strip paired, inline, and truncated/unclosed engine JSON/directive tags.
   text = text.replace(PAIRED_TAG_RE, '');
+  text = text.replace(UNCLOSED_PAIRED_JSON_RE, '');
   text = stripInlineEngineTags(text);
+  text = text.replace(UNCLOSED_INLINE_JSON_RE, '');
 
   // Convert line-break tags to newlines and strip any stray HTML tags.
   text = text.replace(/<br\s*\/?>/gi, '\n');

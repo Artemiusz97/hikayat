@@ -431,6 +431,38 @@ async def web_manifest():
     return Response(status_code=404)
 
 
+@app.get("/icon-192.png", include_in_schema=False)
+async def web_icon_192():
+    """Serve the 192x192 PNG PWA icon explicitly (Vite builds with copyPublicDir=False)."""
+    for candidate in [
+        Path("web/dist/icon-192.png"),
+        Path("web/public/icon-192.png"),
+    ]:
+        if candidate.is_file():
+            return FileResponse(
+                candidate,
+                media_type="image/png",
+                headers={"Cache-Control": "public, max-age=86400"},
+            )
+    return Response(status_code=404)
+
+
+@app.get("/icon-512.png", include_in_schema=False)
+async def web_icon_512():
+    """Serve the 512x512 PNG PWA icon explicitly (Vite builds with copyPublicDir=False)."""
+    for candidate in [
+        Path("web/dist/icon-512.png"),
+        Path("web/public/icon-512.png"),
+    ]:
+        if candidate.is_file():
+            return FileResponse(
+                candidate,
+                media_type="image/png",
+                headers={"Cache-Control": "public, max-age=86400"},
+            )
+    return Response(status_code=404)
+
+
 # Serve locally saved generated scene images
 app.mount(
     "/images",

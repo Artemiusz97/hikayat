@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections import deque
+from collections import OrderedDict, deque
 import hashlib
 import hmac
 import ipaddress
@@ -22,7 +22,8 @@ _AUTH_SECRET_LOCK = threading.Lock()
 _CACHED_DB_AUTH_SECRET: Optional[Tuple[str, str]] = None
 
 _AUTH_RATE_LOCK = threading.Lock()
-_AUTH_RATE_BUCKETS: Dict[Tuple[str, str], Deque[float]] = {}
+_AUTH_RATE_MAX_BUCKETS = 4096
+_AUTH_RATE_BUCKETS: "OrderedDict[Tuple[str, str], Deque[float]]" = OrderedDict()
 
 _TRUSTED_LOCAL_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
 _TAILSCALE_IPV4_NET = ipaddress.ip_network("100.64.0.0/10")
@@ -231,6 +232,11 @@ def is_trusted_tailscale_request(request_or_ws: Request | WebSocket | None) -> b
     return False
 
 
+def is_direct_localhost_origin(request_or_ws: Request | WebSocket | None) -> bool:
+    """Return True strictly for direct loopback requests without proxy/tunnel headers."""
+    return not is_strict_auth_context(request_or_ws)
+
+
 def is_local_or_tailscale_origin(request_or_ws: Request | WebSocket | None) -> bool:
     """Return True for localhost (non-strict) contexts or verified Tailscale tailnet peers."""
     if not is_strict_auth_context(request_or_ws):
@@ -246,14 +252,22 @@ def extract_client_ip(request: Request | None) -> str:
     peer_host = str(getattr(client, "host", "") or "").strip()
     headers = getattr(request, "headers", None) or {}
     if peer_host in _TRUSTED_LOCAL_HOSTS:
-        cf_ip = _header_value(headers, "cf-connecting-ip")
-        if cf_ip:
-            return cf_ip
+        active_provider = (tunnel.get_active_provider() or "").strip().lower()
+        configured_provider = (
+            os.getenv("HIKAYAT_SHARE_PROVIDER")
+            or os.getenv("SHARE_PROVIDER")
+            or ""
+        ).strip().lower()
+        eff_provider = active_provider or configured_provider
+        if eff_provider == "cloudflare" or (is_share_mode_active() and not eff_provider):
+            cf_ip = _header_value(headers, "cf-connecting-ip")
+            if cf_ip:
+                return cf_ip
         xff = _header_value(headers, "x-forwarded-for")
         if xff:
-            first_hop = xff.split(",", 1)[0].strip()
-            if first_hop:
-                return first_hop
+            hops = [h.strip() for h in xff.split(",") if h.strip()]
+            if hops:
+                return hops[-1]
         xri = _header_value(headers, "x-real-ip")
         if xri:
             return xri
@@ -267,21 +281,25 @@ def check_auth_rate_limit(
     limit: int = 15,
     window_seconds: float = 60.0,
 ) -> None:
-    """Enforce a thread-safe per-IP sliding-window rate limit on auth mutations."""
+    """Enforce a thread-safe bounded per-IP sliding-window rate limit on auth/join endpoints."""
     ip = extract_client_ip(request)
     key = (str(bucket or "auth"), ip)
     now = time.monotonic()
     cutoff = now - max(1.0, float(window_seconds))
     max_hits = max(1, int(limit))
     with _AUTH_RATE_LOCK:
-        if len(_AUTH_RATE_BUCKETS) > 4096:
-            stale_keys = [
-                k for k, q in _AUTH_RATE_BUCKETS.items() if not q or q[-1] <= cutoff
-            ]
-            for sk in stale_keys:
-                _AUTH_RATE_BUCKETS.pop(sk, None)
         dq = _AUTH_RATE_BUCKETS.get(key)
-        if dq is None:
+        if dq is not None:
+            _AUTH_RATE_BUCKETS.move_to_end(key)
+        else:
+            if len(_AUTH_RATE_BUCKETS) >= _AUTH_RATE_MAX_BUCKETS:
+                stale_keys = [
+                    k for k, q in _AUTH_RATE_BUCKETS.items() if not q or q[-1] <= cutoff
+                ]
+                for sk in stale_keys:
+                    _AUTH_RATE_BUCKETS.pop(sk, None)
+                while len(_AUTH_RATE_BUCKETS) >= _AUTH_RATE_MAX_BUCKETS:
+                    _AUTH_RATE_BUCKETS.popitem(last=False)
             dq = deque()
             _AUTH_RATE_BUCKETS[key] = dq
         while dq and dq[0] <= cutoff:
