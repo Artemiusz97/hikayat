@@ -1,6 +1,6 @@
 # Hikayat (v4.1.0) — Living AI Tabletop RPG & Web Application
 
-[![Version](https://img.shields.io/badge/version-4.1.0-blue.svg)](releases/CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-4.1.0-blue.svg)](releases/CHANGELOG-v4.1.0.md)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/)
 [![React 18](https://img.shields.io/badge/react-18.2-61dafb.svg)](web/)
 

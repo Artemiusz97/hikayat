@@ -1,14 +1,14 @@
 # Hikayat Release Changelog — v4.1.0
 
 **Release Date:** 2026-12-06  
-**Type:** Minor Release — Wave 1 Web-Native UX, Living Prose, Save Freedom & Audio/PWA  
-**Schema Version:** `user_version = 66` *(Zero SQLite migrations; zero new npm or pip dependencies)*
+**Type:** Minor Release — Wave 1 Web-Native UX, Audio/PWA & Tier 1 Architecture, Concurrency & Archive Search  
+**Schema Version:** `user_version = 66` *(Zero SQLite migrations; zero new runtime pip/npm dependencies; adds `typescript` & `@playwright/test` frontend devDependencies)*
 
 ---
 
 ## 🌟 Overview
 
-Hikayat **v4.1.0** delivers **Wave 1** of the post-Discord web-native expansion across four sequential phases, removing legacy character/slot limits designed around Discord UI constraints while keeping core turn resolution deterministic, backwards-compatible with v4.0.0 databases, and strictly isolated behind auth/privacy boundaries.
+Hikayat **v4.1.0** delivers **Wave 1** of the post-Discord web-native expansion alongside the **Tier 1** stability, performance, concurrency, streaming isolation, React decomposition, and full-session archive search milestones (`52975a5`–`cc9d771`). Legacy character/slot limits designed around Discord UI constraints are lifted while core turn resolution remains deterministic, backwards-compatible with v4.0.0 databases, and strictly isolated behind auth/privacy boundaries.
 
 ---
 
@@ -33,7 +33,14 @@ Hikayat **v4.1.0** delivers **Wave 1** of the post-Discord web-native expansion 
 ### Phase 4 — Tactile Audio SFX, Sentence-Chunked Web TTS, Docked Phone & Offline PWA
 - **Web Audio SFX & Web Speech TTS (`audioEngine.js`, `speechNarrator.js`, `SettingsModal.jsx`)**: Zero-dependency procedural SFX engine with lazy suspended-context resume and mute/volume controls; sentence-chunked Web Speech API narrator with 5-language voice matching and `"Play All from Here"` continuous queue.
 - **Docked Split-Screen Phone & Live Notifications (`PhoneModal.jsx`, `PhoneNotificationToast.jsx`, `GameView.jsx`, `ActionPanel.jsx`)**: Docked phone mode on desktop/ultrawide keeps `ActionPanel` unlocked except during DM sends, locks DM sends while turns stream/process, and surfaces DM/gossip toast notifications with 1-click navigation.
-- **Offline PWA, Share-Mode Fail-Closed Store & Privacy-Safe Web Notifications (`web/public/sw.js`, `server.py`, `web/vite.config.js`, `offlineChronicleStore.js`, `OfflineChronicleModal.jsx`, `useAuth.js`, `App.jsx`, `webNotifications.js`, `useTabTurnNotification.js`)**: Explicit FastAPI `/sw.js` route with network-first static caching (bypassing `/api/*` and `/ws/*`), `user_id`-keyed IndexedDB Offline Chronicle Reader (fail-closed until `/api/auth/config` resolves, disabled/purged in Share Mode, cleared on logout and 401/403/404 boot revocation), and privacy-safe background tab notifications with `2,362` verified 5-locale keys.
+- **Offline PWA, Share-Mode Fail-Closed Store & Privacy-Safe Web Notifications (`web/public/sw.js`, `server.py`, `web/vite.config.js`, `offlineChronicleStore.js`, `OfflineChronicleModal.jsx`, `useAuth.js`, `App.jsx`, `webNotifications.js`, `useTabTurnNotification.js`)**: Explicit FastAPI `/sw.js` route with network-first static caching (bypassing `/api/*` and `/ws/*`), `user_id`-keyed IndexedDB Offline Chronicle Reader (fail-closed until `/api/auth/config` resolves, disabled/purged in Share Mode, cleared on logout and 401/403/404 boot revocation), and privacy-safe background tab notifications with `2,384` verified 5-locale keys.
+
+### Tier 1 — Performance, Concurrency, Streaming Isolation, Component Splits & Archive Search
+- **Rendering & Incremental JS Typechecking (`StoryFeed.jsx`, `web/src/index.css`, `web/jsconfig.json`, `web/src/api/types.js`, `web/package.json`)**: Added CSS `content-visibility` rendering optimization on chronicled turns and wired JSDoc/TypeScript `tsc -p jsconfig.json --noEmit` (`npm run typecheck`) verification across core API, session, and utility modules.
+- **Concurrency, Idempotency, Rate Limits, WS Backpressure & Waterfall Telemetry (`services/task_supervisor.py`, `services/idempotency.py`, `api/security.py`, `api/deps.py`, `api/routes/settings_ws.py`, `SettingsTelemetryTab.jsx`)**: Added `TaskSupervisor` for tracked asyncio background tasks and bounded shutdown, bounded LRU+TTL HTTP `Idempotency-Key` deduplication (`IdempotencyStore`) across high-value turn, commerce, contract, realty, and save mutations, Share-Mode rate limits, bounded outbound WebSocket queues with backpressure handling, and per-turn timing waterfalls (`get_recent_turn_waterfalls`) surfaced in `/api/telemetry` and `SettingsTelemetryTab.jsx`.
+- **Isolated `StreamingContext` & React Monolith Decompositions (`StreamingContext.jsx`, `LiveStreamingSection.jsx`, `ActionPanel/`, `Modals/embarkation/`, `Modals/settings/`, `Modals/worldMap/`, `Sidebar/outcome/`, `GameHeaderBar.jsx`, `useGameExports.js`, `useGameTurnActions.js`, `useGameViewUiState.js`)**: Isolated live streaming token updates from the main session render tree, and split `ActionPanel`, `EmbarkationModal`, `SettingsModal` (including `SettingsAudioTtsSection.jsx`), `WorldMapModal`, `WorldOutcomeSidebar`, and `GameView` into cohesive domain submodules and hooks.
+- **Full-Session FTS5 Archive Search (`db/sessions/archive_search.py`, `api/routes/codex_phone/lorebook.py`, `CommandPaletteModal.jsx`, `TurnHistoryModal.jsx`)**: Added `GET /api/search/{session_id}` (`db.search_session_archive`) querying indexed digests, history, clues, lorebook entries, contacts, quests, and phone messages with strict `resolve_debug_reveal_all` and `redact_quest_for_fog_of_war` gating.
+- **Clean Release Packaging & E2E Exclusions (`scripts/package_release.py`, `.gitignore`)**: Excluded `e2e/`, `playwright-report/`, `test-results/`, `playwright.config.js`, `run_e2e_server.py`, `vitest.config.js`, and `jsconfig.json` from portable clean archives.
 
 ---
 
@@ -41,9 +48,11 @@ Hikayat **v4.1.0** delivers **Wave 1** of the post-Discord web-native expansion 
 - Enforced pre-stream actor token checks on `POST /api/saves/import`, strict bounded integer & non-boolean validation before DB writes, `load_adventure_slot` vital clamping against `max_hp`/`max_mp`, and explicit-session character matching in `save_auto_checkpoint`.
 - Stripped illegal XML 1.0 control bytes from EPUB3 XML/XHTML documents and hardened stray HTML/JSON tag removal (`<svg/onload=...>`, `[DIGITAL_JSON]`, `[QUEST_JSON]`).
 - Resolved frontend concurrency and UI edge cases: fail-closed `authConfigLoaded` Share Mode gate, IndexedDB wipe on expired-token boot 401/403/404, non-bursting suspended `AudioContext` SFX handling, active `'canceled'`/`'interrupted'` TTS state cleanup, failed/cancelled turn replay suppression, `isStreaming` guards on `Shift+R`/Retry, toast timer cleanup on session switch, `rightRailTab`-aware DM toast suppression, and clean `zen-exit-pill` docked phone restoration.
+- Completed Tier 1 adversarial audit hardening & cleanup (`752d343`, `cc9d771`): hardened idempotency edge cases and response cloning, enforced WebSocket backpressure bounds, applied archive search fog-of-war redaction, fixed UI reload/jump bugs, extracted `db/sessions/archive_search.py` out of `db/sessions/memory.py`, refactored `api/routes/adventure/routes_turn.py` & `llm_client/state.py`, and refined `de`/`ms` locale strings.
 
 ---
 
 ## 📦 Distribution Notes
 - **Schema Compatibility:** `user_version` remains `66`; upgrades cleanly over `v4.0.0` databases with zero schema alterations.
-- **Clean Release Target:** Built with `npm run build` (`web/dist/`), verified against `static_check.py`, `run_release_gate.py --strict-auth` (`GO`), and `package_release.py --dry-run` (`hikayat-v4.1.0-clean.zip`).
+- **Clean Production Archive:** Built with `npm run build` (`web/dist/`), verified against `static_check.py`, `run_release_gate.py --strict-auth` (`GO`), and packaged as `releases/hikayat-v4.1.0-clean.zip` (zero tests, zero E2E/dev runners, zero icons, zero generated images, zero custom fonts, zero `.exe` binaries, zero databases, and zero secrets or personal path leaks).
+- **Full Development Backup:** Branch `backup/v4.1.0` & Tag `v4.1.0-full` (mirrored to GitHub alongside local full test/dev backup archive `data/backups/hikayat-v4.1.0-tests-backup.zip`).

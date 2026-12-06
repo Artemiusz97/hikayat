@@ -45,7 +45,7 @@ EXCLUDE_EXACT_FILES = {
     'AGENTS.md', 'GEMINI.md', '.testmon', '.testmondata',
     'run_tests.py', 'package_release.py', 'playthrough_bot.py',
     'static_check.py', 'static_baseline.json', '.coverage',
-    'playwright.config.js', 'run_e2e_server.py',
+    'playwright.config.js', 'run_e2e_server.py', 'jsconfig.json',
 }
 
 
