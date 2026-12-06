@@ -23,6 +23,7 @@ Hikayat uses a product-adapted **Semantic Versioning** scheme (`MAJOR.MINOR.PATC
 
 | Version | Release Date | Type | Primary Milestone / Theme |
 | :--- | :--- | :--- | :--- |
+| **v4.1.1** | 2026-12-07 | Patch | Seasonal Themes, Interactive Particles, Settings Tabs & Layout Hygiene (`user_version = 66`): Added `halloween` and `cny` dark OKLCH seasonal themes (`15` total themes grouped into Scenarios/Signature/Seasonal), ambient + interactive hybrid canvas particles, batched `viewportPatternSync.js` grid alignment (`960px 336px` tiles) & unified modal scrims; split Settings into dedicated Audio, Shortcuts (`hotkeysEnabled` toggle), and Others (Chronicle exports, alerts & offline cache) tabs; enforced ESLint `overflow-x-auto`/`scroll` ban & multi-locale wrapping (`2,403` synced 5-locale keys); refreshed `README.md` with zero Discord references. |
 | **v4.1.0** | 2026-12-06 | Minor | Wave 1 Web-Native UX & Tier 1 Architecture/Concurrency Milestone (`user_version = 66`): Global hotkeys, `Ctrl+K` Command Palette, Action Lenses, Zen Focus & 40-choice / 320-char cap lift; Living Hypertext Prose, `CheckBreakdownPopover` & Turn History filters; 50 manual saves + 10 rolling `autosave:` slots, `.hikayat.json` import/export & Illustrated HTML / EPUB3 storybooks; Web Audio SFX, sentence-chunked TTS, Docked Phone + live toasts, network-first PWA `sw.js`, IndexedDB Offline Chronicle & Web Notifications (`2,384` verified 5-locale keys); plus `StoryFeed` `content-visibility`, `npm run typecheck`, `TaskSupervisor`, `Idempotency-Key`, Share-Mode rate limits, bounded WS queues, waterfall telemetry, `StreamingContext`, FTS5 `/api/search/{session_id}` & major React component splits. |
 | **v4.0.0** | 2026-12-06 | **MAJOR** | Web-Only Overhaul Milestone: Complete Discord bot removal (`cogs/`, `bot.py`, `run_bot.bat`, `discord.py`), SQLite Migration 66 (`users`, `server_meta`, `sessions.{invite_code,is_public}`, drop `discord_users`/`session_locks` & obsolete columns), in-process lock registry (`db/core/locks.py`), local `scrypt` accounts + guest upgrades + `token_version` HMAC auth + admin remote debug + offline CLI recovery (`--reset-password`, `--set-admin`, `--revoke-admin`), Public/Invite-Only Co-op + `?join=<code>` links + Host Regenerate/Kick/Leave, multi-tab auth sync, Mobile PWA manifest, background-tab title notifications, Chronicle `.md` export & 5-locale sync (`2,149` keys). (`v3.11.0` preserved as final Discord + Web milestone.) |
 | **v3.11.0** | 2026-12-06 | Minor | Final Dual-Channel (Discord + Web) Milestone: Optional Objectives Validation & Self-Healing (`mechanics/narrative/quests/optional_objectives.py`, `OptionalSpecsEnvelope`, `optional_templates_by_bucket`, 5-locale effect badges), Web Theme Overhaul (`Sakura` & `Christmas` OKLCH themes + `ThemeParticlesOverlay.jsx` ambient canvas particles), Character Creator Redesign with Selectable `teen` Age Group (`PLAYER_SELECTABLE_AGE_GROUPS`), and Cast Stage-Role / Dialogue Focal Continuity (`Talking with {names}`, choice stat-prefix stripping & direct `venv` launchers). |
@@ -66,6 +67,18 @@ Hikayat uses a product-adapted **Semantic Versioning** scheme (`MAJOR.MINOR.PATC
 ---
 
 ## Release Details
+
+### [v4.1.1] - 2026-12-07
+
+See [`releases/CHANGELOG-v4.1.1.md`](CHANGELOG-v4.1.1.md) for the complete breakdown. Zero database schema migrations (`user_version = 66`) and zero new runtime pip or npm dependencies.
+
+#### Added & Improved
+- **Halloween & Chinese New Year Themes + Grouped Theme Switcher (`themes.js`, `ThemeSwitcher.jsx`, `index.css`)**:
+  - Added `halloween` and `cny` dark `manualOnly` OKLCH seasonal themes with etched SVG motifs, glowing highlights, gold accents, and `prefers-reduced-motion` pauses; organized all `15` themes into `Scenarios` (8), `Signature` (3), and `Seasonal` (4) via `THEME_GROUPS`.
+- **Interactive Hybrid Canvas Effects & Viewport-Locked Pattern Sync (`themeParticleEffects.js`, `ThemeParticlesOverlay.jsx`, `viewportPatternSync.js`, `ThemeProvider.jsx`, `App.jsx`)**:
+  - Added ambient + pointer-interactive canvas particles (`INTERACTIVE_VARIANTS`) for `halloween` (bats, wisps, spectral trails/bursts) and `cny` (sky lanterns, gold dust, firework sparks/bursts) with center reading-band dimming, plus batched rAF + `ResizeObserver` CSS `--hk-pattern-x`/`--hk-pattern-y` grid alignment (`960px 336px` tiles) and unified `.hk-modal-scrim-frame` / `.hk-modal-surface` backdrop tokens across modals, drawers, and lightboxes.
+- **Settings Reorganization & Layout Hygiene (`SettingsModal.jsx`, `SettingsAudioTab.jsx`, `SettingsShortcutsTab.jsx`, `SettingsOthersTab.jsx`, `UiPreferencesProvider.jsx`, `web/eslint.config.js`, `locales/*.json`, `README.md`)**:
+  - Extracted dedicated `Audio`, `Shortcuts` (with persisted `hotkeysEnabled` toggle and shared `ShortcutsReferenceGrid`), and `Others` (Chronicle `.md`/HTML/EPUB/`.hikayat.json` exports, alerts & offline cache) tabs with proper ARIA `tabpanel` wiring, removed `overflow-x-auto`/`overflow-x-scroll` via ESLint `no-restricted-syntax` rules, unwrapped static labels for multi-locale / `130%` scaling legibility (`2,403` synced keys across `en`, `pl`, `ms`, `de`, `zh`), and refreshed `README.md` with zero Discord references.
 
 ### [v4.1.0] - 2026-12-06
 

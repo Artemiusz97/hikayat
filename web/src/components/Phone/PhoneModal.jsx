@@ -904,7 +904,7 @@ const PhoneModal = ({
           onClick={(e) => {
             if (e.target === e.currentTarget) onClose();
           }}
-          className="fixed inset-0 z-50 flex flex-col md:items-center md:justify-center md:p-4 hk-phone-backdrop md:backdrop-blur-md text-gray-100 select-none overflow-hidden"
+          className="fixed inset-0 z-50 flex flex-col md:items-center md:justify-center md:p-4 hk-phone-backdrop text-gray-100 select-none overflow-hidden"
         >
           {/* Phone Shell: Full-screen on mobile, centered phone shell on desktop */}
           <motion.div

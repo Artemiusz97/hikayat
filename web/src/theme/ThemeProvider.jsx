@@ -1,5 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { THEMES, DEFAULT_THEME, resolveScenarioTheme, resolveThemeAlias } from './themes';
+import {
+  PATTERNED_THEMES,
+  startViewportPatternSync,
+  syncViewportPatternNow,
+} from './viewportPatternSync';
 
 const STORAGE_KEY = 'hikayat_theme_mode';
 const ThemeContext = createContext(null);
@@ -34,6 +39,9 @@ const paintTheme = (id) => {
   const theme = THEMES[id] || THEMES[DEFAULT_THEME];
   root.dataset.theme = id;
   root.dataset.scheme = theme.scheme;
+  if (PATTERNED_THEMES.has(id)) {
+    syncViewportPatternNow(document);
+  }
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute('content', theme.swatch[0]);
 };
@@ -99,6 +107,11 @@ export const ThemeProvider = ({ children }) => {
     }
     transitionTheme(activeTheme, originRef.current);
     originRef.current = null;
+  }, [activeTheme]);
+
+  useEffect(() => {
+    if (!PATTERNED_THEMES.has(activeTheme)) return undefined;
+    return startViewportPatternSync();
   }, [activeTheme]);
 
   const setMode = useCallback((next, event) => {

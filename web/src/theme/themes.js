@@ -28,7 +28,7 @@ const f = (n) => Number(n.toFixed(4));
  */
 export const THEMES = {
   ember: {
-    labelKey: 'theme.names.ember', label: 'Ember', emoji: '🔥', scheme: 'dark',
+    labelKey: 'theme.names.ember', label: 'Ember', emoji: '🔥', scheme: 'dark', group: 'scenario',
     neutral: [48, 0.028], accent: [80, 1.1],
     surface: {
       bg: '0.15 0.022 45',
@@ -47,7 +47,7 @@ export const THEMES = {
     swatch: ['#231710', '#d9a441', '#df6b35'],
   },
   nebula: {
-    labelKey: 'theme.names.nebula', label: 'Nebula', emoji: '🌌', scheme: 'dark',
+    labelKey: 'theme.names.nebula', label: 'Nebula', emoji: '🌌', scheme: 'dark', group: 'scenario',
     neutral: [282, 0.042], accent: [214, 1.05],
     surface: {
       bg: '0.145 0.042 284',
@@ -66,7 +66,7 @@ export const THEMES = {
     swatch: ['#181230', '#53d5f7', '#c06ef3'],
   },
   neon: {
-    labelKey: 'theme.names.neon', label: 'Neon', emoji: '🌃', scheme: 'dark',
+    labelKey: 'theme.names.neon', label: 'Neon', emoji: '🌃', scheme: 'dark', group: 'scenario',
     neutral: [305, 0.038], accent: [345, 1.38],
     surface: {
       bg: '0.125 0.035 304',
@@ -85,7 +85,7 @@ export const THEMES = {
     swatch: ['#190c24', '#ff3fa4', '#00e5ff'],
   },
   brass: {
-    labelKey: 'theme.names.brass', label: 'Brass', emoji: '⚙️', scheme: 'dark',
+    labelKey: 'theme.names.brass', label: 'Brass', emoji: '⚙️', scheme: 'dark', group: 'scenario',
     neutral: [54, 0.034], accent: [60, 1.1],
     surface: {
       bg: '0.165 0.026 52',
@@ -104,7 +104,7 @@ export const THEMES = {
     swatch: ['#261b12', '#d28f47', '#42b3a8'],
   },
   crimson: {
-    labelKey: 'theme.names.crimson', label: 'Crimson', emoji: '🩸', scheme: 'dark',
+    labelKey: 'theme.names.crimson', label: 'Crimson', emoji: '🩸', scheme: 'dark', group: 'scenario',
     neutral: [18, 0.032], accent: [24, 1.2],
     surface: {
       bg: '0.13 0.026 18',
@@ -123,7 +123,7 @@ export const THEMES = {
     swatch: ['#200c0e', '#df433b', '#dfc5a4'],
   },
   containment: {
-    labelKey: 'theme.names.containment', label: 'Containment', emoji: '🧿', scheme: 'dark',
+    labelKey: 'theme.names.containment', label: 'Containment', emoji: '🧿', scheme: 'dark', group: 'scenario',
     neutral: [240, 0.034], accent: [292, 1.12],
     surface: {
       bg: '0.145 0.026 240',
@@ -142,7 +142,7 @@ export const THEMES = {
     swatch: ['#121b26', '#ad7cf6', '#6fd6e8'],
   },
   wasteland: {
-    labelKey: 'theme.names.wasteland', label: 'Wasteland', emoji: '☢️', scheme: 'dark',
+    labelKey: 'theme.names.wasteland', label: 'Wasteland', emoji: '☢️', scheme: 'dark', group: 'scenario',
     neutral: [104, 0.036], accent: [122, 1.15],
     surface: {
       bg: '0.16 0.028 104',
@@ -161,7 +161,7 @@ export const THEMES = {
     swatch: ['#1e2213', '#b8df44', '#d98a3c'],
   },
   daylight: {
-    labelKey: 'theme.names.daylight', label: 'Daylight', emoji: '🌤️', scheme: 'light',
+    labelKey: 'theme.names.daylight', label: 'Daylight', emoji: '🌤️', scheme: 'light', group: 'scenario',
     neutral: [58, 0.018], accent: [28, 1.08],
     surface: {
       bg: '0.972 0.012 74',
@@ -180,7 +180,7 @@ export const THEMES = {
     swatch: ['#fbf4e9', '#df5a3f', '#dda84b'],
   },
   sakura: {
-    labelKey: 'theme.names.sakura', label: 'Sakura', emoji: '🌸', scheme: 'light', manualOnly: true,
+    labelKey: 'theme.names.sakura', label: 'Sakura', emoji: '🌸', scheme: 'light', group: 'seasonal', manualOnly: true,
     neutral: [350, 0.024], accent: [352, 1.1],
     surface: {
       bg: '0.968 0.018 355',
@@ -199,7 +199,7 @@ export const THEMES = {
     swatch: ['#fdeef3', '#db4f7d', '#8c4488'],
   },
   midas: {
-    labelKey: 'theme.names.midas', label: 'Pimped Out', emoji: '💰', scheme: 'dark', manualOnly: true,
+    labelKey: 'theme.names.midas', label: 'Pimped Out', emoji: '💰', scheme: 'dark', group: 'signature', manualOnly: true,
     neutral: [82, 0.022], accent: [86, 1.3],
     surface: {
       bg: '0.105 0.008 82',
@@ -218,7 +218,7 @@ export const THEMES = {
     swatch: ['#0b0905', '#f5c542', '#fff7d6'],
   },
   crystal: {
-    labelKey: 'theme.names.crystal', label: 'Liquid Crystal', emoji: '💎', scheme: 'light', manualOnly: true,
+    labelKey: 'theme.names.crystal', label: 'Liquid Crystal', emoji: '💎', scheme: 'light', group: 'signature', manualOnly: true,
     neutral: [222, 0.02], accent: [220, 1.25],
     surface: {
       bg: '0.925 0.032 220',
@@ -237,7 +237,7 @@ export const THEMES = {
     swatch: ['#cceeff', '#0284c7', '#14b8a6'],
   },
   obsidian: {
-    labelKey: 'theme.names.obsidian', label: 'Obsidian Fluid', emoji: '🌑', scheme: 'dark', manualOnly: true,
+    labelKey: 'theme.names.obsidian', label: 'Obsidian Fluid', emoji: '🌑', scheme: 'dark', group: 'signature', manualOnly: true,
     neutral: [230, 0.016], accent: [192, 1.3],
     surface: {
       bg: '0.082 0.014 235',
@@ -256,7 +256,7 @@ export const THEMES = {
     swatch: ['#07090d', '#2ad4e0', '#4f6cf0'],
   },
   christmas: {
-    labelKey: 'theme.names.christmas', label: 'Christmas', emoji: '🎄', scheme: 'dark', manualOnly: true,
+    labelKey: 'theme.names.christmas', label: 'Christmas', emoji: '🎄', scheme: 'dark', group: 'seasonal', manualOnly: true,
     neutral: [158, 0.036], accent: [22, 1.22],
     surface: {
       bg: '0.138 0.030 158',
@@ -274,7 +274,66 @@ export const THEMES = {
     font: { display: "'Inter', system-ui, sans-serif", sans: "'Inter', system-ui, sans-serif" },
     swatch: ['#0f2219', '#e04646', '#ecc15b'],
   },
+  halloween: {
+    labelKey: 'theme.names.halloween', label: 'Halloween', emoji: '🎃', scheme: 'dark', group: 'seasonal', manualOnly: true,
+    neutral: [292, 0.036], accent: [44, 1.25],
+    surface: {
+      bg: '0.125 0.032 294',
+      deep: '0.092 0.026 296',
+      panel: '0.165 0.044 292',
+      border: '0.36 0.088 296',
+      accent: '0.73 0.195 44',
+      accentHover: '0.80 0.18 48',
+      accent2: '0.72 0.19 306',
+      ink: '0.068 0.018 294',
+      paper: '0.985 0.014 68',
+      shadow: '0.03 0.025 294',
+    },
+    alpha: { panel: 0.90, bg: 1 },
+    font: { display: "'Cinzel', serif", sans: "'Inter', system-ui, sans-serif" },
+    swatch: ['#171022', '#f97316', '#a855f7'],
+  },
+  cny: {
+    labelKey: 'theme.names.cny', label: 'Chinese New Year', emoji: '🧧', scheme: 'dark', group: 'seasonal', manualOnly: true,
+    neutral: [22, 0.056], accent: [86, 1.3],
+    surface: {
+      bg: '0.165 0.075 22',
+      deep: '0.125 0.062 20',
+      panel: '0.225 0.105 24',
+      border: '0.64 0.135 84',
+      accent: '0.84 0.16 88',
+      accentHover: '0.91 0.14 92',
+      accent2: '0.95 0.065 92',
+      ink: '0.08 0.028 20',
+      paper: '0.988 0.018 86',
+      shadow: '0.04 0.035 18',
+    },
+    alpha: { panel: 0.91, bg: 1 },
+    font: { display: "'Cinzel', serif", sans: "'Inter', system-ui, sans-serif" },
+    swatch: ['#591010', '#f5c542', '#e03e2d'],
+  },
 };
+
+export const THEME_GROUPS = [
+  {
+    id: 'scenario',
+    labelKey: 'theme.groups.scenario',
+    defaultLabel: 'Scenarios',
+    themeIds: ['ember', 'nebula', 'neon', 'brass', 'crimson', 'containment', 'wasteland', 'daylight'],
+  },
+  {
+    id: 'signature',
+    labelKey: 'theme.groups.signature',
+    defaultLabel: 'Signature',
+    themeIds: ['crystal', 'obsidian', 'midas'],
+  },
+  {
+    id: 'seasonal',
+    labelKey: 'theme.groups.seasonal',
+    defaultLabel: 'Seasonal',
+    themeIds: ['sakura', 'halloween', 'christmas', 'cny'],
+  },
+];
 
 export const DEFAULT_THEME = 'ember';
 export const THEME_IDS = Object.keys(THEMES);

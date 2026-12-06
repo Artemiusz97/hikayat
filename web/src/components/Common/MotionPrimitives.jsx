@@ -306,7 +306,7 @@ export const AcrylicModal = ({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: reduced ? 0.12 : 0.2, ease: EASE_OUT }}
-          className={`fixed inset-0 ${zIndexClass} flex items-center justify-center p-3 sm:p-4 bg-black/65 backdrop-blur-sm overscroll-contain`}
+          className={`fixed inset-0 ${zIndexClass} flex items-center justify-center p-3 sm:p-4 hk-modal-backdrop-blur overscroll-contain`}
           onClick={closeOnBackdrop ? () => onClose?.() : undefined}
         >
           <motion.div
@@ -330,9 +330,13 @@ export const AcrylicModal = ({
             }
             transition={reduced ? { duration: 0.14 } : SPRING_PANEL}
             onClick={(e) => e.stopPropagation()}
-            className={`hk-acrylic relative w-full min-w-0 ${maxWidthClass} max-h-[calc(var(--app-height,100dvh)-2rem)] flex flex-col overflow-hidden overscroll-contain outline-none ${className}`.trim()}
+            className={`hk-modal-scrim-frame relative w-full min-w-0 ${maxWidthClass} max-h-[calc(var(--app-height,100dvh)-2rem)] flex flex-col outline-none`}
           >
-            {children}
+            <div
+              className={`hk-acrylic hk-modal-surface flex-1 min-h-0 flex flex-col overflow-hidden overscroll-contain ${className}`.trim()}
+            >
+              {children}
+            </div>
           </motion.div>
         </motion.div>
       )}

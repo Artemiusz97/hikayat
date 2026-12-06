@@ -70,7 +70,7 @@ const WorldMapModal = ({
   });
 
   const atlasContent = (
-    <div className={isDrawer ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : 'hk-acrylic flex-1 min-h-0 flex flex-col overflow-hidden rounded-none md:rounded-2xl border-0 md:border'}>
+    <div className={isDrawer ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : 'hk-acrylic hk-modal-surface flex-1 min-h-0 flex flex-col overflow-hidden rounded-none md:rounded-2xl border-0 md:border'}>
       <WorldMapHeader
         titleId={titleId}
         isDrawer={isDrawer}

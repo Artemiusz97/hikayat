@@ -54,6 +54,22 @@ export default [
       },
     },
     ...sharedReactConfig,
+    rules: {
+      ...sharedReactRules,
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'Literal[value=/\\boverflow-x-(?:auto|scroll)\\b/]',
+          message:
+            'Avoid horizontal scrollbars in UI components; widen containers or use flex-wrap/responsive grids instead of overflow-x-auto/scroll.',
+        },
+        {
+          selector: 'TemplateElement[value.raw=/\\boverflow-x-(?:auto|scroll)\\b/]',
+          message:
+            'Avoid horizontal scrollbars in UI components; widen containers or use flex-wrap/responsive grids instead of overflow-x-auto/scroll.',
+        },
+      ],
+    },
   },
   {
     files: ['tests/**/*.{js,jsx}'],

@@ -8,17 +8,12 @@ import {
   Check,
   ChevronDown,
   DoorOpen,
-  Download,
   FlagOff,
   Flame,
   Focus,
-  FileJson,
   History,
-  Image as ImageIcon,
-  Keyboard,
   LogOut,
   Package,
-  Printer,
   ScrollText,
   Search,
   Share2,
@@ -148,8 +143,7 @@ const GameView = ({
     cycleAcrylicMode,
     rollRevealAnimation,
     proseEntityLinks,
-    exportIncludeArt,
-    setExportIncludeArt,
+    hotkeysEnabled,
     phonePrefs,
     setPhonePref,
     sfxEnabled,
@@ -269,7 +263,7 @@ const GameView = ({
     character,
     chronicleTapestry,
     user,
-    exportIncludeArt,
+    exportIncludeArt: true,
     setSavesModalOpen: ui.setSavesModalOpen,
   });
 
@@ -847,7 +841,7 @@ const GameView = ({
   const isGameOver = Boolean(session?.status === 'finished' || session?.is_game_over);
 
   useGameHotkeys({
-    enabled: Boolean(session),
+    enabled: Boolean(session) && hotkeysEnabled,
     isModalOpen: isAnyModalOpen,
     hasOverlayDrawerOpen: hud.leftPanel !== null || ui.mobileSheet !== null,
     waitingForParty: Boolean(waitingForParty),
@@ -877,7 +871,7 @@ const GameView = ({
     onToggleCodex: () => ui.openUtilityTabFromShortcut('codex', { toggleIfActive: true }),
     onToggleHistory: () => ui.openHistoryAtTurn(),
     onToggleZenFocus: ui.handleToggleZenFocus,
-    onToggleHotkeysHelp: () => ui.setHotkeysModalOpen(true),
+    onToggleHotkeysHelp: () => ui.openSettings('shortcuts'),
   });
 
   const menuItems = [
@@ -909,40 +903,6 @@ const GameView = ({
       onClick: () => ui.setSavesModalOpen(true),
     },
     {
-      id: 'export_md',
-      label: t('saves.export_md', 'Export Story (.md)'),
-      icon: Download,
-      onClick: exports.handleExportMarkdown,
-    },
-    {
-      id: 'export_html',
-      label: t('saves.export_html', 'Illustrated HTML (Print-PDF)'),
-      icon: Printer,
-      onClick: exports.handleExportHtml,
-    },
-    {
-      id: 'export_epub',
-      label: t('saves.export_epub', 'Export EPUB (.epub)'),
-      icon: BookOpen,
-      onClick: exports.handleExportEpub,
-    },
-    {
-      id: 'export_save_bundle',
-      label: t('saves.export_hikayat_json', 'Portable Save (.hikayat.json)'),
-      icon: FileJson,
-      onClick: exports.handleExportSaveBundle,
-    },
-    {
-      id: 'export_include_art',
-      label: `${t('saves.include_scene_art', 'Include Scene Art')}: ${
-        exportIncludeArt ? t('common.on', 'ON') : t('common.off', 'OFF')
-      }`,
-      icon: ImageIcon,
-      active: Boolean(exportIncludeArt),
-      keepOpen: true,
-      onClick: () => setExportIncludeArt(!exportIncludeArt),
-    },
-    {
       id: 'command_palette',
       label: `${t('palette.menu_label', 'Command Palette')} (Ctrl+K)`,
       icon: Search,
@@ -957,12 +917,6 @@ const GameView = ({
       active: Boolean(hud.zenFocus),
       onClick: ui.handleToggleZenFocus,
       hidden: !isDesktop,
-    },
-    {
-      id: 'hotkeys',
-      label: `${t('hotkeys.title', 'Keyboard Shortcuts')} (?)`,
-      icon: Keyboard,
-      onClick: () => ui.setHotkeysModalOpen(true),
     },
     {
       id: 'settings',
@@ -1529,7 +1483,7 @@ const GameView = ({
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
                   transition={{ duration: reducedMotion ? 0.12 : 0.2, ease: EASE_OUT }}
-                  className="fixed inset-0 z-50 flex bg-black/60 backdrop-blur-sm p-2 sm:p-3"
+                  className="fixed inset-0 z-50 flex hk-modal-backdrop-blur p-2 sm:p-3"
                   onClick={() => setHudField('leftPanel', null)}
                 >
                   <motion.div
@@ -1545,13 +1499,15 @@ const GameView = ({
                     exit={reducedMotion ? { opacity: 0 } : { opacity: 0, x: -24 }}
                     transition={reducedMotion ? { duration: 0.14 } : SPRING_PANEL}
                     onClick={(e) => e.stopPropagation()}
-                    className={`hk-acrylic relative ${
+                    className={`hk-modal-scrim-frame relative ${
                       hud.leftPanel === 'map'
                         ? 'w-[min(35rem,94dvw)]'
                         : 'w-[min(30rem,94dvw)]'
-                    } h-full flex overflow-hidden z-10`}
+                    } h-full flex z-10`}
                   >
-                    <GameLeftDrawerContent {...leftDrawerProps} />
+                    <div className="hk-acrylic hk-modal-surface flex-1 min-h-0 flex overflow-hidden">
+                      <GameLeftDrawerContent {...leftDrawerProps} />
+                    </div>
                   </motion.div>
                 </motion.div>
               )}
@@ -1565,7 +1521,7 @@ const GameView = ({
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
                   transition={{ duration: reducedMotion ? 0.12 : 0.2, ease: EASE_OUT }}
-                  className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-sm sm:p-4"
+                  className="fixed inset-0 z-50 flex items-end justify-center hk-modal-backdrop-blur sm:p-4"
                   onClick={() => ui.setMobileSheet(null)}
                 >
                   <motion.div
@@ -1583,9 +1539,12 @@ const GameView = ({
                     exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 28 }}
                     transition={reducedMotion ? { duration: 0.14 } : SPRING_PANEL}
                     onClick={(e) => e.stopPropagation()}
-                    className="hk-acrylic w-full max-w-xl max-h-[78dvh] rounded-b-none sm:rounded-b-2xl flex flex-col overflow-hidden z-10"
-                    style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+                    className="hk-modal-scrim-frame rounded-b-none sm:rounded-b-[1.25rem] w-full max-w-xl max-h-[78dvh] flex flex-col z-10"
                   >
+                    <div
+                      className="hk-acrylic hk-modal-surface flex-1 min-h-0 rounded-b-none sm:rounded-b-2xl flex flex-col overflow-hidden"
+                      style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+                    >
                     <div className="px-4 py-2 border-b border-fantasy-border/30 flex items-center justify-between gap-2 shrink-0">
                       <span className="text-xs font-semibold uppercase tracking-wider text-fantasy-accent">
                         {ui.mobileSheet === 'npcs'
@@ -1661,6 +1620,7 @@ const GameView = ({
                         />
                       </div>
                     )}
+                    </div>
                   </motion.div>
                 </motion.div>
               )}
@@ -1786,7 +1746,7 @@ const GameView = ({
             if (!turnActions.turnBusy && !inCombat) ui.setTimeSkipModalOpen(true);
           },
           onOpenSettings: () => ui.openSettings('preferences'),
-          onOpenHotkeys: () => ui.setHotkeysModalOpen(true),
+          onOpenHotkeys: () => ui.openSettings('shortcuts'),
           onInspectNpc: ui.handleInspectNpcFromPalette,
           onOpenLocation: (locName) => ui.openWorldMap(locName),
           onOpenMessageContact: ui.handleMessageContact,

@@ -1,10 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Activity,
-  Bell,
   Contrast,
-  HardDrive,
   Layers,
   RefreshCw,
   Sparkles,
@@ -26,26 +24,13 @@ import {
   UI_FONT_PRESETS,
   resolveFontSelection,
 } from '../../../utils/fonts';
-import {
-  getAvailableVoices,
-  isSpeechSupported,
-  subscribeVoices,
-} from '../../../utils/speechNarrator';
-import {
-  getNotificationPermission,
-  isWebNotificationSupported,
-  requestNotificationPermission,
-} from '../../../utils/webNotifications';
-import { clearOfflineChroniclesForUser } from '../../../utils/offlineChronicleStore';
 import { CollapsibleSection, MotionButton } from '../../Common/MotionPrimitives';
-import SettingsAudioTtsSection from './SettingsAudioTtsSection';
 
 const SettingsInterfaceTab = ({
   isOpen,
   settings,
   saving,
   updateSettings,
-  user,
 }) => {
   const { t } = useTranslation();
   const {
@@ -70,40 +55,10 @@ const SettingsInterfaceTab = ({
     setRollRevealAnimation,
     proseEntityLinks,
     setProseEntityLinks,
-    sfxEnabled,
-    setSfxEnabled,
-    sfxVolume,
-    setSfxVolume,
-    ttsVoiceUri,
-    setTtsVoiceUri,
-    ttsRate,
-    setTtsRate,
-    ttsPitch,
-    setTtsPitch,
-    ttsAutoRead,
-    setTtsAutoRead,
-    notificationsEnabled,
-    setNotificationsEnabled,
-    notificationPreviews,
-    setNotificationPreviews,
   } = useUiPreferences();
-
-  const [voices, setVoices] = useState(() => getAvailableVoices());
-  const speechSupported = isSpeechSupported();
-  const webNotifySupported = isWebNotificationSupported();
-  const [notifyPermission, setNotifyPermission] = useState(() => getNotificationPermission());
-  const [offlineClearedNotice, setOfflineClearedNotice] = useState(false);
-
-  useEffect(() => {
-    if (!isOpen || !speechSupported) return undefined;
-    setVoices(getAvailableVoices());
-    return subscribeVoices(() => setVoices(getAvailableVoices()));
-  }, [isOpen, speechSupported]);
 
   useEffect(() => {
     if (isOpen) {
-      setNotifyPermission(getNotificationPermission());
-      setOfflineClearedNotice(false);
       refreshCustomFonts();
     }
   }, [isOpen, refreshCustomFonts]);
@@ -149,7 +104,7 @@ const SettingsInterfaceTab = ({
                 }`}
               >
                 <Icon size={14} className="shrink-0" />
-                <span className="text-xs font-semibold truncate">{m.label}</span>
+                <span className="text-xs font-semibold leading-snug">{m.label}</span>
               </MotionButton>
             );
           })}
@@ -562,112 +517,6 @@ const SettingsInterfaceTab = ({
             className={`hk-toggle ${(settings.show_enemy_intent ?? 1) === 1 ? 'is-on' : ''}`}
           />
         </div>
-      </div>
-
-      {/* Section 5: Procedural SFX Audio & Read-Aloud Narration (TTS) */}
-      <SettingsAudioTtsSection
-        sfxEnabled={sfxEnabled}
-        setSfxEnabled={setSfxEnabled}
-        sfxVolume={sfxVolume}
-        setSfxVolume={setSfxVolume}
-        speechSupported={speechSupported}
-        voices={voices}
-        ttsVoiceUri={ttsVoiceUri}
-        setTtsVoiceUri={setTtsVoiceUri}
-        ttsRate={ttsRate}
-        setTtsRate={setTtsRate}
-        ttsPitch={ttsPitch}
-        setTtsPitch={setTtsPitch}
-        ttsAutoRead={ttsAutoRead}
-        setTtsAutoRead={setTtsAutoRead}
-      />
-
-      {/* Section 6: Background Notifications & Offline Cache */}
-      <div className="hk-flat-section space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <label className="text-xs font-semibold text-gray-300 uppercase tracking-wider flex items-center gap-1.5">
-            <Bell size={14} className="text-fantasy-accent" />
-            <span>{t('notifications.section_title', 'Background Alerts & Offline Cache')}</span>
-          </label>
-          <span className="hk-chip text-[10px] font-mono">
-            {t(`notifications.perm_${notifyPermission}`, notifyPermission)}
-          </span>
-        </div>
-
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <span className="text-xs font-semibold text-gray-200 block">
-              {t('notifications.enable_label', 'Background Tab Notifications')}
-            </span>
-            <span className="text-[11px] text-gray-400">
-              {t('notifications.enable_desc', 'Show a desktop alert only when another tab is focused and your turn or DM arrives.')}
-            </span>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            disabled={!webNotifySupported}
-            aria-checked={notificationsEnabled}
-            aria-label={t('notifications.enable_label', 'Background Tab Notifications')}
-            onClick={async () => {
-              const next = !notificationsEnabled;
-              if (next && webNotifySupported && getNotificationPermission() === 'default') {
-                const perm = await requestNotificationPermission();
-                setNotifyPermission(perm);
-                setNotificationsEnabled(perm === 'granted');
-                return;
-              }
-              setNotifyPermission(getNotificationPermission());
-              setNotificationsEnabled(next);
-            }}
-            className={`hk-toggle ${notificationsEnabled ? 'is-on' : ''} disabled:cursor-not-allowed`}
-          />
-        </div>
-
-        <div className={`flex items-center justify-between gap-4 transition-opacity ${notificationsEnabled ? '' : 'opacity-55'}`}>
-          <div>
-            <span className="text-xs font-semibold text-gray-200 block">
-              {t('notifications.previews_label', 'Show notification previews')}
-            </span>
-            <span className="text-[11px] text-gray-400">
-              {t('notifications.previews_desc', 'When off (recommended for privacy), alerts use spoiler-free generic text.')}
-            </span>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={notificationPreviews}
-            aria-label={t('notifications.previews_label', 'Show notification previews')}
-            onClick={() => setNotificationPreviews(!notificationPreviews)}
-            className={`hk-toggle ${notificationPreviews ? 'is-on' : ''}`}
-          />
-        </div>
-
-        {user?.user_id && (
-          <div className="pt-2.5 border-t border-fantasy-border/25 flex items-center justify-between gap-3 flex-wrap">
-            <div className="min-w-0">
-              <span className="text-xs font-semibold text-gray-200 flex items-center gap-1.5">
-                <HardDrive size={13} className="text-fantasy-accent shrink-0" />
-                <span>{t('offline.cache_title', 'Offline Chronicle Cache')}</span>
-              </span>
-              <span className="text-[11px] text-gray-400 block mt-0.5">
-                {offlineClearedNotice
-                  ? t('offline.cache_cleared', 'Offline chronicle cache cleared.')
-                  : t('offline.cache_desc', 'Automatically clears when you sign out and stays off in Share Mode.')}
-              </span>
-            </div>
-            <MotionButton
-              type="button"
-              onClick={async () => {
-                await clearOfflineChroniclesForUser(user.user_id);
-                setOfflineClearedNotice(true);
-              }}
-              className="hk-btn hk-btn-ghost h-8 px-2.5 text-xs text-rose-300 border border-rose-500/35 hover:bg-rose-500/15"
-            >
-              {t('offline.clear_cache', 'Clear Offline Cache')}
-            </MotionButton>
-          </div>
-        )}
       </div>
     </div>
   );

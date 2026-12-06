@@ -287,7 +287,7 @@ const EntityContractsModal = ({
       className={
         isDrawer
           ? 'flex-1 min-h-0 flex flex-col overflow-hidden text-gray-100'
-          : 'hk-acrylic border-rose-500/35 flex flex-col max-h-[calc(var(--app-height,100dvh)-1.5rem)] overflow-hidden text-gray-100'
+          : 'hk-acrylic hk-modal-surface border-rose-500/35 flex flex-col max-h-[calc(var(--app-height,100dvh)-1.5rem)] overflow-hidden text-gray-100'
       }
     >
       {/* Header / Compact Drawer Toolbar */}

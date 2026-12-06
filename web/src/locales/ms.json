@@ -979,7 +979,19 @@
     "notice_enemy_spawned": "Musuh latihan dicipta!",
     "notice_sandbox_reset": "Semua penggantian kotak pasir ditetapkan semula!",
     "done": "Selesai",
-    "tab_account": "Akaun"
+    "tab_account": "Akaun",
+    "tab_audio": "Audio",
+    "tab_shortcuts": "Pintasan",
+    "tab_others": "Lain-lain",
+    "others_exports_title": "Eksport Kronik & Simpanan Mudah Alih",
+    "others_exports_desc": "Muat turun kronik aktif anda untuk bacaan luar talian, cetakan, e-pembaca atau sandaran mudah alih.",
+    "others_include_art_desc": "Sertakan karya seni babak yang dijana ke dalam eksport HTML Berilustrasi dan EPUB.",
+    "others_no_session_hint": "Mulakan atau sambung sesi pengembaraan untuk mengeksport kronik aktif atau simpanan mudah alihnya.",
+    "others_export_md_desc": "Manuskrip Markdown bersih bagi prosa pengembaraan anda.",
+    "others_export_html_desc": "Buku kecil kronik sedia cetak kendiri dengan seni babak pilihan.",
+    "others_export_epub_desc": "Buku bab e-pembaca yang diformatkan untuk Kindle, Apple Books dan Kobo.",
+    "others_export_json_desc": "Sandaran JSON mudah alih lengkap untuk memindah atau berkongsi keadaan kempen anda.",
+    "others_manage_checkpoints": "Buka Titik Semak & Import"
   },
   "dashboard": {
     "welcome": "Selamat kembali,",
@@ -1322,12 +1334,19 @@
       "midas": "Mewah Gila",
       "crystal": "Kristal Cecair",
       "obsidian": "Bendalir Obsidian",
-      "christmas": "Krismas"
+      "christmas": "Krismas",
+      "halloween": "Halloween",
+      "cny": "Tahun Baru Cina"
     },
     "acrylic_mode": "Kabur Akrilik",
     "acrylic_full": "Akrilik Penuh",
     "acrylic_focused": "Lut Cahaya",
-    "acrylic_solid": "Pepejal"
+    "acrylic_solid": "Pepejal",
+    "groups": {
+      "scenario": "Senario",
+      "signature": "Gaya Khas",
+      "seasonal": "Bermusim"
+    }
   },
   "stealth_dock": {
     "stealth": "Menyelinap",
@@ -2440,7 +2459,9 @@
     "cheat_sheet": "Tunjuk Pintasan Papan Kekunci",
     "dismiss": "Tutup dialog atau lapisan atas",
     "confirm_retry_title": "Jana Semula Giliran Semasa?",
-    "confirm_retry_msg": "Buang naratif serta pilihan giliran semasa dan jana versi baharu?"
+    "confirm_retry_msg": "Buang naratif serta pilihan giliran semasa dan jana versi baharu?",
+    "enable_label": "Dayakan Pintasan Papan Kekunci Dalam Permainan",
+    "enable_desc": "Gunakan pintasan kekunci tunggal untuk pilihan, laci dan Palet Arahan (Ctrl+K) semasa pengembaraan aktif."
   },
   "palette": {
     "aria_label": "Palet Perintah",

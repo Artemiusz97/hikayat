@@ -979,7 +979,19 @@
     "notice_enemy_spawned": "Stworzono ćwiczebnego wroga!",
     "notice_sandbox_reset": "Zresetowano wszystkie nadpisania piaskownicy!",
     "done": "Gotowe",
-    "tab_account": "Konto"
+    "tab_account": "Konto",
+    "tab_audio": "Dźwięk",
+    "tab_shortcuts": "Skróty",
+    "tab_others": "Inne",
+    "others_exports_title": "Eksport kroniki i zapisy przenośne",
+    "others_exports_desc": "Pobierz aktywną kronikę do czytania offline, druku, na czytnik e-booków lub jako kopię przenośną.",
+    "others_include_art_desc": "Osadzaj wygenerowane ilustracje scen w eksportach ilustrowanego HTML i EPUB.",
+    "others_no_session_hint": "Rozpocznij lub wznów sesję przygody, aby wyeksportować jej aktywną kronikę lub zapis przenośny.",
+    "others_export_md_desc": "Czysty rękopis Markdown z treścią Twojej przygody.",
+    "others_export_html_desc": "Samodzielna broszura kroniki gotowa do druku z opcjonalnymi ilustracjami scen.",
+    "others_export_epub_desc": "Książka z rozdziałami sformatowana na czytniki Kindle, Apple Books i Kobo.",
+    "others_export_json_desc": "Pełna przenośna kopia zapasowa JSON do przenoszenia lub udostępniania stanu kampanii.",
+    "others_manage_checkpoints": "Otwórz punkty kontrolne i import"
   },
   "dashboard": {
     "welcome": "Witaj ponownie,",
@@ -1322,12 +1334,19 @@
       "midas": "Na bogato",
       "crystal": "Ciekły kryształ",
       "obsidian": "Płynny obsydian",
-      "christmas": "Świąteczny"
+      "christmas": "Świąteczny",
+      "halloween": "Halloween",
+      "cny": "Chiński Nowy Rok"
     },
     "acrylic_mode": "Rozmycie akrylowe",
     "acrylic_full": "Pełny akryl",
     "acrylic_focused": "Półprzezroczysty",
-    "acrylic_solid": "Jednolity"
+    "acrylic_solid": "Jednolity",
+    "groups": {
+      "scenario": "Scenariusze",
+      "signature": "Specjalne",
+      "seasonal": "Sezonowe"
+    }
   },
   "stealth_dock": {
     "stealth": "Skradanie",
@@ -2440,7 +2459,9 @@
     "cheat_sheet": "Pokaż skróty klawiszowe",
     "dismiss": "Zamknij górne okno lub nakładkę",
     "confirm_retry_title": "Przerzucić bieżącą turę?",
-    "confirm_retry_msg": "Odrzucić bieżącą narrację oraz opcje tej tury i wygenerować nową wersję?"
+    "confirm_retry_msg": "Odrzucić bieżącą narrację oraz opcje tej tury i wygenerować nową wersję?",
+    "enable_label": "Włącz skróty klawiszowe w grze",
+    "enable_desc": "Używaj jednoklawiszowych skrótów dla wyborów, paneli i Palety Poleceń (Ctrl+K) podczas aktywnych przygód."
   },
   "palette": {
     "aria_label": "Paleta poleceń",
