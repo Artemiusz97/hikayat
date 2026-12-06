@@ -1,7 +1,7 @@
 """Intimate act keyword catalogs, Scunthorpe sanitization patterns, and decay/demand tables.
 
 Belongs here: static keyword tuples, regex boundary caching/sanitization, and base demand/openness lookup maps.
-Does not belong here: turn state mutation (`engine.py`), DB persistence (`db/`), or Discord/web formatting.
+Does not belong here: turn state mutation (`engine.py`), DB persistence (`db/`), or web formatting.
 """
 from __future__ import annotations
 

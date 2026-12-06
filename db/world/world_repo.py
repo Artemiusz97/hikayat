@@ -15,11 +15,10 @@ from ..core import _to_str, _find_anomalous_agent_entry
 log = logging.getLogger(__name__)
 
 def save_merchant_state(session_id: int, merchant: dict):
-    """Persists the full merchant encounter/shop blob for a session -- see
-    cogs/adventure.py's merchant classes for the shape (available/active
-    flags, stock, rumors, haggle_attempts, discount_pct, pending_vote).
+    """Persists the full merchant encounter/shop blob for a session
+    (available/active flags, stock, rumors, haggle_attempts, discount_pct, pending_vote).
     A single JSON column, same pattern as choices_json/pending_picks_json
-    above, so this survives bot restarts like everything else session-side."""
+    above, so this survives server restarts like everything else session-side."""
     with get_conn() as conn:
         conn.execute("UPDATE sessions SET merchant_json=? WHERE id=?",
                       (json.dumps(merchant), session_id))

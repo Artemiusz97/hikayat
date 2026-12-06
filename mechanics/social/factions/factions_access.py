@@ -152,7 +152,7 @@ def validate_faction_hq_action_access(
 ) -> tuple[bool, str, int]:
     """
     Headless single source of truth validating HQ actions (`rest`, `quartermaster`, `bounty`)
-    across FastAPI and Discord adapters. Returns `(allowed, reason, http_status)`.
+    for the FastAPI adapter. Returns `(allowed, reason, http_status)`.
     """
     if not isinstance(faction, Mapping):
         return False, "Faction not found.", 404

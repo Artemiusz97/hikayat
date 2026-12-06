@@ -2003,7 +2003,7 @@ def enrich_contact_dossier(
     preloaded_session: dict | None = None,
     player_char: dict | None = None,
 ) -> dict:
-    """Shared deterministic NPC Contact Dossier enrichment for both Web Codex/Phone and Discord embeds."""
+    """Shared deterministic NPC Contact Dossier enrichment for the Web Codex/Phone API."""
     import mechanics.characters.persona
     import mechanics.characters.genealogy
     import mechanics.intimacy

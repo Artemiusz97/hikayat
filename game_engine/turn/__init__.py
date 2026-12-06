@@ -1,6 +1,6 @@
 """End-to-end turn pipeline phases: pre-turn, generation, narration retry, and post-turn commits.
 
-Belongs here: deterministic pre/post-turn stages, frozen-state narration retries, encounter narrative guards, and prompt assembly. Does not belong here: FastAPI/Discord lock wrappers (`services/turn_service.py`, `api/`, `cogs/`) or SQLite schemas (`db/`).
+Belongs here: deterministic pre/post-turn stages, frozen-state narration retries, encounter narrative guards, and prompt assembly. Does not belong here: FastAPI lock wrappers (`services/turn_service.py`, `api/`) or SQLite schemas (`db/`).
 """
 import game_engine
 from .constants import *

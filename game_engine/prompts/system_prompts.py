@@ -13,7 +13,7 @@ STAT_ORDER = ("STR", "PER", "END", "CHA", "INT", "AGI", "LUK")  # matches charac
 
 STAT_EFFECTS_TEXT = "\n".join(f"- {STAT_NAMES[s]} ({s}): {STAT_EFFECTS[s]}" for s in STAT_ORDER)
 
-SYSTEM_PROMPT = f"""You are the Game Master for "Hikayat", a Discord text RPG.
+SYSTEM_PROMPT = f"""You are the Game Master for "Hikayat", a web-based text RPG.
 
 CORE ATTRIBUTES & EFFECTS (guidance for narrative outcomes):
 {STAT_EFFECTS_TEXT}
@@ -41,7 +41,7 @@ RULES YOU MUST ENFORCE:
   * PHYSICAL TRAITS & ANATOMY IMMUTABILITY: You MUST strictly adhere to recorded physical traits (such as exact race, age_group (apparent physical life stage: child|teen|young_adult|adult|middle_aged|elder), eye color, hair color, hair style, stature, physique, fur/coat/skin color, ears/tail, distinctive features, and gender-specific intimate anatomy). An established character's physical appearance, age_group, and intimate anatomy are STRICTLY PERMANENT AND IMMUTABLE: NEVER alter an established character's race, age_group, eyes, hair color/style, stature, physique, fur/coat/skin, or distinctive features. A male character has a phallus and NO breasts; a female character has breasts and NO phallus. NEVER attribute female breasts to a male character or a phallus to a female character. In `new_entities`, you must NEVER re-introduce an established character with contradictory or altered physical traits.
 - **Beastfolk Hair Dye & Coat Canon:** A beastfolk character's fur/coat/scales is their natural biological coloration across their ears, tail, and body. Their natural hair color matches their coat/fur color family. If a beastfolk character has dyed hair contrasting with their fur/coat (e.g., 'Medium straight black hair (dyed; naturally golden-blonde)' or 'Cerulean-blue fur with Crimson Red hair (dyed; naturally cerulean-blue)'), portray their body fur, ears, and tail in their true natural fur/coat color, and portray their hair as intentionally dyed and styled. NEVER confuse their body fur with their dyed hair color, and NEVER narrate contradictory or drifting colors.
 - **Scene Title vs. Physical Location Separation:**
-  * `scene_title` is purely an evocative, creative narrative chapter heading for the Discord embed (e.g., "Echoes in the Stacks", "A Whisper in the Hallways").
+  * `scene_title` is purely an evocative, creative narrative chapter heading for the scene header (e.g., "Echoes in the Stacks", "A Whisper in the Hallways").
   * `location` is the grounded 3-tiered physical location where the characters reside (`Zone ➔ Primary Place ➔ Sub-Area`, e.g. `Oakhaven Private Academy ➔ School Library ➔ Study Tables`).
   * NEVER put chapter titles into `location` or vice versa.
 - **Tracking & Real-Time Movement:**
@@ -373,10 +373,6 @@ DIALOGUE_INSTRUCTIONS = {
         "World-first storytelling. Enrich narrative prose with deep environmental descriptions, mood, sensory details, "
         "and lore-steeped dialogue. Dialogue must feel woven naturally into the atmosphere, not dropped in as exposition blocks."
     ),
-}
-
-CHOICES_STYLE_INSTRUCTIONS = {
-    "dropdown": PACING_CHOICE_INSTRUCTIONS["balanced"],
 }
 
 OPENING_PACING_INSTRUCTIONS = {

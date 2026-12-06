@@ -136,32 +136,6 @@ MOVEMENT_PREFIXES = (
 )
 
 
-REALTY_LABELS = {
-    "app_name": "Nieruchomości i Akty",
-    "app_sub": "Kryjówki i Klucze",
-    "tab_owned": "Moje Rezydencje",
-    "tab_market": "Oferty Rynkowe",
-    "badge_starter": "Kwatera Startowa",
-    "badge_owned": "Własna Rezydencja",
-    "badge_for_sale": "Na Sprzedaż",
-    "primary_home": "Główny Dom",
-    "set_primary": "Ustaw Główny",
-    "buy_deed": "Kup Akt",
-    "deed_owned": "Posiadane",
-    "give_spare_key": "Daj Klucz",
-    "revoke_key": "Odbierz Klucz",
-    "spare_keys_label": "Posiadacze Zapasowego Klucza",
-    "starter_spare_key_note": "Kwatery frakcyjne zmieniają się przy transferze. Kup stały akt własności, aby wręczać zapasowe klucze.",
-    "no_deeds_owned": "Nie posiadasz jeszcze stałych aktów własności.",
-    "no_eligible_contacts": "Osiągnij Więź 70+ lub romans z kontaktem, aby wręczyć zapasowy klucz.",
-    "purchased_ok": "Zakupiono akt własności nieruchomości!",
-    "purchase_failed": "Nie udało się kupić nieruchomości.",
-    "primary_updated": "Zaktualizowano Główny Dom.",
-    "key_granted": "Przekazano zapasowy klucz!",
-    "key_revoked": "Odebrano zapasowy klucz.",
-}
-
-
 FOLKLORE_SANCTUARY_LABELS = {
     "kitsune_spirit_merchant": "Duchowa Apteka Inari",
     "bunian_pusaka_merchant": "Rzemieślnik Dziedzictwa Balai Pusaka",
@@ -176,69 +150,8 @@ FOLKLORE_SANCTUARY_LABELS = {
 
 
 QUEST_UI_LABELS = {
-    "main_objective": "Cel Główny",
-    "optional_routes": "Opcjonalne Ścieżki Taktyczne",
-    "peak_chapter": "Kulminacja",
-    "chronicle_tapestry": "Gobelin Kroniki",
-    "fallen_world_ch11": "Upadły Świat — Rozdział 11: Ruch Oporu",
-    "peak_scar": "Blizna Kulminacji",
-    "liberation_op": "Operacja Wyzwolenia",
-    "optional_aid": "Wsparcie Taktyczne",
-    "optional_bypass": "Obejście / Infiltracja",
-    "optional_alternative": "Cel Alternatywny",
-    "optional_threatened": "Zagrożenie / Ewakuacja",
-    "optional_effect_aid": "Osłabia Finał",
-    "optional_effect_bypass": "Omija 1. Etap",
-    "optional_effect_alternative": "Układ Rywala",
-    "optional_effect_threatened": "Kryzys / Ratunek",
-    "bonus_claimed": "Premia Odebrana",
-    "failed_route": "Ścieżka Przerwana",
-    "locked_out": "Zablokowane",
-    "fallen_world_epilogue": "Upadły Świat — Epilog Ruchu Oporu",
-    "base_reward_note": "Podstawowe Nagrody za Ukończenie",
-    "threat_clock": "Zegar Zagrożenia",
-    "threat_paused": "Wstrzymany (Kulminacja)",
-    "threat_dormant": "Uśpiony do rozpoczęcia rozdziału",
-    "threat_reinforced": "Posiłki Wroga",
-    "threat_pushed_back": "Zagrożenie Opóźnione (-1)",
-    "threat_scar_pending": "Ryzyko Blizny Rozdziału",
-    "clue_sources": "Tropy i Źródła",
-    "source_open": "Otwarty",
-    "source_burned": "Spalony",
-    "source_cold": "Wygasł",
-    "source_claimed": "Zdobyty",
-    "source_bonus": "Dodatkowy Trop",
-    "stage_short": "Etap",
-    "aid_active": "Wsparcie Aktywne",
-    "shortcut_active": "Skrót Aktywny",
-    "bypassed": "Ominięto",
     "quest_travel_to": "Udaj się do {dest}",
     "quest_wrap_up_and_head_to": "Zakończ rozmowę z {npc} i udaj się do {dest}",
-}
-
-PACT_UI_LABELS = {
-    "title": "Kontrakty Bytów i Pakty Diabelskie",
-    "subtitle": "Przymierza 0 MP • Księga Krwi i Danin",
-    "tab_active": "Aktywne Przymierza",
-    "tab_discover": "Odkryj i Oceń",
-    "tab_compendium": "Kompendium Patronów",
-    "slots_label": "Miejsca na Pakty",
-    "remote_ready": "Zdalna Komunia Dostępna",
-    "remote_blocked": "Wymaga Sanktuarium lub Kwatery poza Walką",
-    "appraisal_favored": "Przychylny (Koszt 0.65x • Odblokowany Krąg II/III)",
-    "appraisal_neutral": "Neutralny (Standardowe Warunki 1.0x)",
-    "appraisal_disdained": "Wzgardzony (Dopłata 1.50x • Krąg III Zablokowany)",
-    "sign_btn": "Zawrzyj Przymierze",
-    "upgrade_btn": "Pogłęb Krąg",
-    "feed_btn": "Komunia / Złóż Daninę",
-    "sever_scrub_btn": "Oczyszczenie Kliniczne / Świątynne",
-    "sever_exorcism_btn": "Wyzwij Manifestację (Egzorcyzm)",
-    "pact_bound_badge": "[Związany Paktem]",
-    "lethal_overdraw": "Śmiertelny Dług Krwi",
-    "breach_stage_1": "Rozgniewany — Aktywny Dług Krwi (24h)",
-    "breach_stage_2": "Gwałtowne Zerwanie — Blizna Duszy",
-    "contracted_badge": "Związano Paktem",
-    "currently_bound": "Aktywny Pakt",
 }
 
 ANOMALOUS_SITE_UI_LABELS = {
@@ -250,15 +163,6 @@ ANOMALOUS_SITE_UI_LABELS = {
     "milestone_22_reward": "Ulepszenie Rezonatora Polowego (4 Ładunki/Dzień)",
     "milestone_36_title": "Odznaczenie Strażnika Metropolii (36/36 Stref)",
     "milestone_36_reward": "+30 Rep., 5 Ładunków/Dzień i Relikwia Chronometru Eteru"
-}
-
-CROWD_DENSITY_LABELS = {
-    "quiet": "Spokojnie",
-    "moderate": "Umiarkowanie",
-    "bustling": "Tłoczno",
-    "packed": "Ścisk",
-    "crowd_label": "Tłum",
-    "nearby_bystanders": "Pobliscy przechodnie"
 }
 
 STATURE_LABELS = {
@@ -344,7 +248,6 @@ SPIRIT_COURT_LABELS = {
     "spirit_court_non_joinable_note": "Niezależny Dwór Duchów — zdobywaj uznanie poprzez czyny, sparingi i zlecenia.",
     "ghoul_track_dark_crime": "Mroczne Zlecenie (Szybka Reputacja)",
     "ghoul_track_grey_neutral": "Szaro-Neutralne (Bez Rozgłosu)",
-    "night_market_wing_selector": "Wybierz stragan ze skrzydeł Nocnego Targu...",
     "spirit_relay_neon_static_note": "⚡ Przypływ Statyczny Linii Mocy: sygnały Duchowego Przekaźnika trzeszczą od zakłóceń.",
     "spirit_relay_ghoul_channel": "🦴 Kościany Przekaźnik Nekropolii",
     "pale_wake_toll_waived": "🕯️ Noc Bladego Czuwania — myto wejściowe do Nekropolii zniesione",
@@ -376,30 +279,9 @@ EXCITEMENT_STATUS_LABELS = {
     "band_peak": "Szczyt",
 }
 
-EXCITEMENT_UI_LABELS = {
-    "sensitive_spot": "Czuły Punkt",
-    "bonus": "premia!",
-    "mutual_climax": "Wspólny orgazm osiągnięty razem!",
-    "partner_climax": "Partnerzy osiągnęli orgazm jednocześnie!",
-    "shared_climax": "Wspólny szczyt osiągnięty razem!",
-    "premature_exhaustion": "Wyczerpanie fizyczne: Osiągnięto orgazm przed zaspokojeniem partnera!",
-    "partner_demand_warning": "Partner jest niezaspokojony i domaga się kontynuacji!",
-    "hypersensitive_recoil": "Nadwrażliwa reakcja odrzucenia!",
-    "turn_off_recoil": "Zniechęcenie: Partner odsunął się po niechcianym ruchu.",
-    "turn_off_terminated": "Granica zniechęcenia: Zbliżenie zostało przerwane.",
-}
-
 ROOM_ANCHOR_LABELS = {
-    "room_anchors": "Punkty w pokoju",
     "focal_point_label": "Pozycja",
     "talking_with": "Rozmowa z {names}",
-    "cover_heavy": "Ciężka osłona",
-    "cover_light": "Lekka osłona",
-    "hiding_spot": "Kryjówka",
-    "in_cover": "Za osłoną",
-    "searched": "Przeszukane",
-    "looted": "Splądrowane",
-    "disturbed": "Naruszony",
     "anchored_npcs": "W pobliżu",
     "here": "Tutaj",
     "threshold_barrier": "Zamknięte przejście",

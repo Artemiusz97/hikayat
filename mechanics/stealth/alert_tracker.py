@@ -112,7 +112,7 @@ def apply_distraction(current_meter: int, reduction: int = 30) -> Tuple[int, str
 
 def get_alert_badge_data(meter: int, is_hidden: bool = True) -> Dict[str, Any]:
     """
-    Telemetry payload for frontend UI badges (React Web UI & Discord Embeds).
+    Telemetry payload for frontend UI badges in the React Web UI.
     """
     stage = get_alert_stage(meter)
     safe_meter = max(0, min(100, int(meter or 0)))

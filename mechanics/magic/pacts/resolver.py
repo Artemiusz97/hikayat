@@ -701,7 +701,7 @@ def get_available_patrons_for_context(
 
 
 # ---------------------------------------------------------------------------
-# 3. Omnichannel Contracts Overview & Ritual Execution
+# 3. Web UI Contracts Overview & Ritual Execution
 # ---------------------------------------------------------------------------
 
 def build_contracts_overview_payload(
@@ -711,8 +711,7 @@ def build_contracts_overview_payload(
     lang: str = "en",
 ) -> Dict[str, Any]:
     """
-    N+1-free headless contract state payload shared by `GET /api/contracts/{session_id}`
-    and Discord `EntityContractsView`.
+    N+1-free headless contract state payload served by `GET /api/contracts/{session_id}`.
     """
     ensure_pact_spells_registered()
     sess = db.get_session(int(session_id)) if session_id else None

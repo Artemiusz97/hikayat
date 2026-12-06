@@ -29,8 +29,11 @@ async def _verify_missing_session_codex_auth(request: Request | None, user_id: i
         valid_uid = int(user_id) if isinstance(user_id, int) or (isinstance(user_id, str) and user_id.isdigit()) else None
         if valid_uid is not None:
             await verify_user_access(request, valid_uid)
-        elif not tok or extract_verified_token_uid(tok) is None:
-            raise HTTPException(status_code=401, detail="user_id and actor token are required.")
+        else:
+            tok_uid = extract_verified_token_uid(tok) if tok else None
+            if tok_uid is None:
+                raise HTTPException(status_code=401, detail="user_id and actor token are required.")
+            await verify_user_access(request, tok_uid)
 
 
 async def _get_contacts_ro(session_id: int, character_id: int | None = None) -> list[dict[str, Any]]:

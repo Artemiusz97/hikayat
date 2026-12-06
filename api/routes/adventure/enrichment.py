@@ -203,6 +203,8 @@ def _enrich_session_for_client_body(
 
     session = dict(session)
     session.pop("prompt_epoch", None)
+    session["invite_code"] = str(session.get("invite_code") or "")
+    session["is_public"] = bool(session.get("is_public"))
     uid = user_id or session.get("host_user_id") or 0
 
     from mechanics.combat import is_in_combat
@@ -1238,7 +1240,7 @@ def _enrich_session_for_client_body(
                             _bi_clean.pop(_hk, None)
                     n_dict["basic_info"] = _bi_clean
 
-            # Omnichannel Spotlight vs Bystander UI classification
+            # Spotlight vs Bystander UI classification
             _adv_origin = str(n_dict.get("origin") or (c_rec.get("origin") if isinstance(c_rec, dict) else "") or "").strip().lower()
             _adv_tier = str(n_dict.get("tier_status") or "").strip().lower()
             _adv_dps = {

@@ -32,8 +32,8 @@ SKIP_DIRS: Set[str] = {
     "archives",
     "backups",
 }
-DB_FORBIDDEN_ROOTS: Set[str] = {"services", "api", "cogs"}
-MECH_FORBIDDEN_ROOTS: Set[str] = {"discord", "fastapi", "cogs", "api"}
+DB_FORBIDDEN_ROOTS: Set[str] = {"services", "api"}
+MECH_FORBIDDEN_ROOTS: Set[str] = {"fastapi", "api"}
 MECH_LEGACY_ALLOWLIST: Set[str] = set()
 
 

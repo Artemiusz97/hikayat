@@ -446,7 +446,7 @@ def compute_item_resale_payout(
 ) -> Tuple[int, str]:
     """
     Deterministic single source of truth for player item resale eligibility and payout
-    across FastAPI REST and Discord Cogs.
+    for the FastAPI REST API.
 
     Returns `(sell_price, rejection_reason)`:
     - `rejection_reason != ""` means the item cannot be sold (`equipped`, `is_key_item`, `is_digital_item`).
@@ -648,7 +648,7 @@ def compute_effective_shop_item_price(
     shop_ctx: Optional[Dict[str, Any]] = None,
     discount_pct: int = 0,
 ) -> int:
-    """Single source of truth for effective shop item purchase price across Web API and Discord."""
+    """Single source of truth for effective shop item purchase price in the Web API."""
     ctx = shop_ctx or {}
     base_price = int(item.get("price", 15) or 15) if isinstance(item, dict) else 15
     if isinstance(item, dict):

@@ -7,8 +7,9 @@ Provides persistence for the Hierarchical Memory Engine:
   - session_digests / sessions.chapter_digest_json: episodic arc summaries (Tier 2 Memory).
 """
 import json
-import time
 import logging
+import threading
+import time
 
 from ..core import UnitOfWork, get_conn, uow_cache_get, uow_cache_set, uow_fast_copy
 
@@ -368,6 +369,7 @@ def get_session_digests(session_id: int) -> list[dict]:
 
 
 _active_tier3_compactions: set[int] = set()
+_active_tier3_compactions_lock = threading.Lock()
 
 
 def run_deterministic_tier3_compaction(session_id: int) -> bool:
@@ -377,15 +379,23 @@ def run_deterministic_tier3_compaction(session_id: int) -> bool:
     from mechanics.system.memory.compaction import build_deterministic_chronicle
     from ..core import acquire_distributed_lock, release_distributed_lock
 
-    if not session_id or session_id in _active_tier3_compactions:
+    if not session_id:
         return False
+
+    with _active_tier3_compactions_lock:
+        if session_id in _active_tier3_compactions:
+            return False
 
     lock_key = f"tier3_compact_{session_id}"
     owner_id = f"proc_{os.getpid()}_{uuid.uuid4().hex[:8]}"
     if not acquire_distributed_lock(lock_key, owner_id, timeout_seconds=60):
         return False
 
-    _active_tier3_compactions.add(session_id)
+    with _active_tier3_compactions_lock:
+        if session_id in _active_tier3_compactions:
+            release_distributed_lock(lock_key, owner_id)
+            return False
+        _active_tier3_compactions.add(session_id)
     try:
         bullets = get_chapter_digest(session_id)
         if len(bullets) < 24:
@@ -506,7 +516,8 @@ def run_deterministic_tier3_compaction(session_id: int) -> bool:
         log.error("Failed to run deterministic Tier 3 Saga Compaction: %s", exc)
         return False
     finally:
-        _active_tier3_compactions.discard(session_id)
+        with _active_tier3_compactions_lock:
+            _active_tier3_compactions.discard(session_id)
         release_distributed_lock(lock_key, owner_id)
 
 

@@ -1,7 +1,7 @@
 """Pre-turn deterministic intimacy resolution, garment displacement, and narrator directives.
 
 Belongs here: pre-LLM action classification, clothing layer displacement, pre-turn excitement step, and stage directives.
-Does not belong here: Discord/FastAPI route handling (`cogs/`, `api/`) or direct LLM calls (`llm_client/`).
+Does not belong here: FastAPI route handling (`api/`) or direct LLM calls (`llm_client/`).
 """
 from __future__ import annotations
 

@@ -1071,6 +1071,12 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
         sess_data.setdefault("combat_boss_telegraph_json", "{}")
         sess_data.setdefault("show_enemy_hp", 1)
         sess_data.setdefault("show_enemy_intent", 1)
+        sess_data["is_public"] = 0
+        is_coop_save = (
+            int(sess_data.get("capacity") or 1) > 1
+            or str(sess_data.get("mode") or "solo").strip().lower() != "solo"
+        )
+        sess_data["invite_code"] = db.generate_unique_invite_code(conn) if is_coop_save else ""
         if not sess_data.get("narrative_pacing"):
             sess_data["narrative_pacing"] = (
                 "concise"

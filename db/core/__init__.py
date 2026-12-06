@@ -5,6 +5,11 @@ Belongs here: `UnitOfWork`, `SCHEMA`, `SCHEMA_MIGRATIONS`, `SESSION_TABLE_REGIST
 from __future__ import annotations
 
 from config import DB_PATH
+from .locks import (
+    acquire_distributed_lock,
+    release_distributed_lock,
+    reset_in_process_locks,
+)
 from .registry import (
     FTS5_VIRTUAL_TABLES,
     GLOBAL_TABLES,
@@ -19,9 +24,7 @@ from .registry import (
     get_snapshot_prune_specs,
 )
 from .schema import (
-    CREATE_SESSION_LOCKS_TABLE,
     DEFAULT_SNAPSHOT_KEEP_LAST,
-    DISCORD_SNOWFLAKE_MIN,
     SCHEMA,
     SESSION_CHILD_TABLES,
     STAT_COLUMN,
@@ -59,7 +62,6 @@ from .connection import (
     _uow_rollback_savepoint_depth_var,
     _uow_savepoint_seq,
     _uow_strict_readonly_var,
-    acquire_distributed_lock,
     adb,
     close_all_connections,
     ensure_table_group_once,
@@ -69,7 +71,6 @@ from .connection import (
     is_in_readonly_uow,
     is_in_rollback_savepoint,
     is_in_uow,
-    release_distributed_lock,
     savepoint,
     set_db_path,
     uow_cache_get,
@@ -91,6 +92,7 @@ from .migrations_backfills import (
     _migrate_outlaw_factions_v60,
     _migrate_phone_appointments_to_commitments,
     _migrate_self_heal_main_area_and_roster_drift_v32,
+    _migrate_web_only_v4_cleanup_v66,
     _migrate_world_edges_propagation_v65,
     _migrate_zone_split_and_hidden_villages_v49,
     _strip_legacy_session_fk_constraints,
@@ -109,13 +111,13 @@ from .lifecycle import (
     _to_str,
     cleanup_simulation_db,
     create_database_snapshot,
-    is_discord_snowflake,
     isolate_simulation_db,
     maybe_run_wal_maintenance,
     nullify_orphaned_implicated_contacts,
     preload_prepare_action_bundle,
     preload_turn_party_bundle,
     prune_session_turn_snapshots,
+    purge_session_records,
     use_temporary_db,
     vacuum_database,
 )
@@ -134,11 +136,9 @@ from .migrations import (
 )
 
 __all__ = [
-    "CREATE_SESSION_LOCKS_TABLE",
     "CURRENT_SCHEMA_VERSION",
     "DB_PATH",
     "DEFAULT_SNAPSHOT_KEEP_LAST",
-    "DISCORD_SNOWFLAKE_MIN",
     "FTS5_VIRTUAL_TABLES",
     "GLOBAL_TABLES",
     "MAX_CONNECTIONS",
@@ -170,7 +170,6 @@ __all__ = [
     "get_snapshot_prune_specs",
     "init_db",
     "invalidate_uow_cache",
-    "is_discord_snowflake",
     "is_in_readonly_uow",
     "is_in_rollback_savepoint",
     "is_in_uow",
@@ -180,7 +179,9 @@ __all__ = [
     "preload_prepare_action_bundle",
     "preload_turn_party_bundle",
     "prune_session_turn_snapshots",
+    "purge_session_records",
     "release_distributed_lock",
+    "reset_in_process_locks",
     "run_schema_migrations",
     "savepoint",
     "set_db_path",
@@ -194,6 +195,7 @@ __all__ = [
 from . import (
     connection as _mod_connection,
     lifecycle as _mod_lifecycle,
+    locks as _mod_locks,
     migrations as _mod_migrations,
     migrations_backfills as _mod_migrations_backfills,
     registry as _mod_registry,
@@ -208,13 +210,14 @@ from .module_proxy import (
 _SUBMODULES = (
     _mod_registry,
     _mod_schema,
+    _mod_locks,
     _mod_connection,
     _mod_migrations_backfills,
     _mod_lifecycle,
     _mod_migrations,
 )
 _SUBMODULE_NAMES = frozenset(
-    {"registry", "schema", "connection", "migrations_backfills", "migrations", "lifecycle", "module_proxy"}
+    {"registry", "schema", "locks", "connection", "migrations_backfills", "migrations", "lifecycle", "module_proxy"}
 )
 
 _install_submodule_proxy(__name__, _SUBMODULES, _SUBMODULE_NAMES, cls_name="_CorePackageModule")

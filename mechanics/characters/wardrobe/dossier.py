@@ -127,7 +127,7 @@ def build_known_wardrobe_payload(
     current_minute: int = 480,
 ) -> dict[str, Any]:
     """
-    Constructs the Fog-of-War masked `known_wardrobe` dossier payload for Web & Discord.
+    Constructs the Fog-of-War masked `known_wardrobe` dossier payload for the Web API.
     Spec #7: Exposes `currently_wearing` ONLY when `is_colocated` is True.
     """
     sess = session if isinstance(session, Mapping) else {}

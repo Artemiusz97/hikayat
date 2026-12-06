@@ -119,32 +119,6 @@ MOVEMENT_PREFIXES = (
 )
 
 
-REALTY_LABELS = {
-    "app_name": "Realty & Deeds",
-    "app_sub": "Safehouses & Keys",
-    "tab_owned": "My Residences",
-    "tab_market": "Market Deeds",
-    "badge_starter": "Starter Quarters",
-    "badge_owned": "Owned Residence",
-    "badge_for_sale": "For Sale",
-    "primary_home": "Primary Home",
-    "set_primary": "Set Primary",
-    "buy_deed": "Buy Deed",
-    "deed_owned": "Owned",
-    "give_spare_key": "Give Key",
-    "revoke_key": "Revoke Key",
-    "spare_keys_label": "Spare Key Holders",
-    "starter_spare_key_note": "Assigned faction quarters relocate on transfer. Purchase a permanent deed to hand out Spare Keys.",
-    "no_deeds_owned": "No permanent property deeds owned yet.",
-    "no_eligible_contacts": "Reach Affinity 70+ or romance a contact to give them a Spare Key.",
-    "purchased_ok": "Property deed purchased!",
-    "purchase_failed": "Property purchase failed.",
-    "primary_updated": "Primary Home updated.",
-    "key_granted": "Spare key granted!",
-    "key_revoked": "Spare key revoked.",
-}
-
-
 FOLKLORE_SANCTUARY_LABELS = {
     "kitsune_spirit_merchant": "Inari Spirit Apothecary",
     "bunian_pusaka_merchant": "Balai Pusaka Heirloom Artisan",
@@ -159,69 +133,8 @@ FOLKLORE_SANCTUARY_LABELS = {
 
 
 QUEST_UI_LABELS = {
-    "main_objective": "Main Objective",
-    "optional_routes": "Optional Tactical Routes",
-    "peak_chapter": "Peak Set-Piece",
-    "chronicle_tapestry": "Chronicle Tapestry",
-    "fallen_world_ch11": "Fallen World — Chapter 11 Resistance Epilogue",
-    "peak_scar": "Peak Scar",
-    "liberation_op": "Liberation Op",
-    "optional_aid": "Tactical Aid",
-    "optional_bypass": "Infiltration Bypass",
-    "optional_alternative": "Alternative Objective",
-    "optional_threatened": "Jeopardy / Extraction",
-    "optional_effect_aid": "Eases Climax",
-    "optional_effect_bypass": "Skips Outer Stage",
-    "optional_effect_alternative": "Rival Deal",
-    "optional_effect_threatened": "Crisis Triage",
-    "bonus_claimed": "Bonus Claimed",
-    "failed_route": "Failed Route",
-    "locked_out": "Locked Out",
-    "fallen_world_epilogue": "Fallen World — Resistance Epilogue",
-    "base_reward_note": "Base Completion Rewards",
-    "threat_clock": "Threat Clock",
-    "threat_paused": "Paused (Climax)",
-    "threat_dormant": "Dormant until Chapter engaged",
-    "threat_reinforced": "Reinforcements",
-    "threat_pushed_back": "Threat Delayed (-1)",
-    "threat_scar_pending": "Chapter Scar Risk",
-    "clue_sources": "Clue Avenues",
-    "source_open": "Open",
-    "source_burned": "Burned",
-    "source_cold": "Gone Cold",
-    "source_claimed": "Claimed",
-    "source_bonus": "Bonus Lead",
-    "stage_short": "Stage",
-    "aid_active": "Aid Active",
-    "shortcut_active": "Shortcut Active",
-    "bypassed": "Bypassed",
     "quest_travel_to": "Travel to {dest}",
     "quest_wrap_up_and_head_to": "Wrap up with {npc} and head to {dest}",
-}
-
-PACT_UI_LABELS = {
-    "title": "Entity Contracts & Devil Pacts",
-    "subtitle": "Zero-MP Covenants • Blood & Tribute Ledger",
-    "tab_active": "Active Covenants",
-    "tab_discover": "Discover & Appraise",
-    "tab_compendium": "Patron Compendium",
-    "slots_label": "Pact Slots",
-    "remote_ready": "Remote Communion Ready",
-    "remote_blocked": "Requires Sanctuary / Quarters Outside Combat",
-    "appraisal_favored": "Favored (0.65x Cost • Upfront Tier II/III)",
-    "appraisal_neutral": "Neutral (1.0x Standard Terms)",
-    "appraisal_disdained": "Disdained (1.50x Surcharge • Tier III Locked)",
-    "sign_btn": "Forge Covenant",
-    "upgrade_btn": "Deepen Tier",
-    "feed_btn": "Commune / Pay Tithe",
-    "sever_scrub_btn": "Medical / Shrine Scrub",
-    "sever_exorcism_btn": "Challenge Manifestation (Exorcism)",
-    "pact_bound_badge": "[Pact-Bound]",
-    "lethal_overdraw": "Lethal Overdraw (Blood Debt)",
-    "breach_stage_1": "Displeased — Blood Debt Active (24h)",
-    "breach_stage_2": "Violent Severance — Soul Scar",
-    "contracted_badge": "Contracted",
-    "currently_bound": "Bound",
 }
 
 ANOMALOUS_SITE_UI_LABELS = {
@@ -233,15 +146,6 @@ ANOMALOUS_SITE_UI_LABELS = {
     "milestone_22_reward": "Field Resonator Upgrade (4 Daily Charges)",
     "milestone_36_title": "Metropolitan Warden Commendation (36/36 Sites)",
     "milestone_36_reward": "+30 Rep, 5 Daily Charges & Warden's Aether Chronometer Relic"
-}
-
-CROWD_DENSITY_LABELS = {
-    "quiet": "Quiet",
-    "moderate": "Moderate",
-    "bustling": "Bustling",
-    "packed": "Packed",
-    "crowd_label": "Crowd",
-    "nearby_bystanders": "Nearby Bystanders"
 }
 
 STATURE_LABELS = {
@@ -327,7 +231,6 @@ SPIRIT_COURT_LABELS = {
     "spirit_court_non_joinable_note": "Independent Spirit Court — earn standing through deeds, sparring & commissions.",
     "ghoul_track_dark_crime": "Dark Crime (Fast Rep)",
     "ghoul_track_grey_neutral": "Grey-Neutral (Zero Splash)",
-    "night_market_wing_selector": "Select a Night Market Wing Stall...",
     "spirit_relay_neon_static_note": "⚡ Neon-Static Leyline Surge: Spirit Relay signals crackle with astral static.",
     "spirit_relay_ghoul_channel": "🦴 Ossuary Bone-Relay Active",
     "pale_wake_toll_waived": "🕯️ Night of the Pale Wake — Ossuary entry toll waived",
@@ -359,30 +262,9 @@ EXCITEMENT_STATUS_LABELS = {
     "band_peak": "Peak",
 }
 
-EXCITEMENT_UI_LABELS = {
-    "sensitive_spot": "Sensitive Spot",
-    "bonus": "bonus!",
-    "mutual_climax": "Mutual group climax reached together!",
-    "partner_climax": "Partners reached climax simultaneously!",
-    "shared_climax": "Mutual climax reached together!",
-    "premature_exhaustion": "Physical exhaustion: Climax reached before partner was satisfied!",
-    "partner_demand_warning": "Partner is unsatisfied and demanding continuation!",
-    "hypersensitive_recoil": "Hypersensitive recoil!",
-    "turn_off_recoil": "Turn-Off Recoil: Partner pulled back from an unwanted move.",
-    "turn_off_terminated": "Turn-Off Boundary: Intimate encounter halted.",
-}
-
 ROOM_ANCHOR_LABELS = {
-    "room_anchors": "Room Anchors",
     "focal_point_label": "Position",
     "talking_with": "Talking with {names}",
-    "cover_heavy": "Heavy Cover",
-    "cover_light": "Light Cover",
-    "hiding_spot": "Hiding Spot",
-    "in_cover": "In Cover",
-    "searched": "Searched",
-    "looted": "Looted",
-    "disturbed": "Disturbed",
     "anchored_npcs": "Nearby",
     "here": "Here",
     "threshold_barrier": "Locked Threshold",

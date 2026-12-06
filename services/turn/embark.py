@@ -42,6 +42,7 @@ async def start_adventure(
     rear_size: Optional[str] = None,
     rear_texture: Optional[str] = None,
     schedule_chapter_plan: bool = True,
+    is_public: bool = False,
 ) -> Dict[str, Any]:
     """Shared headless new-adventure embarkation pipeline used by HTTP API and playthrough sweeps."""
     canonical_id = await adb(db.resolve_canonical_user_id, user_id)
@@ -77,7 +78,6 @@ async def start_adventure(
     narrative_pacing = user_settings.get("narrative_pacing", "balanced")
     dialogue_mode = user_settings.get("dialogue_mode", "adaptive")
     image_gen_enabled = user_settings.get("image_gen_enabled", 0)
-    choices_style = user_settings.get("choices_style", "dropdown")
     result_display = user_settings.get("result_display", "detailed")
     show_percentages = user_settings.get("show_percentages", 1)
     language = user_settings.get("narration_language") or user_settings.get("language", "en")
@@ -237,7 +237,6 @@ async def start_adventure(
             verbosity=verbosity,
             dialogue_mode=dialogue_mode,
             image_gen_enabled=image_gen_enabled,
-            choices_style=choices_style,
             result_display=result_display,
             show_percentages=show_percentages,
             language=language,
@@ -247,6 +246,7 @@ async def start_adventure(
             narrative_pacing=narrative_pacing,
             show_enemy_hp=int(user_settings.get("show_enemy_hp", 1)),
             show_enemy_intent=int(user_settings.get("show_enemy_intent", 1)),
+            is_public=1 if (is_public and eff_mode != "solo") else 0,
         )
 
         await adb(db.add_session_member, session_id, canonical_id)

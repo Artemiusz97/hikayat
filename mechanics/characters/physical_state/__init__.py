@@ -1,7 +1,7 @@
 """Internal Micro-Spatial, Posture, Clothing, and Prop Continuity Engine.
 
 Belongs here: posture/garment continuity, relational physical_state persistence, anatomical barriers, and transitions.
-Does not belong here: Discord embeds (`cogs/`) or REST routes (`api/`).
+Does not belong here: REST routes (`api/`) or direct persistence (`db/`).
 """
 from __future__ import annotations
 

@@ -26,7 +26,6 @@ def get_settings(user_id: int) -> dict:
             d.setdefault("show_percentages", 1)
             d.setdefault("show_enemy_hp", 1)
             d.setdefault("show_enemy_intent", 1)
-            d.setdefault("combat_ui_style", "battle_deck")
             d.setdefault("debug_stat_mode", "off")
             d.setdefault("debug_check_mode", "off")
             d.setdefault("debug_reveal_all_info", 0)
@@ -41,8 +40,7 @@ def get_settings(user_id: int) -> dict:
             "verbosity": "vivid",
             "narrative_pacing": "balanced",
             "dialogue_mode": "adaptive",
-            "image_gen_enabled": 0, "image_model": None, "choices_style": "dropdown",
-            "combat_ui_style": "battle_deck",
+            "image_gen_enabled": 0, "image_model": None,
             "result_display": "detailed", "show_percentages": 1,
             "show_enemy_hp": 1, "show_enemy_intent": 1,
             "stream_narrative": 1,
@@ -100,7 +98,7 @@ def update_settings(user_id: int, **fields):
         if session_id:
             session_fields = {k: v for k, v in valid_user_fields.items() if k in (
                 "language", "narration_language", "verbosity", "narrative_pacing", "dialogue_mode",
-                "image_gen_enabled", "choices_style", "combat_ui_style", "result_display",
+                "image_gen_enabled", "result_display",
                 "show_percentages", "show_enemy_hp", "show_enemy_intent"
             )}
             if session_fields:
@@ -130,8 +128,6 @@ def sync_user_settings_to_session(user_id: int, session_id: int) -> None:
         "narrative_pacing",
         "dialogue_mode",
         "image_gen_enabled",
-        "choices_style",
-        "combat_ui_style",
         "result_display",
         "show_percentages",
         "show_enemy_hp",

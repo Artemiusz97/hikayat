@@ -559,7 +559,7 @@ def calculate_combat_attributes(
 
 
 def format_combat_attributes_text(attrs: Dict[str, Any]) -> str:
-    """Formats combat attributes for display in Discord embeds or character sheets."""
+    """Formats combat attributes for display in character sheets."""
     line1 = (
         f"⚔️ **ATK:** {attrs['atk']}  |  "
         f"🛡️ **DT:** {attrs.get('base_dt', 0) + attrs.get('innate_phys_dt', 0)}  |  "

@@ -29,6 +29,10 @@ export const useSessionSocket = ({
   setWaitingForParty,
   setPartyStatus,
   setLastSyncTimestamp,
+  onKicked = null,
+  onLeftSession = null,
+  onAccountDeleted = null,
+  onPresenceMembersChanged = null,
 }) => {
   const [wsStatus, setWsStatus] = useState('idle');
   const [partyChatMessages, setPartyChatMessages] = useState([]);
@@ -36,10 +40,19 @@ export const useSessionSocket = ({
 
   const reconnectTimeoutRef = useRef(null);
   const hasConnectedOnceRef = useRef(false);
+  const onKickedRef = useRef(onKicked);
+  onKickedRef.current = onKicked;
+  const onLeftSessionRef = useRef(onLeftSession);
+  onLeftSessionRef.current = onLeftSession;
+  const onAccountDeletedRef = useRef(onAccountDeleted);
+  onAccountDeletedRef.current = onAccountDeleted;
+  const onPresenceMembersChangedRef = useRef(onPresenceMembersChanged);
+  onPresenceMembersChangedRef.current = onPresenceMembersChanged;
 
   const closeSocket = useCallback(() => {
     hasConnectedOnceRef.current = false;
     setWsStatus('idle');
+    setOnlineUserIds([]);
     if (reconnectTimeoutRef.current) {
       clearTimeout(reconnectTimeoutRef.current);
       reconnectTimeoutRef.current = null;
@@ -73,6 +86,7 @@ export const useSessionSocket = ({
     if (
       socketRef.current &&
       String(socketRef.current._sessionId) === String(sessionId) &&
+      String(socketRef.current._authToken || '') === String(authToken || '') &&
       (socketRef.current.readyState === WebSocket.OPEN || socketRef.current.readyState === WebSocket.CONNECTING)
     ) {
       return;
@@ -102,6 +116,7 @@ export const useSessionSocket = ({
 
     const ws = new WebSocket(wsUrl);
     ws._sessionId = sessionId;
+    ws._authToken = authToken || '';
     socketRef.current = ws;
 
     const isStaleTurnEvent = (turnId) =>
@@ -344,11 +359,62 @@ export const useSessionSocket = ({
             timestamp: Date.now(),
           },
         ]);
+      } else if (data.type === 'KICKED') {
+        clearInterval(interval);
+        if (ws._pingInterval === interval) ws._pingInterval = null;
+        ws._intentionalClose = true;
+        if (socketRef.current === ws) socketRef.current = null;
+        if (reconnectTimeoutRef.current) {
+          clearTimeout(reconnectTimeoutRef.current);
+          reconnectTimeoutRef.current = null;
+        }
+        setWsStatus('idle');
+        try {
+          ws.close();
+        } catch {}
+        onKickedRef.current?.(data.reason || null, data.session_id ?? sessionId);
+        return;
+      } else if (data.type === 'LEFT_SESSION') {
+        clearInterval(interval);
+        if (ws._pingInterval === interval) ws._pingInterval = null;
+        ws._intentionalClose = true;
+        if (socketRef.current === ws) socketRef.current = null;
+        if (reconnectTimeoutRef.current) {
+          clearTimeout(reconnectTimeoutRef.current);
+          reconnectTimeoutRef.current = null;
+        }
+        setWsStatus('idle');
+        try {
+          ws.close();
+        } catch {}
+        onLeftSessionRef.current?.(data.reason || null, data.session_id ?? sessionId);
+        return;
+      } else if (data.type === 'ACCOUNT_DELETED') {
+        clearInterval(interval);
+        if (ws._pingInterval === interval) ws._pingInterval = null;
+        ws._intentionalClose = true;
+        if (socketRef.current === ws) socketRef.current = null;
+        if (reconnectTimeoutRef.current) {
+          clearTimeout(reconnectTimeoutRef.current);
+          reconnectTimeoutRef.current = null;
+        }
+        setWsStatus('idle');
+        try {
+          ws.close();
+        } catch {}
+        if (onAccountDeletedRef.current) {
+          onAccountDeletedRef.current();
+        } else if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('hikayat:auth-expired'));
+        }
+        return;
       } else if (data.type === 'PRESENCE_UPDATE') {
-        const online = (data.members || [])
+        const members = Array.isArray(data.members) ? data.members : [];
+        const online = members
           .filter(m => m && m.online)
           .map(m => m.user_id);
         setOnlineUserIds(online);
+        onPresenceMembersChangedRef.current?.(members);
       } else if (data.type === 'WORLD_PULSE_SYNC') {
         setSession(prev => (prev ? { ...prev, world_pulse: data.world_pulse } : prev));
         setLastSyncTimestamp(data.sync_timestamp || Date.now());
@@ -420,11 +486,15 @@ export const useSessionSocket = ({
       if (
         ws._intentionalClose ||
         event?.code === 1008 ||
+        event?.code === 4003 ||
         !activeSessionIdRef.current ||
         String(activeSessionIdRef.current) !== String(sessionId)
       ) {
         if (!ws._intentionalClose) {
           setWsStatus('idle');
+          if (event?.code === 4003) {
+            onKickedRef.current?.(event?.reason || null, sessionId);
+          }
         }
         return;
       }

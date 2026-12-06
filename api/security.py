@@ -1,13 +1,15 @@
 from __future__ import annotations
 
+from collections import OrderedDict, deque
 import hashlib
 import hmac
 import ipaddress
 import os
 import secrets
 import sys
+import threading
 import time
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Deque, Dict, Optional, Tuple
 
 from fastapi import HTTPException, Request, WebSocket
 
@@ -16,66 +18,122 @@ import db
 from db import adb
 
 _PROCESS_AUTH_SECRET: str = secrets.token_hex(32)
+_AUTH_SECRET_LOCK = threading.Lock()
+_CACHED_DB_AUTH_SECRET: Optional[Tuple[str, str]] = None
+
+_AUTH_RATE_LOCK = threading.Lock()
+_AUTH_RATE_MAX_BUCKETS = 4096
+_AUTH_RATE_BUCKETS: "OrderedDict[Tuple[str, str], Deque[float]]" = OrderedDict()
+
 _TRUSTED_LOCAL_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
 _TAILSCALE_IPV4_NET = ipaddress.ip_network("100.64.0.0/10")
 _TAILSCALE_IPV6_NET = ipaddress.ip_network("fd7a:115c:a1e0::/48")
 
 
+def reset_auth_secret_cache() -> None:
+    """Clear the cached DB-persisted HMAC secret (used on DB isolation switches)."""
+    global _CACHED_DB_AUTH_SECRET
+    with _AUTH_SECRET_LOCK:
+        _CACHED_DB_AUTH_SECRET = None
+
+
 def _get_auth_secret() -> bytes:
-    raw = os.getenv("HIKAYAT_AUTH_SECRET") or _PROCESS_AUTH_SECRET
-    return raw.encode("utf-8")
+    global _CACHED_DB_AUTH_SECRET
+    env_raw = (os.getenv("HIKAYAT_AUTH_SECRET") or "").strip()
+    if env_raw:
+        return env_raw.encode("utf-8")
+
+    if os.getenv("HIKAYAT_TEST_MODE", "").strip().lower() in ("1", "true", "yes"):
+        return _PROCESS_AUTH_SECRET.encode("utf-8")
+
+    abs_path = os.path.abspath(str(getattr(db, "DB_PATH", "") or ""))
+    with _AUTH_SECRET_LOCK:
+        cached = _CACHED_DB_AUTH_SECRET
+        if cached is not None and cached[0] == abs_path and cached[1]:
+            return cached[1].encode("utf-8")
+
+    try:
+        secret_val = db.get_server_meta("auth_secret")
+        if not secret_val:
+            secret_val = db.set_server_meta("auth_secret", secrets.token_hex(32), only_if_absent=True)
+        if secret_val:
+            with _AUTH_SECRET_LOCK:
+                _CACHED_DB_AUTH_SECRET = (abs_path, secret_val)
+            return secret_val.encode("utf-8")
+    except Exception:
+        pass
+    return _PROCESS_AUTH_SECRET.encode("utf-8")
 
 
-def issue_actor_token(user_id: int) -> str:
+def ensure_auth_secret_loaded() -> None:
+    """Warm/persist the HMAC signing secret in `server_meta` during server startup."""
+    _get_auth_secret()
+
+
+def issue_actor_token(user_id: int, token_version: int = 1) -> str:
+    """Issue a signed HMAC actor token carrying `uid.ts.ver.sig`."""
     uid = int(user_id)
+    ver = max(1, int(token_version or 1))
     ts = int(time.time())
-    payload = f"{uid}.{ts}"
+    payload = f"{uid}.{ts}.{ver}"
     sig = hmac.new(_get_auth_secret(), payload.encode("utf-8"), hashlib.sha256).hexdigest()
     return f"{payload}.{sig}"
+
+
+def extract_verified_token_claims(
+    token: Optional[str],
+    max_age_seconds: int = 86400 * 30,
+) -> Optional[Tuple[int, int]]:
+    """Verify signature & expiry of `uid.ts.ver.sig` and return `(user_id, token_version)`."""
+    if not token or not isinstance(token, str):
+        return None
+    parts = token.strip().split(".")
+    if len(parts) != 4:
+        return None
+    uid_str, ts_str, ver_str, provided_sig = parts
+    try:
+        tok_uid = int(uid_str)
+        tok_ts = int(ts_str)
+        tok_ver = int(ver_str)
+    except ValueError:
+        return None
+    if tok_ver < 1:
+        return None
+    now = int(time.time())
+    if tok_ts > now + 300 or (max_age_seconds > 0 and (now - tok_ts) > max_age_seconds):
+        return None
+    payload = f"{tok_uid}.{tok_ts}.{tok_ver}"
+    expected_sig = hmac.new(_get_auth_secret(), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(provided_sig, expected_sig):
+        return None
+    return (tok_uid, tok_ver)
 
 
 def verify_actor_token(
     token: Optional[str],
     expected_user_id: int,
     max_age_seconds: int = 86400 * 30,
+    expected_token_version: Optional[int] = None,
 ) -> bool:
-    if not token or not isinstance(token, str):
+    """Validate an actor token against expected `user_id` and optional `token_version`."""
+    claims = extract_verified_token_claims(token, max_age_seconds=max_age_seconds)
+    if claims is None:
         return False
-    parts = token.strip().split(".")
-    if len(parts) != 3:
-        return False
-    uid_str, ts_str, provided_sig = parts
-    try:
-        tok_uid = int(uid_str)
-        tok_ts = int(ts_str)
-    except ValueError:
-        return False
+    tok_uid, tok_ver = claims
     if tok_uid != int(expected_user_id):
         return False
-    now = int(time.time())
-    if tok_ts > now + 300 or (max_age_seconds > 0 and (now - tok_ts) > max_age_seconds):
+    if expected_token_version is not None and tok_ver != int(expected_token_version):
         return False
-    payload = f"{tok_uid}.{tok_ts}"
-    expected_sig = hmac.new(_get_auth_secret(), payload.encode("utf-8"), hashlib.sha256).hexdigest()
-    return hmac.compare_digest(provided_sig, expected_sig)
+    return True
 
 
 def extract_verified_token_uid(
     token: Optional[str],
     max_age_seconds: int = 86400 * 30,
 ) -> Optional[int]:
-    if not token or not isinstance(token, str):
-        return None
-    parts = token.strip().split(".")
-    if len(parts) != 3:
-        return None
-    try:
-        tok_uid = int(parts[0])
-    except ValueError:
-        return None
-    if verify_actor_token(token, tok_uid, max_age_seconds=max_age_seconds):
-        return tok_uid
-    return None
+    """Return the verified `user_id` embedded in an actor token, or None."""
+    claims = extract_verified_token_claims(token, max_age_seconds=max_age_seconds)
+    return claims[0] if claims is not None else None
 
 
 def is_share_mode_active() -> bool:
@@ -160,7 +218,6 @@ def is_trusted_tailscale_request(request_or_ws: Request | WebSocket | None) -> b
     xff = _header_value(headers, "x-forwarded-for")
     xri = _header_value(headers, "x-real-ip")
     # Path A: Tailscale Serve reverse-proxied from loopback or Uvicorn ProxyHeadersMiddleware.
-    # Require every forwarded hop to belong to Tailscale CGNAT/ULA space when proxy headers are present.
     if xff or xri:
         hops = [h.strip() for h in xff.split(",") if h.strip()] + ([xri] if xri else [])
         if not hops or not all(_is_tailscale_ip(h) for h in hops):
@@ -173,6 +230,92 @@ def is_trusted_tailscale_request(request_or_ws: Request | WebSocket | None) -> b
     if is_ts_ip:
         return True
     return False
+
+
+def is_direct_localhost_origin(request_or_ws: Request | WebSocket | None) -> bool:
+    """Return True strictly for direct loopback requests without proxy/tunnel headers."""
+    return not is_strict_auth_context(request_or_ws)
+
+
+def is_local_or_tailscale_origin(request_or_ws: Request | WebSocket | None) -> bool:
+    """Return True for localhost (non-strict) contexts or verified Tailscale tailnet peers."""
+    if not is_strict_auth_context(request_or_ws):
+        return True
+    return is_trusted_tailscale_request(request_or_ws)
+
+
+def extract_client_ip(request: Request | None) -> str:
+    """Resolve client IP from socket peer or forwarded headers on trusted local proxies."""
+    if request is None:
+        return "local"
+    client = getattr(request, "client", None)
+    peer_host = str(getattr(client, "host", "") or "").strip()
+    headers = getattr(request, "headers", None) or {}
+    if peer_host in _TRUSTED_LOCAL_HOSTS:
+        active_provider = (tunnel.get_active_provider() or "").strip().lower()
+        configured_provider = (
+            os.getenv("HIKAYAT_SHARE_PROVIDER")
+            or os.getenv("SHARE_PROVIDER")
+            or ""
+        ).strip().lower()
+        eff_provider = active_provider or configured_provider
+        if eff_provider == "cloudflare" or (is_share_mode_active() and not eff_provider):
+            cf_ip = _header_value(headers, "cf-connecting-ip")
+            if cf_ip:
+                return cf_ip
+        xff = _header_value(headers, "x-forwarded-for")
+        if xff:
+            hops = [h.strip() for h in xff.split(",") if h.strip()]
+            if hops:
+                return hops[-1]
+        xri = _header_value(headers, "x-real-ip")
+        if xri:
+            return xri
+    return peer_host or "unknown"
+
+
+def check_auth_rate_limit(
+    request: Request | None,
+    *,
+    bucket: str = "auth",
+    limit: int = 15,
+    window_seconds: float = 60.0,
+) -> None:
+    """Enforce a thread-safe bounded per-IP sliding-window rate limit on auth/join endpoints."""
+    ip = extract_client_ip(request)
+    key = (str(bucket or "auth"), ip)
+    now = time.monotonic()
+    cutoff = now - max(1.0, float(window_seconds))
+    max_hits = max(1, int(limit))
+    with _AUTH_RATE_LOCK:
+        dq = _AUTH_RATE_BUCKETS.get(key)
+        if dq is not None:
+            _AUTH_RATE_BUCKETS.move_to_end(key)
+        else:
+            if len(_AUTH_RATE_BUCKETS) >= _AUTH_RATE_MAX_BUCKETS:
+                stale_keys = [
+                    k for k, q in _AUTH_RATE_BUCKETS.items() if not q or q[-1] <= cutoff
+                ]
+                for sk in stale_keys:
+                    _AUTH_RATE_BUCKETS.pop(sk, None)
+                while len(_AUTH_RATE_BUCKETS) >= _AUTH_RATE_MAX_BUCKETS:
+                    _AUTH_RATE_BUCKETS.popitem(last=False)
+            dq = deque()
+            _AUTH_RATE_BUCKETS[key] = dq
+        while dq and dq[0] <= cutoff:
+            dq.popleft()
+        if len(dq) >= max_hits:
+            raise HTTPException(
+                status_code=429,
+                detail="Too many authentication attempts. Please try again later.",
+            )
+        dq.append(now)
+
+
+def reset_auth_rate_limits() -> None:
+    """Clear all in-memory auth rate limit buckets (used in test isolation)."""
+    with _AUTH_RATE_LOCK:
+        _AUTH_RATE_BUCKETS.clear()
 
 
 def extract_actor_token(request_or_ws: Request | WebSocket | None) -> Optional[str]:
@@ -197,10 +340,29 @@ def extract_actor_token(request_or_ws: Request | WebSocket | None) -> Optional[s
 
 async def verify_user_access(request_or_ws: Request | WebSocket | None, user_id: int) -> int:
     uid = int(user_id)
-    canonical_id = int(await adb(db.resolve_canonical_user_id, uid))
+    canonical_id = int(db.resolve_canonical_user_id(uid) or uid)
     token = extract_actor_token(request_or_ws)
     strict = is_strict_auth_context(request_or_ws)
-    if token is not None or strict:
+
+    user_row = await adb(db.get_user_by_id, canonical_id)
+    if user_row is not None:
+        tok_ver = int(user_row.get("token_version") or 1)
+        valid = verify_actor_token(token, uid, expected_token_version=tok_ver) or (
+            canonical_id != uid and verify_actor_token(token, canonical_id, expected_token_version=tok_ver)
+        )
+        if not valid:
+            raise HTTPException(
+                status_code=401,
+                detail="Authentication required or invalid actor token.",
+            )
+        return canonical_id
+
+    if token is not None:
+        if await adb(db.is_user_id_revoked, canonical_id):
+            raise HTTPException(
+                status_code=401,
+                detail="Authentication required or invalid actor token.",
+            )
         valid = verify_actor_token(token, uid) or (
             canonical_id != uid and verify_actor_token(token, canonical_id)
         )
@@ -209,7 +371,74 @@ async def verify_user_access(request_or_ws: Request | WebSocket | None, user_id:
                 status_code=401,
                 detail="Authentication required or invalid actor token.",
             )
+    elif strict:
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication required or invalid actor token.",
+        )
     return canonical_id
+
+
+async def require_authenticated_user(request: Request | WebSocket | None) -> Dict[str, Any]:
+    """Require a valid non-revoked bearer/actor token backed by an active `users` row."""
+    token = extract_actor_token(request)
+    claims = extract_verified_token_claims(token)
+    if claims is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication required or invalid actor token.",
+        )
+    tok_uid, tok_ver = claims
+    user_row = await adb(db.get_user_by_id, tok_uid)
+    if user_row is None or int(user_row.get("token_version") or 1) != tok_ver:
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication required or invalid actor token.",
+        )
+    return user_row
+
+
+async def verify_optional_strict_actor(request: Request | None) -> Optional[int]:
+    """Enforce valid token & `token_version` when a token is provided or strict auth is active."""
+    token = extract_actor_token(request)
+    strict = is_strict_auth_context(request)
+    if token is None and not strict:
+        return None
+    claims = extract_verified_token_claims(token)
+    if claims is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication required or invalid actor token.",
+        )
+    tok_uid, _ = claims
+    await verify_user_access(request, tok_uid)
+    return tok_uid
+
+
+async def verify_debug_access(request: Request | None) -> Optional[Dict[str, Any]]:
+    """Allow debug/telemetry endpoints on localhost or for authenticated `is_admin == 1` users."""
+    if not is_strict_auth_context(request):
+        return None
+    token = extract_actor_token(request)
+    claims = extract_verified_token_claims(token)
+    if claims is None:
+        raise HTTPException(
+            status_code=403,
+            detail="Debug endpoints require localhost access or an administrator account.",
+        )
+    tok_uid, tok_ver = claims
+    user_row = await adb(db.get_user_by_id, tok_uid)
+    if (
+        user_row is None
+        or int(user_row.get("is_guest") or 0) != 0
+        or int(user_row.get("is_admin") or 0) != 1
+        or int(user_row.get("token_version") or 1) != tok_ver
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Debug endpoints require localhost access or an administrator account.",
+        )
+    return user_row
 
 
 def _coerce_optional_int(value: Any) -> Optional[int]:

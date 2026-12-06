@@ -8,6 +8,8 @@ import {
   Check,
   ChevronDown,
   Compass,
+  DoorOpen,
+  Download,
   FlagOff,
   Flame,
   History,
@@ -38,6 +40,7 @@ import LanguageSwitcher from '../components/Common/LanguageSwitcher';
 import ThemeSwitcher from '../components/Common/ThemeSwitcher';
 import AcrylicModeSwitcher from '../components/Common/AcrylicModeSwitcher';
 import GameMenu from '../components/Common/GameMenu';
+import GuestNudgeBanner from '../components/Common/GuestNudgeBanner';
 import {
   AcrylicPanel,
   CollapsibleSection,
@@ -52,10 +55,13 @@ import { useInventory } from '../hooks/useInventory';
 import { useCodex } from '../hooks/useCodex';
 import { usePhone } from '../hooks/usePhone';
 import { useSettings } from '../hooks/useSettings';
+import { useTabTurnNotification } from '../hooks/useTabTurnNotification';
 import { useUiPreferences } from '../theme/UiPreferencesProvider';
 import { formatCleanLocation } from '../utils/locationFormat';
 import { resolveLocalizedDeviceName } from '../utils/phoneDevice';
-import { isAnomalousScenarioKey, isValidSessionId } from '../utils/session';
+import { buildInviteLink } from '../utils/pendingJoin';
+import { downloadChronicleMarkdown } from '../utils/chronicleExport';
+import { isAnomalousScenarioKey, isCoopSession, isValidSessionId } from '../utils/session';
 import { matchesNpcIdentity, resolveSceneNpcProfile } from '../utils/npcProfile';
 import { isAnomalousNpc, normalizeActorName } from '../utils/sceneTargets';
 import GameTopLeftControls from './GameTopLeftControls';
@@ -64,6 +70,7 @@ import GameViewModals from './GameViewModals';
 
 const GameView = ({
   user,
+  authActions = null,
   character,
   refreshCharacter,
   allocateStatPoint,
@@ -84,6 +91,9 @@ const GameView = ({
   partyChatMessages = [],
   onlineUserIds = [],
   sendPartyChat,
+  regenerateInviteCode = null,
+  kickPartyMember = null,
+  leaveCoopSession = null,
   submitAction,
   cancelTurn = null,
   exitToDashboard,
@@ -117,6 +127,9 @@ const GameView = ({
   const [merchantModalOpen, setMerchantModalOpen] = useState(false);
   const [savesModalOpen, setSavesModalOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState('preferences');
+  const [leaveCoopConfirmOpen, setLeaveCoopConfirmOpen] = useState(false);
+  const [leavingCoopBusy, setLeavingCoopBusy] = useState(false);
   const [timeSkipModalOpen, setTimeSkipModalOpen] = useState(false);
   const [quickBeltModalOpen, setQuickBeltModalOpen] = useState(false);
   const [giveGiftModalOpen, setGiveGiftModalOpen] = useState(false);
@@ -147,6 +160,22 @@ const GameView = ({
   const codex = useCodex(session?.id, user, session, refreshSession);
   const phone = usePhone(session?.id, user);
   const settings = useSettings(user?.user_id);
+
+  const openSettings = useCallback((tab = 'preferences') => {
+    setSettingsInitialTab(tab);
+    setSettingsModalOpen(true);
+  }, []);
+
+  useTabTurnNotification({
+    session,
+    userId: user?.user_id,
+    processingTurn,
+    isStreaming,
+    waitingForParty,
+    lastSyncTimestamp,
+    readyTitle: t('tab_notify.turn_ready', '✦ Turn Ready — Hikayat'),
+    yourTurnTitle: t('tab_notify.your_turn', '✦ Your Turn! — Hikayat'),
+  });
 
   const resolvedSceneNpcProfile = useMemo(
     () =>
@@ -229,6 +258,17 @@ const GameView = ({
     }
   };
 
+  const handleConfirmLeaveCoop = async () => {
+    if (!leaveCoopSession || leavingCoopBusy) return;
+    setLeavingCoopBusy(true);
+    try {
+      await leaveCoopSession();
+      setLeaveCoopConfirmOpen(false);
+    } finally {
+      setLeavingCoopBusy(false);
+    }
+  };
+
   const handleConsumeTargetContact = useCallback(() => {
     setTargetContactName(null);
   }, []);
@@ -298,10 +338,8 @@ const GameView = ({
       } catch {
         // fallback
       }
-      const inviteMsg = `${shareUrl}${
-        session?.id ? ` (Invite Code: ${session.id})` : ''
-      }`;
-      if (await copyToClipboard(inviteMsg)) {
+      const inviteLink = buildInviteLink(session?.invite_code || session?.id, shareUrl);
+      if (await copyToClipboard(inviteLink)) {
         setHeaderCopied(true);
         if (headerCopyTimerRef.current) clearTimeout(headerCopyTimerRef.current);
         headerCopyTimerRef.current = setTimeout(() => setHeaderCopied(false), 2500);
@@ -309,6 +347,19 @@ const GameView = ({
     } catch (e) {
       console.error('Failed to copy adventure link:', e);
     }
+  };
+
+  const handleExportMarkdown = () => {
+    const hasProse = Boolean(
+      session &&
+        ((Array.isArray(session.history) && session.history.length > 0) ||
+          String(session.narrative || '').trim())
+    );
+    if (!hasProse) {
+      setSavesModalOpen(true);
+      return;
+    }
+    downloadChronicleMarkdown(session, { character });
   };
 
   useEffect(() => {
@@ -653,14 +704,24 @@ const GameView = ({
           session?.contracts_hud?.available_count > 0))
   );
 
+  const coopSession = isCoopSession(session);
+  const isCoopHost = Boolean(
+    user?.user_id != null &&
+      session?.host_user_id != null &&
+      String(session.host_user_id) === String(user.user_id)
+  );
+
   const menuItems = [
     {
       id: 'share',
-      label: headerCopied ? t('common.copied') : t('common.share'),
+      label: headerCopied
+        ? t('coop.invite_copied', 'Invite Link Copied!')
+        : t('coop.copy_invite_link', 'Copy Invite Link'),
       icon: headerCopied ? Check : Share2,
       onClick: handleShareAdventure,
       keepOpen: true,
       active: headerCopied,
+      hidden: !coopSession,
     },
     {
       id: 'contracts',
@@ -679,10 +740,16 @@ const GameView = ({
       onClick: () => setSavesModalOpen(true),
     },
     {
+      id: 'export_md',
+      label: t('saves.export_md', 'Export Story (.md)'),
+      icon: Download,
+      onClick: handleExportMarkdown,
+    },
+    {
       id: 'settings',
       label: t('nav.settings'),
       icon: Sliders,
-      onClick: () => setSettingsModalOpen(true),
+      onClick: () => openSettings('preferences'),
     },
     { id: 'div', divider: true },
     {
@@ -693,12 +760,20 @@ const GameView = ({
       hidden: !exitToDashboard,
     },
     {
+      id: 'leave_coop',
+      label: t('coop.leave_coop', 'Leave Co-op Party'),
+      icon: DoorOpen,
+      onClick: () => setLeaveCoopConfirmOpen(true),
+      tone: 'warn',
+      hidden: !(coopSession && leaveCoopSession),
+    },
+    {
       id: 'end',
       label: t('nav.end_adventure'),
       icon: FlagOff,
       onClick: () => setEndSessionConfirmOpen(true),
       tone: 'warn',
-      hidden: !endSession,
+      hidden: !endSession || (coopSession && !isCoopHost),
     },
     {
       id: 'logout',
@@ -758,6 +833,9 @@ const GameView = ({
     onlineUserIds,
     partyChatMessages,
     sendPartyChat,
+    regenerateInviteCode,
+    kickPartyMember,
+    leaveCoopSession,
     allocateStatPoint,
     refreshCharacter,
     handleAction,
@@ -937,7 +1015,15 @@ const GameView = ({
                 aria-label={t('nav.reading_scene', 'Current Scene')}
                 className="flex-1 min-w-0 min-h-0 flex flex-col items-center justify-start pl-[calc(var(--hk-right-rail-w)+0.75rem)]"
               >
-                {renderNarrationCard({ compactDesktop: true })}
+                <GuestNudgeBanner
+                  user={user}
+                  onOpenAccountSettings={() => openSettings('account')}
+                  compact
+                  className="w-full max-w-[46rem] mb-2 pointer-events-auto shrink-0"
+                />
+                <div className="flex-1 min-h-0 w-full flex flex-col items-center justify-start">
+                  {renderNarrationCard({ compactDesktop: true })}
+                </div>
               </section>
 
               <AnimatePresence>
@@ -1084,6 +1170,12 @@ const GameView = ({
 
           {/* Center Narration + Action Bar */}
           <main className="flex-1 min-h-0 flex flex-col gap-2 min-w-0">
+            <GuestNudgeBanner
+              user={user}
+              onOpenAccountSettings={() => openSettings('account')}
+              compact
+              className="shrink-0"
+            />
             {renderNarrationCard({ compactDesktop: false })}
             {renderActionPanel()}
           </main>
@@ -1293,6 +1385,7 @@ const GameView = ({
         session={session}
         setSession={setSession}
         user={user}
+        authActions={authActions}
         character={character}
         inventory={inventory}
         codex={codex}
@@ -1325,6 +1418,12 @@ const GameView = ({
         setSavesModalOpen={setSavesModalOpen}
         settingsModalOpen={settingsModalOpen}
         setSettingsModalOpen={setSettingsModalOpen}
+        settingsInitialTab={settingsInitialTab}
+        leaveCoopConfirmOpen={leaveCoopConfirmOpen}
+        setLeaveCoopConfirmOpen={setLeaveCoopConfirmOpen}
+        leavingCoopBusy={leavingCoopBusy}
+        onConfirmLeaveCoop={handleConfirmLeaveCoop}
+        isCoopHost={isCoopHost}
         examineModalOpen={examineModalOpen}
         setExamineModalOpen={setExamineModalOpen}
         quickBeltModalOpen={quickBeltModalOpen}

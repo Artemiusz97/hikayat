@@ -1,7 +1,7 @@
 """Turn-time social, relationship, commitment, disclosure, and etiquette package.
 
 Belongs here: lossless re-export barrel and proxy binding across `helpers`, `contact_updates`, `milestones_ripples`, `post_turn`, `pre_turn_factions`, and `pre_turn`.
-Does not belong here: SQLite persistence tables (`db/social/`) or FastAPI/Discord formatting (`api/`, `cogs/`).
+Does not belong here: SQLite persistence tables (`db/social/`) or FastAPI formatting (`api/`).
 """
 from __future__ import annotations
 

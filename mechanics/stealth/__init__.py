@@ -1,6 +1,6 @@
 """Mathematical stealth, acoustic noise modeling, alert state machines, and escalation tracking.
 
-Belongs here: `UNAWARE`/`SUSPICIOUS`/`SEARCHING`/`DETECTED` state transitions, noise formulas, and alert updates. Does not belong here: tactical combat damage (`mechanics/combat/`) or API/Discord toggles (`api/`, `cogs/`).
+Belongs here: `UNAWARE`/`SUSPICIOUS`/`SEARCHING`/`DETECTED` state transitions, noise formulas, and alert updates. Does not belong here: tactical combat damage (`mechanics/combat/`) or API toggles (`api/`).
 """
 from __future__ import annotations
 from mechanics.stealth.alert_tracker import (

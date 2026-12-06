@@ -1,7 +1,7 @@
 """Milestone evaluation, turn-number resolution, quest updates, and deterministic waypoint progression.
 
 Belongs here: `_status_effect_text`, `_resolve_current_turn_1based`, `_evaluate_npc_milestones`, `_reduce_quests_and_waypoints`, and `_reduce_deterministic_waypoints`.
-Does not belong here: HP/MP/inventory mutations (`vitals_factions.py`), physical scene reducers (`physical_*.py`), or FastAPI/Discord formatting (`api/`, `cogs/`).
+Does not belong here: HP/MP/inventory mutations (`vitals_factions.py`), physical scene reducers (`physical_*.py`), or FastAPI formatting (`api/`).
 """
 from __future__ import annotations
 

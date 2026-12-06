@@ -547,9 +547,8 @@ CUSTOM_CLASS_STARTING_ITEMS = [
 ]
 
 # ------------------------------------------------------------------- gender
-# Standard options offered during character creation (see
-# cogs/character.py's GenderSelectView); a player can also pick "Custom" to
-# type their own free-text gender identity instead (CustomGenderModal).
+# Standard options offered during character creation (a player can also pick "Custom" to
+# type their own free-text gender identity instead).
 # Purely a profile/flavor field -- like equipment, it has zero mechanical
 # effect anywhere in the engine.
 GENDER_OPTIONS = ["Male", "Female"]
@@ -798,9 +797,8 @@ def xp_multiplier(intelligence: int) -> float:
 # NOTE: stats may ONLY increase via a pending stat point earned from leveling
 # up (see db.add_xp / db.spend_stat_point). There is intentionally no passive
 # "use a stat and it trains up on its own" mechanic -- one used to exist here
-# (TRAINING_GAIN_ON_SUCCESS/FAILURE + training_threshold(), consumed from
-# cogs/adventure.py) and has been removed so leveling is the single source of
-# stat growth.
+# (TRAINING_GAIN_ON_SUCCESS/FAILURE + training_threshold()) and has been
+# removed so leveling is the single source of stat growth.
 
 
 # ------------------------------------------------------------- derived stats

@@ -289,7 +289,7 @@ def calculate_spell_damage(
 
 
 def format_spell_choice_label(spell: Dict[str, Any], hit_chance: int, player_mp: int) -> str:
-    """Formats an aesthetic, informative label for Discord combat buttons."""
+    """Formats an aesthetic, informative label for combat spell choices."""
     emoji = spell.get("emoji", "🔮")
     name = spell.get("name", "Spell")
     mp_cost = spell.get("mp_cost", 0)

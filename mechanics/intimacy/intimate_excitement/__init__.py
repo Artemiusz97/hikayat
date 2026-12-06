@@ -1,7 +1,7 @@
 """Intimate Excitement Meter, Scunthorpe Sanitization, and Choice Blueprint Package.
 
 Belongs here: lossless re-export barrel and proxy binding across `constants`, `classifier`, `modifiers`, `refractory_display`, `engine`, `choice_guards`, `blueprints`, and `pre_turn`.
-Does not belong here: Discord embeds (`cogs/`) or REST routes (`api/`).
+Does not belong here: REST routes (`api/`) or direct persistence (`db/`).
 """
 from __future__ import annotations
 
@@ -87,7 +87,6 @@ from .modifiers import (
 from .pre_turn import resolve_pre_turn_intimacy_and_clothing
 from .refractory_display import (
     check_and_resolve_refractory_clock,
-    format_compact_discord_meter,
     format_partner_recovery_status_tag,
     format_refractory_status_tag,
     is_in_refractory_cooldown,
@@ -173,7 +172,6 @@ __all__ = [
     "detect_targeted_anatomy_parts",
     "evaluate_anatomy_excitement_modifiers",
     "evaluate_preference_excitement_modifiers",
-    "format_compact_discord_meter",
     "format_partner_recovery_status_tag",
     "format_refractory_status_tag",
     "get_actor_endurance",

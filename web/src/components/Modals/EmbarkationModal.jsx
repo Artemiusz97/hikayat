@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useId, useRef } from 'react';
 import { copyToClipboard } from '../../utils/clipboard';
-import { X, Sparkles, Shield, Compass, RefreshCw, Check, Link, Play, Building2, Briefcase, Landmark, Smartphone, Eye, KeyRound } from 'lucide-react';
+import { X, Sparkles, Shield, Compass, RefreshCw, Check, Link, Lock, Globe, Play, Building2, Briefcase, Landmark, Smartphone, Eye, KeyRound } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { apiCall } from '../../api/client';
 import { AcrylicModal, MotionButton } from '../Common/MotionPrimitives';
@@ -94,6 +94,7 @@ const EmbarkationModal = ({ isOpen, onClose, character, onEmbark, scenarios = []
 
   // Step 2 variables
   const [mode, setMode] = useState('solo'); // solo, turn, sync
+  const [isPublic, setIsPublic] = useState(false);
   const [shareLink, setShareLink] = useState('');
   const [copied, setCopied] = useState(false);
   const copyTimerRef = useRef(null);
@@ -172,6 +173,8 @@ const EmbarkationModal = ({ isOpen, onClose, character, onEmbark, scenarios = []
         setScenario(character.scenario);
       }
       setStep(1);
+      setMode('solo');
+      setIsPublic(false);
       
       // Fetch share link in background
       apiCall('/api/server/public-url', { signal: publicUrlController.signal }).then(res => {
@@ -564,6 +567,7 @@ const EmbarkationModal = ({ isOpen, onClose, character, onEmbark, scenarios = []
         slot: targetSlot || 1,
         scenario,
         mode,
+        is_public: mode !== 'solo' ? isPublic : false,
         tags: scenario === 'custom' ? customTags : undefined,
         char_class: charClass,
         weapon_name: isNonCombat ? '' : startingWeapon,
@@ -1290,9 +1294,9 @@ const EmbarkationModal = ({ isOpen, onClose, character, onEmbark, scenarios = []
                  <h3 className="text-sm uppercase tracking-wider font-bold text-fantasy-accent mb-4 text-center">{t('embark.select_adventure_mode', 'Select Adventure Mode')}</h3>
                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                    {[
-                     { id: 'solo', name: 'Solo Adventure', desc: 'Play alone, offline or online.' },
-                     { id: 'turn', name: 'Multiplayer (Turn-Based)', desc: 'Take turns with friends.' },
-                     { id: 'sync', name: 'Multiplayer (Sync)', desc: 'Real-time chaotic actions.' }
+                     { id: 'solo', name: t('embark.mode_solo', 'Solo Adventure'), desc: t('embark.mode_solo_desc', 'Play alone, offline or online.') },
+                     { id: 'turn', name: t('embark.mode_turn', 'Multiplayer (Turn-Based)'), desc: t('embark.mode_turn_desc', 'Take turns with friends.') },
+                     { id: 'sync', name: t('embark.mode_sync', 'Multiplayer (Sync)'), desc: t('embark.mode_sync_desc', 'Real-time chaotic actions.') }
                    ].map(m => (
                      <MotionButton key={m.id} onClick={() => setMode(m.id)} className={`p-4 rounded-xl border text-left transition-all ${mode === m.id ? 'bg-fantasy-accent/20 border-fantasy-accent' : 'bg-gray-500/10 border-fantasy-border/40 hover:border-fantasy-border'}`}>
                        <div className="font-bold text-gray-100">{m.name}</div>
@@ -1302,18 +1306,76 @@ const EmbarkationModal = ({ isOpen, onClose, character, onEmbark, scenarios = []
                  </div>
               </section>
 
-              {mode !== 'solo' && shareLink && (
+              {mode !== 'solo' && (
+                <section className="hk-flat-section space-y-3">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-gray-300 text-center">
+                    {t('embark.visibility_title', 'Session Visibility')}
+                  </h4>
+                  <div
+                    role="radiogroup"
+                    aria-label={t('embark.visibility_title', 'Session Visibility')}
+                    className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+                  >
+                    {[
+                      {
+                        value: false,
+                        Icon: Lock,
+                        title: t('embark.visibility_private', 'Invite-Only'),
+                        desc: t('embark.visibility_private_desc', 'Only players with your shareable invite link or code can join.'),
+                      },
+                      {
+                        value: true,
+                        Icon: Globe,
+                        title: t('embark.visibility_public', 'Public Lobby'),
+                        desc: t('embark.visibility_public_desc', 'Listed in the public multiplayer browser for anyone on this server.'),
+                      },
+                    ].map((opt) => {
+                      const active = isPublic === opt.value;
+                      const OptIcon = opt.Icon;
+                      return (
+                        <button
+                          key={String(opt.value)}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => setIsPublic(opt.value)}
+                          className={`p-3 rounded-xl border text-left transition-all flex items-start gap-2.5 ${
+                            active
+                              ? 'bg-fantasy-accent/20 border-fantasy-accent text-gray-100'
+                              : 'bg-gray-500/10 border-fantasy-border/40 text-gray-300 hover:border-fantasy-border'
+                          }`}
+                        >
+                          <OptIcon size={16} className={active ? 'text-fantasy-accent shrink-0 mt-0.5' : 'text-gray-400 shrink-0 mt-0.5'} />
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold">{opt.title}</div>
+                            <div className="text-[11px] text-gray-400 mt-0.5 leading-snug">{opt.desc}</div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+
+              {mode !== 'solo' && (
                 <section className="hk-flat-section text-center">
                   <h4 className="text-xs font-bold text-gray-300 mb-2">{t('embark.invite_friends', 'Invite Friends (Cross-Device Link)')}</h4>
-                  <p className="text-[11px] text-gray-400 mb-3">{t('embark.invite_friends_desc', 'Share this public link so anyone can join your adventure!')}</p>
-                  <div className="flex items-center justify-center gap-2">
-                    <code className="px-3 py-1.5 bg-gray-500/15 border border-fantasy-border/50 text-fantasy-accent rounded-lg text-sm select-all break-all">
-                      {shareLink}
-                    </code>
-                    <MotionButton onClick={copyLink} className="p-1.5 rounded-lg bg-gray-500/15 border border-fantasy-border/50 hover:text-white transition-colors">
-                      {copied ? <Check size={16} className="text-green-400" /> : <Link size={16} />}
-                    </MotionButton>
-                  </div>
+                  <p className="text-[11px] text-gray-400 mb-2">
+                    {t('embark.invite_ready_hint', 'A unique shareable invite link will be created as soon as your adventure begins.')}
+                  </p>
+                  {shareLink && (
+                    <>
+                      <p className="text-[11px] text-gray-400 mb-2">{t('embark.invite_friends_desc', 'Share this public link so anyone can join your adventure!')}</p>
+                      <div className="flex items-center justify-center gap-2">
+                        <code className="px-3 py-1.5 bg-gray-500/15 border border-fantasy-border/50 text-fantasy-accent rounded-lg text-sm select-all break-all">
+                          {shareLink}
+                        </code>
+                        <MotionButton onClick={copyLink} className="p-1.5 rounded-lg bg-gray-500/15 border border-fantasy-border/50 hover:text-white transition-colors">
+                          {copied ? <Check size={16} className="text-green-400" /> : <Link size={16} />}
+                        </MotionButton>
+                      </div>
+                    </>
+                  )}
                 </section>
               )}
             </div>

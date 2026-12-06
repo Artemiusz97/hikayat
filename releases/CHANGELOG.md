@@ -9,11 +9,11 @@ and this project adheres to [Semantic Versioning (SemVer 2.0.0)](https://semver.
 
 ## 🏷️ Version System Specification
 
-Hikayat uses a product-adapted **Semantic Versioning** scheme (`MAJOR.MINOR.PATCH`) tailored to an evolving game engine, persistent SQLite world state, and omnichannel UI (Discord + Web):
+Hikayat uses a product-adapted **Semantic Versioning** scheme (`MAJOR.MINOR.PATCH`) tailored to an evolving game engine, persistent SQLite world state, and self-hosted Web RPG interface:
 
 | Level | Identifier | Trigger Criteria | Examples |
 | :--- | :--- | :--- | :--- |
-| **MAJOR** | `X.0.0` | Core simulation or gameplay **paradigm shifts** (even when DB migrations remain backward-compatible), major architectural/platform overhauls, UI/UX redesigns, or breaking save/config/interface changes. | Genesis RPG engine, Discord bot & FastAPI web UI (`v1.0.0`); Modular package architecture & React SPA (`v2.0.0`); Living World NPC Autonomy & Epistemic Asymmetry Matrix (`v3.0.0`). |
+| **MAJOR** | `X.0.0` | Core simulation or gameplay **paradigm shifts** (even when DB migrations remain backward-compatible), major architectural/platform overhauls, UI/UX redesigns, or breaking save/config/interface changes. | Genesis RPG engine, Discord bot & FastAPI web UI (`v1.0.0`); Modular package architecture & React SPA (`v2.0.0`); Living World NPC Autonomy & Epistemic Asymmetry Matrix (`v3.0.0`); Web-only overhaul with Migration 66, local accounts & one-click co-op (`v4.0.0`). |
 | **MINOR** | `X.Y.0` | New gameplay systems, command suites, quest/content frameworks, localization expansions, or significant deterministic/dev-ops capabilities introduced within the current engine paradigm. | Living World & Time Engine (`v1.6.0`), Modular Items & FNV DT (`v1.8.0`), Spatial Graph & SDXL (`v2.4.0`), Entity Contracts & Realty (`v2.9.0`), Threat Clock & Chapter Plan (`v2.11.0`), Closed-World NPC Engine (`v2.13.0`), Multi-Realm & Veiled Spirit Courts (`v3.7.0`). |
 | **PATCH** | `X.Y.Z` | Bug fixes, regression patches, performance/N+1 query fixes, concurrency hardening, LLM prompt/sanitizer tuning, translation fixes, and UI polish—with no new gameplay systems added. | Biome Diversity & Fail-Forward Polish (`v1.5.2`), Narrative Style Supremacy & Equipment Slot Hardening (`v1.8.1`). |
 
@@ -23,6 +23,7 @@ Hikayat uses a product-adapted **Semantic Versioning** scheme (`MAJOR.MINOR.PATC
 
 | Version | Release Date | Type | Primary Milestone / Theme |
 | :--- | :--- | :--- | :--- |
+| **v4.0.0** | 2026-12-06 | **MAJOR** | Web-Only Overhaul Milestone: Complete Discord bot removal (`cogs/`, `bot.py`, `run_bot.bat`, `discord.py`), SQLite Migration 66 (`users`, `server_meta`, `sessions.{invite_code,is_public}`, drop `discord_users`/`session_locks` & obsolete columns), in-process lock registry (`db/core/locks.py`), local `scrypt` accounts + guest upgrades + `token_version` HMAC auth + admin remote debug + offline CLI recovery (`--reset-password`, `--set-admin`, `--revoke-admin`), Public/Invite-Only Co-op + `?join=<code>` links + Host Regenerate/Kick/Leave, multi-tab auth sync, Mobile PWA manifest, background-tab title notifications, Chronicle `.md` export & 5-locale sync (`2,149` keys). (`v3.11.0` preserved as final Discord + Web milestone.) |
 | **v3.11.0** | 2026-12-06 | Minor | Final Dual-Channel (Discord + Web) Milestone: Optional Objectives Validation & Self-Healing (`mechanics/narrative/quests/optional_objectives.py`, `OptionalSpecsEnvelope`, `optional_templates_by_bucket`, 5-locale effect badges), Web Theme Overhaul (`Sakura` & `Christmas` OKLCH themes + `ThemeParticlesOverlay.jsx` ambient canvas particles), Character Creator Redesign with Selectable `teen` Age Group (`PLAYER_SELECTABLE_AGE_GROUPS`), and Cast Stage-Role / Dialogue Focal Continuity (`Talking with {names}`, choice stat-prefix stripping & direct `venv` launchers). |
 | **v3.10.0** | 2026-12-05 | Minor | ~5× Non-LLM Turn Hot-Path Speedup (`~1,891 ms` → `~355 ms` mature mean via write-invalidated UoW read cache, column-pruned `db.get_session_meta()`, deduplicated quest/world/contact/physical-state reads, and compiled `person_names` token cache), Vitest + RTL Frontend Smoke Suite (`web/vitest.config.js`, `27` smoke tests wired into `run_release_gate.py`), Static Content Consolidation (`content/` & `content/json/`), Adversarial MoA Audit Hardening (savepoint/DDL/path/cancel safety, deep-copied preload bundles & `tests/test_hot_path_budgets.py` gate), and Static Web Asset Deduplication (`copyPublicDir: false` + direct FastAPI `web/public/` mounts, `-3.23 MB` clean release size). |
 | **v3.9.0** | 2026-12-04 | Minor | 4-Layer Domain Architecture Overhaul (`DIRECTORY_MAP.md`, zero-exception boundary enforcement across `623` logic files), Split JSON Catalogs with Cached Loaders (`data/catalogs/`), 10 Core Monolith Decompositions (`merchant/`, `namegen/`, `physical_state/`, `factions/`, `bounty`, `intimate_excitement/`, `quest_engine/`, `state/social/`, `state/reducers/`, `stage_manager/`), React Domain Consolidation (`Modals/`, `Sidebar/`), and Player/NPC Age-Group Demographics (`age_group`, `2,047` locale keys). |
@@ -64,6 +65,30 @@ Hikayat uses a product-adapted **Semantic Versioning** scheme (`MAJOR.MINOR.PATC
 ---
 
 ## Release Details
+
+### [v4.0.0] - 2026-12-06
+
+See [`releases/CHANGELOG-v4.0.0.md`](CHANGELOG-v4.0.0.md) for the complete module-by-module breakdown.
+
+#### Added & Enhanced
+- **SQLite Migration 66 & In-Process Concurrency Locks (`db/core/schema.py`, `migrations.py`, `migrations_backfills.py`, `registry.py`, `locks.py`, `mechanics/system/concurrency.py`)**:
+  - Added global tables `users` and `server_meta` plus `sessions.invite_code` and `sessions.is_public` (`idx_sessions_invite_code`) across `53` `SCHEMA` / `44` `SessionTableSpec` / `11` `GLOBAL_TABLES`.
+  - Replaced SQLite `session_locks` polling with a thread-safe in-process lock registry (`db/core/locks.py`) for zero SQLite lock writes and zero executor thread hops.
+- **Web-Native Local Accounts, `token_version` Revocation & Offline Admin CLI (`db/characters/users_repo.py`, `api/security.py`, `api/routes/auth_characters.py`, `server.py`)**:
+  - Implemented `scrypt` credential hashing, `HIKAYAT_AUTH_SECRET`-signed `uid.ts.ver.sig` tokens with `token_version` revocation, optional `HIKAYAT_INVITE_CODE` registration/upgrade gating, localhost/admin remote-debug authorization, account CRUD/password/guest-upgrade endpoints (`/api/auth/*`), and offline CLI recovery flags (`--reset-password`, `--new-password`, `--set-admin`, `--revoke-admin`).
+- **One-Click Co-op Invites, Visibility & Host Controls (`api/routes/adventure/routes_session.py`, `web/src/`)**:
+  - Added Invite-Only vs. Public Lobby toggling (`is_public`), solo capacity alignment (`1` vs `4` via `isCoopSession()`), `POST /api/adventure/{session_id}/{invite/regenerate,kick,leave}`, terminal WS handling (`KICKED`, `LEFT_SESSION`, `ACCOUNT_DELETED`, `4003`), `?join=<code>` pending-join flow across Auth & Character Creation (`pendingJoin.js`), and `PartyWidget` host/member controls.
+- **Web Auth UX, Account Settings, Multi-Tab Sync, PWA, Tab Notifications & Chronicle Export (`web/src/`, `web/public/manifest.webmanifest`, `server.py`)**:
+  - Rebuilt `AuthView.jsx` (`Sign In`, `Create Account`, `Guest`), added mount `GET /api/auth/me` validation + cross-tab `storage` sync in `useAuth.js`, added `AccountSettingsTab.jsx` + `GuestNudgeBanner.jsx`, standalone Mobile PWA manifest & `/manifest.webmanifest` FastAPI route, background-tab title notifications (`useTabTurnNotification.js`), 1-click Chronicle `.md` story export (`chronicleExport.js` + `SavesModal.jsx`), and full 5-language locale sync (`2,149` JSON leaf keys).
+
+#### Removed & Breaking
+- **Complete Discord Bot & OAuth Link Removal (`db9826f`, `0f05f3f`, `706f404`)**:
+  - Deleted `cogs/` (37 files), `bot.py`, `run_bot.bat`, `discord.py>=2.4.0`, `/api/auth/discord`, Discord prompt/embed helpers, Discord-only Python tests, `cogs/`-only Python locale keys, and `auth.discord_*` Web locale keys.
+  - Migration 66 drops `discord_users`, `session_locks`, `sessions.{channel_id,choices_style,combat_ui_style}`, and `user_settings.{choices_style,combat_ui_style}` (keeping `result_display`). Legacy save slots tolerate omitted columns cleanly.
+
+#### Migration & Preserved Baseline
+- **Automatic DB Upgrade**: Running `server.py` upgrades existing v3.x SQLite databases seamlessly via Migration 66; stale v3.11 tokens clear cleanly to `AuthView`.
+- **Preserved Discord + Web Milestone**: **v3.11.0** remains preserved on branches `release/v3.11.0` & `backup/v3.11.0` and tag `v3.11.0-full`.
 
 ### [v3.11.0] - 2026-12-06
 

@@ -34,6 +34,9 @@ const GameLeftDrawerContent = ({
   onlineUserIds,
   partyChatMessages,
   sendPartyChat,
+  regenerateInviteCode = null,
+  kickPartyMember = null,
+  leaveCoopSession = null,
   allocateStatPoint,
   refreshCharacter,
   handleAction,
@@ -125,6 +128,9 @@ const GameLeftDrawerContent = ({
             onSendPartyChat={sendPartyChat}
             onSessionUpdated={handleSessionLoaded}
             onTriggerAction={handleAction}
+            onRegenerateInvite={regenerateInviteCode}
+            onKickMember={kickPartyMember}
+            onLeaveCoop={leaveCoopSession}
           />
         );
       case 'contacts':

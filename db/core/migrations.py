@@ -16,6 +16,7 @@ from .migrations_backfills import (
     _migrate_folklore_spirit_realm_v52,
     _migrate_folklore_spirit_realm_v64,
     _migrate_world_edges_propagation_v65,
+    _migrate_web_only_v4_cleanup_v66,
     _migrate_dynamic_social_overhaul_v50,
     _migrate_main_quest_bounty_overhaul_v51,
     _migrate_combat_evolution_v53,
@@ -27,7 +28,7 @@ from .migrations_backfills import (
     _migrate_phone_appointments_to_commitments,
     _migrate_contacts_intimacy_profiles,
 )
-from .schema import CREATE_SESSION_LOCKS_TABLE, SCHEMA
+from .schema import SCHEMA
 
 SCHEMA_MIGRATIONS: list[tuple[int, str, list[str]]] = [
     (1, "add_sessions_extra_json", ["ALTER TABLE sessions ADD COLUMN extra_json TEXT DEFAULT '{}'"]),
@@ -1004,6 +1005,34 @@ SCHEMA_MIGRATIONS.append(
     )
 )
 
+SCHEMA_MIGRATIONS.append(
+    (
+        66,
+        "web_only_v4_accounts_and_cleanup_v66",
+        [
+            """CREATE TABLE IF NOT EXISTS users (
+                id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+                username            TEXT UNIQUE COLLATE NOCASE,
+                display_name        TEXT NOT NULL DEFAULT '',
+                password_hash       TEXT NOT NULL DEFAULT '',
+                is_guest            INTEGER NOT NULL DEFAULT 0,
+                is_admin            INTEGER NOT NULL DEFAULT 0,
+                token_version       INTEGER NOT NULL DEFAULT 1,
+                created_at          REAL NOT NULL,
+                updated_at          REAL NOT NULL
+            )""",
+            """CREATE TABLE IF NOT EXISTS server_meta (
+                key                 TEXT PRIMARY KEY,
+                value               TEXT NOT NULL,
+                updated_at          REAL NOT NULL
+            )""",
+            "ALTER TABLE sessions ADD COLUMN invite_code TEXT DEFAULT ''",
+            "ALTER TABLE sessions ADD COLUMN is_public INTEGER DEFAULT 0",
+            "CREATE INDEX IF NOT EXISTS idx_sessions_invite_code ON sessions(invite_code)",
+        ],
+    )
+)
+
 CURRENT_SCHEMA_VERSION: int = SCHEMA_MIGRATIONS[-1][0]
 
 
@@ -1063,6 +1092,8 @@ def run_schema_migrations(conn: sqlite3.Connection) -> list[int]:
             _migrate_folklore_spirit_realm_v64(conn)
         if version == 65:
             _migrate_world_edges_propagation_v65(conn)
+        if version == 66:
+            _migrate_web_only_v4_cleanup_v66(conn)
         conn.execute(
             "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
             (version, name, time.time()),
@@ -1239,14 +1270,13 @@ def init_db(force: bool = False):
         # 1. Warm fast-path: user_version matches AND schema_migrations table is complete.
         #    Dual-check preserves compatibility with tests that DELETE rows from schema_migrations.
         if not force and _get_user_version(conn) == CURRENT_SCHEMA_VERSION and _all_migrations_recorded(conn):
-            if conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='session_locks'"
-            ).fetchone() is None:
-                conn.executescript(CREATE_SESSION_LOCKS_TABLE)
             return
 
         conn.execute("PRAGMA journal_mode = WAL")
-        conn.executescript(CREATE_SESSION_LOCKS_TABLE)
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS schema_migrations ("
+            "version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at REAL NOT NULL)"
+        )
 
         has_sessions = conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='sessions'"

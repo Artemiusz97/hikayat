@@ -990,7 +990,7 @@ def build_realty_payload(
     persist_db: bool = True,
 ) -> dict[str, Any]:
     """
-    Omnichannel domain payload builder for Smartphone Realty (FastAPI + Discord).
+    Headless domain payload builder for Smartphone Realty (FastAPI).
     Returns owned residences, starter quarters, 9-deed market catalog, inventory slot
     bonuses, and contacts eligible for Spare Keys (affinity >= 70 or romantic partners).
     """

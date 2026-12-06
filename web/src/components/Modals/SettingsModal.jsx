@@ -20,6 +20,7 @@ import {
   Layers,
   Clock,
   Type,
+  User,
 } from 'lucide-react';
 import { apiCall } from '../../api/client';
 import { AVAILABLE_LANGUAGES } from '../../i18n';
@@ -40,6 +41,7 @@ import {
   resolveFontSelection,
 } from '../../utils/fonts';
 import { AcrylicModal, CollapsibleSection, MotionButton } from '../Common/MotionPrimitives';
+import AccountSettingsTab from './AccountSettingsTab';
 
 const SettingsModal = ({
   isOpen,
@@ -51,6 +53,8 @@ const SettingsModal = ({
   onRefreshCharacter,
   onRefreshCodex,
   onImageModeSaved = null,
+  initialTab = 'preferences',
+  authActions = null,
 }) => {
   const { t, i18n } = useTranslation();
   const {
@@ -81,8 +85,15 @@ const SettingsModal = ({
     setAmbientSceneBackdrop,
   } = useUiPreferences();
 
-  const [activeTab, setActiveTab] = useState('preferences'); // 'preferences' | 'interface' | 'narration' | 'language' | 'telemetry'
+  const [activeTab, setActiveTab] = useState(
+    initialTab === 'account' && !user ? 'preferences' : initialTab || 'preferences'
+  ); // 'preferences' | 'interface' | 'narration' | 'language' | 'account' | 'telemetry'
   const settingsTabRefs = useRef({});
+  useEffect(() => {
+    if (isOpen) {
+      setActiveTab(initialTab === 'account' && !user ? 'preferences' : initialTab || 'preferences');
+    }
+  }, [isOpen, initialTab, user]);
   const [telemetry, setTelemetry] = useState(null);
   const [debugStatMode, setDebugStatMode] = useState('off');
   const [debugCheckMode, setDebugCheckMode] = useState('off');
@@ -234,6 +245,7 @@ const SettingsModal = ({
           { id: 'interface', icon: Monitor, label: t('settings.tab_interface', 'Interface') },
           { id: 'narration', icon: BookOpen, label: t('settings.tab_narration', 'Narration') },
           { id: 'language', icon: Globe, label: t('settings.tab_language', t('settings.language', 'Language')) },
+          ...(user ? [{ id: 'account', icon: User, label: t('settings.tab_account', 'Account') }] : []),
           { id: 'telemetry', icon: Activity, label: t('settings.tab_telemetry', 'Telemetry & Sandbox') },
         ].map((tab, idx, arr) => {
           const Icon = tab.icon;
@@ -1207,6 +1219,18 @@ const SettingsModal = ({
               </div>
             </div>
           </div>
+        )}
+
+        {activeTab === 'account' && user && (
+          <AccountSettingsTab
+            user={user}
+            onUpgradeGuest={authActions?.upgradeGuest}
+            onUpdateProfile={authActions?.updateProfile}
+            onChangePassword={authActions?.changePassword}
+            onDeleteAccount={authActions?.deleteAccount}
+            onLogout={authActions?.logout}
+            onCloseModal={onClose}
+          />
         )}
 
         {activeTab === 'telemetry' && (

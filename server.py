@@ -76,6 +76,7 @@ from mechanics.system.concurrency import LockAcquisitionError
 from api.deps import (
     serializable_action,
 )
+from api.security import ensure_auth_secret_loaded
 
 _serializable_action = serializable_action
 from api.routes import (
@@ -93,6 +94,7 @@ from api.routes import (
 
 import argparse
 import asyncio
+import getpass
 import http.client
 import os
 import secrets
@@ -102,6 +104,7 @@ import threading
 import time
 import webbrowser
 from contextlib import asynccontextmanager
+from typing import Callable, Optional
 import llm_client
 from bin import tunnel
 
@@ -287,9 +290,19 @@ def _launch_tunnel_sync(port: int, provider: str):
 async def lifespan(app: FastAPI):
     is_test_mode = os.getenv("HIKAYAT_TEST_MODE", "").strip().lower() in ("1", "true", "yes")
     if not is_test_mode:
-        config.validate_runtime_config(require_discord=False)
+        config.validate_runtime_config()
     await db.adb(db.init_db)
     if not is_test_mode:
+        try:
+            await db.adb(ensure_auth_secret_loaded)
+        except Exception as e:
+            print(f"[Auth] Failed to warm auth secret (non-fatal): {e}")
+        try:
+            pruned_guests = await db.adb(db.prune_abandoned_guests, 7)
+            if pruned_guests:
+                print(f"[Auth] Pruned {pruned_guests} abandoned guest account(s).")
+        except Exception as e:
+            print(f"[Auth] Failed to prune abandoned guests (non-fatal): {e}")
         try:
             snapshot_path = await db.adb(db.create_database_snapshot, tag="server_startup")
             print(f"[Database Snapshot] Automatic backup created at: {snapshot_path}")
@@ -402,7 +415,55 @@ async def favicon_svg():
     return Response(status_code=204)
 
 
-# Serve locally saved generated scene images (shared across Discord & WebUI)
+@app.get("/manifest.webmanifest", include_in_schema=False)
+async def web_manifest():
+    """Serve the Web App Manifest explicitly (Vite builds with copyPublicDir=False)."""
+    for candidate in [
+        Path("web/dist/manifest.webmanifest"),
+        Path("web/public/manifest.webmanifest"),
+    ]:
+        if candidate.is_file():
+            return FileResponse(
+                candidate,
+                media_type="application/manifest+json",
+                headers={"Cache-Control": "no-cache"},
+            )
+    return Response(status_code=404)
+
+
+@app.get("/icon-192.png", include_in_schema=False)
+async def web_icon_192():
+    """Serve the 192x192 PNG PWA icon explicitly (Vite builds with copyPublicDir=False)."""
+    for candidate in [
+        Path("web/dist/icon-192.png"),
+        Path("web/public/icon-192.png"),
+    ]:
+        if candidate.is_file():
+            return FileResponse(
+                candidate,
+                media_type="image/png",
+                headers={"Cache-Control": "public, max-age=86400"},
+            )
+    return Response(status_code=404)
+
+
+@app.get("/icon-512.png", include_in_schema=False)
+async def web_icon_512():
+    """Serve the 512x512 PNG PWA icon explicitly (Vite builds with copyPublicDir=False)."""
+    for candidate in [
+        Path("web/dist/icon-512.png"),
+        Path("web/public/icon-512.png"),
+    ]:
+        if candidate.is_file():
+            return FileResponse(
+                candidate,
+                media_type="image/png",
+                headers={"Cache-Control": "public, max-age=86400"},
+            )
+    return Response(status_code=404)
+
+
+# Serve locally saved generated scene images
 app.mount(
     "/images",
     SafeStaticFiles(
@@ -437,9 +498,70 @@ app.mount(
 # Serve web frontend static bundle
 app.mount("/", SafeStaticFiles(directory="web/dist", html=True), name="web")
 
+def run_admin_cli(
+    args: argparse.Namespace,
+    *,
+    prompt_password: Optional[Callable[[str], str]] = None,
+) -> Optional[int]:
+    """Handle offline account administration CLI flags before starting the web server."""
+    reset_username = getattr(args, "reset_password", None)
+    set_admin_username = getattr(args, "set_admin", None)
+    revoke_admin_username = getattr(args, "revoke_admin", None)
+    if not (reset_username or set_admin_username or revoke_admin_username):
+        return None
+
+    db.init_db()
+
+    if reset_username:
+        user = db.get_user_by_username(str(reset_username).strip())
+        if user is None or int(user.get("is_guest") or 0) != 0:
+            print(f"[ERROR] Registered user not found: {reset_username}", file=sys.stderr)
+            return 1
+        new_pw = getattr(args, "new_password", None)
+        if new_pw is None:
+            ask = prompt_password or getpass.getpass
+            pw1 = ask("New password: ")
+            pw2 = ask("Confirm new password: ")
+            if pw1 != pw2:
+                print("[ERROR] Passwords do not match.", file=sys.stderr)
+                return 1
+            new_pw = pw1
+        if not isinstance(new_pw, str) or len(new_pw) < 4 or len(new_pw) > 256:
+            print("[ERROR] Password must be between 4 and 256 characters.", file=sys.stderr)
+            return 1
+        updated = db.update_user_password(int(user["id"]), new_pw)
+        if updated is None:
+            print(f"[ERROR] Failed to reset password for {reset_username}", file=sys.stderr)
+            return 1
+        print(
+            f"[OK] Password updated for '{updated['username']}' "
+            f"(token_version={updated['token_version']}; all prior sessions revoked)."
+        )
+        return 0
+
+    if set_admin_username:
+        user = db.get_user_by_username(str(set_admin_username).strip())
+        if user is None or int(user.get("is_guest") or 0) != 0:
+            print(f"[ERROR] Registered user not found: {set_admin_username}", file=sys.stderr)
+            return 1
+        db.set_user_admin(int(user["id"]), True)
+        print(f"[OK] Granted admin privileges to '{user['username']}'.")
+        return 0
+
+    if revoke_admin_username:
+        user = db.get_user_by_username(str(revoke_admin_username).strip())
+        if user is None or int(user.get("is_guest") or 0) != 0:
+            print(f"[ERROR] Registered user not found: {revoke_admin_username}", file=sys.stderr)
+            return 1
+        db.set_user_admin(int(user["id"]), False)
+        print(f"[OK] Revoked admin privileges from '{user['username']}'.")
+        return 0
+
+    return None
+
+
 if __name__ == "__main__":
     import uvicorn
-    config.validate_runtime_config(require_discord=False)
 
     parser = argparse.ArgumentParser(description="Hikayat Web RPG Server")
     parser.add_argument("--host", type=str, default=os.getenv("HOST", "0.0.0.0"), help="Host IP to bind to")
@@ -448,7 +570,17 @@ if __name__ == "__main__":
     parser.add_argument("--share-provider", type=str, default="cloudflare", choices=["cloudflare", "tailscale", "serveo", "localhost.run", "pinggy"], help="Tunnel provider")
     parser.add_argument("--no-reload", action="store_true", help="Disable auto-reload")
     parser.add_argument("--no-browser", action="store_true", help="Do not automatically open the web browser on startup")
+    parser.add_argument("--reset-password", type=str, default=None, help="Reset password for a registered web username")
+    parser.add_argument("--new-password", type=str, default=None, help="New password for --reset-password (skips prompt)")
+    parser.add_argument("--set-admin", type=str, default=None, help="Grant admin privileges to a registered web username")
+    parser.add_argument("--revoke-admin", type=str, default=None, help="Revoke admin privileges from a registered web username")
     args, _ = parser.parse_known_args()
+
+    cli_rc = run_admin_cli(args)
+    if cli_rc is not None:
+        raise SystemExit(cli_rc)
+
+    config.validate_runtime_config()
 
     if args.share:
         os.environ["HIKAYAT_SHARE"] = "true"

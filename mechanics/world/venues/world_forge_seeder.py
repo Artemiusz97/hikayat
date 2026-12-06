@@ -3,7 +3,7 @@ from __future__ import annotations
 mechanics/world/venues/world_forge_seeder.py
 World Forge Pre-Seeder: deterministic diplomatic matrix + lightweight LLM Pass 0.
 
-Execution flow (called from cogs/adventure/cog.py::launch_opening_scene):
+Execution flow (called from services/turn/embark.py):
   1. seed_diplomatic_matrix()   — pure Python, < 5ms, no LLM calls
   2. generate_macro_world_state() — fast utility LLM call, ~1–2 s, with graceful fallback
   3. forge_world_state()          — orchestrates both steps; called at adventure start

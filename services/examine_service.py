@@ -311,7 +311,7 @@ async def get_examine_payload(
     include_prose: bool = False,
 ) -> Dict[str, Any]:
     """
-    Zero-turn inspection entrypoint shared by FastAPI GET /api/adventure/examine and Discord Examine.
+    Zero-turn inspection entrypoint for FastAPI GET /api/adventure/examine.
     When include_prose=False, returns instant live structured state + cached prose if already warm.
     When include_prose=True, generates and caches concise sensory prose scoped to current turn/state.
     """

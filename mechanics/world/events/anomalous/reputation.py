@@ -439,7 +439,7 @@ def bootstrap_anomalous_session(
     student_grade: str = "Sophomore",
 ) -> Dict[str, Any]:
     """
-    Shared Day-1 bootstrap for Anomalous Incursions across Web API and Discord:
+    Shared Day-1 bootstrap for Anomalous Incursions for the Web API:
     seeds 6 fixed factions, joins `starting_faction`, seeds 48 Adult Special Agents (68 in HS),
     seeds World-Ending Anomaly blueprint, sets starting HQ/Home location,
     and dispatches Day 1 Mandatory Bounty + Daily Incursions + Morning SMS alerts.

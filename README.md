@@ -1,10 +1,10 @@
-# Hikayat (v3.11.0) — Living AI Tabletop RPG & Web Application
+# Hikayat (v4.0.0) — Living AI Tabletop RPG & Web Application
 
-[![Version](https://img.shields.io/badge/version-3.11.0-blue.svg)](releases/CHANGELOG-v3.11.0.md)
+[![Version](https://img.shields.io/badge/version-4.0.0-blue.svg)](releases/CHANGELOG.md)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/)
 [![React 18](https://img.shields.io/badge/react-18.2-61dafb.svg)](web/)
 
-Hikayat is a text-based role-playing game (RPG) where an AI language model generates the story and dialogue, while a deterministic Python game engine calculates the actual rules, rolls, and state changes. It can be played either as a Discord bot or as a web application in your browser.
+Hikayat is a text-based role-playing game (RPG) where an AI language model generates the story and dialogue, while a deterministic Python game engine calculates the actual rules, rolls, and state changes. It runs as a self-hosted web application in your browser.
 
 ---
 
@@ -46,9 +46,9 @@ Hikayat is a text-based role-playing game (RPG) where an AI language model gener
 * **The problem with typical AI RPGs**: Local or reasoning models stall on structured JSON streaming, leak `<think>` blocks into prose, waste expensive tokens on utility tasks, or drift on character pronouns mid-scene.
 * **How Hikayat solves it**: Live narration streams through a dual-mode sentinel/JSON extractor with split Time-To-First-Token and idle stall timers, Chain-of-Thought suppression, fallback cascades, lightweight utility-model offloading, optional isolated mature-model routing, and database-backed pronoun grounding across 5 languages.
 
-### 10. Headless Single-Engine Architecture for Web, Discord & Co-Op
-* **The problem with typical AI RPGs**: Games are either trapped in a single chat box or split across separate web and bot implementations whose rules drift apart.
-* **How Hikayat solves it**: Turn execution, state reducers, and zero-turn scene inspection run headlessly behind one authoritative Python service layer with distributed session locking—powering a real-time WebSocket React SPA, full Discord bot views, and synchronized multiplayer parties from a single source of truth, with built-in Cloudflare Tunnel and private Tailscale remote play.
+### 10. Headless Single-Engine Architecture for Web & Co-Op
+* **The problem with typical AI RPGs**: Games trap state in UI glue or duplicate simulation rules across client and server paths.
+* **How Hikayat solves it**: Turn execution, state reducers, and zero-turn scene inspection run headlessly behind one authoritative Python service layer with distributed session locking—powering a real-time WebSocket React SPA and synchronized multiplayer parties from a single source of truth, with built-in Cloudflare Tunnel and private Tailscale remote play.
 
 ---
 
@@ -86,9 +86,9 @@ Hikayat is a text-based role-playing game (RPG) where an AI language model gener
 * **What it looks like**: Dedicated Quest Log, Bounty Board, and Forensic Dossier views tracking active objectives, clues, suspects, and regional crises.
 * **How it plays**: Investigations, bounties, infiltration jobs, and survival arcs run on structured quest engines backed by 6-segment **Threat Clocks** and Chapter Plans—preventing quests from stalling out, advancing world consequences if threats go unchecked, and tying witnesses and clues together cleanly.
 
-### 9. Omnichannel Web & Discord Play, Co-Op, Save Slots, Rollback & Optional Scene Artwork
-* **What it looks like**: A customizable React 18 Web SPA (frosted Acrylic modes, opacity/text scaling, drop-in custom fonts, 12 time-of-day graded backdrops, searchable **Turn History**) with full Discord bot parity.
-* **How it plays**: Play solo or join synchronized multiplayer co-op sessions from browser or Discord (including remote play via Cloudflare Tunnel or private Tailscale). Branch stories with multiple **Save Slots**, rewind turns cleanly, and optionally generate live SDXL scene illustrations grounded in present characters, attire, and lighting.
+### 9. Customizable Web UI, Co-Op, Save Slots, Rollback & Optional Scene Artwork
+* **What it looks like**: A customizable React 18 Web SPA (frosted Acrylic modes, opacity/text scaling, drop-in custom fonts, 12 time-of-day graded backdrops, searchable **Turn History**).
+* **How it plays**: Play solo or join synchronized multiplayer co-op sessions from your browser (including remote play via Cloudflare Tunnel or private Tailscale). Branch stories with multiple **Save Slots**, rewind turns cleanly, and optionally generate live SDXL scene illustrations grounded in present characters, attire, and lighting.
 
 ### 10. Genre-Adaptive Worlds, Narrative Pacing & 5-Language Play
 * **What it looks like**: 21 playable scenario presets paired with dedicated **Narrative Pacing** (*Concise, Balanced, Novelistic*), **Prose Style** (*Standard, Vivid, Noir, Witty, Shakespearean, Brainrot*), and instant language switching.
@@ -99,7 +99,7 @@ Hikayat is a text-based role-playing game (RPG) where an AI language model gener
 ## 🕹️ How to Play
 
 ### Character Creation & SPECIAL Stats
-1. Launch character creation using `/character create` or the web character creator modal (customizing demographics, stature, physique, and starting appearance).
+1. Open the **Character Creator** modal in the Web UI (customizing demographics, stature, physique, and starting appearance).
 2. Distribute points across the 7 core **SPECIAL** attributes:
    * **Strength (STR)**: Melee damage and inventory weight limit (+3 slots per point).
    * **Perception (PER)**: Ranged accuracy, environmental awareness, examine insight detail, and spotting clues.
@@ -108,7 +108,7 @@ Hikayat is a text-based role-playing game (RPG) where an AI language model gener
    * **Intelligence (INT)**: Magic strength, tactical options, and XP gain multiplier (+6% XP per point).
    * **Agility (AGI)**: Evasion, turn initiative, and stealth movement.
    * **Luck (LUK)**: Critical hit chances, finding rare loot, and avoiding hazards.
-3. Start the adventure with `/adventure start` on Discord or by creating a session on the Web UI across **21 scenario presets** (*Fantasy, Dark Fantasy, Isekai, Sci-Fi, Cyberpunk, Steampunk, High School Drama, Slice of Life, Nuclear Post-Apocalypse, Anomalous Incursions*, and *Anomalous High School* variants).
+3. Start the adventure by creating a session on the Web UI across **21 scenario presets** (*Fantasy, Dark Fantasy, Isekai, Sci-Fi, Cyberpunk, Steampunk, High School Drama, Slice of Life, Nuclear Post-Apocalypse, Anomalous Incursions*, and *Anomalous High School* variants).
 
 ---
 
@@ -120,7 +120,6 @@ Hikayat follows a strict 4-layer architecture (Static Data & Catalogs → Determ
 hikayat/
 ├── api/                        # Modular FastAPI delivery layer (deps.py, security.py, routes/ with adventure/, codex_phone/, auth_characters, contracts, encyclopedia, fonts, inventory_merchant, realty, settings_ws, world_events)
 ├── bin/                        # Auxiliary network & tunnel utilities (tunnel.py for Cloudflare & Tailscale)
-├── cogs/                       # Discord Bot slash command cogs & interactive views (adventure/embeds/, adventure/views/, contacts/, phone/, character, debug, factions, inventory, scenario_picker, settings)
 ├── content/                    # Static JSON catalogs (json/{campaigns,characters,locations,lore,narrative}/ incl. split characters/classes/, locations/seeds/, locations/anomalous_sites/, lore/folklore_codex/), typed Python loaders (data_paths.py, scenario_data.py, scenario_variants.py, character_data.py), and namegen/
 ├── custom_fonts/               # Drop-in user font files (.woff2, .woff, .ttf, .otf) served dynamically
 ├── data/                       # Runtime SQLite DB (data/hikayat.db), backups (data/backups/), and generated scene artwork (data/generated_images/)
@@ -155,7 +154,6 @@ hikayat/
 │   └── src/                    # Modular views, hooks/, components/{ActionPanel,Common,Modals,Phone,Sidebar/{character,codex,contacts,quests},StoryFeed}/ & 5-language locales/
 ├── DIRECTORY_MAP.md            # Domain-to-module architecture navigation index
 ├── config.py                   # Central configuration, deferred secret validation & test-mode isolation
-├── bot.py                      # Discord Bot entry point
 ├── server.py                   # FastAPI Web & WebSocket server entry point
 ├── requirements.txt            # Python dependencies
 └── .env.example                # Environment configuration template (DB_PATH=data/hikayat.db)
@@ -168,7 +166,6 @@ hikayat/
 ### 1. Prerequisites
 * Python 3.11+
 * Node.js 18+ (only needed if building the React frontend from source)
-* A Discord Bot Token ([Discord Developer Portal](https://discord.com/developers/applications)) — required only for the Discord bot; optional for Web-only play
 * An API key for any OpenAI-compatible LLM endpoint
 
 ### 2. Backend Setup
@@ -186,7 +183,7 @@ pip install -r requirements.txt
 
 # Configure environment variables
 cp .env.example .env
-# Edit .env with your LLM_API_KEY, LLM_BASE_URL, and LLM_MODEL (plus DISCORD_TOKEN if running the Discord bot)
+# Edit .env with your LLM_API_KEY, LLM_BASE_URL, and LLM_MODEL
 ```
 
 ### 3. Frontend Setup (Pre-built in `web/dist/` + `web/public/`)
@@ -199,11 +196,6 @@ cd ..
 ```
 
 ### 4. Running Hikayat
-* **Launch Discord Bot**:
-  ```bash
-  python bot.py
-  # Or on Windows: run_bot.bat
-  ```
 * **Launch Web Server**:
   ```bash
   python server.py

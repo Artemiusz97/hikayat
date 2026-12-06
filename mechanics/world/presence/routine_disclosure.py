@@ -2,7 +2,7 @@
 mechanics/world/presence/routine_disclosure.py
 
 Progressive Schedule Disclosure & Residential Fog-of-War formatting for
-world_roster / contacts NPCs across Web API, React SPA, and Discord embeds.
+world_roster / contacts NPCs across Web API and React SPA.
 
 Rules:
 - Affinity < 40 (and not Fog-of-War exempted or schedule-discovered): only

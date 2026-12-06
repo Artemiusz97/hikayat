@@ -1,6 +1,6 @@
 """Bounty archetype taxonomies, quest-type icon mappings, prompt schemas, and client seeding.
 
-Belongs here: scenario archetypes, Discord quest icon tables, prompt schema builders, and client resolvers.
+Belongs here: scenario archetypes, quest icon tables, prompt schema builders, and client resolvers.
 Does not belong here: board generation (`bounty_board.py`) or faction/commission rules (`bounty_factions.py`).
 """
 from __future__ import annotations
@@ -340,7 +340,7 @@ ANOMALOUS_FACTION_BOARD_ARCHETYPE_WEIGHTS: dict[str, list[str]] = {
     ],
 }
 
-# --------------------------------------------------------------------- Discord Quest Log Icon Mappings
+# --------------------------------------------------------------------- Quest Log Icon Mappings
 QUEST_TYPE_ICONS = {
     # Anomalous Incursions Archetypes
     "eliminate hostile anomalous entity": "👹",
@@ -497,7 +497,7 @@ def _safe_bounty_int(raw: object, default: int) -> int:
 
 
 def get_quest_type_icon(quest_type: str) -> str:
-    """Returns the thematic Discord emoji for a given quest archetype."""
+    """Returns the thematic emoji for a given quest archetype."""
     q_lower = (quest_type or "").lower()
     # Sort keys by length descending to match specific archetypes before generic sub-tokens (e.g. 'academic rescue' / 'academic' before 'rescue')
     for key in sorted(QUEST_TYPE_ICONS.keys(), key=len, reverse=True):

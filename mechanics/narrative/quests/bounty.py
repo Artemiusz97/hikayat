@@ -1,7 +1,7 @@
 """Hikayat Bounty Board & Quest Archetypes facade preserving stable `mechanics.narrative.quests.bounty` imports.
 
 Belongs here: lossless re-export barrel and submodule proxy over depth-3 `bounty_*.py` siblings.
-Does not belong here: SQLite persistence (`db/quests/`) or Discord/Web UI rendering (`cogs/`, `api/`).
+Does not belong here: SQLite persistence (`db/quests/`) or Web UI rendering (`api/`).
 """
 from __future__ import annotations
 

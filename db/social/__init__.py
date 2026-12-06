@@ -1,6 +1,6 @@
 """Social graphs, contacts/acquaintances, cooldowns, epistemic state, households, and rosters (`db.social`).
 
-Belongs here: contact/faction/household CRUD, world roster snapshots, rumor memory, and phone DM/commitment queries. Does not belong here: affinity/departure algorithms (`mechanics/social/`) or Discord/Web rendering (`cogs/`, `api/`).
+Belongs here: contact/faction/household CRUD, world roster snapshots, rumor memory, and phone DM/commitment queries. Does not belong here: affinity/departure algorithms (`mechanics/social/`) or Web rendering (`api/`).
 """
 from __future__ import annotations
 

@@ -1194,3 +1194,31 @@ def _migrate_world_edges_propagation_v65(
     )
     updated += int(cur.rowcount or 0)
     return updated
+
+
+def _migrate_web_only_v4_cleanup_v66(conn: sqlite3.Connection) -> dict[str, int]:
+    """Idempotently drop Discord-era tables (`discord_users`, `session_locks`) and columns (`channel_id`, `choices_style`, `combat_ui_style`)."""
+    stats = {"tables_dropped": 0, "columns_dropped": 0}
+    for tbl in ("discord_users", "session_locks"):
+        exists = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=? LIMIT 1",
+            (tbl,),
+        ).fetchone()
+        conn.execute(f"DROP TABLE IF EXISTS {tbl}")
+        if exists is not None:
+            stats["tables_dropped"] += 1
+
+    drop_cols_by_table = {
+        "sessions": ("channel_id", "choices_style", "combat_ui_style"),
+        "user_settings": ("choices_style", "combat_ui_style"),
+    }
+    for tbl, drop_cols in drop_cols_by_table.items():
+        cols = {
+            (r["name"] if isinstance(r, sqlite3.Row) else r[1])
+            for r in conn.execute(f"PRAGMA table_info({tbl})").fetchall()
+        }
+        for col in drop_cols:
+            if col in cols:
+                conn.execute(f"ALTER TABLE {tbl} DROP COLUMN {col}")
+                stats["columns_dropped"] += 1
+    return stats

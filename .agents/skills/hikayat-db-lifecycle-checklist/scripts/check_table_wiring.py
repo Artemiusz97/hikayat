@@ -29,8 +29,7 @@ CREATE_TABLE_RE = re.compile(
 
 
 def _extract_schema_tables() -> Set[str]:
-    ddl = f"{db_schema.SCHEMA}\n{db_schema.CREATE_SESSION_LOCKS_TABLE}"
-    return {m.group(1) for m in CREATE_TABLE_RE.finditer(ddl)}
+    return {m.group(1) for m in CREATE_TABLE_RE.finditer(db_schema.SCHEMA)}
 
 
 def _extract_save_hook_registries() -> Dict[str, Set[str]]:

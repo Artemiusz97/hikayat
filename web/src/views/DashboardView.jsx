@@ -18,6 +18,7 @@ import LanguageSwitcher from '../components/Common/LanguageSwitcher';
 import ThemeSwitcher from '../components/Common/ThemeSwitcher';
 import AcrylicModeSwitcher from '../components/Common/AcrylicModeSwitcher';
 import HikayatLogoIcon from '../components/Common/HikayatLogoIcon';
+import GuestNudgeBanner from '../components/Common/GuestNudgeBanner';
 import ConfirmDialog from '../components/Common/ConfirmDialog';
 import { AcrylicPanel, LazyMount, MotionButton } from '../components/Common/MotionPrimitives';
 import {
@@ -32,11 +33,29 @@ const SettingsModal = lazy(() => import('../components/Modals/SettingsModal'));
 const CharacterCreatorModal = lazy(() => import('../components/Modals/CharacterCreatorModal'));
 const EmbarkationModal = lazy(() => import('../components/Modals/EmbarkationModal'));
 
+const formatJoinError = (err, t) => {
+  if (!err) return null;
+  const status = Number(err?.status || 0);
+  const rawMsg = String(err?.message || '').trim();
+  if (status === 400 || /already full/i.test(rawMsg)) {
+    return t('coop.join_error_full', 'This adventure session is already full.');
+  }
+  if (status === 404) {
+    return t('coop.join_error_invalid', 'This invite link or code is invalid or no longer active.');
+  }
+  if (status === 403) {
+    return rawMsg || t('coop.join_error_forbidden', 'Cannot join this adventure session.');
+  }
+  return rawMsg || t('coop.join_error_generic', 'Could not join adventure.');
+};
+
 const DashboardView = ({
   user,
   character,
   characters,
+  characterLoaded = true,
   logout,
+  authActions = null,
   createCharacter,
   switchCharacter,
   deleteCharacter,
@@ -50,6 +69,13 @@ const DashboardView = ({
   refreshCharacter,
   actionError,
   clearActionError,
+  pendingJoinCode = null,
+  clearPendingJoin = null,
+  joiningPendingInvite = false,
+  joinError = null,
+  clearJoinError = null,
+  sessionNotice = null,
+  clearSessionNotice = null,
   onSessionLoaded,
 }) => {
   const { t, i18n } = useTranslation();
@@ -57,7 +83,14 @@ const DashboardView = ({
   const [creatorOpen, setCreatorOpen] = useState(false);
   const [embarkOpen, setEmbarkOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState('preferences');
   const [activeSubModal, setActiveSubModal] = useState(null); // null | 'adventures' | 'characters' | 'multiplayer'
+  const autoOpenedCreatorForCodeRef = useRef(null);
+
+  const openSettings = (tab = 'preferences') => {
+    setSettingsInitialTab(tab);
+    setSettingsModalOpen(true);
+  };
 
   const [scenarios, setScenarios] = useState([]);
   const [availableTags, setAvailableTags] = useState([]);
@@ -229,6 +262,18 @@ const DashboardView = ({
     };
   }, [fetchSaves, fetchCharacterSessions, character?.id]);
 
+  useEffect(() => {
+    if (
+      pendingJoinCode &&
+      characterLoaded &&
+      !character &&
+      autoOpenedCreatorForCodeRef.current !== pendingJoinCode
+    ) {
+      autoOpenedCreatorForCodeRef.current = pendingJoinCode;
+      setCreatorOpen(true);
+    }
+  }, [pendingJoinCode, characterLoaded, character]);
+
   const handleEmbark = async (config) => {
     const rawScen = config?.scenario;
     const safeScen =
@@ -243,7 +288,8 @@ const DashboardView = ({
         ...config,
         scenario: safeScen,
         tags: config.tags,
-        capacity: 4,
+        capacity: config.mode === 'solo' ? 1 : 4,
+        is_public: config.mode !== 'solo' ? Boolean(config.is_public) : false,
         slot: config.slot || selectedSlot || 1,
         character_id: character?.id,
       });
@@ -252,6 +298,16 @@ const DashboardView = ({
       }
     } catch (err) {
       console.error('Failed to embark from dashboard:', err);
+    }
+  };
+
+  const handleJoinSession = async (code) => {
+    setDashboardError(null);
+    if (clearJoinError) clearJoinError();
+    try {
+      await joinSession(code);
+    } catch (err) {
+      setDashboardError(formatJoinError(err, t));
     }
   };
 
@@ -412,6 +468,14 @@ const DashboardView = ({
     primaryResumeSlot?.scenario ||
     '';
 
+  const displayedError = actionError || dashboardError || formatJoinError(joinError, t);
+  const displayedNotice = sessionNotice
+    ? sessionNotice.type === 'kicked'
+      ? sessionNotice.message ||
+        t('coop.kicked_notice', 'You were removed from the co-op session by the host.')
+      : sessionNotice.message || t('coop.left_notice', 'You left the co-op adventure.')
+    : null;
+
   return (
     <div className="h-full w-full overflow-y-auto overflow-x-clip custom-scrollbar text-gray-100 font-sans relative flex flex-col items-center px-4 py-16">
       {/* Top-right floating acrylic utility pill */}
@@ -428,7 +492,7 @@ const DashboardView = ({
 
       {/* Centered Title + Vertical Main Menu Stack */}
       <main className="my-auto w-full max-w-[26rem] flex flex-col items-center min-w-0">
-        {(actionError || dashboardError) && (
+        {displayedError && (
           <div
             role="alert"
             className="w-full mb-3 hk-acrylic-pill border-red-500/50 bg-red-950/75 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-red-200"
@@ -437,13 +501,14 @@ const DashboardView = ({
               <span className="text-red-400 font-bold shrink-0">
                 {t('common.error', 'Error')}:
               </span>
-              <span className="break-words min-w-0">{actionError || dashboardError}</span>
+              <span className="break-words min-w-0">{displayedError}</span>
             </div>
-            {(clearActionError || dashboardError) && (
+            {(clearActionError || dashboardError || clearJoinError) && (
               <MotionButton
                 onClick={() => {
                   setDashboardError(null);
                   if (clearActionError) clearActionError();
+                  if (clearJoinError) clearJoinError();
                 }}
                 aria-label={t('common.close', 'Close')}
                 className="hk-icon-btn h-7 min-w-7 text-gray-300 hover:text-white shrink-0"
@@ -453,6 +518,78 @@ const DashboardView = ({
             )}
           </div>
         )}
+
+        {displayedNotice && (
+          <div
+            role="status"
+            className="w-full mb-3 hk-acrylic-pill border-amber-500/45 bg-amber-950/60 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-amber-100"
+          >
+            <span className="break-words min-w-0">{displayedNotice}</span>
+            {clearSessionNotice && (
+              <MotionButton
+                onClick={clearSessionNotice}
+                aria-label={t('common.close', 'Close')}
+                className="hk-icon-btn h-7 min-w-7 text-amber-200 hover:text-white shrink-0"
+              >
+                <X size={14} />
+              </MotionButton>
+            )}
+          </div>
+        )}
+
+        {pendingJoinCode && joiningPendingInvite && (
+          <div
+            role="status"
+            className="w-full mb-3 hk-acrylic-pill border-fantasy-accent/45 bg-fantasy-accent/15 px-3.5 py-2.5 flex items-center gap-2 text-xs text-fantasy-accent"
+          >
+            <Globe size={14} className="shrink-0 animate-pulse" />
+            <span className="break-words min-w-0">
+              {t('coop.pending_join_joining', {
+                code: pendingJoinCode,
+                defaultValue: `Joining co-op adventure (${pendingJoinCode})...`,
+              })}
+            </span>
+          </div>
+        )}
+
+        {pendingJoinCode && !joiningPendingInvite && characterLoaded && !character && (
+          <div
+            role="status"
+            className="w-full mb-3 hk-acrylic-pill border-fantasy-accent/45 bg-fantasy-accent/15 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-gray-100"
+          >
+            <div className="min-w-0 flex-1">
+              <span className="break-words text-fantasy-accent font-medium">
+                {t('coop.pending_join_banner', {
+                  code: pendingJoinCode,
+                  defaultValue: `Co-op invite (${pendingJoinCode}) ready — create a character to join automatically.`,
+                })}
+              </span>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              <MotionButton
+                onClick={() => setCreatorOpen(true)}
+                className="px-2.5 py-1 rounded-lg bg-fantasy-accent text-black font-bold text-[11px] hover:bg-amber-400 transition-colors"
+              >
+                {t('coop.pending_join_create_cta', 'Create Character')}
+              </MotionButton>
+              {clearPendingJoin && (
+                <MotionButton
+                  onClick={clearPendingJoin}
+                  aria-label={t('common.close', 'Close')}
+                  className="hk-icon-btn h-7 min-w-7 text-gray-300 hover:text-white"
+                >
+                  <X size={14} />
+                </MotionButton>
+              )}
+            </div>
+          </div>
+        )}
+
+        <GuestNudgeBanner
+          user={user}
+          onOpenAccountSettings={() => openSettings('account')}
+          className="w-full mb-3"
+        />
 
         {/* 1. Floating Acrylic Title Card */}
         <AcrylicPanel
@@ -620,7 +757,7 @@ const DashboardView = ({
           <div className="hk-divider my-1.5" />
 
           <MotionButton
-            onClick={() => setSettingsModalOpen(true)}
+            onClick={() => openSettings('preferences')}
             className="hk-flat-row w-full justify-between text-left text-gray-200"
           >
             <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -685,7 +822,7 @@ const DashboardView = ({
         joinCode={joinCode}
         setJoinCode={setJoinCode}
         onRefreshLobbies={fetchLobbies}
-        onJoinSession={joinSession}
+        onJoinSession={handleJoinSession}
       />
 
       <LazyMount open={creatorOpen}>
@@ -714,6 +851,8 @@ const DashboardView = ({
           onClose={() => setSettingsModalOpen(false)}
           settingsHook={settings}
           user={user}
+          initialTab={settingsInitialTab}
+          authActions={authActions}
         />
       </LazyMount>
 

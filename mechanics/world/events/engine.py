@@ -724,7 +724,7 @@ def build_client_world_pulse_payload(
     scen_key: str = "",
     snapshot: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Builds safe omnichannel World Pulse payload (NEVER leaking undiscovered rumors over HTTP/WS/Discord)."""
+    """Builds safe World Pulse payload (NEVER leaking undiscovered rumors over HTTP/WS)."""
     if not session_id:
         return {
             "session_id": 0,

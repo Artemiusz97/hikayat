@@ -1,6 +1,6 @@
 """Layer-2 save slot validation helper for campaign checkpoints.
 
-Belongs here: pure save slot name sanitization/validation (`validate_slot_name`). Does not belong here: Discord embeds/views (`cogs/adventure/views/saves.py`) or SQLite persistence (`db/sessions/saves.py`).
+Belongs here: pure save slot name sanitization/validation (`validate_slot_name`). Does not belong here: API routes (`api/`) or SQLite persistence (`db/sessions/saves.py`).
 """
 from __future__ import annotations
 
