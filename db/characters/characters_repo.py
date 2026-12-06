@@ -1464,105 +1464,18 @@ def update_character_stats(
     )
 
 
-def save_discord_user(user_id: int, username: str = "", display_name: str = "") -> bool:
-    if not user_id:
-        return False
-    with get_conn() as conn:
-        conn.execute(
-            """INSERT INTO discord_users (user_id, username, display_name, updated_at)
-               VALUES (?, ?, ?, ?)
-               ON CONFLICT(user_id) DO UPDATE SET
-               username=COALESCE(NULLIF(excluded.username, ''), discord_users.username),
-               display_name=COALESCE(NULLIF(excluded.display_name, ''), discord_users.display_name),
-               updated_at=excluded.updated_at""",
-            (int(user_id), (username or "").strip(), (display_name or "").strip(), time.time())
-        )
-    return True
-
-
-def find_user_id_by_name(query: str) -> Optional[int]:
-    if not query:
-        return None
-    q = str(query).strip()
-    if not q:
-        return None
-    if q.startswith("<@") and q.endswith(">"):
-        digits = "".join(ch for ch in q if ch.isdigit())
-        if digits:
-            return resolve_canonical_user_id(int(digits))
-    clean_q = q.lstrip("@").strip()
-    with get_conn() as conn:
-        # 1. Exact or case-insensitive match in discord_users
-        row = conn.execute(
-            "SELECT user_id FROM discord_users WHERE LOWER(username) = LOWER(?) OR LOWER(display_name) = LOWER(?) OR LOWER(username) = LOWER(?) OR LOWER(display_name) = LOWER(?) LIMIT 1",
-            (q, q, clean_q, clean_q)
-        ).fetchone()
-        if row:
-            return row["user_id"]
-        # 2. Check characters table for character name
-        char_row = conn.execute(
-            "SELECT user_id FROM characters WHERE LOWER(name) = LOWER(?) OR LOWER(name) = LOWER(?) LIMIT 1",
-            (q, clean_q)
-        ).fetchone()
-        if char_row:
-            return char_row["user_id"]
-    return None
+def delete_character_by_id(user_id: int, character_id: int) -> bool:
+    return delete_character(user_id, character_id)
 
 
 def resolve_canonical_user_id(user_id: Any) -> int:
-    """Resolves a user_id (even if precision-truncated by JS IEEE-754 float rounding)
-    to the exact canonical user_id present in the database.
-    """
-    if not user_id:
+    """Normalizes a user_id to its canonical integer (0 if missing/invalid)."""
+    if isinstance(user_id, bool) or not user_id:
         return 0
     try:
-        raw_id = int(str(user_id).strip())
+        return int(str(user_id).strip())
     except (ValueError, TypeError):
         return 0
-
-    cache_key = ("canonical_user_id", raw_id)
-    hit, cached = uow_cache_get(cache_key)
-    if hit:
-        return cached
-
-    resolved_uid = raw_id
-    with get_conn() as conn:
-        # 1. Exact match in characters or discord_users
-        row = conn.execute("SELECT user_id FROM characters WHERE user_id = ? LIMIT 1", (raw_id,)).fetchone()
-        if row:
-            resolved_uid = row["user_id"]
-        else:
-            row_du = conn.execute("SELECT user_id FROM discord_users WHERE user_id = ? LIMIT 1", (raw_id,)).fetchone()
-            if row_du:
-                resolved_uid = row_du["user_id"]
-            elif raw_id > 10**16:
-                # 2. Check if within float precision rounding window (±128 for 64-bit float around 10^17 - 10^19)
-                near_row = conn.execute(
-                    "SELECT user_id FROM characters WHERE user_id BETWEEN ? AND ? LIMIT 1",
-                    (raw_id - 128, raw_id + 128)
-                ).fetchone()
-                if near_row:
-                    resolved_uid = near_row["user_id"]
-                else:
-                    near_du = conn.execute(
-                        "SELECT user_id FROM discord_users WHERE user_id BETWEEN ? AND ? LIMIT 1",
-                        (raw_id - 128, raw_id + 128)
-                    ).fetchone()
-                    if near_du:
-                        resolved_uid = near_du["user_id"]
-    uow_cache_set(cache_key, resolved_uid)
-    return resolved_uid
-
-
-def get_discord_user(user_id: int) -> Optional[dict]:
-    user_id = resolve_canonical_user_id(user_id)
-    with get_conn() as conn:
-        row = conn.execute("SELECT * FROM discord_users WHERE user_id = ? LIMIT 1", (int(user_id),)).fetchone()
-        return dict(row) if row else None
-
-
-def delete_character_by_id(user_id: int, character_id: int) -> bool:
-    return delete_character(user_id, character_id)
 
 
 def get_character_3axis(
@@ -1685,50 +1598,10 @@ def batch_load_party_characters(
         return {}
     loaded: dict[int, dict[str, Any]] = {}
     unique_raw_uids = list(dict.fromkeys(raw_uids))
-    raw_uids_json = json.dumps(unique_raw_uids)
 
     with get_conn() as conn:
-        exact_char_uids = {
-            int(r["user_id"])
-            for r in conn.execute(
-                "SELECT DISTINCT user_id FROM characters WHERE user_id IN (SELECT value FROM json_each(?))",
-                (raw_uids_json,),
-            ).fetchall()
-        }
-        unresolved = [u for u in unique_raw_uids if u not in exact_char_uids]
-        exact_discord_uids: set[int] = set()
-        if unresolved:
-            exact_discord_uids = {
-                int(r["user_id"])
-                for r in conn.execute(
-                    "SELECT user_id FROM discord_users WHERE user_id IN (SELECT value FROM json_each(?))",
-                    (json.dumps(unresolved),),
-                ).fetchall()
-            }
-
-        req_to_canon: dict[int, int] = {}
-        for u in unique_raw_uids:
-            if u in exact_char_uids or u in exact_discord_uids:
-                req_to_canon[u] = u
-                continue
-            resolved = u
-            if u > 10**16:
-                near_row = conn.execute(
-                    "SELECT user_id FROM characters WHERE user_id BETWEEN ? AND ? LIMIT 1",
-                    (u - 128, u + 128),
-                ).fetchone()
-                if near_row:
-                    resolved = int(near_row["user_id"])
-                else:
-                    near_du = conn.execute(
-                        "SELECT user_id FROM discord_users WHERE user_id BETWEEN ? AND ? LIMIT 1",
-                        (u - 128, u + 128),
-                    ).fetchone()
-                    if near_du:
-                        resolved = int(near_du["user_id"])
-            req_to_canon[u] = resolved
-
-        canon_uids = list(dict.fromkeys(req_to_canon.values()))
+        req_to_canon: dict[int, int] = {u: u for u in unique_raw_uids}
+        canon_uids = list(unique_raw_uids)
         uids_json = json.dumps(canon_uids)
 
         sess_char_id = -1

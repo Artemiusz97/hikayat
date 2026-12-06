@@ -1,14 +1,15 @@
 from __future__ import annotations
 
-import random
-from typing import Optional
-from fastapi import APIRouter, HTTPException, Request
+import hmac
+import os
+from typing import Any, Optional
+from fastapi import APIRouter, Body, HTTPException, Request
 from ..security import (
-    extract_actor_token,
-    is_strict_auth_context,
-    is_trusted_tailscale_request,
+    check_auth_rate_limit,
+    is_local_or_tailscale_origin,
+    is_share_mode_active,
     issue_actor_token,
-    verify_actor_token,
+    require_authenticated_user,
     verify_user_access,
 )
 
@@ -18,11 +19,17 @@ from content import scenario_data
 from content import scenario_variants
 from content import character_data as cd
 from ..deps import (
+    ChangePasswordRequest,
+    DeleteAccountRequest,
+    LoginAuthRequest,
+    ProfileUpdateRequest,
+    RegisterAuthRequest,
+    UpgradeGuestRequest,
     distributed_adventure_lock,
     distributed_user_lock,
     logger,
+    manager,
     GuestAuthRequest,
-    DiscordAuthRequest,
     CharacterCreateRequest,
     PreviewGearRequest,
     RegenerateGearRequest,
@@ -422,73 +429,238 @@ def _build_starting_weapon_effect(weapon_name: str, weapon_desc: str, scen_key: 
 router = APIRouter()
 
 
-@router.post("/api/auth/guest")
-async def auth_guest(req: GuestAuthRequest):
-    """Generates a random unique guest user_id for instant browser play."""
-    guest_id = random.randint(900_000_000_000_000_000, 999_000_000_000_000_000)
-    raw_name = (req.display_name or req.guest_name or "").strip()
-    name = (
-        raw_name
-        if (raw_name and raw_name != "Adventurer")
-        else f"Guest-{str(guest_id)[-4:]}"
-    )
-    return {
-        "user_id": int(guest_id),
-        "user_id_str": str(guest_id),
-        "username": name,
-        "display_name": name,
-        "auth_token": issue_actor_token(int(guest_id)),
-        "is_guest": True
-    }
+_INVITE_CODE_ERR = "Invalid or missing server invite code."
 
 
-@router.post("/api/auth/discord")
-async def auth_discord(req: DiscordAuthRequest, request: Request = None):
-    """Authenticates or resolves a Discord User ID / Username to load existing Discord characters."""
-    val = (req.user_id_or_name or req.discord_id or "").strip()
-    if not val:
-        raise HTTPException(status_code=400, detail="Discord User ID or username is required")
+def _validate_username(username: Any) -> str:
+    clean = str(username or "").strip()
+    if len(clean) < 2 or len(clean) > 32:
+        raise HTTPException(status_code=400, detail="Username must be between 2 and 32 characters.")
+    if any(ch.isspace() or ord(ch) < 32 for ch in clean):
+        raise HTTPException(status_code=400, detail="Username cannot contain whitespace or control characters.")
+    return clean
 
-    clean_digits = "".join(ch for ch in val if ch.isdigit())
-    resolved_id = None
-    if val.isdigit() or (val.startswith("<@") and clean_digits and len(clean_digits) >= 15):
-        raw_num = int(clean_digits)
-        resolved_id = await adb(db.resolve_canonical_user_id, raw_num)
-    else:
-        resolved_id = await adb(db.find_user_id_by_name, val)
-        if not resolved_id and clean_digits and len(clean_digits) >= 15:
-            resolved_id = await adb(db.resolve_canonical_user_id, int(clean_digits))
 
-    if not resolved_id:
-        if clean_digits and len(clean_digits) >= 6:
-            resolved_id = int(clean_digits)
-        else:
-            resolved_id = abs(hash(val)) % (10**18)
+def _validate_password(password: Any) -> str:
+    raw = password if isinstance(password, str) else ""
+    if len(raw) < 4 or len(raw) > 256:
+        raise HTTPException(status_code=400, detail="Password must be between 4 and 256 characters.")
+    return raw
 
-    user_id = resolved_id
-    if is_strict_auth_context(request) and not is_trusted_tailscale_request(request):
-        existing_tok = extract_actor_token(request)
-        if not verify_actor_token(existing_tok, int(user_id)):
-            raise HTTPException(
-                status_code=403,
-                detail="Unverified Discord ID sign-in is disabled on shared/public servers. Please continue as Guest.",
-            )
-    char = await adb(db.get_character, user_id)
-    discord_user = await adb(db.get_discord_user, user_id)
 
-    username = (discord_user.get("username") if discord_user else None) or (char["name"] if char else val)
-    display_name = (discord_user.get("display_name") if discord_user else None) or (char["name"] if char else val)
+def _check_server_invite_code(invite_code: Optional[str]) -> None:
+    expected = (os.getenv("HIKAYAT_INVITE_CODE") or "").strip()
+    if not expected:
+        return
+    provided = str(invite_code or "").strip()
+    if not provided or not hmac.compare_digest(provided, expected):
+        raise HTTPException(status_code=403, detail=_INVITE_CODE_ERR)
 
-    return {
-        "user_id": int(user_id),
-        "user_id_str": str(user_id),
-        "username": username,
-        "display_name": display_name,
+
+def _format_auth_user(
+    user_row: dict[str, Any],
+    *,
+    char: Optional[dict[str, Any]] = None,
+    include_token: bool = False,
+) -> dict[str, Any]:
+    uid = int(user_row["id"])
+    tok_ver = int(user_row.get("token_version") or 1)
+    is_guest = bool(int(user_row.get("is_guest") or 0))
+    is_admin = bool(int(user_row.get("is_admin") or 0)) and not is_guest
+    payload: dict[str, Any] = {
+        "user_id": uid,
+        "user_id_str": str(uid),
+        "username": user_row.get("username") or user_row.get("display_name") or f"Guest-{uid}",
+        "display_name": user_row.get("display_name") or user_row.get("username") or f"Guest-{uid}",
+        "is_guest": is_guest,
+        "is_admin": is_admin,
+        "token_version": tok_ver,
         "has_character": char is not None,
         "character_name": char["name"] if char else None,
-        "auth_token": issue_actor_token(int(user_id)),
-        "is_guest": False
     }
+    if include_token:
+        payload["auth_token"] = issue_actor_token(uid, token_version=tok_ver)
+    return payload
+
+
+@router.get("/api/auth/config")
+async def get_auth_config():
+    """Return server authentication capabilities (`invite_required`, `is_share_mode`)."""
+    expected_invite = (os.getenv("HIKAYAT_INVITE_CODE") or "").strip()
+    return {
+        "invite_required": bool(expected_invite),
+        "is_share_mode": is_share_mode_active(),
+    }
+
+
+@router.post("/api/auth/register")
+async def auth_register(req: RegisterAuthRequest, request: Request = None):
+    """Register a new local web account with scrypt password hashing."""
+    check_auth_rate_limit(request, bucket="register", limit=10, window_seconds=60.0)
+    clean_username = _validate_username(req.username)
+    clean_password = _validate_password(req.password)
+    clean_display = str(req.display_name or "").strip() or clean_username
+    if len(clean_display) > 64:
+        raise HTTPException(status_code=400, detail="Display name must be at most 64 characters.")
+    _check_server_invite_code(req.invite_code)
+    allow_auto_admin = is_local_or_tailscale_origin(request)
+    try:
+        user_row = await adb(
+            db.create_user,
+            clean_username,
+            clean_password,
+            display_name=clean_display,
+            auto_admin_if_first=allow_auto_admin,
+        )
+    except ValueError as exc:
+        msg = str(exc)
+        status = 409 if "already taken" in msg.lower() else 400
+        raise HTTPException(status_code=status, detail=msg) from exc
+    return _format_auth_user(user_row, include_token=True)
+
+
+@router.post("/api/auth/login")
+async def auth_login(req: LoginAuthRequest, request: Request = None):
+    """Authenticate an existing registered local user and return a signed actor token."""
+    check_auth_rate_limit(request, bucket="login", limit=15, window_seconds=60.0)
+    clean_username = str(req.username or "").strip()
+    raw_password = req.password if isinstance(req.password, str) else ""
+    if not clean_username or not raw_password:
+        raise HTTPException(status_code=400, detail="Username and password are required.")
+    user_row = await adb(db.get_user_by_username, clean_username)
+    if (
+        user_row is None
+        or int(user_row.get("is_guest") or 0) != 0
+        or not await adb(db.verify_password, raw_password, str(user_row.get("password_hash") or ""))
+    ):
+        raise HTTPException(status_code=401, detail="Invalid username or password.")
+    uid = int(user_row["id"])
+    char = await adb(db.get_character, uid)
+    return _format_auth_user(user_row, char=char, include_token=True)
+
+
+@router.post("/api/auth/guest")
+async def auth_guest(req: Optional[GuestAuthRequest] = Body(default=None), request: Request = None):
+    """Create a persistent guest `users` row for instant browser play."""
+    check_auth_rate_limit(request, bucket="guest", limit=30, window_seconds=60.0)
+    raw_name = ((req.display_name or req.guest_name or "").strip()) if req is not None else ""
+    user_row = await adb(db.create_guest_user, raw_name)
+    return _format_auth_user(user_row, include_token=True)
+
+
+@router.get("/api/auth/me")
+async def auth_me(request: Request = None):
+    """Return the authenticated user's profile and active character metadata."""
+    user_row = await require_authenticated_user(request)
+    uid = int(user_row["id"])
+    char = await adb(db.get_character, uid)
+    return _format_auth_user(user_row, char=char, include_token=False)
+
+
+@router.post("/api/auth/upgrade-guest")
+async def auth_upgrade_guest(req: UpgradeGuestRequest, request: Request = None):
+    """Atomically promote a signed-in guest account to a full password-protected account."""
+    check_auth_rate_limit(request, bucket="upgrade_guest", limit=15, window_seconds=60.0)
+    user_row = await require_authenticated_user(request)
+    uid = int(user_row["id"])
+    if req.user_id is not None and int(req.user_id) != uid:
+        raise HTTPException(status_code=403, detail="Cannot upgrade another user's account.")
+    if int(user_row.get("is_guest") or 0) != 1:
+        raise HTTPException(status_code=400, detail="Only guest accounts can be upgraded.")
+    _check_server_invite_code(req.invite_code)
+    clean_username = _validate_username(req.username)
+    clean_password = _validate_password(req.password)
+    clean_display = (
+        str(req.display_name).strip()
+        if req.display_name is not None and str(req.display_name).strip()
+        else None
+    )
+    if clean_display is not None and len(clean_display) > 64:
+        raise HTTPException(status_code=400, detail="Display name must be at most 64 characters.")
+    allow_auto_admin = is_local_or_tailscale_origin(request)
+    try:
+        upgraded = await adb(
+            db.upgrade_guest_user,
+            uid,
+            clean_username,
+            clean_password,
+            display_name=clean_display,
+            auto_admin_if_first=allow_auto_admin,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        msg = str(exc)
+        status = 409 if "already taken" in msg.lower() else 400
+        raise HTTPException(status_code=status, detail=msg) from exc
+    char = await adb(db.get_character, uid)
+    return {"success": True, **_format_auth_user(upgraded, char=char, include_token=True)}
+
+
+@router.patch("/api/auth/profile")
+async def auth_update_profile(req: ProfileUpdateRequest, request: Request = None):
+    """Update the authenticated user's display name."""
+    user_row = await require_authenticated_user(request)
+    uid = int(user_row["id"])
+    clean_display = str(req.display_name or "").strip()
+    if not clean_display or len(clean_display) > 64:
+        raise HTTPException(status_code=400, detail="Display name must be between 1 and 64 characters.")
+    updated = await adb(db.update_user_display_name, uid, clean_display)
+    if updated is None:
+        raise HTTPException(status_code=404, detail="User not found.")
+    char = await adb(db.get_character, uid)
+    return {"success": True, **_format_auth_user(updated, char=char, include_token=False)}
+
+
+@router.post("/api/auth/change-password")
+async def auth_change_password(req: ChangePasswordRequest, request: Request = None):
+    """Verify current password, rotate password hash + `token_version`, and return a fresh token."""
+    check_auth_rate_limit(request, bucket="change_password", limit=15, window_seconds=60.0)
+    user_row = await require_authenticated_user(request)
+    uid = int(user_row["id"])
+    if int(user_row.get("is_guest") or 0) != 0:
+        raise HTTPException(status_code=400, detail="Guest accounts must upgrade before changing password.")
+    if not await adb(db.verify_password, req.current_password, str(user_row.get("password_hash") or "")):
+        raise HTTPException(status_code=401, detail="Current password is incorrect.")
+    clean_new = _validate_password(req.new_password)
+    updated = await adb(db.update_user_password, uid, clean_new)
+    if updated is None:
+        raise HTTPException(status_code=404, detail="User not found.")
+    char = await adb(db.get_character, uid)
+    return {"success": True, **_format_auth_user(updated, char=char, include_token=True)}
+
+
+@router.delete("/api/auth/account")
+async def auth_delete_account(
+    req: Optional[DeleteAccountRequest] = Body(default=None),
+    request: Request = None,
+):
+    """Delete the authenticated user account and all personal records permanently."""
+    check_auth_rate_limit(request, bucket="delete_account", limit=15, window_seconds=60.0)
+    user_row = await require_authenticated_user(request)
+    uid = int(user_row["id"])
+    is_guest = int(user_row.get("is_guest") or 0) != 0
+    if not is_guest:
+        pw = req.password if req is not None else None
+        if not isinstance(pw, str) or not await adb(db.verify_password, pw, str(user_row.get("password_hash") or "")):
+            raise HTTPException(status_code=401, detail="Valid password is required to delete your account.")
+
+    session_ids = await adb(db.get_user_session_ids, uid)
+    async with distributed_adventure_lock(uid, session_ids):
+        result = await adb(db.delete_user_account, uid)
+
+    for sid in session_ids:
+        await manager.disconnect_user(
+            sid,
+            uid,
+            event_type="ACCOUNT_DELETED",
+            reason="Account deleted.",
+            close_code=1000,
+        )
+    for sid in result.get("transferred_sessions", {}):
+        await manager.broadcast_presence(sid)
+
+    return {"success": True, **result}
 
 
 async def _resolve_request_ui_lang(lang: Optional[str] = None, user_id: Optional[int] = None) -> str:

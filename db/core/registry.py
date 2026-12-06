@@ -57,12 +57,12 @@ GLOBAL_TABLES: frozenset[str] = frozenset({
     "characters",
     "inventory",
     "user_settings",
-    "discord_users",
+    "users",
+    "server_meta",
     "procedural_spells",
     "adventure_saves",
     "user_folklore_codex",
     "user_patron_compendium",
-    "session_locks",
     "schema_migrations",
 })
 

@@ -203,6 +203,8 @@ def _enrich_session_for_client_body(
 
     session = dict(session)
     session.pop("prompt_epoch", None)
+    session["invite_code"] = str(session.get("invite_code") or "")
+    session["is_public"] = bool(session.get("is_public"))
     uid = user_id or session.get("host_user_id") or 0
 
     from mechanics.combat import is_in_combat

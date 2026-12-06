@@ -109,6 +109,70 @@ class ConnectionManager:
             if not self.active_connections[clean_sid]:
                 del self.active_connections[clean_sid]
 
+    async def disconnect_user(
+        self,
+        session_id: int,
+        user_id: int,
+        *,
+        event_type: str = "KICKED",
+        reason: str = "Removed from session by host.",
+        close_code: int = 4003,
+    ) -> int:
+        """Send a terminal frame to all sockets owned by `user_id` in `session_id` and close them."""
+        try:
+            clean_sid = int(session_id)
+        except (ValueError, TypeError):
+            clean_sid = session_id
+        target_uid = int(user_id)
+        conns = self.active_connections.get(clean_sid)
+        if conns is None and isinstance(clean_sid, int):
+            conns = self.active_connections.get(str(clean_sid))
+        if not conns:
+            return 0
+
+        kept: List[Dict[str, Any]] = []
+        removed: List[Dict[str, Any]] = []
+        for entry in conns:
+            try:
+                entry_uid = int(entry.get("user_id"))
+            except (TypeError, ValueError):
+                entry_uid = None
+            if entry_uid == target_uid:
+                removed.append(entry)
+            else:
+                kept.append(entry)
+
+        if kept:
+            self.active_connections[clean_sid] = kept
+        else:
+            self.active_connections.pop(clean_sid, None)
+            if isinstance(clean_sid, int):
+                self.active_connections.pop(str(clean_sid), None)
+
+        payload = _to_json_safe(
+            {
+                "type": event_type,
+                "session_id": clean_sid,
+                "user_id": target_uid,
+                "reason": reason,
+            }
+        )
+        for entry in removed:
+            ws = entry.get("ws")
+            if ws is None:
+                continue
+            lock = entry.setdefault("lock", asyncio.Lock())
+            async with lock:
+                try:
+                    await ws.send_json(payload)
+                except Exception:
+                    pass
+                try:
+                    await ws.close(code=int(close_code))
+                except Exception:
+                    pass
+        return len(removed)
+
     async def broadcast_presence(self, session_id: int):
         try:
             clean_sid = int(session_id)
@@ -425,9 +489,37 @@ class GuestAuthRequest(BaseModel):
     display_name: Optional[str] = None
 
 
-class DiscordAuthRequest(BaseModel):
-    user_id_or_name: Optional[str] = None
-    discord_id: Optional[str] = None
+class RegisterAuthRequest(BaseModel):
+    username: str
+    password: str
+    display_name: Optional[str] = None
+    invite_code: Optional[str] = None
+
+
+class LoginAuthRequest(BaseModel):
+    username: str
+    password: str
+
+
+class UpgradeGuestRequest(BaseModel):
+    username: str
+    password: str
+    display_name: Optional[str] = None
+    invite_code: Optional[str] = None
+    user_id: Optional[int] = None
+
+
+class ProfileUpdateRequest(BaseModel):
+    display_name: str
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str
+
+
+class DeleteAccountRequest(BaseModel):
+    password: Optional[str] = None
 
 
 class CharacterCreateRequest(BaseModel):
@@ -546,7 +638,21 @@ class ItemUseRequest(BaseModel):
 
 class JoinAdventureRequest(BaseModel):
     user_id: int
-    join_code: str
+    join_code: Optional[str] = None
+    invite_code: Optional[str] = None
+
+
+class RegenerateInviteRequest(BaseModel):
+    user_id: Optional[int] = None
+
+
+class KickMemberRequest(BaseModel):
+    user_id: Optional[int] = None
+    target_user_id: int
+
+
+class LeaveSessionRequest(BaseModel):
+    user_id: Optional[int] = None
 
 
 class StartAdventureRequest(BaseModel):
@@ -588,6 +694,7 @@ class StartAdventureRequest(BaseModel):
     slot: Optional[int] = 1
     character_id: Optional[int] = None
     async_start: Optional[bool] = False
+    is_public: Optional[bool] = None
 
     @field_validator("scenario", mode="before")
     @classmethod
@@ -726,13 +833,11 @@ class SettingsUpdateRequest(BaseModel):
     narrative_pacing: Optional[str] = None
     dialogue_mode: Optional[str] = None
     image_gen_enabled: Optional[int] = None
-    choices_style: Optional[str] = None
     result_display: Optional[str] = None
     stream_narrative: Optional[int] = None
     show_percentages: Optional[int] = None
     show_enemy_hp: Optional[int] = None
     show_enemy_intent: Optional[int] = None
-    combat_ui_style: Optional[str] = None
     image_model: Optional[str] = None
 
 

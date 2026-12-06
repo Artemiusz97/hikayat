@@ -14,10 +14,10 @@ import re
 import sqlite3
 import sys
 import threading
-import time
 from typing import Any, Callable, Optional
 
 from config import DB_PATH as _INITIAL_DB_PATH
+from . import locks as _locks
 
 _log = logging.getLogger(__name__)
 _LAST_SYNCED_DB_PATH: str = str(_INITIAL_DB_PATH)
@@ -777,40 +777,32 @@ async def adb(fn, /, *args, **kwargs):
         pass
     return await asyncio.to_thread(fn, *args, **kwargs)
 
-def acquire_distributed_lock(lock_key: str, owner_id: str, timeout_seconds: int = 210) -> bool:
-    """Attempts to acquire a database-backed distributed lock.
-    Returns True if successfully acquired (or already held by this owner), False if locked by someone else.
-    """
-    now = time.time()
-    with _get_independent_conn() as conn:
-        # Clear expired locks safely inside the transaction
-        conn.execute("DELETE FROM session_locks WHERE locked_at < ?", (now - timeout_seconds,))
-        
-        try:
-            conn.execute(
-                "INSERT INTO session_locks (lock_key, locked_at, locked_by) VALUES (?, ?, ?)",
-                (lock_key, now, owner_id)
-            )
-            return True
-        except sqlite3.IntegrityError:
-            # Check if we already own it
-            row = conn.execute("SELECT locked_by FROM session_locks WHERE lock_key=?", (lock_key,)).fetchone()
-            if row and row["locked_by"] == owner_id:
-                # Refresh it
-                conn.execute("UPDATE session_locks SET locked_at=? WHERE lock_key=?", (now, lock_key))
-                return True
-            return False
 
-def release_distributed_lock(lock_key: str, owner_id: str):
-    """Releases a database-backed distributed lock if we own it."""
-    with _get_independent_conn() as conn:
-        conn.execute("DELETE FROM session_locks WHERE lock_key=? AND locked_by=?", (lock_key, owner_id))
+def acquire_distributed_lock(
+    lock_key: str,
+    owner_id: str,
+    timeout_seconds: int = 210,
+) -> bool:
+    """Delegate in-process exclusive lock acquisition to `db.core.locks`."""
+    return _locks.acquire_distributed_lock(lock_key, owner_id, timeout_seconds=timeout_seconds)
+
+
+def release_distributed_lock(lock_key: str, owner_id: str) -> bool:
+    """Delegate in-process lock release to `db.core.locks`."""
+    return _locks.release_distributed_lock(lock_key, owner_id)
+
+
+def reset_in_process_locks() -> None:
+    """Delegate clearing all in-process locks to `db.core.locks`."""
+    _locks.reset_in_process_locks()
+
 
 def set_db_path(new_path: str):
     """Dynamically switches the active SQLite database path and resets connection pools."""
     global _LAST_SYNCED_DB_PATH
     import config
     close_all_connections()
+    _locks.reset_in_process_locks()
     _LAST_SYNCED_DB_PATH = str(new_path)
     db_mod = sys.modules.get("db")
     if db_mod is not None:

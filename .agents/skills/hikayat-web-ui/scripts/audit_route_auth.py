@@ -99,7 +99,10 @@ def audit_path(target_rel: str) -> Dict[str, Any]:
 
             has_session_auth = "verify_session_participant" in all_refs
             has_user_auth = "verify_user_access" in all_refs
-            has_strict_auth = "is_strict_auth_context" in all_refs
+            has_strict_auth = (
+                ("is_strict_auth_context" in all_refs)
+                or ("verify_debug_access" in all_refs)
+            )
             has_share_mode = "is_share_mode_active" in all_refs
 
             if (

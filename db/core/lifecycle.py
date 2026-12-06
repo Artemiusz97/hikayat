@@ -210,6 +210,9 @@ def _delete_session_records(conn, session_id: int):
     _delete_session_child_records_only(conn, session_id, preserve_members=False)
     conn.execute("DELETE FROM sessions WHERE id=?", (session_id,))
 
+
+purge_session_records = _delete_session_records
+
 def prune_session_turn_snapshots(
     conn: sqlite3.Connection,
     session_id: int,

@@ -63,8 +63,6 @@ CREATE TABLE IF NOT EXISTS user_settings (
     dialogue_mode       TEXT DEFAULT 'adaptive',
     image_gen_enabled   INTEGER DEFAULT 0,
     image_model         TEXT,
-    choices_style       TEXT DEFAULT 'dropdown',  -- 'dropdown' | 'embed' | 'buttons'
-    combat_ui_style     TEXT DEFAULT 'battle_deck', -- 'battle_deck' | 'multi_dropdown'
     result_display      TEXT DEFAULT 'detailed', -- 'detailed' | 'compact'
     show_percentages    INTEGER DEFAULT 1,       -- 1 = show raw %, 0 = hide raw %
     show_enemy_hp       INTEGER DEFAULT 1,       -- 1 = show enemy HP bars, 0 = hide
@@ -78,10 +76,21 @@ CREATE TABLE IF NOT EXISTS user_settings (
     narration_language  TEXT DEFAULT 'en'
 );
 
-CREATE TABLE IF NOT EXISTS discord_users (
-    user_id             INTEGER PRIMARY KEY,
-    username            TEXT DEFAULT '',
-    display_name        TEXT DEFAULT '',
+CREATE TABLE IF NOT EXISTS users (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    username            TEXT UNIQUE COLLATE NOCASE,
+    display_name        TEXT NOT NULL DEFAULT '',
+    password_hash       TEXT NOT NULL DEFAULT '',
+    is_guest            INTEGER NOT NULL DEFAULT 0,
+    is_admin            INTEGER NOT NULL DEFAULT 0,
+    token_version       INTEGER NOT NULL DEFAULT 1,
+    created_at          REAL NOT NULL,
+    updated_at          REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS server_meta (
+    key                 TEXT PRIMARY KEY,
+    value               TEXT NOT NULL,
     updated_at          REAL NOT NULL
 );
 
@@ -114,15 +123,12 @@ CREATE TABLE IF NOT EXISTS sessions (
     narrative_pacing    TEXT DEFAULT 'balanced',
     dialogue_mode       TEXT DEFAULT 'adaptive',
     image_gen_enabled   INTEGER DEFAULT 0,
-    choices_style       TEXT DEFAULT 'dropdown',   -- 'dropdown' | 'embed' | 'buttons'
-    combat_ui_style     TEXT DEFAULT 'battle_deck', -- 'battle_deck' | 'multi_dropdown'
     result_display      TEXT DEFAULT 'detailed',  -- 'detailed' | 'compact' -- fixed for the session's lifetime
     merchant_json       TEXT DEFAULT '{}',   -- current merchant encounter/shop state (see db.save_merchant_state); '{}' = no merchant involvement right now
     scenario            TEXT DEFAULT 'fantasy',  -- scenario key from content/json/campaigns/scenarios.json (see content/scenario_data.py)
     physical_state_json TEXT DEFAULT '{}',   -- internal micro-spatial, posture, clothing, and prop state
     dialogue_partner    TEXT DEFAULT NULL,   -- name of NPC the player is currently actively talking to (or NULL if in open hub)
     phone_social_state_json TEXT DEFAULT '{}',
-    channel_id          INTEGER,
     host_user_id        INTEGER,
     created_at          REAL,
     updated_at          REAL,
@@ -149,8 +155,11 @@ CREATE TABLE IF NOT EXISTS sessions (
     combat_threat_ledger_json TEXT NOT NULL DEFAULT '{}',
     combat_boss_telegraph_json TEXT NOT NULL DEFAULT '{}',
     turn_count INTEGER NOT NULL DEFAULT 0,
-    last_digested_turn INTEGER NOT NULL DEFAULT 0
+    last_digested_turn INTEGER NOT NULL DEFAULT 0,
+    invite_code         TEXT DEFAULT '',
+    is_public           INTEGER DEFAULT 0
 );
+CREATE INDEX IF NOT EXISTS idx_sessions_invite_code ON sessions(invite_code);
 
 CREATE TABLE IF NOT EXISTS world_events (
     id                          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1092,21 +1101,13 @@ CREATE TABLE IF NOT EXISTS epistemic_knowledge (
 );
 CREATE INDEX IF NOT EXISTS idx_ep_know_session_holder ON epistemic_knowledge(session_id, holder_actor_key);
 CREATE INDEX IF NOT EXISTS idx_ep_know_session_fact ON epistemic_knowledge(session_id, fact_key);
-"""
-
-CREATE_SESSION_LOCKS_TABLE = '''
-CREATE TABLE IF NOT EXISTS session_locks (
-    lock_key TEXT PRIMARY KEY,
-    locked_at REAL,
-    locked_by TEXT
-);
 
 CREATE TABLE IF NOT EXISTS schema_migrations (
-    version INTEGER PRIMARY KEY,
-    name TEXT NOT NULL,
-    applied_at REAL NOT NULL
+    version             INTEGER PRIMARY KEY,
+    name                TEXT NOT NULL,
+    applied_at          REAL NOT NULL
 );
-'''
+"""
 
 SESSION_CHILD_TABLES = get_session_child_table_names()
 
