@@ -282,14 +282,19 @@ def vacuum_database() -> None:
         conn.execute("VACUUM")
 
 
-def shutdown_checkpoint(timeout_ms: int = 2000) -> tuple[int, int, int] | None:
-    """Flush and truncate SQLite WAL during server shutdown, refusing inside an active UnitOfWork."""
+def shutdown_checkpoint(
+    timeout_ms: int = 2000,
+    *,
+    passive_only: bool = False,
+) -> tuple[int, int, int] | None:
+    """Flush SQLite WAL during server shutdown, refusing inside an active UnitOfWork."""
     if is_in_uow():
         _log.warning("Refusing shutdown_checkpoint() while inside an active UnitOfWork.")
         return None
     db_path = _resolve_db_path()
     eff_timeout = max(0, int(timeout_ms))
     result: tuple[int, int, int] | None = None
+    mode = "PASSIVE" if passive_only else "TRUNCATE"
     if db_path and db_path != ":memory:" and not db_path.startswith("file:"):
         conn: sqlite3.Connection | None = None
         try:
@@ -299,17 +304,17 @@ def shutdown_checkpoint(timeout_ms: int = 2000) -> tuple[int, int, int] | None:
                 check_same_thread=False,
             )
             conn.execute(f"PRAGMA busy_timeout = {eff_timeout}")
-            row = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+            row = conn.execute(f"PRAGMA wal_checkpoint({mode})").fetchone()
             if row is not None and len(row) >= 3:
                 result = (int(row[0]), int(row[1]), int(row[2]))
-            if result is not None and result[0] != 0:
+            if not passive_only and result is not None and result[0] != 0:
                 close_all_connections()
                 row_retry = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
                 if row_retry is not None and len(row_retry) >= 3:
                     result = (int(row_retry[0]), int(row_retry[1]), int(row_retry[2]))
-            _log.info("Shutdown WAL checkpoint(TRUNCATE) on %s: %s", db_path, result)
+            _log.info("Shutdown WAL checkpoint(%s) on %s: %s", mode, db_path, result)
         except sqlite3.Error as exc:
-            _log.warning("Shutdown WAL checkpoint failed on %s: %s", db_path, exc)
+            _log.warning("Shutdown WAL checkpoint(%s) failed on %s: %s", mode, db_path, exc)
         finally:
             if conn is not None:
                 try:

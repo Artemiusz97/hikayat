@@ -6,11 +6,13 @@ from __future__ import annotations
 
 from ..core.module_proxy import install_submodule_proxy as _install_submodule_proxy
 from . import (
+    archive_search as _mod_archive_search,
     memory as _mod_memory,
     saves as _mod_saves,
     sessions_repo as _mod_sessions_repo,
     settings as _mod_settings,
 )
+from .archive_search import search_session_archive
 from .memory import (
     MAX_DIGEST_BULLETS,
     MAX_ROLLING_DIGEST_BULLETS,
@@ -36,7 +38,6 @@ from .memory import (
     resync_latest_digest_turn,
     run_deterministic_tier3_compaction,
     search_chapter_digests,
-    search_session_archive,
 )
 from .saves import (
     AUTOSAVE_SLOT_PREFIX,
@@ -131,8 +132,8 @@ from .settings import (
     update_settings,
 )
 
-_SUBMODULES = (_mod_settings, _mod_memory, _mod_saves, _mod_sessions_repo)
-_SUBMODULE_NAMES = frozenset({"settings", "memory", "saves", "sessions_repo"})
+_SUBMODULES = (_mod_settings, _mod_memory, _mod_archive_search, _mod_saves, _mod_sessions_repo)
+_SUBMODULE_NAMES = frozenset({"settings", "memory", "archive_search", "saves", "sessions_repo"})
 
 _install_submodule_proxy(__name__, _SUBMODULES, _SUBMODULE_NAMES, cls_name="_SessionsPackageModule")
 

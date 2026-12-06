@@ -86,293 +86,292 @@ async def _execute_action_locked_impl(
     pre_locked: bool = False,
 ) -> dict | None:
     _turn_id = (in_flight_entry or {}).get("turn_id")
-    if True:
-        if not check_in_flight_guard(req.session_id, in_flight_entry, pre_locked=pre_locked):
-            return None
-        _t_preload_route = time.perf_counter()
-        session_row = await adb(db.get_session, req.session_id)
-        if not session_row:
-            await fail_or_broadcast_error(
-                req.session_id, 404, "Session not found", broadcast_error=broadcast_error, turn_id=_turn_id
-            )
-            return None
-        session, verified_uid = await verify_session_participant(
-            request, req.session_id, req.user_id, require_turn=True, session=session_row
+    if not check_in_flight_guard(req.session_id, in_flight_entry, pre_locked=pre_locked):
+        return None
+    _t_preload_route = time.perf_counter()
+    session_row = await adb(db.get_session, req.session_id)
+    if not session_row:
+        await fail_or_broadcast_error(
+            req.session_id, 404, "Session not found", broadcast_error=broadcast_error, turn_id=_turn_id
         )
-        eff_uid = verified_uid or req.user_id
-        if session["status"] != "active":
-            await fail_or_broadcast_error(
-                req.session_id, 400, "Session is not active", broadcast_error=broadcast_error, turn_id=_turn_id
-            )
-            return None
-
-        char = await adb(db.get_character, eff_uid)
-        if not char:
-            await fail_or_broadcast_error(
-                req.session_id, 404, "Character not found", broadcast_error=broadcast_error, turn_id=_turn_id
-            )
-            return None
-
-        raw_db_choices = session.get("choices", []) or []
-        if not raw_db_choices or any(not isinstance(c, dict) for c in raw_db_choices):
-            choices = await adb(
-                game_engine.sanitize_and_diversify_choices,
-                raw_db_choices,
-                scenario=session.get("scenario", "fantasy"),
-                location=session.get("current_location", ""),
-                char=dict(char) if char else None,
-                dialogue_partner=session.get("dialogue_partner"),
-                current_npcs=session.get("current_npcs", []),
-                session_id=session.get("id"),
-            )
-        else:
-            choices = [dict(c) for c in raw_db_choices if isinstance(c, dict)]
-
-        from mechanics.social.conversation.conversation_choices import (
-            ensure_active_dialogue_exit_choice,
-            has_dialogue_exit_choice,
+        return None
+    session, verified_uid = await verify_session_participant(
+        request, req.session_id, req.user_id, require_turn=True, session=session_row
+    )
+    eff_uid = verified_uid or req.user_id
+    if session["status"] != "active":
+        await fail_or_broadcast_error(
+            req.session_id, 400, "Session is not active", broadcast_error=broadcast_error, turn_id=_turn_id
         )
-        if not has_dialogue_exit_choice(choices):
-            choices = await adb(ensure_active_dialogue_exit_choice, choices, session=session)
-        phase_timer.add_ms("preload_ms", (time.perf_counter() - _t_preload_route) * 1000.0)
+        return None
 
-        is_stealth_req = bool(
-            getattr(req, "is_stealth", False)
-            or (isinstance(req.action, dict) and req.action.get("is_stealth"))
-            or (getattr(req, "stance", "") == "stealth")
-            or (isinstance(req.action, dict) and req.action.get("stance") == "stealth")
+    char = await adb(db.get_character, eff_uid)
+    if not char:
+        await fail_or_broadcast_error(
+            req.session_id, 404, "Character not found", broadcast_error=broadcast_error, turn_id=_turn_id
         )
-        stance_req = getattr(req, "stance", None) or (req.action.get("stance") if isinstance(req.action, dict) else None)
-        if is_stealth_req and not stance_req:
-            stance_req = "stealth"
+        return None
 
-        raw_pick = {
-            "choice_index": req.choice_index,
-            "custom_action_text": req.custom_action_text,
-            "direct_choice": req.direct_choice,
-            "combat_target": req.combat_target,
-            "intent": getattr(req, "intent", None) or (req.action.get("intent") if isinstance(req.action, dict) else None),
-            "target_npc": getattr(req, "target_npc", None) or (req.action.get("target_npc") if isinstance(req.action, dict) else None),
-            "target_prop_slug": getattr(req, "target_prop_slug", None) or (req.action.get("target_prop_slug") if isinstance(req.action, dict) else None),
-            "prop_action": getattr(req, "prop_action", None) or (req.action.get("prop_action") if isinstance(req.action, dict) else None),
-            "sub_intent": getattr(req, "sub_intent", None) or (req.action.get("sub_intent") if isinstance(req.action, dict) else None),
-            "skip_minutes": getattr(req, "skip_minutes", None) if getattr(req, "skip_minutes", None) is not None else (req.action.get("skip_minutes") if isinstance(req.action, dict) else None),
-            "sleep_mode": getattr(req, "sleep_mode", None) or (req.action.get("sleep_mode") if isinstance(req.action, dict) else None),
-            "is_stealth": is_stealth_req,
-            "stance": stance_req,
-            "item_id": getattr(req, "item_id", None) if getattr(req, "item_id", None) is not None else (req.action.get("item_id") if isinstance(req.action, dict) else None),
-            "target_type": getattr(req, "target_type", None) or (req.action.get("target_type") if isinstance(req.action, dict) else None),
-            "target_name": getattr(req, "target_name", None) or (req.action.get("target_name") if isinstance(req.action, dict) else None),
-            "target_user_id": getattr(req, "target_user_id", None) if getattr(req, "target_user_id", None) is not None else (req.action.get("target_user_id") if isinstance(req.action, dict) else None),
-            "use_mode": getattr(req, "use_mode", None) or (req.action.get("use_mode") if isinstance(req.action, dict) else None),
-            "action": req.action if isinstance(req.action, dict) else None,
-            "_untrusted_client_pick": True,
-        }
-        try:
-            action = await TurnService.prepare_and_roll_action(
-                session_id=req.session_id,
-                user_id=eff_uid,
-                raw_pick=raw_pick,
-                session=session,
-                char=dict(char),
-                choices=choices,
-                enforce_explicit_mp=True,
-            )
-        except (PermissionError, ValueError) as e:
-            if broadcast_error:
-                await manager.broadcast(req.session_id, {
-                    "type": "STREAM_ERROR",
-                    "session_id": req.session_id,
-                    "error": str(e),
-                    "status_code": 400,
-                    **({"turn_id": _turn_id} if _turn_id else {}),
-                })
-                return None
-            raise HTTPException(status_code=400, detail=str(e))
+    raw_db_choices = session.get("choices", []) or []
+    if not raw_db_choices or any(not isinstance(c, dict) for c in raw_db_choices):
+        choices = await adb(
+            game_engine.sanitize_and_diversify_choices,
+            raw_db_choices,
+            scenario=session.get("scenario", "fantasy"),
+            location=session.get("current_location", ""),
+            char=dict(char) if char else None,
+            dialogue_partner=session.get("dialogue_partner"),
+            current_npcs=session.get("current_npcs", []),
+            session_id=session.get("id"),
+        )
+    else:
+        choices = [dict(c) for c in raw_db_choices if isinstance(c, dict)]
 
-        if session.get("non_lethal_mode"):
-            action["is_non_lethal"] = True
+    from mechanics.social.conversation.conversation_choices import (
+        ensure_active_dialogue_exit_choice,
+        has_dialogue_exit_choice,
+    )
+    if not has_dialogue_exit_choice(choices):
+        choices = await adb(ensure_active_dialogue_exit_choice, choices, session=session)
+    phase_timer.add_ms("preload_ms", (time.perf_counter() - _t_preload_route) * 1000.0)
 
-        mode = session["mode"]
-        is_started_fn = lambda: False
-        flush_buffer = None
-        safe_action = serializable_action(action)
-        if in_flight_entry is not None:
-            in_flight_entry["action"] = safe_action
+    is_stealth_req = bool(
+        getattr(req, "is_stealth", False)
+        or (isinstance(req.action, dict) and req.action.get("is_stealth"))
+        or (getattr(req, "stance", "") == "stealth")
+        or (isinstance(req.action, dict) and req.action.get("stance") == "stealth")
+    )
+    stance_req = getattr(req, "stance", None) or (req.action.get("stance") if isinstance(req.action, dict) else None)
+    if is_stealth_req and not stance_req:
+        stance_req = "stealth"
 
-        try:
-            user_settings = await adb(db.get_user_settings, eff_uid)
-            stream_enabled = user_settings.get("stream_narrative", 1) == 1
-            stream_callback = None
-
-            if stream_enabled:
-                stream_callback, flush_buffer, is_started_fn = await _make_ws_stream_controls(
-                    req.session_id,
-                    eff_uid,
-                    safe_action,
-                    mode,
-                    in_flight_entry=in_flight_entry,
-                    eager_start=(mode != "sync"),
-                )
-
-            heartbeat_stop = asyncio.Event()
-
-            async def _stream_heartbeat():
-                while not heartbeat_stop.is_set():
-                    try:
-                        await asyncio.wait_for(heartbeat_stop.wait(), timeout=4.0)
-                    except asyncio.TimeoutError:
-                        await manager.broadcast(req.session_id, {
-                            "type": "HEARTBEAT",
-                            "status": "processing"
-                        })
-
-            hb_task = task_supervisor.spawn(
-                _stream_heartbeat(),
-                name=f"ws_heartbeat_turn_{req.session_id}",
-                drain_on_shutdown=False,
-            )
-
-            try:
-                resolve_kwargs: dict[str, Any] = {"mode": mode, "stream_callback": stream_callback}
-                if getattr(req, "autosave_periodic", None) is not None and callable(
-                    getattr(TurnService.resolve_action, "__call__", None)
-                ):
-                    try:
-                        if "autosave_periodic" in inspect.signature(TurnService.resolve_action).parameters:
-                            resolve_kwargs["autosave_periodic"] = bool(req.autosave_periodic)
-                    except (TypeError, ValueError):
-                        pass
-                turn_response = await TurnService.resolve_action(req.session_id, eff_uid, action, **resolve_kwargs)
-            finally:
-                heartbeat_stop.set()
-                try:
-                    await hb_task
-                except Exception:
-                    pass
-
-            if is_started_fn() and flush_buffer is not None:
-                await flush_buffer()
-
-            if getattr(turn_response, "scene_persisted", None) is not True:
-                from services.turn_service import TurnService as _CanonicalTurnService
-                with phase_timer.measure("db_commit_ms"):
-                    await _CanonicalTurnService._finalize_and_save_scene(
-                        session_id=req.session_id,
-                        session_obj=turn_response.session,
-                        outcome=turn_response.outcome,
-                        lead_char=dict(char) if char else None,
-                        history=list((turn_response.session or {}).get("history", [])),
-                        mode=mode,
-                        is_retry=False,
-                    )
-        except ValueError as e:
-            if str(e) == "waiting_for_party":
-                party = await adb(db.get_session_members, req.session_id)
-                fresh_wait_sess = await adb(db.get_session, req.session_id) or session
-                picks = fresh_wait_sess.get("pending_picks") or {}
-                locked_cnt = len(picks)
-                await manager.broadcast(req.session_id, {
-                    "type": "PICK_LOCKED",
-                    "user_id": eff_uid,
-                    "character_name": char["name"],
-                    "locked_picks": locked_cnt,
-                    "total": len(party),
-                    "waiting_count": max(0, len(party) - locked_cnt),
-                })
-                return {"status": "waiting_for_party", "locked_picks": locked_cnt, "total": len(party)}
-            if broadcast_error or is_started_fn():
-                _record_last_turn_error(req.session_id, str(e), turn_id=_turn_id)
-                err_sess = await _load_error_session_snapshot(req.session_id, eff_uid)
-                await manager.broadcast(req.session_id, {
-                    "type": "STREAM_ERROR",
-                    "session_id": req.session_id,
-                    "error": str(e),
-                    "status_code": 400,
-                    "session": err_sess,
-                    **({"turn_id": _turn_id} if _turn_id else {}),
-                })
-            if broadcast_error:
-                return None
-            raise
-        except Exception as e:
-            logger.error("Failed to resolve turn for session %s: %s", req.session_id, e, exc_info=True)
-            snapshot = await adb(db.get_turn_snapshot, req.session_id)
-            reason = snapshot.get("fallback_reason") if snapshot else None
-            if reason == "models_unavailable":
-                msg = "The generative models are currently overloaded or unavailable. Your action was saved. Please try again in a moment."
-                status_code = 503
-            else:
-                msg = "Engine failed to resolve the turn. Please try again."
-                status_code = 500
-            if broadcast_error or is_started_fn():
-                _record_last_turn_error(req.session_id, msg, turn_id=_turn_id)
-                err_sess = await _load_error_session_snapshot(req.session_id, eff_uid)
-                await manager.broadcast(req.session_id, {
-                    "type": "STREAM_ERROR",
-                    "session_id": req.session_id,
-                    "error": msg,
-                    "status_code": status_code,
-                    "fallback_reason": reason,
-                    "session": err_sess,
-                    **({"turn_id": _turn_id} if _turn_id else {}),
-                })
-            if broadcast_error:
-                return None
-            raise HTTPException(status_code=status_code, detail=msg)
-
-        _LAST_TURN_ERRORS.pop(int(req.session_id), None)
-        with phase_timer.measure("enrich_ms"):
-            fresh_session = await adb(db.get_session, req.session_id)
-            if isinstance(fresh_session, dict):
-                fresh_session = dict(fresh_session)
-                pre_roster = await adb(heal_session_before_projection, fresh_session, req.session_id)
-                fresh_session = await adb(
-                    enrich_session_for_client,
-                    fresh_session,
-                    eff_uid,
-                    pre_agent_roster=pre_roster,
-                    pre_healed=True,
-                )
-            else:
-                fresh_session = await adb(enrich_session_for_client, fresh_session, eff_uid)
-            if isinstance(fresh_session, dict):
-                fresh_session["in_flight_turn"] = None
-
-        msg_type = "STREAM_END" if is_started_fn() else "NEW_SCENE"
-        with phase_timer.measure("ws_broadcast_ms"):
+    raw_pick = {
+        "choice_index": req.choice_index,
+        "custom_action_text": req.custom_action_text,
+        "direct_choice": req.direct_choice,
+        "combat_target": req.combat_target,
+        "intent": getattr(req, "intent", None) or (req.action.get("intent") if isinstance(req.action, dict) else None),
+        "target_npc": getattr(req, "target_npc", None) or (req.action.get("target_npc") if isinstance(req.action, dict) else None),
+        "target_prop_slug": getattr(req, "target_prop_slug", None) or (req.action.get("target_prop_slug") if isinstance(req.action, dict) else None),
+        "prop_action": getattr(req, "prop_action", None) or (req.action.get("prop_action") if isinstance(req.action, dict) else None),
+        "sub_intent": getattr(req, "sub_intent", None) or (req.action.get("sub_intent") if isinstance(req.action, dict) else None),
+        "skip_minutes": getattr(req, "skip_minutes", None) if getattr(req, "skip_minutes", None) is not None else (req.action.get("skip_minutes") if isinstance(req.action, dict) else None),
+        "sleep_mode": getattr(req, "sleep_mode", None) or (req.action.get("sleep_mode") if isinstance(req.action, dict) else None),
+        "is_stealth": is_stealth_req,
+        "stance": stance_req,
+        "item_id": getattr(req, "item_id", None) if getattr(req, "item_id", None) is not None else (req.action.get("item_id") if isinstance(req.action, dict) else None),
+        "target_type": getattr(req, "target_type", None) or (req.action.get("target_type") if isinstance(req.action, dict) else None),
+        "target_name": getattr(req, "target_name", None) or (req.action.get("target_name") if isinstance(req.action, dict) else None),
+        "target_user_id": getattr(req, "target_user_id", None) if getattr(req, "target_user_id", None) is not None else (req.action.get("target_user_id") if isinstance(req.action, dict) else None),
+        "use_mode": getattr(req, "use_mode", None) or (req.action.get("use_mode") if isinstance(req.action, dict) else None),
+        "action": req.action if isinstance(req.action, dict) else None,
+        "_untrusted_client_pick": True,
+    }
+    try:
+        action = await TurnService.prepare_and_roll_action(
+            session_id=req.session_id,
+            user_id=eff_uid,
+            raw_pick=raw_pick,
+            session=session,
+            char=dict(char),
+            choices=choices,
+            enforce_explicit_mp=True,
+        )
+    except (PermissionError, ValueError) as e:
+        if broadcast_error:
             await manager.broadcast(req.session_id, {
-                "type": msg_type,
-                "session": fresh_session,
-                "last_action": safe_action,
-                "xp_gained": turn_response.xp_gained,
-                "levels_gained": turn_response.levels_gained,
-                "sync_timestamp": time.time(),
+                "type": "STREAM_ERROR",
+                "session_id": req.session_id,
+                "error": str(e),
+                "status_code": 400,
                 **({"turn_id": _turn_id} if _turn_id else {}),
             })
+            return None
+        raise HTTPException(status_code=400, detail=str(e))
 
-        if fresh_session.get("image_gen_enabled"):
-            _spawn_background_task(
-                _trigger_scene_image_broadcast(
-                    req.session_id,
-                    fresh_session.get("scene_title", ""),
-                    fresh_session.get("narrative", ""),
-                    fresh_session.get("current_location", ""),
-                    fresh_session.get("scenario", "fantasy"),
-                    image_prompt=None,
-                    outcome=turn_response.outcome if isinstance(turn_response.outcome, dict) else None,
-                    action=action,
-                )
+    if session.get("non_lethal_mode"):
+        action["is_non_lethal"] = True
+
+    mode = session["mode"]
+    is_started_fn = lambda: False
+    flush_buffer = None
+    safe_action = serializable_action(action)
+    if in_flight_entry is not None:
+        in_flight_entry["action"] = safe_action
+
+    try:
+        user_settings = await adb(db.get_user_settings, eff_uid)
+        stream_enabled = user_settings.get("stream_narrative", 1) == 1
+        stream_callback = None
+
+        if stream_enabled:
+            stream_callback, flush_buffer, is_started_fn = await _make_ws_stream_controls(
+                req.session_id,
+                eff_uid,
+                safe_action,
+                mode,
+                in_flight_entry=in_flight_entry,
+                eager_start=(mode != "sync"),
             )
 
-        phase_timer.commit()
-        return {
-            "success": True,
+        heartbeat_stop = asyncio.Event()
+
+        async def _stream_heartbeat():
+            while not heartbeat_stop.is_set():
+                try:
+                    await asyncio.wait_for(heartbeat_stop.wait(), timeout=4.0)
+                except asyncio.TimeoutError:
+                    await manager.broadcast(req.session_id, {
+                        "type": "HEARTBEAT",
+                        "status": "processing"
+                    })
+
+        hb_task = task_supervisor.spawn(
+            _stream_heartbeat(),
+            name=f"ws_heartbeat_turn_{req.session_id}",
+            drain_on_shutdown=False,
+        )
+
+        try:
+            resolve_kwargs: dict[str, Any] = {"mode": mode, "stream_callback": stream_callback}
+            if getattr(req, "autosave_periodic", None) is not None and callable(
+                getattr(TurnService.resolve_action, "__call__", None)
+            ):
+                try:
+                    if "autosave_periodic" in inspect.signature(TurnService.resolve_action).parameters:
+                        resolve_kwargs["autosave_periodic"] = bool(req.autosave_periodic)
+                except (TypeError, ValueError):
+                    pass
+            turn_response = await TurnService.resolve_action(req.session_id, eff_uid, action, **resolve_kwargs)
+        finally:
+            heartbeat_stop.set()
+            try:
+                await hb_task
+            except Exception:
+                pass
+
+        if is_started_fn() and flush_buffer is not None:
+            await flush_buffer()
+
+        if getattr(turn_response, "scene_persisted", None) is not True:
+            from services.turn_service import TurnService as _CanonicalTurnService
+            with phase_timer.measure("db_commit_ms"):
+                await _CanonicalTurnService._finalize_and_save_scene(
+                    session_id=req.session_id,
+                    session_obj=turn_response.session,
+                    outcome=turn_response.outcome,
+                    lead_char=dict(char) if char else None,
+                    history=list((turn_response.session or {}).get("history", [])),
+                    mode=mode,
+                    is_retry=False,
+                )
+    except ValueError as e:
+        if str(e) == "waiting_for_party":
+            party = await adb(db.get_session_members, req.session_id)
+            fresh_wait_sess = await adb(db.get_session, req.session_id) or session
+            picks = fresh_wait_sess.get("pending_picks") or {}
+            locked_cnt = len(picks)
+            await manager.broadcast(req.session_id, {
+                "type": "PICK_LOCKED",
+                "user_id": eff_uid,
+                "character_name": char["name"],
+                "locked_picks": locked_cnt,
+                "total": len(party),
+                "waiting_count": max(0, len(party) - locked_cnt),
+            })
+            return {"status": "waiting_for_party", "locked_picks": locked_cnt, "total": len(party)}
+        if broadcast_error or is_started_fn():
+            _record_last_turn_error(req.session_id, str(e), turn_id=_turn_id)
+            err_sess = await _load_error_session_snapshot(req.session_id, eff_uid)
+            await manager.broadcast(req.session_id, {
+                "type": "STREAM_ERROR",
+                "session_id": req.session_id,
+                "error": str(e),
+                "status_code": 400,
+                "session": err_sess,
+                **({"turn_id": _turn_id} if _turn_id else {}),
+            })
+        if broadcast_error:
+            return None
+        raise
+    except Exception as e:
+        logger.error("Failed to resolve turn for session %s: %s", req.session_id, e, exc_info=True)
+        snapshot = await adb(db.get_turn_snapshot, req.session_id)
+        reason = snapshot.get("fallback_reason") if snapshot else None
+        if reason == "models_unavailable":
+            msg = "The generative models are currently overloaded or unavailable. Your action was saved. Please try again in a moment."
+            status_code = 503
+        else:
+            msg = "Engine failed to resolve the turn. Please try again."
+            status_code = 500
+        if broadcast_error or is_started_fn():
+            _record_last_turn_error(req.session_id, msg, turn_id=_turn_id)
+            err_sess = await _load_error_session_snapshot(req.session_id, eff_uid)
+            await manager.broadcast(req.session_id, {
+                "type": "STREAM_ERROR",
+                "session_id": req.session_id,
+                "error": msg,
+                "status_code": status_code,
+                "fallback_reason": reason,
+                "session": err_sess,
+                **({"turn_id": _turn_id} if _turn_id else {}),
+            })
+        if broadcast_error:
+            return None
+        raise HTTPException(status_code=status_code, detail=msg)
+
+    _LAST_TURN_ERRORS.pop(int(req.session_id), None)
+    with phase_timer.measure("enrich_ms"):
+        fresh_session = await adb(db.get_session, req.session_id)
+        if isinstance(fresh_session, dict):
+            fresh_session = dict(fresh_session)
+            pre_roster = await adb(heal_session_before_projection, fresh_session, req.session_id)
+            fresh_session = await adb(
+                enrich_session_for_client,
+                fresh_session,
+                eff_uid,
+                pre_agent_roster=pre_roster,
+                pre_healed=True,
+            )
+        else:
+            fresh_session = await adb(enrich_session_for_client, fresh_session, eff_uid)
+        if isinstance(fresh_session, dict):
+            fresh_session["in_flight_turn"] = None
+
+    msg_type = "STREAM_END" if is_started_fn() else "NEW_SCENE"
+    with phase_timer.measure("ws_broadcast_ms"):
+        await manager.broadcast(req.session_id, {
+            "type": msg_type,
             "session": fresh_session,
-            "action": safe_action,
+            "last_action": safe_action,
             "xp_gained": turn_response.xp_gained,
-            "levels_gained": turn_response.levels_gained
-        }
+            "levels_gained": turn_response.levels_gained,
+            "sync_timestamp": time.time(),
+            **({"turn_id": _turn_id} if _turn_id else {}),
+        })
+
+    if fresh_session.get("image_gen_enabled"):
+        _spawn_background_task(
+            _trigger_scene_image_broadcast(
+                req.session_id,
+                fresh_session.get("scene_title", ""),
+                fresh_session.get("narrative", ""),
+                fresh_session.get("current_location", ""),
+                fresh_session.get("scenario", "fantasy"),
+                image_prompt=None,
+                outcome=turn_response.outcome if isinstance(turn_response.outcome, dict) else None,
+                action=action,
+            )
+        )
+
+    phase_timer.commit()
+    return {
+        "success": True,
+        "session": fresh_session,
+        "action": safe_action,
+        "xp_gained": turn_response.xp_gained,
+        "levels_gained": turn_response.levels_gained
+    }
 
 
 @router.post("/api/adventure/action")

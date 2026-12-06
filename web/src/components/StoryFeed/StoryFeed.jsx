@@ -49,6 +49,7 @@ const StoryFeed = ({
   const latestTurnRef = useRef(null);
   const shouldStickToBottomRef = useRef(true);
   const prevSessionIdRef = useRef(currentScene?.id);
+  const prevProcessingRef = useRef(Boolean(processing));
   const hasInitialScrolledRef = useRef(false);
 
   const histList = Array.isArray(history) ? history : [];
@@ -105,9 +106,16 @@ const StoryFeed = ({
     const isInstant =
       !hasInitialScrolledRef.current ||
       prevSessionIdRef.current !== currentScene?.id;
+    const startedProcessing = Boolean(processing) && !prevProcessingRef.current;
     prevSessionIdRef.current = currentScene?.id;
+    prevProcessingRef.current = Boolean(processing);
     hasInitialScrolledRef.current = true;
-    shouldStickToBottomRef.current = true;
+
+    if (isInstant || startedProcessing) {
+      shouldStickToBottomRef.current = true;
+    } else if (!shouldStickToBottomRef.current) {
+      return undefined;
+    }
 
     const rafId = requestAnimationFrame(() => {
       const el = scrollContainerRef.current;

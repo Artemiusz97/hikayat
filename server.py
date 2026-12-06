@@ -329,10 +329,18 @@ async def lifespan(app: FastAPI):
     yield
 
     tunnel.stop_tunnel()
-    await task_supervisor.shutdown(drain_timeout=5.0, cancel_timeout=3.0)
+    stats = await task_supervisor.shutdown(drain_timeout=5.0, cancel_timeout=3.0)
     if not is_test_mode:
         await llm_client.close_llm_clients()
-    await db.adb(db.shutdown_checkpoint, 2000)
+    timed_out = int((stats or {}).get("timed_out") or 0) if isinstance(stats, dict) else 0
+    if timed_out > 0:
+        logging.getLogger("hikayat-server").warning(
+            "TaskSupervisor shutdown had %d timed-out background task(s); running PASSIVE WAL checkpoint.",
+            timed_out,
+        )
+        await db.adb(db.shutdown_checkpoint, 2000, passive_only=True)
+    else:
+        await db.adb(db.shutdown_checkpoint, 2000)
 
 
 app = FastAPI(title="Hikayat Web API", version=config.APP_VERSION, lifespan=lifespan)

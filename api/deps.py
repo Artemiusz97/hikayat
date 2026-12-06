@@ -27,7 +27,6 @@ from services.crash_capture import to_json_safe as _crash_to_json_safe
 from services.idempotency import (
     IdempotencyKeyTuple,
     IdempotencyStore,
-    MAX_IDEMPOTENCY_KEY_LEN,
     idempotency_store,
 )
 from services.task_supervisor import task_supervisor
@@ -521,7 +520,6 @@ class ConnectionManager:
             self.disconnect(clean_sid, ws)
 
         await asyncio.sleep(0)
-        await asyncio.sleep(0)
 
     async def send_personal(self, session_id: int, websocket: WebSocket, message: dict) -> None:
         """Send a serialized JSON message to a single socket via its bounded send queue."""
@@ -536,7 +534,6 @@ class ConnectionManager:
         if not self._enqueue_frame(target, safe_message):
             self._schedule_close_ws(websocket, code=1008)
             self.disconnect(clean_sid, websocket)
-        await asyncio.sleep(0)
         await asyncio.sleep(0)
 
 
@@ -602,7 +599,7 @@ class IdempotencyHandle:
 
 
 def extract_idempotency_key(request: Request | None) -> Optional[str]:
-    """Extract and validate an optional `Idempotency-Key` request header (`<= 128` chars)."""
+    """Extract an optional trimmed `Idempotency-Key` header (validated by `IdempotencyStore`)."""
     if request is None:
         return None
     headers = getattr(request, "headers", None)
@@ -612,14 +609,7 @@ def extract_idempotency_key(request: Request | None) -> Optional[str]:
     if raw is None:
         return None
     val = str(raw).strip()
-    if not val:
-        return None
-    if len(val) > MAX_IDEMPOTENCY_KEY_LEN or any(ch in val for ch in ("\r", "\n", "\x00")):
-        raise HTTPException(
-            status_code=400,
-            detail=f"Idempotency-Key header must be <= {MAX_IDEMPOTENCY_KEY_LEN} characters.",
-        )
-    return val
+    return val or None
 
 
 async def run_idempotent_mutation(

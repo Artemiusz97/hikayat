@@ -189,7 +189,24 @@ const identitySelector = (s) => s;
 export function useStreamingSelector(selector = /** @type {any} */ (identitySelector), storeOverride = null) {
   const contextStore = useStreamingStore();
   const activeStore = storeOverride || contextStore;
-  const getSelection = () => selector(activeStore.getSnapshot());
+  const cacheRef = useRef(
+    /** @type {{ store: any, snapshot: any, selector: any, selection: any } | null} */ (null)
+  );
+  const getSelection = () => {
+    const snap = activeStore.getSnapshot();
+    const prev = cacheRef.current;
+    if (prev && prev.store === activeStore && prev.snapshot === snap && prev.selector === selector) {
+      return prev.selection;
+    }
+    const nextSelection = selector(snap);
+    cacheRef.current = {
+      store: activeStore,
+      snapshot: snap,
+      selector,
+      selection: nextSelection,
+    };
+    return nextSelection;
+  };
   return useSyncExternalStore(activeStore.subscribe, getSelection, getSelection);
 }
 

@@ -49,8 +49,8 @@ from .state import (
     _append_llm_tape_entry,
     _extract_cached_tokens,
     _semaphore,
-    _telemetry_totals,
     _unwrap_live_llm_blocked,
+    increment_fallback_activations,
     log,
     record_llm_telemetry,
     set_last_stream_metrics,
@@ -173,6 +173,7 @@ async def _call_llm_json_stream_live(
     suppress_cot: bool | None = None,
 ) -> dict:
     sampling_profile = _ACTIVE_SAMPLING_PROFILE.get() if not use_utility else None
+    set_last_stream_metrics(None)
     if temperature is None:
         if sampling_profile and "temperature" in sampling_profile:
             temperature = float(sampling_profile["temperature"])
@@ -232,12 +233,11 @@ async def _call_llm_json_stream_live(
                 if remaining < 8.0:
                     budget_exhausted = True
                     break
-                _telemetry_totals["fallback_activations"] = (
-                    int(_telemetry_totals.get("fallback_activations", 0) or 0) + 1
-                )
+                increment_fallback_activations()
             candidates_tried += 1
 
             for attempt in range(retries + 1):
+                set_last_stream_metrics(None)
                 remaining = total_budget - (time.perf_counter() - call_start)
                 if attempt > 0 and remaining < 8.0:
                     budget_exhausted = True
@@ -658,21 +658,17 @@ async def _call_llm_json_stream_live(
                             tokens_per_sec = float(comp_tokens) / gen_sec
                         elif emitted_chars > 0:
                             tokens_per_sec = (float(emitted_chars) / 4.0) / gen_sec
-                    set_last_stream_metrics(
-                        {
-                            "ttft_ms": ttft_ms,
-                            "stream_ms": stream_ms,
-                            "latency_ms": latency_ms,
-                            "tokens_per_sec": tokens_per_sec,
-                        }
-                    )
-
                     # Stream complete, extract Sentinel or JSON
                     try:
                         result = (
                             _extract_sentinel_or_json(full_text, response_model=response_model)
                             if is_sentinel
                             else _extract_json(full_text)
+                        )
+                        out_result = (
+                            response_model.model_validate(result).model_dump(exclude_unset=False)
+                            if response_model
+                            else result
                         )
                         record_llm_telemetry(
                             model_name,
@@ -682,11 +678,17 @@ async def _call_llm_json_stream_live(
                             ttft_ms=ttft_ms,
                             tokens_per_sec=tokens_per_sec,
                         )
-                        if response_model:
-                            validated = response_model.model_validate(result)
-                            return validated.model_dump(exclude_unset=False)
-                        return result
+                        set_last_stream_metrics(
+                            {
+                                "ttft_ms": ttft_ms,
+                                "stream_ms": stream_ms,
+                                "latency_ms": latency_ms,
+                                "tokens_per_sec": tokens_per_sec,
+                            }
+                        )
+                        return out_result
                     except Exception as val_e:
+                        set_last_stream_metrics(None)
                         record_llm_telemetry(
                             model_name,
                             latency_ms,

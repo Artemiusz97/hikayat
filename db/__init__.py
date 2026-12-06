@@ -445,6 +445,9 @@ from .world.world_repo import (
     upsert_world_edge_tx,
     upsert_world_node_tx,
 )
+from .sessions.archive_search import (
+    search_session_archive,
+)
 from .sessions.memory import (
     MAX_DIGEST_BULLETS,
     MAX_ROLLING_DIGEST_BULLETS,
@@ -470,7 +473,6 @@ from .sessions.memory import (
     resync_latest_digest_turn,
     run_deterministic_tier3_compaction,
     search_chapter_digests,
-    search_session_archive,
 )
 from .world.world_events import (
     apply_contact_loyalty_bonus,

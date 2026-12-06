@@ -65,9 +65,23 @@ const EntityQuickPeekPopover = ({
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [posStyle, setPosStyle] = useState({ visibility: 'hidden' });
+  const [hoverPos, setHoverPos] = useState(null);
   const triggerRef = useRef(null);
   const popoverRef = useRef(null);
   const popoverId = useId();
+
+  useEffect(() => {
+    if (open) {
+      setHoverPos(null);
+    }
+  }, [open]);
+
+  useEffect(() => {
+    if (!hoverPos) return undefined;
+    const clearHover = () => setHoverPos(null);
+    window.addEventListener('scroll', clearHover, true);
+    return () => window.removeEventListener('scroll', clearHover, true);
+  }, [hoverPos]);
 
   const closePopover = useCallback(() => {
     setOpen(false);
@@ -143,6 +157,17 @@ const EntityQuickPeekPopover = ({
       document.removeEventListener('pointerdown', onPointerDown, true);
     };
   }, [open, placePopover]);
+
+  const updateHoverPos = useCallback(() => {
+    if (!isRefPronoun || open || !triggerRef.current) return;
+    const r = triggerRef.current.getBoundingClientRect();
+    setHoverPos({
+      left: r.left + r.width / 2,
+      top: r.top - POPOVER_MARGIN,
+      bottom: r.bottom + POPOVER_MARGIN,
+      flipped: r.top < 72,
+    });
+  }, [isRefPronoun, open]);
 
   if (!entity) {
     return <span>{children}</span>;
@@ -221,7 +246,7 @@ const EntityQuickPeekPopover = ({
   })();
 
   return (
-    <span className={isRefPronoun ? 'relative inline-block group' : 'inline'}>
+    <span className="inline">
       <span
         ref={triggerRef}
         role="button"
@@ -229,14 +254,18 @@ const EntityQuickPeekPopover = ({
         aria-expanded={open}
         aria-controls={open ? popoverId : undefined}
         aria-label={isRefPronoun ? `Refers to ${displayName}` : `${typeLabel}: ${displayName}`}
+        onMouseEnter={isRefPronoun ? updateHoverPos : undefined}
+        onMouseLeave={isRefPronoun ? () => setHoverPos(null) : undefined}
         onClick={(e) => {
           e.stopPropagation();
+          setHoverPos(null);
           setOpen((prev) => !prev);
         }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
             e.stopPropagation();
+            setHoverPos(null);
             setOpen((prev) => !prev);
           }
         }}
@@ -245,24 +274,36 @@ const EntityQuickPeekPopover = ({
         {children}
       </span>
 
-      {/* Lightweight CSS hover preview preserved on <ref> pronouns when Quick-Peek card is closed */}
-      {isRefPronoun && !open && (
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-50 hidden group-hover:flex flex-col items-center px-2.5 py-1.5 rounded-lg bg-neutral-900/95 border border-fantasy-accent/50 text-xs shadow-2xl backdrop-blur-md whitespace-nowrap"
-        >
-          <span className="font-bold text-fantasy-accent text-[12px] leading-tight flex items-center gap-1.5 font-sans">
-            <span className="text-[13px]">👤</span>
-            <span>{displayName}</span>
-          </span>
-          {displaySubtitle && (
-            <span className="text-[10px] text-gray-300/90 font-sans tracking-tight mt-0.5">
-              {displaySubtitle}
+      {/* Portaled hover preview on <ref> pronouns so content-visibility: auto never clips tooltips */}
+      {isRefPronoun &&
+        !open &&
+        hoverPos &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <span
+            aria-hidden="true"
+            style={{
+              position: 'fixed',
+              left: hoverPos.left,
+              top: hoverPos.flipped ? hoverPos.bottom : hoverPos.top,
+              transform: hoverPos.flipped ? 'translate(-50%, 0)' : 'translate(-50%, -100%)',
+              zIndex: 60,
+              pointerEvents: 'none',
+            }}
+            className="flex flex-col items-center px-2.5 py-1.5 rounded-lg bg-neutral-900/95 border border-fantasy-accent/50 text-xs shadow-2xl backdrop-blur-md whitespace-nowrap"
+          >
+            <span className="font-bold text-fantasy-accent text-[12px] leading-tight flex items-center gap-1.5 font-sans">
+              <span className="text-[13px]">👤</span>
+              <span>{displayName}</span>
             </span>
-          )}
-          <span className="absolute top-full left-1/2 -translate-x-1/2 -mt-[1px] border-solid border-t-neutral-900/95 border-t-[5px] border-x-transparent border-x-[5px] border-b-0" />
-        </span>
-      )}
+            {displaySubtitle && (
+              <span className="text-[10px] text-gray-300/90 font-sans tracking-tight mt-0.5">
+                {displaySubtitle}
+              </span>
+            )}
+          </span>,
+          document.body
+        )}
 
       {open &&
         typeof document !== 'undefined' &&

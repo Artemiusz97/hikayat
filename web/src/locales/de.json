@@ -965,7 +965,7 @@
     "telemetry_waterfall_non_llm": "DB & Mechanik",
     "telemetry_waterfall_ttft": "LLM TTFT",
     "telemetry_waterfall_stream": "LLM-Stream",
-    "telemetry_waterfall_commit": "Commit & Sync",
+    "telemetry_waterfall_commit": "Speichern & Sync",
     "skill_check_override": "Fertigkeitswurf-Überschreibung",
     "stat_override": "Attribut-Überschreibung",
     "npc_info_revealed": "👁️ NSC-Infos: Aufgedeckt",
@@ -2477,7 +2477,7 @@
     "archive_src_clue": "Hinweis",
     "archive_src_lore": "Wissen",
     "archive_src_contact": "Kontakt",
-    "archive_src_quest": "Quest",
+    "archive_src_quest": "Aufgabe",
     "archive_src_message": "Nachricht"
   },
   "check_breakdown": {

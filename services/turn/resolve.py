@@ -25,6 +25,7 @@ from .models import (
     _callable_accepts_kwarg,
     _get_turn_service,
     _is_llm_unavailable_exception,
+    active_turn_timer,
     get_active_turn_timer,
     log,
 )
@@ -2204,15 +2205,16 @@ async def _resolve_action_inner(
         if prewarm_args is not None:
             pw_cur_ch, pw_next_ch = prewarm_args
             from game_engine.quests.quest_lifecycle import prewarm_chapter_ahead
-            pw_task = task_supervisor.spawn(
-                prewarm_chapter_ahead(
-                    session_id=session_id,
-                    current_chapter=pw_cur_ch,
-                    target_chapter=pw_next_ch,
-                ),
-                name=f"prewarm_chapter_{session_id}_{pw_next_ch}",
-                drain_on_shutdown=True,
-            )
+            with active_turn_timer(None):
+                pw_task = task_supervisor.spawn(
+                    prewarm_chapter_ahead(
+                        session_id=session_id,
+                        current_chapter=pw_cur_ch,
+                        target_chapter=pw_next_ch,
+                    ),
+                    name=f"prewarm_chapter_{session_id}_{pw_next_ch}",
+                    drain_on_shutdown=True,
+                )
             _BACKGROUND_TASKS.add(pw_task)
             pw_task.add_done_callback(_BACKGROUND_TASKS.discard)
     except BaseException as post_err:

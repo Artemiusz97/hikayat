@@ -94,28 +94,37 @@ class TurnPhaseTimer:
         self.started_at = time.perf_counter()
         self.timestamp = time.time()
         self.phases: Dict[str, float] = {k: 0.0 for k in WATERFALL_PHASES}
+        self._lock = threading.Lock()
         self._committed = False
         self._committed_snapshot: Optional[Dict[str, Any]] = None
 
     def add_ms(self, phase: str, elapsed_ms: float) -> None:
-        """Accumulate positive elapsed milliseconds onto `phase`."""
+        """Accumulate positive elapsed milliseconds onto `phase` (no-op after `commit()`)."""
         if phase not in self.phases:
             return
         try:
             delta = float(elapsed_ms)
         except (TypeError, ValueError):
             return
-        if delta > 0.0:
+        if delta <= 0.0:
+            return
+        with self._lock:
+            if self._committed:
+                return
             self.phases[phase] += delta
 
     def set_ms(self, phase: str, elapsed_ms: float) -> None:
-        """Set `phase` duration in milliseconds (clamped to `>= 0`)."""
+        """Set `phase` duration in milliseconds (clamped to `>= 0`; no-op after `commit()`)."""
         if phase not in self.phases:
             return
         try:
-            self.phases[phase] = max(0.0, float(elapsed_ms))
+            clean = max(0.0, float(elapsed_ms))
         except (TypeError, ValueError):
-            pass
+            return
+        with self._lock:
+            if self._committed:
+                return
+            self.phases[phase] = clean
 
     @contextmanager
     def measure(self, phase: str):
@@ -126,8 +135,7 @@ class TurnPhaseTimer:
         finally:
             self.add_ms(phase, (time.perf_counter() - t0) * 1000.0)
 
-    def to_dict(self) -> Dict[str, Any]:
-        """Serialize current phase timings and `total_ms`."""
+    def _snapshot_locked(self) -> Dict[str, Any]:
         if self._committed_snapshot is not None:
             return dict(self._committed_snapshot)
         wall_ms = (time.perf_counter() - self.started_at) * 1000.0
@@ -142,13 +150,19 @@ class TurnPhaseTimer:
         snap["total_ms"] = round(max(wall_ms, sum_ms), 1)
         return snap
 
+    def to_dict(self) -> Dict[str, Any]:
+        """Serialize current phase timings and `total_ms`."""
+        with self._lock:
+            return self._snapshot_locked()
+
     def commit(self) -> Dict[str, Any]:
         """Freeze and record this timer snapshot into `_RECENT_TURN_WATERFALLS` once."""
-        if self._committed and self._committed_snapshot is not None:
-            return dict(self._committed_snapshot)
-        snap = self.to_dict()
-        self._committed = True
-        self._committed_snapshot = dict(snap)
+        with self._lock:
+            if self._committed and self._committed_snapshot is not None:
+                return dict(self._committed_snapshot)
+            snap = self._snapshot_locked()
+            self._committed = True
+            self._committed_snapshot = dict(snap)
         record_turn_waterfall(snap)
         return snap
 
