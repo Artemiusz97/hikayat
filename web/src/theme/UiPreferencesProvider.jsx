@@ -107,6 +107,8 @@ const DEFAULT_PREFS = {
   uiFont: THEME_DEFAULT_FONT_ID,
   narrationFont: THEME_DEFAULT_FONT_ID,
   ambientSceneBackdrop: false,
+  rollRevealAnimation: true,
+  proseEntityLinks: true,
   hud: DEFAULT_HUD,
   phone: DEFAULT_PHONE_PREFS,
 };
@@ -162,6 +164,14 @@ export const readStoredPrefs = () => {
       typeof parsed.ambientSceneBackdrop === 'boolean'
         ? parsed.ambientSceneBackdrop
         : DEFAULT_PREFS.ambientSceneBackdrop;
+    const rollRevealAnimation =
+      typeof parsed.rollRevealAnimation === 'boolean'
+        ? parsed.rollRevealAnimation
+        : DEFAULT_PREFS.rollRevealAnimation;
+    const proseEntityLinks =
+      typeof parsed.proseEntityLinks === 'boolean'
+        ? parsed.proseEntityLinks
+        : DEFAULT_PREFS.proseEntityLinks;
 
     const rawHud = parsed.hud && typeof parsed.hud === 'object' ? parsed.hud : {};
     const leftPanel =
@@ -216,6 +226,8 @@ export const readStoredPrefs = () => {
       uiFont,
       narrationFont,
       ambientSceneBackdrop,
+      rollRevealAnimation,
+      proseEntityLinks,
       hud: {
         leftPanel,
         actionBarCollapsed: Boolean(rawHud.actionBarCollapsed),
@@ -396,6 +408,24 @@ export const UiPreferencesProvider = ({ children }) => {
     );
   }, []);
 
+  const setRollRevealAnimation = useCallback((enabled) => {
+    const next = Boolean(enabled);
+    setPrefs((prev) =>
+      prev.rollRevealAnimation === next
+        ? prev
+        : { ...prev, rollRevealAnimation: next }
+    );
+  }, []);
+
+  const setProseEntityLinks = useCallback((enabled) => {
+    const next = Boolean(enabled);
+    setPrefs((prev) =>
+      prev.proseEntityLinks === next
+        ? prev
+        : { ...prev, proseEntityLinks: next }
+    );
+  }, []);
+
   const setHudField = useCallback((key, value) => {
     if (!(key in DEFAULT_HUD)) return;
     setPrefs((prev) => ({
@@ -510,6 +540,10 @@ export const UiPreferencesProvider = ({ children }) => {
       setExcitementMeterMode,
       ambientSceneBackdrop: prefs.ambientSceneBackdrop,
       setAmbientSceneBackdrop,
+      rollRevealAnimation: prefs.rollRevealAnimation,
+      setRollRevealAnimation,
+      proseEntityLinks: prefs.proseEntityLinks,
+      setProseEntityLinks,
       hud: prefs.hud,
       setHudField,
       toggleHudField,
@@ -535,6 +569,8 @@ export const UiPreferencesProvider = ({ children }) => {
       setTimeSkipControl,
       setExcitementMeterMode,
       setAmbientSceneBackdrop,
+      setRollRevealAnimation,
+      setProseEntityLinks,
       setHudField,
       toggleHudField,
       toggleLeftPanel,

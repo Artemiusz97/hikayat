@@ -62,6 +62,7 @@ import { useSettings } from '../hooks/useSettings';
 import { useTabTurnNotification } from '../hooks/useTabTurnNotification';
 import { useUiPreferences } from '../theme/UiPreferencesProvider';
 import { formatCleanLocation } from '../utils/locationFormat';
+import { buildProseEntityIndex } from '../utils/proseEntityLinker';
 import { resolveLocalizedDeviceName } from '../utils/phoneDevice';
 import { buildInviteLink } from '../utils/pendingJoin';
 import { downloadChronicleMarkdown } from '../utils/chronicleExport';
@@ -119,6 +120,8 @@ const GameView = ({
     setReadingMode,
     acrylicMode,
     cycleAcrylicMode,
+    rollRevealAnimation,
+    proseEntityLinks,
     toggleLeftPanel,
     setHudField,
     toggleHudField,
@@ -152,6 +155,10 @@ const GameView = ({
   const [targetItemPulse, setTargetItemPulse] = useState(0);
   const [targetSpellName, setTargetSpellName] = useState(null);
   const [targetSpellPulse, setTargetSpellPulse] = useState(0);
+  const [targetQuestSubTab, setTargetQuestSubTab] = useState(null);
+  const [targetQuestSubTabPulse, setTargetQuestSubTabPulse] = useState(0);
+  const [targetLoreName, setTargetLoreName] = useState(null);
+  const [targetLorePulse, setTargetLorePulse] = useState(0);
   const actionPanelRef = useRef(null);
   const inspectedNpcRequirePresentRef = useRef(true);
 
@@ -298,6 +305,14 @@ const GameView = ({
     setTargetSpellName(null);
   }, []);
 
+  const handleConsumeTargetQuestSubTab = useCallback(() => {
+    setTargetQuestSubTab(null);
+  }, []);
+
+  const handleConsumeTargetLore = useCallback(() => {
+    setTargetLoreName(null);
+  }, []);
+
   const handleOpenNpcInRoster = (name, preferredTarget = null) => {
     setInspectedSceneNpc(null);
     setTargetContactName(name);
@@ -322,6 +337,9 @@ const GameView = ({
               String(a.npc_id ?? '').trim().toLowerCase() === needle ||
               String(a.npc_key ?? '').trim().toLowerCase() === needle
           )));
+    if (isDesktop && hud.zenFocus) {
+      setHudField('zenFocus', false);
+    }
     setActiveUtilityTab(isPersonalOrAcq ? 'contacts' : 'codex');
     setMobileSheet(null);
     setHudField('leftPanel', 'utility');
@@ -828,6 +846,80 @@ const GameView = ({
       hotkeysModalOpen ||
       retryConfirmOpen
   );
+  const hasDebugRevealInfo = Boolean(
+    settings.settings?.debug_reveal_all_info ||
+      (codex.contacts || []).some((c) => c?.debug_revealed) ||
+      (codex.lorebook?.entities || []).some((e) => e?.debug_revealed)
+  );
+
+  const proseEntityIndex = useMemo(
+    () =>
+      buildProseEntityIndex({
+        session,
+        codex: {
+          contacts: codex.contacts,
+          acquaintances: codex.acquaintances,
+          lorebook: codex.lorebook,
+          clues: codex.clues,
+          factions: codex.factions,
+        },
+        inventory: { items: inventory.items },
+        debugRevealAll: hasDebugRevealInfo,
+      }),
+    [
+      session,
+      codex.contacts,
+      codex.acquaintances,
+      codex.lorebook,
+      codex.clues,
+      codex.factions,
+      inventory.items,
+      hasDebugRevealInfo,
+    ]
+  );
+
+  const entityJumpRef = useRef(null);
+  entityJumpRef.current = {
+    onJumpNpc: (npcName, { isPresent } = {}) => {
+      if (isPresent) {
+        handleInspectNpcFromPalette(npcName, { isPresent: true });
+      } else {
+        handleOpenNpcInRoster(npcName);
+      }
+    },
+    onJumpLocation: (locName) => openWorldMap(locName),
+    onJumpClue: () => {
+      setTargetQuestSubTab('caseboard');
+      setTargetQuestSubTabPulse((prev) => prev + 1);
+      openUtilityTabFromShortcut('quests');
+    },
+    onJumpItem: (entity) => {
+      if (entity?.itemId != null) {
+        setTargetItemId(entity.itemId);
+        setTargetItemPulse((prev) => prev + 1);
+      }
+      openUtilityTabFromShortcut('inventory');
+    },
+    onJumpLore: (entity) => {
+      if (entity?.name) {
+        setTargetLoreName(entity.name);
+        setTargetLorePulse((prev) => prev + 1);
+      }
+      openUtilityTabFromShortcut('codex');
+    },
+  };
+
+  const entityJumpHandlers = useMemo(
+    () => ({
+      onJumpNpc: (...args) => entityJumpRef.current?.onJumpNpc?.(...args),
+      onJumpLocation: (...args) => entityJumpRef.current?.onJumpLocation?.(...args),
+      onJumpClue: (...args) => entityJumpRef.current?.onJumpClue?.(...args),
+      onJumpItem: (...args) => entityJumpRef.current?.onJumpItem?.(...args),
+      onJumpLore: (...args) => entityJumpRef.current?.onJumpLore?.(...args),
+    }),
+    []
+  );
+
   const isGameOver = Boolean(session?.status === 'finished' || session?.is_game_over);
 
   useGameHotkeys({
@@ -1026,6 +1118,12 @@ const GameView = ({
     targetSpellName,
     targetSpellPulse,
     onConsumeTargetSpell: handleConsumeTargetSpell,
+    targetQuestSubTab,
+    targetQuestSubTabPulse,
+    onConsumeTargetQuestSubTab: handleConsumeTargetQuestSubTab,
+    targetLoreName,
+    targetLorePulse,
+    onConsumeTargetLore: handleConsumeTargetLore,
   };
 
   const handlePrefillAction = useCallback((text) => {
@@ -1096,6 +1194,11 @@ const GameView = ({
         onSelectCombatTarget={setSelectedCombatTarget}
         showEnemyHp={(settings.settings?.show_enemy_hp ?? 1) === 1}
         showEnemyIntent={(settings.settings?.show_enemy_intent ?? 1) === 1}
+        showPercentages={(settings.settings?.show_percentages ?? 1) === 1}
+        rollRevealAnimation={rollRevealAnimation}
+        entityIndex={proseEntityIndex}
+        proseEntityLinks={proseEntityLinks}
+        onEntityJump={entityJumpHandlers}
         readingMode={readingMode}
         onOpenHistory={() => setHistoryModalOpen(true)}
         onRerollImage={rerollImage}
@@ -1655,6 +1758,9 @@ const GameView = ({
         setRetryConfirmOpen={setRetryConfirmOpen}
         retryingBusy={retryingBusy}
         onConfirmRetry={handleConfirmRetry}
+        proseEntityIndex={proseEntityIndex}
+        proseEntityLinks={proseEntityLinks}
+        entityJumpHandlers={entityJumpHandlers}
         commandPaletteProps={{
           isSmartphoneAvailable,
           readingMode,

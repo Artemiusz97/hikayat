@@ -83,6 +83,10 @@ const SettingsModal = ({
     refreshCustomFonts,
     ambientSceneBackdrop,
     setAmbientSceneBackdrop,
+    rollRevealAnimation,
+    setRollRevealAnimation,
+    proseEntityLinks,
+    setProseEntityLinks,
   } = useUiPreferences();
 
   const [activeTab, setActiveTab] = useState(
@@ -784,6 +788,52 @@ const SettingsModal = ({
                   aria-label={t('settings.ambient_backdrop', 'Ambient Scene Backdrop')}
                   onClick={() => setAmbientSceneBackdrop(!ambientSceneBackdrop)}
                   className={`hk-toggle ${ambientSceneBackdrop ? 'is-on' : ''} disabled:cursor-not-allowed`}
+                />
+              </div>
+
+              {/* Roll Reveal Sweep Animation Toggle */}
+              <div className="flex items-center justify-between gap-4 pt-2 border-t border-fantasy-border/25">
+                <div className="min-w-0">
+                  <span className="text-xs font-semibold text-gray-200 block">
+                    {t('settings.roll_reveal_animation', 'Roll Reveal Sweep Animation')}
+                  </span>
+                  <span className="text-[11px] text-gray-400 block">
+                    {t(
+                      'settings.roll_reveal_animation_desc',
+                      'Show a brief probability sweep inside the newest turn check badge when percentages are enabled.'
+                    )}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={rollRevealAnimation}
+                  aria-label={t('settings.roll_reveal_animation', 'Roll Reveal Sweep Animation')}
+                  onClick={() => setRollRevealAnimation(!rollRevealAnimation)}
+                  className={`hk-toggle ${rollRevealAnimation ? 'is-on' : ''}`}
+                />
+              </div>
+
+              {/* Living Hypertext Prose Entity Links Toggle */}
+              <div className="flex items-center justify-between gap-4 pt-1">
+                <div className="min-w-0">
+                  <span className="text-xs font-semibold text-gray-200 block">
+                    {t('settings.prose_entity_links', 'Hypertext Entity Links')}
+                  </span>
+                  <span className="text-[11px] text-gray-400 block">
+                    {t(
+                      'settings.prose_entity_links_desc',
+                      'Subtly underline discovered NPCs, locations, clues, items, and lore in story prose for quick-peek cards.'
+                    )}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={proseEntityLinks}
+                  aria-label={t('settings.prose_entity_links', 'Hypertext Entity Links')}
+                  onClick={() => setProseEntityLinks(!proseEntityLinks)}
+                  className={`hk-toggle ${proseEntityLinks ? 'is-on' : ''}`}
                 />
               </div>
             </div>

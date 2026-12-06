@@ -1,9 +1,10 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import HistoryCard, {
   formatNarrative,
   getOutcomeTierTheme,
 } from './HistoryCard';
+import CheckBreakdownPopover from './CheckBreakdownPopover';
 import SceneImageCard from './SceneImageCard';
 import {
   Feather,
@@ -35,6 +36,11 @@ const StoryFeed = ({
   onCancelTurn = null,
   onRerollImage = null,
   rerollingImage = false,
+  showPercentages = true,
+  rollRevealAnimation = true,
+  entityIndex = null,
+  proseEntityLinks = true,
+  onEntityJump = null,
 }) => {
   const { t } = useTranslation();
   const scrollContainerRef = useRef(null);
@@ -44,6 +50,22 @@ const StoryFeed = ({
   const hasInitialScrolledRef = useRef(false);
 
   const histList = Array.isArray(history) ? history : [];
+  const seenHistCountRef = useRef(histList.length);
+  const seenRollSessionIdRef = useRef(currentScene?.id);
+  const [newlyArrivedIdx, setNewlyArrivedIdx] = useState(-1);
+
+  useEffect(() => {
+    if (seenRollSessionIdRef.current !== currentScene?.id) {
+      seenRollSessionIdRef.current = currentScene?.id;
+      seenHistCountRef.current = histList.length;
+      setNewlyArrivedIdx(-1);
+      return;
+    }
+    if (histList.length > seenHistCountRef.current) {
+      setNewlyArrivedIdx(histList.length - 1);
+    }
+    seenHistCountRef.current = histList.length;
+  }, [currentScene?.id, histList.length]);
   const lastHist = histList.length > 0 ? histList[histList.length - 1] : null;
   const lastHistNextNar = (
     lastHist?.next_narrative ||
@@ -152,12 +174,15 @@ const StoryFeed = ({
   const streamChance =
     streamAction?.check?.chance ?? streamAction?.rate ?? null;
   const streamChanceSuffix =
+    showPercentages &&
     streamChance !== null &&
     streamChance !== undefined &&
     streamStat !== 'NONE' &&
     streamStat !== 'FREE'
       ? ` (${Math.round(Number(streamChance))}%)`
       : '';
+  const streamBreakdown =
+    streamAction?.check_breakdown || streamAction?.check?.breakdown || null;
 
   return (
     <div className="flex flex-col flex-auto min-h-0 max-h-full w-full min-w-0 relative z-10">
@@ -543,6 +568,12 @@ const StoryFeed = ({
                   imageGenMode={currentScene?.image_gen_enabled ?? 1}
                   onRerollImage={onRerollImage}
                   isRerollingImage={rerollingImage}
+                  showPercentages={showPercentages}
+                  rollRevealAnimation={rollRevealAnimation}
+                  animateRollReveal={idx === newlyArrivedIdx}
+                  entityIndex={entityIndex}
+                  proseEntityLinks={proseEntityLinks}
+                  onEntityJump={onEntityJump}
                 />
               </div>
             );
@@ -566,7 +597,11 @@ const StoryFeed = ({
                 isRerolling={rerollingImage}
               />
               <div className="text-gray-100 font-serif text-[14px] sm:text-[0.96875rem] md:text-[1.0625rem] leading-[1.75] tracking-wide">
-                {formatNarrative(currentNar)}
+                {formatNarrative(currentNar, {
+                  entityIndex,
+                  proseEntityLinks,
+                  onEntityJump,
+                })}
               </div>
             </div>
           )}
@@ -670,16 +705,43 @@ const StoryFeed = ({
 
                 <div className="flex items-center gap-2 shrink-0">
                   {streamAction && (
-                    <span
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[10px] font-mono font-bold uppercase tracking-wider shrink-0 ${streamTheme.badgeClass}`}
-                    >
-                      <span>{streamTheme.icon}</span>
-                      <span>
-                        {streamStatPrefix}
-                        {streamTierLabel}
-                        {streamChanceSuffix}
+                    streamTheme.key === 'free' ? (
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[10px] font-mono font-bold uppercase tracking-wider shrink-0 ${streamTheme.badgeClass}`}
+                      >
+                        <span>{streamTheme.icon}</span>
+                        <span>
+                          {streamStatPrefix}
+                          {streamTierLabel}
+                          {streamChanceSuffix}
+                        </span>
                       </span>
-                    </span>
+                    ) : (
+                      <CheckBreakdownPopover
+                        breakdown={streamBreakdown}
+                        legacyCheck={{
+                          stat: streamStat,
+                          chance: streamChance,
+                          tier: streamAction?.tier || streamAction?.check?.tier || streamTheme.key,
+                          tier_label: streamTierLabel,
+                          requirement: streamAction?.requirement ?? streamAction?.check?.requirement,
+                          roll: streamAction?.roll ?? streamAction?.check?.roll,
+                        }}
+                        theme={streamTheme}
+                        showPercentages={showPercentages}
+                        shouldAnimateSweep={false}
+                        badgeContent={
+                          <>
+                            <span>{streamTheme.icon}</span>
+                            <span>
+                              {streamStatPrefix}
+                              {streamTierLabel}
+                              {streamChanceSuffix}
+                            </span>
+                          </>
+                        }
+                      />
+                    )
                   )}
                   {onCancelTurn &&
                     currentScene?.id !== 'embarking' &&

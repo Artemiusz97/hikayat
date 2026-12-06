@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowDown, Coins, Gift, Heart, History, Search, X } from 'lucide-react';
 import HistoryCard, { getOutcomeTierTheme } from '../StoryFeed/HistoryCard';
-import { extractTurnOutcomes } from '../Sidebar/WorldOutcomeSidebar';
+import { extractTurnOutcomes } from '../../utils/turnOutcomes';
 import { AcrylicModal, MotionButton } from '../Common/MotionPrimitives';
 import { formatScenarioCurrency } from '../../utils/currency';
 
@@ -13,11 +13,18 @@ const TurnHistoryModal = ({
   scenario = null,
   onRerollImage = null,
   rerollingImage = false,
+  showPercentages = true,
+  entityIndex = null,
+  proseEntityLinks = true,
+  onEntityJump = null,
 }) => {
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
+  const [activeFilter, setActiveFilter] = useState('all'); // 'all' | 'checks' | 'crits' | 'failures'
   const scrollRef = useRef(null);
   const effScenario = scenario || session?.scenario || 'fantasy';
+
+  const stripRefMarkup = (val) => String(val || '').replace(/<\/?ref\b[^>]*>/gi, '');
 
   const rawHistory = session?.history;
 
@@ -50,6 +57,25 @@ const TurnHistoryModal = ({
         (isLast ? session?.scene_image_url : null) ||
         null;
 
+      const outcomeObj = entry && typeof entry.outcome === 'object' && entry.outcome ? entry.outcome : {};
+      const rawCheck = (entry && (entry.check || outcomeObj.check || outcomeObj.skill_check)) || {};
+      const cTier = entry?.tier || entry?.check_tier || outcomeObj.check_tier || rawCheck.check_tier || rawCheck.tier || null;
+      const tLabel = entry?.tier_label || outcomeObj.tier_label || rawCheck.tier_label || cTier || null;
+      const cStat = entry?.stat || outcomeObj.stat || rawCheck.stat || null;
+      const rowTheme =
+        entry && typeof entry === 'object' && entry.type !== 'scene'
+          ? getOutcomeTierTheme(cTier, tLabel, cStat)
+          : null;
+      const isSkillCheck = Boolean(
+        rowTheme && (rowTheme.key !== 'free' || entry?.check_breakdown || rawCheck?.breakdown)
+      );
+      const isCrit = Boolean(
+        isSkillCheck && (rowTheme?.key === 'crit_success' || rowTheme?.key === 'crit_fail')
+      );
+      const isFailure = Boolean(
+        isSkillCheck && (rowTheme?.key === 'fail' || rowTheme?.key === 'crit_fail')
+      );
+
       return {
         idx,
         entry,
@@ -57,36 +83,84 @@ const TurnHistoryModal = ({
         isLast,
         imgUrl,
         outcomeSummary,
+        isSkillCheck,
+        isCrit,
+        isFailure,
       };
     });
   }, [rawHistory, session?.scene_image_url]);
 
-  const trimmedQuery = query.trim().toLowerCase();
-  const filteredRows = useMemo(() => {
-    if (!trimmedQuery) return historyRows;
+  const trimmedQuery = query.trim();
+  const trimmedQueryLow = trimmedQuery.toLowerCase();
+
+  const queryMatchedRows = useMemo(() => {
+    if (!trimmedQueryLow) return historyRows;
     return historyRows.filter(({ entry, outcomeSummary }) => {
       if (typeof entry === 'string') {
-        return entry.toLowerCase().includes(trimmedQuery);
+        return stripRefMarkup(entry).toLowerCase().includes(trimmedQueryLow);
       }
       if (!entry || typeof entry !== 'object') return false;
       const hay = [
         entry.scene_title,
         entry.label,
         entry.summary,
-        entry.outcome_narrative,
-        entry.next_narrative,
-        entry.narrative,
+        stripRefMarkup(entry.outcome_narrative),
+        stripRefMarkup(entry.next_narrative),
+        stripRefMarkup(entry.narrative),
         entry.outcome?.scene_title,
-        entry.outcome?.outcome_narrative,
-        entry.outcome?.next_narrative,
+        stripRefMarkup(entry.outcome?.outcome_narrative),
+        stripRefMarkup(entry.outcome?.next_narrative),
         outcomeSummary?.label,
+        ...(Array.isArray(entry.witnessed_by) ? entry.witnessed_by : []),
       ]
         .filter(Boolean)
         .join(' ')
         .toLowerCase();
-      return hay.includes(trimmedQuery);
+      return hay.includes(trimmedQueryLow);
     });
-  }, [historyRows, trimmedQuery]);
+  }, [historyRows, trimmedQueryLow]);
+
+  const filterCounts = useMemo(() => {
+    let checks = 0;
+    let crits = 0;
+    let failures = 0;
+    for (const row of queryMatchedRows) {
+      if (row.isSkillCheck) checks += 1;
+      if (row.isCrit) crits += 1;
+      if (row.isFailure) failures += 1;
+    }
+    return {
+      all: queryMatchedRows.length,
+      checks,
+      crits,
+      failures,
+    };
+  }, [queryMatchedRows]);
+
+  const filteredRows = useMemo(() => {
+    if (activeFilter === 'checks') return queryMatchedRows.filter((r) => r.isSkillCheck);
+    if (activeFilter === 'crits') return queryMatchedRows.filter((r) => r.isCrit);
+    if (activeFilter === 'failures') return queryMatchedRows.filter((r) => r.isFailure);
+    return queryMatchedRows;
+  }, [queryMatchedRows, activeFilter]);
+
+  const wrappedEntityJump = useMemo(() => {
+    if (!onEntityJump) return null;
+    const wrap = (fn) =>
+      typeof fn === 'function'
+        ? (...args) => {
+            onClose?.();
+            fn(...args);
+          }
+        : undefined;
+    return {
+      onJumpNpc: wrap(onEntityJump.onJumpNpc),
+      onJumpLocation: wrap(onEntityJump.onJumpLocation),
+      onJumpClue: wrap(onEntityJump.onJumpClue),
+      onJumpItem: wrap(onEntityJump.onJumpItem),
+      onJumpLore: wrap(onEntityJump.onJumpLore),
+    };
+  }, [onEntityJump, onClose]);
 
   const jumpToLatest = () => {
     const el = scrollRef.current;
@@ -98,16 +172,17 @@ const TurnHistoryModal = ({
   useEffect(() => {
     if (!isOpen) {
       setQuery('');
+      setActiveFilter('all');
       return undefined;
     }
     const raf = requestAnimationFrame(() => {
       const el = scrollRef.current;
-      if (el && !trimmedQuery) {
+      if (el && !trimmedQueryLow && activeFilter === 'all') {
         el.scrollTop = el.scrollHeight;
       }
     });
     return () => cancelAnimationFrame(raf);
-  }, [isOpen, trimmedQuery]);
+  }, [isOpen, trimmedQueryLow, activeFilter]);
 
   const totalActions = historyRows.filter((r) => r.outcomeSummary).length;
 
@@ -161,7 +236,7 @@ const TurnHistoryModal = ({
 
       {/* Filter Bar */}
       {historyRows.length > 0 && (
-        <div className="px-5 py-2.5 border-b border-fantasy-border/25 shrink-0">
+        <div className="px-5 py-2.5 border-b border-fantasy-border/25 shrink-0 space-y-2">
           <div className="relative">
             <Search
               size={14}
@@ -191,6 +266,39 @@ const TurnHistoryModal = ({
               </MotionButton>
             )}
           </div>
+
+          <div
+            role="group"
+            aria-label={t('history.filter_label', 'Filter history turns')}
+            className="flex flex-wrap items-center gap-1.5"
+          >
+            {[
+              { id: 'all', label: t('history.filter_all', 'All'), count: filterCounts.all },
+              { id: 'checks', label: t('history.filter_checks', 'Skill Checks'), count: filterCounts.checks },
+              { id: 'crits', label: t('history.filter_crits', 'Crits'), count: filterCounts.crits },
+              { id: 'failures', label: t('history.filter_failures', 'Failures'), count: filterCounts.failures },
+            ].map((chip) => {
+              const active = activeFilter === chip.id;
+              return (
+                <button
+                  key={chip.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setActiveFilter(chip.id)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-semibold transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-fantasy-accent/20 text-fantasy-accent border-fantasy-accent/60'
+                      : 'bg-white/5 text-gray-300 border-fantasy-border/35 hover:text-gray-100 hover:border-fantasy-border'
+                  }`}
+                >
+                  <span>{chip.label}</span>
+                  <span className="font-mono text-[10px] opacity-80 tabular-nums">
+                    {chip.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -204,7 +312,9 @@ const TurnHistoryModal = ({
             <div className="py-16 text-center text-sm text-gray-400 space-y-2">
               <History size={28} className="mx-auto opacity-40" />
               <p>
-                {t('history.no_turns', 'No past turns recorded yet.')}
+                {historyRows.length > 0
+                  ? t('history.no_filter_matches', 'No turns match the active search or filter.')
+                  : t('history.no_turns', 'No past turns recorded yet.')}
               </p>
             </div>
           ) : (
@@ -235,6 +345,12 @@ const TurnHistoryModal = ({
                       imageGenMode={session?.image_gen_enabled ?? 1}
                       onRerollImage={onRerollImage}
                       isRerollingImage={rerollingImage}
+                      showPercentages={showPercentages}
+                      rollRevealAnimation={false}
+                      entityIndex={entityIndex}
+                      proseEntityLinks={proseEntityLinks}
+                      onEntityJump={wrappedEntityJump}
+                      highlightQuery={trimmedQuery}
                     />
                     {hasMechanics && (
                       <div className="flex flex-wrap items-center gap-1.5 -mt-3 mb-4 pl-3.5 text-[10.5px] font-mono">

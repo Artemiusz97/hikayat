@@ -294,7 +294,15 @@ def serializable_action(action: dict) -> dict:
     """Returns a deep copy of the action dict safe for json.dumps (no raw dataclass objects at any depth)."""
     if not isinstance(action, dict):
         return {}
-    return _to_json_safe(action)
+    safe = _to_json_safe(action)
+    if (
+        isinstance(safe, dict)
+        and isinstance(safe.get("check"), dict)
+        and isinstance(safe.get("check_breakdown"), dict)
+        and "breakdown" not in safe["check"]
+    ):
+        safe["check"]["breakdown"] = dict(safe["check_breakdown"])
+    return safe
 
 
 _serializable_action = serializable_action
@@ -531,7 +539,7 @@ def enrich_choices_with_odds(
                     rate = skill_check.success_chance(stat_val, req_int, check_mode=check_mode)
                     pct = int(round(rate))
 
-                crit_succ_pct, crit_fail_pct = skill_check.compute_crit_odds(
+                crit_succ_pct, crit_fail_pct = skill_check.compute_effective_crit_slivers(
                     pct, luck_val, check_mode=check_mode
                 )
                 try:

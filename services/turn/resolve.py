@@ -428,6 +428,7 @@ async def _resolve_action_inner(
 
     def _serialize_action(a):
         c = a.get("check")
+        check_breakdown = copy.deepcopy(a["check_breakdown"]) if isinstance(a.get("check_breakdown"), dict) else None
         check_dict = None
         if c:
             check_dict = {
@@ -435,8 +436,11 @@ async def _resolve_action_inner(
                 "roll": getattr(c, "roll", None),
                 "tier": getattr(c, "tier", a.get("tier", "fail")),
                 "tier_label": getattr(c, "tier_label", "Action"),
-                "succeeded": getattr(c, "succeeded", False)
+                "succeeded": getattr(c, "succeeded", False),
+                "requirement": getattr(c, "requirement", a.get("requirement", 0)),
             }
+            if check_breakdown is not None:
+                check_dict["breakdown"] = copy.deepcopy(check_breakdown)
         ser_t_name, ser_t_npc, ser_t_combat = _resolve_action_serialized_targets(a)
         return {
             "user_id": a.get("user_id", a.get("char", {}).get("user_id", 0)),
@@ -446,6 +450,7 @@ async def _resolve_action_inner(
             "mp_spent": a.get("mp_spent", 0),
             "gold_spent": a.get("gold_spent", 0),
             "check": check_dict,
+            "check_breakdown": check_breakdown,
             "item_name": a.get("item_name"),
             "intent": a.get("intent"),
             "property_id": a.get("property_id") or "",
@@ -1739,6 +1744,19 @@ async def _resolve_action_inner(
             "witnessed_by": witnesses,
             "is_fallback": bool(outcome.get("_is_fallback_narrative") or outcome.get("is_fallback")),
         }
+        raw_bd = action.get("check_breakdown")
+        if isinstance(raw_bd, dict):
+            bd_copy = copy.deepcopy(raw_bd)
+            history_entry["check_breakdown"] = bd_copy
+            history_entry["check"] = {
+                "chance": history_entry["chance"],
+                "roll": history_entry["roll"],
+                "tier": history_entry["tier"],
+                "tier_label": history_entry["tier_label"],
+                "succeeded": history_entry["success"],
+                "requirement": history_entry["requirement"],
+                "breakdown": copy.deepcopy(bd_copy),
+            }
         combat_log = outcome.get("combat_log") or outcome.get("_combat_log")
         if combat_log:
             history_entry["combat_log"] = combat_log

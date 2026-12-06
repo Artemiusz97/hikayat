@@ -88,6 +88,9 @@ const GameViewModals = ({
   retryingBusy = false,
   onConfirmRetry = null,
   commandPaletteProps = null,
+  proseEntityIndex = null,
+  proseEntityLinks = true,
+  entityJumpHandlers = null,
 }) => {
   const { t } = useTranslation();
 
@@ -102,6 +105,10 @@ const GameViewModals = ({
           scenario={session?.scenario || character?.scenario}
           onRerollImage={rerollImage}
           rerollingImage={rerollingImage}
+          showPercentages={(settings?.settings?.show_percentages ?? 1) === 1}
+          entityIndex={proseEntityIndex}
+          proseEntityLinks={proseEntityLinks}
+          onEntityJump={entityJumpHandlers}
         />
       </LazyMount>
 

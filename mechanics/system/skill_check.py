@@ -12,6 +12,8 @@ On top of that, Luck adds a flat critical-success / critical-failure sliver
 that applies regardless of the base skill roll -- see
 content.character_data.crit_chances().
 """
+from __future__ import annotations
+
 import random
 from dataclasses import dataclass
 
@@ -64,7 +66,7 @@ def calculate_hazard_damage(requirement: int, tier: str, max_hp: int) -> int:
     return max(1, int(min(base_dmg, cap)))
 
 
-def compute_crit_odds(chance: int, luck: int = 3, check_mode: str = "off") -> tuple[float, float]:
+def compute_effective_crit_slivers(chance: int, luck: int = 3, check_mode: str = "off") -> tuple[float, float]:
     """Deterministically compute (crit_success_pct, crit_fail_pct) using Luck + threshold rules."""
     if check_mode in ("always_success", "always_fail"):
         return 0.0, 0.0
@@ -73,24 +75,31 @@ def compute_crit_odds(chance: int, luck: int = 3, check_mode: str = "off") -> tu
     if check_mode == "always_crit_fail":
         return 0.0, 100.0
 
-    crit_success_pct, crit_fail_pct = crit_chances(luck)
+    chance_int = max(MIN_CHANCE, min(MAX_CHANCE, int(round(chance))))
+    luck_int = int(luck) if luck is not None else 3
+    crit_success_pct, crit_fail_pct = crit_chances(luck_int)
 
     # Threshold rules for critical failure / success chances:
     # 1. Success rate >= 90%: Impossible to get critical failure.
-    if chance >= 90:
+    if chance_int >= 90:
         crit_fail_pct = 0.0
     # 2. Success rate == 100%: High chance for critical success.
-    if chance == 100:
+    if chance_int == 100:
         crit_success_pct = min(50.0, crit_success_pct * HIGH_CRIT_MULTIPLIER)
 
     # 3. Success rate <= 20%: Impossible to get critical success.
-    if chance <= 20:
+    if chance_int <= 20:
         crit_success_pct = 0.0
     # 4. Success rate <= 5%: High chance for critical failure.
-    if chance <= 5:
+    if chance_int <= 5:
         crit_fail_pct = min(50.0, crit_fail_pct * HIGH_CRIT_MULTIPLIER)
 
     return float(crit_success_pct), float(crit_fail_pct)
+
+
+def compute_crit_odds(chance: int, luck: int = 3, check_mode: str = "off") -> tuple[float, float]:
+    """Compatibility alias delegating to compute_effective_crit_slivers()."""
+    return compute_effective_crit_slivers(chance, luck, check_mode=check_mode)
 
 
 def resolve_check(stat_value: int, requirement: int = None, luck: int = 3, check_mode: str = "off", **kwargs) -> CheckResult:
@@ -107,7 +116,7 @@ def resolve_check(stat_value: int, requirement: int = None, luck: int = 3, check
         return CheckResult(MIN_CHANCE, 1.0, "crit_fail", "Critical Failure", False, requirement=requirement)
 
     chance = success_chance(stat_value, requirement)
-    crit_success_pct, crit_fail_pct = compute_crit_odds(chance, luck)
+    crit_success_pct, crit_fail_pct = compute_effective_crit_slivers(chance, luck)
 
     roll = random.uniform(0, 100)
 

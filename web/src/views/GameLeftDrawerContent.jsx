@@ -56,6 +56,12 @@ const GameLeftDrawerContent = ({
   targetSpellName = null,
   targetSpellPulse = 0,
   onConsumeTargetSpell = null,
+  targetQuestSubTab = null,
+  targetQuestSubTabPulse = 0,
+  onConsumeTargetQuestSubTab = null,
+  targetLoreName = null,
+  targetLorePulse = 0,
+  onConsumeTargetLore = null,
 }) => {
   const { t } = useTranslation();
 
@@ -170,6 +176,9 @@ const GameLeftDrawerContent = ({
             playerProfile={session?.player_profile || null}
             scenario={session?.scenario || character?.scenario}
             onOpenWorldMap={(targetLoc) => openWorldMap(targetLoc)}
+            targetSubTab={targetQuestSubTab}
+            targetSubTabPulse={targetQuestSubTabPulse}
+            onConsumeTargetSubTab={onConsumeTargetQuestSubTab}
           />
         );
       case 'codex':
@@ -185,6 +194,9 @@ const GameLeftDrawerContent = ({
             targetContactName={targetContactName}
             targetContactPulse={targetContactPulse}
             onConsumeTargetContact={handleConsumeTargetContact}
+            targetLoreName={targetLoreName}
+            targetLorePulse={targetLorePulse}
+            onConsumeTargetLore={onConsumeTargetLore}
             isStreaming={isStreaming}
             processingTurn={processingTurn}
             onJumpToSavedContact={(npcName) => {

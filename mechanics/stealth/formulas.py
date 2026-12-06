@@ -400,16 +400,9 @@ def resolve_opposed_stealth_check(
         result = CheckResult(chance=0, roll=1.0, tier="crit_fail", tier_label="Critical Failure", succeeded=False, requirement=dc)
         return result, odds
 
-    crit_success_pct, crit_fail_pct = cd.crit_chances(luck)
+    from mechanics.system.skill_check import compute_effective_crit_slivers
 
-    if chance >= 90:
-        crit_fail_pct = 0.0
-    if chance == 100:
-        crit_success_pct = min(50.0, crit_success_pct * 2.0)
-    if chance <= 20:
-        crit_success_pct = 0.0
-    if chance <= 5:
-        crit_fail_pct = min(50.0, crit_fail_pct * 2.0)
+    crit_success_pct, crit_fail_pct = compute_effective_crit_slivers(chance, luck)
 
     roll = random.uniform(0, 100)
 

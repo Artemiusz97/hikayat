@@ -45,6 +45,9 @@ const CodexPanel = ({
   targetContactName,
   targetContactPulse,
   onConsumeTargetContact = null,
+  targetLoreName = null,
+  targetLorePulse = 0,
+  onConsumeTargetLore = null,
   onJumpToSavedContact,
   isStreaming = false,
   processingTurn = false,
@@ -238,8 +241,23 @@ const CodexPanel = ({
   }, [contacts, lorebook.entities]);
 
   const lastHandledTargetPulseRef = useRef(0);
+  const lastHandledLorePulseRef = useRef(0);
   const targetScrollTimerRef = useRef(null);
   const targetHighlightTimerRef = useRef(null);
+
+  useEffect(() => {
+    if (
+      !targetLoreName ||
+      targetLorePulse <= 0 ||
+      targetLorePulse === lastHandledLorePulseRef.current
+    ) {
+      return;
+    }
+    lastHandledLorePulseRef.current = targetLorePulse;
+    setSubTab('lore');
+    setSearchQuery(String(targetLoreName));
+    onConsumeTargetLore?.();
+  }, [targetLoreName, targetLorePulse, onConsumeTargetLore]);
 
   useEffect(() => () => {
     clearTimeout(targetScrollTimerRef.current);
