@@ -27,7 +27,10 @@ from services.storybook_export import (
 from services.turn_service import TurnService
 from ...security import (
     check_auth_rate_limit,
+    extract_actor_token,
+    extract_verified_token_claims,
     is_local_or_tailscale_origin,
+    is_strict_auth_context,
     verify_optional_strict_actor,
     verify_session_participant,
     verify_user_access,
@@ -270,7 +273,7 @@ async def _execute_start_adventure_locked(
             raise HTTPException(status_code=404, detail=str(e))
         except PermissionError as e:
             raise HTTPException(status_code=403, detail=str(e))
-        except ValueError as e:
+        except (ValueError, OverflowError) as e:
             raise HTTPException(status_code=400, detail=str(e))
         except RuntimeError as e:
             raise HTTPException(status_code=500, detail=str(e))
@@ -634,6 +637,13 @@ async def export_save_bundle(user_id: int, slot_name: Optional[str] = None, requ
 @router.post("/api/saves/import")
 async def import_save_bundle(request: Request):
     """Validates and imports a portable `.hikayat.json` save bundle (capped at 15 MB)."""
+    pre_token = extract_actor_token(request)
+    if pre_token is not None:
+        if extract_verified_token_claims(pre_token) is None:
+            raise HTTPException(status_code=401, detail="Authentication required or invalid actor token.")
+    elif is_strict_auth_context(request):
+        raise HTTPException(status_code=401, detail="Authentication required or invalid actor token.")
+
     raw_cl = request.headers.get("content-length")
     if raw_cl is not None:
         try:
@@ -687,7 +697,7 @@ async def import_save_bundle(request: Request):
                 create_new_character=create_new_char,
             )
             return {"success": True, **res}
-        except ValueError as e:
+        except (ValueError, OverflowError) as e:
             raise HTTPException(status_code=400, detail=str(e))
 
 
@@ -786,7 +796,7 @@ async def save_slot(req: SaveSlotRequest, request: Request = None):
         try:
             res = await adb(db.save_adventure_slot, req.user_id, req.slot_name, overwrite=req.overwrite)
             return res
-        except ValueError as e:
+        except (ValueError, OverflowError) as e:
             raise HTTPException(status_code=400, detail=str(e))
 
 

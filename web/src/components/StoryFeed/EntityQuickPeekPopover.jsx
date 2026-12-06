@@ -107,7 +107,10 @@ const EntityQuickPeekPopover = ({
       visibility: 'visible',
     };
     if (showBelow) {
-      nextStyle.top = Math.min(vh - popHeight - POPOVER_MARGIN, r.bottom + 6);
+      nextStyle.top = Math.max(
+        POPOVER_MARGIN,
+        Math.min(vh - popHeight - POPOVER_MARGIN, r.bottom + 6)
+      );
     } else {
       nextStyle.bottom = Math.max(POPOVER_MARGIN, vh - r.top + 6);
     }

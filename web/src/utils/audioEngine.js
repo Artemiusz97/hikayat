@@ -56,9 +56,6 @@ function getOrCreateAudioContext() {
     if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
       sharedAudioCtx = new Ctor();
     }
-    if (sharedAudioCtx && sharedAudioCtx.state === 'suspended' && typeof sharedAudioCtx.resume === 'function') {
-      Promise.resolve(sharedAudioCtx.resume()).catch(() => {});
-    }
     return sharedAudioCtx;
   } catch {
     return null;
@@ -67,7 +64,11 @@ function getOrCreateAudioContext() {
 
 export function unlockAudio() {
   if (!audioConfig.enabled || audioConfig.volume <= 0) return null;
-  return getOrCreateAudioContext();
+  const ctx = getOrCreateAudioContext();
+  if (ctx && ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+    Promise.resolve(ctx.resume()).catch(() => {});
+  }
+  return ctx;
 }
 
 function scheduleTone(ctx, now, masterGain, { freqStart, freqEnd = null, type = 'sine', delay = 0, duration = 0.08, gain = 0.3 }) {
@@ -160,6 +161,20 @@ function recordEventId(eventId) {
   return true;
 }
 
+function scheduleRecipe(ctx, recipe, masterGain, eventId) {
+  if (eventId && !recordEventId(eventId)) {
+    return false;
+  }
+  const now = Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0;
+  let scheduledAny = false;
+  for (const step of recipe) {
+    if (scheduleTone(ctx, now, masterGain, step)) {
+      scheduledAny = true;
+    }
+  }
+  return scheduledAny;
+}
+
 export function playSfx(cueName, options = {}) {
   const recipe = CUE_RECIPES[cueName];
   if (!recipe) return false;
@@ -174,23 +189,30 @@ export function playSfx(cueName, options = {}) {
   if (!effectiveEnabled || effectiveVolume <= 0) return false;
   if (!isAudioSupported()) return false;
 
-  if (options.eventId && !recordEventId(options.eventId)) {
+  if (options.eventId && seenEventIds.has(String(options.eventId))) {
     return false;
   }
 
   const ctx = getOrCreateAudioContext();
   if (!ctx) return false;
 
-  const now = Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0;
   // Subtle non-fatiguing master gain ceiling (~0.22 at 100% volume)
   const masterGain = effectiveVolume * 0.22;
-  let scheduledAny = false;
-  for (const step of recipe) {
-    if (scheduleTone(ctx, now, masterGain, step)) {
-      scheduledAny = true;
+  if (ctx.state === 'suspended') {
+    if (typeof ctx.resume === 'function') {
+      const requestedAt = Date.now();
+      Promise.resolve(ctx.resume())
+        .then(() => {
+          if (ctx.state === 'running' && Date.now() - requestedAt < 500) {
+            scheduleRecipe(ctx, recipe, masterGain, options.eventId);
+          }
+        })
+        .catch(() => {});
     }
+    return false;
   }
-  return scheduledAny;
+
+  return scheduleRecipe(ctx, recipe, masterGain, options.eventId);
 }
 
 export function _resetAudioEngineForTests() {

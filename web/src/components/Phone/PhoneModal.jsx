@@ -185,6 +185,11 @@ const PhoneModal = ({
     }
   }, [activeApp, showSchoolShop, showGeneralBounties, showSchoolBounties]);
 
+  const dockedRef = useRef(docked);
+  dockedRef.current = docked;
+  const isOpenRef = useRef(isOpen);
+  isOpenRef.current = isOpen;
+
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
@@ -222,9 +227,11 @@ const PhoneModal = ({
       unregister();
       cancelAnimationFrame(frame);
       window.removeEventListener('keydown', handleKeyDown, true);
-      const prev = previousFocusRef.current;
-      if (prev && typeof prev.focus === 'function' && prev.isConnected) {
-        prev.focus({ preventScroll: true });
+      if (!(isOpenRef.current && dockedRef.current)) {
+        const prev = previousFocusRef.current;
+        if (prev && typeof prev.focus === 'function' && prev.isConnected) {
+          prev.focus({ preventScroll: true });
+        }
       }
     };
   }, [isOpen, docked]);

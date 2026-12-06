@@ -17,8 +17,70 @@ MAX_AUTOSAVE_SLOTS_PER_CHAR = 10
 AUTOSAVE_SLOT_PREFIX = "autosave:"
 MAX_SAVE_SLOT_NAME_LEN = 64
 
+_MAX_IMPORT_GOLD = 1_000_000_000
+_MAX_IMPORT_XP = 1_000_000_000
+_MAX_IMPORT_DAYS = 1_000_000
+_MAX_IMPORT_PENDING_STAT_POINTS = 1_000
+_MAX_IMPORT_VITAL = 1_000_000
+_MAX_IMPORT_FACTION_RANK = 100
+
 _SAVE_SLOT_NAME_RE = re.compile(r"^[\w\s\-]+$", re.UNICODE)
 _PORTABLE_IMAGE_URL_RE = re.compile(r"^/images/[A-Za-z0-9._-]+$")
+
+
+def _bounded_int(
+    value: Any,
+    *,
+    field_name: str,
+    min_val: int,
+    max_val: int,
+    default: int | None = None,
+) -> int:
+    """Validate an untrusted JSON integer against strict bounds (rejecting booleans and non-ints)."""
+    if value is None:
+        if default is not None:
+            return default
+        raise ValueError(f"Invalid save bundle: {field_name} is required.")
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"Invalid save bundle: {field_name} must be an integer.")
+    if value < min_val or value > max_val:
+        raise ValueError(f"Invalid save bundle: {field_name} must be between {min_val} and {max_val}.")
+    return int(value)
+
+
+def _clamp_loaded_int(value: Any, *, min_val: int, max_val: int, fallback: int) -> int:
+    """Defensively clamp persisted checkpoint integers before SQLite writes to prevent OverflowError/TypeError."""
+    if value is None or isinstance(value, bool):
+        return max(min_val, min(max_val, int(fallback)))
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return max(min_val, min(max_val, int(fallback)))
+    return max(min_val, min(max_val, parsed))
+
+
+def _scrub_session_extra_origin_ids(sess: dict[str, Any], *, mark_imported: bool = False) -> None:
+    """Strip untrusted `_origin_session_ids` from session `extra_json`, preserving dict/str shape."""
+    raw_extra = sess.get("extra_json")
+    was_str = isinstance(raw_extra, str)
+    if was_str:
+        try:
+            ex_obj = json.loads(raw_extra) if raw_extra.strip() else {}
+        except (json.JSONDecodeError, TypeError, ValueError):
+            ex_obj = {}
+    elif isinstance(raw_extra, dict):
+        ex_obj = dict(raw_extra)
+    else:
+        ex_obj = {}
+    if not isinstance(ex_obj, dict):
+        ex_obj = {}
+    ex_obj.pop("_origin_session_ids", None)
+    if mark_imported:
+        ex_obj["_imported_bundle"] = True
+    else:
+        ex_obj.pop("_imported_bundle", None)
+    if raw_extra is not None or mark_imported:
+        sess["extra_json"] = json.dumps(ex_obj) if was_str else ex_obj
 
 
 def is_autosave_slot_name(slot_name: str | None) -> bool:
@@ -1017,7 +1079,25 @@ def save_auto_checkpoint(
         sess_row = conn.execute("SELECT * FROM sessions WHERE id = ?", (eff_sid,)).fetchone()
         if not sess_row or sess_row["status"] != "active":
             return None
-        char = db.get_character(user_id, session_id=eff_sid) or db.get_character(user_id)
+        char = db.get_character(user_id, session_id=eff_sid)
+        if not char:
+            sess_cid = dict(sess_row).get("character_id")
+            if sess_cid is not None:
+                cand = db.get_character_by_id(int(sess_cid))
+                eff_uid = int(db.resolve_canonical_user_id(user_id) or user_id)
+                if cand and int(cand.get("user_id") or 0) in (int(user_id), eff_uid):
+                    char = cand
+        if not char:
+            cand = db.get_character(user_id)
+            if cand and (
+                session_id is None
+                or (
+                    cand.get("active_session_id") in (None, eff_sid)
+                    and str(cand.get("scenario") or "").strip().lower()
+                    == str(sess_row["scenario"] or "").strip().lower()
+                )
+            ):
+                char = cand
         if not char:
             return None
         char_id = int(char["id"])
@@ -1185,7 +1265,8 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
         if not isinstance(ex_obj, dict):
             ex_obj = {}
 
-        if old_session_id is not None:
+        is_imported_bundle = bool(ex_obj.pop("_imported_bundle", False))
+        if old_session_id is not None and not is_imported_bundle:
             try:
                 old_sid_int = int(old_session_id)
                 origin_ids: list[int] = []
@@ -1500,6 +1581,18 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
         prog_val = json.dumps(raw_prog) if isinstance(raw_prog, (list, dict)) else str(raw_prog or "{}")
         raw_spells = char_state["learned_spells"] if "learned_spells" in char_state else char.get("learned_spells", "[]")
         spells_val = json.dumps(raw_spells) if isinstance(raw_spells, (list, dict)) else str(raw_spells or "[]")
+        max_hp_cap = _clamp_loaded_int(char.get("max_hp"), min_val=1, max_val=_MAX_IMPORT_VITAL, fallback=100)
+        max_mp_cap = _clamp_loaded_int(char.get("max_mp"), min_val=0, max_val=_MAX_IMPORT_VITAL, fallback=0)
+        safe_hp = _clamp_loaded_int(char_state.get("hp"), min_val=0, max_val=max_hp_cap, fallback=max_hp_cap)
+        safe_mp = _clamp_loaded_int(char_state.get("mp"), min_val=0, max_val=max_mp_cap, fallback=max_mp_cap)
+        safe_gold = _clamp_loaded_int(
+            char_state.get("gold"),
+            min_val=0,
+            max_val=_MAX_IMPORT_GOLD,
+            fallback=int(char.get("gold") or 0),
+        )
+        safe_days = _clamp_loaded_int(char_state.get("days_adventured"), min_val=1, max_val=_MAX_IMPORT_DAYS, fallback=1)
+        safe_rank = _clamp_loaded_int(char_state.get("faction_rank"), min_val=0, max_val=_MAX_IMPORT_FACTION_RANK, fallback=0)
         conn.execute(
             """UPDATE characters
                SET hp = ?, mp = ?, gold = ?, status_effects = ?, days_adventured = ?,
@@ -1508,11 +1601,11 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
                    joined_faction_id = ?, faction_rank = ?, faction_title = ?
                WHERE id = ?""",
             (
-                char_state.get("hp", char["max_hp"]),
-                char_state.get("mp", char["max_mp"]),
-                char_state.get("gold", char["gold"]),
+                safe_hp,
+                safe_mp,
+                safe_gold,
                 status_effects_val,
-                char_state.get("days_adventured", 1),
+                safe_days,
                 restored_attr,
                 restored_arch,
                 restored_med,
@@ -1520,7 +1613,7 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
                 spells_val,
                 new_session_id,
                 char_state.get("joined_faction_id", ""),
-                char_state.get("faction_rank", 0),
+                safe_rank,
                 char_state.get("faction_title", ""),
                 char_id,
             )
@@ -1896,6 +1989,7 @@ def _scrub_snapshot_for_export(snapshot: dict[str, Any]) -> dict[str, Any]:
         sess["invite_code"] = ""
         sess["is_public"] = 0
         sess["scene_image_url"] = _validate_or_sanitize_image_url(sess.get("scene_image_url"), strict_reject=False)
+        _scrub_session_extra_origin_ids(sess, mark_imported=False)
 
         raw_hist = sess.get("history_json")
         hist_obj: Any = raw_hist
@@ -2144,6 +2238,27 @@ def import_adventure_save_bundle(
     if not bundle_scenario:
         raise ValueError("Invalid save bundle: snapshot session missing scenario.")
 
+    if "hp" in char_state and char_state.get("hp") is not None:
+        _bounded_int(char_state.get("hp"), field_name="character_state.hp", min_val=0, max_val=_MAX_IMPORT_VITAL)
+    if "mp" in char_state and char_state.get("mp") is not None:
+        _bounded_int(char_state.get("mp"), field_name="character_state.mp", min_val=0, max_val=_MAX_IMPORT_VITAL)
+    if "gold" in char_state and char_state.get("gold") is not None:
+        _bounded_int(char_state.get("gold"), field_name="character_state.gold", min_val=0, max_val=_MAX_IMPORT_GOLD)
+    if "days_adventured" in char_state and char_state.get("days_adventured") is not None:
+        _bounded_int(
+            char_state.get("days_adventured"),
+            field_name="character_state.days_adventured",
+            min_val=1,
+            max_val=_MAX_IMPORT_DAYS,
+        )
+    if "faction_rank" in char_state and char_state.get("faction_rank") is not None:
+        _bounded_int(
+            char_state.get("faction_rank"),
+            field_name="character_state.faction_rank",
+            min_val=0,
+            max_val=_MAX_IMPORT_FACTION_RANK,
+        )
+
     # Deep copy snapshot safely for normalized storage
     snapshot_copy = json.loads(json.dumps(raw_snapshot, default=_json_dataclass_default))
     sess_copy = snapshot_copy.setdefault("session", {})
@@ -2151,11 +2266,19 @@ def import_adventure_save_bundle(
     sess_copy["turn_order"] = json.dumps([int(user_id)])
     sess_copy["invite_code"] = ""
     sess_copy["is_public"] = 0
+    _scrub_session_extra_origin_ids(sess_copy, mark_imported=True)
 
     from content import character_data as cd
 
     validated_stats: dict[str, int] = {}
     raw_profile = bundle.get("character_profile")
+    c_gold = cd.STARTING_GOLD
+    c_pend = 0
+    c_level = 1
+    c_xp = 0
+    raw_char_hp: int | None = None
+    raw_char_mp: int | None = None
+    c_days = 1
     if create_new_character:
         if raw_profile is None:
             raw_profile = {}
@@ -2176,12 +2299,63 @@ def import_adventure_save_bundle(
             if raw_val is None:
                 val = 5
             else:
-                if isinstance(raw_val, bool) or not isinstance(raw_val, int):
-                    raise ValueError(f"Character stat '{stat_key}' must be an integer between 1 and 10.")
-                if raw_val < 1 or raw_val > 10:
-                    raise ValueError(f"Character stat '{stat_key}' must be between 1 and 10.")
-                val = raw_val
+                val = _bounded_int(
+                    raw_val,
+                    field_name=f"character_profile.stats.{stat_key}",
+                    min_val=cd.BASE_STAT_VALUE,
+                    max_val=cd.MAX_STAT_VALUE,
+                )
             validated_stats[stat_key] = val
+
+        c_gold = _bounded_int(
+            raw_profile.get("gold"),
+            field_name="character_profile.gold",
+            min_val=0,
+            max_val=_MAX_IMPORT_GOLD,
+            default=cd.STARTING_GOLD,
+        )
+        c_pend = _bounded_int(
+            raw_profile.get("pending_stat_points"),
+            field_name="character_profile.pending_stat_points",
+            min_val=0,
+            max_val=_MAX_IMPORT_PENDING_STAT_POINTS,
+            default=0,
+        )
+        c_level = _bounded_int(
+            raw_profile.get("level"),
+            field_name="character_profile.level",
+            min_val=1,
+            max_val=cd.MAX_LEVEL,
+            default=1,
+        )
+        c_xp = _bounded_int(
+            raw_profile.get("xp"),
+            field_name="character_profile.xp",
+            min_val=0,
+            max_val=_MAX_IMPORT_XP,
+            default=0,
+        )
+        if char_state.get("hp") is not None:
+            raw_char_hp = _bounded_int(
+                char_state.get("hp"),
+                field_name="character_state.hp",
+                min_val=0,
+                max_val=_MAX_IMPORT_VITAL,
+            )
+        if char_state.get("mp") is not None:
+            raw_char_mp = _bounded_int(
+                char_state.get("mp"),
+                field_name="character_state.mp",
+                min_val=0,
+                max_val=_MAX_IMPORT_VITAL,
+            )
+        c_days = _bounded_int(
+            char_state.get("days_adventured"),
+            field_name="character_state.days_adventured",
+            min_val=1,
+            max_val=_MAX_IMPORT_DAYS,
+            default=1,
+        )
 
     with UnitOfWork() as conn:
         active_char = db.get_character(user_id)
@@ -2197,8 +2371,6 @@ def import_adventure_save_bundle(
         else:
             raw_profile = raw_profile or {}
             unique_char_name = _uniquify_character_name(conn, user_id, str(raw_profile.get("name") or "Adventurer"))
-            c_gold = max(0, int(raw_profile.get("gold") if isinstance(raw_profile.get("gold"), int) and not isinstance(raw_profile.get("gold"), bool) else cd.STARTING_GOLD))
-            c_pend = max(0, int(raw_profile.get("pending_stat_points") if isinstance(raw_profile.get("pending_stat_points"), int) and not isinstance(raw_profile.get("pending_stat_points"), bool) else 0))
             c_app = raw_profile.get("appearance") if isinstance(raw_profile.get("appearance"), dict) else None
 
             created_char = db.create_character(
@@ -2219,13 +2391,10 @@ def import_adventure_save_bundle(
                 ability_medium=raw_profile.get("ability_medium"),
             )
             new_cid = int(created_char["id"])
-            c_level = max(1, min(cd.MAX_LEVEL, int(raw_profile.get("level") or 1)))
-            c_xp = max(0, int(raw_profile.get("xp") or 0))
             max_hp_bound = int(created_char.get("max_hp") or 100)
             max_mp_bound = int(created_char.get("max_mp") or 50)
-            c_hp = max(1, min(max_hp_bound, int(char_state.get("hp") if char_state.get("hp") is not None else max_hp_bound)))
-            c_mp = max(0, min(max_mp_bound, int(char_state.get("mp") if char_state.get("mp") is not None else max_mp_bound)))
-            c_days = max(1, int(char_state.get("days_adventured") or 1))
+            c_hp = max(1, min(max_hp_bound, raw_char_hp if raw_char_hp is not None else max_hp_bound))
+            c_mp = max(0, min(max_mp_bound, raw_char_mp if raw_char_mp is not None else max_mp_bound))
             conn.execute(
                 "UPDATE characters SET level = ?, xp = ?, hp = ?, mp = ?, days_adventured = ? WHERE id = ?",
                 (c_level, c_xp, c_hp, c_mp, c_days, new_cid),

@@ -11,6 +11,8 @@ const ENGINE_TAG_NAMES = [
   'STATE_JSON',
   'LOOT_JSON',
   'COMBAT_JSON',
+  'DIGITAL_JSON',
+  'QUEST_JSON',
 ];
 
 const PAIRED_TAG_RE = new RegExp(
@@ -107,7 +109,8 @@ function stripInlineEngineTags(text) {
  */
 export function sanitizeProseForMarkdown(rawText) {
   if (rawText == null) return '';
-  let text = String(rawText).replace(/\r\n?/g, '\n');
+  // eslint-disable-next-line no-control-regex
+  let text = String(rawText).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '').replace(/\r\n?/g, '\n');
 
   // Unwrap interactive pronoun reference markup while preserving inner prose.
   text = text.replace(/<ref\b[^>]*>([\s\S]*?)<\/ref>/gi, '$1');
@@ -120,7 +123,7 @@ export function sanitizeProseForMarkdown(rawText) {
 
   // Convert line-break tags to newlines and strip any stray HTML tags.
   text = text.replace(/<br\s*\/?>/gi, '\n');
-  text = text.replace(/<\/?[a-z][a-z0-9_-]*(?:\s+[^>]*)?>/gi, '');
+  text = text.replace(/<\/?[a-z][a-z0-9_-]*(?:[\s/][^>]*)?>/gi, '');
 
   // Clean horizontal trailing whitespace & excessive blank lines.
   text = text

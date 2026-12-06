@@ -312,12 +312,8 @@ function speakChunkSequence(chunks, { token, lang, voiceUri, rate, pitch, onFini
         if (token !== playbackToken) return;
         speakNext();
       };
-      utter.onerror = (ev) => {
+      utter.onerror = () => {
         if (token !== playbackToken) return;
-        const errKind = String(ev?.error || '').toLowerCase();
-        if (errKind === 'canceled' || errKind === 'interrupted') {
-          return;
-        }
         onFailed?.();
       };
 

@@ -143,6 +143,7 @@ const GameView = ({
   clearActionError,
   leaveSession,
   isShareMode = false,
+  offlineCacheDisabled = false,
   onOpenOfflineReader = null,
 }) => {
   const { t, i18n } = useTranslation();
@@ -846,7 +847,7 @@ const GameView = ({
   }, [retryGeneration]);
 
   const handleRequestRetry = useCallback(() => {
-    if (!retryGeneration || waitingForParty || processingTurn || isPhoneBlocking || retryingBusy) {
+    if (!retryGeneration || waitingForParty || processingTurn || isStreaming || isPhoneBlocking || retryingBusy) {
       return;
     }
     if (session?.is_fallback_generation || session?.is_truncated_generation) {
@@ -858,6 +859,7 @@ const GameView = ({
     retryGeneration,
     waitingForParty,
     processingTurn,
+    isStreaming,
     isPhoneBlocking,
     retryingBusy,
     session?.is_fallback_generation,
@@ -1044,6 +1046,8 @@ const GameView = ({
       setPreservePhoneAppOnOpen(true);
       setPhoneModalOpen(true);
       setRightRailTab('phone');
+    } else if (phoneModalOpen && phonePrefs?.docked && !inCombat) {
+      setRightRailTab('phone');
     }
   }, [hud.zenFocus, phoneModalOpen, phonePrefs?.docked, inCombat, setHudField]);
 
@@ -1128,6 +1132,10 @@ const GameView = ({
   useEffect(() => {
     const sid = session?.id ?? null;
     if (phoneNotifyRef.current.sessionId !== sid) {
+      for (const timerId of toastTimersRef.current.values()) {
+        clearTimeout(timerId);
+      }
+      toastTimersRef.current.clear();
       phoneNotifyRef.current = {
         sessionId: sid,
         initialized: false,
@@ -1138,16 +1146,19 @@ const GameView = ({
     }
     if (!sid || !phone.phoneData) return;
 
+    const isPhoneVisiblyOpen = Boolean(
+      phoneModalOpen && (!isPhoneDockedMode || isUltrawide || rightRailTab === 'phone')
+    );
     const suppressDmForActive =
       Boolean(phone.activeChatNpc) &&
       (wasSendingPhoneChatRef.current ||
-        (phoneModalOpen && phoneActiveApp === 'dms'));
+        (isPhoneVisiblyOpen && phoneActiveApp === 'dms'));
     const { nextState, notifications } = detectNewPhoneNotifications({
       prevState: phoneNotifyRef.current,
       nextDms: phone.recentIncomingDms || [],
       nextGossip: phone.gossipFeed || [],
       activeChatNpc: phone.activeChatNpc,
-      isViewingDms: Boolean(phoneModalOpen && phoneActiveApp === 'dms'),
+      isViewingDms: Boolean(isPhoneVisiblyOpen && phoneActiveApp === 'dms'),
       suppressDmForActiveNpc: suppressDmForActive,
     });
     if (!phone.sendingChat) {
@@ -1187,6 +1198,9 @@ const GameView = ({
     phone.activeChatNpc,
     phone.sendingChat,
     phoneModalOpen,
+    isPhoneDockedMode,
+    isUltrawide,
+    rightRailTab,
     phoneActiveApp,
     notificationsEnabled,
     notificationPreviews,
@@ -1242,9 +1256,30 @@ const GameView = ({
     t,
   ]);
 
+  const buildLatestEntrySig = (histList) => {
+    if (!Array.isArray(histList) || histList.length === 0) return '';
+    const last = histList[histList.length - 1];
+    if (!last || typeof last !== 'object') {
+      return `${histList.length}:${String(last || '').slice(0, 64)}`;
+    }
+    const outcomeVal =
+      typeof last.outcome === 'string'
+        ? last.outcome
+        : last.outcome?.narrative || '';
+    return [
+      histList.length,
+      last.turn_index ?? '',
+      last.roll ?? '',
+      String(last.label || '').slice(0, 32),
+      String(last.outcome_narrative || outcomeVal || '').slice(0, 64),
+      String(last.next_narrative || last.narrative || '').slice(0, 64),
+    ].join(':');
+  };
+
   const turnEventsRef = useRef({
     sessionId: session?.id ?? null,
     histLen: Array.isArray(session?.history) ? session.history.length : 0,
+    lastEntrySig: buildLatestEntrySig(session?.history),
     wasBusy: Boolean(processingTurn || isStreaming),
     clueKeys: new Set(),
   });
@@ -1253,11 +1288,13 @@ const GameView = ({
     const histList = Array.isArray(session?.history) ? session.history : [];
     const histLen = histList.length;
     const isNowBusy = Boolean(processingTurn || isStreaming);
+    const currentEntrySig = buildLatestEntrySig(histList);
 
     if (turnEventsRef.current.sessionId !== sid) {
       turnEventsRef.current = {
         sessionId: sid,
         histLen,
+        lastEntrySig: currentEntrySig,
         wasBusy: isNowBusy,
         clueKeys: new Set(),
       };
@@ -1269,7 +1306,7 @@ const GameView = ({
       !isNowBusy &&
       !waitingForParty &&
       histLen > 0 &&
-      (histLen > prev.histLen || prev.wasBusy);
+      currentEntrySig !== prev.lastEntrySig;
 
     if (resolvedNewTurn) {
       const latestEntry = histList[histLen - 1];
@@ -1331,6 +1368,7 @@ const GameView = ({
     turnEventsRef.current = {
       sessionId: sid,
       histLen,
+      lastEntrySig: !isNowBusy && !waitingForParty ? currentEntrySig : prev.lastEntrySig,
       wasBusy: isNowBusy,
       clueKeys: prev.clueKeys,
     };
@@ -1350,11 +1388,18 @@ const GameView = ({
   ]);
 
   useEffect(() => {
-    if (!user?.user_id || !session || isShareMode || processingTurn || isStreaming) {
+    if (
+      !user?.user_id ||
+      !session ||
+      isShareMode ||
+      offlineCacheDisabled ||
+      processingTurn ||
+      isStreaming
+    ) {
       return;
     }
     saveOfflineChronicle(user.user_id, session, { character, isShareMode }).catch(() => {});
-  }, [user?.user_id, session, character, isShareMode, processingTurn, isStreaming]);
+  }, [user?.user_id, session, character, isShareMode, offlineCacheDisabled, processingTurn, isStreaming]);
 
   const isAnyModalOpen = Boolean(
     historyModalOpen ||
@@ -1456,8 +1501,11 @@ const GameView = ({
     hasOverlayDrawerOpen: hud.leftPanel !== null || mobileSheet !== null,
     waitingForParty: Boolean(waitingForParty),
     isActionBusy: Boolean(turnBusy || isPhoneBlocking || isGameOver),
-    isRetryBusy: Boolean(processingTurn || isPhoneBlocking || retryingBusy || !retryGeneration),
-    onToggleCommandPalette: () => setCommandPaletteOpen((prev) => !prev),
+    isRetryBusy: Boolean(processingTurn || isStreaming || isPhoneBlocking || retryingBusy || !retryGeneration),
+    onToggleCommandPalette: () => {
+      if (endSessionConfirmOpen || leaveCoopConfirmOpen || retryConfirmOpen) return;
+      setCommandPaletteOpen((prev) => !prev);
+    },
     onTriggerChoiceIndex: (idx) => actionPanelRef.current?.triggerVisibleChoice?.(idx),
     onFocusCustomAction: () => actionPanelRef.current?.focusCustomAction?.(),
     onRequestRetry: handleRequestRetry,
@@ -1877,7 +1925,7 @@ const GameView = ({
           {isZenDesktop && (
             <MotionButton
               data-testid="zen-exit-pill"
-              onClick={() => setHudField('zenFocus', false)}
+              onClick={handleToggleZenFocus}
               aria-label={t('zen.exit_pill', 'Exit Focus Mode (F)')}
               title={t('zen.exit_pill', 'Exit Focus Mode (F)')}
               className="fixed top-3 right-3 z-30 hk-acrylic-pill h-9 px-3.5 inline-flex items-center gap-1.5 text-xs font-semibold text-gray-100 hover:text-fantasy-accent shadow-lg pointer-events-auto"

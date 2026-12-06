@@ -412,7 +412,7 @@ const ActionPanel = forwardRef(({
   };
   const isPhoneBlocking = Boolean((phoneOpen && !phoneDocked) || phoneSendingChat);
   const isBusy = processing || isStreaming || isPhoneBlocking;
-  const isRetryBusy = processing || isPhoneBlocking;
+  const isRetryBusy = processing || isStreaming || isPhoneBlocking;
 
   const isChoicePending = (choice, idx) => {
     if (!processing || !pendingAction) return false;

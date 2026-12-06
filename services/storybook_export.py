@@ -51,7 +51,8 @@ _INLINE_TAG_HEAD_RE = re.compile(
 )
 _REF_TAG_RE = re.compile(r"<ref\b[^>]*>([\s\S]*?)</ref>", re.IGNORECASE)
 _BR_TAG_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
-_STRAY_HTML_TAG_RE = re.compile(r"</?[a-z][a-z0-9_-]*(?:\s+[^>]*)?>", re.IGNORECASE)
+_STRAY_HTML_TAG_RE = re.compile(r"</?[a-z][a-z0-9_-]*(?:[\s/][^>]*)?>", re.IGNORECASE)
+_XML_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _SAFE_LOCAL_IMAGE_RE = re.compile(r"^/images/([A-Za-z0-9._-]+)$")
 _LOC_SEP_RE = re.compile(r"\s*(?:->|→|➔|>)\s*")
 _SAFE_SLUG_RE = re.compile(r"[^a-z0-9]+")
@@ -59,6 +60,14 @@ _SAFE_SLUG_RE = re.compile(r"[^a-z0-9]+")
 _MAX_IMAGE_FILE_BYTES = 20 * 1024 * 1024
 _SUPPORTED_IMAGE_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp"})
 _SUPPORTED_EPUB_LANGS = frozenset({"en", "pl", "ms", "de", "zh"})
+
+
+def _strip_xml_control_chars(text: str) -> str:
+    return _XML_CTRL_RE.sub("", text)
+
+
+def _xml_escape(value: Any, *, quote: bool = False) -> str:
+    return html.escape(_strip_xml_control_chars("" if value is None else str(value)), quote=quote)
 
 
 def _strip_inline_engine_tags(text: str) -> str:
@@ -117,7 +126,7 @@ def sanitize_prose_for_storybook(raw_text: Any) -> str:
     """Strip internal `<ref>` markup, engine JSON tags, and stray HTML from narrative prose."""
     if raw_text is None:
         return ""
-    text = str(raw_text).replace("\r\n", "\n").replace("\r", "\n")
+    text = _strip_xml_control_chars(str(raw_text)).replace("\r\n", "\n").replace("\r", "\n")
     text = _REF_TAG_RE.sub(r"\1", text)
     text = _PAIRED_TAG_RE.sub("", text)
     text = _UNCLOSED_PAIRED_JSON_RE.sub("", text)
@@ -625,8 +634,8 @@ p.narrative {
 
 
 def _wrap_xhtml(title: str, lang: str, body_html: str) -> str:
-    esc_title = html.escape(title, quote=True)
-    esc_lang = html.escape(lang or "en", quote=True)
+    esc_title = _xml_escape(title, quote=True)
+    esc_lang = _xml_escape(lang or "en", quote=True)
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<!DOCTYPE html>\n'
@@ -684,19 +693,19 @@ def build_epub_bytes(
         details = [f"Lv.{char['level']}" if char.get("level") else "", str(char.get("char_class") or "")]
         detail_str = " ".join(d for d in details if d).strip()
         hero_line = f"{char['name']} ({detail_str})" if detail_str else char["name"]
-        meta_items.append(f"<li><strong>Hero:</strong> {html.escape(hero_line)}</li>")
+        meta_items.append(f"<li><strong>Hero:</strong> {_xml_escape(hero_line)}</li>")
     if chronicle.get("current_location"):
-        meta_items.append(f"<li><strong>Location:</strong> {html.escape(str(chronicle['current_location']))}</li>")
+        meta_items.append(f"<li><strong>Location:</strong> {_xml_escape(str(chronicle['current_location']))}</li>")
     meta_items.append(
-        f"<li><strong>Timeline:</strong> Day {int(chronicle.get('current_day') or 1)} · {html.escape(str(chronicle.get('formatted_time') or '08:00'))}</li>"
+        f"<li><strong>Timeline:</strong> Day {int(chronicle.get('current_day') or 1)} · {_xml_escape(str(chronicle.get('formatted_time') or '08:00'))}</li>"
     )
     meta_items.append(f"<li><strong>Turns:</strong> {int(chronicle.get('turn_count') or 0)}</li>")
     exported_date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     meta_items.append(f"<li><strong>Exported:</strong> {exported_date}</li>")
 
     title_body = (
-        f'<h1 class="book-title">{html.escape(book_title)}</h1>\n'
-        f'<p class="chapter-sub">{html.escape(str(chronicle.get("scene_title") or ""))}</p>\n'
+        f'<h1 class="book-title">{_xml_escape(book_title)}</h1>\n'
+        f'<p class="chapter-sub">{_xml_escape(str(chronicle.get("scene_title") or ""))}</p>\n'
         f'<ul class="meta-list">{"".join(meta_items)}</ul>'
     )
     title_xhtml = _wrap_xhtml(book_title, lang, title_body)
@@ -707,24 +716,24 @@ def build_epub_bytes(
         chap_id = f"ch{idx:03d}"
         chap_href = f"{chap_id}.xhtml"
         chap_heading = f"Chapter {idx}: {chap['title']}" if chap.get("title") else f"Chapter {idx}"
-        parts: list[str] = [f"<h2>{html.escape(chap_heading)}</h2>"]
+        parts: list[str] = [f"<h2>{_xml_escape(chap_heading)}</h2>"]
         if chap.get("subline"):
-            parts.append(f'<p class="chapter-sub">{html.escape(str(chap["subline"]))}</p>')
+            parts.append(f'<p class="chapter-sub">{_xml_escape(str(chap["subline"]))}</p>')
         if include_images:
             for img_url in chap.get("image_urls") or []:
                 if img_url in embedded_images:
                     _, img_href, _, _ = embedded_images[img_url]
                     parts.append(
-                        f'<figure class="scene-art"><img src="{html.escape(img_href, quote=True)}" alt="{html.escape(chap_heading, quote=True)}" /></figure>'
+                        f'<figure class="scene-art"><img src="{_xml_escape(img_href, quote=True)}" alt="{_xml_escape(chap_heading, quote=True)}" /></figure>'
                     )
         for blk in chap.get("blocks") or []:
             txt = str(blk.get("text") or "").strip()
             if not txt:
                 continue
             if blk.get("kind") == "action":
-                parts.append(f'<blockquote class="action-callout"><strong>Action:</strong> {html.escape(txt)}</blockquote>')
+                parts.append(f'<blockquote class="action-callout"><strong>Action:</strong> {_xml_escape(txt)}</blockquote>')
             else:
-                parts.append(f'<p class="narrative">{html.escape(txt)}</p>')
+                parts.append(f'<p class="narrative">{_xml_escape(txt)}</p>')
         if len(parts) == 1:
             parts.append('<p class="narrative"><em>No chronicle prose recorded in this scene yet.</em></p>')
         chapter_files.append((chap_id, chap_href, chap_heading, _wrap_xhtml(chap_heading, lang, "\n".join(parts))))
@@ -736,29 +745,29 @@ def build_epub_bytes(
     # 3. Optional Chronicle Tapestry Epilogue chapter
     if tapestry and isinstance(tapestry.get("slides"), list) and tapestry["slides"]:
         tap_title = str(tapestry.get("ending_title") or "Chronicle Tapestry").strip() or "Chronicle Tapestry"
-        tap_parts: list[str] = [f"<h2>{html.escape(tap_title)}</h2>"]
+        tap_parts: list[str] = [f"<h2>{_xml_escape(tap_title)}</h2>"]
         if tapestry.get("earned_title"):
-            tap_parts.append(f'<p class="chapter-sub">Epithet: {html.escape(str(tapestry["earned_title"]))}</p>')
+            tap_parts.append(f'<p class="chapter-sub">Epithet: {_xml_escape(str(tapestry["earned_title"]))}</p>')
         for sl in tapestry["slides"]:
             sl_h = str(sl.get("heading") or "Act").strip()
             sl_b = str(sl.get("body") or "").strip()
             tap_parts.append(
-                f'<section class="tapestry-slide"><h3>{html.escape(sl_h)}</h3><p class="narrative">{html.escape(sl_b)}</p></section>'
+                f'<section class="tapestry-slide"><h3>{_xml_escape(sl_h)}</h3><p class="narrative">{_xml_escape(sl_b)}</p></section>'
             )
         chapter_files.append(("tapestry", "tapestry.xhtml", tap_title, _wrap_xhtml(tap_title, lang, "\n".join(tap_parts))))
 
     # 4. Navigation XHTML (EPUB3)
     nav_links = "\n".join(
-        f'      <li><a href="{html.escape(href, quote=True)}">{html.escape(label)}</a></li>'
+        f'      <li><a href="{_xml_escape(href, quote=True)}">{_xml_escape(label)}</a></li>'
         for _, href, label, _ in chapter_files
     )
     nav_xhtml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<!DOCTYPE html>\n'
-        f'<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="{html.escape(lang, quote=True)}" lang="{html.escape(lang, quote=True)}">\n'
+        f'<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="{_xml_escape(lang, quote=True)}" lang="{_xml_escape(lang, quote=True)}">\n'
         "<head>\n"
         '  <meta charset="UTF-8" />\n'
-        f"  <title>{html.escape(book_title)} — Contents</title>\n"
+        f"  <title>{_xml_escape(book_title)} — Contents</title>\n"
         '  <link rel="stylesheet" type="text/css" href="style.css" />\n'
         "</head>\n"
         "<body>\n"
@@ -782,12 +791,12 @@ def build_epub_bytes(
     spine_items: list[str] = []
     for cid, chref, _, _ in chapter_files:
         manifest_items.append(
-            f'    <item id="{html.escape(cid, quote=True)}" href="{html.escape(chref, quote=True)}" media-type="application/xhtml+xml" />'
+            f'    <item id="{_xml_escape(cid, quote=True)}" href="{_xml_escape(chref, quote=True)}" media-type="application/xhtml+xml" />'
         )
-        spine_items.append(f'    <itemref idref="{html.escape(cid, quote=True)}" />')
+        spine_items.append(f'    <itemref idref="{_xml_escape(cid, quote=True)}" />')
     for img_id, img_href, _, img_mime in embedded_images.values():
         manifest_items.append(
-            f'    <item id="{html.escape(img_id, quote=True)}" href="{html.escape(img_href, quote=True)}" media-type="{html.escape(img_mime, quote=True)}" />'
+            f'    <item id="{_xml_escape(img_id, quote=True)}" href="{_xml_escape(img_href, quote=True)}" media-type="{_xml_escape(img_mime, quote=True)}" />'
         )
 
     content_opf = (
@@ -795,8 +804,8 @@ def build_epub_bytes(
         '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="pub-id">\n'
         '  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">\n'
         f'    <dc:identifier id="pub-id">urn:uuid:{book_uuid}</dc:identifier>\n'
-        f"    <dc:title>{html.escape(book_title)}</dc:title>\n"
-        f"    <dc:language>{html.escape(lang)}</dc:language>\n"
+        f"    <dc:title>{_xml_escape(book_title)}</dc:title>\n"
+        f"    <dc:language>{_xml_escape(lang)}</dc:language>\n"
         "    <dc:creator>Hikayat</dc:creator>\n"
         f'    <meta property="dcterms:modified">{modified_iso}</meta>\n'
         "  </metadata>\n"

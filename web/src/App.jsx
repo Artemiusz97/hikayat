@@ -14,7 +14,10 @@ import ThemeParticlesOverlay from './components/Common/ThemeParticlesOverlay';
 import { EASE_OUT, LazyMount, MotionButton } from './components/Common/MotionPrimitives';
 import { useScenarioTheme, useTheme } from './theme/ThemeProvider';
 import { capturePendingJoinFromUrl, clearPendingJoinCode } from './utils/pendingJoin';
-import { setShareModeOfflineDisabled } from './utils/offlineChronicleStore';
+import {
+  clearOfflineChroniclesForUser,
+  setShareModeOfflineDisabled,
+} from './utils/offlineChronicleStore';
 
 const OfflineChronicleModal = lazy(() => import('./components/Modals/OfflineChronicleModal'));
 
@@ -31,6 +34,7 @@ function App() {
   const { t } = useTranslation();
   const isOnline = useOnlineStatus();
   const [isShareMode, setIsShareMode] = useState(false);
+  const [authConfigLoaded, setAuthConfigLoaded] = useState(false);
   const [offlineReaderOpen, setOfflineReaderOpen] = useState(false);
   const {
     user,
@@ -116,11 +120,18 @@ function App() {
           const shareActive = Boolean(cfg?.is_share_mode);
           setIsShareMode(shareActive);
           setShareModeOfflineDisabled(shareActive);
+          setAuthConfigLoaded(true);
         }
       })
       .catch(() => {});
     return () => ctrl.abort();
   }, []);
+
+  useEffect(() => {
+    if (isShareMode && user?.user_id) {
+      clearOfflineChroniclesForUser(user.user_id).catch(() => {});
+    }
+  }, [isShareMode, user?.user_id]);
 
   const clearPendingJoin = useCallback(() => {
     clearPendingJoinCode();
@@ -308,6 +319,7 @@ function App() {
         clearActionError={clearActionError}
         leaveSession={logout}
         isShareMode={isShareMode}
+        offlineCacheDisabled={isShareMode || !authConfigLoaded}
         isOnline={isOnline}
         onOpenOfflineReader={() => setOfflineReaderOpen(true)}
       />

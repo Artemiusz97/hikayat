@@ -154,6 +154,9 @@ export const useAuth = () => {
           try {
             localStorage.removeItem(CF_USER_STORAGE_KEY);
           } catch {}
+          if (persisted?.user_id) {
+            clearOfflineChroniclesForUser(persisted.user_id).catch(() => {});
+          }
           setUser(null);
           setCharacter(null);
           setCharacters([]);
