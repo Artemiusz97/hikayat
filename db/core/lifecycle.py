@@ -14,9 +14,11 @@ from .connection import (
     ReadUnitOfWork,
     _advance_maintenance_counter,
     _get_independent_conn,
+    _log,
     _resolve_db_path,
     close_all_connections,
     get_conn,
+    is_in_uow,
     set_db_path,
     uow_cache_get,
     uow_cache_set,
@@ -278,6 +280,44 @@ def vacuum_database() -> None:
         except sqlite3.Error:
             pass
         conn.execute("VACUUM")
+
+
+def shutdown_checkpoint(timeout_ms: int = 2000) -> tuple[int, int, int] | None:
+    """Flush and truncate SQLite WAL during server shutdown, refusing inside an active UnitOfWork."""
+    if is_in_uow():
+        _log.warning("Refusing shutdown_checkpoint() while inside an active UnitOfWork.")
+        return None
+    db_path = _resolve_db_path()
+    eff_timeout = max(0, int(timeout_ms))
+    result: tuple[int, int, int] | None = None
+    if db_path and db_path != ":memory:" and not db_path.startswith("file:"):
+        conn: sqlite3.Connection | None = None
+        try:
+            conn = sqlite3.connect(
+                db_path,
+                timeout=max(0.1, eff_timeout / 1000.0),
+                check_same_thread=False,
+            )
+            conn.execute(f"PRAGMA busy_timeout = {eff_timeout}")
+            row = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+            if row is not None and len(row) >= 3:
+                result = (int(row[0]), int(row[1]), int(row[2]))
+            if result is not None and result[0] != 0:
+                close_all_connections()
+                row_retry = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+                if row_retry is not None and len(row_retry) >= 3:
+                    result = (int(row_retry[0]), int(row_retry[1]), int(row_retry[2]))
+            _log.info("Shutdown WAL checkpoint(TRUNCATE) on %s: %s", db_path, result)
+        except sqlite3.Error as exc:
+            _log.warning("Shutdown WAL checkpoint failed on %s: %s", db_path, exc)
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except sqlite3.Error:
+                    pass
+    close_all_connections()
+    return result
 
 def _to_str(val, default: str = "") -> str:
     if val is None:

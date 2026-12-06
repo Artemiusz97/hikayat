@@ -290,7 +290,12 @@ async def start_adventure(
             sq_ch1 = await adb(game_engine.ensure_story_quest_exists, session)
             sq_qid = str((sq_ch1 or {}).get("quest_id") or "")
             if sq_qid:
-                eager_task = asyncio.create_task(_run_eager_ch1_plan(sq_qid))
+                from services.task_supervisor import task_supervisor
+                eager_task = task_supervisor.spawn(
+                    _run_eager_ch1_plan(sq_qid),
+                    name=f"eager_ch1_plan_{session_id}",
+                    drain_on_shutdown=False,
+                )
                 try:
                     scene = await game_engine.generate_opening_scene(session, party)
                     eager_plan = await eager_task

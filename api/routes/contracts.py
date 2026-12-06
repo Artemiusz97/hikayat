@@ -18,6 +18,7 @@ from ..deps import (
     distributed_adventure_lock,
     manager,
     require_active_session,
+    run_idempotent_mutation,
     serializable_action,
 )
 from ..security import verify_session_participant
@@ -55,26 +56,13 @@ async def get_entity_contracts_overview(
     return serializable_action(payload)
 
 
-@router.post("/api/contracts/{session_id}/{ritual_action}")
-async def perform_entity_contract_ritual(
+async def _execute_contract_ritual_locked(
     session_id: int,
-    ritual_action: str,
+    act_norm: str,
     req: ContractRitualRequest,
-    request: Request = None,
+    request: Request | None,
+    eff_uid: int,
 ) -> Dict[str, Any]:
-    """
-    Executes `sign`, `upgrade`, `feed`, or `sever` deterministically under
-    `distributed_adventure_lock(eff_uid, session_id)` and broadcasts scene updates
-    whenever an Exorcism Manifestation Boss or Boss Surrender alters combat state.
-    """
-    act_norm = str(ritual_action or "").strip().lower()
-    if act_norm not in ("sign", "upgrade", "feed", "sever"):
-        raise HTTPException(status_code=400, detail=f"Unsupported contract action: '{ritual_action}'.")
-
-    pre_session, canonical_uid = await verify_session_participant(request, session_id, req.user_id)
-    require_active_session(pre_session)
-    eff_uid = int(canonical_uid or req.user_id or (pre_session or {}).get("host_user_id") or 0)
-
     async with distributed_adventure_lock(eff_uid, session_id):
         session, _ = await verify_session_participant(request, session_id, eff_uid or req.user_id)
         require_active_session(session)
@@ -135,3 +123,31 @@ async def perform_entity_contract_ritual(
             },
         )
     return safe_res
+
+
+@router.post("/api/contracts/{session_id}/{ritual_action}")
+async def perform_entity_contract_ritual(
+    session_id: int,
+    ritual_action: str,
+    req: ContractRitualRequest,
+    request: Request = None,
+) -> Dict[str, Any]:
+    """
+    Executes `sign`, `upgrade`, `feed`, or `sever` deterministically under
+    `distributed_adventure_lock(eff_uid, session_id)` and broadcasts scene updates
+    whenever an Exorcism Manifestation Boss or Boss Surrender alters combat state.
+    """
+    act_norm = str(ritual_action or "").strip().lower()
+    if act_norm not in ("sign", "upgrade", "feed", "sever"):
+        raise HTTPException(status_code=400, detail=f"Unsupported contract action: '{ritual_action}'.")
+
+    pre_session, canonical_uid = await verify_session_participant(request, session_id, req.user_id)
+    require_active_session(pre_session)
+    eff_uid = int(canonical_uid or req.user_id or (pre_session or {}).get("host_user_id") or 0)
+    canon_key_uid = int(db.resolve_canonical_user_id(eff_uid) or eff_uid)
+    return await run_idempotent_mutation(
+        request,
+        canon_key_uid,
+        f"/api/contracts/{session_id}/{act_norm}",
+        lambda _handle: _execute_contract_ritual_locked(session_id, act_norm, req, request, eff_uid),
+    )

@@ -8,6 +8,7 @@ from typing import Any, Awaitable, Callable
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse
 from db import adb
+from services.task_supervisor import task_supervisor
 from ...deps import (
     logger,
     manager,
@@ -149,8 +150,18 @@ async def _load_error_session_snapshot(session_id: int, user_id: int | None) -> 
         return None
 
 
-def _spawn_background_task(coro) -> asyncio.Task:
-    task = asyncio.create_task(coro)
+def _spawn_background_task(
+    coro,
+    *,
+    name: str | None = None,
+    drain_on_shutdown: bool = True,
+) -> asyncio.Task:
+    task_name = name or getattr(coro, "__qualname__", None) or getattr(coro, "__name__", None) or "adventure_bg"
+    task = task_supervisor.spawn(
+        coro,
+        name=str(task_name),
+        drain_on_shutdown=drain_on_shutdown,
+    )
     _BACKGROUND_TASKS.add(task)
     task.add_done_callback(_BACKGROUND_TASKS.discard)
     return task
@@ -282,12 +293,16 @@ def launch_in_flight_ws_task(
     http_error_fallback: str,
     unhandled_error_prefix: str,
     log_label: str,
+    idem_handle: Any = None,
 ) -> JSONResponse:
     """Shared async WS background dispatcher for action and retry endpoints."""
     turn_id = entry["turn_id"]
+    accepted_content = {"status": "accepted", "session_id": session_id, "turn_id": turn_id}
     release_reservation = True
     try:
         if entry.get("cancelled_by_endpoint"):
+            if idem_handle is not None:
+                idem_handle.evict()
             return JSONResponse(
                 status_code=200,
                 content={"status": "cancelled", "session_id": session_id, "turn_id": turn_id},
@@ -296,7 +311,11 @@ def launch_in_flight_ws_task(
         async def _run_bg_task():
             try:
                 await coro_factory()
+                if idem_handle is not None:
+                    idem_handle.complete(202, accepted_content)
             except asyncio.CancelledError:
+                if idem_handle is not None:
+                    idem_handle.evict()
                 if not entry.get("cancelled_by_endpoint"):
                     try:
                         fresh = await adb(db.get_session, session_id)
@@ -315,6 +334,11 @@ def launch_in_flight_ws_task(
                         pass
                 raise
             except HTTPException as http_err:
+                if idem_handle is not None:
+                    if http_err.status_code >= 500 or http_err.status_code in (409, 429):
+                        idem_handle.evict()
+                    else:
+                        idem_handle.complete(202, accepted_content)
                 err_detail = str(http_err.detail or http_error_fallback)
                 _record_last_turn_error(session_id, err_detail, turn_id=turn_id)
                 err_sess = await _load_error_session_snapshot(session_id, user_id)
@@ -327,6 +351,8 @@ def launch_in_flight_ws_task(
                     "session": err_sess,
                 })
             except Exception as bg_err:
+                if idem_handle is not None:
+                    idem_handle.evict()
                 logger.error(
                     "Unhandled async %s error for session %s: %s",
                     log_label,
@@ -352,9 +378,11 @@ def launch_in_flight_ws_task(
         bg_task = _spawn_background_task(_run_bg_task())
         entry["task"] = bg_task
         release_reservation = False
+        if idem_handle is not None:
+            idem_handle.record_accepted(202, accepted_content)
         return JSONResponse(
             status_code=202,
-            content={"status": "accepted", "session_id": session_id, "turn_id": turn_id},
+            content=accepted_content,
         )
     finally:
         if release_reservation and _IN_FLIGHT_TURN_TASKS.get(session_id) is entry:

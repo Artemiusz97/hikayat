@@ -10,6 +10,7 @@
 /**
  * @typedef {RequestInit & {
  *   timeout?: number,
+ *   idempotencyKey?: string,
  *   headers?: Record<string, string>,
  * }} ApiCallOptions
  */
@@ -213,12 +214,33 @@
  *   timestamp: number,
  *   model: string,
  *   latency_ms: number,
+ *   ttft_ms?: number | null,
+ *   tokens_per_sec?: number | null,
  *   prompt_tokens: number,
  *   completion_tokens: number,
  *   cached_tokens: number | null,
  *   success: boolean,
  *   error: string | null,
  * }} TelemetryCallRecord
+ */
+
+/**
+ * @typedef {{
+ *   timestamp?: number,
+ *   session_id?: number | null,
+ *   turn_id?: string | null,
+ *   preload_ms: number,
+ *   classify_ms: number,
+ *   mechanics_ms: number,
+ *   prompt_build_ms: number,
+ *   llm_ttft_ms: number,
+ *   llm_stream_ms: number,
+ *   post_process_ms: number,
+ *   db_commit_ms: number,
+ *   enrich_ms: number,
+ *   ws_broadcast_ms: number,
+ *   total_ms: number,
+ * }} TurnWaterfallEntry
  */
 
 /**
@@ -235,9 +257,13 @@
  *   cache_reporting: string,
  *   cache_hit_ratio: number,
  *   avg_latency_ms: number,
+ *   avg_ttft_ms?: number,
+ *   p95_ttft_ms?: number,
+ *   avg_tokens_per_sec?: number,
  *   active_cooldowns: Record<string, number>,
  *   circuit_breakers: Record<string, CircuitBreakerStatus>,
  *   recent_calls: TelemetryCallRecord[],
+ *   turn_waterfalls?: TurnWaterfallEntry[],
  *   primary_model?: string,
  *   fallback_models?: string[],
  * }} TelemetrySnapshot

@@ -6,6 +6,7 @@ import json
 import os
 import random
 import tempfile
+import time
 from content.character_data import MAX_LEVEL, XP_PER_LEVEL, XP_REWARDS, xp_multiplier
 import db
 from db import adb
@@ -15,8 +16,18 @@ from content import scenario_data
 from mechanics.economy.merchant import apply_merchant_encounter_result
 from mechanics.narrative.scene.intent import is_movement_intent
 from services import crash_capture
+from services.task_supervisor import task_supervisor
 from typing import Any, Dict, List, Optional, Tuple
-from .models import TurnResponse, _BACKGROUND_TASKS, _callable_accepts_kwarg, _get_turn_service, _is_llm_unavailable_exception, log
+from .models import (
+    TurnPhaseTimer,
+    TurnResponse,
+    _BACKGROUND_TASKS,
+    _callable_accepts_kwarg,
+    _get_turn_service,
+    _is_llm_unavailable_exception,
+    get_active_turn_timer,
+    log,
+)
 
 
 def _resolve_action_serialized_targets(act: dict) -> tuple[Any, Any, Any]:
@@ -846,6 +857,10 @@ async def _resolve_action_inner(
         return we_snap_res
 
     turn_id = str(uuid.uuid4())
+    _outer_phase_timer = get_active_turn_timer()
+    _owns_phase_timer = _outer_phase_timer is None
+    _phase_timer = _outer_phase_timer or TurnPhaseTimer(session_id=session_id, turn_id=turn_id)
+    _hook_db_commit_ms = 0.0
     sync_picks_rollback_json: Optional[str] = None
     _pre_resolved_state: Any = None
     _pre_resolved_ctx: Any = None
@@ -853,6 +868,8 @@ async def _resolve_action_inner(
 
     if mode != "sync":
         def _preload_and_setup_pre_turn_sync():
+            _t_pt_preload = time.perf_counter()
+            _pt_mech_ms = 0.0
             with db.UnitOfWork() as uow_conn:
                 sess_local, party_local = db.preload_turn_party_bundle(session_id)
                 if not sess_local:
@@ -949,6 +966,7 @@ async def _resolve_action_inner(
                 pre_turn_err_local: Optional[BaseException] = None
                 if _can_merge_pre_turn:
                     from game_engine.turn.pre_turn import _run_pre_turn_phase_impl
+                    _t_pt_mech = time.perf_counter()
                     try:
                         with db.savepoint(uow_conn, "sp_merged_pre_turn"):
                             pre_state_local = _run_pre_turn_phase_impl(
@@ -963,6 +981,8 @@ async def _resolve_action_inner(
                             raise
                         pre_turn_err_local = _pt_exc
                         sess_local.pop("_ctx", None)
+                    finally:
+                        _pt_mech_ms += (time.perf_counter() - _t_pt_mech) * 1000.0
 
                 try:
                     _sct_kw: Dict[str, Any] = {}
@@ -987,6 +1007,7 @@ async def _resolve_action_inner(
                     snap_obj_local["pre_turn"]["active_realm_id"] = _resolve_session_realm_id_safe(session_id, sess_local)
                 db.set_turn_snapshot(session_id, snap_obj_local)
 
+                _total_pt_sync_ms = (time.perf_counter() - _t_pt_preload) * 1000.0
                 return (
                     sess_local,
                     party_local,
@@ -1002,6 +1023,8 @@ async def _resolve_action_inner(
                     pre_nb_snap_local,
                     pre_had_tl_local,
                     pre_had_bt_local,
+                    max(0.0, _total_pt_sync_ms - _pt_mech_ms),
+                    _pt_mech_ms,
                 )
 
         (
@@ -1019,7 +1042,11 @@ async def _resolve_action_inner(
             pre_turn_nearby_enemies_snapshot,
             pre_turn_had_threat_ledger,
             pre_turn_had_boss_telegraph,
+            _pt_preload_ms,
+            _pt_mech_ms_val,
         ) = await adb(_preload_and_setup_pre_turn_sync)
+        _phase_timer.add_ms("preload_ms", _pt_preload_ms)
+        _phase_timer.add_ms("mechanics_ms", _pt_mech_ms_val)
         pre_turn_count_val = _pre_meta["pre_turn_count_val"]
         pre_turn_history_snapshot = _pre_meta["pre_turn_history_snapshot"]
         target_turn = _pre_meta["target_turn"]
@@ -1092,7 +1119,8 @@ async def _resolve_action_inner(
             with db.UnitOfWork():
                 return _run_pre_turn_setup_ops(session, actions, snapshot, pre_turn_count_val)
 
-        we_snap = await adb(_pre_turn_setup_bundle)
+        with _phase_timer.measure("preload_ms"):
+            we_snap = await adb(_pre_turn_setup_bundle)
         if isinstance(session, dict):
             session["_target_turn"] = target_turn
             session["_just_advanced_quest_ids"] = []
@@ -2100,11 +2128,14 @@ async def _resolve_action_inner(
         )
 
     def _post_llm_hook(res_outcome: Any, active_uow_conn: Any, post_deferred_writes: list) -> None:
+        nonlocal _hook_db_commit_ms
+        t_hook = time.perf_counter()
         _hook_result[0] = _apply_and_finalize_core(
             res_outcome,
             active_uow_conn,
             post_deferred_writes=post_deferred_writes,
         )
+        _hook_db_commit_ms += (time.perf_counter() - t_hook) * 1000.0
 
     def _apply_and_finalize_fallback_sync(res_outcome: Any) -> Tuple[
         Dict[Any, List[str]],
@@ -2141,6 +2172,7 @@ async def _resolve_action_inner(
             outcome["stealth_state"] = session.get("stealth_state")
 
         if _hook_result[0] is not None:
+            _phase_timer.add_ms("db_commit_ms", _hook_db_commit_ms)
             (
                 items_gained,
                 fresh_session,
@@ -2154,29 +2186,32 @@ async def _resolve_action_inner(
                 committed_scene,
             ) = _hook_result[0]
         else:
-            (
-                items_gained,
-                fresh_session,
-                new_char,
-                new_hist,
-                xp_gained,
-                levels_gained,
-                xp_by_user,
-                levels_by_user,
-                prewarm_args,
-                committed_scene,
-            ) = await _get_turn_service()._await_uninterruptible(
-                adb(_apply_and_finalize_fallback_sync, outcome), reraise_cancel=True
-            )
+            with _phase_timer.measure("db_commit_ms"):
+                (
+                    items_gained,
+                    fresh_session,
+                    new_char,
+                    new_hist,
+                    xp_gained,
+                    levels_gained,
+                    xp_by_user,
+                    levels_by_user,
+                    prewarm_args,
+                    committed_scene,
+                ) = await _get_turn_service()._await_uninterruptible(
+                    adb(_apply_and_finalize_fallback_sync, outcome), reraise_cancel=True
+                )
         if prewarm_args is not None:
             pw_cur_ch, pw_next_ch = prewarm_args
             from game_engine.quests.quest_lifecycle import prewarm_chapter_ahead
-            pw_task = asyncio.create_task(
+            pw_task = task_supervisor.spawn(
                 prewarm_chapter_ahead(
                     session_id=session_id,
                     current_chapter=pw_cur_ch,
                     target_chapter=pw_next_ch,
-                )
+                ),
+                name=f"prewarm_chapter_{session_id}_{pw_next_ch}",
+                drain_on_shutdown=True,
             )
             _BACKGROUND_TASKS.add(pw_task)
             pw_task.add_done_callback(_BACKGROUND_TASKS.discard)
@@ -2307,18 +2342,19 @@ async def _resolve_action_inner(
         except Exception:
             pass
     else:
-        scene_title, next_narrative, cleaned_choices = await _get_turn_service()._await_uninterruptible(
-            _get_turn_service()._finalize_and_save_scene(
-                session_id=session_id,
-                session_obj=fresh_session,
-                outcome=outcome,
-                lead_char=lead_char_for_scene,
-                history=new_hist,
-                mode=mode,
-                is_retry=False,
-            ),
-            reraise_cancel=False,
-        )
+        with _phase_timer.measure("db_commit_ms"):
+            scene_title, next_narrative, cleaned_choices = await _get_turn_service()._await_uninterruptible(
+                _get_turn_service()._finalize_and_save_scene(
+                    session_id=session_id,
+                    session_obj=fresh_session,
+                    outcome=outcome,
+                    lead_char=lead_char_for_scene,
+                    history=new_hist,
+                    mode=mode,
+                    is_retry=False,
+                ),
+                reraise_cancel=False,
+            )
 
     def _finalize_memory_and_load_final_session_sync() -> Optional[Dict[str, Any]]:
         _finalize_memory_sync(new_hist, outcome)
@@ -2344,22 +2380,35 @@ async def _resolve_action_inner(
                 pass
             return s_row
 
-    refreshed_base_sess = await _get_turn_service()._await_uninterruptible(
-        adb(_finalize_memory_and_load_final_session_sync),
-        reraise_cancel=False,
-    )
+    with _phase_timer.measure("db_commit_ms"):
+        refreshed_base_sess = await _get_turn_service()._await_uninterruptible(
+            adb(_finalize_memory_and_load_final_session_sync),
+            reraise_cancel=False,
+        )
     if not isinstance(refreshed_base_sess, dict):
         refreshed_base_sess = fresh_session
 
-    await adb(
-        _maybe_save_auto_checkpoint_sync,
-        session_id,
-        user_id,
-        snapshot.get("pre_turn") or {},
-        refreshed_base_sess,
-        outcome,
-        autosave_periodic=bool(autosave_periodic),
-    )
+    with _phase_timer.measure("db_commit_ms"):
+        await adb(
+            _maybe_save_auto_checkpoint_sync,
+            session_id,
+            user_id,
+            snapshot.get("pre_turn") or {},
+            refreshed_base_sess,
+            outcome,
+            autosave_periodic=bool(autosave_periodic),
+        )
+
+    _ctx_timings = getattr(turn_ctx, "phase_timings", None)
+    if isinstance(_ctx_timings, dict):
+        _phase_timer.add_ms("mechanics_ms", float(_ctx_timings.get("mechanics_ms", 0.0) or 0.0))
+        _phase_timer.add_ms("prompt_build_ms", float(_ctx_timings.get("prompt_build_ms", 0.0) or 0.0))
+        _phase_timer.add_ms("llm_ttft_ms", float(_ctx_timings.get("llm_ttft_ms", 0.0) or 0.0))
+        _phase_timer.add_ms("llm_stream_ms", float(_ctx_timings.get("llm_stream_ms", 0.0) or 0.0))
+        _post_tot = float(_ctx_timings.get("post_process_total_ms", 0.0) or 0.0)
+        _phase_timer.add_ms("post_process_ms", max(0.0, _post_tot - _hook_db_commit_ms))
+    if _owns_phase_timer:
+        _phase_timer.commit()
 
     return TurnResponse(
         success=True,

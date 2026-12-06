@@ -600,6 +600,7 @@ class TurnExecutionContext:
             )
 
         self.notices = notices or TurnNotices()
+        self.phase_timings: dict[str, float] = {}
 
     def invalidate(self, key: str):
         """Invalidates a specific cached key if a mid-turn DB write occurs, cascading coupled keys."""

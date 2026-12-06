@@ -53,7 +53,7 @@ from ...deps import (
     ensure_realm_comms_available,
     manager,
 )
-from ...security import verify_session_participant
+from ...security import check_llm_rate_limit, verify_session_participant
 from .common import (
     CancelCommitmentRequest,
     _enrich_commitments_for_ui,
@@ -360,6 +360,13 @@ async def get_phone_state(session_id: int, user_id: int = Query(...), request: R
 async def refresh_phone_feed(session_id: int, req: PhoneFeedActionRequest, request: Request = None):
     """Generates fresh in-universe social media timeline posts."""
     pre_session, canonical_id = await verify_session_participant(request, session_id, req.user_id)
+    check_llm_rate_limit(
+        request,
+        canonical_id,
+        bucket="utility_llm",
+        capacity=6.0,
+        refill_per_sec=0.25,
+    )
     async with distributed_session_lock(session_id):
         session = await adb(db.get_session, session_id) or pre_session
         await ensure_realm_comms_available(session_id, session=session)
@@ -613,6 +620,13 @@ async def send_npc_message(session_id: int, npc_id: str, req: PhoneMessageReques
     """Sends a text message to an NPC contact and generates an immediate contextual reply."""
     pre_sess_dm, eff_uid = await verify_session_participant(request, session_id, req.user_id)
     canonical_id = await adb(db.resolve_canonical_user_id, eff_uid)
+    check_llm_rate_limit(
+        request,
+        canonical_id,
+        bucket="utility_llm",
+        capacity=6.0,
+        refill_per_sec=0.25,
+    )
     text = (req.message or "").strip()
     if (not text or text == "__auto__") and not req.intent:
         raise HTTPException(status_code=400, detail="Message cannot be empty")
@@ -832,6 +846,13 @@ async def generate_phone_media(
     """Generates or regenerates an AI portrait image for a digital media item in Photo Vault."""
     session, eff_uid = await verify_session_participant(request, session_id, req.user_id)
     canonical_id = await adb(db.resolve_canonical_user_id, eff_uid)
+    check_llm_rate_limit(
+        request,
+        canonical_id,
+        bucket="image",
+        capacity=2.0,
+        refill_per_sec=1.0 / 15.0,
+    )
     if not is_session_image_gen_enabled(session, auto_only=False):
         raise HTTPException(status_code=400, detail="Image generation is disabled for this session.")
 

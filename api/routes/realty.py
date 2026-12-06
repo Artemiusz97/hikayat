@@ -19,6 +19,7 @@ from ..deps import (
     ensure_realm_comms_available,
     manager,
     require_active_session,
+    run_idempotent_mutation,
     serializable_action,
 )
 from ..security import verify_session_participant
@@ -95,17 +96,12 @@ async def get_realty_state(
     return serializable_action(payload)
 
 
-@router.post("/api/realty/{session_id}/purchase")
-async def purchase_realty_property(
+async def _execute_realty_purchase_locked(
     session_id: int,
     req: RealtyPurchaseRequest,
-    request: Request = None,
+    request: Request | None,
+    eff_uid: int,
 ) -> dict[str, Any]:
-    """Atomically purchases a property deed, unlocks all interior rooms, and updates inventory slots."""
-    pre_session, canonical_uid = await verify_session_participant(request, session_id, req.user_id)
-    require_active_session(pre_session)
-    eff_uid = int(canonical_uid or req.user_id or (pre_session or {}).get("host_user_id") or 0)
-
     async with distributed_adventure_lock(eff_uid, session_id):
         session, _ = await verify_session_participant(request, session_id, eff_uid or req.user_id)
         require_active_session(session)
@@ -131,6 +127,25 @@ async def purchase_realty_property(
     })
     await manager.broadcast(session_id, {"type": "REALTY_STATE_SYNC", "realty": payload})
     return out
+
+
+@router.post("/api/realty/{session_id}/purchase")
+async def purchase_realty_property(
+    session_id: int,
+    req: RealtyPurchaseRequest,
+    request: Request = None,
+) -> dict[str, Any]:
+    """Atomically purchases a property deed, unlocks all interior rooms, and updates inventory slots."""
+    pre_session, canonical_uid = await verify_session_participant(request, session_id, req.user_id)
+    require_active_session(pre_session)
+    eff_uid = int(canonical_uid or req.user_id or (pre_session or {}).get("host_user_id") or 0)
+    canon_key_uid = int(db.resolve_canonical_user_id(eff_uid) or eff_uid)
+    return await run_idempotent_mutation(
+        request,
+        canon_key_uid,
+        f"/api/realty/{session_id}/purchase",
+        lambda _handle: _execute_realty_purchase_locked(session_id, req, request, eff_uid),
+    )
 
 
 @router.post("/api/realty/{session_id}/primary")

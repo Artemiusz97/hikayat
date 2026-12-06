@@ -1,14 +1,19 @@
 from __future__ import annotations
 
 import asyncio
+from collections import deque
+from contextlib import contextmanager
+from contextvars import ContextVar
 import logging
 import sys
+import threading
+import time
 import httpx
 from openai import APIError as OpenAIAPIError
 from pydantic import BaseModel
 from pydantic import ConfigDict
 from pydantic import Field
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from db.core.module_proxy import callable_accepts_kwarg as _callable_accepts_kwarg_impl
 from mechanics.system.concurrency import await_uninterruptible as _await_uninterruptible_shared
@@ -35,6 +40,132 @@ def _is_llm_unavailable_exception(exc: BaseException) -> bool:
 
 
 _BACKGROUND_TASKS: set[asyncio.Task] = set()
+
+WATERFALL_PHASES = (
+    "preload_ms",
+    "classify_ms",
+    "mechanics_ms",
+    "prompt_build_ms",
+    "llm_ttft_ms",
+    "llm_stream_ms",
+    "post_process_ms",
+    "db_commit_ms",
+    "enrich_ms",
+    "ws_broadcast_ms",
+)
+_TURN_WATERFALL_LOCK = threading.Lock()
+_RECENT_TURN_WATERFALLS: deque[Dict[str, Any]] = deque(maxlen=20)
+_ACTIVE_TURN_TIMER: ContextVar[Optional["TurnPhaseTimer"]] = ContextVar(
+    "_active_turn_timer", default=None
+)
+
+
+def record_turn_waterfall(entry: Dict[str, Any]) -> None:
+    """Append a normalized turn latency waterfall snapshot to the bounded ring buffer."""
+    if not isinstance(entry, dict):
+        return
+    with _TURN_WATERFALL_LOCK:
+        _RECENT_TURN_WATERFALLS.append(dict(entry))
+
+
+def get_recent_turn_waterfalls() -> List[Dict[str, Any]]:
+    """Return a snapshot list of up to the 20 most recent turn latency waterfalls."""
+    with _TURN_WATERFALL_LOCK:
+        return [dict(item) for item in _RECENT_TURN_WATERFALLS]
+
+
+def reset_turn_waterfalls() -> None:
+    """Clear recorded turn latency waterfalls (used in test isolation)."""
+    with _TURN_WATERFALL_LOCK:
+        _RECENT_TURN_WATERFALLS.clear()
+
+
+class TurnPhaseTimer:
+    """Lightweight per-turn latency timer tracking deterministic and LLM execution phases."""
+
+    def __init__(
+        self,
+        *,
+        session_id: Optional[int] = None,
+        turn_id: Optional[str] = None,
+    ) -> None:
+        self.session_id = session_id
+        self.turn_id = turn_id
+        self.started_at = time.perf_counter()
+        self.timestamp = time.time()
+        self.phases: Dict[str, float] = {k: 0.0 for k in WATERFALL_PHASES}
+        self._committed = False
+        self._committed_snapshot: Optional[Dict[str, Any]] = None
+
+    def add_ms(self, phase: str, elapsed_ms: float) -> None:
+        """Accumulate positive elapsed milliseconds onto `phase`."""
+        if phase not in self.phases:
+            return
+        try:
+            delta = float(elapsed_ms)
+        except (TypeError, ValueError):
+            return
+        if delta > 0.0:
+            self.phases[phase] += delta
+
+    def set_ms(self, phase: str, elapsed_ms: float) -> None:
+        """Set `phase` duration in milliseconds (clamped to `>= 0`)."""
+        if phase not in self.phases:
+            return
+        try:
+            self.phases[phase] = max(0.0, float(elapsed_ms))
+        except (TypeError, ValueError):
+            pass
+
+    @contextmanager
+    def measure(self, phase: str):
+        """Measure elapsed wall time in milliseconds for `phase` and add it."""
+        t0 = time.perf_counter()
+        try:
+            yield
+        finally:
+            self.add_ms(phase, (time.perf_counter() - t0) * 1000.0)
+
+    def to_dict(self) -> Dict[str, Any]:
+        """Serialize current phase timings and `total_ms`."""
+        if self._committed_snapshot is not None:
+            return dict(self._committed_snapshot)
+        wall_ms = (time.perf_counter() - self.started_at) * 1000.0
+        sum_ms = sum(float(v) for v in self.phases.values())
+        snap: Dict[str, Any] = {
+            "timestamp": round(self.timestamp, 3),
+            "session_id": self.session_id,
+            "turn_id": self.turn_id,
+        }
+        for k in WATERFALL_PHASES:
+            snap[k] = round(float(self.phases.get(k, 0.0) or 0.0), 1)
+        snap["total_ms"] = round(max(wall_ms, sum_ms), 1)
+        return snap
+
+    def commit(self) -> Dict[str, Any]:
+        """Freeze and record this timer snapshot into `_RECENT_TURN_WATERFALLS` once."""
+        if self._committed and self._committed_snapshot is not None:
+            return dict(self._committed_snapshot)
+        snap = self.to_dict()
+        self._committed = True
+        self._committed_snapshot = dict(snap)
+        record_turn_waterfall(snap)
+        return snap
+
+
+@contextmanager
+def active_turn_timer(timer: Optional[TurnPhaseTimer]):
+    """Bind a `TurnPhaseTimer` to the active async/sync execution context."""
+    token = _ACTIVE_TURN_TIMER.set(timer)
+    try:
+        yield timer
+    finally:
+        _ACTIVE_TURN_TIMER.reset(token)
+
+
+def get_active_turn_timer() -> Optional[TurnPhaseTimer]:
+    """Return the active `TurnPhaseTimer` from the current ContextVar, or None."""
+    return _ACTIVE_TURN_TIMER.get()
 
 
 class TurnResponse(BaseModel):

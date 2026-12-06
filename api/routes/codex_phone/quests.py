@@ -27,7 +27,7 @@ from ...deps import (
     ensure_realm_comms_available,
     serializable_action,
 )
-from ...security import verify_session_participant
+from ...security import check_llm_rate_limit, verify_session_participant
 from .common import _verify_missing_session_codex_auth
 
 router = APIRouter()
@@ -528,7 +528,14 @@ async def get_quests(session_id: int, user_id: Optional[int] = Query(None), requ
 @router.post("/api/quests/{session_id}/bounties/generate")
 async def generate_session_bounties(session_id: int, req: BountyGenerateRequest, request: Request = None):
     """Generates or refreshes the Bounty Board contracts for the session."""
-    session, _ = await verify_session_participant(request, session_id, req.user_id)
+    session, verified_uid = await verify_session_participant(request, session_id, req.user_id)
+    check_llm_rate_limit(
+        request,
+        verified_uid or req.user_id or (session or {}).get("host_user_id") or 0,
+        bucket="utility_llm",
+        capacity=6.0,
+        refill_per_sec=0.25,
+    )
 
     char_row = await adb(db.get_character, req.user_id, session_id=session_id) if req.user_id else None
     is_student = bool(resolve_player_age_profile(session, char_row).get("is_student"))

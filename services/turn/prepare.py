@@ -4,6 +4,7 @@ import json
 import math
 import random
 import re
+import time
 import db
 from db import adb
 import game_engine
@@ -12,7 +13,7 @@ from content import scenario_data
 from mechanics.world.locations.seeds import get_detailed_node_props
 from models.llm_schemas import _coerce_prop_action, _coerce_target_prop_slug
 from typing import Any, Dict, List, Optional
-from .models import _get_turn_service, log, logger
+from .models import _get_turn_service, get_active_turn_timer, log, logger
 
 
 def _safe_minute(val: Any, default: int = 480) -> int:
@@ -1072,7 +1073,13 @@ async def prepare_and_roll_action(
             )
         return raw_pick
 
+    _pt_timer = get_active_turn_timer()
+    _t_prep_start = time.perf_counter()
+    _prep_preload_ms = 0.0
+    _prep_classify_ms = 0.0
+
     _caller_supplied_session = session is not None
+    _t_bundle_start = time.perf_counter()
     _pre_bundle = await adb(
         db.preload_prepare_action_bundle,
         session_id,
@@ -1080,6 +1087,7 @@ async def prepare_and_roll_action(
         session=session,
         char=char,
     )
+    _prep_preload_ms += (time.perf_counter() - _t_bundle_start) * 1000.0
     if session is None:
         if not _pre_bundle.get("session"):
             raise ValueError(f"Session {session_id} not found")
@@ -1584,7 +1592,9 @@ async def prepare_and_roll_action(
                 classification = dict(_matched_site_free)
                 chosen = dict(_matched_site_free)
             else:
+                _t_cls_custom = time.perf_counter()
                 classification = await game_engine.classify_custom_action(session, char, inventory, custom_text)
+                _prep_classify_ms += (time.perf_counter() - _t_cls_custom) * 1000.0
                 if not isinstance(classification, dict):
                     classification = dict(classification) if hasattr(classification, "items") else {}
                 chosen = dict(classification)
@@ -2643,7 +2653,9 @@ async def prepare_and_roll_action(
         if not act_intent:
             logger.warning("[TurnService] Action missing structured intent; falling back to regex classifier for '%s'", label_text)
             intent_source = "regex_fallback"
+        _t_cls_re = time.perf_counter()
         parsed_i = classify_action_intent(label_text)
+        _prep_classify_ms += (time.perf_counter() - _t_cls_re) * 1000.0
         if not act_cat or act_cat == "custom":
             act_cat = classification.get("action_category") or parsed_i.category.value
         if not act_intent:
@@ -3068,4 +3080,10 @@ async def prepare_and_roll_action(
         recall_hits = await adb(_run_direct_choice_recall)
         if recall_hits:
             action["active_recall"] = recall_hits
+    if _pt_timer is not None:
+        _total_prep_ms = max(0.0, (time.perf_counter() - _t_prep_start) * 1000.0)
+        _mech_prep_ms = max(0.0, _total_prep_ms - _prep_preload_ms - _prep_classify_ms)
+        _pt_timer.add_ms("preload_ms", _prep_preload_ms)
+        _pt_timer.add_ms("classify_ms", _prep_classify_ms)
+        _pt_timer.add_ms("mechanics_ms", _mech_prep_ms)
     return action

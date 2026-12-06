@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { apiCall } from '../../api/client';
+import { apiCall, createIdempotencyKey } from '../../api/client';
 import { readStoredPrefs } from '../../theme/UiPreferencesProvider';
 import { isAutoSceneImageGen } from './useSceneImagePoll';
 
@@ -177,6 +177,7 @@ export const useTurnTransport = ({
   const runTurnRequest = async ({
     endpoint,
     body,
+    idempotencyKey,
     optimisticAction,
     canAsyncWs,
     resetStreamBeforeRequest = false,
@@ -206,6 +207,7 @@ export const useTurnTransport = ({
       postPromise = apiCall(endpoint, {
         timeout: 240000,
         method: 'POST',
+        idempotencyKey,
         signal: abortCtrl.signal,
         body: JSON.stringify(body),
       });
@@ -299,9 +301,12 @@ export const useTurnTransport = ({
       autosave_periodic: Boolean(readStoredPrefs().autosavePeriodic),
     };
 
+    const idempotencyKey = createIdempotencyKey();
+
     return runTurnRequest({
       endpoint: '/api/adventure/action',
       body: payload,
+      idempotencyKey,
       optimisticAction: actionData,
       canAsyncWs,
       onSyncSuccess: (data) => {
@@ -380,8 +385,10 @@ export const useTurnTransport = ({
       socketRef.current &&
       socketRef.current.readyState === WebSocket.OPEN
     );
+    const idempotencyKey = createIdempotencyKey();
     return runTurnRequest({
       endpoint: '/api/adventure/retry',
+      idempotencyKey,
       body: {
         session_id: session.id,
         user_id: user.user_id,

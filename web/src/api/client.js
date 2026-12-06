@@ -16,13 +16,26 @@ export const getAuthHeaders = () => {
   return authHeaders;
 };
 
+/** @returns {string} */
+export const createIdempotencyKey = () => {
+  if (
+    typeof globalThis !== 'undefined' &&
+    globalThis.crypto &&
+    typeof globalThis.crypto.randomUUID === 'function'
+  ) {
+    return globalThis.crypto.randomUUID();
+  }
+  return `hk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}-${Math.random().toString(36).slice(2, 10)}`;
+};
+
 /**
  * @param {string} endpoint
  * @param {import('./types').ApiCallOptions} [options]
  * @returns {Promise<any>}
  */
 export const apiCall = async (endpoint, options = {}) => {
-  const timeoutMs = options.timeout || 120000;
+  const { idempotencyKey, timeout, headers: customHeaders, ...fetchOptions } = options;
+  const timeoutMs = timeout || 120000;
   let timedOut = false;
   const controller = new AbortController();
   const id = setTimeout(() => {
@@ -39,15 +52,20 @@ export const apiCall = async (endpoint, options = {}) => {
   }
 
   const authHeaders = getAuthHeaders();
+  const cleanIdempotencyKey =
+    typeof idempotencyKey === 'string' && idempotencyKey.trim()
+      ? idempotencyKey.trim()
+      : null;
 
   try {
     const res = await fetch(endpoint, {
-      ...options,
+      ...fetchOptions,
       signal: controller.signal,
       headers: {
         'Content-Type': 'application/json',
         ...authHeaders,
-        ...options.headers,
+        ...(cleanIdempotencyKey ? { 'Idempotency-Key': cleanIdempotencyKey } : {}),
+        ...customHeaders,
       },
     });
     clearTimeout(id);

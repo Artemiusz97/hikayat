@@ -4,6 +4,7 @@ from collections import OrderedDict, deque
 import hashlib
 import hmac
 import ipaddress
+import math
 import os
 import secrets
 import sys
@@ -24,6 +25,10 @@ _CACHED_DB_AUTH_SECRET: Optional[Tuple[str, str]] = None
 _AUTH_RATE_LOCK = threading.Lock()
 _AUTH_RATE_MAX_BUCKETS = 4096
 _AUTH_RATE_BUCKETS: "OrderedDict[Tuple[str, str], Deque[float]]" = OrderedDict()
+
+_LLM_RATE_LOCK = threading.Lock()
+_LLM_RATE_MAX_BUCKETS = 2048
+_LLM_RATE_BUCKETS: "OrderedDict[Tuple[str, int], Tuple[float, float]]" = OrderedDict()
 
 _TRUSTED_LOCAL_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
 _TAILSCALE_IPV4_NET = ipaddress.ip_network("100.64.0.0/10")
@@ -316,6 +321,58 @@ def reset_auth_rate_limits() -> None:
     """Clear all in-memory auth rate limit buckets (used in test isolation)."""
     with _AUTH_RATE_LOCK:
         _AUTH_RATE_BUCKETS.clear()
+
+
+def check_llm_rate_limit(
+    request: Request | None,
+    user_id: int,
+    *,
+    bucket: str,
+    capacity: float,
+    refill_per_sec: float,
+) -> None:
+    """Enforce per-user token-bucket rate limits for expensive LLM/image routes in Share-Mode."""
+    force_limit = os.getenv("HIKAYAT_LLM_RATE_LIMIT", "").strip().lower() in ("1", "true", "yes")
+    if not force_limit and not is_strict_auth_context(request):
+        return
+    try:
+        raw_uid = int(user_id)
+    except (TypeError, ValueError):
+        raw_uid = 0
+    canon_uid = int(db.resolve_canonical_user_id(raw_uid) or raw_uid) if raw_uid > 0 else raw_uid
+    bucket_name = str(bucket or "turn").strip() or "turn"
+    cap = max(1.0, float(capacity))
+    rate = max(1e-6, float(refill_per_sec))
+    key = (bucket_name, canon_uid)
+    now = time.monotonic()
+
+    with _LLM_RATE_LOCK:
+        state = _LLM_RATE_BUCKETS.get(key)
+        if state is not None:
+            prev_tokens, prev_ts = state
+            tokens = min(cap, float(prev_tokens) + max(0.0, now - float(prev_ts)) * rate)
+            _LLM_RATE_BUCKETS.move_to_end(key)
+        else:
+            while len(_LLM_RATE_BUCKETS) >= _LLM_RATE_MAX_BUCKETS:
+                _LLM_RATE_BUCKETS.popitem(last=False)
+            tokens = cap
+
+        if tokens < 1.0:
+            _LLM_RATE_BUCKETS[key] = (tokens, now)
+            retry_after_sec = max(1, int(math.ceil((1.0 - tokens) / rate)))
+            raise HTTPException(
+                status_code=429,
+                detail=f"Rate limit exceeded for {bucket_name}. Please wait {retry_after_sec}s before retrying.",
+                headers={"Retry-After": str(retry_after_sec)},
+            )
+
+        _LLM_RATE_BUCKETS[key] = (tokens - 1.0, now)
+
+
+def reset_llm_rate_limits() -> None:
+    """Clear all in-memory LLM/image token-bucket states (used in test isolation)."""
+    with _LLM_RATE_LOCK:
+        _LLM_RATE_BUCKETS.clear()
 
 
 def extract_actor_token(request_or_ws: Request | WebSocket | None) -> Optional[str]:

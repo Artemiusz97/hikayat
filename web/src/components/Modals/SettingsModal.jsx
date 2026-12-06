@@ -174,13 +174,27 @@ const SettingsModal = ({
     try {
       if (user?.user_id) {
         const data = await apiCall(`/api/debug/${user.user_id}`);
-        setTelemetry(data.telemetry || null);
+        setTelemetry(
+          data?.telemetry
+            ? {
+                ...data.telemetry,
+                turn_waterfalls: data.telemetry.turn_waterfalls || data.turn_waterfalls || [],
+              }
+            : null
+        );
         setDebugStatMode(data.debug_stat_mode || 'off');
         setDebugCheckMode(data.debug_check_mode || 'off');
         setDebugRevealAll(data.debug_reveal_all_info ? 1 : 0);
       } else {
         const data = await apiCall('/api/settings/debug/telemetry');
-        setTelemetry(data.telemetry || null);
+        setTelemetry(
+          data?.telemetry
+            ? {
+                ...data.telemetry,
+                turn_waterfalls: data.telemetry.turn_waterfalls || data.turn_waterfalls || [],
+              }
+            : null
+        );
       }
     } catch {
       // ignore
@@ -273,6 +287,56 @@ const SettingsModal = ({
   const isStreamingOn = (settings.stream_narrative ?? 1) === 1;
   const isShowPercentagesOn = (settings.show_percentages ?? 1) === 1;
   const circuitBreakers = Object.entries(telemetry?.circuit_breakers || {});
+  const waterfalls = Array.isArray(telemetry?.turn_waterfalls) ? telemetry.turn_waterfalls : [];
+  const latestWaterfall = waterfalls.length > 0 ? waterfalls[waterfalls.length - 1] : null;
+  const wfNonLlmMs = latestWaterfall
+    ? (Number(latestWaterfall.preload_ms) || 0) +
+      (Number(latestWaterfall.classify_ms) || 0) +
+      (Number(latestWaterfall.mechanics_ms) || 0) +
+      (Number(latestWaterfall.prompt_build_ms) || 0)
+    : 0;
+  const wfTtftMs = latestWaterfall ? Number(latestWaterfall.llm_ttft_ms) || 0 : 0;
+  const wfStreamMs = latestWaterfall ? Number(latestWaterfall.llm_stream_ms) || 0 : 0;
+  const wfCommitMs = latestWaterfall
+    ? (Number(latestWaterfall.post_process_ms) || 0) +
+      (Number(latestWaterfall.db_commit_ms) || 0) +
+      (Number(latestWaterfall.enrich_ms) || 0) +
+      (Number(latestWaterfall.ws_broadcast_ms) || 0)
+    : 0;
+  const wfSegmentsSum = wfNonLlmMs + wfTtftMs + wfStreamMs + wfCommitMs;
+  const wfDenominator = latestWaterfall
+    ? Math.max(1, Number(latestWaterfall.total_ms) || 0, wfSegmentsSum)
+    : 1;
+  const wfSegments = [
+    {
+      id: 'non_llm',
+      label: t('settings.telemetry_waterfall_non_llm', 'DB & Mechanics'),
+      ms: wfNonLlmMs,
+      barClass: 'bg-cyan-500/80',
+      dotClass: 'bg-cyan-400',
+    },
+    {
+      id: 'ttft',
+      label: t('settings.telemetry_waterfall_ttft', 'LLM TTFT'),
+      ms: wfTtftMs,
+      barClass: 'bg-amber-500/80',
+      dotClass: 'bg-amber-400',
+    },
+    {
+      id: 'stream',
+      label: t('settings.telemetry_waterfall_stream', 'LLM Stream'),
+      ms: wfStreamMs,
+      barClass: 'bg-emerald-500/80',
+      dotClass: 'bg-emerald-400',
+    },
+    {
+      id: 'commit',
+      label: t('settings.telemetry_waterfall_commit', 'Commit & Sync'),
+      ms: wfCommitMs,
+      barClass: 'bg-purple-500/80',
+      dotClass: 'bg-purple-400',
+    },
+  ];
 
   return (
     <AcrylicModal
@@ -1699,6 +1763,103 @@ const SettingsModal = ({
                   <div className="font-mono text-sm font-bold text-amber-300">{telemetry?.fallback_activations ?? 0}</div>
                 </div>
               </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                <div className="bg-gray-500/10 border border-fantasy-border/40 rounded-xl p-2">
+                  <div className="text-[10px] text-gray-400 uppercase">
+                    {t('settings.telemetry_kv_cache_hit', 'KV-Cache Hit %')}
+                  </div>
+                  {telemetry?.cache_reporting === 'reported' ? (
+                    <div className="font-mono text-sm font-bold text-cyan-300 tabular-nums">
+                      {Math.round((Number(telemetry?.cache_hit_ratio) || 0) * 100)}%
+                    </div>
+                  ) : (
+                    <span className="inline-block mt-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-gray-500/20 text-gray-300 border border-fantasy-border/50">
+                      {t('settings.telemetry_not_reported', 'Not Reported')}
+                    </span>
+                  )}
+                </div>
+                <div className="bg-gray-500/10 border border-fantasy-border/40 rounded-xl p-2">
+                  <div className="text-[10px] text-gray-400 uppercase">
+                    {t('settings.telemetry_avg_ttft', 'Avg TTFT')}
+                  </div>
+                  <div className="font-mono text-sm font-bold text-gray-100 tabular-nums">
+                    {(telemetry?.avg_ttft_ms ?? 0) > 0
+                      ? `${Math.round(Number(telemetry.avg_ttft_ms))}ms`
+                      : '—'}
+                  </div>
+                  {(telemetry?.p95_ttft_ms ?? 0) > 0 && (
+                    <div className="text-[9px] font-mono text-gray-400 tabular-nums">
+                      p95 {Math.round(Number(telemetry.p95_ttft_ms))}ms
+                    </div>
+                  )}
+                </div>
+                <div className="bg-gray-500/10 border border-fantasy-border/40 rounded-xl p-2">
+                  <div className="text-[10px] text-gray-400 uppercase">
+                    {t('settings.telemetry_tokens_per_sec', 'Tokens/sec')}
+                  </div>
+                  <div className="font-mono text-sm font-bold text-gray-100 tabular-nums">
+                    {(telemetry?.avg_tokens_per_sec ?? 0) > 0
+                      ? `${Number(telemetry.avg_tokens_per_sec).toFixed(1)} tok/s`
+                      : '—'}
+                  </div>
+                </div>
+                <div className="bg-gray-500/10 border border-fantasy-border/40 rounded-xl p-2">
+                  <div className="text-[10px] text-gray-400 uppercase">
+                    {t('settings.telemetry_avg_latency', 'Avg Latency')}
+                  </div>
+                  <div className="font-mono text-sm font-bold text-gray-100 tabular-nums">
+                    {(telemetry?.avg_latency_ms ?? 0) > 0
+                      ? `${Math.round(Number(telemetry.avg_latency_ms))}ms`
+                      : '—'}
+                  </div>
+                </div>
+              </div>
+
+              {latestWaterfall && (
+                <div
+                  data-testid="turn-latency-waterfall"
+                  className="space-y-1.5 pt-2 border-t border-fantasy-border/25"
+                >
+                  <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-gray-400 font-semibold">
+                    <span>{t('settings.telemetry_waterfall_title', 'Latest Turn Latency Waterfall')}</span>
+                    <span className="font-mono text-gray-300 tabular-nums">
+                      {Math.round(Number(latestWaterfall.total_ms) || wfSegmentsSum)}ms
+                    </span>
+                  </div>
+                  <div
+                    data-testid="turn-latency-waterfall-bar"
+                    className="h-2.5 w-full rounded-full overflow-hidden bg-fantasy-dark/70 border border-fantasy-border/40 flex"
+                  >
+                    {wfSegments.map((seg) =>
+                      seg.ms > 0 ? (
+                        <div
+                          key={seg.id}
+                          title={`${seg.label}: ${Math.round(seg.ms)}ms`}
+                          style={{ width: `${Math.max(2, (seg.ms / wfDenominator) * 100)}%` }}
+                          className={`${seg.barClass} h-full transition-all`}
+                        />
+                      ) : null
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10px] text-gray-300">
+                    {wfSegments.map((seg) => (
+                      <div
+                        key={seg.id}
+                        className="flex items-center justify-between gap-1 bg-gray-500/10 rounded-lg px-2 py-1"
+                      >
+                        <span className="flex items-center gap-1.5 min-w-0">
+                          <span className={`w-2 h-2 rounded-full shrink-0 ${seg.dotClass}`} />
+                          <span className="truncate">{seg.label}</span>
+                        </span>
+                        <span className="font-mono text-gray-200 tabular-nums shrink-0">
+                          {Math.round(seg.ms)}ms
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div className="space-y-1.5 pt-2">
                 <div className="text-[10px] uppercase tracking-wider text-gray-400 font-semibold">

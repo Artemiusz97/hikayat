@@ -4,7 +4,7 @@ import {
   Flame, ShieldAlert, Sparkles, BookOpen, RefreshCw, X, Lock,
   Zap, Heart, Coins, ArrowUpCircle, CheckCircle2, Skull, Radio, Maximize2
 } from 'lucide-react';
-import { apiCall } from '../../api/client';
+import { apiCall, createIdempotencyKey } from '../../api/client';
 import { isValidSessionId } from '../../utils/session';
 import { isTopEscapeLayer, registerEscapeLayer } from '../Common/MotionPrimitives';
 
@@ -233,6 +233,7 @@ const EntityContractsModal = ({
     try {
       const res = await apiCall(`/api/contracts/${sessionId}/${ritualAction}`, {
         method: 'POST',
+        idempotencyKey: createIdempotencyKey(),
         body: JSON.stringify({
           user_id: userId,
           patron_id: patronId,

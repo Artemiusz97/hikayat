@@ -1,11 +1,16 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import asyncio
+from collections import deque
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+import inspect
 import json
 import logging
-import asyncio
 from typing import Any, AsyncGenerator, Dict, Iterable, List, Optional, Tuple
-from fastapi import HTTPException, WebSocket
+from fastapi import HTTPException, Request, WebSocket
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
 import db
@@ -19,6 +24,13 @@ from mechanics.system.concurrency import (
 )
 from content import character_data as cd
 from services.crash_capture import to_json_safe as _crash_to_json_safe
+from services.idempotency import (
+    IdempotencyKeyTuple,
+    IdempotencyStore,
+    MAX_IDEMPOTENCY_KEY_LEN,
+    idempotency_store,
+)
+from services.task_supervisor import task_supervisor
 
 logger = logging.getLogger("hikayat-server")
 
@@ -79,35 +91,254 @@ async def ensure_realm_comms_available(
     return comms
 
 
-class ConnectionManager:
-    """WebSocket Connection Manager for Multiplayer Lobbies & Live Streaming."""
+_CRITICAL_WS_FRAME_TYPES = frozenset({
+    "TURN_COMPLETE",
+    "STREAM_END",
+    "NEW_SCENE",
+    "STREAM_ERROR",
+    "TURN_CANCELLED",
+    "KICKED",
+    "PRESENCE_UPDATE",
+})
 
-    def __init__(self):
+
+class ConnectionManager:
+    """WebSocket Connection Manager with bounded per-client send queues and supervised writers."""
+
+    def __init__(
+        self,
+        *,
+        queue_maxsize: int = 64,
+        send_timeout: float = 10.0,
+        coalesce_depth_threshold: int = 32,
+    ):
         self.active_connections: Dict[int, List[Dict[str, Any]]] = {}
+        self.queue_maxsize = max(1, int(queue_maxsize))
+        self.send_timeout = max(0.05, float(send_timeout))
+        self.coalesce_depth_threshold = max(0, int(coalesce_depth_threshold))
+
+    @staticmethod
+    def _normalize_session_id(session_id: int | str) -> int | str:
+        try:
+            return int(session_id)
+        except (ValueError, TypeError):
+            return session_id
+
+    def _get_session_entries(self, clean_sid: int | str) -> List[Dict[str, Any]]:
+        conns = self.active_connections.get(clean_sid)
+        if conns is not None:
+            return conns
+        if isinstance(clean_sid, int):
+            return self.active_connections.get(str(clean_sid), [])
+        if isinstance(clean_sid, str) and clean_sid.isdigit():
+            return self.active_connections.get(int(clean_sid), [])
+        return []
+
+    def _is_entry_active(self, clean_sid: int | str, entry: Dict[str, Any]) -> bool:
+        if entry.get("closed"):
+            return False
+        return any(c is entry for c in self._get_session_entries(clean_sid))
+
+    def _schedule_close_ws(self, ws: Any, *, code: int = 1008) -> None:
+        if ws is None:
+            return
+        async def _close_coro():
+            try:
+                res = ws.close(code=int(code))
+                if inspect.isawaitable(res):
+                    await asyncio.wait_for(res, timeout=0.5)
+            except Exception:
+                pass
+
+        if not task_supervisor.is_shutting_down:
+            try:
+                task_supervisor.spawn(
+                    _close_coro(),
+                    name="ws_close_stalled",
+                    drain_on_shutdown=False,
+                )
+                return
+            except RuntimeError:
+                pass
+        try:
+            res = ws.close(code=int(code))
+            if inspect.isawaitable(res):
+                res.close()
+        except Exception:
+            pass
+
+    def _stop_entry_writer(self, entry: Dict[str, Any]) -> Optional[asyncio.Task]:
+        entry["closed"] = True
+        q = entry.get("queue")
+        if isinstance(q, deque):
+            q.clear()
+        wake = entry.get("wake")
+        if isinstance(wake, asyncio.Event):
+            wake.set()
+        task = entry.get("writer_task")
+        entry["writer_task"] = None
+        if isinstance(task, asyncio.Task) and not task.done():
+            try:
+                task.cancel()
+            except RuntimeError:
+                pass
+            return task
+        return None
+
+    def _ensure_entry_runtime(self, clean_sid: int | str, entry: Dict[str, Any]) -> None:
+        if "queue" not in entry or not isinstance(entry["queue"], deque):
+            entry["queue"] = deque()
+        if "wake" not in entry or not isinstance(entry["wake"], asyncio.Event):
+            entry["wake"] = asyncio.Event()
+        if "closed" not in entry:
+            entry["closed"] = False
+        task = entry.get("writer_task")
+        if (task is None or (isinstance(task, asyncio.Task) and task.done())) and not entry.get("closed"):
+            if not task_supervisor.is_shutting_down:
+                try:
+                    entry["writer_task"] = task_supervisor.spawn(
+                        self._ws_writer(clean_sid, entry),
+                        name=f"ws_writer_{clean_sid}_{entry.get('user_id')}",
+                        drain_on_shutdown=False,
+                    )
+                except RuntimeError:
+                    entry["writer_task"] = None
+
+    async def _ws_writer(self, clean_sid: int | str, entry: Dict[str, Any]) -> None:
+        q: deque = entry["queue"]
+        wake: asyncio.Event = entry["wake"]
+        ws = entry.get("ws")
+        try:
+            while not entry.get("closed"):
+                if not q:
+                    if not self._is_entry_active(clean_sid, entry):
+                        break
+                    wake.clear()
+                    if not q:
+                        await wake.wait()
+                    continue
+                msg = q.popleft()
+                if entry.get("closed") or ws is None:
+                    break
+                try:
+                    await asyncio.wait_for(ws.send_json(msg), timeout=self.send_timeout)
+                except asyncio.TimeoutError:
+                    logger.warning(
+                        "WebSocket send timed out after %.1fs for user %s in session %s; disconnecting stalled client.",
+                        self.send_timeout,
+                        entry.get("user_id"),
+                        clean_sid,
+                    )
+                    self._schedule_close_ws(ws, code=1008)
+                    self.disconnect(clean_sid, ws)
+                    break
+                except Exception as exc:
+                    logger.error(f"Error broadcasting to user {entry.get('user_id')}: {exc}")
+                    self.disconnect(clean_sid, ws)
+                    break
+        except asyncio.CancelledError:
+            raise
+
+    def _enqueue_frame(self, entry: Dict[str, Any], safe_message: dict) -> bool:
+        q: deque = entry["queue"]
+        wake: asyncio.Event = entry["wake"]
+        msg = dict(safe_message) if isinstance(safe_message, dict) else safe_message
+        msg_type = str(msg.get("type") or "") if isinstance(msg, dict) else ""
+
+        if msg_type == "STREAM_CHUNK" and isinstance(msg, dict):
+            field = msg.get("field")
+            chunk_text = str(msg.get("text") or "")
+            if (
+                q
+                and isinstance(q[-1], dict)
+                and q[-1].get("type") == "STREAM_CHUNK"
+                and q[-1].get("field") == field
+            ):
+                q[-1]["text"] = str(q[-1].get("text") or "") + chunk_text
+                wake.set()
+                return True
+            if len(q) > self.coalesce_depth_threshold or len(q) >= self.queue_maxsize:
+                for idx in range(len(q) - 1, -1, -1):
+                    item = q[idx]
+                    if not isinstance(item, dict):
+                        continue
+                    itype = item.get("type")
+                    if itype in ("STREAM_RESET", "STREAM_START"):
+                        break
+                    if itype == "STREAM_CHUNK" and item.get("field") == field:
+                        item["text"] = str(item.get("text") or "") + chunk_text
+                        wake.set()
+                        return True
+
+        if len(q) >= self.queue_maxsize:
+            if msg_type in _CRITICAL_WS_FRAME_TYPES:
+                retained = [
+                    item
+                    for item in q
+                    if not (isinstance(item, dict) and item.get("type") == "STREAM_CHUNK")
+                ]
+                q.clear()
+                q.extend(retained)
+            if len(q) >= self.queue_maxsize:
+                return False
+
+        q.append(msg)
+        wake.set()
+        return True
 
     async def connect(self, session_id: int, user_id: int, websocket: WebSocket):
         await websocket.accept()
-        try:
-            clean_sid = int(session_id)
-        except (ValueError, TypeError):
-            clean_sid = session_id
+        clean_sid = self._normalize_session_id(session_id)
         if clean_sid not in self.active_connections:
             self.active_connections[clean_sid] = []
-        self.active_connections[clean_sid].append({"ws": websocket, "user_id": user_id})
+        entry: Dict[str, Any] = {
+            "ws": websocket,
+            "user_id": user_id,
+            "queue": deque(),
+            "wake": asyncio.Event(),
+            "closed": False,
+            "writer_task": None,
+        }
+        self.active_connections[clean_sid].append(entry)
+        self._ensure_entry_runtime(clean_sid, entry)
         logger.info(f"User {user_id} connected to WebSocket session {clean_sid}")
         await self.broadcast_presence(clean_sid)
 
     def disconnect(self, session_id: int, websocket: WebSocket):
-        try:
-            clean_sid = int(session_id)
-        except (ValueError, TypeError):
-            clean_sid = session_id
-        if clean_sid in self.active_connections:
-            self.active_connections[clean_sid] = [
-                c for c in self.active_connections[clean_sid] if c["ws"] != websocket
-            ]
-            if not self.active_connections[clean_sid]:
-                del self.active_connections[clean_sid]
+        clean_sid = self._normalize_session_id(session_id)
+        removed: List[Dict[str, Any]] = []
+        keys_to_check = [clean_sid]
+        if isinstance(clean_sid, int):
+            keys_to_check.append(str(clean_sid))
+        elif isinstance(clean_sid, str) and clean_sid.isdigit():
+            keys_to_check.append(int(clean_sid))
+        for k in keys_to_check:
+            conns = self.active_connections.get(k)
+            if not conns:
+                continue
+            kept = []
+            for c in conns:
+                if c.get("ws") == websocket:
+                    removed.append(c)
+                else:
+                    kept.append(c)
+            if kept:
+                self.active_connections[k] = kept
+            else:
+                self.active_connections.pop(k, None)
+        for entry in removed:
+            self._stop_entry_writer(entry)
+
+    def reset(self) -> None:
+        """Stop all active writer tasks and clear tracked connections for clean test teardown."""
+        all_entries = [
+            entry
+            for conns in list(self.active_connections.values())
+            for entry in conns
+        ]
+        self.active_connections.clear()
+        for entry in all_entries:
+            self._stop_entry_writer(entry)
 
     async def disconnect_user(
         self,
@@ -119,10 +350,7 @@ class ConnectionManager:
         close_code: int = 4003,
     ) -> int:
         """Send a terminal frame to all sockets owned by `user_id` in `session_id` and close them."""
-        try:
-            clean_sid = int(session_id)
-        except (ValueError, TypeError):
-            clean_sid = session_id
+        clean_sid = self._normalize_session_id(session_id)
         target_uid = int(user_id)
         conns = self.active_connections.get(clean_sid)
         if conns is None and isinstance(clean_sid, int):
@@ -158,27 +386,30 @@ class ConnectionManager:
             }
         )
         for entry in removed:
+            writer_task = self._stop_entry_writer(entry)
+            if writer_task is not None:
+                try:
+                    await asyncio.wait_for(asyncio.gather(writer_task, return_exceptions=True), timeout=0.5)
+                except Exception:
+                    pass
             ws = entry.get("ws")
             if ws is None:
                 continue
             lock = entry.setdefault("lock", asyncio.Lock())
             async with lock:
                 try:
-                    await ws.send_json(payload)
+                    await asyncio.wait_for(ws.send_json(payload), timeout=self.send_timeout)
                 except Exception:
                     pass
                 try:
-                    await ws.close(code=int(close_code))
+                    await asyncio.wait_for(ws.close(code=int(close_code)), timeout=0.5)
                 except Exception:
                     pass
         return len(removed)
 
     async def broadcast_presence(self, session_id: int):
-        try:
-            clean_sid = int(session_id)
-        except (ValueError, TypeError):
-            clean_sid = session_id
-        if clean_sid not in self.active_connections:
+        clean_sid = self._normalize_session_id(session_id)
+        if not self._get_session_entries(clean_sid):
             return
         def _load_presence_bundle() -> tuple[list, dict[int, dict]]:
             with db.ReadUnitOfWork():
@@ -197,7 +428,7 @@ class ConnectionManager:
                 return sess_members, sess_chars
 
         members, chars_by_uid = await adb(_load_presence_bundle)
-        conns = list(self.active_connections.get(clean_sid) or [])
+        conns = list(self._get_session_entries(clean_sid))
         if not conns:
             return
         connected_uids = [c["user_id"] for c in conns]
@@ -220,52 +451,48 @@ class ConnectionManager:
         await self.broadcast(clean_sid, payload)
 
     async def broadcast(self, session_id: int, message: dict):
-        try:
-            clean_sid = int(session_id)
-        except (ValueError, TypeError):
-            clean_sid = session_id
-        conns = self.active_connections.get(clean_sid, [])
-        if not conns and isinstance(clean_sid, int):
-            conns = self.active_connections.get(str(clean_sid), [])
-        elif not conns and isinstance(clean_sid, str) and clean_sid.isdigit():
-            conns = self.active_connections.get(int(clean_sid), [])
+        clean_sid = self._normalize_session_id(session_id)
+        conns = list(self._get_session_entries(clean_sid))
         if not conns:
             return
         safe_message = _to_json_safe(message)
-        async def _safe_send(conn):
-            lock = conn.setdefault("lock", asyncio.Lock())
-            async with lock:
-                try:
-                    await conn["ws"].send_json(safe_message)
-                except Exception as e:
-                    logger.error(f"Error broadcasting to user {conn['user_id']}: {e}")
-                    self.disconnect(clean_sid, conn["ws"])
+        stalled: List[Dict[str, Any]] = []
+        for entry in conns:
+            if entry.get("closed"):
+                continue
+            self._ensure_entry_runtime(clean_sid, entry)
+            if not self._enqueue_frame(entry, safe_message):
+                stalled.append(entry)
 
-        await asyncio.gather(*[_safe_send(c) for c in list(conns)], return_exceptions=True)
+        for entry in stalled:
+            ws = entry.get("ws")
+            logger.warning(
+                "WebSocket send queue overflow (maxsize=%d) for user %s in session %s; evicting stalled client.",
+                self.queue_maxsize,
+                entry.get("user_id"),
+                clean_sid,
+            )
+            self._schedule_close_ws(ws, code=1008)
+            self.disconnect(clean_sid, ws)
+
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
 
     async def send_personal(self, session_id: int, websocket: WebSocket, message: dict) -> None:
-        """Send a serialized JSON message to a single socket under its connection lock."""
-        try:
-            clean_sid = int(session_id)
-        except (ValueError, TypeError):
-            clean_sid = session_id
-        conns = self.active_connections.get(clean_sid, [])
-        if not conns and isinstance(clean_sid, int):
-            conns = self.active_connections.get(str(clean_sid), [])
-        elif not conns and isinstance(clean_sid, str) and clean_sid.isdigit():
-            conns = self.active_connections.get(int(clean_sid), [])
-        target = next((c for c in list(conns) if c.get("ws") is websocket), None)
+        """Send a serialized JSON message to a single socket via its bounded send queue."""
+        clean_sid = self._normalize_session_id(session_id)
+        conns = list(self._get_session_entries(clean_sid))
+        target = next((c for c in conns if c.get("ws") is websocket), None)
         safe_message = _to_json_safe(message)
         if target is None:
-            await websocket.send_json(safe_message)
+            await asyncio.wait_for(websocket.send_json(safe_message), timeout=self.send_timeout)
             return
-        lock = target.setdefault("lock", asyncio.Lock())
-        async with lock:
-            try:
-                await websocket.send_json(safe_message)
-            except Exception as e:
-                logger.error(f"Error sending personal WS frame to user {target.get('user_id')}: {e}")
-                self.disconnect(clean_sid, target["ws"])
+        self._ensure_entry_runtime(clean_sid, target)
+        if not self._enqueue_frame(target, safe_message):
+            self._schedule_close_ws(websocket, code=1008)
+            self.disconnect(clean_sid, websocket)
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
 
 
 manager = ConnectionManager()
@@ -306,6 +533,113 @@ def serializable_action(action: dict) -> dict:
 
 
 _serializable_action = serializable_action
+
+
+@dataclass
+class IdempotencyHandle:
+    """Handle passed to mutation executors so async 202 jobs can hand off completion."""
+
+    store: IdempotencyStore
+    key: IdempotencyKeyTuple
+    handed_off: bool = False
+
+    def record_accepted(self, status_code: int, body: Any) -> None:
+        self.handed_off = True
+        self.store.record_accepted(self.key, status_code, body)
+
+    def complete(self, status_code: int, body: Any) -> None:
+        self.store.complete(self.key, status_code, body)
+
+    def evict(self) -> None:
+        self.store.evict(self.key)
+
+
+def extract_idempotency_key(request: Request | None) -> Optional[str]:
+    """Extract and validate an optional `Idempotency-Key` request header (`<= 128` chars)."""
+    if request is None:
+        return None
+    headers = getattr(request, "headers", None)
+    if headers is None or not hasattr(headers, "get"):
+        return None
+    raw = headers.get("idempotency-key")
+    if raw is None:
+        return None
+    val = str(raw).strip()
+    if not val:
+        return None
+    if len(val) > MAX_IDEMPOTENCY_KEY_LEN or any(ch in val for ch in ("\r", "\n", "\x00")):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Idempotency-Key header must be <= {MAX_IDEMPOTENCY_KEY_LEN} characters.",
+        )
+    return val
+
+
+async def run_idempotent_mutation(
+    request: Request | None,
+    canonical_user_id: int,
+    route_key: str,
+    executor: Callable[[Optional[IdempotencyHandle]], Awaitable[Any]],
+    *,
+    method: str = "POST",
+) -> Any:
+    """Deduplicate mutations keyed by `(canonical_user_id, method, route_key, Idempotency-Key)`."""
+    raw_key = extract_idempotency_key(request)
+    if raw_key is None:
+        return await executor(None)
+
+    try:
+        state, entry = idempotency_store.begin(int(canonical_user_id), method, route_key, raw_key)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if state == "replay":
+        return JSONResponse(
+            status_code=int(entry.status_code or 200),
+            content=entry.body,
+            headers={"X-Idempotency-Replayed": "true"},
+        )
+    if state == "in_flight":
+        if entry.accepted_response is not None:
+            acc_status, acc_body = entry.accepted_response
+            return JSONResponse(
+                status_code=int(acc_status),
+                content=acc_body,
+                headers={"X-Idempotency-Replayed": "true"},
+            )
+        raise HTTPException(
+            status_code=409,
+            detail="A request with this Idempotency-Key is already in progress.",
+        )
+
+    handle = IdempotencyHandle(store=idempotency_store, key=entry.key)
+    try:
+        result = await executor(handle)
+        if handle.handed_off:
+            return result
+        if isinstance(result, JSONResponse):
+            status_code = int(result.status_code)
+            try:
+                json_body = json.loads(result.body.decode("utf-8"))
+            except Exception:
+                json_body = {}
+        else:
+            status_code = 200
+            json_body = _to_json_safe(result)
+        if status_code >= 500:
+            handle.evict()
+        else:
+            handle.complete(status_code, json_body)
+        return result
+    except HTTPException as exc:
+        if exc.status_code >= 500 or exc.status_code in (409, 429):
+            handle.evict()
+        else:
+            handle.complete(exc.status_code, {"detail": exc.detail})
+        raise
+    except BaseException:
+        handle.evict()
+        raise
 
 
 _VALID_ACTION_LENSES = frozenset({"quest", "social", "room", "travel", "general"})

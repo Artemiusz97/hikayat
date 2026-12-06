@@ -67,6 +67,7 @@ from ..deps import (
     distributed_adventure_lock,
     distributed_session_lock,
     ensure_realm_comms_available,
+    run_idempotent_mutation,
 )
 
 router = APIRouter()
@@ -1370,12 +1371,7 @@ async def merchant_reveal_rumor(req: MerchantRumorRequest, request: Request = No
         }
 
 
-@router.post("/api/merchant/buy")
-async def merchant_buy(req: MerchantBuyRequest, request: Request = None):
-    """Purchases an item from the active session merchant or Smartphone E-Shop."""
-    if int(req.user_id) <= 0 or int(req.session_id) <= 0:
-        raise HTTPException(status_code=400, detail="Invalid user_id or session_id.")
-    _, canonical_id = await verify_session_participant(request, req.session_id, req.user_id)
+async def _execute_merchant_buy_locked(req: MerchantBuyRequest, canonical_id: int) -> dict:
     async with distributed_adventure_lock(canonical_id, req.session_id):
         session = await adb(db.get_session, req.session_id)
         if not session:
@@ -1611,12 +1607,22 @@ async def merchant_buy(req: MerchantBuyRequest, request: Request = None):
         }
 
 
-@router.post("/api/merchant/sell")
-async def merchant_sell(req: MerchantSellRequest, request: Request = None):
-    """Sells an unequipped item from the player's inventory to the merchant."""
+@router.post("/api/merchant/buy")
+async def merchant_buy(req: MerchantBuyRequest, request: Request = None):
+    """Purchases an item from the active session merchant or Smartphone E-Shop."""
     if int(req.user_id) <= 0 or int(req.session_id) <= 0:
         raise HTTPException(status_code=400, detail="Invalid user_id or session_id.")
     _, canonical_id = await verify_session_participant(request, req.session_id, req.user_id)
+    eff_canonical = int(db.resolve_canonical_user_id(canonical_id) or canonical_id)
+    return await run_idempotent_mutation(
+        request,
+        eff_canonical,
+        "/api/merchant/buy",
+        lambda _handle: _execute_merchant_buy_locked(req, canonical_id),
+    )
+
+
+async def _execute_merchant_sell_locked(req: MerchantSellRequest, canonical_id: int) -> dict:
     async with distributed_adventure_lock(canonical_id, req.session_id):
         session = await adb(db.get_session, req.session_id)
         if not session:
@@ -1687,3 +1693,18 @@ async def merchant_sell(req: MerchantSellRequest, request: Request = None):
             "gold_earned": sell_price,
             "gold": updated_char.get("gold", 0) if updated_char else 0
         }
+
+
+@router.post("/api/merchant/sell")
+async def merchant_sell(req: MerchantSellRequest, request: Request = None):
+    """Sells an unequipped item from the player's inventory to the merchant."""
+    if int(req.user_id) <= 0 or int(req.session_id) <= 0:
+        raise HTTPException(status_code=400, detail="Invalid user_id or session_id.")
+    _, canonical_id = await verify_session_participant(request, req.session_id, req.user_id)
+    eff_canonical = int(db.resolve_canonical_user_id(canonical_id) or canonical_id)
+    return await run_idempotent_mutation(
+        request,
+        eff_canonical,
+        "/api/merchant/sell",
+        lambda _handle: _execute_merchant_sell_locked(req, canonical_id),
+    )

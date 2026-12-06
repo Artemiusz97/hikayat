@@ -27,6 +27,7 @@ from services.storybook_export import (
 from services.turn_service import TurnService
 from ...security import (
     check_auth_rate_limit,
+    check_llm_rate_limit,
     extract_actor_token,
     extract_verified_token_claims,
     is_local_or_tailscale_origin,
@@ -48,6 +49,7 @@ from ...deps import (
     distributed_adventure_lock,
     logger,
     manager,
+    run_idempotent_mutation,
 )
 from .in_flight import (
     _IN_FLIGHT_START_TASKS,
@@ -311,6 +313,13 @@ async def start_adventure(req: StartAdventureRequest, request: Request = None):
     """Starts a new adventure session (Solo or Multiplayer) and generates the opening scene."""
     await verify_user_access(request, req.user_id)
     canonical_id = await adb(db.resolve_canonical_user_id, req.user_id)
+    check_llm_rate_limit(
+        request,
+        canonical_id,
+        bucket="turn",
+        capacity=4.0,
+        refill_per_sec=0.2,
+    )
     pre_char = None
     if req.character_id is not None:
         pre_char = await adb(db.get_character_by_id, int(req.character_id))
@@ -790,14 +799,23 @@ async def list_saves(user_id: int, request: Request = None):
 @router.post("/api/saves/save")
 async def save_slot(req: SaveSlotRequest, request: Request = None):
     """Creates or overwrites a named adventure checkpoint save slot."""
-    await verify_user_access(request, req.user_id)
-    active_sid = await adb(db.get_active_session_id_for_user, req.user_id)
-    async with distributed_adventure_lock(req.user_id, active_sid):
-        try:
-            res = await adb(db.save_adventure_slot, req.user_id, req.slot_name, overwrite=req.overwrite)
-            return res
-        except (ValueError, OverflowError) as e:
-            raise HTTPException(status_code=400, detail=str(e))
+    canonical_uid = await verify_user_access(request, req.user_id)
+
+    async def _exec(_handle=None):
+        active_sid = await adb(db.get_active_session_id_for_user, req.user_id)
+        async with distributed_adventure_lock(req.user_id, active_sid):
+            try:
+                res = await adb(db.save_adventure_slot, req.user_id, req.slot_name, overwrite=req.overwrite)
+                return res
+            except (ValueError, OverflowError) as e:
+                raise HTTPException(status_code=400, detail=str(e))
+
+    return await run_idempotent_mutation(
+        request,
+        canonical_uid,
+        "/api/saves/save",
+        _exec,
+    )
 
 
 @router.post("/api/saves/load")

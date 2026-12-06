@@ -53,6 +53,7 @@ from .state import (
     _unwrap_live_llm_blocked,
     log,
     record_llm_telemetry,
+    set_last_stream_metrics,
     trip_model_circuit,
 )
 from .streaming import DualModeStreamingExtractor, StreamingNarrativeExtractor, _build_messages
@@ -299,10 +300,31 @@ async def _call_llm_json_stream_live(
                     if cache_key not in _STREAM_USAGE_UNSUPPORTED:
                         kwargs["stream_options"] = {"include_usage": True}
 
+                    orig_accepts_field = bool(getattr(on_narrative_token, "_accepts_field", False))
+                    first_token_ts: float | None = None
+                    emitted_chars = 0
+
+                    async def _instrumented_on_token(text: str, field: str = "outcome_narrative"):
+                        nonlocal first_token_ts, emitted_chars
+                        if field not in ("__thinking__", "__reset__") and text:
+                            if first_token_ts is None:
+                                first_token_ts = time.perf_counter()
+                            emitted_chars += len(text)
+                        if on_narrative_token is None:
+                            return
+                        if orig_accepts_field:
+                            res = on_narrative_token(text, field)
+                        else:
+                            res = on_narrative_token(text)
+                        if hasattr(res, "__await__"):
+                            await res
+
+                    _instrumented_on_token._accepts_field = orig_accepts_field
+
                     extractor = (
-                        DualModeStreamingExtractor(on_narrative_token)
+                        DualModeStreamingExtractor(_instrumented_on_token)
                         if is_sentinel
-                        else StreamingNarrativeExtractor(on_narrative_token)
+                        else StreamingNarrativeExtractor(_instrumented_on_token)
                     )
                     full_text = ""
 
@@ -622,6 +644,29 @@ async def _call_llm_json_stream_live(
 
                     await extractor.finish()
 
+                    call_end = time.perf_counter()
+                    latency_ms = max(0.0, (call_end - t0) * 1000.0)
+                    ttft_ms: float | None = None
+                    stream_ms: float | None = None
+                    tokens_per_sec: float | None = None
+                    if first_token_ts is not None:
+                        ttft_ms = max(0.0, (first_token_ts - t0) * 1000.0)
+                        gen_sec = max(0.001, call_end - first_token_ts)
+                        stream_ms = max(0.0, (call_end - first_token_ts) * 1000.0)
+                        comp_tokens = int(getattr(accumulated_usage, "completion_tokens", 0) or 0)
+                        if comp_tokens > 0:
+                            tokens_per_sec = float(comp_tokens) / gen_sec
+                        elif emitted_chars > 0:
+                            tokens_per_sec = (float(emitted_chars) / 4.0) / gen_sec
+                    set_last_stream_metrics(
+                        {
+                            "ttft_ms": ttft_ms,
+                            "stream_ms": stream_ms,
+                            "latency_ms": latency_ms,
+                            "tokens_per_sec": tokens_per_sec,
+                        }
+                    )
+
                     # Stream complete, extract Sentinel or JSON
                     try:
                         result = (
@@ -631,9 +676,11 @@ async def _call_llm_json_stream_live(
                         )
                         record_llm_telemetry(
                             model_name,
-                            (time.perf_counter() - t0) * 1000,
+                            latency_ms,
                             accumulated_usage,
                             success=True,
+                            ttft_ms=ttft_ms,
+                            tokens_per_sec=tokens_per_sec,
                         )
                         if response_model:
                             validated = response_model.model_validate(result)
@@ -642,10 +689,12 @@ async def _call_llm_json_stream_live(
                     except Exception as val_e:
                         record_llm_telemetry(
                             model_name,
-                            (time.perf_counter() - t0) * 1000,
+                            latency_ms,
                             accumulated_usage,
                             success=False,
                             error=str(val_e),
+                            ttft_ms=ttft_ms,
+                            tokens_per_sec=tokens_per_sec,
                         )
                         val_msg = str(val_e)
                         if (

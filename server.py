@@ -107,6 +107,7 @@ from contextlib import asynccontextmanager
 from typing import Callable, Optional
 import llm_client
 from bin import tunnel
+from services.task_supervisor import task_supervisor
 
 logging.basicConfig(level=logging.INFO)
 
@@ -288,6 +289,8 @@ def _launch_tunnel_sync(port: int, provider: str):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if task_supervisor.is_shutting_down:
+        task_supervisor.reset()
     is_test_mode = os.getenv("HIKAYAT_TEST_MODE", "").strip().lower() in ("1", "true", "yes")
     if not is_test_mode:
         config.validate_runtime_config()
@@ -316,14 +319,20 @@ async def lifespan(app: FastAPI):
 
     # Pre-warm LLM model capability cache in background so turns have zero parameter mismatches
     if not is_test_mode:
-        asyncio.create_task(llm_client.probe_all_configured_models())
+        task_supervisor.spawn(
+            llm_client.probe_all_configured_models(),
+            name="probe_llm_models",
+            drain_on_shutdown=False,
+        )
         _notify_startup_ready()
 
     yield
 
     tunnel.stop_tunnel()
+    await task_supervisor.shutdown(drain_timeout=5.0, cancel_timeout=3.0)
     if not is_test_mode:
         await llm_client.close_llm_clients()
+    await db.adb(db.shutdown_checkpoint, 2000)
 
 
 app = FastAPI(title="Hikayat Web API", version=config.APP_VERSION, lifespan=lifespan)

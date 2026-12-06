@@ -22,7 +22,7 @@ import {
   AlertTriangle,
   UserPlus,
 } from 'lucide-react';
-import { apiCall } from '../../api/client';
+import { apiCall, createIdempotencyKey } from '../../api/client';
 import { useOptionalUiPreferences } from '../../theme/UiPreferencesProvider';
 import { AcrylicModal, MotionButton } from '../Common/MotionPrimitives';
 import ConfirmDialog from '../Common/ConfirmDialog';
@@ -189,6 +189,7 @@ const SavesModal = ({
     try {
       const res = await apiCall('/api/saves/save', {
         method: 'POST',
+        idempotencyKey: createIdempotencyKey(),
         body: JSON.stringify({
           user_id: user.user_id,
           slot_name: nameToSave,
