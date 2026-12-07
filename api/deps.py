@@ -16,6 +16,16 @@ from pydantic import BaseModel, Field, field_validator
 import db
 from db import adb
 from mechanics.system import skill_check
+from mechanics.system.text_bounds import (
+    CLASS_DESC_MAX,
+    CUSTOM_GENDER_MAX,
+    CUSTOM_RACE_MAX,
+    HERO_NAME_MAX,
+    PLAYER_ACTION_MAX,
+    PLAYER_DM_MAX,
+    RACE_DESC_MAX,
+    WEAPON_DESC_MAX,
+)
 from mechanics.system.concurrency import (
     LockAcquisitionError,
     distributed_adventure_lock as _core_distributed_adventure_lock,
@@ -1129,17 +1139,17 @@ class CharacterCreateRequest(BaseModel):
     model_config = {"populate_by_name": True}
 
     user_id: int
-    name: str
+    name: str = Field(..., max_length=HERO_NAME_MAX)
     char_class: Optional[str] = "Warrior"
     class_name: Optional[str] = None
-    class_description: Optional[str] = ""
-    gender: Optional[str] = "Male"
-    race: Optional[str] = "Human"
-    race_description: Optional[str] = ""
+    class_description: Optional[str] = Field("", max_length=CLASS_DESC_MAX)
+    gender: Optional[str] = Field("Male", max_length=CUSTOM_GENDER_MAX)
+    race: Optional[str] = Field("Human", max_length=CUSTOM_RACE_MAX)
+    race_description: Optional[str] = Field("", max_length=RACE_DESC_MAX)
     scenario: Optional[str] = "fantasy"
     tags: Optional[list[str] | str] = None
     starting_weapon: Optional[str] = None
-    starting_weapon_description: Optional[str] = ""
+    starting_weapon_description: Optional[str] = Field("", max_length=WEAPON_DESC_MAX)
     starter_loadout: Optional[dict] = None
     str_val: int = Field(1, ge=1, le=10, alias="str")
     per: int = Field(1, ge=1, le=10)
@@ -1182,11 +1192,11 @@ class CharacterAppearanceUpdateRequest(BaseModel):
 
 class PreviewGearRequest(BaseModel):
     char_class: Optional[str] = "Warrior"
-    class_description: Optional[str] = ""
+    class_description: Optional[str] = Field("", max_length=CLASS_DESC_MAX)
     scenario: Optional[str] = "fantasy"
     tags: Optional[list[str] | str] = None
-    gender: Optional[str] = "Male"
-    race: Optional[str] = "Human"
+    gender: Optional[str] = Field("Male", max_length=CUSTOM_GENDER_MAX)
+    race: Optional[str] = Field("Human", max_length=CUSTOM_RACE_MAX)
     starting_weapon: Optional[str] = ""
     force_dynamic: Optional[bool] = True
     starting_faction: Optional[str] = None
@@ -1268,9 +1278,9 @@ class StartAdventureRequest(BaseModel):
     party_user_ids: Optional[List[int]] = []
     tags: Optional[List[str]] = []
     char_class: Optional[str] = None
-    class_description: Optional[str] = None
+    class_description: Optional[str] = Field(None, max_length=CLASS_DESC_MAX)
     weapon_name: Optional[str] = None
-    weapon_description: Optional[str] = None
+    weapon_description: Optional[str] = Field(None, max_length=WEAPON_DESC_MAX)
     starter_loadout: Optional[Dict[str, Any]] = None
     starting_items: Optional[List[Dict[str, Any]]] = None
     str_val: Optional[int] = Field(None, ge=1, le=10, alias="str")
@@ -1317,7 +1327,7 @@ class ActionRequest(BaseModel):
     session_id: int
     user_id: int
     choice_index: Optional[int] = None
-    custom_action_text: Optional[str] = None
+    custom_action_text: Optional[str] = Field(None, max_length=PLAYER_ACTION_MAX)
     action: Optional[Dict[str, Any]] = None
     direct_choice: Optional[Dict[str, Any]] = None
     combat_target: Optional[str] = None
@@ -1406,7 +1416,7 @@ class MerchantRumorRequest(BaseModel):
 
 class PhoneMessageRequest(BaseModel):
     user_id: int
-    message: Optional[str] = ""
+    message: Optional[str] = Field("", max_length=PLAYER_DM_MAX)
     intent: Optional[str] = None
 
 

@@ -22,6 +22,8 @@ import {
   parseDmMediaAttachment,
 } from './phoneHelpers';
 import { isImageGenModeActive } from './phoneWallpapers';
+import CharLimitHint from '../Common/CharLimitHint';
+import { INPUT_BOUNDS } from '../../constants/inputBounds';
 
 const PhoneDmsApp = ({
   branding,
@@ -584,6 +586,7 @@ const PhoneDmsApp = ({
                   type="text"
                   value={dmInput}
                   onChange={(e) => onChangeDmInput(e.target.value)}
+                  maxLength={INPUT_BOUNDS.PLAYER_DM_MAX}
                   disabled={sendingChat || dmComposerDisabled}
                   placeholder={
                     realmOfflineBlocked
@@ -603,6 +606,11 @@ const PhoneDmsApp = ({
                   <Send size={16} />
                 </button>
               </form>
+              <CharLimitHint
+                length={(dmInput || '').length}
+                max={INPUT_BOUNDS.PLAYER_DM_MAX}
+                className="self-end pr-12 pt-0.5 shrink-0"
+              />
             </>
           )}
         </div>

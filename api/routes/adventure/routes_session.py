@@ -17,6 +17,7 @@ from fastapi import (
 from fastapi.responses import JSONResponse, Response
 from db import adb
 from content.scenario_data import get_scenario_display_name
+from mechanics.system.text_bounds import MAX_ACTIVE_SESSION_SLOTS
 from services.examine_service import invalidate_examine_cache
 from services.storybook_export import (
     build_epub_bytes,
@@ -106,7 +107,7 @@ async def list_open_lobbies(request: Request = None):
 
 @router.get("/api/adventure/character-sessions/{character_id}")
 async def get_character_sessions_endpoint(character_id: int, request: Request = None):
-    """Returns all active sessions for a character across their 6 slots."""
+    """Returns all active sessions for a character across their active campaign slots."""
     char = await adb(db.get_character_by_id, character_id)
     if not char:
         return {"sessions": []}
@@ -313,6 +314,26 @@ async def start_adventure(req: StartAdventureRequest, request: Request = None):
     """Starts a new adventure session (Solo or Multiplayer) and generates the opening scene."""
     await verify_user_access(request, req.user_id)
     canonical_id = await adb(db.resolve_canonical_user_id, req.user_id)
+    if req.slot is None:
+        pre_target_slot = 1
+    else:
+        if isinstance(req.slot, bool):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid campaign slot (must be 1–{MAX_ACTIVE_SESSION_SLOTS}).",
+            )
+        try:
+            pre_target_slot = int(req.slot)
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid campaign slot (must be 1–{MAX_ACTIVE_SESSION_SLOTS}).",
+            ) from exc
+        if not (1 <= pre_target_slot <= MAX_ACTIVE_SESSION_SLOTS):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid campaign slot (must be 1–{MAX_ACTIVE_SESSION_SLOTS}).",
+            )
     check_llm_rate_limit(
         request,
         canonical_id,
@@ -329,7 +350,6 @@ async def start_adventure(req: StartAdventureRequest, request: Request = None):
             raise HTTPException(status_code=403, detail="Forbidden: character belongs to another user.")
     if not pre_char:
         pre_char = await adb(db.get_character, canonical_id)
-    pre_target_slot = req.slot if req.slot and 1 <= req.slot <= 6 else 1
     pre_slot_sess = (
         await adb(db.get_character_session_in_slot, pre_char["id"], pre_target_slot)
         if pre_char

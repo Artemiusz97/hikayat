@@ -13,6 +13,7 @@ import db
 from db import adb
 import llm_client
 from mechanics.combat.enemies import generate_scenario_enemy
+from mechanics.system.text_bounds import PARTY_CHAT_MAX
 from ..deps import (
     logger,
     manager,
@@ -204,13 +205,28 @@ async def websocket_session(websocket: WebSocket, session_id: int, user_id: int 
             if msg_type == "PING":
                 await manager.send_personal(session_id, websocket, {"type": "PONG"})
             elif msg_type == "CHAT":
+                raw_msg = str(data.get("message") or "")
+                trimmed_msg = raw_msg.strip()
+                if not trimmed_msg:
+                    continue
+                if len(raw_msg) > PARTY_CHAT_MAX:
+                    await manager.send_personal(
+                        session_id,
+                        websocket,
+                        {
+                            "type": "ERROR",
+                            "code": "MESSAGE_TOO_LONG",
+                            "max_length": PARTY_CHAT_MAX,
+                        },
+                    )
+                    continue
                 char_row = await adb(db.get_character, verified_uid)
                 sender_name = (char_row.get("name") if isinstance(char_row, dict) else None) or f"User {verified_uid}"
                 await manager.broadcast(session_id, {
                     "type": "CHAT_MESSAGE",
                     "user_id": verified_uid,
                     "sender": sender_name,
-                    "message": str(data.get("message") or "")[:500],
+                    "message": trimmed_msg,
                 })
     except WebSocketDisconnect:
         manager.disconnect(session_id, websocket)

@@ -2,6 +2,8 @@ import { useState, useEffect, useId, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X, Sparkles, Heart, Zap, Package, RotateCcw, Swords, Wand2, Crosshair, Wind, Dices, BookOpen } from 'lucide-react';
 import { AcrylicModal, MotionButton } from '../Common/MotionPrimitives';
+import CharLimitHint from '../Common/CharLimitHint';
+import { INPUT_BOUNDS } from '../../constants/inputBounds';
 import { PLAYER_AGE_GROUP_OPTIONS } from '../../utils/npcDemographics';
 import {
   STATURE_OPTIONS,
@@ -237,8 +239,13 @@ const CharacterCreatorModal = ({ isOpen, onClose, onCreateCharacter }) => {
                   placeholder={t('creator.name_placeholder', 'e.g. Alistair, Lyra, Kael...')}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  maxLength={40}
+                  maxLength={INPUT_BOUNDS.HERO_NAME_MAX}
                   className={`${fieldCls} py-2.5`}
+                />
+                <CharLimitHint
+                  length={name.length}
+                  max={INPUT_BOUNDS.HERO_NAME_MAX}
+                  className="block text-right mt-1"
                 />
               </div>
 
@@ -274,30 +281,54 @@ const CharacterCreatorModal = ({ isOpen, onClose, onCreateCharacter }) => {
               {(gender === '__custom__' || race === '__custom__') && (
                 <div className="space-y-2">
                   {gender === '__custom__' && (
-                    <input
-                      type="text"
-                      placeholder={t('creator.custom_gender_placeholder', 'Custom gender identity...')}
-                      value={customGender}
-                      onChange={(e) => setCustomGender(e.target.value)}
-                      className={fieldCls}
-                    />
+                    <div>
+                      <input
+                        type="text"
+                        placeholder={t('creator.custom_gender_placeholder', 'Custom gender identity...')}
+                        value={customGender}
+                        onChange={(e) => setCustomGender(e.target.value)}
+                        maxLength={INPUT_BOUNDS.CUSTOM_GENDER_MAX}
+                        className={fieldCls}
+                      />
+                      <CharLimitHint
+                        length={customGender.length}
+                        max={INPUT_BOUNDS.CUSTOM_GENDER_MAX}
+                        className="block text-right mt-1"
+                      />
+                    </div>
                   )}
                   {race === '__custom__' && (
                     <>
-                      <input
-                        type="text"
-                        placeholder={t('creator.custom_race_placeholder', 'Custom race/species name...')}
-                        value={customRace}
-                        onChange={(e) => setCustomRace(e.target.value)}
-                        className={fieldCls}
-                      />
-                      <input
-                        type="text"
-                        placeholder={t('creator.custom_traits_placeholder', 'Optional physical/species traits...')}
-                        value={raceDescription}
-                        onChange={(e) => setRaceDescription(e.target.value)}
-                        className={fieldCls}
-                      />
+                      <div>
+                        <input
+                          type="text"
+                          placeholder={t('creator.custom_race_placeholder', 'Custom race/species name...')}
+                          value={customRace}
+                          onChange={(e) => setCustomRace(e.target.value)}
+                          maxLength={INPUT_BOUNDS.CUSTOM_RACE_MAX}
+                          className={fieldCls}
+                        />
+                        <CharLimitHint
+                          length={customRace.length}
+                          max={INPUT_BOUNDS.CUSTOM_RACE_MAX}
+                          className="block text-right mt-1"
+                        />
+                      </div>
+                      <div>
+                        <input
+                          type="text"
+                          placeholder={t('creator.custom_traits_placeholder', 'Optional physical/species traits...')}
+                          value={raceDescription}
+                          onChange={(e) => setRaceDescription(e.target.value)}
+                          maxLength={INPUT_BOUNDS.RACE_DESC_MAX}
+                          className={fieldCls}
+                        />
+                        <CharLimitHint
+                          length={raceDescription.length}
+                          max={INPUT_BOUNDS.RACE_DESC_MAX}
+                          className="block text-right mt-1"
+                        />
+                      </div>
                     </>
                   )}
                 </div>

@@ -8,6 +8,7 @@ from db import adb
 import game_engine
 from content import scenario_data
 from mechanics.economy.merchant import apply_merchant_encounter_result
+from mechanics.system.text_bounds import MAX_ACTIVE_SESSION_SLOTS
 from typing import Any, Callable, Dict, List, Optional
 from .models import _get_turn_service, active_turn_timer, log, logger
 
@@ -64,7 +65,17 @@ async def start_adventure(
 
     pre_embark_snap = await adb(db.snapshot_embark_rollback_state, char["id"])
     prev_active_sid = char.get("active_session_id")
-    target_slot = slot if slot and 1 <= int(slot) <= 6 else 1
+    if slot is None:
+        target_slot = 1
+    else:
+        if isinstance(slot, bool):
+            raise ValueError(f"Invalid campaign slot (must be 1–{MAX_ACTIVE_SESSION_SLOTS}).")
+        try:
+            target_slot = int(slot)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Invalid campaign slot (must be 1–{MAX_ACTIVE_SESSION_SLOTS}).") from exc
+        if not (1 <= target_slot <= MAX_ACTIVE_SESSION_SLOTS):
+            raise ValueError(f"Invalid campaign slot (must be 1–{MAX_ACTIVE_SESSION_SLOTS}).")
     existing_in_slot = await adb(db.get_character_session_in_slot, char["id"], target_slot)
 
     eff_mode = (mode or "solo").lower()

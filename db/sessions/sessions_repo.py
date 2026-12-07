@@ -11,6 +11,11 @@ import time
 log = logging.getLogger(__name__)
 import sqlite3
 from content import character_data as cd
+from mechanics.system.text_bounds import (
+    MAX_ACTIVE_SESSION_SLOTS,
+    MAX_PARTY_SIZE,
+    MAX_TEMP_COMPANIONS,
+)
 from ..core import *
 from ..core import _delete_session_records, _to_str, _sanitize_npcs_list, _json_dataclass_default
 from ..core.registry import get_purge_specs, get_simple_rollback_specs
@@ -518,7 +523,7 @@ def set_session_active(session_id: int, turn_order: list = None):
 
 
 def get_character_sessions(character_id: int) -> list[dict]:
-    """Returns all active/waiting sessions belonging to a character, ordered by slot (1..6)."""
+    """Returns all active/waiting sessions belonging to a character, ordered by slot (1..MAX_ACTIVE_SESSION_SLOTS)."""
     if not character_id:
         return []
     with get_conn() as conn:
@@ -531,15 +536,21 @@ def get_character_sessions(character_id: int) -> list[dict]:
         return [_hydrate_session_row(r, conn, include_heavy_state=False) for r in rows]
 
 def get_character_session_in_slot(character_id: int, slot: int) -> dict | None:
-    """Returns the active session for a character in a specific slot (1..6)."""
-    if not character_id or not slot:
+    """Returns the active session for a character in a specific slot (1..MAX_ACTIVE_SESSION_SLOTS)."""
+    if not character_id or slot is None or isinstance(slot, bool):
+        return None
+    try:
+        slot_num = int(slot)
+    except (TypeError, ValueError):
+        return None
+    if not (1 <= slot_num <= MAX_ACTIVE_SESSION_SLOTS):
         return None
     with get_conn() as conn:
         row = conn.execute(
             """SELECT * FROM sessions 
                WHERE character_id = ? AND slot = ? AND status IN ('active', 'waiting')
                ORDER BY id DESC LIMIT 1""",
-            (character_id, slot)
+            (character_id, slot_num)
         ).fetchone()
         return _hydrate_session_row(row, conn) if row else None
 
@@ -1295,11 +1306,11 @@ def add_session_party_npc(
     npc_dict: dict,
     conn: Optional[sqlite3.Connection] = None,
 ) -> bool:
-    """Adds an NPC to party_npcs if total party size (humans + companions) is under 4."""
+    """Adds an NPC to party_npcs if total party size (humans + companions) is under MAX_PARTY_SIZE."""
     party = get_session_party_npcs(session_id, conn=conn)
     sess = db.get_session(session_id)
     human_count = len(sess.get("turn_order", [])) if sess else 1
-    if human_count + len(party) >= 4:
+    if human_count + len(party) >= MAX_PARTY_SIZE:
         return False
     name_clean = str(npc_dict.get("name", "")).strip().lower()
     if any(str(p.get("name", "")).strip().lower() == name_clean for p in party):
@@ -1327,7 +1338,7 @@ def remove_session_party_npc(
     return removed
 
 def get_temporary_companions(session_id: int) -> list[dict]:
-    """Returns the list of active temporary hangout/walking companions (max 3)."""
+    """Returns the list of active temporary hangout/walking companions (max MAX_TEMP_COMPANIONS)."""
     if not session_id:
         return []
     cache_key = ("session_temp_companions", int(session_id))
@@ -1354,9 +1365,9 @@ def set_temporary_companions(session_id: int, companions: list[dict]):
                      (json.dumps(companions or []), time.time(), session_id))
 
 def add_temporary_companion(session_id: int, npc_info: dict | str, activity: str = "walking_together") -> bool:
-    """Adds an NPC to temporary_companions if under the 3-companion cap."""
+    """Adds an NPC to temporary_companions if under the MAX_TEMP_COMPANIONS cap."""
     comps = get_temporary_companions(session_id)
-    if len(comps) >= 3:
+    if len(comps) >= MAX_TEMP_COMPANIONS:
         return False
     if isinstance(npc_info, str):
         npc_name = npc_info.strip()

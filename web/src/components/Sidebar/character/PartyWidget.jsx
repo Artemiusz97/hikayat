@@ -26,6 +26,8 @@ import {
 import { apiCall } from '../../../api/client';
 import { StatusEffectBadge } from './CharacterSheet';
 import ConfirmDialog from '../../Common/ConfirmDialog';
+import CharLimitHint from '../../Common/CharLimitHint';
+import { INPUT_BOUNDS } from '../../../constants/inputBounds';
 
 const MiniBar = ({ label, current, max, color, icon: Icon }) => {
   const safeCurrent = Math.max(0, current || 0);
@@ -625,7 +627,7 @@ const PartyWidget = ({
             placeholder={t('party.message_placeholder')}
             value={chatText}
             onChange={(e) => setChatText(e.target.value)}
-            maxLength={240}
+            maxLength={INPUT_BOUNDS.PARTY_CHAT_MAX}
             className="flex-1 bg-fantasy-dark border border-fantasy-border px-2.5 py-1.5 rounded text-xs text-gray-100 focus:outline-none focus:border-fantasy-accent"
           />
           <button
@@ -637,6 +639,11 @@ const PartyWidget = ({
             <Send size={13} />
           </button>
         </form>
+        <CharLimitHint
+          length={(chatText || '').length}
+          max={INPUT_BOUNDS.PARTY_CHAT_MAX}
+          className="block text-right mt-0.5"
+        />
       </div>
 
       <ConfirmDialog
