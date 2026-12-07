@@ -7,10 +7,12 @@ from __future__ import annotations
 from . import data_paths
 from .data_paths import (
     ALL_CATALOG_PATHS,
+    CALENDAR_WEATHER_PATH,
     DIRECTORY_CATALOG_KEYS,
     catalog_path,
     clear_catalog_caches,
     load_anomalous_sites_catalog,
+    load_calendar_weather_catalog,
     load_class_templates_catalog,
     load_folklore_codex_catalog,
     load_locations_seed_catalog,
@@ -18,11 +20,13 @@ from .data_paths import (
 
 __all__ = [
     "ALL_CATALOG_PATHS",
+    "CALENDAR_WEATHER_PATH",
     "DIRECTORY_CATALOG_KEYS",
     "catalog_path",
     "clear_catalog_caches",
     "data_paths",
     "load_anomalous_sites_catalog",
+    "load_calendar_weather_catalog",
     "load_class_templates_catalog",
     "load_folklore_codex_catalog",
     "load_locations_seed_catalog",

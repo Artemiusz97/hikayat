@@ -17,6 +17,7 @@ CHARACTERS_DIR: Path = JSON_DIR / "characters"
 LOCATIONS_DIR: Path = JSON_DIR / "locations"
 NARRATIVE_DIR: Path = JSON_DIR / "narrative"
 LORE_DIR: Path = JSON_DIR / "lore"
+WORLD_DIR: Path = JSON_DIR / "world"
 
 # Campaigns
 GENRES_PATH: Path = CAMPAIGNS_DIR / "genres.json"
@@ -39,6 +40,9 @@ DYNAMIC_REALM_TEMPLATES_PATH: Path = LOCATIONS_DIR / "dynamic_realm_templates.js
 QUEST_ENGINES_PATH: Path = NARRATIVE_DIR / "quest_engines.json"
 CAMPAIGN_STORYLETS_PATH: Path = NARRATIVE_DIR / "campaign_storylets.json"
 WORLD_EVENTS_PATH: Path = NARRATIVE_DIR / "world_events.json"
+
+# World
+CALENDAR_WEATHER_PATH: Path = WORLD_DIR / "calendar_weather.json"
 
 # Lore
 FOLKLORE_CODEX_DIR: Path = LORE_DIR / "folklore_codex"
@@ -67,6 +71,7 @@ ALL_CATALOG_PATHS: Dict[str, Path] = {
     "quest_engines": QUEST_ENGINES_PATH,
     "campaign_storylets": CAMPAIGN_STORYLETS_PATH,
     "world_events": WORLD_EVENTS_PATH,
+    "calendar_weather": CALENDAR_WEATHER_PATH,
     "folklore_codex": FOLKLORE_CODEX_DIR,
     "entity_patrons": ENTITY_PATRONS_PATH,
     "anomaly_procedural_pools": ANOMALY_PROCEDURAL_POOLS_PATH,
@@ -216,6 +221,12 @@ def load_anomalous_sites_catalog() -> Dict[str, Any]:
     return result
 
 
+@functools.lru_cache(maxsize=1)
+def load_calendar_weather_catalog() -> Dict[str, Any]:
+    """Load and cache the static calendar, seasons, and weather catalog."""
+    return _read_json_file(CALENDAR_WEATHER_PATH)
+
+
 _CATALOG_CLEAR_HOOKS: List[Callable[[], None]] = []
 
 
@@ -231,6 +242,7 @@ def clear_catalog_caches() -> None:
     load_class_templates_catalog.cache_clear()
     load_folklore_codex_catalog.cache_clear()
     load_anomalous_sites_catalog.cache_clear()
+    load_calendar_weather_catalog.cache_clear()
     for hook in list(_CATALOG_CLEAR_HOOKS):
         try:
             hook()
@@ -243,6 +255,7 @@ __all__ = [
     "ANOMALOUS_SITES_DIR",
     "ANOMALOUS_STARTER_CLASSES_PATH",
     "ANOMALY_PROCEDURAL_POOLS_PATH",
+    "CALENDAR_WEATHER_PATH",
     "CAMPAIGNS_DIR",
     "CAMPAIGN_STORYLETS_PATH",
     "CHARACTERS_DIR",
@@ -266,10 +279,12 @@ __all__ = [
     "REPO_ROOT",
     "SCENARIOS_PATH",
     "STARTING_WEAPONS_PATH",
+    "WORLD_DIR",
     "WORLD_EVENTS_PATH",
     "catalog_path",
     "clear_catalog_caches",
     "load_anomalous_sites_catalog",
+    "load_calendar_weather_catalog",
     "load_class_templates_catalog",
     "load_folklore_codex_catalog",
     "load_locations_seed_catalog",
