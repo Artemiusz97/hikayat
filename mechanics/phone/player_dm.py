@@ -273,7 +273,7 @@ async def generate_player_chat_message(
                 )
 
         system_prompt = (
-            f"You are generating {char_name}'s next text message in an ongoing mobile instant-messaging thread (like Discord, WhatsApp, or iMessage) with {contact_name} in a {scen_key} story.\n"
+            f"You are generating {char_name}'s next text message in an ongoing mobile instant-messaging thread (like WhatsApp, iMessage, or SMS) with {contact_name} in a {scen_key} story.\n"
             f"Contact: {contact_name} (Role: {role}). Relationship: {track.capitalize()} track (Affinity: {score}).\n"
             f"Current Location: {current_loc}.\n"
             + sq_hint

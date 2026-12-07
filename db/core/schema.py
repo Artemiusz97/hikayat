@@ -63,7 +63,6 @@ CREATE TABLE IF NOT EXISTS user_settings (
     dialogue_mode       TEXT DEFAULT 'adaptive',
     image_gen_enabled   INTEGER DEFAULT 0,
     image_model         TEXT,
-    result_display      TEXT DEFAULT 'detailed', -- 'detailed' | 'compact'
     show_percentages    INTEGER DEFAULT 1,       -- 1 = show raw %, 0 = hide raw %
     show_enemy_hp       INTEGER DEFAULT 1,       -- 1 = show enemy HP bars, 0 = hide
     show_enemy_intent   INTEGER DEFAULT 1,       -- 1 = show enemy intent, 0 = hide
@@ -123,7 +122,6 @@ CREATE TABLE IF NOT EXISTS sessions (
     narrative_pacing    TEXT DEFAULT 'balanced',
     dialogue_mode       TEXT DEFAULT 'adaptive',
     image_gen_enabled   INTEGER DEFAULT 0,
-    result_display      TEXT DEFAULT 'detailed',  -- 'detailed' | 'compact' -- fixed for the session's lifetime
     merchant_json       TEXT DEFAULT '{}',   -- current merchant encounter/shop state (see db.save_merchant_state); '{}' = no merchant involvement right now
     scenario            TEXT DEFAULT 'fantasy',  -- scenario key from content/json/campaigns/scenarios.json (see content/scenario_data.py)
     physical_state_json TEXT DEFAULT '{}',   -- internal micro-spatial, posture, clothing, and prop state

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import re
 
 import db
@@ -44,134 +43,6 @@ def get_zone_emoji(zone_name: str, scen_key: str = "") -> str:
         if any(k in z_lower for k in keywords):
             return emoji
     return "📍"
-
-
-def get_location_scout_description(session_id: int, location_str: str, scen_key: str = "fantasy", char_name: str = "") -> str:
-    """
-    Generates a rich, atmospheric layout and sensory scouting description for a location.
-    Pulls structured sub-locations, zone theme, and environmental features from seed data
-    without outputting raw database dumps or prop lists.
-    """
-    ensure_session_locations_seeded(session_id, scen_key, char_name=char_name)
-    z_name, p_name, s_name = parse_tiered_location(location_str, scen_key, session_id=session_id, char_name=char_name)
-
-    scen_data = get_scenario_seed_data(scen_key or "fantasy")
-    zone_list = list(scen_data.get("zones", []))
-    for r in scen_data.get("realms") or []:
-        if r.get("primary_locations"):
-            zone_list.append({"id": r.get("id", ""), "name": r.get("name", ""), "primary_locations": r.get("primary_locations") or []})
-
-    matched_zone = None
-    matched_primary = None
-    for z in zone_list:
-        if z.get("name", "").lower() == z_name.lower() or z_name.lower() in z.get("name", "").lower() or z.get("name", "").lower() in z_name.lower():
-            matched_zone = z
-            for p in z.get("primary_locations", []):
-                if p.get("name", "").lower() == p_name.lower() or p_name.lower() in p.get("name", "").lower() or p.get("name", "").lower() in p_name.lower():
-                    matched_primary = p
-                    break
-            break
-
-    if matched_primary is None:
-        for z in zone_list:
-            for p in z.get("primary_locations", []):
-                if p.get("name", "").lower() == p_name.lower() or p_name.lower() in p.get("name", "").lower() or p.get("name", "").lower() in p_name.lower():
-                    matched_primary = p
-                    if not matched_zone:
-                        matched_zone = z
-                    break
-            if matched_primary:
-                break
-
-    sub_names = []
-    prop_names = []
-    matched_sub = None
-
-    if matched_primary:
-        sub_names = [sub.get("name") for sub in matched_primary.get("sub_locations", []) if sub.get("name")]
-        for sub in matched_primary.get("sub_locations", []):
-            sub_nm = sub.get("name", "") if isinstance(sub, dict) else ""
-            if s_name and sub_nm and (sub_nm.lower() == s_name.lower() or s_name.lower() in sub_nm.lower() or sub_nm.lower() in s_name.lower()):
-                matched_sub = sub
-                if isinstance(matched_sub.get("props"), list) and matched_sub["props"]:
-                    prop_names = [str(pr) for pr in matched_sub["props"] if isinstance(pr, str) and pr]
-                break
-    else:
-        for z in zone_list:
-            for p in z.get("primary_locations", []):
-                for sub in p.get("sub_locations", []):
-                    sub_nm = sub.get("name", "") if isinstance(sub, dict) else ""
-                    if sub_nm and p_name and (sub_nm.lower() == p_name.lower() or p_name.lower() in sub_nm.lower() or sub_nm.lower() in p_name.lower()):
-                        matched_sub = sub
-                        matched_primary = p
-                        if not matched_zone:
-                            matched_zone = z
-                        if isinstance(sub.get("props"), list) and sub["props"]:
-                            prop_names = [str(pr) for pr in sub["props"] if isinstance(pr, str) and pr]
-                        sub_names = [s.get("name") for s in p.get("sub_locations", []) if s.get("name")]
-                        break
-                if matched_sub:
-                    break
-            if matched_sub:
-                break
-
-    if not sub_names and session_id:
-        existing = db.get_session_locations(session_id)
-        for r in existing:
-            if r.get("primary_name", "").lower() == p_name.lower() and r.get("sub_locations_json"):
-                try:
-                    subs = json.loads(r["sub_locations_json"])
-                    if isinstance(subs, list):
-                        sub_names = [s.get("name") if isinstance(s, dict) else str(s) for s in subs]
-                except Exception:
-                    pass
-
-    lines = []
-    area_label = (
-        f"{p_name} — {matched_sub.get('name')}"
-        if (matched_primary and matched_sub and matched_sub.get("name") and matched_sub.get("name", "").lower() != p_name.lower())
-        else p_name
-    )
-    lines.append(f"**📍 Scouting Area: {area_label} ({z_name})**\n")
-
-    if matched_zone:
-        if matched_zone.get("sensory"):
-            lines.append(f"*{matched_zone['sensory']}*\n")
-        elif matched_zone.get("features"):
-            lines.append(f"*{matched_zone['features']}*\n")
-
-    if sub_names:
-        clean_subs = ", ".join(f"**{s}**" for s in sub_names[:5])
-        lines.append(f"• **Key Sections & Rooms**: {clean_subs}")
-
-    if prop_names:
-        clean_props = ", ".join(f"*{pr}*" for pr in prop_names[:4])
-        lines.append(f"• **In-Room Features & Objects**: {clean_props}")
-
-    from mechanics.world.waypoints import check_location_matches_waypoint
-    active_wps = db.get_all_session_active_waypoints(session_id)
-    local_wps = [wp for wp in active_wps if check_location_matches_waypoint(location_str, wp.get("target_location", ""))]
-    if local_wps:
-        for wp in local_wps:
-            wp_label = wp.get("stage_label", "")
-            is_story = bool(wp.get("is_story_quest") or "SQ-" in str(wp.get("quest_id", "")))
-            tag = "Story Lead" if is_story else "Bounty Lead"
-            lines.append(f"• **⭐ {tag}**: Notable interest centered around *\"{wp_label}\"*.")
-
-    if any(k in z_name.lower() for k in ("theme park", "amusement")):
-        try:
-            sess = db.get_session(session_id) if session_id else None
-            cur_min = int((sess or {}).get("current_minute", 480)) % 1440
-            if cur_min >= 1320 or cur_min < 480:
-                lines.append(
-                    "• **🌙 After-Hours Anomalous Manifestation (22:00–08:00)**: The park gates closed at 10:00 PM; "
-                    "reversed calliope organ music echoes through the fog, riderless coasters roar along inverted tracks, "
-                    "and anomalous distortions actively manifest across the midway until the 08:00 AM reopening bell."
-                )
-        except Exception:
-            pass
-
-    return "\n".join(lines)
 
 
 def get_regional_guild_name(zone_name: str, scenario_key: str = "fantasy") -> str:
@@ -730,5 +601,4 @@ def get_notice_board_label(scen_key: str = None) -> tuple[str, str]:
     return ("Notice Board", "📋")
 
 
-from .hierarchy import get_clean_zone_short_name, parse_tiered_location
-from .seeding import ensure_session_locations_seeded
+from .hierarchy import get_clean_zone_short_name

@@ -1438,7 +1438,6 @@ class SettingsUpdateRequest(BaseModel):
     narrative_pacing: Optional[str] = None
     dialogue_mode: Optional[str] = None
     image_gen_enabled: Optional[int] = None
-    result_display: Optional[str] = None
     stream_narrative: Optional[int] = None
     show_percentages: Optional[int] = None
     show_enemy_hp: Optional[int] = None

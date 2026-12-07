@@ -695,7 +695,7 @@ def resolve_or_seed_bounty_client(
 
 
 def get_bounty_board_title_name(scen_key: str = None) -> tuple[str, str]:
-    """Returns (title_name, emoji) for the Bounty Board Embed based on scenario."""
+    """Returns (title_name, emoji) for the Bounty Board panel based on scenario."""
     from mechanics.world.locations import is_school_scenario
     if scenario_data.is_anomalous_incursions_scenario(scen_key):
         return ("Anomalous Containment & Freelance Dispatch", "📡")

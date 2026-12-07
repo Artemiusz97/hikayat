@@ -65,7 +65,6 @@ async def save_settings(user_id: int, req: SettingsUpdateRequest, request: Reque
         narrative_pacing=req.narrative_pacing,
         dialogue_mode=req.dialogue_mode,
         image_gen_enabled=req.image_gen_enabled,
-        result_display=req.result_display,
         stream_narrative=req.stream_narrative,
         show_percentages=req.show_percentages,
         show_enemy_hp=req.show_enemy_hp,

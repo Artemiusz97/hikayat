@@ -78,7 +78,6 @@ async def start_adventure(
     narrative_pacing = user_settings.get("narrative_pacing", "balanced")
     dialogue_mode = user_settings.get("dialogue_mode", "adaptive")
     image_gen_enabled = user_settings.get("image_gen_enabled", 0)
-    result_display = user_settings.get("result_display", "detailed")
     show_percentages = user_settings.get("show_percentages", 1)
     language = user_settings.get("narration_language") or user_settings.get("language", "en")
     narration_language = language
@@ -237,7 +236,6 @@ async def start_adventure(
             verbosity=verbosity,
             dialogue_mode=dialogue_mode,
             image_gen_enabled=image_gen_enabled,
-            result_display=result_display,
             show_percentages=show_percentages,
             language=language,
             narration_language=narration_language,

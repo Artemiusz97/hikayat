@@ -1222,3 +1222,17 @@ def _migrate_web_only_v4_cleanup_v66(conn: sqlite3.Connection) -> dict[str, int]
                 conn.execute(f"ALTER TABLE {tbl} DROP COLUMN {col}")
                 stats["columns_dropped"] += 1
     return stats
+
+
+def _migrate_drop_result_display_v67(conn: sqlite3.Connection) -> dict[str, int]:
+    """Idempotently drop retired Discord-era `result_display` column from `sessions` and `user_settings`."""
+    stats = {"columns_dropped": 0}
+    for tbl in ("sessions", "user_settings"):
+        cols = {
+            (r["name"] if isinstance(r, sqlite3.Row) else r[1])
+            for r in conn.execute(f"PRAGMA table_info({tbl})").fetchall()
+        }
+        if "result_display" in cols:
+            conn.execute(f"ALTER TABLE {tbl} DROP COLUMN result_display")
+            stats["columns_dropped"] += 1
+    return stats

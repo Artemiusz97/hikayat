@@ -63,7 +63,7 @@ RULES:
   * NEVER write raw mechanical stats, numeric HP values, roll numbers, or damage point numbers inside `outcome_narrative` or `next_narrative`.
   * STRICTLY PROHIBITED in story prose: "75/100 HP", "25 points of force", "loses 9 HP, dropping to 51/60", "INT check success".
   * Describe ALL injuries, damage, and stamina purely through immersive physical & sensory descriptions (e.g., "splintered wooden torso", "heavy crack against her ribs", "staggered but holding firm").
-  * All numeric HP changes and resource tracking belong strictly in `character_outcomes` and UI embeds, NEVER in the story prose!
+  * All numeric HP changes and resource tracking belong strictly in `character_outcomes` and UI stat panels, NEVER in the story prose!
 - ENEMY HEALTH & DEFEAT RULES:
   * Read the DETERMINISTIC COMBAT RESULT directive carefully for the enemy's health status!
   * IF THE ENEMY HAS HP REMAINING (HP > 0): The enemy is STILL ALIVE, STANDING, AND FIGHTING. Describe it as wounded, staggered, or damaged, but STILL ACTIVE and attacking. Do NOT narrate its death, explosion, collapse, or destruction.

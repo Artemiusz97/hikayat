@@ -50,7 +50,6 @@ def generate_unique_invite_code(conn: Optional[sqlite3.Connection] = None, *, ex
 def create_session(host_user_id: int, mode: str, capacity: int, verbosity: str,
                     dialogue_mode: str, image_gen_enabled: int | bool = 0,
                     scenario: str = "fantasy",
-                    result_display: str = "detailed",
                     show_percentages: int = 1, language: str = "en",
                     narration_language: str = None,
                     character_id: int = None, slot: int = 1,
@@ -95,14 +94,14 @@ def create_session(host_user_id: int, mode: str, capacity: int, verbosity: str,
                                       choices_json, history_json, pending_picks_json,
                                       current_location, nearby_enemies_json, current_npcs_json,
                                       verbosity, narrative_pacing, dialogue_mode, image_gen_enabled,
-                                      result_display, scenario, host_user_id, created_at, updated_at,
+                                      scenario, host_user_id, created_at, updated_at,
                                       show_percentages, show_enemy_hp, show_enemy_intent,
                                       language, narration_language, character_id, slot, schema_epoch,
                                       invite_code, is_public)
-               VALUES (?,?,?,?,0,'[]','[]','{}','','[]','[]',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               VALUES (?,?,?,?,0,'[]','[]','{}','','[]','[]',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (mode, capacity, status, json.dumps([host_user_id]), verbosity, eff_pacing,
              dialogue_mode, eff_img_gen,
-             result_display, scenario, host_user_id, time.time(), time.time(),
+             scenario, host_user_id, time.time(), time.time(),
              1 if show_percentages else 0, 1 if show_enemy_hp else 0, 1 if show_enemy_intent else 0,
              language or eff_narr_lang, eff_narr_lang, character_id, slot, schema_epoch,
              eff_invite, eff_public),
@@ -318,7 +317,7 @@ def _hydrate_session_row(row: Any, conn: sqlite3.Connection, *, include_heavy_st
             "current_chapter", "campaign_end_goals_json",
             "nearby_enemies", "current_npcs", "party_npcs",
             "verbosity", "narrative_pacing", "dialogue_mode",
-            "image_gen_enabled", "result_display",
+            "image_gen_enabled",
             "scenario", "dialogue_partner", "dialogue_partners", "host_user_id",
             "created_at", "updated_at",
             "faction_reinforcements_used", "show_percentages", "show_enemy_hp", "show_enemy_intent",
@@ -362,7 +361,7 @@ _SESSION_META_COLUMNS = (
     "nearby_enemies_json, current_npcs_json, party_npcs_json, "
     "temporary_companions_json, "
     "verbosity, narrative_pacing, dialogue_mode, "
-    "image_gen_enabled, result_display, "
+    "image_gen_enabled, "
     "scenario, dialogue_partner, host_user_id, "
     "created_at, updated_at, extra_json, "
     "faction_reinforcements_used, show_percentages, show_enemy_hp, show_enemy_intent, "

@@ -86,6 +86,7 @@ from .migrations_backfills import (
     _migrate_clean_cutover_v30,
     _migrate_combat_evolution_v53,
     _migrate_contacts_intimacy_profiles,
+    _migrate_drop_result_display_v67,
     _migrate_dynamic_social_overhaul_v50,
     _migrate_main_quest_bounty_overhaul_v51,
     _migrate_narrative_pacing_values_v58,
