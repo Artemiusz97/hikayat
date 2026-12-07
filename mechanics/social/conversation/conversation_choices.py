@@ -1565,7 +1565,7 @@ def enforce_conversation_choice_bands(
         return out_b1 + kept_utils + [paused_exit]
 
     # ── ELASTIC BAND 2 DYNAMIC SOCIAL SUITE (4-6 slots, <= eff_max_total total) ─────────
-    eff_max_total = max(2, int(max_total or 12))
+    eff_max_total = max(2, int(12 if max_total is None else max_total))
     avail_for_b2 = max(1, eff_max_total - 1 - len(band1) - len(band3_utils))
     desired_min_b2 = min(avail_for_b2, 4)
     desired_max_b2 = min(avail_for_b2, 6)

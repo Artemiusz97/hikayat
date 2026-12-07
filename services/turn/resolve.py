@@ -1556,7 +1556,6 @@ async def _resolve_action_inner(
                         final_c = pin_dialogue_exit_last(
                             final_c,
                             eff_dp_list,
-                            max_total=8,
                         )
                     else:
                         from mechanics.narrative.scene.intent import is_conversational_exit

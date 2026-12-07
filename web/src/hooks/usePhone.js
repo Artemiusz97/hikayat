@@ -25,6 +25,78 @@ const dedupeById = (items = []) => {
   return out;
 };
 
+const mergeDmHeadPage = (prevMsgs = [], freshMsgs = [], prevMeta = DEFAULT_DM_PAGINATION, freshMeta = DEFAULT_DM_PAGINATION, wasPaginated = false) => {
+  const freshList = Array.isArray(freshMsgs) ? freshMsgs : [];
+  const nextFreshMeta = {
+    hasMore: Boolean(freshMeta?.hasMore),
+    nextBeforeId: freshMeta?.nextBeforeId ?? null,
+    loadingOlder: false,
+  };
+  if (!wasPaginated || !Array.isArray(prevMsgs) || prevMsgs.length === 0 || freshList.length === 0) {
+    return { messages: freshList, meta: nextFreshMeta, keptPaginated: false };
+  }
+  const prevMin = Number(prevMsgs[0]?.id);
+  const prevMax = Number(prevMsgs[prevMsgs.length - 1]?.id);
+  const freshMin = Number(freshList[0]?.id);
+  if (
+    !Number.isFinite(prevMin) ||
+    !Number.isFinite(prevMax) ||
+    !Number.isFinite(freshMin) ||
+    prevMin >= freshMin ||
+    prevMax < freshMin
+  ) {
+    return { messages: freshList, meta: nextFreshMeta, keptPaginated: false };
+  }
+  const olderTail = prevMsgs.filter((m) => m?.id != null && Number(m.id) < freshMin);
+  if (olderTail.length === 0) {
+    return { messages: freshList, meta: nextFreshMeta, keptPaginated: false };
+  }
+  return {
+    messages: dedupeById([...olderTail, ...freshList]),
+    meta: {
+      hasMore: Boolean(prevMeta?.hasMore),
+      nextBeforeId: prevMeta?.nextBeforeId ?? null,
+      loadingOlder: false,
+    },
+    keptPaginated: true,
+  };
+};
+
+const mergeGossipHeadPage = (prevPosts = [], freshPosts = [], prevMeta = { hasMore: false, nextBeforeId: null }, freshMeta = { hasMore: false, nextBeforeId: null }, wasPaginated = false) => {
+  const freshList = Array.isArray(freshPosts) ? freshPosts : [];
+  const nextFreshMeta = {
+    hasMore: Boolean(freshMeta?.hasMore),
+    nextBeforeId: freshMeta?.nextBeforeId ?? null,
+  };
+  if (!wasPaginated || !Array.isArray(prevPosts) || prevPosts.length === 0 || freshList.length === 0) {
+    return { posts: freshList, meta: nextFreshMeta, keptPaginated: false };
+  }
+  const prevNewest = Number(prevPosts[0]?.id);
+  const prevOldest = Number(prevPosts[prevPosts.length - 1]?.id);
+  const freshOldest = Number(freshList[freshList.length - 1]?.id);
+  if (
+    !Number.isFinite(prevNewest) ||
+    !Number.isFinite(prevOldest) ||
+    !Number.isFinite(freshOldest) ||
+    prevNewest < freshOldest ||
+    prevOldest >= freshOldest
+  ) {
+    return { posts: freshList, meta: nextFreshMeta, keptPaginated: false };
+  }
+  const olderTail = prevPosts.filter((p) => p?.id != null && Number(p.id) < freshOldest);
+  if (olderTail.length === 0) {
+    return { posts: freshList, meta: nextFreshMeta, keptPaginated: false };
+  }
+  return {
+    posts: dedupeById([...freshList, ...olderTail]),
+    meta: {
+      hasMore: Boolean(prevMeta?.hasMore),
+      nextBeforeId: prevMeta?.nextBeforeId ?? null,
+    },
+    keptPaginated: true,
+  };
+};
+
 export const usePhone = (sessionId, user) => {
   const [phoneData, setPhoneData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -37,27 +109,30 @@ export const usePhone = (sessionId, user) => {
   const [gossipHasMore, setGossipHasMore] = useState(false);
   const [gossipNextBeforeId, setGossipNextBeforeId] = useState(null);
   const [loadingOlderFeed, setLoadingOlderFeed] = useState(false);
+  const [dmLoadOlderError, setDmLoadOlderError] = useState(null);
+  const [feedLoadOlderError, setFeedLoadOlderError] = useState(null);
   const chatSeqRef = useRef(0);
   const chatAbortRef = useRef(null);
   const dmOlderAbortRef = useRef(null);
+  const dmOlderTokenByNpcRef = useRef({});
+  const dmHasPaginatedRef = useRef(new Set());
+  const activeChatNpcRef = useRef(null);
+  const chatMessagesRef = useRef([]);
   const feedSeqRef = useRef(0);
   const feedOlderAbortRef = useRef(null);
+  const feedOlderTokenRef = useRef(null);
+  const gossipHasPaginatedRef = useRef(false);
+  const gossipFeedRef = useRef([]);
   const stateSeqRef = useRef(0);
   const stateAbortRef = useRef(null);
   const activeSessionIdRef = useRef(sessionId);
   activeSessionIdRef.current = sessionId;
   const dmPaginationRef = useRef({});
-  dmPaginationRef.current = dmPaginationByNpc;
   const gossipPaginationRef = useRef({
     hasMore: false,
     nextBeforeId: null,
     loadingOlder: false,
   });
-  gossipPaginationRef.current = {
-    hasMore: gossipHasMore,
-    nextBeforeId: gossipNextBeforeId,
-    loadingOlder: loadingOlderFeed,
-  };
   const pendingMediaEventsRef = useRef(new Map());
   const wsEventSeqRef = useRef(0);
   const mediaWsStateRef = useRef(new Map());
@@ -181,8 +256,12 @@ export const usePhone = (sessionId, user) => {
         } catch {}
         feedOlderAbortRef.current = null;
       }
+      feedOlderTokenRef.current = null;
+      gossipHasPaginatedRef.current = false;
+      gossipFeedRef.current = [];
       setPhoneData(null);
       setGossipPagination(false, null, false);
+      setFeedLoadOlderError(null);
       setLoading(false);
       return;
     }
@@ -207,14 +286,29 @@ export const usePhone = (sessionId, user) => {
         } catch {}
         feedOlderAbortRef.current = null;
       }
+      feedOlderTokenRef.current = null;
       feedSeqRef.current += 1;
+      const freshPosts = Array.isArray(data?.gossip_feed) ? data.gossip_feed : [];
+      const mergedGossip = mergeGossipHeadPage(
+        gossipFeedRef.current,
+        freshPosts,
+        gossipPaginationRef.current,
+        {
+          hasMore: Boolean(data?.gossip_has_more),
+          nextBeforeId: data?.gossip_next_before_id ?? null,
+        },
+        gossipHasPaginatedRef.current
+      );
+      gossipHasPaginatedRef.current = mergedGossip.keptPaginated;
+      gossipFeedRef.current = mergedGossip.posts;
       setPhoneData((prev) => ({
         ...data,
+        gossip_feed: mergedGossip.posts,
         media_gallery: mergeGalleryMonotonic(prev?.media_gallery, data?.media_gallery, fetchStartWsSeq),
       }));
       setGossipPagination(
-        Boolean(data?.gossip_has_more),
-        data?.gossip_next_before_id ?? null,
+        mergedGossip.meta.hasMore,
+        mergedGossip.meta.nextBeforeId,
         false
       );
     } catch (err) {
@@ -266,9 +360,18 @@ export const usePhone = (sessionId, user) => {
     }
     pendingMediaEventsRef.current.clear();
     mediaWsStateRef.current.clear();
+    dmOlderTokenByNpcRef.current = {};
+    dmHasPaginatedRef.current.clear();
+    activeChatNpcRef.current = null;
+    chatMessagesRef.current = [];
+    feedOlderTokenRef.current = null;
+    gossipHasPaginatedRef.current = false;
+    gossipFeedRef.current = [];
     dmPaginationRef.current = {};
     setDmPaginationByNpc({});
     setGossipPagination(false, null, false);
+    setDmLoadOlderError(null);
+    setFeedLoadOlderError(null);
     setPhoneData(null);
     setLoading(true);
     setActiveChatNpc(null);
@@ -354,11 +457,16 @@ export const usePhone = (sessionId, user) => {
       dmOlderAbortRef.current = null;
     }
     const npcKey = normalizeNpcKey(npcId);
+    const isSameThread = normalizeNpcKey(activeChatNpcRef.current) === npcKey;
     const reqSid = String(sessionId);
     const seq = ++chatSeqRef.current;
     const controller = new AbortController();
     chatAbortRef.current = controller;
+    activeChatNpcRef.current = npcId;
     setActiveChatNpc(npcId);
+    if (!isSameThread) {
+      setDmLoadOlderError(null);
+    }
     setLoadingChat(true);
     try {
       const uidQuery = user?.user_id != null ? `?user_id=${encodeURIComponent(user.user_id)}` : '';
@@ -366,13 +474,34 @@ export const usePhone = (sessionId, user) => {
         `/api/phone/${sessionId}/messages/${encodeURIComponent(npcId)}${uidQuery}`,
         { signal: controller.signal }
       );
-      if (seq !== chatSeqRef.current || String(activeSessionIdRef.current) !== reqSid) return;
-      setChatMessages(data.messages || []);
-      setNpcPagination(npcKey, {
+      if (
+        seq !== chatSeqRef.current ||
+        String(activeSessionIdRef.current) !== reqSid ||
+        normalizeNpcKey(activeChatNpcRef.current) !== npcKey
+      ) {
+        return;
+      }
+      const freshMsgs = Array.isArray(data?.messages) ? data.messages : [];
+      const freshMeta = {
         hasMore: Boolean(data?.has_more),
         nextBeforeId: data?.next_before_id ?? null,
         loadingOlder: false,
-      });
+      };
+      if (isSameThread && dmHasPaginatedRef.current.has(npcKey)) {
+        const prevMeta = dmPaginationRef.current[npcKey] || DEFAULT_DM_PAGINATION;
+        const merged = mergeDmHeadPage(chatMessagesRef.current, freshMsgs, prevMeta, freshMeta, true);
+        chatMessagesRef.current = merged.messages;
+        setChatMessages(merged.messages);
+        if (!merged.keptPaginated) {
+          dmHasPaginatedRef.current.delete(npcKey);
+        }
+        setNpcPagination(npcKey, merged.meta);
+      } else {
+        dmHasPaginatedRef.current.delete(npcKey);
+        chatMessagesRef.current = freshMsgs;
+        setChatMessages(freshMsgs);
+        setNpcPagination(npcKey, freshMeta);
+      }
       if (data.daily_limits) {
         setDailyLimits(data.daily_limits);
       }
@@ -386,6 +515,8 @@ export const usePhone = (sessionId, user) => {
         return;
       }
       console.error("Failed to fetch NPC chat messages:", err);
+      dmHasPaginatedRef.current.delete(npcKey);
+      chatMessagesRef.current = [];
       setChatMessages([]);
       setNpcPagination(npcKey, DEFAULT_DM_PAGINATION);
     } finally {
@@ -399,12 +530,15 @@ export const usePhone = (sessionId, user) => {
   };
 
   const loadOlderMessages = async (npcId) => {
-    const targetNpc = npcId || activeChatNpc;
+    const targetNpc = npcId || activeChatNpcRef.current;
     const npcKey = normalizeNpcKey(targetNpc);
+    const activeKey = normalizeNpcKey(activeChatNpcRef.current);
     const pageMeta = dmPaginationRef.current[npcKey];
     if (
       !isValidSessionId(sessionId) ||
       !npcKey ||
+      !activeKey ||
+      npcKey !== activeKey ||
       !pageMeta?.hasMore ||
       pageMeta?.nextBeforeId == null ||
       pageMeta?.loadingOlder
@@ -419,7 +553,10 @@ export const usePhone = (sessionId, user) => {
     const reqSid = String(sessionId);
     const seq = chatSeqRef.current;
     const controller = new AbortController();
+    const reqToken = Symbol('dm-older');
     dmOlderAbortRef.current = controller;
+    dmOlderTokenByNpcRef.current[npcKey] = reqToken;
+    setDmLoadOlderError(null);
     setNpcPagination(npcKey, { ...pageMeta, loadingOlder: true });
     try {
       const uidParam = user?.user_id != null ? `&user_id=${encodeURIComponent(user.user_id)}` : '';
@@ -427,11 +564,18 @@ export const usePhone = (sessionId, user) => {
         `/api/phone/${sessionId}/messages/${encodeURIComponent(targetNpc)}?limit=30&before_id=${encodeURIComponent(pageMeta.nextBeforeId)}${uidParam}`,
         { signal: controller.signal }
       );
-      if (seq !== chatSeqRef.current || String(activeSessionIdRef.current) !== reqSid) {
+      if (
+        seq !== chatSeqRef.current ||
+        String(activeSessionIdRef.current) !== reqSid ||
+        normalizeNpcKey(activeChatNpcRef.current) !== npcKey
+      ) {
         return null;
       }
       const olderMsgs = Array.isArray(data?.messages) ? data.messages : [];
-      setChatMessages((prev) => dedupeById([...olderMsgs, ...(prev || [])]));
+      dmHasPaginatedRef.current.add(npcKey);
+      const nextMsgs = dedupeById([...olderMsgs, ...(chatMessagesRef.current || [])]);
+      chatMessagesRef.current = nextMsgs;
+      setChatMessages(nextMsgs);
       setNpcPagination(npcKey, {
         hasMore: Boolean(data?.has_more),
         nextBeforeId: data?.next_before_id ?? null,
@@ -448,9 +592,17 @@ export const usePhone = (sessionId, user) => {
         return null;
       }
       console.error("Failed to fetch older NPC chat messages:", err);
-      setNpcPagination(npcKey, (cur) => ({ ...cur, loadingOlder: false }));
+      setDmLoadOlderError(err?.message || 'Failed to load older messages');
       return null;
     } finally {
+      if (
+        String(activeSessionIdRef.current) === reqSid &&
+        dmOlderTokenByNpcRef.current[npcKey] === reqToken
+      ) {
+        setNpcPagination(npcKey, (cur) =>
+          cur.loadingOlder ? { ...cur, loadingOlder: false } : cur
+        );
+      }
       if (dmOlderAbortRef.current === controller) {
         dmOlderAbortRef.current = null;
       }
@@ -461,6 +613,16 @@ export const usePhone = (sessionId, user) => {
     const cleanText = (messageText || '__auto__').trim();
     if (!isValidSessionId(sessionId) || !npcId || !user || !cleanText || sendingChat) return null;
     const reqSid = String(sessionId);
+    const npcKey = normalizeNpcKey(npcId);
+    if (normalizeNpcKey(activeChatNpcRef.current) === npcKey) {
+      if (dmOlderAbortRef.current) {
+        try {
+          dmOlderAbortRef.current.abort();
+        } catch {}
+        dmOlderAbortRef.current = null;
+      }
+      chatSeqRef.current += 1;
+    }
     setSendingChat(true);
     try {
       const data = await apiCall(`/api/phone/${sessionId}/messages/${encodeURIComponent(npcId)}`, {
@@ -472,20 +634,53 @@ export const usePhone = (sessionId, user) => {
         })
       });
       if (String(activeSessionIdRef.current) !== reqSid) return null;
+      const sameThread = normalizeNpcKey(activeChatNpcRef.current) === npcKey;
+      if (sameThread) {
+        if (dmOlderAbortRef.current) {
+          try {
+            dmOlderAbortRef.current.abort();
+          } catch {}
+          dmOlderAbortRef.current = null;
+        }
+        chatSeqRef.current += 1;
+      }
       if (data?.messages) {
-        setChatMessages(data.messages);
-        if (data.has_more !== undefined || data.next_before_id !== undefined) {
-          setNpcPagination(normalizeNpcKey(npcId), {
-            hasMore: Boolean(data.has_more),
-            nextBeforeId: data.next_before_id ?? null,
-            loadingOlder: false,
-          });
+        const freshMsgs = Array.isArray(data.messages) ? data.messages : [];
+        const freshMeta = {
+          hasMore: Boolean(data.has_more),
+          nextBeforeId: data.next_before_id ?? null,
+          loadingOlder: false,
+        };
+        if (sameThread) {
+          const prevMeta = dmPaginationRef.current[npcKey] || DEFAULT_DM_PAGINATION;
+          const merged = mergeDmHeadPage(
+            chatMessagesRef.current,
+            freshMsgs,
+            prevMeta,
+            freshMeta,
+            dmHasPaginatedRef.current.has(npcKey)
+          );
+          chatMessagesRef.current = merged.messages;
+          setChatMessages(merged.messages);
+          if (!merged.keptPaginated) {
+            dmHasPaginatedRef.current.delete(npcKey);
+          }
+          if (data.has_more !== undefined || data.next_before_id !== undefined || merged.keptPaginated) {
+            setNpcPagination(npcKey, merged.meta);
+          }
+        } else {
+          dmHasPaginatedRef.current.delete(npcKey);
+          if (data.has_more !== undefined || data.next_before_id !== undefined) {
+            setNpcPagination(npcKey, freshMeta);
+          }
         }
       }
-      if (data?.daily_limits) {
-        setDailyLimits(data.daily_limits);
-      } else if (data?.reply?.daily_limits) {
-        setDailyLimits(data.reply.daily_limits);
+      if (sameThread) {
+        if (data?.daily_limits) {
+          setDailyLimits(data.daily_limits);
+        } else if (data?.reply?.daily_limits) {
+          setDailyLimits(data.reply.daily_limits);
+        }
       }
       await fetchPhoneState();
       return data;
@@ -516,17 +711,39 @@ export const usePhone = (sessionId, user) => {
         } catch {}
         feedOlderAbortRef.current = null;
       }
+      feedOlderTokenRef.current = null;
       feedSeqRef.current += 1;
-      setPhoneData(prev => ({
-        ...(prev || {}),
-        gossip_feed: data.gossip_feed || data.posts || prev?.gossip_feed || [],
-        social_state: data.social_state || prev?.social_state,
-      }));
-      setGossipPagination(
-        Boolean(data?.gossip_has_more),
-        data?.gossip_next_before_id ?? null,
-        false
-      );
+      const incoming = data.gossip_feed || data.posts;
+      if (Array.isArray(incoming)) {
+        const mergedGossip = mergeGossipHeadPage(
+          gossipFeedRef.current,
+          incoming,
+          gossipPaginationRef.current,
+          {
+            hasMore: Boolean(data?.gossip_has_more),
+            nextBeforeId: data?.gossip_next_before_id ?? null,
+          },
+          gossipHasPaginatedRef.current
+        );
+        gossipHasPaginatedRef.current = mergedGossip.keptPaginated;
+        gossipFeedRef.current = mergedGossip.posts;
+        setPhoneData(prev => ({
+          ...(prev || {}),
+          gossip_feed: mergedGossip.posts,
+          social_state: data.social_state || prev?.social_state,
+        }));
+        setGossipPagination(mergedGossip.meta.hasMore, mergedGossip.meta.nextBeforeId, false);
+      } else {
+        setPhoneData(prev => ({
+          ...(prev || {}),
+          social_state: data.social_state || prev?.social_state,
+        }));
+        setGossipPagination(
+          Boolean(data?.gossip_has_more),
+          data?.gossip_next_before_id ?? null,
+          false
+        );
+      }
     }
     return data;
   };
@@ -547,17 +764,38 @@ export const usePhone = (sessionId, user) => {
         } catch {}
         feedOlderAbortRef.current = null;
       }
+      feedOlderTokenRef.current = null;
       feedSeqRef.current += 1;
-      setPhoneData(prev => ({
-        ...(prev || {}),
-        social_state: data.social_state || prev?.social_state,
-        gossip_feed: data.gossip_feed || prev?.gossip_feed || [],
-      }));
-      setGossipPagination(
-        Boolean(data?.gossip_has_more),
-        data?.gossip_next_before_id ?? null,
-        false
-      );
+      if (Array.isArray(data.gossip_feed)) {
+        const mergedGossip = mergeGossipHeadPage(
+          gossipFeedRef.current,
+          data.gossip_feed,
+          gossipPaginationRef.current,
+          {
+            hasMore: Boolean(data?.gossip_has_more),
+            nextBeforeId: data?.gossip_next_before_id ?? null,
+          },
+          gossipHasPaginatedRef.current
+        );
+        gossipHasPaginatedRef.current = mergedGossip.keptPaginated;
+        gossipFeedRef.current = mergedGossip.posts;
+        setPhoneData(prev => ({
+          ...(prev || {}),
+          social_state: data.social_state || prev?.social_state,
+          gossip_feed: mergedGossip.posts,
+        }));
+        setGossipPagination(mergedGossip.meta.hasMore, mergedGossip.meta.nextBeforeId, false);
+      } else {
+        setPhoneData(prev => ({
+          ...(prev || {}),
+          social_state: data.social_state || prev?.social_state,
+        }));
+        setGossipPagination(
+          Boolean(data?.gossip_has_more),
+          data?.gossip_next_before_id ?? null,
+          false
+        );
+      }
     }
     return data;
   };
@@ -580,7 +818,10 @@ export const usePhone = (sessionId, user) => {
     const reqSid = String(sessionId);
     const reqFeedSeq = feedSeqRef.current;
     const controller = new AbortController();
+    const reqToken = Symbol('feed-older');
     feedOlderAbortRef.current = controller;
+    feedOlderTokenRef.current = reqToken;
+    setFeedLoadOlderError(null);
     gossipPaginationRef.current = { ...cur, loadingOlder: true };
     setLoadingOlderFeed(true);
     try {
@@ -593,9 +834,12 @@ export const usePhone = (sessionId, user) => {
         return null;
       }
       const olderPosts = Array.isArray(data?.gossip_feed) ? data.gossip_feed : [];
+      gossipHasPaginatedRef.current = true;
+      const nextFeed = dedupeById([...(gossipFeedRef.current || []), ...olderPosts]);
+      gossipFeedRef.current = nextFeed;
       setPhoneData((prev) => ({
         ...(prev || {}),
-        gossip_feed: dedupeById([...(prev?.gossip_feed || []), ...olderPosts]),
+        gossip_feed: nextFeed,
       }));
       setGossipPagination(
         Boolean(data?.has_more),
@@ -613,9 +857,13 @@ export const usePhone = (sessionId, user) => {
         return null;
       }
       console.error("Failed to fetch older gossip posts:", err);
+      setFeedLoadOlderError(err?.message || 'Failed to load older posts');
       return null;
     } finally {
-      if (reqFeedSeq === feedSeqRef.current && String(activeSessionIdRef.current) === reqSid) {
+      if (
+        String(activeSessionIdRef.current) === reqSid &&
+        feedOlderTokenRef.current === reqToken
+      ) {
         gossipPaginationRef.current = {
           ...gossipPaginationRef.current,
           loadingOlder: false,
@@ -775,6 +1023,7 @@ export const usePhone = (sessionId, user) => {
     gossipHasMore,
     gossipNextBeforeId,
     loadingOlderFeed,
+    feedLoadOlderError,
     recentIncomingDms: phoneData?.recent_incoming_dms || [],
     mediaGallery: phoneData?.media_gallery || [],
     contacts: phoneData?.contacts || [],
@@ -803,19 +1052,35 @@ export const usePhone = (sessionId, user) => {
     hasMore: Boolean(activeDmPage.hasMore),
     nextBeforeId: activeDmPage.nextBeforeId ?? null,
     loadingOlder: Boolean(activeDmPage.loadingOlder),
+    dmLoadOlderError,
     loadChatMessages,
     loadOlderMessages,
     sendMessage,
     closeChat: () => {
+      chatSeqRef.current += 1;
+      if (chatAbortRef.current) {
+        try {
+          chatAbortRef.current.abort();
+        } catch {}
+        chatAbortRef.current = null;
+      }
       if (dmOlderAbortRef.current) {
         try {
           dmOlderAbortRef.current.abort();
         } catch {}
         dmOlderAbortRef.current = null;
       }
+      const prevKey = normalizeNpcKey(activeChatNpcRef.current);
+      if (prevKey && dmPaginationRef.current[prevKey]?.loadingOlder) {
+        setNpcPagination(prevKey, (cur) => ({ ...cur, loadingOlder: false }));
+      }
+      activeChatNpcRef.current = null;
+      chatMessagesRef.current = [];
+      setLoadingChat(false);
       setActiveChatNpc(null);
       setChatMessages([]);
       setDailyLimits(null);
+      setDmLoadOlderError(null);
     }
   };
 };

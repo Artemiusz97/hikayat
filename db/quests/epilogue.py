@@ -111,23 +111,24 @@ def save_quest_waypoints(
                 if wp.get("status") in ("active", "locked", "completed", "failed")
                 else ("active" if stage_idx == 1 else "locked")
             )
-            target_loc = truncate_display_text(str(wp.get("target_location", "")), DISPLAY_DESC_MAX_LEN)
+            raw_target_loc = str(wp.get("target_location", "") or "").strip()
+            target_loc = raw_target_loc[:DISPLAY_DESC_MAX_LEN].rstrip()
             target_node = str(wp.get("target_node_id", "") or "").strip()
-            if not target_node and target_loc:
-                if target_loc in node_id_cache:
-                    target_node = node_id_cache[target_loc]
+            if not target_node and raw_target_loc:
+                if raw_target_loc in node_id_cache:
+                    target_node = node_id_cache[raw_target_loc]
                 else:
                     try:
                         target_node = (
-                            db.resolve_node_id_from_location(session_id, target_loc) or ""
+                            db.resolve_node_id_from_location(session_id, raw_target_loc) or ""
                         )
                     except Exception:
                         target_node = ""
-                    node_id_cache[target_loc] = target_node
+                    node_id_cache[raw_target_loc] = target_node
             follow_sched = int(
                 bool(wp.get("follow_npc_schedule", 1 if wp.get("target_npc") else 0))
             )
-            req_item = truncate_display_text(str(wp.get("required_item", "") or ""), DISPLAY_TITLE_MAX_LEN)
+            req_item = str(wp.get("required_item", "") or "").strip()[:DISPLAY_TITLE_MAX_LEN].rstrip()
             phases_val = wp.get("valid_time_phases") or wp.get("valid_time_phases_json") or []
             phases_str = (
                 json.dumps(phases_val) if isinstance(phases_val, list) else str(phases_val or "[]")
@@ -145,7 +146,7 @@ def save_quest_waypoints(
                     truncate_display_text(str(wp.get("stage_label", "")), DISPLAY_DESC_MAX_LEN),
                     target_loc,
                     target_node,
-                    truncate_display_text(str(wp.get("target_npc", "") or ""), DISPLAY_TITLE_MAX_LEN),
+                    str(wp.get("target_npc", "") or "").strip()[:DISPLAY_TITLE_MAX_LEN].rstrip(),
                     str(wp.get("completion_trigger", "arrival")),
                     int(wp.get("resource_target", 0)),
                     0,

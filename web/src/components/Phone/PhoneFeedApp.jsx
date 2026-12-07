@@ -26,6 +26,7 @@ const PhoneFeedApp = ({
   gossipFeed = [],
   gossipHasMore = false,
   loadingOlderFeed = false,
+  loadOlderFeedError = null,
   onLoadOlderGossip = null,
   peerQuery,
   onChangePeerQuery,
@@ -239,17 +240,24 @@ const PhoneFeedApp = ({
                 );
               })}
               {gossipHasMore && onLoadOlderGossip && (
-                <button
-                  type="button"
-                  disabled={loadingOlderFeed}
-                  onClick={() => {
-                    if (!loadingOlderFeed) onLoadOlderGossip();
-                  }}
-                  className="w-full py-2 px-3 rounded-xl bg-neutral-900/90 hover:bg-neutral-800 border border-neutral-700/80 text-[11px] font-semibold text-purple-300 disabled:opacity-50 flex items-center justify-center gap-1.5 whitespace-normal break-words leading-snug text-center cursor-pointer transition-colors"
-                >
-                  {loadingOlderFeed && <Loader2 size={12} className="animate-spin shrink-0" />}
-                  <span>{t('phone.load_older_posts', 'Load older posts')}</span>
-                </button>
+                <div className="space-y-1">
+                  <button
+                    type="button"
+                    disabled={loadingOlderFeed}
+                    onClick={() => {
+                      if (!loadingOlderFeed) onLoadOlderGossip();
+                    }}
+                    className="w-full py-2 px-3 rounded-xl bg-neutral-900/90 hover:bg-neutral-800 border border-neutral-700/80 text-[11px] font-semibold text-purple-300 disabled:opacity-50 flex items-center justify-center gap-1.5 whitespace-normal break-words leading-snug text-center cursor-pointer transition-colors"
+                  >
+                    {loadingOlderFeed && <Loader2 size={12} className="animate-spin shrink-0" />}
+                    <span>{t('phone.load_older_posts', 'Load older posts')}</span>
+                  </button>
+                  {loadOlderFeedError && (
+                    <p role="alert" className="text-[11px] text-rose-300 text-center px-2 break-words">
+                      {t('phone.load_older_failed', 'Could not load older items. Try again.')}
+                    </p>
+                  )}
+                </div>
               )}
             </div>
           )}
@@ -266,6 +274,7 @@ const PhoneFeedApp = ({
               <input
                 type="text"
                 value={peerQuery}
+                maxLength={120}
                 onChange={(e) => onChangePeerQuery(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && onDiscoverPeer(peerQuery)}
                 placeholder={t('phone.peers.search_placeholder', 'Search name or @handle...')}

@@ -79,6 +79,7 @@ const PhoneModal = ({
     gossipFeed,
     gossipHasMore = false,
     loadingOlderFeed = false,
+    feedLoadOlderError = null,
     mediaGallery,
     contacts,
     suggestedPeers = [],
@@ -87,6 +88,7 @@ const PhoneModal = ({
     chatMessages,
     hasMore: chatHasMore = false,
     loadingOlder: loadingOlderChat = false,
+    dmLoadOlderError = null,
     dailyLimits,
     loadingChat,
     sendingChat,
@@ -315,7 +317,7 @@ const PhoneModal = ({
       subtitle: t('phone.apps.feed_sub', 'Radar & Social'),
       icon: Rss,
       gradient: 'from-violet-500 via-purple-600 to-indigo-600',
-      badge: (gossipFeed || []).length > 0 ? gossipFeed.length : null,
+      badge: (gossipFeed || []).length > 0 ? (gossipHasMore ? `${gossipFeed.length}+` : gossipFeed.length) : null,
       badgeColor: 'bg-purple-500',
     },
     {
@@ -694,6 +696,7 @@ const PhoneModal = ({
                   sendingChat={sendingChat}
                   hasMore={chatHasMore}
                   loadingOlder={loadingOlderChat}
+                  loadOlderError={dmLoadOlderError}
                   onLoadOlderMessages={loadOlderMessages}
                   dailyLimits={dailyLimits}
                   activeContactEntry={social.activeContactEntry}
@@ -741,6 +744,7 @@ const PhoneModal = ({
                   gossipFeed={gossipFeed}
                   gossipHasMore={gossipHasMore}
                   loadingOlderFeed={loadingOlderFeed}
+                  loadOlderFeedError={feedLoadOlderError}
                   onLoadOlderGossip={loadOlderGossip}
                   peerQuery={social.peerQuery}
                   onChangePeerQuery={social.setPeerQuery}

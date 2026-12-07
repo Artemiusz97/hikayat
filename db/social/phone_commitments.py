@@ -226,7 +226,7 @@ def get_gossip_feed_page(
         next_before_id = None
     else:
         page = accepted
-        has_more = bool(page) and cursor_id is not None
+        has_more = cursor_id is not None
         next_before_id = cursor_id if has_more else None
     return {
         "posts": page,

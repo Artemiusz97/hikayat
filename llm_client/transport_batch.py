@@ -25,6 +25,7 @@ from .capabilities import (
     _effective_json_max_tokens,
     _is_model_overloaded_error,
     _is_non_retriable_error,
+    _is_reasoning_model,
     _model_supports_json_mode,
     _model_supports_json_schema,
     _should_suppress_cot,
@@ -777,6 +778,7 @@ async def _call_llm_text_live(
         candidates = get_candidate_models(is_nsfw=is_nsfw, use_utility=use_utility)
         for cand_idx, (client, model_name) in enumerate(candidates):
             hit_overloaded = False
+            had_empty_cot_strip = False
             for attempt in range(retries + 1):
                 t0 = time.perf_counter()
                 try:
@@ -786,12 +788,19 @@ async def _call_llm_text_live(
                         _should_suppress_cot(suppress_cot, False, use_utility, max_tokens)
                         and cache_key not in _COT_SUPPRESS_UNSUPPORTED
                     )
-                    req_max_tokens = _effective_json_max_tokens(
-                        model_name,
-                        max_tokens,
-                        use_utility=use_utility,
-                        suppress_cot=want_suppress_cot,
-                    )
+                    if (
+                        0 < max_tokens <= 2500
+                        and not had_empty_cot_strip
+                        and (want_suppress_cot or not _is_reasoning_model(model_name))
+                    ):
+                        req_max_tokens = max(128, int(max_tokens))
+                    else:
+                        req_max_tokens = _effective_json_max_tokens(
+                            model_name,
+                            max_tokens,
+                            use_utility=use_utility,
+                            suppress_cot=want_suppress_cot,
+                        )
                     kwargs: dict[str, Any] = {
                         "model": model_name,
                         "temperature": temperature,
@@ -823,8 +832,11 @@ async def _call_llm_text_live(
                         raise ValueError(
                             f"LLM text model '{model_name}' returned empty choices."
                         )
-                    content = _strip_reasoning_blocks(response.choices[0].message.content or "")
+                    raw_content = response.choices[0].message.content or ""
+                    content = _strip_reasoning_blocks(raw_content, strip_unclosed=True)
                     if not content.strip():
+                        if raw_content.strip():
+                            had_empty_cot_strip = True
                         raise ValueError(
                             f"LLM text model '{model_name}' returned empty content."
                         )

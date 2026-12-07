@@ -1,5 +1,7 @@
 import { useState, useCallback, useRef } from 'react';
 import { apiCall } from '../../api/client';
+import { INPUT_BOUNDS } from '../../constants/inputBounds';
+import i18n from '../../i18n';
 import { isAutoSceneImageGen } from './useSceneImagePoll';
 
 /**
@@ -532,6 +534,24 @@ export const useSessionSocket = ({
             },
           };
         });
+      } else if (data.type === 'ERROR') {
+        if (data.code === 'MESSAGE_TOO_LONG') {
+          const maxLen = Number(data.max_length) || INPUT_BOUNDS.PARTY_CHAT_MAX;
+          const errMsg = i18n.t('party.chat_too_long', {
+            max: maxLen,
+            defaultValue: `Message cannot exceed ${maxLen} characters.`,
+          });
+          setActionError?.(errMsg);
+          if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+            window.dispatchEvent(
+              new CustomEvent('hikayat:party-chat-error', {
+                detail: { code: data.code, maxLength: maxLen, message: errMsg },
+              })
+            );
+          }
+        } else if (data.error || data.message) {
+          setActionError?.(String(data.error || data.message));
+        }
       }
     };
 
@@ -613,8 +633,23 @@ export const useSessionSocket = ({
   ]);
 
   const sendPartyChat = useCallback((messageText, senderName) => {
-    const clean = (messageText || '').trim();
-    if (!clean) return;
+    const clean = String(messageText || '').replace(/\r\n?/g, '\n').trim();
+    if (!clean) return false;
+    if (clean.length > INPUT_BOUNDS.PARTY_CHAT_MAX) {
+      const errMsg = i18n.t('party.chat_too_long', {
+        max: INPUT_BOUNDS.PARTY_CHAT_MAX,
+        defaultValue: `Message cannot exceed ${INPUT_BOUNDS.PARTY_CHAT_MAX} characters.`,
+      });
+      setActionError?.(errMsg);
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        window.dispatchEvent(
+          new CustomEvent('hikayat:party-chat-error', {
+            detail: { code: 'MESSAGE_TOO_LONG', maxLength: INPUT_BOUNDS.PARTY_CHAT_MAX, message: errMsg },
+          })
+        );
+      }
+      return false;
+    }
     if (socketRef.current && socketRef.current.readyState === WebSocket.OPEN) {
       socketRef.current.send(
         JSON.stringify({
@@ -635,7 +670,8 @@ export const useSessionSocket = ({
         },
       ]);
     }
-  }, [user?.user_id, user?.display_name, socketRef]);
+    return true;
+  }, [user?.user_id, user?.display_name, socketRef, setActionError]);
 
   return {
     wsStatus,

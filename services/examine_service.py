@@ -71,6 +71,12 @@ _EXAMINE_PACING_GUIDANCE: Dict[str, str] = {
     "novelistic": "Write 2 to 3 rich, atmospheric paragraphs (150 to 260 words total) in plain prose.",
 }
 
+_EXAMINE_PACING_MAX_TOKENS: Dict[str, int] = {
+    "concise": 650,
+    "balanced": 800,
+    "novelistic": 1000,
+}
+
 
 def _normalize_examine_pacing(
     session: Optional[Dict[str, Any]],
@@ -424,6 +430,8 @@ async def get_examine_payload(
 
             scen_key = str(session.get("scenario") or char.get("scenario") or "fantasy")
             is_nsfw = bool(scenario_data.uses_nsfw_model(scen_key))
+            eff_pacing = _normalize_examine_pacing(session, user_settings)
+            examine_max_tokens = _EXAMINE_PACING_MAX_TOKENS.get(eff_pacing, 800)
             sys_prompt, usr_prompt = _build_examine_prompts(session, snapshot, char, user_settings)
 
             prose_text = ""
@@ -431,7 +439,7 @@ async def get_examine_payload(
                 raw_resp = await llm_client.call_llm_text(
                     sys_prompt,
                     usr_prompt,
-                    max_tokens=650,
+                    max_tokens=examine_max_tokens,
                     retries=1,
                     is_nsfw=is_nsfw,
                     use_utility=False,

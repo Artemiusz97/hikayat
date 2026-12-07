@@ -12,7 +12,7 @@ from game_engine.prompts.prompt_layout import build_side_channel_language_direct
 from mechanics.system.skill_check import resolve_check, CheckResult
 from mechanics.social.relationships.relationships_engine import clamp_score, is_contact_eligible
 from mechanics.characters.rosters.roster_tags import is_child_record
-from mechanics.system.input_sanitizer import fence_player_message, sanitize_prompt_lore
+from mechanics.system.input_sanitizer import fence_player_message
 from mechanics.system.text_bounds import PLAYER_DM_MAX
 
 from .branding import *
@@ -40,6 +40,7 @@ from .dm_grounding import (
     resolve_rendezvous_location,
     evaluate_dm_in_person_gate,
     build_meetup_candidates_and_hint,
+    format_dm_history_for_prompt,
 )
 from .player_dm import generate_player_chat_message  # static-check: ignore[unused-import]
 from .dm_outcomes import (
@@ -569,11 +570,10 @@ async def generate_contact_dm_reply(
         return rows, day_v, min_v
 
     history_rows, curr_day_val, curr_min_val = await db.adb(_load_msg_history_and_time)
-    history_text = "\n".join(
-        f"Player: {fence_player_message(r['message'], max_len=PLAYER_DM_MAX)}"
-        if r["sender"] == "player"
-        else f"{contact_name}: {sanitize_prompt_lore(r['message'], max_len=PLAYER_DM_MAX)}"
-        for r in history_rows
+    history_text = format_dm_history_for_prompt(
+        history_rows,
+        contact_name,
+        fence_player=True,
     )
 
     # In-Game Time & World Schedule Context

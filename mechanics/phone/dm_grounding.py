@@ -1275,3 +1275,44 @@ def resolve_rendezvous_location(
                 pass
 
     return resolved_rendezvous, intent
+
+
+DM_HISTORY_PROMPT_MAX_CHARS: int = 2400
+
+
+def format_dm_history_for_prompt(
+    history_rows: list[dict[str, Any]] | None,
+    contact_name: str,
+    *,
+    max_total_chars: int = DM_HISTORY_PROMPT_MAX_CHARS,
+    player_label: str = "Player",
+    fence_player: bool = True,
+) -> str:
+    """Format phone DM history chronologically while tail-capping total chars to keep prompts bounded."""
+    from mechanics.system.input_sanitizer import fence_player_message, sanitize_prompt_lore
+    from mechanics.system.text_bounds import PLAYER_DM_MAX
+
+    budget = max(1, int(max_total_chars or DM_HISTORY_PROMPT_MAX_CHARS))
+    kept: list[str] = []
+    total_chars = 0
+    for row in reversed(list(history_rows or [])):
+        if not isinstance(row, dict):
+            continue
+        raw_msg = str(row.get("message") or "")
+        if row.get("sender") == "player":
+            body = (
+                fence_player_message(raw_msg, max_len=PLAYER_DM_MAX)
+                if fence_player
+                else sanitize_prompt_lore(raw_msg, max_len=PLAYER_DM_MAX)
+            )
+            line = f"{player_label}: {body}"
+        else:
+            line = f"{contact_name}: {sanitize_prompt_lore(raw_msg, max_len=PLAYER_DM_MAX)}"
+        added = len(line) + (1 if kept else 0)
+        if kept and (total_chars + added) > budget:
+            break
+        kept.append(line)
+        total_chars += added
+    kept.reverse()
+    return "\n".join(kept)
+

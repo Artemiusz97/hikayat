@@ -493,7 +493,7 @@ def _build_locations_payload(session_id: int, scen_key: str, current_loc: str, c
             primaries.append(p_copy)
 
             for sub in (p_copy.get("sub_location_details") or []):
-                if isinstance(sub, dict) and "known_npcs_total" not in sub:
+                if isinstance(sub, dict):
                     sub["known_npcs_total"] = len(sub.get("known_npcs_here") or [])
                 sub_name = sub.get("name", "")
                 sub_val = sub.get("value") or f"{z_name} ➔ {p_copy.get('name', '')} ➔ {sub_name}"

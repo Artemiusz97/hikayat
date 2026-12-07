@@ -173,6 +173,8 @@
 /**
  * @typedef {{
  *   type: string,
+ *   code?: string,
+ *   max_length?: number,
  *   turn_id?: string | null,
  *   session_id?: number | string,
  *   user_id?: number,

@@ -404,11 +404,11 @@ async def websocket_session(websocket: WebSocket, session_id: int, user_id: int 
             if msg_type == "PING":
                 await manager.send_personal(session_id, websocket, {"type": "PONG"})
             elif msg_type == "CHAT":
-                raw_msg = str(data.get("message") or "")
+                raw_msg = str(data.get("message") or "").replace("\r\n", "\n").replace("\r", "\n")
                 trimmed_msg = raw_msg.strip()
                 if not trimmed_msg:
                     continue
-                if len(raw_msg) > PARTY_CHAT_MAX:
+                if len(trimmed_msg) > PARTY_CHAT_MAX:
                     await manager.send_personal(
                         session_id,
                         websocket,

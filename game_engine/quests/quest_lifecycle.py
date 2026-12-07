@@ -203,8 +203,8 @@ def sync_waypoints_from_dossier(
             {
                 "stage_index": idx,
                 "stage_label": truncate_display_text(sanitize_dossier_prose(str(ld.get("title") or f"Investigate Lead #{idx}")), DISPLAY_DESC_MAX_LEN),
-                "target_location": truncate_display_text(str(ld.get("target_location") or climax_loc), DISPLAY_DESC_MAX_LEN),
-                "target_npc": truncate_display_text(str(ld.get("target_npc") or ""), DISPLAY_TITLE_MAX_LEN),
+                "target_location": str(ld.get("target_location") or climax_loc).strip()[:DISPLAY_DESC_MAX_LEN].rstrip(),
+                "target_npc": str(ld.get("target_npc") or "").strip()[:DISPLAY_TITLE_MAX_LEN].rstrip(),
                 "completion_trigger": "skill_check",
                 "status": "active",
             }
@@ -216,8 +216,8 @@ def sync_waypoints_from_dossier(
         {
             "stage_index": len(waypoints) + 1,
             "stage_label": truncate_display_text(sanitize_dossier_prose(f"Resolve final confrontation at {climax_loc}"), DISPLAY_DESC_MAX_LEN),
-            "target_location": truncate_display_text(climax_loc, DISPLAY_DESC_MAX_LEN),
-            "target_npc": truncate_display_text(target_culprit, DISPLAY_TITLE_MAX_LEN),
+            "target_location": climax_loc.strip()[:DISPLAY_DESC_MAX_LEN].rstrip(),
+            "target_npc": target_culprit.strip()[:DISPLAY_TITLE_MAX_LEN].rstrip(),
             "completion_trigger": "skill_check",
             "status": "active" if climax_unlocked else "locked",
         }
@@ -229,7 +229,7 @@ def sync_waypoints_from_dossier(
             {
                 "stage_index": 1,
                 "stage_label": f"Arrive at {climax_loc}",
-                "target_location": truncate_display_text(climax_loc, DISPLAY_DESC_MAX_LEN),
+                "target_location": climax_loc.strip()[:DISPLAY_DESC_MAX_LEN].rstrip(),
                 "completion_trigger": "arrival",
                 "status": "active",
             },

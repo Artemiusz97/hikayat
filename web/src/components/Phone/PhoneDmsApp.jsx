@@ -38,6 +38,7 @@ const PhoneDmsApp = ({
   sendingChat,
   hasMore = false,
   loadingOlder = false,
+  loadOlderError = null,
   onLoadOlderMessages = null,
   dailyLimits,
   activeContactEntry,
@@ -248,10 +249,17 @@ const PhoneDmsApp = ({
           {/* Messages Bubble Canvas - Edge to Edge */}
           <div
             ref={messagesContainerRef}
+            onScroll={(e) => {
+              const snap = pendingScrollRef.current;
+              if (snap && snap.npcId === activeChatNpc) {
+                snap.prevScrollTop = e.currentTarget.scrollTop;
+                snap.prevScrollHeight = e.currentTarget.scrollHeight;
+              }
+            }}
             className="flex-1 overflow-y-auto custom-scrollbar space-y-2 py-1 pr-1 min-h-0"
           >
             {!loadingChat && hasMore && onLoadOlderMessages && (
-              <div className="flex justify-center pb-1">
+              <div className="flex flex-col items-center pb-1">
                 <button
                   type="button"
                   disabled={loadingOlder}
@@ -261,6 +269,11 @@ const PhoneDmsApp = ({
                   {loadingOlder && <Loader2 size={12} className="animate-spin shrink-0" />}
                   <span>{t('phone.load_older_messages', 'Load older messages')}</span>
                 </button>
+                {loadOlderError && (
+                  <p role="alert" className="text-[11px] text-rose-300 text-center px-2 pt-1 break-words">
+                    {t('phone.load_older_failed', 'Could not load older items. Try again.')}
+                  </p>
+                )}
               </div>
             )}
             {loadingChat ? (

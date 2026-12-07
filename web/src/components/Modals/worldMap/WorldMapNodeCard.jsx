@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowRight, ChevronDown, ChevronRight } from 'lucide-react';
 import {
@@ -36,11 +36,17 @@ const WorldMapNodeCard = ({
   const placeRefKey = placeKey.toLowerCase();
   const isHere = Boolean(place.is_current_place);
   const placeKnownNpcs = Array.isArray(place.known_npcs_here) ? place.known_npcs_here : [];
-  const showAllPlaceNpcs = Boolean(expandedPlaceNpcs[placeKey]);
+  const placeNpcTotal = Math.max(placeKnownNpcs.length, Number(place.known_npcs_total) || 0);
+  const showAllPlaceNpcs = Boolean(expandedPlaceNpcs[placeRefKey]);
   const visiblePlaceNpcs = showAllPlaceNpcs
     ? placeKnownNpcs
     : placeKnownNpcs.slice(0, VISIBLE_NPC_CHIP_LIMIT);
-  const hiddenPlaceNpcCount = Math.max(0, placeKnownNpcs.length - VISIBLE_NPC_CHIP_LIMIT);
+  const hiddenPlaceNpcCount = Math.max(0, placeNpcTotal - VISIBLE_NPC_CHIP_LIMIT);
+
+  useEffect(() => {
+    setExpandedPlaceNpcs({});
+    setExpandedSubNpcs({});
+  }, [placeRefKey]);
   const destValue = place.value || `${activeZoneObj.zone_name} ➔ ${placeName}`;
   const subLocationItems = getSubItemsForPlace(place);
 
@@ -214,7 +220,7 @@ const WorldMapNodeCard = ({
                   onClick={() =>
                     setExpandedPlaceNpcs((prev) => ({
                       ...prev,
-                      [placeKey]: !showAllPlaceNpcs,
+                      [placeRefKey]: !prev[placeRefKey],
                     }))
                   }
                   aria-expanded={showAllPlaceNpcs}
@@ -355,11 +361,15 @@ const WorldMapNodeCard = ({
                 );
                 const roomRefKey = `${activeZoneObj.zone_name}::${placeName}::${subName}`.toLowerCase();
                 const subKnownNpcs = isObj && Array.isArray(sub.known_npcs_here) ? sub.known_npcs_here : [];
+                const subNpcTotal = Math.max(
+                  subKnownNpcs.length,
+                  isObj ? Number(sub.known_npcs_total) || 0 : 0
+                );
                 const showAllSubNpcs = Boolean(expandedSubNpcs[roomRefKey]);
                 const visibleSubNpcs = showAllSubNpcs
                   ? subKnownNpcs
                   : subKnownNpcs.slice(0, VISIBLE_NPC_CHIP_LIMIT);
-                const hiddenSubNpcCount = Math.max(0, subKnownNpcs.length - VISIBLE_NPC_CHIP_LIMIT);
+                const hiddenSubNpcCount = Math.max(0, subNpcTotal - VISIBLE_NPC_CHIP_LIMIT);
 
                 const roomToneCls = subHere
                   ? 'border-emerald-600/60 bg-emerald-950/20'
@@ -438,7 +448,7 @@ const WorldMapNodeCard = ({
                               onClick={() =>
                                 setExpandedSubNpcs((prev) => ({
                                   ...prev,
-                                  [roomRefKey]: !showAllSubNpcs,
+                                  [roomRefKey]: !prev[roomRefKey],
                                 }))
                               }
                               aria-expanded={showAllSubNpcs}

@@ -66,6 +66,17 @@ def create_session(host_user_id: int, mode: str, capacity: int, verbosity: str,
                     is_public: int | bool = 0,
                     invite_code: Optional[str] = None,
                     season_length: int = 14) -> int:
+    if slot is None:
+        eff_slot = 1
+    elif isinstance(slot, bool):
+        raise ValueError(f"Invalid campaign slot (must be 1–{MAX_ACTIVE_SESSION_SLOTS}).")
+    else:
+        try:
+            eff_slot = int(slot)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Invalid campaign slot (must be 1–{MAX_ACTIVE_SESSION_SLOTS}).") from exc
+        if not (1 <= eff_slot <= MAX_ACTIVE_SESSION_SLOTS):
+            raise ValueError(f"Invalid campaign slot (must be 1–{MAX_ACTIVE_SESSION_SLOTS}).")
     status = "active" if capacity <= 1 else "waiting"
     eff_narr_lang = narration_language or language or "en"
     eff_pacing = narrative_pacing if narrative_pacing is not None else (
@@ -111,7 +122,7 @@ def create_session(host_user_id: int, mode: str, capacity: int, verbosity: str,
              dialogue_mode, eff_img_gen,
              scenario, host_user_id, time.time(), time.time(),
              1 if show_percentages else 0, 1 if show_enemy_hp else 0, 1 if show_enemy_intent else 0,
-             language or eff_narr_lang, eff_narr_lang, character_id, slot, schema_epoch,
+             language or eff_narr_lang, eff_narr_lang, character_id, eff_slot, schema_epoch,
              eff_invite, eff_public, eff_season_length),
         )
         session_id = cur.lastrowid

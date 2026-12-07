@@ -1226,6 +1226,10 @@ def _migrate_web_only_v4_cleanup_v66(conn: sqlite3.Connection) -> dict[str, int]
 
 def _migrate_drop_result_display_v67(conn: sqlite3.Connection) -> dict[str, int]:
     """Idempotently drop retired Discord-era `result_display` column from `sessions` and `user_settings`."""
+    from .connection import is_in_uow
+
+    if is_in_uow():
+        raise RuntimeError("Cannot run _migrate_drop_result_display_v67 inside a UnitOfWork.")
     stats = {"columns_dropped": 0}
     for tbl in ("sessions", "user_settings"):
         cols = {

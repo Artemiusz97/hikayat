@@ -10,7 +10,7 @@ const CATEGORY_META = {
 };
 
 const truncateOptionLabel = (text, maxLen = 90) => {
-  const raw = String(text || '').trim();
+  const raw = text == null ? '' : String(text).trim();
   if (!raw || maxLen <= 0 || raw.length <= maxLen) return raw;
   if (maxLen === 1) return '…';
   const budget = maxLen - 1;
@@ -19,7 +19,13 @@ const truncateOptionLabel = (text, maxLen = 90) => {
     clipped = raw.slice(0, budget).trimEnd();
   } else {
     const prefix = raw.slice(0, budget);
-    const lastSpace = prefix.lastIndexOf(' ');
+    let lastSpace = -1;
+    for (let i = prefix.length - 1; i >= 0; i -= 1) {
+      if (/\s/.test(prefix[i])) {
+        lastSpace = i;
+        break;
+      }
+    }
     if (lastSpace >= Math.max(1, Math.floor(budget * 0.4))) {
       clipped = prefix.slice(0, lastSpace).trimEnd();
     } else {

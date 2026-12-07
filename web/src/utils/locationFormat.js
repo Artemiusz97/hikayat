@@ -73,6 +73,15 @@ export const formatFullLocationPath = (rawLoc) => {
     .join(' · ');
 };
 
+export const getLeafLocationLabel = (session, fallback = 'Hikayat') => {
+  const raw = session?.current_location || '';
+  const parts = String(raw)
+    .split(/\s*(?:->|→|➔|>|›|»|\|)\s*/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  return parts[parts.length - 1] || session?.scene_title || fallback;
+};
+
 export const formatCleanLocation = (rawLoc, { includeZone = true, style = 'badge' } = {}) => {
   if (!rawLoc) return '';
   const { zone, facility, subRoom, primary } = parseCleanLocationParts(rawLoc);

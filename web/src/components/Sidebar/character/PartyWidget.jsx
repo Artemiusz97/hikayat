@@ -321,6 +321,7 @@ const PartyWidget = ({
   const { t } = useTranslation();
   const [dismissingNpc, setDismissingNpc] = useState(null);
   const [chatText, setChatText] = useState('');
+  const [chatError, setChatError] = useState('');
   const [copiedLink, setCopiedLink] = useState(false);
   const [confirmState, setConfirmState] = useState(null); // { mode: 'regen' | 'kick' | 'leave', member? }
   const [coopBusy, setCoopBusy] = useState(false);
@@ -333,6 +334,21 @@ const PartyWidget = ({
     },
     []
   );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined;
+    const handlePartyChatError = (event) => {
+      const msg =
+        event?.detail?.message ||
+        t('party.chat_too_long', {
+          max: INPUT_BOUNDS.PARTY_CHAT_MAX,
+          defaultValue: `Message cannot exceed ${INPUT_BOUNDS.PARTY_CHAT_MAX} characters.`,
+        });
+      setChatError(msg);
+    };
+    window.addEventListener('hikayat:party-chat-error', handlePartyChatError);
+    return () => window.removeEventListener('hikayat:party-chat-error', handlePartyChatError);
+  }, [t]);
 
   if (!session) return null;
 
@@ -422,9 +438,22 @@ const PartyWidget = ({
 
   const handleSendChat = (e) => {
     e.preventDefault();
-    if (!chatText.trim() || !onSendPartyChat) return;
-    onSendPartyChat(chatText, characterName);
-    setChatText('');
+    const normalized = String(chatText || '').replace(/\r\n?/g, '\n').trim();
+    if (!normalized || !onSendPartyChat) return;
+    if (normalized.length > INPUT_BOUNDS.PARTY_CHAT_MAX) {
+      setChatError(
+        t('party.chat_too_long', {
+          max: INPUT_BOUNDS.PARTY_CHAT_MAX,
+          defaultValue: `Message cannot exceed ${INPUT_BOUNDS.PARTY_CHAT_MAX} characters.`,
+        })
+      );
+      return;
+    }
+    const result = onSendPartyChat(chatText, characterName);
+    if (result !== false) {
+      setChatText('');
+      setChatError('');
+    }
   };
 
   return (
@@ -626,7 +655,10 @@ const PartyWidget = ({
             type="text"
             placeholder={t('party.message_placeholder')}
             value={chatText}
-            onChange={(e) => setChatText(e.target.value)}
+            onChange={(e) => {
+              setChatText(e.target.value);
+              if (chatError) setChatError('');
+            }}
             maxLength={INPUT_BOUNDS.PARTY_CHAT_MAX}
             className="flex-1 bg-fantasy-dark border border-fantasy-border px-2.5 py-1.5 rounded text-xs text-gray-100 focus:outline-none focus:border-fantasy-accent"
           />
@@ -644,6 +676,11 @@ const PartyWidget = ({
           max={INPUT_BOUNDS.PARTY_CHAT_MAX}
           className="block text-right mt-0.5"
         />
+        {chatError && (
+          <p role="alert" className="text-[11px] text-rose-300 mt-1 break-words">
+            {chatError}
+          </p>
+        )}
       </div>
 
       <ConfirmDialog

@@ -1,38 +1,7 @@
 import { useTranslation } from 'react-i18next';
-import { Compass, Menu, Smartphone, Volume2, VolumeX } from 'lucide-react';
+import { Compass, Menu, Smartphone } from 'lucide-react';
 import GameMenu from '../components/Common/GameMenu';
-import { MotionButton } from '../components/Common/MotionPrimitives';
 import GameTopLeftControls from './GameTopLeftControls';
-
-function MuteAudioButton({ sfxEnabled, toggleSfxEnabled }) {
-  const { t } = useTranslation();
-
-  return (
-    <MotionButton
-      type="button"
-      data-testid="audio-mute-toggle"
-      onClick={toggleSfxEnabled}
-      aria-pressed={!sfxEnabled}
-      aria-label={
-        sfxEnabled
-          ? t('audio.mute_btn', 'Mute Sound Effects')
-          : t('audio.unmute_btn', 'Unmute Sound Effects')
-      }
-      title={
-        sfxEnabled
-          ? t('audio.mute_btn', 'Mute Sound Effects')
-          : t('audio.unmute_btn', 'Unmute Sound Effects')
-      }
-      className={`hk-acrylic-pill h-10 w-10 grid place-items-center shrink-0 ${
-        sfxEnabled
-          ? 'text-gray-100 hover:text-fantasy-accent'
-          : 'text-rose-300 ring-1 ring-rose-500/40'
-      }`}
-    >
-      {sfxEnabled ? <Volume2 size={17} /> : <VolumeX size={17} />}
-    </MotionButton>
-  );
-}
 
 function HeaderHamburgerMenu({ menuItems, menuHeaderSlot }) {
   const { t } = useTranslation();
@@ -55,8 +24,6 @@ export default function GameHeaderBar({
   isPhoneDockedMode = false,
   rightRailTab = 'hud',
   setRightRailTab,
-  sfxEnabled,
-  toggleSfxEnabled,
   menuItems,
   menuHeaderSlot,
   topLeftControlsProps,
@@ -67,7 +34,6 @@ export default function GameHeaderBar({
     return (
       <header className="flex items-center gap-1.5 shrink-0 min-w-0">
         <GameTopLeftControls {...topLeftControlsProps} compact />
-        <MuteAudioButton sfxEnabled={sfxEnabled} toggleSfxEnabled={toggleSfxEnabled} />
         <HeaderHamburgerMenu menuItems={menuItems} menuHeaderSlot={menuHeaderSlot} />
       </header>
     );
@@ -111,7 +77,6 @@ export default function GameHeaderBar({
           </button>
         </div>
       )}
-      <MuteAudioButton sfxEnabled={sfxEnabled} toggleSfxEnabled={toggleSfxEnabled} />
       <HeaderHamburgerMenu menuItems={menuItems} menuHeaderSlot={menuHeaderSlot} />
     </div>
   );

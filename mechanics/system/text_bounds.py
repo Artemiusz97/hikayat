@@ -28,7 +28,7 @@ MAX_TEMP_COMPANIONS: Final[int] = 3
 
 def truncate_on_word_boundary(text: str, max_len: int) -> str:
     """Truncate text on a word boundary with an ellipsis, never chopping mid-word."""
-    raw = str(text or "").strip()
+    raw = "" if text is None else str(text).strip()
     if max_len <= 0 or not raw:
         return ""
     if len(raw) <= max_len:
@@ -41,7 +41,11 @@ def truncate_on_word_boundary(text: str, max_len: int) -> str:
         clipped = raw[:budget].rstrip()
     else:
         prefix = raw[:budget]
-        last_space = prefix.rfind(" ")
+        last_space = -1
+        for idx in range(len(prefix) - 1, -1, -1):
+            if prefix[idx].isspace():
+                last_space = idx
+                break
         if last_space >= max(1, int(budget * 0.4)):
             clipped = prefix[:last_space].rstrip()
         else:

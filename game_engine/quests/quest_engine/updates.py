@@ -45,7 +45,7 @@ def apply_quest_update(session_id: int, quest_update: dict, party_user_ids: list
         reward_gold = int(quest_update.get("reward_gold") if quest_update.get("reward_gold") is not None else 35)
     except (ValueError, TypeError):
         reward_gold = 35
-    reward_item = truncate_display_text(str(quest_update.get("reward_item", "") or ""), DISPLAY_TITLE_MAX_LEN)
+    reward_item = str(quest_update.get("reward_item", "") or "").strip()[:DISPLAY_TITLE_MAX_LEN].rstrip()
 
     session = db.get_session(session_id)
     quest_id = quest_update.get("quest_id")

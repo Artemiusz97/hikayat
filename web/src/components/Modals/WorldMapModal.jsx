@@ -238,7 +238,7 @@ const WorldMapModal = ({
                     ) : (
                       filteredPlaces.map((place, idx) => (
                         <WorldMapNodeCard
-                          key={place.name || idx}
+                          key={`${session?.id ?? 'none'}::${activeZoneObj.zone_name}::${place.name || idx}`}
                           place={place}
                           activeZoneObj={activeZoneObj}
                           useTwoColumnDrawer={useTwoColumnDrawer}
