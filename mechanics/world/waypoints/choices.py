@@ -7,6 +7,7 @@ import json
 from typing import Optional, Any
 
 import db
+from mechanics.system.text_bounds import MAX_CHOICE_LABEL_LEN, truncate_on_word_boundary
 from .matching import check_location_matches_waypoint, get_story_quest_climax_location
 
 
@@ -2084,7 +2085,7 @@ def tag_and_enrich_quest_choices(
                         c_lbl = f"Speak with {tgt_disp} — {clean_stg}" if tgt_disp.lower() not in clean_stg.lower() else clean_stg
                     if not any(c_lbl.lower() in str(rc.get("label", "")).lower() for rc in result_choices if isinstance(rc, dict)):
                         in_dialogue_bounty_choice = {
-                            "label": c_lbl[:190],
+                            "label": truncate_on_word_boundary(c_lbl, MAX_CHOICE_LABEL_LEN),
                             "stat": "CHA",
                             "requirement": 6,
                             "mp_cost": 0,
@@ -2102,12 +2103,12 @@ def tag_and_enrich_quest_choices(
                         tagged_approaches.add("direct")
 
         # Guarantee at least 2 contrasting approaches at Stage >= 2 if in open exploration and choice budget permits
-        elif stage_idx >= 2 and len(tagged_approaches) < 2 and not in_active_dialogue and allow_fallback and len(result_choices) < 5:
+        elif stage_idx >= 2 and len(tagged_approaches) < 2 and not in_active_dialogue and allow_fallback and len(result_choices) < 8:
             fallback_choices = generate_quest_action_choices(session_id, current_location, scen_key=scen_key, char=char)
             for fb in fallback_choices:
                 fb["_python_verified_quest"] = True
                 fb_app = fb.get("approach", "direct")
-                if fb_app not in tagged_approaches and len(result_choices) < 5:
+                if fb_app not in tagged_approaches and len(result_choices) < 8:
                     result_choices.append(fb)
                     tagged_approaches.add(fb_app)
                     break

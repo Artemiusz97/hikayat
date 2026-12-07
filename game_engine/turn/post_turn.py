@@ -1681,7 +1681,7 @@ async def run_post_turn_phase(
                                         c for c in hybrid_choices
                                         if isinstance(c, dict) and c.get("quest_id") == q_id_nh
                                     ]
-                                    hybrid_choices = (present_nh + missing_q_opts)[:5] + non_nh[:2]
+                                    hybrid_choices = (present_nh + missing_q_opts)[:8] + non_nh[:4]
                                 temp_hint_q = get_temperament_scene_hint(ent_nm_q, temp_q)
                                 if ent_nm_q.lower() not in str(cur_res.get("next_narrative") or "").lower():
                                     cur_res["next_narrative"] = (
@@ -1842,7 +1842,7 @@ async def run_post_turn_phase(
                         hybrid_choices = pin_dialogue_exit_last(
                             hybrid_choices,
                             cur_partners,
-                            max_total=8,
+                            max_total=12,
                         )
                     except Exception as _pin_err:
                         log.warning("Failed pinning dialogue exit choice: %s", _pin_err)

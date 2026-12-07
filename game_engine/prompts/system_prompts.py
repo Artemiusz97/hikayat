@@ -392,9 +392,50 @@ OPENING_PACING_INSTRUCTIONS = {
 }
 
 OPENING_CHOICE_INSTRUCTIONS = {
-    "concise": "CHOICE DESCRIPTIONS: Keep `choices[].label` crisp and snappy (6–10 words max).",
-    "balanced": "CHOICE DESCRIPTIONS: Write clear opening action labels in `choices[].label` (8–14 words).",
-    "novelistic": "CHOICE DESCRIPTIONS: Write evocative opening action labels in `choices[].label` (10–18 words).",
+    "concise": (
+        "CHOICE DESCRIPTIONS: Keep `choices[].label` crisp and snappy (8–14 words, "
+        "e.g. 'Pick the rusted study lock before the patrol returns')."
+    ),
+    "balanced": (
+        "CHOICE DESCRIPTIONS: Write clear, descriptive opening action labels in `choices[].label` (15–22 words, "
+        "e.g. 'Counter-rotate the eastern ring using your arcane focus while ordering your ally to hold the doorway')."
+    ),
+    "novelistic": (
+        "CHOICE DESCRIPTIONS: Write detailed, evocative opening action labels in `choices[].label` (18–25 words, "
+        "e.g. 'Trace the scorched sigil along the eastern doorframe to test its lingering ward while signaling your companion to watch the stairs')."
+    ),
 }
+
+_SECTION_PACING_INSTRUCTIONS: dict[str, dict[str, str]] = {
+    "concise": {
+        "outcome": (
+            "`outcome_narrative`: Exactly 1 punchy paragraph (2-3 sentences max) covering only the immediate result. "
+            "STRICTLY FORBIDDEN: Do NOT write multiple paragraphs or pad with extra filler."
+        ),
+        "next": (
+            "`next_narrative`: Exactly 1 compact paragraph (2-3 sentences max) covering the scene's next state. "
+            "STRICTLY FORBIDDEN: Do NOT write multiple paragraphs or extended scene-painting."
+        ),
+        "opening": "`narrative`: 1-2 short, punchy paragraphs (2-3 sentences each) setting the immediate opening scene.",
+    },
+    "balanced": {
+        "outcome": "`outcome_narrative`: 1-2 balanced paragraphs executing the player's new action and immediate consequence.",
+        "next": "`next_narrative`: 2-3 well-paced paragraphs covering scene aftermath, atmosphere, and immediate tension.",
+        "opening": "`narrative`: 2-3 balanced paragraphs setting up the opening scene, immediate hooks, and present NPCs.",
+    },
+    "novelistic": {
+        "outcome": "`outcome_narrative`: 2-3 unhurried paragraphs unfolding the action beat-by-beat with tactile detail.",
+        "next": "`next_narrative`: 3-4 immersive slow-burn paragraphs lingering on mood, character subtext, and scene evolution.",
+        "opening": "`narrative`: 3-4 rich, slow-burn paragraphs immersing the player in opening atmosphere and detail.",
+    },
+}
+
+
+def get_section_pacing_instructions(pacing: str) -> dict[str, str]:
+    """Return outcome, next, and opening section-length instructions for a pacing tier."""
+    low = str(pacing or "balanced").strip().lower()
+    mapped = _PACING_ALIASES.get(low, low)
+    spec = _SECTION_PACING_INSTRUCTIONS.get(mapped, _SECTION_PACING_INSTRUCTIONS["balanced"])
+    return dict(spec)
 
 

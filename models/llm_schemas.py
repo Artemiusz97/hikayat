@@ -232,7 +232,7 @@ def _filter_valid_choices_list(v: Any) -> List[Any]:
 
 class Choice(DictAccessibleModel):
     model_config = ConfigDict(extra="allow")
-    label: str = Field(..., description="Concise, max 6-8 words")
+    label: str = Field(..., description="Clear, actionable player choice matching active pacing instructions")
     stat: str = Field(default="NONE")  # Accept any string; validated below
     requirement: int = Field(default=0, ge=0, le=20)
     mp_cost: int = Field(default=0)

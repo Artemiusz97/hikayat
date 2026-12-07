@@ -1159,8 +1159,9 @@ def enforce_conversation_choice_bands(
     current_npcs: Optional[List[Any]] = None,
     priority_buttons: Optional[List[Dict[str, Any]]] = None,
     actions: Optional[List[Any]] = None,
+    max_total: int = 12,
 ) -> List[Dict[str, Any]]:
-    """Enforces [Band 1: Quest (0-2)] -> [Band 2: Social (4-6)] -> [Band 3: Pre-Exit Utilities] -> [Band 4: Leave] (<= 8)."""
+    """Enforces [Band 1: Quest (0-2)] -> [Band 2: Social (4-6)] -> [Band 3: Pre-Exit Utilities] -> [Band 4: Leave] (<= 12)."""
     clean_partners = [str(p).strip() for p in (partners or []) if str(p).strip()]
     if not clean_partners:
         return list(cleaned_choices or [])
@@ -1563,8 +1564,9 @@ def enforce_conversation_choice_bands(
         )
         return out_b1 + kept_utils + [paused_exit]
 
-    # ── ELASTIC BAND 2 DYNAMIC SOCIAL SUITE (4-6 slots, <= 8 total) ─────────
-    avail_for_b2 = max(1, 8 - 1 - len(band1) - len(band3_utils))
+    # ── ELASTIC BAND 2 DYNAMIC SOCIAL SUITE (4-6 slots, <= eff_max_total total) ─────────
+    eff_max_total = max(2, int(max_total or 12))
+    avail_for_b2 = max(1, eff_max_total - 1 - len(band1) - len(band3_utils))
     desired_min_b2 = min(avail_for_b2, 4)
     desired_max_b2 = min(avail_for_b2, 6)
 
@@ -1619,8 +1621,8 @@ def enforce_conversation_choice_bands(
             for u in band3_utils
         ]
 
-    # Final hard <= 8 ceiling: trim social slots first so Band 1 quests, Band 3 pre-exit utilities, and Band 4 exit never drop
-    while len(band1) + len(band2) + len(band3_utils) + 1 > 8 and len(band2) > 1:
+    # Final hard <= eff_max_total ceiling: trim social slots first so Band 1 quests, Band 3 pre-exit utilities, and Band 4 exit never drop
+    while len(band1) + len(band2) + len(band3_utils) + 1 > eff_max_total and len(band2) > 1:
         band2.pop()
 
     return band1 + band2 + band3_utils + [pinned_exit]
@@ -1629,7 +1631,7 @@ def enforce_conversation_choice_bands(
 def pin_dialogue_exit_last(
     choices: List[Dict[str, Any]],
     partners: Optional[List[str]],
-    max_total: int = 8,
+    max_total: int = 12,
     protocol: Any = None,
     language: str = "en",
 ) -> List[Dict[str, Any]]:
@@ -1705,7 +1707,7 @@ def ensure_active_dialogue_exit_choice(
     session: Optional[Dict[str, Any]] = None,
     partners: Any = ...,
     outcome: Optional[Dict[str, Any]] = None,
-    max_total: int = 8,
+    max_total: int = 12,
     protocol: Any = None,
 ) -> List[Any]:
     """Ensures active non-combat, non-intimate, non-barrier dialogue menus retain a pinned Leave option."""

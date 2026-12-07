@@ -65,6 +65,38 @@ _register_rb_hook = getattr(db, "register_session_rollback_hook", None)
 if callable(_register_rb_hook):
     _register_rb_hook(invalidate_examine_cache)
 
+_EXAMINE_PACING_GUIDANCE: Dict[str, str] = {
+    "concise": "Write 1 punchy paragraph (60 to 110 words total) in plain prose.",
+    "balanced": "Write 1 to 2 evocative paragraphs (100 to 170 words total) in plain prose.",
+    "novelistic": "Write 2 to 3 rich, atmospheric paragraphs (150 to 260 words total) in plain prose.",
+}
+
+
+def _normalize_examine_pacing(
+    session: Optional[Dict[str, Any]],
+    user_settings: Optional[Dict[str, Any]],
+) -> str:
+    """Resolve effective examine pacing ('concise' | 'balanced' | 'novelistic') from settings or session."""
+    u_set = user_settings if isinstance(user_settings, dict) else {}
+    sess = session if isinstance(session, dict) else {}
+    raw_pacing = (
+        u_set.get("narrative_pacing")
+        or u_set.get("pacing")
+        or sess.get("narrative_pacing")
+        or sess.get("pacing")
+    )
+    if raw_pacing is not None and str(raw_pacing).strip():
+        low = str(raw_pacing).strip().lower()
+        if low == "direct":
+            return "concise"
+        if low in _EXAMINE_PACING_GUIDANCE:
+            return low
+        return "balanced"
+    raw_verb = u_set.get("verbosity") or sess.get("verbosity")
+    if raw_verb is not None and str(raw_verb).strip().lower() in ("concise", "direct"):
+        return "concise"
+    return "balanced"
+
 
 def _make_examine_cache_key(
     session: Dict[str, Any],
@@ -95,6 +127,7 @@ def _make_examine_cache_key(
         or session.get("language")
         or "en"
     ).strip().lower()
+    pacing = _normalize_examine_pacing(session, user_settings)
     st_blk = snapshot.get("stealth_and_epistemic") or {}
     stealth_sig = (
         bool(st_blk.get("is_hidden")),
@@ -175,6 +208,7 @@ def _make_examine_cache_key(
         str(snapshot.get("per_tier") or "medium"),
         str(snapshot.get("scene_mode") or "exploration"),
         lang,
+        pacing,
         bool(snapshot.get("show_enemy_hp", True)),
         bool(snapshot.get("show_enemy_intent", True)),
         stealth_sig,
@@ -246,10 +280,13 @@ def _build_examine_prompts(
         "keen": "Deliver razor-sharp observational clarity across spatial geometry, micro-expressions, sound cues, and tactical angles.",
     }.get(per_tier, "Describe the immediate surroundings accurately.")
 
+    pacing = _normalize_examine_pacing(session, user_settings)
+    pacing_rule = _EXAMINE_PACING_GUIDANCE[pacing]
+
     system_prompt = (
         "You are an observational narrator describing ONLY what the protagonist perceives right now during a quick look around.\n"
         "Strict Rules:\n"
-        "- Write 1 to 2 tight, evocative paragraphs (55 to 120 words total) in plain prose.\n"
+        f"- {pacing_rule}\n"
         "- Ground every single detail strictly in the structured snapshot JSON below. NEVER invent new rooms, doors, loot, enemies, or secrets.\n"
         "- NEVER reveal hidden secrets, unrevealed NPC traits, game-mechanic terms, HP/MP numbers, dice percentages, DC integers, JSON tags, or choice lists.\n"
         "- Do NOT advance time, resolve actions, or add headings like Title/Choices.\n"
@@ -394,11 +431,12 @@ async def get_examine_payload(
                 raw_resp = await llm_client.call_llm_text(
                     sys_prompt,
                     usr_prompt,
-                    max_tokens=300,
+                    max_tokens=650,
                     retries=1,
                     is_nsfw=is_nsfw,
                     use_utility=False,
                     timeout=18.0,
+                    suppress_cot=True,
                 )
                 prose_text = scrub_examine_prose(raw_resp)
             except Exception as exc:

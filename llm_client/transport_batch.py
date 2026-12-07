@@ -717,6 +717,7 @@ async def call_llm_text(
     is_nsfw: bool = False,
     use_utility: bool = False,
     timeout: float | None = None,
+    suppress_cot: bool | None = None,
 ) -> str:
     """Call the LLM and return the raw string content of the response with automatic retries and failover."""
     handler = _ACTIVE_LLM_HANDLER.get()
@@ -749,6 +750,7 @@ async def call_llm_text(
         is_nsfw=is_nsfw,
         use_utility=use_utility,
         timeout=timeout,
+        suppress_cot=suppress_cot,
     )
     _append_llm_tape_entry("text", ok=True, result=res)
     return res
@@ -763,6 +765,7 @@ async def _call_llm_text_live(
     is_nsfw: bool = False,
     use_utility: bool = False,
     timeout: float | None = None,
+    suppress_cot: bool | None = None,
 ) -> str:
     if temperature is None:
         temperature = NSFW_LLM_TEMPERATURE if is_nsfw else LLM_TEMPERATURE
@@ -777,21 +780,50 @@ async def _call_llm_text_live(
             for attempt in range(retries + 1):
                 t0 = time.perf_counter()
                 try:
-                    response = await client.chat.completions.create(
-                        model=model_name,
-                        temperature=temperature,
-                        max_tokens=max_tokens,
-                        messages=[
+                    base_url = str(getattr(client, "base_url", ""))
+                    cache_key = (base_url, model_name)
+                    want_suppress_cot = (
+                        _should_suppress_cot(suppress_cot, False, use_utility, max_tokens)
+                        and cache_key not in _COT_SUPPRESS_UNSUPPORTED
+                    )
+                    req_max_tokens = _effective_json_max_tokens(
+                        model_name,
+                        max_tokens,
+                        use_utility=use_utility,
+                        suppress_cot=want_suppress_cot,
+                    )
+                    kwargs: dict[str, Any] = {
+                        "model": model_name,
+                        "temperature": temperature,
+                        "max_tokens": req_max_tokens,
+                        "messages": [
                             {"role": "system", "content": system_prompt},
                             {"role": "user", "content": user_prompt},
                         ],
-                        timeout=req_timeout,
-                    )
-                    if not response.choices:
+                        "timeout": req_timeout,
+                    }
+                    if want_suppress_cot:
+                        kwargs["extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}
+
+                    response = None
+                    for _param_try in range(3):
+                        try:
+                            response = await client.chat.completions.create(**kwargs)
+                            break
+                        except (LiveLLMBlockedError, RateLimitError, APITimeoutError, TimeoutError):
+                            raise
+                        except Exception as param_err:
+                            if _strip_unsupported_bad_request_params(
+                                param_err, kwargs, cache_key, model_name, max_tokens
+                            ):
+                                continue
+                            raise
+
+                    if response is None or not response.choices:
                         raise ValueError(
                             f"LLM text model '{model_name}' returned empty choices."
                         )
-                    content = response.choices[0].message.content or ""
+                    content = _strip_reasoning_blocks(response.choices[0].message.content or "")
                     if not content.strip():
                         raise ValueError(
                             f"LLM text model '{model_name}' returned empty content."
