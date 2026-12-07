@@ -1453,6 +1453,16 @@ class SettingsUpdateRequest(BaseModel):
     show_enemy_hp: Optional[int] = None
     show_enemy_intent: Optional[int] = None
     image_model: Optional[str] = None
+    season_length: Optional[int] = None
+
+    @field_validator("season_length")
+    @classmethod
+    def _validate_season_length(cls, value: Optional[int]) -> Optional[int]:
+        if value is None:
+            return None
+        if isinstance(value, bool) or value not in (14, 21, 28):
+            raise ValueError("season_length must be 14, 21, or 28")
+        return int(value)
 
 
 class DebugUpdateRequest(BaseModel):
@@ -1461,6 +1471,10 @@ class DebugUpdateRequest(BaseModel):
     debug_reveal_all_info: Optional[int] = None
     action: Optional[str] = None
     session_id: Optional[int] = None
+    target_year: Optional[int] = None
+    target_season: Optional[str] = None
+    target_day_of_season: Optional[int] = None
+    weather_override: Optional[str] = None
 
 
 class FactionHQActionRequest(BaseModel):

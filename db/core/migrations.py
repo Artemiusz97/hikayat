@@ -1042,6 +1042,18 @@ SCHEMA_MIGRATIONS.append(
     )
 )
 
+SCHEMA_MIGRATIONS.append(
+    (
+        68,
+        "add_calendar_seasons_and_weather_state",
+        [
+            "ALTER TABLE user_settings ADD COLUMN season_length INTEGER DEFAULT 14",
+            "ALTER TABLE sessions ADD COLUMN season_length INTEGER DEFAULT 14",
+            "ALTER TABLE sessions ADD COLUMN calendar_state_json TEXT DEFAULT '{}'",
+        ],
+    )
+)
+
 CURRENT_SCHEMA_VERSION: int = SCHEMA_MIGRATIONS[-1][0]
 
 

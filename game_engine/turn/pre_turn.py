@@ -1869,7 +1869,31 @@ def _run_pre_turn_phase_impl(
                 except Exception:
                     we_snap_res = None
 
-            return dlg_blk, c_day, c_min, w_bundle, r_scene_ctx, wp_blk, cb_blk, fow_blk, recall_hits, we_snap_res
+            c_node_cal = None
+            c_realm_cal = ""
+            c_stasis_cal = False
+            if sid_val:
+                eff_nid_cal = str(stage_info.get("effective_node_id") or session.get("current_node_id") or "").strip()
+                if eff_nid_cal:
+                    try:
+                        c_node_cal = db.get_world_node(int(sid_val), eff_nid_cal)
+                        from mechanics.world.locations.realms import get_node_realm, get_node_realm_id, get_realm_rules
+                        r_node_cal = get_node_realm(int(sid_val), eff_nid_cal)
+                        c_realm_cal = str(
+                            (r_node_cal or {}).get("realm_id")
+                            or get_node_realm_id(int(sid_val), eff_nid_cal)
+                            or ""
+                        )
+                        if r_node_cal is not None:
+                            c_stasis_cal = float(get_realm_rules(r_node_cal).get("time_scale", 1.0) or 0.0) <= 0.0
+                    except (NameError, UnboundLocalError, ImportError):
+                        raise
+                    except Exception:
+                        c_node_cal = None
+                        c_realm_cal = ""
+                        c_stasis_cal = False
+
+            return dlg_blk, c_day, c_min, w_bundle, r_scene_ctx, wp_blk, cb_blk, fow_blk, recall_hits, we_snap_res, c_node_cal, c_realm_cal, c_stasis_cal
 
     (
         dialogue_prompt_block,
@@ -1882,9 +1906,81 @@ def _run_pre_turn_phase_impl(
         fow_dossier_block,
         active_recall_blocks,
         _we_snap,
+        _curr_node_cal,
+        _curr_realm_cal,
+        _curr_stasis_cal,
     ) = _pre_prompt_read_bundle()
 
-    time_prompt_block = format_llm_time_context(curr_day, curr_min, scen_key, session=session)
+    _staged_clk = (
+        _pre_turn_sleep_info
+        if isinstance(_pre_turn_sleep_info, dict)
+        else (_pre_turn_time_info if isinstance(_pre_turn_time_info, dict) else None)
+    )
+    eff_cal_day = (
+        int(_staged_clk["new_day"])
+        if (_staged_clk and _staged_clk.get("new_day") is not None)
+        else int(curr_day or session.get("current_day") or 1)
+    )
+    eff_cal_min = (
+        int(_staged_clk["new_minute"])
+        if (_staged_clk and _staged_clk.get("new_minute") is not None)
+        else int(480 if curr_min is None else curr_min)
+    )
+    from mechanics.world.calendar import (
+        detect_calendar_and_weather_transitions,
+        is_scene_sheltered_or_indoor,
+        normalize_season_length,
+        resolve_calendar_date,
+        resolve_current_weather,
+    )
+    _cal_slen = normalize_season_length(session.get("season_length"))
+    _cal_state = (
+        session.get("calendar_state")
+        if isinstance(session.get("calendar_state"), dict)
+        else session.get("calendar_state_json")
+    )
+    _eff_cal_date = resolve_calendar_date(eff_cal_day, season_length=_cal_slen, calendar_state=_cal_state)
+    _eff_cal_indoor = is_scene_sheltered_or_indoor(
+        session,
+        current_node=_curr_node_cal if isinstance(_curr_node_cal, dict) else session.get("current_world_node"),
+        location=str(scene_loc or session.get("current_location") or ""),
+        realm_id=_curr_realm_cal,
+    )
+    _eff_cal_weather = resolve_current_weather(
+        int(session_id_val or 0),
+        eff_cal_day,
+        eff_cal_min,
+        season_length=_cal_slen,
+        calendar_state=_cal_state,
+        scenario_key=scen_key,
+        realm_id=_curr_realm_cal,
+        is_temporal_stasis=_curr_stasis_cal,
+        is_indoor=_eff_cal_indoor,
+    )
+    _cal_trans = detect_calendar_and_weather_transitions(_eff_cal_date, _eff_cal_weather, _cal_state)
+    _cal_transition_cue = str(_cal_trans.get("llm_transition_cue") or "").strip()
+    _pending_cal_last_obs = _cal_trans.get("next_last_observed")
+    _pending_season_toast = _cal_trans.get("arrival_toast")
+    _active_w_dict = _eff_cal_weather.get("active") if isinstance(_eff_cal_weather, dict) else {}
+    _weather_epoch_key = (
+        f"{_eff_cal_date.get('season', 'spring')}|"
+        f"{(_active_w_dict or {}).get('archetype', 'clear')}|"
+        f"{1 if _curr_stasis_cal else 0}"
+    )
+    _sess_for_time = dict(session) if isinstance(session, dict) else {}
+    _sess_for_time["current_location"] = scene_loc
+    if isinstance(_curr_node_cal, dict):
+        _sess_for_time["current_world_node"] = _curr_node_cal
+    time_prompt_block = format_llm_time_context(
+        eff_cal_day,
+        eff_cal_min,
+        scen_key,
+        session=_sess_for_time,
+        calendar_date=_eff_cal_date,
+        weather_state=_eff_cal_weather,
+        is_indoor=_eff_cal_indoor,
+        transition_cue="",
+    )
 
     _hist_tail_pre = list(session.get("history") or [])[-1:] if isinstance(session, dict) else []
     _last_turn_summary = (
@@ -2016,4 +2112,8 @@ def _run_pre_turn_phase_impl(
         wp_block=wp_block,
         last_turn_summary=_last_turn_summary,
         precomputed_departure_bundle=_precomputed_dep_bundle,
+        calendar_transition_cue=_cal_transition_cue,
+        weather_epoch_key=_weather_epoch_key,
+        _pending_calendar_last_observed=_pending_cal_last_obs,
+        _pending_season_arrival_toast=_pending_season_toast,
     )

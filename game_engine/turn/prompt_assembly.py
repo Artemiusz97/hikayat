@@ -49,6 +49,8 @@ async def assemble_and_call_turn_llm(
     simultaneity_note = pre_state.simultaneity_note
     stage_info = pre_state.stage_info
     time_prompt_block = pre_state.time_prompt_block
+    calendar_transition_cue = str(getattr(pre_state, "calendar_transition_cue", "") or "").strip()
+    weather_epoch_key = str(getattr(pre_state, "weather_epoch_key", "") or "")
     world_bundle = pre_state.world_bundle
     wp_block = pre_state.wp_block
     _child_blocked_npcs = [
@@ -305,10 +307,18 @@ async def assemble_and_call_turn_llm(
         last_turn_summary=_last_turn_summary,
         enemy_names=epoch_enemy_names,
         enemies_str=enemies_str,
+        weather_epoch_key=weather_epoch_key,
+    )
+
+    cal_transition_note = (
+        f"[SEASONAL / WEATHER TRANSITION]: {calendar_transition_cue}\n\n"
+        if calendar_transition_cue
+        else ""
     )
 
     user_prompt = (
         f"{user_prompt_prefix}"
+        f"{cal_transition_note}"
         f"ACTIONS:\n{actions_text}\n{simultaneity_note}\n{directive_note}\n\n"
         f"{trimmed_dialogue}"
         f"{ambush_req_note}"

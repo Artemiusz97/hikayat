@@ -199,6 +199,7 @@ class TurnResponse(BaseModel):
     scene_title: str = ""
     next_narrative: str = ""
     cleaned_choices: List[Dict[str, Any]] = Field(default_factory=list)
+    season_arrival_toast: Optional[Dict[str, Any]] = None
 
 
 async def _await_uninterruptible(coro, *, reraise_cancel: bool = True):

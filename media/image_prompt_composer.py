@@ -34,6 +34,13 @@ from mechanics.characters.rosters.roster_tags import (
     normalize_age_group,
     resolve_record_age_group,
 )
+from mechanics.world.calendar import (
+    format_sdxl_calendar_weather_tags,
+    is_scene_sheltered_or_indoor,
+    normalize_season_length,
+    resolve_calendar_date,
+    resolve_current_weather,
+)
 
 logger = logging.getLogger("hikayat.image_composer")
 
@@ -697,7 +704,8 @@ def format_pose_tags(pose_dict: Dict[str, Any], location: str = "", focal_point:
 def format_time_lighting_tags(
     minute: Optional[int] = None,
     is_indoor: bool = True,
-    time_desc: str = ""
+    time_desc: str = "",
+    season: str = "spring",
 ) -> Tuple[str, str]:
     """
     Derives time-of-day and dynamic lighting tags from the 24-hour simulation clock.
@@ -732,7 +740,7 @@ def format_time_lighting_tags(
     phase_name = "Morning"
     if get_time_of_day_phase:
         try:
-            phase_name, _, _ = get_time_of_day_phase(safe_min)
+            phase_name, _, _ = get_time_of_day_phase(safe_min, season=season)
         except Exception:
             phase_name = "Morning"
     else:
@@ -1036,8 +1044,73 @@ def format_weather_and_atmosphere_tags(
     time_phase: str
 ) -> str:
     """Extracts weather, seasonal cues, and ambient atmospheric particles."""
+    sess_dict = session if isinstance(session, dict) else {}
+    out_dict = outcome if isinstance(outcome, dict) else {}
+    cal_state = (
+        sess_dict.get("calendar_state")
+        if isinstance(sess_dict.get("calendar_state"), dict)
+        else sess_dict.get("calendar_state_json")
+    )
+    cal_slen = normalize_season_length(sess_dict.get("season_length"))
+    realm_hud = sess_dict.get("realm_hud") if isinstance(sess_dict.get("realm_hud"), dict) else {}
+    realm_id = str(realm_hud.get("realm_id") or sess_dict.get("active_realm_id") or "").strip()
+    is_stasis = bool(
+        (realm_hud.get("time_scale") is not None and float(realm_hud.get("time_scale")) <= 0.0)
+        or (isinstance(sess_dict.get("calendar"), dict) and sess_dict["calendar"].get("is_temporal_stasis"))
+    )
+
+    if isinstance(sess_dict.get("weather"), dict) and isinstance(sess_dict["weather"].get("active"), dict):
+        eff_day_a = int(out_dict.get("current_day") or sess_dict.get("current_day") or 1)
+        cal_date_a = (
+            sess_dict["calendar"]
+            if isinstance(sess_dict.get("calendar"), dict)
+            else resolve_calendar_date(eff_day_a, season_length=cal_slen, calendar_state=cal_state)
+        )
+        sdxl_tags_a = format_sdxl_calendar_weather_tags(cal_date_a, sess_dict["weather"], is_indoor=is_indoor)
+        if sdxl_tags_a:
+            return sdxl_tags_a
+
+    has_auth_clock = (
+        sess_dict.get("current_day") is not None
+        or out_dict.get("current_day") is not None
+        or isinstance(sess_dict.get("calendar"), dict)
+        or bool(cal_state)
+    )
+    if has_auth_clock:
+        eff_day_b = int(
+            out_dict.get("current_day")
+            or sess_dict.get("current_day")
+            or (sess_dict.get("calendar") or {}).get("total_day")
+            or 1
+        )
+        raw_min_b = (
+            out_dict.get("current_minute")
+            if out_dict.get("current_minute") is not None
+            else sess_dict.get("current_minute")
+        )
+        eff_min_b = int(480 if raw_min_b is None else raw_min_b)
+        cal_date_b = (
+            sess_dict["calendar"]
+            if isinstance(sess_dict.get("calendar"), dict)
+            else resolve_calendar_date(eff_day_b, season_length=cal_slen, calendar_state=cal_state)
+        )
+        weather_state_b = resolve_current_weather(
+            int(sess_dict.get("id") or 0),
+            eff_day_b,
+            eff_min_b,
+            season_length=cal_slen,
+            calendar_state=cal_state,
+            scenario_key=str(sess_dict.get("scenario") or "fantasy"),
+            realm_id=realm_id,
+            is_temporal_stasis=is_stasis,
+            is_indoor=is_indoor,
+        )
+        sdxl_tags_b = format_sdxl_calendar_weather_tags(cal_date_b, weather_state_b, is_indoor=is_indoor)
+        if sdxl_tags_b:
+            return sdxl_tags_b
+
     tags: List[str] = []
-    text_corpus = f"{outcome.get('scene_title', '')} {outcome.get('narrative', '')} {session.get('weather', '')} {session.get('season', '')}".lower()
+    text_corpus = f"{out_dict.get('scene_title', '')} {out_dict.get('narrative', '')} {sess_dict.get('weather', '')} {sess_dict.get('season', '')}".lower()
 
     if "rain" in text_corpus:
         if is_indoor:
@@ -1191,25 +1264,79 @@ def compose_turn_image_prompt(
                 if isinstance(_anc, dict) and _anc.get("focal_point"):
                     focal_point = str(_anc["focal_point"])
                     break
-    scenery_archetype_tags, is_indoor = format_scenery_archetype_tags(
+    curr_nid_img = str(outcome.get("current_node_id") or session.get("current_node_id") or "").strip()
+    curr_node_img = session.get("current_world_node") if isinstance(session.get("current_world_node"), dict) else None
+    if curr_node_img is None and session_id and curr_nid_img:
+        try:
+            curr_node_img = db.get_world_node(int(session_id), curr_nid_img)
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            curr_node_img = None
+    realm_hud_img = session.get("realm_hud") if isinstance(session.get("realm_hud"), dict) else {}
+    realm_id_img = str(realm_hud_img.get("realm_id") or session.get("active_realm_id") or "").strip()
+
+    scenery_archetype_tags, heuristic_indoor = format_scenery_archetype_tags(
         location=location,
         scene_title=scene_title,
         scenario=scen_key
     )
+    if isinstance(curr_node_img, dict) and curr_node_img.get("is_enclosed") is not None:
+        try:
+            is_indoor = bool(int(curr_node_img["is_enclosed"]))
+        except (TypeError, ValueError):
+            is_indoor = bool(curr_node_img["is_enclosed"])
+    else:
+        is_indoor = bool(
+            heuristic_indoor
+            or is_scene_sheltered_or_indoor(
+                session,
+                current_node=curr_node_img,
+                location=location,
+                realm_id=realm_id_img,
+            )
+        )
 
     # 2. In-Game 24-Hour Clock & Lighting
-    curr_min = outcome.get("current_minute") or session.get("current_minute")
+    curr_min = (
+        outcome.get("current_minute")
+        if outcome.get("current_minute") is not None
+        else session.get("current_minute")
+    )
     time_desc = str(outcome.get("time_of_day") or session.get("time_of_day") or session.get("formatted_time") or "")
+    if isinstance(session.get("calendar"), dict) and session["calendar"].get("season"):
+        img_season = str(session["calendar"]["season"])
+    elif (
+        outcome.get("current_day") is not None
+        or session.get("current_day") is not None
+        or bool(session.get("calendar_state") or session.get("calendar_state_json"))
+    ):
+        eff_day_img = int(outcome.get("current_day") or session.get("current_day") or 1)
+        cal_state_img = (
+            session.get("calendar_state")
+            if isinstance(session.get("calendar_state"), dict)
+            else session.get("calendar_state_json")
+        )
+        img_season = str(
+            resolve_calendar_date(
+                eff_day_img,
+                season_length=normalize_season_length(session.get("season_length")),
+                calendar_state=cal_state_img,
+            ).get("season")
+            or "spring"
+        )
+    else:
+        img_season = str(session.get("season") or "spring")
     time_lighting_tags, time_phase = format_time_lighting_tags(
         minute=curr_min,
         is_indoor=is_indoor,
-        time_desc=time_desc
+        time_desc=time_desc,
+        season=img_season,
     )
 
     # 3. Active Room Props & Focal Anchors
     physical_state = outcome.get("_physical_state") or session.get("physical_state") or {}
     raw_props = outcome.get("props") or (physical_state.get("props") if isinstance(physical_state, dict) else None) or session.get("props")
-    curr_nid_img = str(outcome.get("current_node_id") or session.get("current_node_id") or "").strip()
     if not raw_props and (curr_nid_img or location):
         try:
             from mechanics.world.locations.seeds import get_detailed_node_props, get_room_contextual_props
@@ -1222,8 +1349,11 @@ def compose_turn_image_prompt(
     props_tags = format_props_tags(props_data=raw_props, focal_point=focal_point, max_props=3)
 
     # 4. Weather, Seasonal Particles & Atmospheric Dust
+    sess_for_weather = session
+    if isinstance(curr_node_img, dict) and not isinstance(session.get("current_world_node"), dict):
+        sess_for_weather = {**session, "current_world_node": curr_node_img}
     weather_tags = format_weather_and_atmosphere_tags(
-        session=session,
+        session=sess_for_weather,
         outcome=outcome,
         is_indoor=is_indoor,
         time_phase=time_phase
@@ -1608,10 +1738,29 @@ def compose_phone_media_prompt(
 
     curr_min = sess_dict.get("current_minute")
     time_desc = str(sess_dict.get("time_of_day") or sess_dict.get("formatted_time") or "")
+    if isinstance(sess_dict.get("calendar"), dict) and sess_dict["calendar"].get("season"):
+        phone_season = str(sess_dict["calendar"]["season"])
+    elif sess_dict.get("current_day") is not None:
+        phone_cal_state = (
+            sess_dict.get("calendar_state")
+            if isinstance(sess_dict.get("calendar_state"), dict)
+            else sess_dict.get("calendar_state_json")
+        )
+        phone_season = str(
+            resolve_calendar_date(
+                int(sess_dict["current_day"]),
+                season_length=normalize_season_length(sess_dict.get("season_length")),
+                calendar_state=phone_cal_state,
+            ).get("season")
+            or "spring"
+        )
+    else:
+        phone_season = str(sess_dict.get("season") or "spring")
     time_lighting_tags, _ = format_time_lighting_tags(
         minute=curr_min,
         is_indoor=False,
         time_desc=time_desc,
+        season=phone_season,
     )
     caption_cues = _sanitize_phone_caption_cues(caption)
     if is_child_contact:

@@ -39,6 +39,8 @@ async def run_post_turn_phase(
     _pre_turn_sleep_info = pre_state._pre_turn_sleep_info
     _pre_turn_time_info = pre_state._pre_turn_time_info
     _staged_domain_vitals = pre_state._staged_domain_vitals
+    _pending_calendar_last_observed = getattr(pre_state, "_pending_calendar_last_observed", None)
+    _pending_season_arrival_toast = getattr(pre_state, "_pending_season_arrival_toast", None)
     from game_engine.npcs.cast_planner import apply_cast_events
     from mechanics.combat import reconcile_combat_results
     from mechanics.system.time_engine import advance_time, apply_sleep_rest
@@ -1299,6 +1301,11 @@ async def run_post_turn_phase(
         # --- ATTACH ADVANCED IN-GAME TIME & DAY/NIGHT PROGRESSION ---
         if isinstance(cur_res, dict) and _staged_domain_vitals is not None:
             cur_res["_staged_domain_vitals"] = _staged_domain_vitals
+        if not is_retry:
+            if isinstance(cur_res, dict) and isinstance(_pending_calendar_last_observed, dict) and _pending_calendar_last_observed:
+                cur_res["_pending_calendar_last_observed"] = dict(_pending_calendar_last_observed)
+            if isinstance(cur_res, dict) and isinstance(_pending_season_arrival_toast, dict):
+                cur_res["_pending_season_arrival_toast"] = dict(_pending_season_arrival_toast)
         if not is_retry:
             if isinstance(cur_res, dict) and _staged_time_op is not None:
                 cur_res["_staged_time_op"] = _staged_time_op

@@ -92,6 +92,8 @@ async def start_adventure(
     show_percentages = user_settings.get("show_percentages", 1)
     language = user_settings.get("narration_language") or user_settings.get("language", "en")
     narration_language = language
+    from mechanics.world.calendar import normalize_season_length
+    season_length = normalize_season_length(user_settings.get("season_length"))
 
     raw_scen = scenario or (char.get("scenario") if isinstance(char, dict) else None)
     scenario_key = scenario_data.resolve_scenario_key(raw_scen)
@@ -256,6 +258,7 @@ async def start_adventure(
             show_enemy_hp=int(user_settings.get("show_enemy_hp", 1)),
             show_enemy_intent=int(user_settings.get("show_enemy_intent", 1)),
             is_public=1 if (is_public and eff_mode != "solo") else 0,
+            season_length=season_length,
         )
 
         await adb(db.add_session_member, session_id, canonical_id)

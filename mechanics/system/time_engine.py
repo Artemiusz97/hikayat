@@ -18,6 +18,14 @@ import re
 from typing import Dict, Any, List, Optional, Tuple
 
 import db
+from mechanics.world.calendar import (
+    format_calendar_weather_prompt_block,
+    get_seasonal_time_phase,
+    is_scene_sheltered_or_indoor,
+    normalize_season_length,
+    resolve_calendar_date,
+    resolve_current_weather,
+)
 
 log = logging.getLogger("hikayat.time_engine")
 
@@ -62,13 +70,13 @@ def format_clock(minute: int) -> str:
     return f"{hour:02d}:{rem_min:02d}"
 
 
-def get_time_of_day_phase(minute: int) -> Tuple[str, str, str]:
-    """Returns (phase_name, emoji, lighting_description) for the given minute."""
-    safe_min = int(minute or 0) % 1440
-    for start, end, name, emoji, lighting in TIME_PHASES:
-        if start <= safe_min <= end:
-            return name, emoji, lighting
-    return "Day", "☀️", "Ambient light"
+def get_time_of_day_phase(minute: int, season: str = "spring") -> Tuple[str, str, str]:
+    """Returns (phase_name, emoji, lighting_description) adjusted for the active season."""
+    try:
+        safe_min = int(0 if minute is None else minute) % 1440
+    except (TypeError, ValueError):
+        safe_min = 480
+    return get_seasonal_time_phase(safe_min, season=season)
 
 
 def get_day_of_week(current_day: int) -> str:
@@ -1340,22 +1348,39 @@ def format_llm_time_context(
     current_minute: int,
     scen_key: str = "fantasy",
     session: Optional[Dict[str, Any]] = None,
+    *,
+    calendar_date: Optional[Dict[str, Any]] = None,
+    weather_state: Optional[Dict[str, Any]] = None,
+    is_indoor: Optional[bool] = None,
+    transition_cue: str = "",
 ) -> str:
     """
-    Formats the time block and World Schedule state for injection into the game engine's user_prompt.
-    Provides clear context so the narrator renders accurate ambient lighting,
-    crowd levels, school/commercial operating hours, and schedule rules.
+    Formats the time block, seasonal calendar/weather state, and World Schedule state
+    for injection into the game engine's user_prompt.
     """
-    day_name = get_day_of_week(current_day)
+    sess_dict = session if isinstance(session, dict) else {}
+    cal_state = (
+        sess_dict.get("calendar_state")
+        if isinstance(sess_dict.get("calendar_state"), dict)
+        else sess_dict.get("calendar_state_json")
+    )
+    season_len = normalize_season_length(sess_dict.get("season_length"))
+    eff_cal = (
+        dict(calendar_date)
+        if isinstance(calendar_date, dict)
+        else resolve_calendar_date(current_day, season_length=season_len, calendar_state=cal_state)
+    )
+    season_key = str(eff_cal.get("season") or "spring")
+    day_name = str(eff_cal.get("weekday_name") or get_day_of_week(current_day))
     clock_str = format_clock(current_minute)
-    phase_name, emoji, lighting = get_time_of_day_phase(current_minute)
-    
+    phase_name, emoji, lighting = get_time_of_day_phase(current_minute, season=season_key)
+
     context_lines = [
         f"IN-GAME TIME & ENVIRONMENT:",
         f"- Current Time: {day_name} (Day {current_day}), {clock_str} [{phase_name} {emoji}]",
         f"- Atmosphere & Lighting: {lighting}.",
     ]
-    
+
     if is_sleep_time(current_minute, scen_key=scen_key):
         context_lines.append(
             f"- Late-Night Flavor: It is late evening / nighttime ({clock_str}). Most shops and facilities are closed, hallways/streets are quiet, and characters feel natural weariness if active."
@@ -1372,13 +1397,58 @@ def format_llm_time_context(
             current_day=current_day,
             current_minute=current_minute,
             session=session,
-            session_id=int((session or {}).get("id") or 0),
+            session_id=int(sess_dict.get("id") or 0),
         )
         context_lines.append(
             f"- Active World Schedule [{ws_state.get('day_type', 'weekday').capitalize()} — {ws_state.get('period_label', '')}]: {ws_state.get('narrative_directive', '')}"
         )
+    except (NameError, UnboundLocalError, ImportError):
+        raise
     except Exception:
         pass
+
+    realm_hud = sess_dict.get("realm_hud") if isinstance(sess_dict.get("realm_hud"), dict) else {}
+    realm_id = str(realm_hud.get("realm_id") or sess_dict.get("active_realm_id") or "").strip()
+    time_scale_val = realm_hud.get("time_scale")
+    is_stasis = False
+    if time_scale_val is not None:
+        try:
+            is_stasis = float(time_scale_val) <= 0.0
+        except (TypeError, ValueError):
+            is_stasis = False
+    eff_node = sess_dict.get("current_world_node") if isinstance(sess_dict.get("current_world_node"), dict) else None
+    eff_indoor = (
+        bool(is_indoor)
+        if is_indoor is not None
+        else is_scene_sheltered_or_indoor(
+            sess_dict,
+            current_node=eff_node,
+            location=str(sess_dict.get("current_location") or ""),
+            realm_id=realm_id,
+        )
+    )
+    if isinstance(weather_state, dict):
+        eff_weather = weather_state
+    else:
+        eff_weather = resolve_current_weather(
+            int(sess_dict.get("id") or 0),
+            int(current_day or 1),
+            int(0 if current_minute is None else current_minute),
+            season_length=int(eff_cal.get("season_length") or season_len),
+            calendar_state=cal_state,
+            scenario_key=str(scen_key or "fantasy"),
+            realm_id=realm_id,
+            is_temporal_stasis=is_stasis,
+            is_indoor=eff_indoor,
+        )
+    cal_block = format_calendar_weather_prompt_block(
+        eff_cal,
+        eff_weather,
+        is_indoor=eff_indoor,
+        transition_cue=transition_cue,
+    ).rstrip()
+    if cal_block:
+        context_lines.append(cal_block)
 
     return "\n".join(context_lines) + "\n"
 

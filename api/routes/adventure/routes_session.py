@@ -18,6 +18,16 @@ from fastapi.responses import JSONResponse, Response
 from db import adb
 from content.scenario_data import get_scenario_display_name
 from mechanics.system.text_bounds import MAX_ACTIVE_SESSION_SLOTS
+from mechanics.world.calendar import (
+    build_calendar_hud_payload,
+    build_weather_hud_payload,
+    build_year_calendar_overview,
+    is_scene_sheltered_or_indoor,
+    normalize_season_length,
+    resolve_calendar_date,
+    resolve_current_weather,
+)
+from mechanics.world.locations.realms import build_session_realm_summary
 from services.examine_service import invalidate_examine_cache
 from services.storybook_export import (
     build_epub_bytes,
@@ -884,3 +894,171 @@ async def delete_save(user_id: int, slot_name: str, request: Request = None):
     if not deleted:
         raise HTTPException(status_code=404, detail="Save slot not found")
     return {"success": True}
+
+
+@router.get("/api/adventure/{session_id}/calendar")
+async def get_session_calendar(
+    session_id: int,
+    user_id: Optional[int] = None,
+    year: Optional[int] = None,
+    request: Request = None,
+):
+    """Returns read-only 4-season calendar overview, 7-day weather, commitment, and world-event markers."""
+    await verify_session_participant(request, session_id, user_id)
+
+    def _load_calendar_overview() -> dict | None:
+        with db.ReadUnitOfWork():
+            sess = db.get_session_meta(session_id, include_world_node=True)
+            if not sess:
+                return None
+            curr_day = max(1, int(sess.get("current_day") or 1))
+            raw_min = sess.get("current_minute")
+            curr_min = int(480 if raw_min is None else raw_min) % 1440
+            slen = normalize_season_length(sess.get("season_length"))
+            cal_state = sess.get("calendar_state") if isinstance(sess.get("calendar_state"), dict) else {}
+            cal_date = resolve_calendar_date(curr_day, season_length=slen, calendar_state=cal_state)
+
+            realm_sum = build_session_realm_summary(session_id, sess.get("current_node_id"))
+            curr_r = realm_sum.get("current_realm") or {}
+            realm_id = str(curr_r.get("realm_id") or "")
+            realm_name = str(curr_r.get("name") or "")
+            ts_raw = curr_r.get("time_scale", 1.0)
+            try:
+                is_stasis = float(1.0 if ts_raw is None else ts_raw) <= 0.0
+            except (TypeError, ValueError):
+                is_stasis = False
+
+            target_year = max(1, min(9999, int(year))) if year is not None else int(cal_date["year"])
+            overview = build_year_calendar_overview(
+                target_year,
+                curr_day,
+                season_length=slen,
+                calendar_state=cal_state,
+            )
+            is_indoor = is_scene_sheltered_or_indoor(
+                sess,
+                current_node=sess.get("current_world_node") if isinstance(sess.get("current_world_node"), dict) else None,
+                location=str(sess.get("current_location") or ""),
+                realm_id=realm_id,
+            )
+            weather_state = resolve_current_weather(
+                int(session_id),
+                curr_day,
+                curr_min,
+                season_length=slen,
+                calendar_state=cal_state,
+                scenario_key=str(sess.get("scenario") or "fantasy"),
+                realm_id=realm_id,
+                is_temporal_stasis=is_stasis,
+                is_indoor=is_indoor,
+            )
+            cal_hud = build_calendar_hud_payload(
+                cal_date,
+                is_temporal_stasis=is_stasis,
+                realm_name=realm_name,
+                arrival_toast=None,
+            )
+            weather_hud = build_weather_hud_payload(weather_state, cal_date)
+
+            weather_by_day: dict[str, dict] = {}
+            active_w = weather_hud.get("active")
+            if isinstance(active_w, dict) and active_w:
+                weather_by_day[str(curr_day)] = {
+                    "total_day": curr_day,
+                    "day_offset": 0,
+                    "archetype": active_w.get("archetype"),
+                    "label": active_w.get("label"),
+                    "short_label": active_w.get("short_label"),
+                    "icon_key": active_w.get("icon_key"),
+                    "particle_kind": active_w.get("particle_kind"),
+                    "feel_label": active_w.get("feel_label"),
+                    "temp_c": active_w.get("temp_c"),
+                    "show_temp_c": bool(active_w.get("show_temp_c")),
+                }
+            for fc in weather_hud.get("forecast_7d") or []:
+                if isinstance(fc, dict) and fc.get("total_day") is not None:
+                    weather_by_day[str(int(fc["total_day"]))] = dict(fc)
+
+            commitments_by_day: dict[str, list[dict]] = {}
+            active_statuses = {"active", "pending", "approaching", "arrived", "in_progress"}
+            for cm in db.get_all_session_commitments(session_id) or []:
+                if not isinstance(cm, dict):
+                    continue
+                st = str(cm.get("status") or "").strip().lower()
+                if st not in active_statuses:
+                    continue
+                try:
+                    s_day = max(1, int(cm.get("scheduled_day") or 1))
+                except (TypeError, ValueError):
+                    s_day = 1
+                commitments_by_day.setdefault(str(s_day), []).append(
+                    {
+                        "id": cm.get("id"),
+                        "commitment_key": str(cm.get("commitment_key") or ""),
+                        "commitment_type": str(cm.get("commitment_type") or "rendezvous"),
+                        "target_entity": str(cm.get("target_entity") or ""),
+                        "target_location": str(cm.get("target_location") or ""),
+                        "scheduled_day": s_day,
+                        "start_minute": cm.get("start_minute"),
+                        "end_minute": cm.get("end_minute"),
+                        "status": st,
+                        "title": str(cm.get("title") or cm.get("description") or ""),
+                    }
+                )
+
+            events_by_day: dict[str, list[dict]] = {}
+            we_snap = db.get_world_events_snapshot(session_id) or {}
+            visible_events = [
+                *(we_snap.get("active_macro_events") or []),
+                *(we_snap.get("active_minor_events") or []),
+                *(we_snap.get("discovered_rumors") or []),
+            ]
+            seen_day_keys: dict[str, set[str]] = {}
+            for ev in visible_events:
+                if not isinstance(ev, dict):
+                    continue
+                ev_key = str(ev.get("event_key") or ev.get("id") or "")
+                ev_summary = {
+                    "event_key": ev_key,
+                    "entity_type": str(ev.get("entity_type") or ""),
+                    "event_subtype": str(ev.get("event_subtype") or ""),
+                    "title": str(ev.get("title") or ""),
+                    "location_name": str(ev.get("location_name") or ""),
+                    "status": str(ev.get("status") or "active"),
+                    "expires_day": ev.get("expires_day"),
+                }
+                target_days = {str(curr_day)}
+                if ev.get("expires_day") is not None:
+                    try:
+                        exp_d = max(1, int(ev["expires_day"]))
+                        target_days.add(str(exp_d))
+                    except (TypeError, ValueError):
+                        pass
+                for dk in target_days:
+                    dset = seen_day_keys.setdefault(dk, set())
+                    if ev_key and ev_key in dset:
+                        continue
+                    if ev_key:
+                        dset.add(ev_key)
+                    events_by_day.setdefault(dk, []).append(dict(ev_summary))
+
+            return {
+                "session_id": int(session_id),
+                "year": int(overview["year"]),
+                "season_length": int(overview["season_length"]),
+                "days_per_year": int(overview["days_per_year"]),
+                "today": overview["today"],
+                "seasons": overview["seasons"],
+                "calendar": cal_hud,
+                "weather": weather_hud,
+                "weather_by_day": weather_by_day,
+                "commitments_by_day": commitments_by_day,
+                "events_by_day": events_by_day,
+                "is_temporal_stasis": bool(is_stasis),
+                "realm_name": realm_name,
+            }
+
+    payload = await adb(_load_calendar_overview)
+    if payload is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return payload

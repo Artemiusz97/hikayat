@@ -769,6 +769,12 @@ async def _resolve_action_inner(
             "pre_turn": {
                 "pre_turn_count": pt_count_val,
                 "current_chapter": int(sess_obj.get("current_chapter") or 1),
+                "current_day": int(sess_obj.get("current_day") or 1),
+                "current_minute": int(480 if sess_obj.get("current_minute") is None else sess_obj.get("current_minute")),
+                "season_length": int(sess_obj.get("season_length") or 14),
+                "calendar_state": copy.deepcopy(
+                    sess_obj.get("calendar_state") if isinstance(sess_obj.get("calendar_state"), dict) else {}
+                ),
                 "in_boss_combat": bool(pt_in_boss_pre),
                 "active_realm_id": str(sess_obj.get("active_realm_id") or "").strip(),
                 "autosave_periodic": bool(autosave_periodic),
@@ -1147,6 +1153,14 @@ async def _resolve_action_inner(
             session["focal_point"] = snapshot["pre_turn"].get("focal_point", "")
             session["scene_stage_state"] = copy.deepcopy(snapshot["pre_turn"].get("scene_stage_state") or {})
             session["etiquette_strikes"] = copy.deepcopy(snapshot["pre_turn"].get("etiquette_strikes") or {})
+            if snapshot["pre_turn"].get("current_day") is not None:
+                session["current_day"] = int(snapshot["pre_turn"]["current_day"])
+            if snapshot["pre_turn"].get("current_minute") is not None:
+                session["current_minute"] = int(snapshot["pre_turn"]["current_minute"])
+            if snapshot["pre_turn"].get("season_length") is not None:
+                session["season_length"] = int(snapshot["pre_turn"]["season_length"])
+            if isinstance(snapshot["pre_turn"].get("calendar_state"), dict):
+                session["calendar_state"] = copy.deepcopy(snapshot["pre_turn"]["calendar_state"])
             # Transient etiquette / forced-exit state staged by pre_turn must not survive a failed turn.
             session.pop("_etiquette_breach_turn", None)
             session.pop("_pre_turn_social_res", None)
@@ -1176,6 +1190,10 @@ async def _resolve_action_inner(
 
         rollback_kwargs: Dict[str, Any] = {
             "turn_count": pre_turn_count_val,
+            "current_day": int(snapshot["pre_turn"].get("current_day") or 1),
+            "current_minute": int(480 if snapshot["pre_turn"].get("current_minute") is None else snapshot["pre_turn"].get("current_minute")),
+            "season_length": int(snapshot["pre_turn"].get("season_length") or 14),
+            "calendar_state": copy.deepcopy(snapshot["pre_turn"].get("calendar_state") or {}),
             "history_json": json.dumps(pre_turn_history_snapshot, default=str),
             "current_location": snapshot["pre_turn"].get("location", ""),
             "current_node_id": snapshot["pre_turn"].get("current_node_id", ""),
@@ -1298,6 +1316,7 @@ async def _resolve_action_inner(
 
     from mechanics.world.events import build_client_world_pulse_payload as _build_wp_payload
     _hook_result: List[Any] = [None]
+    _season_toast_holder: List[Optional[Dict[str, Any]]] = [None]
 
     def _apply_and_finalize_core(
         outcome: Any,
@@ -2004,6 +2023,9 @@ async def _resolve_action_inner(
         dyn_limit = 12 if has_dialogue else 4
         built_hist = game_engine.push_history(raw_hist_pre, history_entry, limit=dyn_limit)
         _epoch_to_save = outcome.pop("_prompt_epoch", None) if isinstance(outcome, dict) else None
+        _pending_cal_obs = outcome.pop("_pending_calendar_last_observed", None) if isinstance(outcome, dict) else None
+        _pending_toast_raw = outcome.pop("_pending_season_arrival_toast", None) if isinstance(outcome, dict) else None
+        _season_toast_holder[0] = dict(_pending_toast_raw) if isinstance(_pending_toast_raw, dict) else None
 
         if isinstance(f_sess, dict):
             f_sess["history"] = built_hist
@@ -2069,6 +2091,20 @@ async def _resolve_action_inner(
         final_sess_fields: Dict[str, Any] = dict(_merged_sess_kwargs)
         final_sess_fields["history_json"] = json.dumps(built_hist, default=str)
         final_sess_fields["turn_count"] = target_turn
+        if isinstance(_pending_cal_obs, dict) and _pending_cal_obs:
+            base_cal_state = (
+                dict(f_sess.get("calendar_state") or {})
+                if isinstance(f_sess, dict) and isinstance(f_sess.get("calendar_state"), dict)
+                else (
+                    dict(session.get("calendar_state") or {})
+                    if isinstance(session, dict) and isinstance(session.get("calendar_state"), dict)
+                    else {}
+                )
+            )
+            base_cal_state["last_observed"] = dict(_pending_cal_obs)
+            final_sess_fields["calendar_state"] = base_cal_state
+            if isinstance(f_sess, dict):
+                f_sess["calendar_state"] = base_cal_state
         combined_final_extra = {**_merged_sess_extra, **final_extra}
         if combined_final_extra:
             final_sess_fields["extra"] = combined_final_extra
@@ -2428,6 +2464,7 @@ async def _resolve_action_inner(
         scene_title=scene_title,
         next_narrative=next_narrative,
         cleaned_choices=cleaned_choices,
+        season_arrival_toast=_season_toast_holder[0],
     )
 
 
@@ -2615,4 +2652,5 @@ async def retry_narration(
         scene_title=scene_title,
         next_narrative=next_narrative,
         cleaned_choices=cleaned_choices,
+        season_arrival_toast=None,
     )

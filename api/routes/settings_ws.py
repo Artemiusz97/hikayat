@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect, Query
 from ..security import verify_debug_access, verify_session_participant, verify_user_access
@@ -14,6 +15,13 @@ from db import adb
 import llm_client
 from mechanics.combat.enemies import generate_scenario_enemy
 from mechanics.system.text_bounds import PARTY_CHAT_MAX
+from mechanics.world.calendar import (
+    SEASONS,
+    WEATHER_ARCHETYPES,
+    compute_day_for_calendar_date,
+    normalize_season_length,
+    resolve_calendar_date,
+)
 from ..deps import (
     logger,
     manager,
@@ -71,9 +79,19 @@ async def save_settings(user_id: int, req: SettingsUpdateRequest, request: Reque
         show_enemy_hp=req.show_enemy_hp,
         show_enemy_intent=req.show_enemy_intent,
         image_model=req.image_model,
+        season_length=req.season_length,
     )
     settings = await adb(db.get_user_settings, user_id)
-    return {"success": True, "settings": settings}
+    resp: dict[str, Any] = {"success": True, "settings": settings}
+    if req.season_length is not None:
+        active_sid = await adb(db.get_active_session_id_for_user, user_id)
+        if active_sid:
+            active_sess = await adb(db.get_session, active_sid)
+            if isinstance(active_sess, dict):
+                resp["session"] = await adb(
+                    enrich_session_for_client, dict(active_sess), user_id, read_only=True
+                )
+    return resp
 
 
 @router.get("/api/debug/{user_id}")
@@ -141,6 +159,124 @@ async def save_debug_settings(user_id: int, req: DebugUpdateRequest, request: Re
                 extra_payload["enemy_spawned"] = enemy
                 extra_payload["nearby_enemies"] = enemies
                 extra_payload["session"] = updated_session
+    elif req.action in ("set_calendar_date", "set_weather_override", "reset_weather_override"):
+        debug_sid = req.session_id or await adb(db.get_active_session_id_for_user, user_id)
+        if not debug_sid:
+            raise HTTPException(status_code=404, detail="No active session found")
+        if req.session_id is None:
+            await verify_session_participant(request, debug_sid, user_id)
+
+        if req.action == "set_calendar_date":
+            if req.target_year is not None and int(req.target_year) < 1:
+                raise HTTPException(status_code=400, detail="target_year must be >= 1")
+            target_season_clean: str | None = None
+            if req.target_season is not None:
+                target_season_clean = str(req.target_season).strip().lower()
+                if target_season_clean not in SEASONS:
+                    raise HTTPException(status_code=400, detail=f"Invalid target_season: {req.target_season}")
+
+            def _apply_set_calendar_date() -> dict:
+                with db.UnitOfWork():
+                    sess = db.get_session(debug_sid)
+                    if not sess:
+                        raise LookupError("Session not found")
+                    slen = normalize_season_length(sess.get("season_length"))
+                    curr_day = max(1, int(sess.get("current_day") or 1))
+                    cal_state = dict(sess.get("calendar_state") or {})
+                    curr_date = resolve_calendar_date(curr_day, season_length=slen, calendar_state=cal_state)
+
+                    eff_year = int(req.target_year) if req.target_year is not None else int(curr_date["year"])
+                    eff_season_idx = (
+                        SEASONS.index(target_season_clean)
+                        if target_season_clean is not None
+                        else int(curr_date["season_index"])
+                    )
+                    if req.target_day_of_season is not None:
+                        eff_dos = int(req.target_day_of_season)
+                        if not (1 <= eff_dos <= slen):
+                            raise ValueError(f"target_day_of_season must be between 1 and {slen}")
+                    else:
+                        eff_dos = min(slen, int(curr_date["day_of_season"]))
+
+                    target_day = compute_day_for_calendar_date(
+                        eff_year,
+                        eff_season_idx,
+                        eff_dos,
+                        curr_day,
+                        season_length=slen,
+                        calendar_state=cal_state,
+                    )
+                    resolved_target = resolve_calendar_date(
+                        target_day,
+                        season_length=slen,
+                        calendar_state=cal_state,
+                    )
+                    if (
+                        int(resolved_target["year"]),
+                        int(resolved_target["season_index"]),
+                        int(resolved_target["day_of_season"]),
+                    ) != (eff_year, eff_season_idx, eff_dos):
+                        cal_state["anchor"] = {
+                            "anchor_day": target_day,
+                            "year": eff_year,
+                            "season_index": eff_season_idx,
+                            "day_of_season": eff_dos,
+                        }
+                    cal_state.pop("last_observed", None)
+                    db.update_session(debug_sid, current_day=target_day, calendar_state=cal_state)
+                    fresh = db.get_session(debug_sid)
+                    return dict(fresh) if isinstance(fresh, dict) else {}
+
+            try:
+                updated_raw = await adb(_apply_set_calendar_date)
+            except LookupError as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        elif req.action == "set_weather_override":
+            w_ov = str(req.weather_override or "").strip().lower()
+            if w_ov not in WEATHER_ARCHETYPES:
+                raise HTTPException(status_code=400, detail=f"Invalid weather_override: {req.weather_override}")
+
+            def _apply_set_weather() -> dict:
+                with db.UnitOfWork():
+                    sess = db.get_session(debug_sid)
+                    if not sess:
+                        raise LookupError("Session not found")
+                    cal_state = dict(sess.get("calendar_state") or {})
+                    cal_state["weather_override"] = w_ov
+                    db.update_session(debug_sid, calendar_state=cal_state)
+                    fresh = db.get_session(debug_sid)
+                    return dict(fresh) if isinstance(fresh, dict) else {}
+
+            try:
+                updated_raw = await adb(_apply_set_weather)
+            except LookupError as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+        else:
+
+            def _apply_reset_weather() -> dict:
+                with db.UnitOfWork():
+                    sess = db.get_session(debug_sid)
+                    if not sess:
+                        raise LookupError("Session not found")
+                    cal_state = dict(sess.get("calendar_state") or {})
+                    cal_state.pop("weather_override", None)
+                    db.update_session(debug_sid, calendar_state=cal_state)
+                    fresh = db.get_session(debug_sid)
+                    return dict(fresh) if isinstance(fresh, dict) else {}
+
+            try:
+                updated_raw = await adb(_apply_reset_weather)
+            except LookupError as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+        invalidate_examine_cache(debug_sid)
+        updated_session = await adb(enrich_session_for_client, updated_raw, user_id, read_only=True)
+        extra_payload["session"] = updated_session
+
     elif req.action == "reset_all":
         await adb(db.apply_stat_mode, user_id, "off")
         await adb(
@@ -150,6 +286,30 @@ async def save_debug_settings(user_id: int, req: DebugUpdateRequest, request: Re
             debug_check_mode="off",
             debug_reveal_all_info=0,
         )
+        debug_sid = req.session_id or await adb(db.get_active_session_id_for_user, user_id)
+        if debug_sid:
+            if req.session_id is None:
+                await verify_session_participant(request, debug_sid, user_id)
+
+            def _reset_session_weather_override() -> dict | None:
+                with db.UnitOfWork():
+                    sess = db.get_session(debug_sid)
+                    if not sess:
+                        return None
+                    cal_state = dict(sess.get("calendar_state") or {})
+                    if "weather_override" in cal_state:
+                        cal_state.pop("weather_override", None)
+                        db.update_session(debug_sid, calendar_state=cal_state)
+                        fresh = db.get_session(debug_sid)
+                        return dict(fresh) if isinstance(fresh, dict) else None
+                    return None
+
+            reset_sess_raw = await adb(_reset_session_weather_override)
+            if isinstance(reset_sess_raw, dict):
+                invalidate_examine_cache(debug_sid)
+                extra_payload["session"] = await adb(
+                    enrich_session_for_client, reset_sess_raw, user_id, read_only=True
+                )
 
     if req.debug_reveal_all_info is not None or req.action == "reset_all":
         if debug_sid is None:

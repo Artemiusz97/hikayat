@@ -72,7 +72,8 @@ CREATE TABLE IF NOT EXISTS user_settings (
     debug_reveal_all_info INTEGER DEFAULT 0, -- 0 | 1 (reveal all predetermined info & history)
     language            TEXT DEFAULT 'en',
     ui_language         TEXT DEFAULT 'en',
-    narration_language  TEXT DEFAULT 'en'
+    narration_language  TEXT DEFAULT 'en',
+    season_length       INTEGER DEFAULT 14
 );
 
 CREATE TABLE IF NOT EXISTS users (
@@ -155,7 +156,9 @@ CREATE TABLE IF NOT EXISTS sessions (
     turn_count INTEGER NOT NULL DEFAULT 0,
     last_digested_turn INTEGER NOT NULL DEFAULT 0,
     invite_code         TEXT DEFAULT '',
-    is_public           INTEGER DEFAULT 0
+    is_public           INTEGER DEFAULT 0,
+    season_length       INTEGER DEFAULT 14,
+    calendar_state_json TEXT DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_invite_code ON sessions(invite_code);
 
