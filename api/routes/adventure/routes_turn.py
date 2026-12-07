@@ -338,6 +338,14 @@ async def _execute_action_locked_impl(
         if isinstance(fresh_session, dict):
             fresh_session["in_flight_turn"] = None
 
+    arrival_toast = (
+        dict(turn_response.season_arrival_toast)
+        if isinstance(getattr(turn_response, "season_arrival_toast", None), dict)
+        else None
+    )
+    if arrival_toast and isinstance(fresh_session, dict) and isinstance(fresh_session.get("calendar"), dict):
+        fresh_session["calendar"] = {**fresh_session["calendar"], "arrival_toast": dict(arrival_toast)}
+
     msg_type = "STREAM_END" if is_started_fn() else "NEW_SCENE"
     with phase_timer.measure("ws_broadcast_ms"):
         await manager.broadcast(req.session_id, {
@@ -347,6 +355,7 @@ async def _execute_action_locked_impl(
             "xp_gained": turn_response.xp_gained,
             "levels_gained": turn_response.levels_gained,
             "sync_timestamp": time.time(),
+            **({"season_arrival_toast": arrival_toast} if arrival_toast else {}),
             **({"turn_id": _turn_id} if _turn_id else {}),
         })
 
@@ -370,7 +379,8 @@ async def _execute_action_locked_impl(
         "session": fresh_session,
         "action": safe_action,
         "xp_gained": turn_response.xp_gained,
-        "levels_gained": turn_response.levels_gained
+        "levels_gained": turn_response.levels_gained,
+        **({"season_arrival_toast": arrival_toast} if arrival_toast else {}),
     }
 
 

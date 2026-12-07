@@ -10,6 +10,13 @@ legitimate roleplay prose and multi-paragraph custom scenario/class descriptions
 import re
 from typing import Optional
 
+from mechanics.system.text_bounds import (
+    CLASS_DESC_MAX,
+    HERO_NAME_MAX,
+    PLAYER_ACTION_MAX,
+    PLAYER_DM_MAX,
+)
+
 _ENVELOPE_BLOCK_RE = re.compile(
     r"\[(?:ITEM_JSON|GEAR_JSON|SPELLBOOK_JSON)\b[^\]]*\].*?\[/\s*(?:ITEM_JSON|GEAR_JSON|SPELLBOOK_JSON)\s*\]",
     re.IGNORECASE | re.DOTALL,
@@ -65,7 +72,7 @@ def _strip_reserved_tokens(text: str) -> str:
     return cleaned
 
 
-def sanitize_character_name(raw: Optional[str], max_len: int = 60, fallback: str = "") -> str:
+def sanitize_character_name(raw: Optional[str], max_len: int = HERO_NAME_MAX, fallback: str = "") -> str:
     """Single-line character/actor name sanitizer (strips brackets, angle tags, newlines, and excess length)."""
     cleaned = _strip_reserved_tokens(raw or "")
     cleaned = re.sub(r"[\[\]<>\"'`\r\n\t]+", " ", cleaned)
@@ -75,7 +82,7 @@ def sanitize_character_name(raw: Optional[str], max_len: int = 60, fallback: str
     return cleaned if cleaned else fallback
 
 
-def sanitize_prompt_lore(raw: Optional[str], max_len: int = 2000) -> str:
+def sanitize_prompt_lore(raw: Optional[str], max_len: int = CLASS_DESC_MAX) -> str:
     """Multi-paragraph custom class/race/scenario lore sanitizer preserving natural paragraph breaks."""
     cleaned = str(raw or "").replace("\r\n", "\n").replace("\r", "\n")
     cleaned = _strip_reserved_tokens(cleaned)
@@ -87,7 +94,7 @@ def sanitize_prompt_lore(raw: Optional[str], max_len: int = 2000) -> str:
     return cleaned
 
 
-def wrap_custom_lore(raw: Optional[str], max_len: int = 2000) -> str:
+def wrap_custom_lore(raw: Optional[str], max_len: int = CLASS_DESC_MAX) -> str:
     """Sanitizes custom lore and wraps it inside <custom_lore>...</custom_lore> if non-empty."""
     cleaned = sanitize_prompt_lore(raw, max_len=max_len)
     if not cleaned:
@@ -95,7 +102,7 @@ def wrap_custom_lore(raw: Optional[str], max_len: int = 2000) -> str:
     return f"<custom_lore>{cleaned}</custom_lore>"
 
 
-def fence_player_action(raw: Optional[str], max_len: int = 400) -> str:
+def fence_player_action(raw: Optional[str], max_len: int = PLAYER_ACTION_MAX) -> str:
     """Single-line XML fence for player action labels entering turn/classification prompts."""
     cleaned = _strip_reserved_tokens(raw or "")
     cleaned = _OUTCOME_SPOOF_RE.sub("->", cleaned)
@@ -106,7 +113,7 @@ def fence_player_action(raw: Optional[str], max_len: int = 400) -> str:
     return f"<player_action>{cleaned}</player_action>"
 
 
-def fence_player_message(raw: Optional[str], max_len: int = 500) -> str:
+def fence_player_message(raw: Optional[str], max_len: int = PLAYER_DM_MAX) -> str:
     """Single-line XML fence for player phone/SMS text messages entering side-channel prompts."""
     cleaned = _strip_reserved_tokens(raw or "")
     cleaned = re.sub(r"[\r\n\t<>]+", " ", cleaned)

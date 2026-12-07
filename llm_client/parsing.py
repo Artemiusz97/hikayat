@@ -25,6 +25,10 @@ _UNCLOSED_OPEN_THINK_TO_FENCE_RE = re.compile(
     r"(?:<(?:think|thinking|thought)>|<\|thought\|>).*?(?=```|(?:^|\n)\s*(?:#{1,4}\s*|\*\*|\[)?@@\s*(?:TITLE|OUTCOME(?:_NARRATIVE)?|NEXT(?:_NARRATIVE)?)\b|\n\s*\{\s*\")",
     re.DOTALL | re.IGNORECASE,
 )
+_UNCLOSED_OPEN_THINK_TO_END_RE = re.compile(
+    r"(?:<(?:think|thinking|thought)>|<\|thought\|>).*$",
+    re.DOTALL | re.IGNORECASE,
+)
 
 _CHOICE_ONLY_KEYS = frozenset(
     {
@@ -94,7 +98,12 @@ def _find_balanced_json_blocks(text: str) -> list[str]:
     return blocks
 
 
-def _strip_reasoning_blocks(raw_text: str, *, preserve_trailing: bool = False) -> str:
+def _strip_reasoning_blocks(
+    raw_text: str,
+    *,
+    preserve_trailing: bool = False,
+    strip_unclosed: bool = False,
+) -> str:
     """Remove matched, orphaned, or truncated reasoning/thought tag blocks before JSON or Sentinel parsing."""
     trim = (lambda s: s.lstrip()) if preserve_trailing else (lambda s: s.strip())
     cleaned = trim(_THINK_TAG_RE.sub("", raw_text or ""))
@@ -112,6 +121,8 @@ def _strip_reasoning_blocks(raw_text: str, *, preserve_trailing: bool = False) -
     if close_m:
         cleaned = trim(cleaned[close_m.end() :])
     cleaned = trim(_UNCLOSED_OPEN_THINK_TO_FENCE_RE.sub("", cleaned))
+    if strip_unclosed:
+        cleaned = trim(_UNCLOSED_OPEN_THINK_TO_END_RE.sub("", cleaned))
     return cleaned if cleaned.strip() else ""
 
 

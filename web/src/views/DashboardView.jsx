@@ -29,6 +29,7 @@ import {
 } from '../components/Modals/MainMenuSubModals';
 import { useSettings } from '../hooks/useSettings';
 import { isValidSessionId } from '../utils/session';
+import { ROSTER_LIMITS } from '../constants/inputBounds';
 
 const SettingsModal = lazy(() => import('../components/Modals/SettingsModal'));
 const CharacterCreatorModal = lazy(() => import('../components/Modals/CharacterCreatorModal'));
@@ -79,6 +80,7 @@ const DashboardView = ({
   clearSessionNotice = null,
   onOpenOfflineReader = null,
   onSessionLoaded,
+  onSessionUpdated = null,
 }) => {
   const { t, i18n } = useTranslation();
   const activeUiLang = (i18n.resolvedLanguage || i18n.language || 'en').slice(0, 2);
@@ -388,7 +390,7 @@ const DashboardView = ({
     }
   };
 
-  const slots = Array.from({ length: 6 }, (_, idx) => {
+  const slots = Array.from({ length: ROSTER_LIMITS.MAX_ACTIVE_SESSION_SLOTS }, (_, idx) => {
     const slotNum = idx + 1;
     let found = (characterSessions || []).find(
       (s) => Number(s.slot) === slotNum
@@ -402,7 +404,7 @@ const DashboardView = ({
         String(activeSession.character_id) === String(character.id)) &&
       (Number(activeSession.slot) === slotNum ||
         (slotNum === 1 &&
-          !(Number(activeSession.slot) >= 1 && Number(activeSession.slot) <= 6) &&
+          !(Number(activeSession.slot) >= 1 && Number(activeSession.slot) <= ROSTER_LIMITS.MAX_ACTIVE_SESSION_SLOTS) &&
           !characterSessions.some((s) => s.id === activeSession.id)))
     ) {
       found = activeSession;
@@ -414,7 +416,7 @@ const DashboardView = ({
   });
 
   const unassigned = (characterSessions || []).filter(
-    (s) => !s.slot || s.slot < 1 || s.slot > 6
+    (s) => !s.slot || s.slot < 1 || s.slot > ROSTER_LIMITS.MAX_ACTIVE_SESSION_SLOTS
   );
   if (unassigned.length > 0) {
     let uIdx = 0;
@@ -714,7 +716,7 @@ const DashboardView = ({
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
               <span className="hk-chip tabular-nums">
-                {activeSlots.length}/6
+                {activeSlots.length}/{ROSTER_LIMITS.MAX_ACTIVE_SESSION_SLOTS}
               </span>
               {saves.length > 0 && (
                 <span className="hk-chip hk-chip-accent tabular-nums">
@@ -735,7 +737,7 @@ const DashboardView = ({
               </span>
             </div>
             <span className="hk-chip tabular-nums shrink-0">
-              {characters.length}/6
+              {characters.length}/{ROSTER_LIMITS.MAX_CHARACTERS_PER_USER}
             </span>
           </MotionButton>
 
@@ -872,6 +874,12 @@ const DashboardView = ({
           character={character}
           initialTab={settingsInitialTab}
           authActions={authActions}
+          onSessionUpdated={(nextSess) => {
+            if (typeof onSessionUpdated === 'function') {
+              onSessionUpdated(nextSess);
+            }
+            fetchCharacterSessions();
+          }}
         />
       </LazyMount>
 

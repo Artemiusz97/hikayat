@@ -605,7 +605,7 @@ def _build_hybrid_turn_choices_impl(
     )
 
     if in_active_intimate_turn:
-        intimate_out = _sanitize_choice_labels(cleaned[:5])
+        intimate_out = _sanitize_choice_labels(cleaned[:8])
         for _ic in intimate_out:
             if isinstance(_ic, dict):
                 _ic["_intimate_scene_choice"] = True
@@ -746,7 +746,7 @@ def _build_hybrid_turn_choices_impl(
         merged_choices = pin_dialogue_exit_last(
             merged_choices,
             new_partners,
-            max_total=8,
+            max_total=12,
         )
 
     merged_choices = order_choices_canonically(

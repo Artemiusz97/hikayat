@@ -22,10 +22,19 @@ import AnalogClockDial from './AnalogClockDial';
 import { useUiPreferences } from '../../theme/UiPreferencesProvider';
 import {
   formatClockTime,
-  getDayOfWeekLabel,
   getTimeOfDayPhaseInfo,
   normalizeMinute,
 } from '../../utils/timeFormat';
+import {
+  formatSeasonDate,
+  formatWeatherLabel,
+  formatWeatherTemp,
+  getCalendarWeekdayLabel,
+  getWeatherIconMeta,
+  offsetCalendarDate,
+  resolveArrivalWeather,
+  resolveClientCalendarDate,
+} from '../../utils/calendarFormat';
 
 const MIN_SKIP_MINUTES = 15;
 const MAX_SKIP_MINUTES = 1440;
@@ -167,13 +176,24 @@ const TimeSkipModal = ({
   const targetDayOffset = Math.floor((currentNormMinute + mortalElapsedMinutes) / 1440);
   const targetDay = currentDay + targetDayOffset;
 
+  const currentCal = useMemo(() => resolveClientCalendarDate(session), [session]);
+  const targetCal = useMemo(
+    () => offsetCalendarDate(currentCal, targetDayOffset),
+    [currentCal, targetDayOffset]
+  );
+  const targetSeasonDateLabel = formatSeasonDate(targetCal, t, { short: true });
+  const arrivalWeather = useMemo(
+    () => (isTemporalStasis ? null : resolveArrivalWeather(session, targetDayOffset, targetMinute)),
+    [isTemporalStasis, session, targetDayOffset, targetMinute]
+  );
+
   const currentTimeStr = formatClockTime(currentMinute, clockFormat);
   const targetTimeStr = formatClockTime(targetMinute, clockFormat);
   const targetTimePromptStr = formatClockTime(targetMinute, '24h');
-  const currentDayLabel = getDayOfWeekLabel(currentDay, t);
-  const targetDayLabel = getDayOfWeekLabel(targetDay, t);
-  const currentPhase = getTimeOfDayPhaseInfo(currentMinute, t);
-  const targetPhase = getTimeOfDayPhaseInfo(targetMinute, t);
+  const currentDayLabel = getCalendarWeekdayLabel(currentCal, t);
+  const targetDayLabel = getCalendarWeekdayLabel(targetCal, t);
+  const currentPhase = getTimeOfDayPhaseInfo(currentMinute, t, currentCal.season);
+  const targetPhase = getTimeOfDayPhaseInfo(targetMinute, t, targetCal.season);
   const CurrentPhaseIcon = currentPhase.Icon;
   const TargetPhaseIcon = targetPhase.Icon;
   const compactDuration = formatCompactDuration(skipMinutes);
@@ -446,6 +466,11 @@ const TimeSkipModal = ({
             <div className="min-w-0 text-right space-y-0.5">
               <div className="text-[11px] text-gray-300 flex items-center justify-end gap-1.5">
                 <span className="truncate">{targetDayLabel}</span>
+                {session?.calendar?.season && (
+                  <span className="text-[10px] text-gray-400 tabular-nums shrink-0">
+                    ({targetSeasonDateLabel})
+                  </span>
+                )}
                 {targetDayOffset > 0 && (
                   <span className="text-[10px] font-semibold px-1.5 py-px rounded-full bg-fantasy-accent/15 text-fantasy-accent tabular-nums shrink-0">
                     +{targetDayOffset}d
@@ -485,6 +510,36 @@ const TimeSkipModal = ({
             </div>
           )}
         </div>
+
+        {/* Arrival Weather Preview */}
+        {arrivalWeather && (() => {
+          const wMeta = getWeatherIconMeta(arrivalWeather);
+          const WIcon = wMeta.Icon;
+          const tempText = formatWeatherTemp(arrivalWeather, t);
+          return (
+            <div
+              data-testid="timeskip-arrival-weather"
+              className="rounded-xl px-3 py-2 border border-fantasy-border/35 bg-black/25 text-xs flex items-center justify-between gap-2"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <span className={`w-6 h-6 rounded-lg grid place-items-center shrink-0 ${wMeta.badgeClass}`}>
+                  <WIcon size={13} className={wMeta.colorClass} aria-hidden="true" />
+                </span>
+                <span className="text-gray-300 font-medium">
+                  {t('weather.arrival_preview', 'Expected Weather')}:
+                </span>
+                <span className="font-semibold text-gray-100">
+                  {formatWeatherLabel(arrivalWeather, t)}
+                </span>
+              </div>
+              {tempText && (
+                <span className="text-xs font-semibold text-gray-200 tabular-nums shrink-0">
+                  {tempText}
+                </span>
+              )}
+            </div>
+          );
+        })()}
 
         {/* Temporal Stasis / Realm Time Scale Notice */}
         {(isTemporalStasis || isScaledTime) && (

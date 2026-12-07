@@ -1378,6 +1378,79 @@ def _enrich_session_for_client_body(
         except Exception as e_rh:
             logger.debug(f"Could not enrich realm_hud for session: {e_rh}")
 
+    # Calendar & Weather HUD (strictly read-only; reuses realm_hud without extra SQL)
+    try:
+        from mechanics.system.time_engine import get_time_of_day_phase as _get_tod_phase
+        from mechanics.world.calendar import (
+            build_calendar_hud_payload,
+            build_weather_hud_payload,
+            is_scene_sheltered_or_indoor,
+            normalize_season_length,
+            resolve_calendar_date,
+            resolve_current_weather,
+        )
+
+        _rh_map = session.get("realm_hud") if isinstance(session.get("realm_hud"), dict) else {}
+        _cal_realm_id = str(_rh_map.get("realm_id") or session.get("active_realm_id") or "").strip()
+        _cal_realm_name = str(_rh_map.get("realm_name") or "").strip()
+        _ts_raw = _rh_map.get("time_scale", 1.0)
+        try:
+            _cal_is_stasis = float(1.0 if _ts_raw is None else _ts_raw) <= 0.0
+        except (TypeError, ValueError):
+            _cal_is_stasis = False
+        _cal_day = max(1, int(session.get("current_day", day) or 1))
+        _raw_m_cal = session.get("current_minute")
+        try:
+            _cal_min = int(minute if _raw_m_cal is None else _raw_m_cal) % 1440
+        except (TypeError, ValueError):
+            _cal_min = minute % 1440
+        _cal_slen = normalize_season_length(session.get("season_length"))
+        _cal_state = (
+            session.get("calendar_state")
+            if isinstance(session.get("calendar_state"), dict)
+            else session.get("calendar_state_json")
+        )
+        _cal_date = resolve_calendar_date(_cal_day, season_length=_cal_slen, calendar_state=_cal_state)
+        _cal_indoor = is_scene_sheltered_or_indoor(
+            session,
+            current_node=(
+                session.get("current_world_node")
+                if isinstance(session.get("current_world_node"), dict)
+                else None
+            ),
+            location=str(session.get("current_location") or ""),
+            realm_id=_cal_realm_id,
+        )
+        _cal_weather = resolve_current_weather(
+            sid_int,
+            _cal_day,
+            _cal_min,
+            season_length=_cal_slen,
+            calendar_state=_cal_state,
+            scenario_key=str(session.get("scenario") or "fantasy"),
+            realm_id=_cal_realm_id,
+            is_temporal_stasis=_cal_is_stasis,
+            is_indoor=_cal_indoor,
+        )
+        session["calendar"] = build_calendar_hud_payload(
+            _cal_date,
+            is_temporal_stasis=_cal_is_stasis,
+            realm_name=_cal_realm_name,
+            arrival_toast=None,
+        )
+        session["weather"] = build_weather_hud_payload(_cal_weather, _cal_date)
+        _cal_wday_name = str(_cal_date.get("weekday_name") or session.get("day_name") or "Monday")
+        _cal_wday_idx = int(_cal_date.get("weekday_index") or 0)
+        session["day_name"] = _cal_wday_name
+        session["is_weekend"] = _cal_wday_idx in (5, 6)
+        session["formatted_time"] = f"{_cal_wday_name} • {(_cal_min // 60) % 24:02d}:{_cal_min % 60:02d}"
+        _s_phase_name, _, _ = _get_tod_phase(_cal_min, season=str(_cal_date.get("season") or "spring"))
+        session["time_of_day"] = _s_phase_name
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception as e_cal:
+        logger.debug(f"Could not enrich calendar/weather for session: {e_cal}")
+
     active_turn = _get_active_in_flight_turn(sid_int)
     if active_turn:
         session["in_flight_turn"] = {

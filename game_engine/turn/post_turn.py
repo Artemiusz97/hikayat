@@ -39,6 +39,9 @@ async def run_post_turn_phase(
     _pre_turn_sleep_info = pre_state._pre_turn_sleep_info
     _pre_turn_time_info = pre_state._pre_turn_time_info
     _staged_domain_vitals = pre_state._staged_domain_vitals
+    _pending_calendar_last_observed = getattr(pre_state, "_pending_calendar_last_observed", None)
+    _pending_season_arrival_toast = getattr(pre_state, "_pending_season_arrival_toast", None)
+    _calendar_transition_cue = str(getattr(pre_state, "calendar_transition_cue", "") or "").strip()
     from game_engine.npcs.cast_planner import apply_cast_events
     from mechanics.combat import reconcile_combat_results
     from mechanics.system.time_engine import advance_time, apply_sleep_rest
@@ -1300,6 +1303,13 @@ async def run_post_turn_phase(
         if isinstance(cur_res, dict) and _staged_domain_vitals is not None:
             cur_res["_staged_domain_vitals"] = _staged_domain_vitals
         if not is_retry:
+            if isinstance(cur_res, dict) and isinstance(_pending_calendar_last_observed, dict) and _pending_calendar_last_observed:
+                cur_res["_pending_calendar_last_observed"] = dict(_pending_calendar_last_observed)
+            if isinstance(cur_res, dict) and isinstance(_pending_season_arrival_toast, dict):
+                cur_res["_pending_season_arrival_toast"] = dict(_pending_season_arrival_toast)
+            if isinstance(cur_res, dict) and _calendar_transition_cue:
+                cur_res["_calendar_transition_cue"] = _calendar_transition_cue
+        if not is_retry:
             if isinstance(cur_res, dict) and _staged_time_op is not None:
                 cur_res["_staged_time_op"] = _staged_time_op
             if _pre_turn_sleep_info is not None:
@@ -1681,7 +1691,7 @@ async def run_post_turn_phase(
                                         c for c in hybrid_choices
                                         if isinstance(c, dict) and c.get("quest_id") == q_id_nh
                                     ]
-                                    hybrid_choices = (present_nh + missing_q_opts)[:5] + non_nh[:2]
+                                    hybrid_choices = (present_nh + missing_q_opts)[:8] + non_nh[:4]
                                 temp_hint_q = get_temperament_scene_hint(ent_nm_q, temp_q)
                                 if ent_nm_q.lower() not in str(cur_res.get("next_narrative") or "").lower():
                                     cur_res["next_narrative"] = (
@@ -1842,7 +1852,7 @@ async def run_post_turn_phase(
                         hybrid_choices = pin_dialogue_exit_last(
                             hybrid_choices,
                             cur_partners,
-                            max_total=8,
+                            max_total=12,
                         )
                     except Exception as _pin_err:
                         log.warning("Failed pinning dialogue exit choice: %s", _pin_err)

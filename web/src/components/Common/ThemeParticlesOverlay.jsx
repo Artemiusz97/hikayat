@@ -3,10 +3,15 @@ import {
   MAX_INTERACTIVE_PARTICLES,
   MOBILE_BREAKPOINT,
   HYBRID_AMBIENT_COUNTS,
+  SAKURA_PALETTE,
   getReadingBandOpacity,
   createHybridAmbientParticle,
   createPointerMoveParticles,
   createPointerDownParticles,
+  traceFourPointStar,
+  drawCrystalFlake,
+  drawSakuraPetal,
+  tickInteractiveParticles,
   tickHybridThemeEffects,
 } from './themeParticleEffects';
 
@@ -27,13 +32,8 @@ const MOBILE_COUNTS = {
   halloween: HYBRID_AMBIENT_COUNTS.halloween.mobile,
   cny: HYBRID_AMBIENT_COUNTS.cny.mobile,
 };
-const INTERACTIVE_VARIANTS = new Set(['halloween', 'cny']);
-
-const SAKURA_PALETTE = [
-  [245, 168, 198],
-  [236, 134, 174],
-  [252, 204, 222],
-];
+const HYBRID_AMBIENT_VARIANTS = new Set(['halloween', 'cny']);
+const INTERACTIVE_VARIANTS = new Set(['halloween', 'cny', 'sakura', 'snow']);
 
 const getPrefersReducedMotion = () => {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
@@ -70,7 +70,7 @@ const pickPerimeterPosition = (width, height) => {
 };
 
 const createParticle = (variant, width, height, staggered = false) => {
-  if (INTERACTIVE_VARIANTS.has(variant)) {
+  if (HYBRID_AMBIENT_VARIANTS.has(variant)) {
     return createHybridAmbientParticle(variant, width, height, staggered);
   }
   if (variant === 'midas') {
@@ -131,19 +131,6 @@ const createParticle = (variant, width, height, staggered = false) => {
   };
 };
 
-const traceFourPointStar = (ctx, arm, waist) => {
-  ctx.beginPath();
-  ctx.moveTo(0, -arm);
-  ctx.lineTo(waist, -waist);
-  ctx.lineTo(arm, 0);
-  ctx.lineTo(waist, waist);
-  ctx.lineTo(0, arm);
-  ctx.lineTo(-waist, waist);
-  ctx.lineTo(-arm, 0);
-  ctx.lineTo(-waist, -waist);
-  ctx.closePath();
-};
-
 const drawDiamondGlint = (ctx, x, y, radius, rot, intensity, scale) => {
   const r = radius * scale;
   ctx.save();
@@ -171,65 +158,6 @@ const drawDiamondGlint = (ctx, x, y, radius, rot, intensity, scale) => {
   ctx.arc(0, 0, r * 0.13, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.restore();
-};
-
-const drawCrystalFlake = (ctx, x, y, radius, rot, alpha) => {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(rot);
-  ctx.strokeStyle = `rgba(248, 252, 250, ${alpha.toFixed(3)})`;
-  ctx.lineWidth = 1;
-  ctx.lineCap = 'round';
-  const arm = radius;
-  const barbPos = arm * 0.58;
-  const barbLen = arm * 0.34;
-  ctx.beginPath();
-  for (let i = 0; i < 3; i++) {
-    const angle = (i * Math.PI) / 3;
-    const cos = Math.cos(angle);
-    const sin = Math.sin(angle);
-    ctx.moveTo(-cos * arm, -sin * arm);
-    ctx.lineTo(cos * arm, sin * arm);
-
-    for (const sign of [-1, 1]) {
-      const bx = cos * barbPos * sign;
-      const by = sin * barbPos * sign;
-      const leftAngle = angle + Math.PI / 4;
-      const rightAngle = angle - Math.PI / 4;
-      ctx.moveTo(bx, by);
-      ctx.lineTo(bx - Math.cos(leftAngle) * barbLen * sign, by - Math.sin(leftAngle) * barbLen * sign);
-      ctx.moveTo(bx, by);
-      ctx.lineTo(bx - Math.cos(rightAngle) * barbLen * sign, by - Math.sin(rightAngle) * barbLen * sign);
-    }
-  }
-  ctx.stroke();
-  ctx.restore();
-};
-
-const drawSakuraPetal = (ctx, p, effectiveAlpha) => {
-  const [r, g, b] = p.color;
-  const halfL = p.length * 0.5;
-  const halfW = p.petalWidth * 0.5;
-
-  ctx.save();
-  ctx.translate(p.x, p.y);
-  ctx.rotate(p.rot);
-  ctx.scale(1, Math.cos(p.flipPhase));
-
-  ctx.beginPath();
-  ctx.moveTo(-halfL, 0);
-  ctx.bezierCurveTo(-halfL * 0.35, -halfW * 1.05, halfL * 0.55, -halfW * 1.12, halfL, -halfW * 0.44);
-  ctx.lineTo(halfL * 0.68, 0);
-  ctx.lineTo(halfL, halfW * 0.44);
-  ctx.bezierCurveTo(halfL * 0.55, halfW * 1.12, -halfL * 0.35, halfW * 1.05, -halfL, 0);
-  ctx.closePath();
-
-  ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${effectiveAlpha.toFixed(3)})`;
-  ctx.fill();
-  ctx.strokeStyle = `rgba(204, 96, 140, ${(effectiveAlpha * 0.45).toFixed(3)})`;
-  ctx.lineWidth = 0.65;
-  ctx.stroke();
   ctx.restore();
 };
 
@@ -278,7 +206,8 @@ const ThemeParticlesOverlay = ({ variant = 'snow' }) => {
     let rafId = null;
     let lastTime = 0;
     let elapsed = 0;
-    const isHybrid = INTERACTIVE_VARIANTS.has(variant);
+    const isHybridAmbient = HYBRID_AMBIENT_VARIANTS.has(variant);
+    const isInteractive = INTERACTIVE_VARIANTS.has(variant);
     const lastPointer = { x: Number.NaN, y: Number.NaN, ts: 0 };
 
     const pushInteractiveParticles = (batch) => {
@@ -344,7 +273,7 @@ const ThemeParticlesOverlay = ({ variant = 'snow' }) => {
 
       ctx.clearRect(0, 0, width, height);
 
-      if (isHybrid) {
+      if (isHybridAmbient) {
         tickHybridThemeEffects({
           ctx,
           variant,
@@ -424,6 +353,10 @@ const ThemeParticlesOverlay = ({ variant = 'snow' }) => {
         }
       }
 
+      if (isInteractive && interactiveParticles.length > 0) {
+        tickInteractiveParticles({ ctx, variant, interactiveParticles, dt });
+      }
+
       rafId = window.requestAnimationFrame(tick);
     };
 
@@ -465,7 +398,7 @@ const ThemeParticlesOverlay = ({ variant = 'snow' }) => {
     };
 
     window.addEventListener('resize', onResize);
-    if (isHybrid) {
+    if (isInteractive) {
       window.addEventListener('pointermove', onPointerMove, { passive: true });
       window.addEventListener('pointerdown', onPointerDown, { passive: true });
     }
@@ -481,7 +414,7 @@ const ThemeParticlesOverlay = ({ variant = 'snow' }) => {
         rafId = null;
       }
       window.removeEventListener('resize', onResize);
-      if (isHybrid) {
+      if (isInteractive) {
         window.removeEventListener('pointermove', onPointerMove);
         window.removeEventListener('pointerdown', onPointerDown);
       }

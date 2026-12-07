@@ -8,7 +8,11 @@ import mechanics.phone
 from game_engine.prompts.prompt_layout import build_side_channel_language_directive
 from typing import Any, Dict, List, Optional
 from mechanics.characters.rosters.roster_tags import is_child_record
-from .dm_grounding import is_child_dm_intent_blocked, is_child_dm_text_blocked
+from .dm_grounding import (
+    format_dm_history_for_prompt,
+    is_child_dm_intent_blocked,
+    is_child_dm_text_blocked,
+)
 from .media_captions import (
     generate_player_casual_photo,
     generate_player_spicy_photo
@@ -167,9 +171,13 @@ async def generate_player_chat_message(
     role = basic.get("role") or basic.get("occupation") or "Contact"
     current_loc = session.get("current_location", "Local Area")
 
-    # Fetch recent message history (up to 8 messages)
+    # Fetch recent message history (up to 8 messages, tail-capped by character budget)
     history_rows = await db.adb(db.get_phone_messages, session_id, npc_id, limit=8)
-    history_text = "\n".join(f"{'Player' if r['sender'] == 'player' else contact_name}: {r['message']}" for r in history_rows)
+    history_text = format_dm_history_for_prompt(
+        history_rows,
+        contact_name,
+        fence_player=False,
+    )
 
     # Active quest / situation context
     active_sq = await db.adb(db.get_active_story_quest, session_id)
@@ -273,7 +281,7 @@ async def generate_player_chat_message(
                 )
 
         system_prompt = (
-            f"You are generating {char_name}'s next text message in an ongoing mobile instant-messaging thread (like Discord, WhatsApp, or iMessage) with {contact_name} in a {scen_key} story.\n"
+            f"You are generating {char_name}'s next text message in an ongoing mobile instant-messaging thread (like WhatsApp, iMessage, or SMS) with {contact_name} in a {scen_key} story.\n"
             f"Contact: {contact_name} (Role: {role}). Relationship: {track.capitalize()} track (Affinity: {score}).\n"
             f"Current Location: {current_loc}.\n"
             + sq_hint

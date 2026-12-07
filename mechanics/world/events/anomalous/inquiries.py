@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional
 
 import db
 from content import scenario_data
+from mechanics.system.text_bounds import MAX_CHOICE_LABEL_LEN, truncate_on_word_boundary
 from mechanics.world.anomalies.anomaly_engine import (
     NON_HOSTILE_TEMPERAMENT_TYPES,
     format_anomaly_dossier_summary,
@@ -715,7 +716,7 @@ def build_sapient_anomaly_converse_choice(
         act_key = "anomaly_inquiry"
     if mode == "incursion":
         return {
-            "label": lbl[:190],
+            "label": truncate_on_word_boundary(lbl, MAX_CHOICE_LABEL_LEN),
             "stat": "FREE",
             "requirement": 0,
             "mp_cost": 0,
@@ -730,7 +731,7 @@ def build_sapient_anomaly_converse_choice(
             "_server_stamped": True,
         }
     return {
-        "label": lbl[:190],
+        "label": truncate_on_word_boundary(lbl, MAX_CHOICE_LABEL_LEN),
         "stat": "FREE",
         "requirement": 0,
         "mp_cost": 0,
@@ -859,7 +860,7 @@ def build_non_hostile_narrative_choices(
     if off_ch:
         if mode == "incursion":
             choices.append({
-                "label": off_ch["label"][:190],
+                "label": truncate_on_word_boundary(off_ch["label"], MAX_CHOICE_LABEL_LEN),
                 "stat": "INT",
                 "requirement": max(2, int(off_ch.get("dc", 3))),
                 "mp_cost": 0,
@@ -874,7 +875,7 @@ def build_non_hostile_narrative_choices(
             })
         else:
             choices.append({
-                "label": f"{q_icon} [{prefix}] {off_ch['label']}"[:190],
+                "label": truncate_on_word_boundary(f"{q_icon} [{prefix}] {off_ch['label']}", MAX_CHOICE_LABEL_LEN),
                 "stat": "INT",
                 "requirement": max(2, int(off_ch.get("dc", 3))),
                 "mp_cost": 0,
@@ -916,7 +917,7 @@ def build_non_hostile_narrative_choices(
             req = min(12, max(3, 7 - total_reduction) + prank_add)
             lbl = f"{spec['icon']} [{spec['tag']}] {verb_str} (Optional)"
             choices.append({
-                "label": lbl[:190],
+                "label": truncate_on_word_boundary(lbl, MAX_CHOICE_LABEL_LEN),
                 "stat": stat,
                 "requirement": req,
                 "mp_cost": 0,
@@ -937,7 +938,7 @@ def build_non_hostile_narrative_choices(
                 req = min(12, req + eff_dc_mod)
             lbl = f"{q_icon} [{prefix}] [{spec['tag']}] {verb_str} ({stat})"
             choices.append({
-                "label": lbl[:190],
+                "label": truncate_on_word_boundary(lbl, MAX_CHOICE_LABEL_LEN),
                 "stat": stat,
                 "requirement": req,
                 "mp_cost": 0,
@@ -1500,7 +1501,7 @@ def build_sapient_anomaly_dialogue_choices(
             t_act = str(tc.get("incursion_action") or "question_trap_evasive")
             if mode == "incursion":
                 inquiry_choices.append({
-                    "label": tc["label"][:190],
+                    "label": truncate_on_word_boundary(tc["label"], MAX_CHOICE_LABEL_LEN),
                     "stat": "FREE",
                     "requirement": 0,
                     "mp_cost": 0,
@@ -1517,7 +1518,7 @@ def build_sapient_anomaly_dialogue_choices(
                 })
             else:
                 inquiry_choices.append({
-                    "label": tc["label"][:190],
+                    "label": truncate_on_word_boundary(tc["label"], MAX_CHOICE_LABEL_LEN),
                     "stat": "FREE",
                     "requirement": 0,
                     "mp_cost": 0,
@@ -1541,7 +1542,7 @@ def build_sapient_anomaly_dialogue_choices(
         for inq_key, inq_lbl in inquiry_specs:
             if mode == "incursion":
                 inquiry_choices.append({
-                    "label": inq_lbl[:190],
+                    "label": truncate_on_word_boundary(inq_lbl, MAX_CHOICE_LABEL_LEN),
                     "stat": "FREE",
                     "requirement": 0,
                     "mp_cost": 0,
@@ -1557,7 +1558,7 @@ def build_sapient_anomaly_dialogue_choices(
                 })
             else:
                 inquiry_choices.append({
-                    "label": inq_lbl[:190],
+                    "label": truncate_on_word_boundary(inq_lbl, MAX_CHOICE_LABEL_LEN),
                     "stat": "FREE",
                     "requirement": 0,
                     "mp_cost": 0,

@@ -5,7 +5,7 @@ import { MotionButton } from './MotionPrimitives';
 
 /**
  * Overflow ("more") menu. `items` entries:
- *   { id, label, icon: Component, onClick, tone?: 'default'|'warn'|'danger', active?, hidden?, divider? }
+ *   { id, label, icon: Component, onClick, tone?: 'default'|'warn'|'danger', active?, checked?, title?, testId?, keepOpen?, hidden?, divider? }
  */
 const GameMenu = ({
   items = [],
@@ -65,7 +65,10 @@ const GameMenu = ({
               ) : (
                 <MotionButton
                   key={it.id}
-                  role="menuitem"
+                  data-testid={it.testId}
+                  role={typeof it.checked === 'boolean' ? 'menuitemcheckbox' : 'menuitem'}
+                  aria-checked={typeof it.checked === 'boolean' ? it.checked : undefined}
+                  title={it.title}
                   onClick={() => {
                     if (!it.keepOpen) setOpen(false);
                     it.onClick?.();

@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional
 
 import db
 from content import scenario_data
+from mechanics.system.text_bounds import MAX_CHOICE_LABEL_LEN, truncate_on_word_boundary
 from .formulas import (
     calculate_opposed_dc,
 )
@@ -737,7 +738,7 @@ def reconcile_combat_results(
                     if any(kw in lbl_lower for kw in ("loot", "search the body", "search the bodies", "search the fallen", "inspect the corpse", "strip the gear", "gather spoils")):
                         continue
                     contextual_choices.append({
-                        "label": lbl[:120],
+                        "label": truncate_on_word_boundary(lbl, MAX_CHOICE_LABEL_LEN),
                         "stat": c.get("stat", "AGI"),
                         "requirement": max(0, min(20, int(c.get("requirement", 5)))),
                         "mp_cost": max(0, int(c.get("mp_cost", 0)))
@@ -755,7 +756,7 @@ def reconcile_combat_results(
                 if not any(s_lbl.lower() in cc["label"].lower() for cc in contextual_choices):
                     contextual_choices.append(s)
 
-        final_post_combat_choices = contextual_choices[:4]
+        final_post_combat_choices = contextual_choices[:6]
 
         llm_outcome["next_choices"] = final_post_combat_choices
         llm_outcome["choices"] = final_post_combat_choices

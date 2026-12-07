@@ -446,7 +446,7 @@ def _build_locations_payload(session_id: int, scen_key: str, current_loc: str, c
                 and str(p_copy.get("node_id") or "") == str(p_node_id)
             )
             if has_precomputed_occ:
-                known_npcs_here = p_copy["known_npcs_here"]
+                known_npcs_here = list(p_copy["known_npcs_here"])
                 unmet_activity_count = p_copy["unmet_activity_count"]
             elif p_node_id:
                 if fallback_occ_by_node is None:
@@ -461,7 +461,7 @@ def _build_locations_payload(session_id: int, scen_key: str, current_loc: str, c
                         rendezvous_commitments=None,
                     )
                 occ_data = fallback_occ_by_node.get(p_node_id, {"known_npcs": [], "unmet_count": 0})
-                known_npcs_here = occ_data["known_npcs"][:3]
+                known_npcs_here = list(occ_data["known_npcs"])
                 unmet_activity_count = occ_data["unmet_count"]
             else:
                 known_npcs_here = []
@@ -479,6 +479,7 @@ def _build_locations_payload(session_id: int, scen_key: str, current_loc: str, c
             p_copy["is_unlocked"] = access_info.get("is_unlocked", False)
             p_copy["scene_residue"] = access_info.get("scene_residue") or p_copy.get("scene_residue") or ""
             p_copy["known_npcs_here"] = known_npcs_here
+            p_copy["known_npcs_total"] = len(known_npcs_here)
             p_copy["unmet_activity_count"] = unmet_activity_count
             if p_copy.get("is_unpurchased_realty") or str(p_copy.get("access_badge") or "").startswith("For Sale"):
                 p_copy["is_unpurchased_realty"] = True
@@ -492,6 +493,8 @@ def _build_locations_payload(session_id: int, scen_key: str, current_loc: str, c
             primaries.append(p_copy)
 
             for sub in (p_copy.get("sub_location_details") or []):
+                if isinstance(sub, dict):
+                    sub["known_npcs_total"] = len(sub.get("known_npcs_here") or [])
                 sub_name = sub.get("name", "")
                 sub_val = sub.get("value") or f"{z_name} ➔ {p_copy.get('name', '')} ➔ {sub_name}"
                 for qm in (sub.get("quest_markers") or []):

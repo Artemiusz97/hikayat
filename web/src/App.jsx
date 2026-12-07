@@ -278,6 +278,9 @@ function App() {
           replaceLoadedSession(s);
           resumeSession();
         }}
+        onSessionUpdated={(nextSess) => {
+          if (nextSess) setSession(nextSess);
+        }}
       />
     );
   } else if (sessionLoading) {

@@ -179,7 +179,7 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
     present_npcs = snapshot.get("applied", {}).get("npcs_present", []) or session.get("current_npcs", [])
     is_combat_retry = bool(snapshot.get("applied", {}).get("nearby_enemies"))
 
-    def _build_retry_db_context() -> tuple[str, str, str, str, str, str]:
+    def _build_retry_db_context() -> tuple[str, str, str, str, str, str, str]:
         with db.UnitOfWork():
             h_str = game_engine._history_text(effective_history, session_id=session_id)
             kw_str = game_engine._known_world_text(
@@ -264,9 +264,75 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
                         inv = []
                 ch_sheet_str = f"\n\nPROTAGONIST CHARACTER SHEET:\n{game_engine._character_sheet_text(lead_char_obj, inv, session=session)}"
 
-            return h_str, kw_str, c_block, p_block_str, ch_sheet_str, resolved_gender
+            applied_ctx = snapshot.get("applied", {}) if isinstance(snapshot.get("applied"), dict) else {}
+            t_info_ctx = applied_ctx.get("time_info") if isinstance(applied_ctx.get("time_info"), dict) else {}
+            eff_day_ctx = int(t_info_ctx.get("day") or session.get("current_day") or 1)
+            raw_min_ctx = t_info_ctx.get("minute") if t_info_ctx.get("minute") is not None else session.get("current_minute")
+            eff_min_ctx = int(480 if raw_min_ctx is None else raw_min_ctx) % 1440
+            eff_loc_ctx = str(applied_ctx.get("location") or session.get("current_location") or "")
+            eff_nid_ctx = str(applied_ctx.get("current_node_id") or session.get("current_node_id") or "").strip()
+            curr_node_ctx = db.get_world_node(int(session_id), eff_nid_ctx) if (session_id and eff_nid_ctx) else None
+            from mechanics.world.locations.realms.summary import build_session_realm_summary
+            from mechanics.system.time_engine import format_llm_time_context
+            from mechanics.world.calendar import (
+                is_scene_sheltered_or_indoor,
+                normalize_season_length,
+                resolve_calendar_date,
+                resolve_current_weather,
+            )
 
-    history_str, known_world_str, contact_block, phys_block_str, char_sheet_str, resolved_lead_gender = await db.adb(_build_retry_db_context)
+            realm_sum_ctx = build_session_realm_summary(int(session_id), eff_nid_ctx) if session_id else {}
+            curr_r_ctx = realm_sum_ctx.get("current_realm") or {}
+            realm_id_ctx = str(curr_r_ctx.get("realm_id") or "")
+            ts_raw_ctx = curr_r_ctx.get("time_scale", 1.0)
+            try:
+                is_stasis_ctx = float(1.0 if ts_raw_ctx is None else ts_raw_ctx) <= 0.0
+            except (TypeError, ValueError):
+                is_stasis_ctx = False
+
+            scen_ctx = str(session.get("scenario") or "fantasy")
+            slen_ctx = normalize_season_length(session.get("season_length"))
+            cal_state_ctx = (
+                session.get("calendar_state")
+                if isinstance(session.get("calendar_state"), dict)
+                else session.get("calendar_state_json")
+            )
+            cal_date_ctx = resolve_calendar_date(eff_day_ctx, season_length=slen_ctx, calendar_state=cal_state_ctx)
+            is_indoor_ctx = is_scene_sheltered_or_indoor(
+                session,
+                current_node=curr_node_ctx if isinstance(curr_node_ctx, dict) else session.get("current_world_node"),
+                location=eff_loc_ctx,
+                realm_id=realm_id_ctx,
+            )
+            weather_ctx = resolve_current_weather(
+                int(session_id or 0),
+                eff_day_ctx,
+                eff_min_ctx,
+                season_length=slen_ctx,
+                calendar_state=cal_state_ctx,
+                scenario_key=scen_ctx,
+                realm_id=realm_id_ctx,
+                is_temporal_stasis=is_stasis_ctx,
+                is_indoor=is_indoor_ctx,
+            )
+            sess_time_ctx = dict(session)
+            sess_time_ctx["current_location"] = eff_loc_ctx
+            if isinstance(curr_node_ctx, dict):
+                sess_time_ctx["current_world_node"] = curr_node_ctx
+            time_weather_str = format_llm_time_context(
+                eff_day_ctx,
+                eff_min_ctx,
+                scen_ctx,
+                session=sess_time_ctx,
+                calendar_date=cal_date_ctx,
+                weather_state=weather_ctx,
+                is_indoor=is_indoor_ctx,
+                transition_cue="",
+            )
+
+            return h_str, kw_str, c_block, p_block_str, ch_sheet_str, resolved_gender, time_weather_str
+
+    history_str, known_world_str, contact_block, phys_block_str, char_sheet_str, resolved_lead_gender, time_weather_block = await db.adb(_build_retry_db_context)
 
     context_str = f"{known_world_str}{char_sheet_str}{contact_block}{phys_block_str}\n\nRECENT HISTORY:\n{history_str}"
     
@@ -364,8 +430,14 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
             "NEVER depict romantic, flirtatious, suggestive, or intimate behavior with a child, and generate only strictly platonic/exploration choices."
         )
 
+    retry_cal_cue = str(applied_snap.get("calendar_transition_cue") or "").strip()
+    retry_cal_block = f"{time_weather_block}\n" if time_weather_block else ""
+    if retry_cal_cue:
+        retry_cal_block += f"[SEASONAL / WEATHER TRANSITION]: {retry_cal_cue}\n\n"
+
     frozen_block = (
         f"## FROZEN STATE (Authoritative Facts)\n"
+        f"{retry_cal_block}"
         f"The player took the following action(s):\n{actions_text}\n\n"
         f"The engine already resolved the outcome and these are the unchangeable facts:\n{frozen_state_text}\n\n"
     )

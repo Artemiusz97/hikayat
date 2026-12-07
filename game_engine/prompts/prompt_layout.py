@@ -658,6 +658,7 @@ def resolve_prompt_epoch(
     last_turn_summary: str = "",
     enemy_names: list[str] | None = None,
     enemies_str: str = "",
+    weather_epoch_key: str = "",
 ) -> tuple[str, str, dict | None]:
     """
     Hybrid Rolling Epoch KV Cache manager (6-turn horizon with anti-ghosting reset).
@@ -683,12 +684,14 @@ def resolve_prompt_epoch(
         turn_num = 1
 
     from game_engine.prompts.system_prompts import resolve_style_and_pacing
+    from mechanics.world.calendar import normalize_season_length
     eff_style, eff_pacing, eff_dialogue = resolve_style_and_pacing(session)
     style_triplet = f"{eff_style}|{eff_pacing}|{eff_dialogue}"
     settings_sig = (
         f"{style_triplet}|"
         f"{session.get('narration_language') or session.get('language') or 'en'}|"
-        f"{_party_build_signature(party)}"
+        f"{_party_build_signature(party)}|"
+        f"{normalize_season_length(session.get('season_length'))}"
     )
     prev_epoch = session.get("prompt_epoch")
 
@@ -763,7 +766,8 @@ def resolve_prompt_epoch(
         # Anti-ghosting check: any NPC or enemy present earlier in this epoch who left/died must reset Z2.
         no_npc_departed = all(n.lower() in seen_low for n in prior_known)
         no_enemy_removed = all(e.lower() in seen_enemies_low for e in prior_enemies)
-        if prev_last + 1 == turn_num and 0 < (turn_num - start_turn) < 6 and no_npc_departed and no_enemy_removed:
+        same_weather_epoch = str(prev_epoch.get("weather_epoch_key") or "") == str(weather_epoch_key or "")
+        if prev_last + 1 == turn_num and 0 < (turn_num - start_turn) < 6 and no_npc_departed and no_enemy_removed and same_weather_epoch:
             can_reuse = True
 
     if not can_reuse:
@@ -773,6 +777,7 @@ def resolve_prompt_epoch(
             "mode": mode,
             "location": loc_str,
             "settings_sig": settings_sig,
+            "weather_epoch_key": str(weather_epoch_key or ""),
             "baseline_npcs": list(present_clean),
             "known_present_npcs": list(present_clean),
             "known_enemies": list(enemies_clean),
@@ -832,6 +837,7 @@ def resolve_prompt_epoch(
     new_epoch = {
         **prev_epoch,
         "last_turn_count": turn_num,
+        "weather_epoch_key": str(weather_epoch_key or prev_epoch.get("weather_epoch_key") or ""),
         "known_present_npcs": merged_known,
         "known_enemies": merged_enemies,
         "z3_log": combined_log,

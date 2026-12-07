@@ -26,7 +26,7 @@
   --acrylic-bg-a: var(--acrylic-alpha);
   --acrylic-reading-a: clamp(0.18, calc(var(--acrylic-alpha) + 0.14), 0.98);
   --acrylic-pill-a: clamp(0.12, calc(var(--acrylic-alpha) - 0.04), 0.95);
-  --acrylic-modal-a: calc(0.80 + var(--acrylic-alpha) * 0.16);
+  --acrylic-modal-a: calc(0.88 + var(--acrylic-alpha) * 0.10);
   --acrylic-border-a: 0.55;
   --acrylic-highlight: oklch(1 0 0 / 0.14);
   --backdrop-scrim: radial-gradient(ellipse at center, oklch(0.06 0.01 260 / 0.22) 0%, oklch(0.04 0.01 260 / 0.56) 100%);
@@ -68,7 +68,7 @@
   --acrylic-bg-a: clamp(0.20, calc(var(--acrylic-alpha) + 0.06), 0.97);
   --acrylic-reading-a: clamp(0.26, calc(var(--acrylic-alpha) + 0.20), 0.99);
   --acrylic-pill-a: clamp(0.18, calc(var(--acrylic-alpha) + 0.04), 0.96);
-  --acrylic-modal-a: calc(0.86 + var(--acrylic-alpha) * 0.11);
+  --acrylic-modal-a: calc(0.91 + var(--acrylic-alpha) * 0.08);
   --acrylic-border-a: 0.72;
   --acrylic-highlight: oklch(1 0 0 / 0.65);
   --backdrop-scrim: radial-gradient(ellipse at center, oklch(0.98 0.005 80 / 0.08) 0%, oklch(0.18 0.02 60 / 0.18) 100%);
@@ -2499,4 +2499,169 @@ dialog::backdrop {
     contain-intrinsic-size: auto 360px;
   }
 }
+
+/* Pure-CSS ambient weather particles overlay */
+.hk-weather-particles {
+  z-index: 1;
+}
+
+.hk-weather-particle {
+  position: absolute;
+  left: var(--hk-wp-left, 50%);
+  top: -8%;
+  will-change: transform, opacity;
+  animation-delay: var(--hk-wp-delay, 0s);
+  animation-duration: var(--hk-wp-duration, 4s);
+  animation-iteration-count: infinite;
+  animation-timing-function: linear;
+}
+
+.hk-weather-particle-rain,
+.hk-weather-particle-heavy_rain {
+  width: 1.5px;
+  height: 18px;
+  border-radius: 9999px;
+  background: linear-gradient(180deg, transparent, oklch(0.84 0.08 230 / 0.65));
+  animation-name: hk-weather-fall-rain;
+}
+
+.hk-weather-particle-heavy_rain {
+  height: 26px;
+  background: linear-gradient(180deg, transparent, oklch(0.86 0.1 225 / 0.78));
+}
+
+.hk-weather-particle-snow,
+.hk-weather-particle-blizzard {
+  width: 5px;
+  height: 5px;
+  border-radius: 9999px;
+  background: oklch(0.96 0.02 220 / 0.85);
+  box-shadow: 0 0 6px oklch(0.9 0.05 220 / 0.45);
+  animation-name: hk-weather-fall-drift;
+}
+
+.hk-weather-particle-sakura {
+  width: 7px;
+  height: 5px;
+  border-radius: 70% 30% 65% 35%;
+  background: oklch(0.84 0.12 350 / 0.72);
+  animation-name: hk-weather-fall-sway;
+}
+
+.hk-weather-particle-leaves {
+  width: 8px;
+  height: 5px;
+  border-radius: 75% 25% 70% 30%;
+  background: oklch(0.74 0.14 48 / 0.72);
+  animation-name: hk-weather-fall-sway;
+}
+
+.hk-weather-particle-ash {
+  width: 4px;
+  height: 4px;
+  border-radius: 9999px;
+  background: oklch(0.68 0.02 240 / 0.55);
+  animation-name: hk-weather-fall-drift;
+}
+
+.hk-weather-particle-sparks {
+  top: auto;
+  bottom: -6%;
+  width: 3px;
+  height: 3px;
+  border-radius: 9999px;
+  background: oklch(0.84 0.16 55 / 0.8);
+  box-shadow: 0 0 6px oklch(0.82 0.17 55 / 0.65);
+  animation-name: hk-weather-rise-sparks;
+}
+
+.hk-weather-particle-mist {
+  top: 15%;
+  width: 45vw;
+  height: 22vh;
+  border-radius: 9999px;
+  background: radial-gradient(circle, oklch(0.9 0.02 220 / 0.14) 0%, transparent 70%);
+  animation-name: hk-weather-mist-drift;
+  animation-timing-function: ease-in-out;
+}
+
+@keyframes hk-weather-fall-rain {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotate(8deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate3d(-24px, 112vh, 0) rotate(8deg);
+    opacity: 0;
+  }
+}
+
+@keyframes hk-weather-fall-drift {
+  0% {
+    transform: translate3d(0, -10vh, 0);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate3d(var(--hk-wp-drift, 16px), 112vh, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes hk-weather-fall-sway {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.85;
+  }
+  50% {
+    transform: translate3d(var(--hk-wp-drift, 20px), 52vh, 0) rotate(140deg);
+  }
+  100% {
+    transform: translate3d(calc(var(--hk-wp-drift, 20px) * -0.5), 112vh, 0) rotate(290deg);
+    opacity: 0;
+  }
+}
+
+@keyframes hk-weather-rise-sparks {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.8);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate3d(var(--hk-wp-drift, 12px), -95vh, 0) scale(1.1);
+    opacity: 0;
+  }
+}
+
+@keyframes hk-weather-mist-drift {
+  0%,
+  100% {
+    transform: translate3d(-12vw, 0, 0);
+    opacity: 0.35;
+  }
+  50% {
+    transform: translate3d(18vw, 3vh, 0);
+    opacity: 0.7;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hk-weather-particles,
+  .hk-weather-particle {
+    display: none !important;
+    animation: none !important;
+  }
+}
+
 

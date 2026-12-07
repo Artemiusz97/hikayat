@@ -16,6 +16,18 @@ from pydantic import BaseModel, Field, field_validator
 import db
 from db import adb
 from mechanics.system import skill_check
+from mechanics.system.text_bounds import (
+    CLASS_DESC_MAX,
+    CUSTOM_GENDER_MAX,
+    CUSTOM_RACE_MAX,
+    DISPLAY_TITLE_MAX_LEN,
+    HERO_NAME_MAX,
+    MAX_ACTIVE_SESSION_SLOTS,
+    PLAYER_ACTION_MAX,
+    PLAYER_DM_MAX,
+    RACE_DESC_MAX,
+    WEAPON_DESC_MAX,
+)
 from mechanics.system.concurrency import (
     LockAcquisitionError,
     distributed_adventure_lock as _core_distributed_adventure_lock,
@@ -32,6 +44,13 @@ from services.idempotency import (
 from services.task_supervisor import task_supervisor
 
 logger = logging.getLogger("hikayat-server")
+
+
+def _normalize_text_for_bounds(v: Any) -> Any:
+    """Normalize CRLF/CR line endings and surrounding whitespace before Pydantic max_length checks."""
+    if isinstance(v, str):
+        return v.replace("\r\n", "\n").replace("\r", "\n").strip()
+    return v
 
 
 @asynccontextmanager
@@ -1129,17 +1148,17 @@ class CharacterCreateRequest(BaseModel):
     model_config = {"populate_by_name": True}
 
     user_id: int
-    name: str
-    char_class: Optional[str] = "Warrior"
-    class_name: Optional[str] = None
-    class_description: Optional[str] = ""
-    gender: Optional[str] = "Male"
-    race: Optional[str] = "Human"
-    race_description: Optional[str] = ""
+    name: str = Field(..., max_length=HERO_NAME_MAX)
+    char_class: Optional[str] = Field("Warrior", max_length=DISPLAY_TITLE_MAX_LEN)
+    class_name: Optional[str] = Field(None, max_length=DISPLAY_TITLE_MAX_LEN)
+    class_description: Optional[str] = Field("", max_length=CLASS_DESC_MAX)
+    gender: Optional[str] = Field("Male", max_length=CUSTOM_GENDER_MAX)
+    race: Optional[str] = Field("Human", max_length=CUSTOM_RACE_MAX)
+    race_description: Optional[str] = Field("", max_length=RACE_DESC_MAX)
     scenario: Optional[str] = "fantasy"
     tags: Optional[list[str] | str] = None
-    starting_weapon: Optional[str] = None
-    starting_weapon_description: Optional[str] = ""
+    starting_weapon: Optional[str] = Field(None, max_length=DISPLAY_TITLE_MAX_LEN)
+    starting_weapon_description: Optional[str] = Field("", max_length=WEAPON_DESC_MAX)
     starter_loadout: Optional[dict] = None
     str_val: int = Field(1, ge=1, le=10, alias="str")
     per: int = Field(1, ge=1, le=10)
@@ -1164,6 +1183,22 @@ class CharacterCreateRequest(BaseModel):
     combat_archetype: Optional[str] = None
     ability_medium: Optional[str] = None
 
+    @field_validator(
+        "name",
+        "char_class",
+        "class_name",
+        "class_description",
+        "gender",
+        "race",
+        "race_description",
+        "starting_weapon",
+        "starting_weapon_description",
+        mode="before",
+    )
+    @classmethod
+    def normalize_bounded_text(cls, v: Any) -> Any:
+        return _normalize_text_for_bounds(v)
+
 
 class CharacterAppearanceUpdateRequest(BaseModel):
     user_id: int
@@ -1181,17 +1216,29 @@ class CharacterAppearanceUpdateRequest(BaseModel):
 
 
 class PreviewGearRequest(BaseModel):
-    char_class: Optional[str] = "Warrior"
-    class_description: Optional[str] = ""
+    char_class: Optional[str] = Field("Warrior", max_length=DISPLAY_TITLE_MAX_LEN)
+    class_description: Optional[str] = Field("", max_length=CLASS_DESC_MAX)
     scenario: Optional[str] = "fantasy"
     tags: Optional[list[str] | str] = None
-    gender: Optional[str] = "Male"
-    race: Optional[str] = "Human"
-    starting_weapon: Optional[str] = ""
+    gender: Optional[str] = Field("Male", max_length=CUSTOM_GENDER_MAX)
+    race: Optional[str] = Field("Human", max_length=CUSTOM_RACE_MAX)
+    starting_weapon: Optional[str] = Field("", max_length=DISPLAY_TITLE_MAX_LEN)
     force_dynamic: Optional[bool] = True
     starting_faction: Optional[str] = None
     origin_mode: Optional[str] = None
     student_grade: Optional[str] = None
+
+    @field_validator(
+        "char_class",
+        "class_description",
+        "gender",
+        "race",
+        "starting_weapon",
+        mode="before",
+    )
+    @classmethod
+    def normalize_bounded_text(cls, v: Any) -> Any:
+        return _normalize_text_for_bounds(v)
 
 
 class RegenerateGearRequest(BaseModel):
@@ -1267,10 +1314,10 @@ class StartAdventureRequest(BaseModel):
     capacity: int = 1
     party_user_ids: Optional[List[int]] = []
     tags: Optional[List[str]] = []
-    char_class: Optional[str] = None
-    class_description: Optional[str] = None
-    weapon_name: Optional[str] = None
-    weapon_description: Optional[str] = None
+    char_class: Optional[str] = Field(None, max_length=DISPLAY_TITLE_MAX_LEN)
+    class_description: Optional[str] = Field(None, max_length=CLASS_DESC_MAX)
+    weapon_name: Optional[str] = Field(None, max_length=DISPLAY_TITLE_MAX_LEN)
+    weapon_description: Optional[str] = Field(None, max_length=WEAPON_DESC_MAX)
     starter_loadout: Optional[Dict[str, Any]] = None
     starting_items: Optional[List[Dict[str, Any]]] = None
     str_val: Optional[int] = Field(None, ge=1, le=10, alias="str")
@@ -1299,6 +1346,24 @@ class StartAdventureRequest(BaseModel):
     async_start: Optional[bool] = False
     is_public: Optional[bool] = None
 
+    @field_validator(
+        "char_class",
+        "class_description",
+        "weapon_name",
+        "weapon_description",
+        mode="before",
+    )
+    @classmethod
+    def normalize_bounded_text(cls, v: Any) -> Any:
+        return _normalize_text_for_bounds(v)
+
+    @field_validator("slot", mode="before")
+    @classmethod
+    def reject_bool_slot(cls, v: Any) -> Any:
+        if isinstance(v, bool):
+            raise ValueError(f"Invalid campaign slot (must be 1–{MAX_ACTIVE_SESSION_SLOTS}).")
+        return v
+
     @field_validator("scenario", mode="before")
     @classmethod
     def coerce_req_scenario(cls, v: Any) -> str:
@@ -1317,7 +1382,12 @@ class ActionRequest(BaseModel):
     session_id: int
     user_id: int
     choice_index: Optional[int] = None
-    custom_action_text: Optional[str] = None
+    custom_action_text: Optional[str] = Field(None, max_length=PLAYER_ACTION_MAX)
+
+    @field_validator("custom_action_text", mode="before")
+    @classmethod
+    def normalize_custom_action_text(cls, v: Any) -> Any:
+        return _normalize_text_for_bounds(v)
     action: Optional[Dict[str, Any]] = None
     direct_choice: Optional[Dict[str, Any]] = None
     combat_target: Optional[str] = None
@@ -1406,8 +1476,13 @@ class MerchantRumorRequest(BaseModel):
 
 class PhoneMessageRequest(BaseModel):
     user_id: int
-    message: Optional[str] = ""
+    message: Optional[str] = Field("", max_length=PLAYER_DM_MAX)
     intent: Optional[str] = None
+
+    @field_validator("message", mode="before")
+    @classmethod
+    def normalize_message(cls, v: Any) -> Any:
+        return _normalize_text_for_bounds(v)
 
 
 class CompanionPartyRequest(BaseModel):
@@ -1438,12 +1513,28 @@ class SettingsUpdateRequest(BaseModel):
     narrative_pacing: Optional[str] = None
     dialogue_mode: Optional[str] = None
     image_gen_enabled: Optional[int] = None
-    result_display: Optional[str] = None
     stream_narrative: Optional[int] = None
     show_percentages: Optional[int] = None
     show_enemy_hp: Optional[int] = None
     show_enemy_intent: Optional[int] = None
     image_model: Optional[str] = None
+    season_length: Optional[int] = None
+
+    @field_validator("season_length", mode="before")
+    @classmethod
+    def _validate_season_length(cls, value: Any) -> Optional[int]:
+        if value is None:
+            return None
+        if isinstance(value, (bool, float)):
+            raise ValueError("season_length must be 14, 21, or 28")
+        if isinstance(value, str):
+            raw = value.strip()
+            if not raw.isdigit():
+                raise ValueError("season_length must be 14, 21, or 28")
+            value = int(raw)
+        if not isinstance(value, int) or value not in (14, 21, 28):
+            raise ValueError("season_length must be 14, 21, or 28")
+        return int(value)
 
 
 class DebugUpdateRequest(BaseModel):
@@ -1452,6 +1543,19 @@ class DebugUpdateRequest(BaseModel):
     debug_reveal_all_info: Optional[int] = None
     action: Optional[str] = None
     session_id: Optional[int] = None
+    target_year: Optional[int] = Field(None, ge=1, le=9999)
+    target_season: Optional[str] = None
+    target_day_of_season: Optional[int] = Field(None, ge=1, le=28)
+    weather_override: Optional[str] = None
+
+    @field_validator("target_year", "target_day_of_season", mode="before")
+    @classmethod
+    def _reject_bool_calendar_fields(cls, value: Any) -> Any:
+        if value is None:
+            return None
+        if isinstance(value, (bool, float)):
+            raise ValueError("Calendar debug targets must be valid integers")
+        return value
 
 
 class FactionHQActionRequest(BaseModel):
@@ -1472,7 +1576,12 @@ class PhoneFeedActionRequest(BaseModel):
 
 class PeerPulseDiscoverRequest(BaseModel):
     user_id: int
-    query_name: Optional[str] = None
+    query_name: Optional[str] = Field(None, max_length=DISPLAY_TITLE_MAX_LEN)
+
+    @field_validator("query_name", mode="before")
+    @classmethod
+    def normalize_query_name(cls, v: Any) -> Any:
+        return _normalize_text_for_bounds(v)
 
 
 class PeerPulseFriendRequest(BaseModel):

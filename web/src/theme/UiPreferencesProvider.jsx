@@ -134,6 +134,7 @@ const DEFAULT_PREFS = {
   uiFont: THEME_DEFAULT_FONT_ID,
   narrationFont: THEME_DEFAULT_FONT_ID,
   ambientSceneBackdrop: false,
+  weatherAmbientParticles: true,
   rollRevealAnimation: true,
   proseEntityLinks: true,
   hotkeysEnabled: true,
@@ -202,6 +203,10 @@ export const readStoredPrefs = () => {
       typeof parsed.ambientSceneBackdrop === 'boolean'
         ? parsed.ambientSceneBackdrop
         : DEFAULT_PREFS.ambientSceneBackdrop;
+    const weatherAmbientParticles =
+      typeof parsed.weatherAmbientParticles === 'boolean'
+        ? parsed.weatherAmbientParticles
+        : DEFAULT_PREFS.weatherAmbientParticles;
     const rollRevealAnimation =
       typeof parsed.rollRevealAnimation === 'boolean'
         ? parsed.rollRevealAnimation
@@ -309,6 +314,7 @@ export const readStoredPrefs = () => {
       uiFont,
       narrationFont,
       ambientSceneBackdrop,
+      weatherAmbientParticles,
       rollRevealAnimation,
       proseEntityLinks,
       hotkeysEnabled,
@@ -503,6 +509,15 @@ export const UiPreferencesProvider = ({ children }) => {
       prev.ambientSceneBackdrop === next
         ? prev
         : { ...prev, ambientSceneBackdrop: next }
+    );
+  }, []);
+
+  const setWeatherAmbientParticles = useCallback((enabled) => {
+    const next = Boolean(enabled);
+    setPrefs((prev) =>
+      prev.weatherAmbientParticles === next
+        ? prev
+        : { ...prev, weatherAmbientParticles: next }
     );
   }, []);
 
@@ -719,6 +734,8 @@ export const UiPreferencesProvider = ({ children }) => {
       setExcitementMeterMode,
       ambientSceneBackdrop: prefs.ambientSceneBackdrop,
       setAmbientSceneBackdrop,
+      weatherAmbientParticles: prefs.weatherAmbientParticles,
+      setWeatherAmbientParticles,
       rollRevealAnimation: prefs.rollRevealAnimation,
       setRollRevealAnimation,
       proseEntityLinks: prefs.proseEntityLinks,
@@ -771,6 +788,7 @@ export const UiPreferencesProvider = ({ children }) => {
       setTimeSkipControl,
       setExcitementMeterMode,
       setAmbientSceneBackdrop,
+      setWeatherAmbientParticles,
       setRollRevealAnimation,
       setProseEntityLinks,
       setHotkeysEnabled,

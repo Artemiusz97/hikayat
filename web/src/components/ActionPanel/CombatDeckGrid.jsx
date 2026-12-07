@@ -294,7 +294,12 @@ export default function CombatDeckGrid({
                       {item.label || item.name || item.text}
                     </div>
                     {item.description && (
-                      <div className="text-[10px] text-gray-400 truncate">{item.description}</div>
+                      <div
+                        className="text-[10px] text-gray-400 line-clamp-2 leading-snug"
+                        title={item.description}
+                      >
+                        {item.description}
+                      </div>
                     )}
                   </div>
                   <div className="flex items-center gap-1 shrink-0">

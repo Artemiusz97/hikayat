@@ -4,9 +4,20 @@ from typing import Any, Callable, Optional
 import db
 import json
 import logging
+import math
 import time
 import re
 import sqlite3
+from mechanics.system.text_bounds import DISPLAY_DESC_MAX_LEN, truncate_display_text
+from mechanics.world.calendar import (
+    DEFAULT_SEASON_LENGTH,
+    SEASONS,
+    WEATHER_ARCHETYPES,
+    WEATHER_PERIODS,
+    normalize_season_length,
+    parse_calendar_state,
+    resolve_calendar_date,
+)
 from ..core import *
 from ..core import _json_dataclass_default
 from ..core.registry import SessionTableSpec, get_load_specs, get_save_specs
@@ -1020,7 +1031,7 @@ def save_adventure_slot(user_id: int, slot_name: str, overwrite: bool = False) -
 
         scenario = sess_dict.get("scenario", "fantasy")
         scene_title = sess_dict.get("scene_title") or "Adventure Continues"
-        narrative_snippet = (sess_dict.get("narrative") or "")[:250].strip()
+        narrative_snippet = truncate_display_text(sess_dict.get("narrative") or "", DISPLAY_DESC_MAX_LEN)
         current_location = sess_dict.get("current_location") or ""
         realm_name, show_realm_badge = _compute_save_realm_meta_from_snapshot(snapshot)
         show_badge_int = 1 if show_realm_badge else 0
@@ -1115,7 +1126,7 @@ def save_auto_checkpoint(
 
         scenario = sess_dict.get("scenario", "fantasy")
         scene_title = sess_dict.get("scene_title") or "Adventure Continues"
-        narrative_snippet = (sess_dict.get("narrative") or "")[:250].strip()
+        narrative_snippet = truncate_display_text(sess_dict.get("narrative") or "", DISPLAY_DESC_MAX_LEN)
         current_location = sess_dict.get("current_location") or ""
         realm_name, show_realm_badge = _compute_save_realm_meta_from_snapshot(snapshot)
         show_badge_int = 1 if show_realm_badge else 0
@@ -1312,6 +1323,17 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
         sess_data.setdefault("combat_boss_telegraph_json", "{}")
         sess_data.setdefault("show_enemy_hp", 1)
         sess_data.setdefault("show_enemy_intent", 1)
+        if "current_day" in sess_data:
+            sess_data["current_day"] = _clamp_loaded_int(
+                sess_data.get("current_day"), min_val=1, max_val=_MAX_IMPORT_DAYS, fallback=1
+            )
+        sess_data["season_length"] = normalize_season_length(sess_data.get("season_length"))
+        raw_cal_load = (
+            sess_data.get("calendar_state_json")
+            if sess_data.get("calendar_state_json") is not None
+            else sess_data.pop("calendar_state", None)
+        )
+        sess_data["calendar_state_json"] = _sanitize_calendar_state_json(raw_cal_load)
         sess_data["is_public"] = 0
         is_coop_save = (
             int(sess_data.get("capacity") or 1) > 1
@@ -1759,6 +1781,79 @@ def _extract_save_realm_meta(row_dict: dict[str, Any], conn: Any = None) -> dict
     return row_dict
 
 
+def _bounded_cal_int(val: Any, lo: int, hi: int) -> int | None:
+    """Coerce a numeric JSON field into `[lo, hi]`, returning `None` on bool, NaN/Inf, or overflow."""
+    if isinstance(val, bool) or val is None:
+        return None
+    if isinstance(val, float) and not math.isfinite(val):
+        return None
+    try:
+        parsed = int(val)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return max(lo, min(hi, parsed))
+
+
+def _sanitize_calendar_state_json(raw_val: Any) -> str:
+    """Normalize untrusted or legacy calendar state data into a validated JSON dict string."""
+    parsed = parse_calendar_state(raw_val)
+    clean: dict[str, Any] = {}
+    anchor = parsed.get("anchor")
+    if isinstance(anchor, dict):
+        a_day = _bounded_cal_int(anchor.get("anchor_day", 1), 1, _MAX_IMPORT_DAYS)
+        a_year = _bounded_cal_int(anchor.get("year", 1), 1, 9999)
+        a_sidx = _bounded_cal_int(anchor.get("season_index", 0), 0, 3)
+        a_dos = _bounded_cal_int(anchor.get("day_of_season", 1), 1, 28)
+        if None not in (a_day, a_year, a_sidx, a_dos):
+            clean["anchor"] = {
+                "anchor_day": a_day,
+                "year": a_year,
+                "season_index": a_sidx,
+                "day_of_season": a_dos,
+            }
+    w_ov = parsed.get("weather_override")
+    if isinstance(w_ov, str):
+        w_type = w_ov.strip().lower()
+        if w_type in WEATHER_ARCHETYPES:
+            clean["weather_override"] = w_type
+    elif isinstance(w_ov, dict):
+        w_type = str(w_ov.get("archetype") or w_ov.get("type") or "").strip().lower()
+        if w_type in WEATHER_ARCHETYPES:
+            ov_entry: dict[str, Any] = {"archetype": w_type}
+            if w_ov.get("expires_day") is not None:
+                exp_day = _bounded_cal_int(w_ov.get("expires_day"), 1, _MAX_IMPORT_DAYS)
+                if exp_day is not None:
+                    ov_entry["expires_day"] = exp_day
+            if w_ov.get("expires_period"):
+                exp_per = str(w_ov["expires_period"]).strip().lower()
+                if exp_per in WEATHER_PERIODS:
+                    ov_entry["expires_period"] = exp_per
+            if w_ov.get("set_by_debug") is not None:
+                ov_entry["set_by_debug"] = bool(w_ov["set_by_debug"])
+            clean["weather_override"] = ov_entry
+    last_obs = parsed.get("last_observed")
+    if isinstance(last_obs, dict):
+        clean_obs: dict[str, Any] = {}
+        obs_year = _bounded_cal_int(last_obs.get("year"), 1, 9999) if last_obs.get("year") is not None else None
+        if obs_year is not None:
+            clean_obs["year"] = obs_year
+        obs_day = _bounded_cal_int(last_obs.get("total_day"), 1, _MAX_IMPORT_DAYS) if last_obs.get("total_day") is not None else None
+        if obs_day is not None:
+            clean_obs["total_day"] = obs_day
+        obs_season = str(last_obs.get("season") or "").strip().lower()
+        if obs_season in SEASONS:
+            clean_obs["season"] = obs_season
+        obs_period = str(last_obs.get("period") or "").strip().lower()
+        if obs_period in WEATHER_PERIODS:
+            clean_obs["period"] = obs_period
+        obs_arch = str(last_obs.get("archetype") or "").strip().lower()
+        if obs_arch in WEATHER_ARCHETYPES:
+            clean_obs["archetype"] = obs_arch
+        if clean_obs.get("year") is not None and clean_obs.get("season"):
+            clean["last_observed"] = clean_obs
+    return json.dumps(clean, default=str)
+
+
 def _enrich_save_row_summary(
     row_dict: dict[str, Any],
     char: dict[str, Any] | None = None,
@@ -1768,6 +1863,9 @@ def _enrich_save_row_summary(
     snap_turn = row_dict.pop("_snap_turn_count", None)
     snap_day = row_dict.pop("_snap_current_day", None)
     snap_min = row_dict.pop("_snap_current_minute", None)
+    snap_season_len = row_dict.pop("_snap_season_length", None)
+    snap_cal_state_json = row_dict.pop("_snap_calendar_state_json", None)
+    snap_cal_state = row_dict.pop("_snap_calendar_state", None)
     snap_hp = row_dict.pop("_snap_hp", None)
     snap_max_hp = row_dict.pop("_snap_max_hp", None)
     snap_gold = row_dict.pop("_snap_gold", None)
@@ -1789,6 +1887,12 @@ def _enrich_save_row_summary(
                     snap_day = sess_meta.get("current_day")
                 if snap_min is None:
                     snap_min = sess_meta.get("current_minute")
+                if snap_season_len is None:
+                    snap_season_len = sess_meta.get("season_length")
+                if snap_cal_state_json is None:
+                    snap_cal_state_json = sess_meta.get("calendar_state_json")
+                if snap_cal_state is None:
+                    snap_cal_state = sess_meta.get("calendar_state")
                 if snap_hp is None:
                     snap_hp = cstate.get("hp")
                 if snap_max_hp is None:
@@ -1863,6 +1967,21 @@ def _enrich_save_row_summary(
     row_dict["max_hp"] = max_hp_val
     row_dict["gold"] = gold_val
     row_dict["active_quest_title"] = _extract_active_quest_title(snap_quests)
+    saved_season_length = normalize_season_length(snap_season_len)
+    raw_cal_summary = snap_cal_state_json if snap_cal_state_json is not None else snap_cal_state
+    try:
+        cal_summary = resolve_calendar_date(
+            current_day,
+            saved_season_length,
+            parse_calendar_state(raw_cal_summary),
+        )
+    except (TypeError, ValueError, KeyError):
+        saved_season_length = DEFAULT_SEASON_LENGTH
+        cal_summary = resolve_calendar_date(current_day, DEFAULT_SEASON_LENGTH, {})
+    row_dict["saved_season"] = str(cal_summary.get("season") or "spring")
+    row_dict["saved_season_day"] = int(cal_summary.get("day_of_season") or 1)
+    row_dict["saved_year"] = int(cal_summary.get("year") or 1)
+    row_dict["saved_season_length"] = int(cal_summary.get("season_length") or saved_season_length)
     return row_dict
 
 
@@ -1872,6 +1991,9 @@ _LIST_SAVES_JSON_EXTRACT_SQL = """
            json_extract(snapshot_data, '$.session.turn_count') AS _snap_turn_count,
            json_extract(snapshot_data, '$.session.current_day') AS _snap_current_day,
            json_extract(snapshot_data, '$.session.current_minute') AS _snap_current_minute,
+           json_extract(snapshot_data, '$.session.season_length') AS _snap_season_length,
+           json_extract(snapshot_data, '$.session.calendar_state_json') AS _snap_calendar_state_json,
+           json_extract(snapshot_data, '$.session.calendar_state') AS _snap_calendar_state,
            json_extract(snapshot_data, '$.character_state.hp') AS _snap_hp,
            json_extract(snapshot_data, '$.character_state.max_hp') AS _snap_max_hp,
            json_extract(snapshot_data, '$.character_state.gold') AS _snap_gold,
@@ -1988,6 +2110,13 @@ def _scrub_snapshot_for_export(snapshot: dict[str, Any]) -> dict[str, Any]:
         sess["turn_order"] = "[]"
         sess["invite_code"] = ""
         sess["is_public"] = 0
+        sess["season_length"] = normalize_season_length(sess.get("season_length"))
+        raw_cal_export = (
+            sess.get("calendar_state_json")
+            if sess.get("calendar_state_json") is not None
+            else sess.pop("calendar_state", None)
+        )
+        sess["calendar_state_json"] = _sanitize_calendar_state_json(raw_cal_export)
         sess["scene_image_url"] = _validate_or_sanitize_image_url(sess.get("scene_image_url"), strict_reject=False)
         _scrub_session_extra_origin_ids(sess, mark_imported=False)
 
@@ -2237,6 +2366,13 @@ def import_adventure_save_bundle(
     bundle_scenario = str(raw_session.get("scenario") or "").strip()
     if not bundle_scenario:
         raise ValueError("Invalid save bundle: snapshot session missing scenario.")
+    if "current_day" in raw_session and raw_session.get("current_day") is not None:
+        _bounded_int(
+            raw_session.get("current_day"),
+            field_name="session.current_day",
+            min_val=1,
+            max_val=_MAX_IMPORT_DAYS,
+        )
 
     if "hp" in char_state and char_state.get("hp") is not None:
         _bounded_int(char_state.get("hp"), field_name="character_state.hp", min_val=0, max_val=_MAX_IMPORT_VITAL)
@@ -2266,6 +2402,13 @@ def import_adventure_save_bundle(
     sess_copy["turn_order"] = json.dumps([int(user_id)])
     sess_copy["invite_code"] = ""
     sess_copy["is_public"] = 0
+    sess_copy["season_length"] = normalize_season_length(sess_copy.get("season_length"))
+    raw_cal_import = (
+        sess_copy.get("calendar_state_json")
+        if sess_copy.get("calendar_state_json") is not None
+        else sess_copy.pop("calendar_state", None)
+    )
+    sess_copy["calendar_state_json"] = _sanitize_calendar_state_json(raw_cal_import)
     _scrub_session_extra_origin_ids(sess_copy, mark_imported=True)
 
     from content import character_data as cd
@@ -2414,7 +2557,7 @@ def import_adventure_save_bundle(
 
         snapshot_json = json.dumps(snapshot_copy, default=_json_dataclass_default)
         scene_title = str(sess_copy.get("scene_title") or "Adventure Continues")
-        narrative_snippet = str(sess_copy.get("narrative") or "")[:250].strip()
+        narrative_snippet = truncate_display_text(str(sess_copy.get("narrative") or ""), DISPLAY_DESC_MAX_LEN)
         current_location = str(sess_copy.get("current_location") or "")
         realm_name, show_realm_badge = _compute_save_realm_meta_from_snapshot(snapshot_copy)
         show_badge_int = 1 if show_realm_badge else 0

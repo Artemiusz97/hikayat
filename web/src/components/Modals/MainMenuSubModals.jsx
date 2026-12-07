@@ -16,6 +16,7 @@ import { useTranslation } from 'react-i18next';
 import { AcrylicModal, MotionButton } from '../Common/MotionPrimitives';
 import { formatSaveDate } from '../../utils/timeFormat';
 import { formatStature, formatPhysique } from '../../utils/npcDemographics';
+import { ROSTER_LIMITS } from '../../constants/inputBounds';
 
 export const AdventuresSubModal = ({
   isOpen,
@@ -49,7 +50,7 @@ export const AdventuresSubModal = ({
           </h2>
           {character && (
             <span className="hk-chip tabular-nums shrink-0">
-              {activeSlots.length} / 6
+              {activeSlots.length} / {ROSTER_LIMITS.MAX_ACTIVE_SESSION_SLOTS}
             </span>
           )}
         </div>
@@ -77,7 +78,7 @@ export const AdventuresSubModal = ({
                   {t('dashboard.active_sessions', 'Active Adventures')}
                 </h3>
                 <span className="text-xs text-gray-500 tabular-nums">
-                  {activeSlots.length} / 6
+                  {activeSlots.length} / {ROSTER_LIMITS.MAX_ACTIVE_SESSION_SLOTS}
                 </span>
               </div>
 
@@ -150,7 +151,7 @@ export const AdventuresSubModal = ({
                   {t('dashboard.new_adventure', 'New Adventure')}
                 </h3>
                 <span className="text-xs text-gray-500 tabular-nums">
-                  {emptySlots.length} / 6
+                  {emptySlots.length} / {ROSTER_LIMITS.MAX_ACTIVE_SESSION_SLOTS}
                 </span>
               </div>
 
@@ -305,7 +306,7 @@ export const CharactersSubModal = ({
             {t('dashboard.characters', 'Your Characters')}
           </h2>
           <span className="hk-chip tabular-nums shrink-0">
-            {characters.length} / 6
+            {characters.length} / {ROSTER_LIMITS.MAX_CHARACTERS_PER_USER}
           </span>
         </div>
         <MotionButton
@@ -468,7 +469,7 @@ export const CharactersSubModal = ({
         </section>
       </div>
 
-      {characters.length < 6 && (
+      {characters.length < ROSTER_LIMITS.MAX_CHARACTERS_PER_USER && (
         <div className="px-5 py-3.5 border-t border-fantasy-border/35 shrink-0">
           <MotionButton
             onClick={() => {

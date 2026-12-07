@@ -17,6 +17,7 @@ from .migrations_backfills import (
     _migrate_folklore_spirit_realm_v64,
     _migrate_world_edges_propagation_v65,
     _migrate_web_only_v4_cleanup_v66,
+    _migrate_drop_result_display_v67,
     _migrate_dynamic_social_overhaul_v50,
     _migrate_main_quest_bounty_overhaul_v51,
     _migrate_combat_evolution_v53,
@@ -1033,6 +1034,26 @@ SCHEMA_MIGRATIONS.append(
     )
 )
 
+SCHEMA_MIGRATIONS.append(
+    (
+        67,
+        "drop_dead_result_display_v67",
+        [],
+    )
+)
+
+SCHEMA_MIGRATIONS.append(
+    (
+        68,
+        "add_calendar_seasons_and_weather_state",
+        [
+            "ALTER TABLE user_settings ADD COLUMN season_length INTEGER DEFAULT 14",
+            "ALTER TABLE sessions ADD COLUMN season_length INTEGER DEFAULT 14",
+            "ALTER TABLE sessions ADD COLUMN calendar_state_json TEXT DEFAULT '{}'",
+        ],
+    )
+)
+
 CURRENT_SCHEMA_VERSION: int = SCHEMA_MIGRATIONS[-1][0]
 
 
@@ -1094,6 +1115,8 @@ def run_schema_migrations(conn: sqlite3.Connection) -> list[int]:
             _migrate_world_edges_propagation_v65(conn)
         if version == 66:
             _migrate_web_only_v4_cleanup_v66(conn)
+        if version == 67:
+            _migrate_drop_result_display_v67(conn)
         conn.execute(
             "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
             (version, name, time.time()),

@@ -77,12 +77,18 @@ const PhoneModal = ({
     playerProfile: phonePlayerProfile = null,
     appointments,
     gossipFeed,
+    gossipHasMore = false,
+    loadingOlderFeed = false,
+    feedLoadOlderError = null,
     mediaGallery,
     contacts,
     suggestedPeers = [],
     socialState,
     activeChatNpc,
     chatMessages,
+    hasMore: chatHasMore = false,
+    loadingOlder: loadingOlderChat = false,
+    dmLoadOlderError = null,
     dailyLimits,
     loadingChat,
     sendingChat,
@@ -92,6 +98,8 @@ const PhoneModal = ({
     spiritRelayStaticNote = '',
     refreshPhone,
     loadChatMessages,
+    loadOlderMessages = null,
+    loadOlderGossip = null,
     closeChat,
   } = phoneHook;
   const hasLiveRealmHud =
@@ -309,7 +317,7 @@ const PhoneModal = ({
       subtitle: t('phone.apps.feed_sub', 'Radar & Social'),
       icon: Rss,
       gradient: 'from-violet-500 via-purple-600 to-indigo-600',
-      badge: (gossipFeed || []).length > 0 ? gossipFeed.length : null,
+      badge: (gossipFeed || []).length > 0 ? (gossipHasMore ? `${gossipFeed.length}+` : gossipFeed.length) : null,
       badgeColor: 'bg-purple-500',
     },
     {
@@ -686,6 +694,10 @@ const PhoneModal = ({
                   loadingChat={loadingChat}
                   chatMessages={chatMessages}
                   sendingChat={sendingChat}
+                  hasMore={chatHasMore}
+                  loadingOlder={loadingOlderChat}
+                  loadOlderError={dmLoadOlderError}
+                  onLoadOlderMessages={loadOlderMessages}
                   dailyLimits={dailyLimits}
                   activeContactEntry={social.activeContactEntry}
                   selectedIntent={social.selectedIntent}
@@ -730,6 +742,10 @@ const PhoneModal = ({
                   onScourRumor={social.handleScourRumor}
                   onRefreshFeed={social.handleRefreshFeed}
                   gossipFeed={gossipFeed}
+                  gossipHasMore={gossipHasMore}
+                  loadingOlderFeed={loadingOlderFeed}
+                  loadOlderFeedError={feedLoadOlderError}
+                  onLoadOlderGossip={loadOlderGossip}
                   peerQuery={social.peerQuery}
                   onChangePeerQuery={social.setPeerQuery}
                   peerBusy={social.peerBusy}

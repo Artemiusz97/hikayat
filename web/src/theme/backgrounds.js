@@ -145,48 +145,58 @@ export function resolveScenarioBackdrop(source) {
   return 'fantasy';
 }
 
+export const SEASONAL_BACKDROP_MINUTES = Object.freeze({
+  spring: Object.freeze({ dawnStart: 300, dayStart: 480, duskStart: 1020, nightStart: 1200 }),
+  summer: Object.freeze({ dawnStart: 270, dayStart: 420, duskStart: 1110, nightStart: 1260 }),
+  autumn: Object.freeze({ dawnStart: 330, dayStart: 480, duskStart: 990, nightStart: 1140 }),
+  winter: Object.freeze({ dawnStart: 390, dayStart: 510, duskStart: 930, nightStart: 1080 }),
+});
+
 /**
  * Parse a session clock string (e.g. "Day 1 • 08:00", "7:30 PM", "Dusk")
- * into a coarse time-of-day atmospheric phase.
+ * into a coarse time-of-day atmospheric phase using seasonal daylight bounds.
  */
-export function resolveTimeOfDayPhase(formattedTime, currentMinute = null) {
+export function resolveTimeOfDayPhase(formattedTime, currentMinute = null, season = 'spring') {
   const text = formattedTime ? String(formattedTime).trim() : '';
 
-  let hour = null;
+  let totalMinutes = null;
 
   if (text) {
     // 12-hour format with AM/PM (check first so "7:30 PM" becomes 19)
     const match12 = text.match(/\b(1[0-2]|0?[1-9]):([0-5]\d)\s*(AM|PM)\b/i);
     if (match12) {
       const rawH = Number(match12[1]);
+      const rawM = Number(match12[2]);
       const mer = match12[3].toUpperCase();
-      hour = mer === 'PM' ? (rawH === 12 ? 12 : rawH + 12) : (rawH === 12 ? 0 : rawH);
+      const hour = mer === 'PM' ? (rawH === 12 ? 12 : rawH + 12) : (rawH === 12 ? 0 : rawH);
+      totalMinutes = hour * 60 + rawM;
     } else {
       // 24-hour format HH:MM
       const match24 = text.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
       if (match24) {
-        hour = Number(match24[1]);
+        totalMinutes = Number(match24[1]) * 60 + Number(match24[2]);
       }
     }
   }
 
   if (
-    (hour === null || Number.isNaN(hour)) &&
+    (totalMinutes === null || Number.isNaN(totalMinutes)) &&
     currentMinute !== null &&
     currentMinute !== undefined &&
     currentMinute !== ''
   ) {
     const parsedMinute = Number(currentMinute);
     if (Number.isFinite(parsedMinute)) {
-      const normalized = ((Math.floor(parsedMinute) % 1440) + 1440) % 1440;
-      hour = Math.floor(normalized / 60);
+      totalMinutes = ((Math.floor(parsedMinute) % 1440) + 1440) % 1440;
     }
   }
 
-  if (hour !== null && !Number.isNaN(hour)) {
-    if (hour >= 5 && hour <= 7) return 'dawn';
-    if (hour >= 8 && hour <= 16) return 'day';
-    if (hour >= 17 && hour <= 19) return 'dusk';
+  if (totalMinutes !== null && !Number.isNaN(totalMinutes)) {
+    const seasonKey = String(season || 'spring').trim().toLowerCase();
+    const bounds = SEASONAL_BACKDROP_MINUTES[seasonKey] || SEASONAL_BACKDROP_MINUTES.spring;
+    if (totalMinutes >= bounds.dawnStart && totalMinutes < bounds.dayStart) return 'dawn';
+    if (totalMinutes >= bounds.dayStart && totalMinutes < bounds.duskStart) return 'day';
+    if (totalMinutes >= bounds.duskStart && totalMinutes < bounds.nightStart) return 'dusk';
     return 'night';
   }
 

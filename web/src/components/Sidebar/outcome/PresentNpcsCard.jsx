@@ -1,8 +1,9 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, Users } from 'lucide-react';
+import { ChevronDown, MapPin, Users } from 'lucide-react';
 import { StatusEffectBadge } from '../character/CharacterSheet';
 import { getRelationshipTier } from '../codex/CodexPanel';
+import { getLeafLocationLabel } from '../../../utils/locationFormat';
 import { resolveNpcDemographics } from '../../../utils/npcDemographics';
 import { isAnomalousNpc, normalizeActorName } from '../../../utils/sceneTargets';
 import { resolveDialoguePartnerSet as resolveDialoguePartners } from '../../../utils/npcProfile';
@@ -33,6 +34,11 @@ export const PresentNpcsCard = ({
   const { excitementMeterMode } = useUiPreferences();
   const isQualitative = excitementMeterMode === 'qualitative';
   const npcs = Array.isArray(session?.current_npcs) ? session.current_npcs : [];
+  const locationLabel = getLeafLocationLabel(
+    session,
+    t('scene.present', 'Present in Scene')
+  );
+  const fullLocationTitle = session?.current_location || locationLabel;
   const dialoguePartners = useMemo(
     () => resolveDialoguePartners(session),
     [session]
@@ -43,11 +49,21 @@ export const PresentNpcsCard = ({
   );
 
   const header = (
-    <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 shrink-0 border-b border-fantasy-border/25">
-      <div className="flex items-center gap-1.5 min-w-0">
-        <Users size={14} className="text-fantasy-accent shrink-0" />
-        <span className="text-xs font-semibold uppercase tracking-wider text-gray-200 truncate">
-          {t('scene.present', 'Present in Scene')}
+    <div
+      className={`px-3.5 py-2.5 flex items-center justify-between gap-2 shrink-0 ${
+        collapsed && !isSheet ? '' : 'border-b border-fantasy-border/25'
+      }`.trim()}
+    >
+      <div
+        className="flex items-center gap-1.5 min-w-0 flex-1"
+        title={fullLocationTitle}
+      >
+        <MapPin size={14} className="text-fantasy-accent shrink-0" aria-hidden="true" />
+        <span
+          data-testid="scene-location-title"
+          className="text-xs font-semibold text-gray-100 leading-snug break-words min-w-0"
+        >
+          {locationLabel}
         </span>
         {session?.crowd_state?.density &&
           session.crowd_state.density !== 'empty' && (
@@ -63,7 +79,15 @@ export const PresentNpcsCard = ({
           )}
       </div>
       <div className="flex items-center gap-1 shrink-0">
-        <span className="hk-chip tabular-nums">{npcs.length}</span>
+        <span
+          data-testid="scene-present-count"
+          className="hk-chip inline-flex items-center gap-1 tabular-nums"
+          title={`${t('scene.present', 'Present in Scene')}: ${npcs.length}`}
+          aria-label={`${t('scene.present', 'Present in Scene')}: ${npcs.length}`}
+        >
+          <Users size={11} className="shrink-0 opacity-80" aria-hidden="true" />
+          <span>{npcs.length}</span>
+        </span>
         {!isSheet && onToggleCollapse && (
           <MotionButton
             onClick={onToggleCollapse}
@@ -92,6 +116,9 @@ export const PresentNpcsCard = ({
 
   const listBody = (
     <div className="overflow-y-auto overscroll-contain [scrollbar-gutter:stable] custom-scrollbar px-3 py-1.5 flex-1 min-h-0">
+      <div className="pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-gray-400">
+        {t('scene.present', 'Present in Scene')}
+      </div>
       {npcs.length === 0 ? (
         <p className="py-5 text-center text-xs text-gray-400 italic">
           {t('scene.no_npcs', 'No other characters in the immediate area.')}

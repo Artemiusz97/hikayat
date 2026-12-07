@@ -8,6 +8,7 @@ from db import adb
 import game_engine
 from content import scenario_data
 from mechanics.economy.merchant import apply_merchant_encounter_result
+from mechanics.system.text_bounds import MAX_ACTIVE_SESSION_SLOTS
 from typing import Any, Callable, Dict, List, Optional
 from .models import _get_turn_service, active_turn_timer, log, logger
 
@@ -64,7 +65,17 @@ async def start_adventure(
 
     pre_embark_snap = await adb(db.snapshot_embark_rollback_state, char["id"])
     prev_active_sid = char.get("active_session_id")
-    target_slot = slot if slot and 1 <= int(slot) <= 6 else 1
+    if slot is None:
+        target_slot = 1
+    else:
+        if isinstance(slot, bool):
+            raise ValueError(f"Invalid campaign slot (must be 1–{MAX_ACTIVE_SESSION_SLOTS}).")
+        try:
+            target_slot = int(slot)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Invalid campaign slot (must be 1–{MAX_ACTIVE_SESSION_SLOTS}).") from exc
+        if not (1 <= target_slot <= MAX_ACTIVE_SESSION_SLOTS):
+            raise ValueError(f"Invalid campaign slot (must be 1–{MAX_ACTIVE_SESSION_SLOTS}).")
     existing_in_slot = await adb(db.get_character_session_in_slot, char["id"], target_slot)
 
     eff_mode = (mode or "solo").lower()
@@ -78,10 +89,11 @@ async def start_adventure(
     narrative_pacing = user_settings.get("narrative_pacing", "balanced")
     dialogue_mode = user_settings.get("dialogue_mode", "adaptive")
     image_gen_enabled = user_settings.get("image_gen_enabled", 0)
-    result_display = user_settings.get("result_display", "detailed")
     show_percentages = user_settings.get("show_percentages", 1)
     language = user_settings.get("narration_language") or user_settings.get("language", "en")
     narration_language = language
+    from mechanics.world.calendar import normalize_season_length
+    season_length = normalize_season_length(user_settings.get("season_length"))
 
     raw_scen = scenario or (char.get("scenario") if isinstance(char, dict) else None)
     scenario_key = scenario_data.resolve_scenario_key(raw_scen)
@@ -237,7 +249,6 @@ async def start_adventure(
             verbosity=verbosity,
             dialogue_mode=dialogue_mode,
             image_gen_enabled=image_gen_enabled,
-            result_display=result_display,
             show_percentages=show_percentages,
             language=language,
             narration_language=narration_language,
@@ -247,6 +258,7 @@ async def start_adventure(
             show_enemy_hp=int(user_settings.get("show_enemy_hp", 1)),
             show_enemy_intent=int(user_settings.get("show_enemy_intent", 1)),
             is_public=1 if (is_public and eff_mode != "solo") else 0,
+            season_length=season_length,
         )
 
         await adb(db.add_session_member, session_id, canonical_id)

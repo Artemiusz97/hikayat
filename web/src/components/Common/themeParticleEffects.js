@@ -21,6 +21,124 @@ const CNY_SPARK_COLORS = [
   [239, 68, 68],
 ];
 
+export const SAKURA_PALETTE = [
+  [245, 168, 198],
+  [236, 134, 174],
+  [252, 204, 222],
+];
+
+const SAKURA_TRAIL_PALETTE = [
+  [232, 114, 160],
+  [242, 148, 184],
+  [216, 94, 144],
+];
+
+const SAKURA_POLLEN_COLORS = [
+  [226, 108, 156],
+  [244, 152, 188],
+];
+
+const FROST_TRAIL_COLORS = [
+  [224, 244, 255],
+  [248, 252, 255],
+  [196, 232, 252],
+];
+
+const STARLIGHT_COLORS = [
+  [255, 232, 152],
+  [255, 248, 224],
+];
+
+// Preserves 'frost' (Frost Crystal & Starlight) in code; set to 'frost' to reactivate.
+export const CHRISTMAS_INTERACTIVE_PRESET = 'cozy';
+
+const CHRISTMAS_FAIRY_COLORS = [
+  [255, 214, 102],
+  [244, 72, 88],
+  [52, 211, 134],
+  [255, 240, 184],
+];
+
+const CHRISTMAS_GOLD_STAR_COLORS = [
+  [255, 215, 96],
+  [255, 242, 186],
+];
+
+const pickRandom = (items) => items[Math.floor(Math.random() * items.length)];
+
+export const traceFourPointStar = (ctx, arm, waist) => {
+  ctx.beginPath();
+  ctx.moveTo(0, -arm);
+  ctx.lineTo(waist, -waist);
+  ctx.lineTo(arm, 0);
+  ctx.lineTo(waist, waist);
+  ctx.lineTo(0, arm);
+  ctx.lineTo(-waist, waist);
+  ctx.lineTo(-arm, 0);
+  ctx.lineTo(-waist, -waist);
+  ctx.closePath();
+};
+
+export const drawCrystalFlake = (ctx, x, y, radius, rot, alpha, rgb = [248, 252, 250]) => {
+  const [r, g, b] = rgb;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`;
+  ctx.lineWidth = 1;
+  ctx.lineCap = 'round';
+  const arm = radius;
+  const barbPos = arm * 0.58;
+  const barbLen = arm * 0.34;
+  ctx.beginPath();
+  for (let i = 0; i < 3; i += 1) {
+    const angle = (i * Math.PI) / 3;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    ctx.moveTo(-cos * arm, -sin * arm);
+    ctx.lineTo(cos * arm, sin * arm);
+
+    for (const sign of [-1, 1]) {
+      const bx = cos * barbPos * sign;
+      const by = sin * barbPos * sign;
+      const leftAngle = angle + Math.PI / 4;
+      const rightAngle = angle - Math.PI / 4;
+      ctx.moveTo(bx, by);
+      ctx.lineTo(bx - Math.cos(leftAngle) * barbLen * sign, by - Math.sin(leftAngle) * barbLen * sign);
+      ctx.moveTo(bx, by);
+      ctx.lineTo(bx - Math.cos(rightAngle) * barbLen * sign, by - Math.sin(rightAngle) * barbLen * sign);
+    }
+  }
+  ctx.stroke();
+  ctx.restore();
+};
+
+export const drawSakuraPetal = (ctx, p, effectiveAlpha) => {
+  const [r, g, b] = p.color;
+  const halfL = p.length * 0.5;
+  const halfW = p.petalWidth * 0.5;
+
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.rotate(p.rot);
+  ctx.scale(1, Math.cos(p.flipPhase));
+
+  ctx.beginPath();
+  ctx.moveTo(-halfL, 0);
+  ctx.bezierCurveTo(-halfL * 0.35, -halfW * 1.05, halfL * 0.55, -halfW * 1.12, halfL, -halfW * 0.44);
+  ctx.lineTo(halfL * 0.68, 0);
+  ctx.lineTo(halfL, halfW * 0.44);
+  ctx.bezierCurveTo(halfL * 0.55, halfW * 1.12, -halfL * 0.35, halfW * 1.05, -halfL, 0);
+  ctx.closePath();
+
+  ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${effectiveAlpha.toFixed(3)})`;
+  ctx.fill();
+  ctx.strokeStyle = `rgba(204, 96, 140, ${(effectiveAlpha * 0.45).toFixed(3)})`;
+  ctx.lineWidth = 0.65;
+  ctx.stroke();
+  ctx.restore();
+};
+
 export const getReadingBandOpacity = (x, width) => {
   if (width < MOBILE_BREAKPOINT) return 0.82;
   const dist = Math.min(1, Math.abs(x - width * 0.5) / (width * 0.34));
@@ -108,12 +226,267 @@ export const createHybridAmbientParticle = (variant, width, height, staggered = 
   };
 };
 
-export const createPointerMoveParticles = (variant, x, y) => {
+const makeTrailPetal = ({ x, y, vx, vy, drag, gravity, length, petalWidth, life, alpha }) => ({
+  kind: 'trailPetal',
+  x,
+  y,
+  vx,
+  vy,
+  drag,
+  gravity,
+  length,
+  petalWidth,
+  swayAmp: 12 + Math.random() * 12,
+  swayFreq: 3.5 + Math.random() * 2.0,
+  phase: Math.random() * Math.PI * 2,
+  rot: Math.random() * Math.PI * 2,
+  vRot: (Math.random() - 0.5) * 3.2,
+  flipPhase: Math.random() * Math.PI * 2,
+  flipSpeed: 3.2 + Math.random() * 2.6,
+  age: 0,
+  life,
+  alpha,
+  color: pickRandom(SAKURA_TRAIL_PALETTE),
+});
+
+const makeFrostFlake = ({ x, y, vx, vy, drag, gravity, radius, life, alpha }) => ({
+  kind: 'frostFlake',
+  x,
+  y,
+  vx,
+  vy,
+  drag,
+  gravity,
+  age: 0,
+  life,
+  radius,
+  rot: Math.random() * Math.PI * 2,
+  vRot: (Math.random() - 0.5) * 2.6,
+  alpha,
+  color: pickRandom(FROST_TRAIL_COLORS),
+});
+
+const makeStarGlint = ({ x, y, vx, vy, drag, gravity, radius, life, alpha, color }) => ({
+  kind: 'starGlint',
+  x,
+  y,
+  vx,
+  vy,
+  drag,
+  gravity,
+  age: 0,
+  life,
+  radius,
+  rot: Math.random() * Math.PI * 2,
+  vRot: (Math.random() - 0.5) * 1.4,
+  twinkleSpeed: 10 + Math.random() * 6,
+  phase: Math.random() * Math.PI * 2,
+  alpha,
+  color: color ?? pickRandom(STARLIGHT_COLORS),
+});
+
+const makeFairySparkle = ({ x, y, vx, vy, drag, gravity, radius, life, alpha, color }) => ({
+  kind: 'fairySparkle',
+  x,
+  y,
+  vx,
+  vy,
+  drag,
+  gravity,
+  age: 0,
+  life,
+  radius,
+  rot: Math.random() * Math.PI * 2,
+  vRot: (Math.random() - 0.5) * 1.2,
+  twinkleSpeed: 10 + Math.random() * 6,
+  phase: Math.random() * Math.PI * 2,
+  alpha,
+  color: color ?? pickRandom(CHRISTMAS_FAIRY_COLORS),
+});
+
+const createFrostPointerMoveParticles = (x, y) => {
+  const primary = Math.random() < 0.55
+    ? makeFrostFlake({
+        x: x + (Math.random() - 0.5) * 8,
+        y: y + (Math.random() - 0.5) * 8,
+        vx: (Math.random() - 0.5) * 20,
+        vy: 10 + Math.random() * 22,
+        drag: 1.7,
+        gravity: 24,
+        radius: 2.8 + Math.random() * 2.2,
+        life: 0.62 + Math.random() * 0.32,
+        alpha: 0.72 + Math.random() * 0.22,
+      })
+    : makeStarGlint({
+        x: x + (Math.random() - 0.5) * 8,
+        y: y + (Math.random() - 0.5) * 8,
+        vx: (Math.random() - 0.5) * 18,
+        vy: 4 + Math.random() * 14,
+        drag: 2.0,
+        gravity: 14,
+        radius: 3.2 + Math.random() * 2.4,
+        life: 0.52 + Math.random() * 0.26,
+        alpha: 0.78 + Math.random() * 0.2,
+      });
+
+  return [
+    primary,
+    {
+      kind: 'frostDust',
+      x: x + (Math.random() - 0.5) * 10,
+      y: y + (Math.random() - 0.5) * 10,
+      vx: (Math.random() - 0.5) * 24,
+      vy: 8 + Math.random() * 18,
+      drag: 1.8,
+      gravity: 20,
+      age: 0,
+      life: 0.44 + Math.random() * 0.24,
+      radius: 1.3 + Math.random() * 1.2,
+      alpha: 0.60 + Math.random() * 0.25,
+      color: pickRandom(FROST_TRAIL_COLORS),
+    },
+  ];
+};
+
+const createCozyChristmasPointerMoveParticles = (x, y) => [
+  makeFairySparkle({
+    x: x + (Math.random() - 0.5) * 8,
+    y: y + (Math.random() - 0.5) * 8,
+    vx: (Math.random() - 0.5) * 22,
+    vy: -(4 + Math.random() * 14),
+    drag: 2.1,
+    gravity: 16,
+    radius: 3.0 + Math.random() * 2.2,
+    life: 0.56 + Math.random() * 0.3,
+    alpha: 0.8 + Math.random() * 0.18,
+    color: pickRandom(CHRISTMAS_FAIRY_COLORS),
+  }),
+  {
+    kind: 'fairyGlow',
+    x: x + (Math.random() - 0.5) * 10,
+    y: y + (Math.random() - 0.5) * 10,
+    vx: (Math.random() - 0.5) * 24,
+    vy: 4 + Math.random() * 14,
+    drag: 1.9,
+    gravity: 14,
+    age: 0,
+    life: 0.44 + Math.random() * 0.24,
+    radius: 1.5 + Math.random() * 1.3,
+    twinkleSpeed: 8 + Math.random() * 6,
+    phase: Math.random() * Math.PI * 2,
+    alpha: 0.62 + Math.random() * 0.24,
+    color: pickRandom(CHRISTMAS_FAIRY_COLORS),
+  },
+];
+
+const createFrostPointerDownParticles = (x, y) => {
+  const particles = [
+    {
+      kind: 'ring',
+      x,
+      y,
+      age: 0,
+      life: 0.46,
+      maxRadius: 38,
+      color: [212, 238, 255],
+      alpha: 0.55,
+      lineWidth: 1.4,
+    },
+  ];
+  for (let i = 0; i < 7; i += 1) {
+    const angle = (Math.PI * 2 * i) / 7 + (Math.random() - 0.5) * 0.35;
+    const speed = 48 + Math.random() * 52;
+    particles.push(
+      makeFrostFlake({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 10,
+        drag: 2.9,
+        gravity: 34,
+        radius: 3.4 + Math.random() * 2.4,
+        life: 0.74 + Math.random() * 0.34,
+        alpha: 0.86,
+      })
+    );
+  }
+  for (let i = 0; i < 5; i += 1) {
+    const angle = (Math.PI * 2 * i) / 5 + Math.PI / 7 + (Math.random() - 0.5) * 0.35;
+    const speed = 36 + Math.random() * 44;
+    particles.push(
+      makeStarGlint({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 12,
+        drag: 2.5,
+        gravity: 22,
+        radius: 3.6 + Math.random() * 2.4,
+        life: 0.58 + Math.random() * 0.28,
+        alpha: 0.9,
+      })
+    );
+  }
+  return particles;
+};
+
+const createCozyChristmasPointerDownParticles = (x, y) => {
+  const particles = [
+    {
+      kind: 'ring',
+      x,
+      y,
+      age: 0,
+      life: 0.46,
+      maxRadius: 40,
+      color: [255, 214, 102],
+      alpha: 0.58,
+      lineWidth: 1.6,
+    },
+  ];
+  for (let i = 0; i < 8; i += 1) {
+    const angle = (Math.PI * 2 * i) / 8 + (Math.random() - 0.5) * 0.32;
+    const speed = 48 + Math.random() * 48;
+    particles.push(
+      makeStarGlint({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 12,
+        drag: 2.7,
+        gravity: 24,
+        radius: 4.2 + Math.random() * 2.6,
+        life: 0.68 + Math.random() * 0.32,
+        alpha: 0.94,
+        color: CHRISTMAS_GOLD_STAR_COLORS[i % CHRISTMAS_GOLD_STAR_COLORS.length],
+      })
+    );
+  }
+  for (let i = 0; i < 6; i += 1) {
+    const angle = (Math.PI * 2 * i) / 6 + Math.PI / 8 + (Math.random() - 0.5) * 0.35;
+    const speed = 32 + Math.random() * 38;
+    particles.push(
+      makeFairySparkle({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 10,
+        drag: 2.4,
+        gravity: 20,
+        radius: 3.0 + Math.random() * 1.8,
+        life: 0.54 + Math.random() * 0.28,
+        alpha: 0.88,
+        color: CHRISTMAS_FAIRY_COLORS[i % 3],
+      })
+    );
+  }
+  return particles;
+};
+
+export const createPointerMoveParticles = (variant, x, y, christmasPreset = CHRISTMAS_INTERACTIVE_PRESET) => {
   if (variant === 'halloween') {
     const particles = [];
-    const count = 2;
-    for (let i = 0; i < count; i += 1) {
-      const color = HALLOWEEN_WISP_COLORS[Math.floor(Math.random() * HALLOWEEN_WISP_COLORS.length)];
+    for (let i = 0; i < 2; i += 1) {
       particles.push({
         kind: 'spectralTrail',
         x: x + (Math.random() - 0.5) * 8,
@@ -126,35 +499,76 @@ export const createPointerMoveParticles = (variant, x, y) => {
         life: 0.48 + Math.random() * 0.28,
         radius: 2.6 + Math.random() * 2.4,
         alpha: 0.48 + Math.random() * 0.2,
-        color,
+        color: pickRandom(HALLOWEEN_WISP_COLORS),
       });
     }
     return particles;
   }
 
-  const particles = [];
-  for (let i = 0; i < 2; i += 1) {
-    const angle = Math.random() * Math.PI * 2;
-    const speed = 16 + Math.random() * 28;
-    particles.push({
-      kind: 'spark',
-      x: x + (Math.random() - 0.5) * 6,
-      y: y + (Math.random() - 0.5) * 6,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed - 12,
-      drag: 2.2,
-      gravity: 70,
-      age: 0,
-      life: 0.38 + Math.random() * 0.24,
-      radius: 1.5 + Math.random() * 1.4,
-      alpha: 0.72 + Math.random() * 0.24,
-      color: CNY_SPARK_COLORS[i === 0 ? 0 : Math.floor(Math.random() * 3)],
-    });
+  if (variant === 'cny') {
+    const particles = [];
+    for (let i = 0; i < 2; i += 1) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 16 + Math.random() * 28;
+      particles.push({
+        kind: 'spark',
+        x: x + (Math.random() - 0.5) * 6,
+        y: y + (Math.random() - 0.5) * 6,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 12,
+        drag: 2.2,
+        gravity: 70,
+        age: 0,
+        life: 0.38 + Math.random() * 0.24,
+        radius: 1.5 + Math.random() * 1.4,
+        alpha: 0.72 + Math.random() * 0.24,
+        color: CNY_SPARK_COLORS[i === 0 ? 0 : Math.floor(Math.random() * 3)],
+      });
+    }
+    return particles;
   }
-  return particles;
+
+  if (variant === 'sakura') {
+    return [
+      makeTrailPetal({
+        x: x + (Math.random() - 0.5) * 8,
+        y: y + (Math.random() - 0.5) * 8,
+        vx: (Math.random() - 0.3) * 32,
+        vy: 6 + Math.random() * 18,
+        drag: 1.5,
+        gravity: 22,
+        length: 6.2 + Math.random() * 3.8,
+        petalWidth: 3.8 + Math.random() * 2.2,
+        life: 0.72 + Math.random() * 0.36,
+        alpha: 0.72 + Math.random() * 0.2,
+      }),
+      {
+        kind: 'pollen',
+        x: x + (Math.random() - 0.5) * 10,
+        y: y + (Math.random() - 0.5) * 10,
+        vx: (Math.random() - 0.4) * 24,
+        vy: -(8 + Math.random() * 14),
+        drag: 2.0,
+        gravity: 12,
+        age: 0,
+        life: 0.46 + Math.random() * 0.24,
+        radius: 1.4 + Math.random() * 1.3,
+        alpha: 0.52 + Math.random() * 0.22,
+        color: pickRandom(SAKURA_POLLEN_COLORS),
+      },
+    ];
+  }
+
+  if (variant === 'snow') {
+    return christmasPreset === 'frost'
+      ? createFrostPointerMoveParticles(x, y)
+      : createCozyChristmasPointerMoveParticles(x, y);
+  }
+
+  return [];
 };
 
-export const createPointerDownParticles = (variant, x, y) => {
+export const createPointerDownParticles = (variant, x, y, christmasPreset = CHRISTMAS_INTERACTIVE_PRESET) => {
   const particles = [];
   if (variant === 'halloween') {
     particles.push({
@@ -188,35 +602,96 @@ export const createPointerDownParticles = (variant, x, y) => {
     return particles;
   }
 
-  particles.push({
-    kind: 'ring',
-    x,
-    y,
-    age: 0,
-    life: 0.36,
-    maxRadius: 38,
-    color: [255, 224, 118],
-    alpha: 0.55,
-  });
-  for (let i = 0; i < 14; i += 1) {
-    const angle = (Math.PI * 2 * i) / 14 + (Math.random() - 0.5) * 0.25;
-    const speed = 75 + Math.random() * 95;
+  if (variant === 'cny') {
     particles.push({
-      kind: 'spark',
+      kind: 'ring',
       x,
       y,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed - 20,
-      drag: 2.8,
-      gravity: 130,
       age: 0,
-      life: 0.45 + Math.random() * 0.32,
-      radius: 1.8 + Math.random() * 1.6,
-      alpha: 0.9,
-      color: CNY_SPARK_COLORS[i % CNY_SPARK_COLORS.length],
+      life: 0.36,
+      maxRadius: 38,
+      color: [255, 224, 118],
+      alpha: 0.55,
     });
+    for (let i = 0; i < 14; i += 1) {
+      const angle = (Math.PI * 2 * i) / 14 + (Math.random() - 0.5) * 0.25;
+      const speed = 75 + Math.random() * 95;
+      particles.push({
+        kind: 'spark',
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 20,
+        drag: 2.8,
+        gravity: 130,
+        age: 0,
+        life: 0.45 + Math.random() * 0.32,
+        radius: 1.8 + Math.random() * 1.6,
+        alpha: 0.9,
+        color: CNY_SPARK_COLORS[i % CNY_SPARK_COLORS.length],
+      });
+    }
+    return particles;
   }
-  return particles;
+
+  if (variant === 'sakura') {
+    particles.push({
+      kind: 'ring',
+      x,
+      y,
+      age: 0,
+      life: 0.52,
+      maxRadius: 36,
+      color: [224, 102, 152],
+      alpha: 0.52,
+      lineWidth: 1.5,
+    });
+    for (let i = 0; i < 9; i += 1) {
+      const angle = (Math.PI * 2 * i) / 9 + (Math.random() - 0.5) * 0.35;
+      const speed = 42 + Math.random() * 48;
+      particles.push(
+        makeTrailPetal({
+          x,
+          y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 16,
+          drag: 2.6,
+          gravity: 34,
+          length: 6.5 + Math.random() * 3.5,
+          petalWidth: 4.0 + Math.random() * 2.0,
+          life: 0.85 + Math.random() * 0.35,
+          alpha: 0.82,
+        })
+      );
+    }
+    for (let i = 0; i < 4; i += 1) {
+      const angle = (Math.PI * 2 * i) / 4 + Math.random() * 0.8;
+      const speed = 32 + Math.random() * 36;
+      particles.push({
+        kind: 'pollen',
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 10,
+        drag: 2.2,
+        gravity: 14,
+        age: 0,
+        life: 0.48 + Math.random() * 0.24,
+        radius: 1.6 + Math.random() * 1.2,
+        alpha: 0.62,
+        color: pickRandom(SAKURA_POLLEN_COLORS),
+      });
+    }
+    return particles;
+  }
+
+  if (variant === 'snow') {
+    return christmasPreset === 'frost'
+      ? createFrostPointerDownParticles(x, y)
+      : createCozyChristmasPointerDownParticles(x, y);
+  }
+
+  return [];
 };
 
 const drawBat = (ctx, p, alpha) => {
@@ -306,6 +781,146 @@ const drawSoftOrb = (ctx, x, y, radius, rgb, alpha) => {
   ctx.fill();
 };
 
+const drawSparkleStar = (ctx, x, y, starR, rot, rgb, alpha, haloScale, fillRgba, waistRatio, coreRgba, coreRatio) => {
+  const [r, g, b] = rgb;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+
+  ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${(alpha * haloScale).toFixed(3)})`;
+  ctx.beginPath();
+  ctx.arc(0, 0, starR * 1.15, 0, Math.PI * 2);
+  ctx.fill();
+
+  traceFourPointStar(ctx, starR, starR * waistRatio);
+  ctx.fillStyle = fillRgba;
+  ctx.fill();
+
+  ctx.fillStyle = coreRgba;
+  ctx.beginPath();
+  ctx.arc(0, 0, starR * coreRatio, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+};
+
+const drawStarGlint = (ctx, x, y, starR, rot, rgb, alpha) => {
+  drawSparkleStar(
+    ctx,
+    x,
+    y,
+    starR,
+    rot,
+    rgb,
+    alpha,
+    0.25,
+    `rgba(255, 252, 236, ${alpha.toFixed(3)})`,
+    0.16,
+    `rgba(255, 255, 255, ${alpha.toFixed(3)})`,
+    0.18
+  );
+};
+
+const drawFairySparkle = (ctx, x, y, starR, rot, rgb, alpha) => {
+  const [r, g, b] = rgb;
+  drawSparkleStar(
+    ctx,
+    x,
+    y,
+    starR,
+    rot,
+    rgb,
+    alpha,
+    0.34,
+    `rgba(${r}, ${g}, ${b}, ${(alpha * 0.92).toFixed(3)})`,
+    0.2,
+    `rgba(255, 250, 230, ${alpha.toFixed(3)})`,
+    0.32
+  );
+};
+
+export const tickInteractiveParticles = ({ ctx, variant, interactiveParticles, dt }) => {
+  for (let i = interactiveParticles.length - 1; i >= 0; i -= 1) {
+    const p = interactiveParticles[i];
+    p.age += dt;
+    if (p.age >= p.life) {
+      interactiveParticles.splice(i, 1);
+      continue;
+    }
+
+    const lifeRatio = 1 - p.age / p.life;
+    const easeFade = lifeRatio * lifeRatio;
+    const [r, g, b] = p.color;
+
+    if (p.kind === 'ring') {
+      const progress = p.age / p.life;
+      const radius = 5 + p.maxRadius * (1 - Math.pow(1 - progress, 2));
+      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(p.alpha * lifeRatio).toFixed(3)})`;
+      ctx.lineWidth = p.lineWidth ?? (variant === 'cny' ? 1.6 : 1.4);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+      ctx.stroke();
+      continue;
+    }
+
+    const prevX = p.x;
+    const prevY = p.y;
+    const damp = Math.max(0, 1 - p.drag * dt);
+    p.vx = p.vx * damp;
+    p.vy = p.vy * damp + p.gravity * dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+
+    if (p.kind === 'spark') {
+      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(p.alpha * easeFade * 0.85).toFixed(3)})`;
+      ctx.lineWidth = Math.max(1, p.radius * 0.9);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(prevX, prevY);
+      ctx.lineTo(p.x, p.y);
+      ctx.stroke();
+
+      ctx.fillStyle = `rgba(255, 250, 224, ${(p.alpha * easeFade).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.radius * (0.45 + 0.55 * lifeRatio), 0, Math.PI * 2);
+      ctx.fill();
+    } else if (p.kind === 'trailPetal') {
+      p.rot += p.vRot * dt;
+      p.flipPhase += p.flipSpeed * dt;
+      p.x += Math.sin(p.age * p.swayFreq + p.phase) * p.swayAmp * dt;
+      drawSakuraPetal(ctx, p, p.alpha * easeFade);
+    } else if (p.kind === 'frostFlake') {
+      p.rot += p.vRot * dt;
+      drawCrystalFlake(ctx, p.x, p.y, p.radius * (0.6 + 0.4 * lifeRatio), p.rot, p.alpha * easeFade, p.color);
+    } else if (p.kind === 'starGlint') {
+      p.rot += p.vRot * dt;
+      const twinkle = 0.65 + 0.35 * Math.sin(p.age * p.twinkleSpeed + p.phase);
+      const starR = p.radius * (0.6 + 0.4 * lifeRatio) * twinkle;
+      drawStarGlint(ctx, p.x, p.y, starR, p.rot, p.color, p.alpha * easeFade * twinkle);
+    } else if (p.kind === 'fairySparkle') {
+      p.rot += p.vRot * dt;
+      const twinkle = 0.65 + 0.35 * Math.sin(p.age * p.twinkleSpeed + p.phase);
+      const starR = p.radius * (0.6 + 0.4 * lifeRatio) * twinkle;
+      drawFairySparkle(ctx, p.x, p.y, starR, p.rot, p.color, p.alpha * easeFade * twinkle);
+    } else if (p.kind === 'fairyGlow') {
+      const twinkle = 0.6 + 0.4 * Math.sin(p.age * p.twinkleSpeed + p.phase);
+      drawSoftOrb(
+        ctx,
+        p.x,
+        p.y,
+        p.radius * (0.55 + 0.45 * lifeRatio),
+        p.color,
+        p.alpha * easeFade * twinkle
+      );
+    } else if (p.kind === 'pollen' || p.kind === 'frostDust') {
+      drawSoftOrb(ctx, p.x, p.y, p.radius * (0.52 + 0.48 * lifeRatio), p.color, p.alpha * easeFade);
+    } else {
+      const rNow = p.radius * (0.7 + 0.65 * (1 - lifeRatio));
+      drawSoftOrb(ctx, p.x, p.y, rNow, p.color, p.alpha * easeFade);
+    }
+  }
+};
+
 export const tickHybridThemeEffects = ({
   ctx,
   variant,
@@ -357,53 +972,5 @@ export const tickHybridThemeEffects = ({
     }
   }
 
-  for (let i = interactiveParticles.length - 1; i >= 0; i -= 1) {
-    const p = interactiveParticles[i];
-    p.age += dt;
-    if (p.age >= p.life) {
-      interactiveParticles.splice(i, 1);
-      continue;
-    }
-
-    const lifeRatio = 1 - p.age / p.life;
-    const easeFade = lifeRatio * lifeRatio;
-    const [r, g, b] = p.color;
-
-    if (p.kind === 'ring') {
-      const progress = p.age / p.life;
-      const radius = 5 + p.maxRadius * (1 - Math.pow(1 - progress, 2));
-      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(p.alpha * lifeRatio).toFixed(3)})`;
-      ctx.lineWidth = variant === 'cny' ? 1.6 : 1.4;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
-      ctx.stroke();
-      continue;
-    }
-
-    const prevX = p.x;
-    const prevY = p.y;
-    const damp = Math.max(0, 1 - p.drag * dt);
-    p.vx = p.vx * damp;
-    p.vy = p.vy * damp + p.gravity * dt;
-    p.x += p.vx * dt;
-    p.y += p.vy * dt;
-
-    if (p.kind === 'spark') {
-      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(p.alpha * easeFade * 0.85).toFixed(3)})`;
-      ctx.lineWidth = Math.max(1, p.radius * 0.9);
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(prevX, prevY);
-      ctx.lineTo(p.x, p.y);
-      ctx.stroke();
-
-      ctx.fillStyle = `rgba(255, 250, 224, ${(p.alpha * easeFade).toFixed(3)})`;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.radius * (0.45 + 0.55 * lifeRatio), 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      const rNow = p.radius * (0.7 + 0.65 * (1 - lifeRatio));
-      drawSoftOrb(ctx, p.x, p.y, rNow, p.color, p.alpha * easeFade);
-    }
-  }
+  tickInteractiveParticles({ ctx, variant, interactiveParticles, dt });
 };

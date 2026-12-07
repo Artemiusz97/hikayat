@@ -7,6 +7,8 @@ and UI display formatting across Fantasy, Sci-Fi, Post-Apocalypse, and Slice-of-
 """
 from typing import Dict, List
 
+from mechanics.system.text_bounds import CUSTOM_RACE_MAX
+
 DEFAULT_RACE = "human"
 
 # Core Fantasy templates
@@ -319,7 +321,7 @@ def normalize_race(raw_race: str, scen_key: str = "fantasy", seed: str = "") -> 
         if any(f_race in clean for f_race in ("elf", "dwarf", "goblin", "drow", "beastfolk")):
             return DEFAULT_RACE
         # Allow generic sci-fi/cyberpunk/steampunk species
-        return clean[:30]
+        return clean[:CUSTOM_RACE_MAX]
 
     # 3. Nuclear Post-Apocalypse
     if has_tag(scen_key, "post_apocalypse"):
@@ -334,7 +336,7 @@ def normalize_race(raw_race: str, scen_key: str = "fantasy", seed: str = "") -> 
         if any(f_race in clean for f_race in ("elf", "dwarf", "goblin", "drow", "beastfolk")):
             return DEFAULT_RACE
         # Allow generic post-apoc mutant/cyborg variant
-        return clean[:30]
+        return clean[:CUSTOM_RACE_MAX]
 
     # 4. Fantasy / Dark Fantasy / Isekai Fantasy (Default)
     hb = resolve_half_beast(clean, seed=seed)
@@ -370,7 +372,7 @@ def normalize_race(raw_race: str, scen_key: str = "fantasy", seed: str = "") -> 
         return DEFAULT_RACE
 
     # Allow custom fantasy race (e.g. dryad, tiefling)
-    return clean[:30]
+    return clean[:CUSTOM_RACE_MAX]
 
 
 def roll_scenario_npc_race(scen_key: str = "fantasy", seed: str = "") -> str:

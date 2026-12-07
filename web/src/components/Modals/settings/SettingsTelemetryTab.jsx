@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Activity, HeartPulse, RefreshCw, Skull, Terminal } from 'lucide-react';
+import { Activity, CalendarDays, CloudSun, HeartPulse, RefreshCw, Skull, Terminal } from 'lucide-react';
 import { apiCall } from '../../../api/client';
+import {
+  SEASONS_ORDER,
+  WEATHER_ARCHETYPES,
+  formatSeasonLabel,
+  formatWeatherLabel,
+  normalizeSeasonLength,
+} from '../../../utils/calendarFormat';
 import { MotionButton } from '../../Common/MotionPrimitives';
 
 const SettingsTelemetryTab = ({
@@ -19,7 +26,29 @@ const SettingsTelemetryTab = ({
   const [debugRevealAll, setDebugRevealAll] = useState(0);
   const [loadingTelemetry, setLoadingTelemetry] = useState(false);
   const [debugNotice, setDebugNotice] = useState(null);
+  const [sbYear, setSbYear] = useState(() => Number(session?.calendar?.year || 1));
+  const [sbSeason, setSbSeason] = useState(() => session?.calendar?.season || 'spring');
+  const [sbDay, setSbDay] = useState(() => Number(session?.calendar?.day_of_season || 1));
+  const [sbWeather, setSbWeather] = useState(
+    () => session?.weather?.active?.archetype || 'clear'
+  );
   const debugTimerRef = useRef(null);
+
+  const calYear = session?.calendar?.year;
+  const calSeason = session?.calendar?.season;
+  const calDayOfSeason = session?.calendar?.day_of_season;
+
+  useEffect(() => {
+    if (calYear != null) setSbYear(Number(calYear || 1));
+    if (calSeason) setSbSeason(calSeason);
+    if (calDayOfSeason != null) setSbDay(Number(calDayOfSeason || 1));
+  }, [calYear, calSeason, calDayOfSeason]);
+
+  useEffect(() => {
+    if (session?.weather?.active?.archetype) {
+      setSbWeather(session.weather.active.archetype);
+    }
+  }, [session?.weather?.active?.archetype]);
 
   useEffect(() => () => {
     if (debugTimerRef.current) clearTimeout(debugTimerRef.current);
@@ -429,6 +458,149 @@ const SettingsTelemetryTab = ({
             >
               <span>{t('settings.force_enemy', '👹 Force Enemy (Spawn Dummy)')}</span>
             </MotionButton>
+
+            {/* Calendar & Weather Sandbox */}
+            <div className="col-span-2 rounded-xl border border-fantasy-border/35 bg-black/25 p-3 space-y-2.5">
+              <div>
+                <div className="text-xs font-bold text-gray-100 flex items-center gap-1.5">
+                  <CalendarDays size={13} className="text-fantasy-accent shrink-0" aria-hidden="true" />
+                  <span>{t('settings.sandbox_calendar_title', 'Calendar & Weather Sandbox')}</span>
+                </div>
+                <p className="text-[11px] text-gray-400 mt-0.5">
+                  {t(
+                    'settings.sandbox_calendar_desc',
+                    'Jump to any season or date and lock a specific weather archetype for testing.'
+                  )}
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-semibold text-gray-300">
+                  {t('settings.sandbox_jump_date', 'Jump to Calendar Date')}
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 items-end">
+                  <label className="block space-y-1 text-[11px] text-gray-400">
+                    <span>{t('settings.sandbox_year_label', 'Year')}</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={9999}
+                      value={sbYear}
+                      data-testid="sandbox-year-input"
+                      onChange={(e) => setSbYear(Math.max(1, Math.min(9999, Number(e.target.value) || 1)))}
+                      className="w-full px-2 py-1.5 rounded-lg bg-fantasy-panel border border-fantasy-border/45 text-xs text-gray-100 tabular-nums"
+                    />
+                  </label>
+                  <label className="block space-y-1 text-[11px] text-gray-400">
+                    <span>{t('settings.sandbox_season_label', 'Season')}</span>
+                    <select
+                      value={sbSeason}
+                      data-testid="sandbox-season-select"
+                      onChange={(e) => setSbSeason(e.target.value)}
+                      className="w-full px-2 py-1.5 rounded-lg bg-fantasy-panel border border-fantasy-border/45 text-xs text-gray-100"
+                    >
+                      {SEASONS_ORDER.map((s) => (
+                        <option key={s} value={s}>
+                          {formatSeasonLabel(s, t)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block space-y-1 text-[11px] text-gray-400">
+                    <span>{t('settings.sandbox_day_label', 'Day')}</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={normalizeSeasonLength(session?.season_length)}
+                      value={sbDay}
+                      data-testid="sandbox-day-input"
+                      onChange={(e) => {
+                        const maxD = normalizeSeasonLength(session?.season_length);
+                        setSbDay(Math.max(1, Math.min(maxD, Number(e.target.value) || 1)));
+                      }}
+                      className="w-full px-2 py-1.5 rounded-lg bg-fantasy-panel border border-fantasy-border/45 text-xs text-gray-100 tabular-nums"
+                    />
+                  </label>
+                  <MotionButton
+                    type="button"
+                    data-testid="sandbox-apply-date-btn"
+                    onClick={() =>
+                      handleDebugUpdate(
+                        {
+                          action: 'set_calendar_date',
+                          session_id: session?.id,
+                          target_year: sbYear,
+                          target_season: sbSeason,
+                          target_day_of_season: sbDay,
+                        },
+                        `${formatSeasonLabel(sbSeason, t)} ${sbDay}, ${t('calendar.year_short', {
+                          year: sbYear,
+                          defaultValue: `Yr ${sbYear}`,
+                        })}`
+                      )
+                    }
+                    className="py-1.5 px-3 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 text-xs font-semibold transition-colors"
+                  >
+                    {t('settings.sandbox_apply_date', 'Set Date')}
+                  </MotionButton>
+                </div>
+              </div>
+
+              <div className="space-y-1.5 pt-1 border-t border-fantasy-border/25">
+                <div className="text-[11px] font-semibold text-gray-300 flex items-center gap-1.5">
+                  <CloudSun size={12} className="text-sky-300 shrink-0" aria-hidden="true" />
+                  <span>{t('settings.sandbox_weather_label', 'Weather Override')}</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-center">
+                  <select
+                    value={sbWeather}
+                    data-testid="sandbox-weather-select"
+                    aria-label={t('settings.sandbox_weather_label', 'Weather Override')}
+                    onChange={(e) => setSbWeather(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-fantasy-panel border border-fantasy-border/45 text-xs text-gray-100"
+                  >
+                    {WEATHER_ARCHETYPES.map((arch) => (
+                      <option key={arch} value={arch}>
+                        {formatWeatherLabel({ archetype: arch }, t)}
+                      </option>
+                    ))}
+                  </select>
+                  <MotionButton
+                    type="button"
+                    data-testid="sandbox-lock-weather-btn"
+                    onClick={() =>
+                      handleDebugUpdate(
+                        {
+                          action: 'set_weather_override',
+                          session_id: session?.id,
+                          weather_override: sbWeather,
+                        },
+                        formatWeatherLabel({ archetype: sbWeather }, t)
+                      )
+                    }
+                    className="py-1.5 px-3 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-200 text-xs font-semibold transition-colors"
+                  >
+                    {t('settings.sandbox_weather_apply', 'Lock Weather')}
+                  </MotionButton>
+                  <MotionButton
+                    type="button"
+                    data-testid="sandbox-clear-weather-btn"
+                    onClick={() =>
+                      handleDebugUpdate(
+                        {
+                          action: 'reset_weather_override',
+                          session_id: session?.id,
+                        },
+                        t('settings.sandbox_weather_clear', 'Clear Weather Lock')
+                      )
+                    }
+                    className="py-1.5 px-3 rounded-lg bg-gray-500/15 hover:bg-gray-500/25 border border-fantasy-border/40 text-gray-200 text-xs font-semibold transition-colors"
+                  >
+                    {t('settings.sandbox_weather_clear', 'Clear Weather Lock')}
+                  </MotionButton>
+                </div>
+              </div>
+            </div>
             <MotionButton
               onClick={() =>
                 handleDebugUpdate(

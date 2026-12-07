@@ -11,6 +11,11 @@ from typing import Any, Dict, List, Optional
 import db
 from content import namegen, scenario_data
 from llm_client import call_llm_json
+from mechanics.system.text_bounds import (
+    DISPLAY_DESC_MAX_LEN,
+    DISPLAY_TITLE_MAX_LEN,
+    truncate_display_text,
+)
 
 from .catalog import (
     FOLKLORE_CATALOG_MERCHANT_TYPES,
@@ -653,7 +658,7 @@ async def generate_merchant_shop(
     for entry in result.get("stock", []) or []:
         if not isinstance(entry, dict) or not entry.get("name"):
             continue
-        item_name = str(entry["name"])[:60]
+        item_name = truncate_display_text(str(entry["name"]), DISPLAY_TITLE_MAX_LEN)
         item_type = str(entry.get("item_type", "Item"))[:30]
         if scenario_data.is_anomalous_incursions_scenario(scen_key) and (
             item_type.lower() == "spellbook"
@@ -666,7 +671,7 @@ async def generate_merchant_shop(
         ):
             if item_type.lower() in ("lingerie", "weapon", "shield", "armor", "spellbook", "novelty"):
                 continue
-        desc = str(entry.get("description", ""))[:200]
+        desc = truncate_display_text(str(entry.get("description", "")), DISPLAY_DESC_MAX_LEN)
         tier = parse_item_tier({"name": item_name, "description": desc, "item_type": item_type, "metadata": entry.get("metadata")})
         if is_phone_like and tier == 1:
             tier = 2
@@ -935,7 +940,7 @@ async def generate_faction_quartermaster_shop(faction: dict, session: dict) -> d
     for entry in result.get("stock", []) or []:
         if not isinstance(entry, dict) or not entry.get("name"):
             continue
-        it_name = str(entry["name"])[:60]
+        it_name = truncate_display_text(str(entry["name"]), DISPLAY_TITLE_MAX_LEN)
         it_type = str(entry.get("item_type", "Item"))[:30]
         if scenario_data.is_anomalous_incursions_scenario(scen_key) and (
             it_type.lower() == "spellbook"
@@ -953,7 +958,7 @@ async def generate_faction_quartermaster_shop(faction: dict, session: dict) -> d
         qm_item = {
             "name": it_name,
             "item_type": it_type,
-            "description": str(entry.get("description", ""))[:200],
+            "description": truncate_display_text(str(entry.get("description", "")), DISPLAY_DESC_MAX_LEN),
             "price": price,
             "quantity": 1 if fac_arch == "monastic_order" else quantity,
         }
@@ -970,7 +975,7 @@ async def generate_faction_quartermaster_shop(faction: dict, session: dict) -> d
         is_quartermaster=True,
     )
     out_qm = {
-        "intro_narrative": str(result.get("intro_narrative", f"The {faction_name} quartermaster nods at you."))[:300],
+        "intro_narrative": truncate_display_text(str(result.get("intro_narrative", f"The {faction_name} quartermaster nods at you.")), DISPLAY_DESC_MAX_LEN),
         "stock": stock,
         "faction_id": faction.get("faction_id", ""),
         "faction_discount_pct": auto_discount,

@@ -11,6 +11,12 @@ import time
 log = logging.getLogger(__name__)
 import sqlite3
 from content import character_data as cd
+from mechanics.system.text_bounds import (
+    MAX_ACTIVE_SESSION_SLOTS,
+    MAX_PARTY_SIZE,
+    MAX_TEMP_COMPANIONS,
+)
+from mechanics.world.calendar import normalize_season_length
 from ..core import *
 from ..core import _delete_session_records, _to_str, _sanitize_npcs_list, _json_dataclass_default
 from ..core.registry import get_purge_specs, get_simple_rollback_specs
@@ -50,7 +56,6 @@ def generate_unique_invite_code(conn: Optional[sqlite3.Connection] = None, *, ex
 def create_session(host_user_id: int, mode: str, capacity: int, verbosity: str,
                     dialogue_mode: str, image_gen_enabled: int | bool = 0,
                     scenario: str = "fantasy",
-                    result_display: str = "detailed",
                     show_percentages: int = 1, language: str = "en",
                     narration_language: str = None,
                     character_id: int = None, slot: int = 1,
@@ -59,7 +64,19 @@ def create_session(host_user_id: int, mode: str, capacity: int, verbosity: str,
                     show_enemy_hp: int = 1,
                     show_enemy_intent: int = 1,
                     is_public: int | bool = 0,
-                    invite_code: Optional[str] = None) -> int:
+                    invite_code: Optional[str] = None,
+                    season_length: int = 14) -> int:
+    if slot is None:
+        eff_slot = 1
+    elif isinstance(slot, bool):
+        raise ValueError(f"Invalid campaign slot (must be 1–{MAX_ACTIVE_SESSION_SLOTS}).")
+    else:
+        try:
+            eff_slot = int(slot)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Invalid campaign slot (must be 1–{MAX_ACTIVE_SESSION_SLOTS}).") from exc
+        if not (1 <= eff_slot <= MAX_ACTIVE_SESSION_SLOTS):
+            raise ValueError(f"Invalid campaign slot (must be 1–{MAX_ACTIVE_SESSION_SLOTS}).")
     status = "active" if capacity <= 1 else "waiting"
     eff_narr_lang = narration_language or language or "en"
     eff_pacing = narrative_pacing if narrative_pacing is not None else (
@@ -90,22 +107,23 @@ def create_session(host_user_id: int, mode: str, capacity: int, verbosity: str,
             eff_invite = _pick_unique_invite_code(conn)
         else:
             eff_invite = ""
+        eff_season_length = normalize_season_length(season_length)
         cur = conn.execute(
             """INSERT INTO sessions (mode, capacity, status, turn_order, current_turn_index,
                                       choices_json, history_json, pending_picks_json,
                                       current_location, nearby_enemies_json, current_npcs_json,
                                       verbosity, narrative_pacing, dialogue_mode, image_gen_enabled,
-                                      result_display, scenario, host_user_id, created_at, updated_at,
+                                      scenario, host_user_id, created_at, updated_at,
                                       show_percentages, show_enemy_hp, show_enemy_intent,
                                       language, narration_language, character_id, slot, schema_epoch,
-                                      invite_code, is_public)
-               VALUES (?,?,?,?,0,'[]','[]','{}','','[]','[]',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                                      invite_code, is_public, season_length, calendar_state_json)
+               VALUES (?,?,?,?,0,'[]','[]','{}','','[]','[]',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'{}')""",
             (mode, capacity, status, json.dumps([host_user_id]), verbosity, eff_pacing,
              dialogue_mode, eff_img_gen,
-             result_display, scenario, host_user_id, time.time(), time.time(),
+             scenario, host_user_id, time.time(), time.time(),
              1 if show_percentages else 0, 1 if show_enemy_hp else 0, 1 if show_enemy_intent else 0,
-             language or eff_narr_lang, eff_narr_lang, character_id, slot, schema_epoch,
-             eff_invite, eff_public),
+             language or eff_narr_lang, eff_narr_lang, character_id, eff_slot, schema_epoch,
+             eff_invite, eff_public, eff_season_length),
         )
         session_id = cur.lastrowid
         conn.execute("INSERT INTO session_members (session_id, user_id, joined_at) VALUES (?,?,?)",
@@ -191,6 +209,12 @@ def _hydrate_session_row(row: Any, conn: sqlite3.Connection, *, include_heavy_st
     d.setdefault("show_enemy_intent", 1)
     d["invite_code"] = str(d.get("invite_code") or "")
     d["is_public"] = int(d.get("is_public") or 0)
+    d["season_length"] = normalize_season_length(d.get("season_length"))
+    try:
+        _cal_parsed = json.loads(d.pop("calendar_state_json", None) or "{}")
+        d["calendar_state"] = _cal_parsed if isinstance(_cal_parsed, dict) else {}
+    except Exception:
+        d["calendar_state"] = {}
     d["dialogue_partners"] = []
     raw_dp = d.get("dialogue_partner")
     if raw_dp:
@@ -318,12 +342,13 @@ def _hydrate_session_row(row: Any, conn: sqlite3.Connection, *, include_heavy_st
             "current_chapter", "campaign_end_goals_json",
             "nearby_enemies", "current_npcs", "party_npcs",
             "verbosity", "narrative_pacing", "dialogue_mode",
-            "image_gen_enabled", "result_display",
+            "image_gen_enabled",
             "scenario", "dialogue_partner", "dialogue_partners", "host_user_id",
             "created_at", "updated_at",
             "faction_reinforcements_used", "show_percentages", "show_enemy_hp", "show_enemy_intent",
             "language", "narration_language", "scene_image_url", "character_id", "slot", "schema_epoch",
             "turn_count", "last_digested_turn", "invite_code", "is_public",
+            "season_length", "calendar_state",
         )
         if k in d
     }
@@ -362,12 +387,12 @@ _SESSION_META_COLUMNS = (
     "nearby_enemies_json, current_npcs_json, party_npcs_json, "
     "temporary_companions_json, "
     "verbosity, narrative_pacing, dialogue_mode, "
-    "image_gen_enabled, result_display, "
+    "image_gen_enabled, "
     "scenario, dialogue_partner, host_user_id, "
     "created_at, updated_at, extra_json, "
     "faction_reinforcements_used, show_percentages, show_enemy_hp, show_enemy_intent, "
     "language, narration_language, scene_image_url, character_id, slot, schema_epoch, "
-    "turn_count, last_digested_turn, invite_code, is_public"
+    "turn_count, last_digested_turn, invite_code, is_public, season_length, calendar_state_json"
 )
 
 
@@ -404,6 +429,12 @@ def _hydrate_session_meta_row(row: Any, conn: sqlite3.Connection, *, include_wor
     d.setdefault("show_enemy_intent", 1)
     d["invite_code"] = str(d.get("invite_code") or "")
     d["is_public"] = int(d.get("is_public") or 0)
+    d["season_length"] = normalize_season_length(d.get("season_length"))
+    try:
+        _cal_parsed_meta = json.loads(d.pop("calendar_state_json", None) or "{}")
+        d["calendar_state"] = _cal_parsed_meta if isinstance(_cal_parsed_meta, dict) else {}
+    except Exception:
+        d["calendar_state"] = {}
     d["dialogue_partners"] = []
     raw_dp = d.get("dialogue_partner")
     if raw_dp:
@@ -519,7 +550,7 @@ def set_session_active(session_id: int, turn_order: list = None):
 
 
 def get_character_sessions(character_id: int) -> list[dict]:
-    """Returns all active/waiting sessions belonging to a character, ordered by slot (1..6)."""
+    """Returns all active/waiting sessions belonging to a character, ordered by slot (1..MAX_ACTIVE_SESSION_SLOTS)."""
     if not character_id:
         return []
     with get_conn() as conn:
@@ -532,15 +563,21 @@ def get_character_sessions(character_id: int) -> list[dict]:
         return [_hydrate_session_row(r, conn, include_heavy_state=False) for r in rows]
 
 def get_character_session_in_slot(character_id: int, slot: int) -> dict | None:
-    """Returns the active session for a character in a specific slot (1..6)."""
-    if not character_id or not slot:
+    """Returns the active session for a character in a specific slot (1..MAX_ACTIVE_SESSION_SLOTS)."""
+    if not character_id or slot is None or isinstance(slot, bool):
+        return None
+    try:
+        slot_num = int(slot)
+    except (TypeError, ValueError):
+        return None
+    if not (1 <= slot_num <= MAX_ACTIVE_SESSION_SLOTS):
         return None
     with get_conn() as conn:
         row = conn.execute(
             """SELECT * FROM sessions 
                WHERE character_id = ? AND slot = ? AND status IN ('active', 'waiting')
                ORDER BY id DESC LIMIT 1""",
-            (character_id, slot)
+            (character_id, slot_num)
         ).fetchone()
         return _hydrate_session_row(row, conn) if row else None
 
@@ -736,6 +773,7 @@ def update_session(session_id: int, **kwargs):
         "last_turn_snapshot": "last_turn_snapshot_json",
         "combat_threat_ledger": "combat_threat_ledger_json",
         "combat_boss_telegraph": "combat_boss_telegraph_json",
+        "calendar_state": "calendar_state_json",
     }
 
     with UnitOfWork() as conn:
@@ -802,6 +840,8 @@ def update_session(session_id: int, **kwargs):
                             v = json.dumps({pk: pv for pk, pv in parsed_pv.items() if pk != "actors"}, default=_json_dataclass_default)
                     except Exception:
                         pass
+            elif col == "season_length":
+                v = normalize_season_length(v)
             elif col.endswith("_json") and not isinstance(v, str):
                 v = json.dumps(v, default=_json_dataclass_default)
             elif col in ("scene_title", "narrative", "current_location") and v is not None:
@@ -1062,6 +1102,14 @@ def set_turn_snapshot(
                         if isinstance(pre_t.get("etiquette_strikes"), dict)
                         else {}
                     )
+                    if pre_t.get("current_day") is not None:
+                        snap_entry["current_day"] = int(pre_t["current_day"])
+                    if pre_t.get("current_minute") is not None:
+                        snap_entry["current_minute"] = int(pre_t["current_minute"])
+                    if pre_t.get("season_length") is not None:
+                        snap_entry["season_length"] = normalize_season_length(pre_t["season_length"])
+                    if isinstance(pre_t.get("calendar_state"), dict):
+                        snap_entry["calendar_state"] = dict(pre_t["calendar_state"])
                     snap_map[t_key] = snap_entry
                     if len(snap_map) > 50:
                         sorted_keys = sorted(snap_map.keys(), key=lambda k: int(k) if str(k).lstrip("-").isdigit() else -1)
@@ -1296,11 +1344,11 @@ def add_session_party_npc(
     npc_dict: dict,
     conn: Optional[sqlite3.Connection] = None,
 ) -> bool:
-    """Adds an NPC to party_npcs if total party size (humans + companions) is under 4."""
+    """Adds an NPC to party_npcs if total party size (humans + companions) is under MAX_PARTY_SIZE."""
     party = get_session_party_npcs(session_id, conn=conn)
     sess = db.get_session(session_id)
     human_count = len(sess.get("turn_order", [])) if sess else 1
-    if human_count + len(party) >= 4:
+    if human_count + len(party) >= MAX_PARTY_SIZE:
         return False
     name_clean = str(npc_dict.get("name", "")).strip().lower()
     if any(str(p.get("name", "")).strip().lower() == name_clean for p in party):
@@ -1328,7 +1376,7 @@ def remove_session_party_npc(
     return removed
 
 def get_temporary_companions(session_id: int) -> list[dict]:
-    """Returns the list of active temporary hangout/walking companions (max 3)."""
+    """Returns the list of active temporary hangout/walking companions (max MAX_TEMP_COMPANIONS)."""
     if not session_id:
         return []
     cache_key = ("session_temp_companions", int(session_id))
@@ -1355,9 +1403,9 @@ def set_temporary_companions(session_id: int, companions: list[dict]):
                      (json.dumps(companions or []), time.time(), session_id))
 
 def add_temporary_companion(session_id: int, npc_info: dict | str, activity: str = "walking_together") -> bool:
-    """Adds an NPC to temporary_companions if under the 3-companion cap."""
+    """Adds an NPC to temporary_companions if under the MAX_TEMP_COMPANIONS cap."""
     comps = get_temporary_companions(session_id)
-    if len(comps) >= 3:
+    if len(comps) >= MAX_TEMP_COMPANIONS:
         return False
     if isinstance(npc_info, str):
         npc_name = npc_info.strip()
@@ -1724,6 +1772,7 @@ def reset_session_for_opening_retry(session_id: int, user_id: int = 0) -> None:
                    scene_title=NULL, scene_image_url=NULL,
                    temporary_companions_json='[]', phone_social_state_json='{}',
                    current_day=1, current_minute=480,
+                   calendar_state_json='{}',
                    event_pity_counter=0.0, rumor_pity_counter=0.0, minor_event_pity_counter=0.0,
                    player_scandal_cooldown_until_day=0,
                    recent_witness_catches_json='[]', npc_gossip_shared_today_json='{}',
@@ -2227,6 +2276,40 @@ def rollback_session_normalized_state_after_turn(
                         else:
                             cur_extra.pop("etiquette_strikes", None)
                         extra_dirty = True
+                    cal_snap = (
+                        pre_t
+                        if pre_tc == t_num
+                        else (
+                            loc_snap
+                            if isinstance(loc_snap, dict)
+                            and any(k in loc_snap for k in ("current_day", "current_minute", "season_length", "calendar_state"))
+                            else None
+                        )
+                    )
+                    if isinstance(cal_snap, dict):
+                        cal_sets: list[str] = []
+                        cal_vals: list[Any] = []
+                        if cal_snap.get("current_day") is not None:
+                            cal_sets.append("current_day = ?")
+                            cal_vals.append(max(1, int(cal_snap["current_day"])))
+                        if cal_snap.get("current_minute") is not None:
+                            cal_sets.append("current_minute = ?")
+                            cal_vals.append(int(cal_snap["current_minute"]) % 1440)
+                        if cal_snap.get("season_length") is not None:
+                            cal_sets.append("season_length = ?")
+                            cal_vals.append(normalize_season_length(cal_snap["season_length"]))
+                        if "calendar_state" in cal_snap:
+                            raw_cs = cal_snap.get("calendar_state")
+                            cs_dict = dict(raw_cs) if isinstance(raw_cs, dict) else {}
+                            cal_sets.append("calendar_state_json = ?")
+                            cal_vals.append(json.dumps(cs_dict, default=str))
+                        if cal_sets:
+                            cal_sets.append("updated_at = ?")
+                            cal_vals.extend([time.time(), session_id])
+                            conn.execute(
+                                f"UPDATE sessions SET {', '.join(cal_sets)} WHERE id = ?",
+                                tuple(cal_vals),
+                            )
                     if (
                         "player_resonance_pips" in pre_t
                         or "telemetry_calibrations_used" in pre_t

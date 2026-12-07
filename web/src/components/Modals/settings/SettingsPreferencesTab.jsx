@@ -1,12 +1,14 @@
 import { useTranslation } from 'react-i18next';
-import { BookOpen, Check, Clock, Image as ImageIcon, ShieldAlert, Zap } from 'lucide-react';
+import { BookOpen, CalendarDays, Check, Clock, Image as ImageIcon, ShieldAlert, Zap } from 'lucide-react';
 import { useUiPreferences } from '../../../theme/UiPreferencesProvider';
+import { VALID_SEASON_LENGTHS } from '../../../utils/calendarFormat';
 import { MotionButton } from '../../Common/MotionPrimitives';
 
 const SettingsPreferencesTab = ({
   settings,
   saving,
   updateSettings,
+  onSessionUpdated = null,
   onImageModeSaved = null,
 }) => {
   const { t } = useTranslation();
@@ -29,10 +31,6 @@ const SettingsPreferencesTab = ({
   const handleToggleStreaming = () => {
     const currentVal = settings.stream_narrative ?? 1;
     updateSettings({ stream_narrative: currentVal === 1 ? 0 : 1 });
-  };
-
-  const handleResultDisplayChange = (val) => {
-    updateSettings({ result_display: val });
   };
 
   const handleTogglePercentages = () => {
@@ -229,6 +227,67 @@ const SettingsPreferencesTab = ({
           </div>
         </div>
 
+        {/* Season Length Selector (14 / 21 / 28 Days per Season) */}
+        <div className="pt-3 border-t border-fantasy-border/25">
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <div>
+              <span className="text-xs font-semibold text-gray-200 flex items-center gap-1.5">
+                <CalendarDays size={13} className="text-fantasy-accent shrink-0" aria-hidden="true" />
+                <span>{t('settings.season_length_title', 'Season Length')}</span>
+              </span>
+              <span className="text-[11px] text-gray-400 block mt-0.5">
+                {t(
+                  'settings.season_length_desc',
+                  'Choose how many days make up each of the four seasons in a full year cycle.'
+                )}
+              </span>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            {VALID_SEASON_LENGTHS.map((len) => {
+              const currentLen = Number(settings.season_length ?? 14);
+              const isSelected = currentLen === len;
+              return (
+                <MotionButton
+                  key={len}
+                  type="button"
+                  disabled={saving}
+                  data-testid={`settings-season-length-${len}`}
+                  onClick={async () => {
+                    if (isSelected || saving) return;
+                    const res = await updateSettings({ season_length: len });
+                    if (res?.session && typeof onSessionUpdated === 'function') {
+                      onSessionUpdated(res.session);
+                    }
+                  }}
+                  aria-pressed={isSelected}
+                  className={`flex flex-col p-2.5 rounded-xl border text-left transition-all disabled:opacity-60 ${
+                    isSelected
+                      ? 'bg-fantasy-accent/15 border-fantasy-accent text-fantasy-accent'
+                      : 'bg-gray-500/10 border-fantasy-border/40 text-gray-300 hover:border-fantasy-border hover:text-gray-100'
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-xs font-bold mb-1 w-full gap-2">
+                    <span>
+                      {t('settings.season_length_opt', {
+                        days: len,
+                        defaultValue: `${len} days / season`,
+                      })}
+                    </span>
+                    {isSelected && <Check size={12} className="shrink-0" />}
+                  </div>
+                  <span className="text-[10px] font-mono opacity-75 tabular-nums leading-tight">
+                    {t('settings.season_length_year_hint', {
+                      days: len * 4,
+                      defaultValue: `${len * 4} days per year`,
+                    })}
+                  </span>
+                </MotionButton>
+              );
+            })}
+          </div>
+        </div>
+
         {/* Time Skip Control Style (Analog Clock Dial vs Slider) */}
         <div className="flex items-center justify-between gap-4 pt-3 border-t border-fantasy-border/25">
           <div>
@@ -279,37 +338,12 @@ const SettingsPreferencesTab = ({
         </div>
       </div>
 
-      {/* Section 3: Result Display & Show Percentages */}
+      {/* Section 3: Odds & Meter Display */}
       <div className="hk-flat-section space-y-3">
         <label className="text-xs font-semibold text-gray-300 uppercase tracking-wider flex items-center gap-1.5">
           <ShieldAlert size={14} className="text-fantasy-accent" />
-          {t('settings.outcome_format', 'Outcome Format & Odds')}
+          {t('settings.outcome_format', 'Odds & Meter Display')}
         </label>
-        <div className="grid grid-cols-2 gap-2">
-          {[
-            { id: 'detailed', label: t('settings.detailed_breakdown', 'Detailed Breakdown'), desc: t('settings.detailed_breakdown_desc', 'Full stat breakdowns, modifiers & mechanics') },
-            { id: 'compact', label: t('settings.streamlined', 'Streamlined'), desc: t('settings.streamlined_desc', 'Clean summary badges only') },
-          ].map((r) => {
-            const isSelected = (settings.result_display || 'detailed') === r.id;
-            return (
-              <MotionButton
-                key={r.id}
-                onClick={() => handleResultDisplayChange(r.id)}
-                className={`flex flex-col p-2.5 rounded-xl border text-left transition-all ${
-                  isSelected
-                    ? 'bg-fantasy-accent/15 border-fantasy-accent text-fantasy-accent'
-                    : 'bg-gray-500/10 border-fantasy-border/40 text-gray-300 hover:border-fantasy-border hover:text-gray-100'
-                }`}
-              >
-                <div className="flex items-center justify-between text-xs font-bold mb-1 w-full">
-                  <span>{r.label}</span>
-                  {isSelected && <Check size={12} />}
-                </div>
-                <span className="text-[10px] opacity-75 leading-tight">{r.desc}</span>
-              </MotionButton>
-            );
-          })}
-        </div>
 
         <div className="flex items-center justify-between gap-4 pt-1">
           <div>

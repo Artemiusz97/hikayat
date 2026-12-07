@@ -41,6 +41,46 @@ export const createIdempotencyKey = () => {
 };
 
 /**
+ * Format FastAPI `detail` payloads (string, 422 validation object list, or plain object) cleanly.
+ * @param {any} detail
+ * @param {string} [fallback]
+ * @returns {string}
+ */
+export const formatApiErrorDetail = (detail, fallback = 'API Error') => {
+  if (typeof detail === 'string') {
+    return detail.trim() ? detail : fallback;
+  }
+  if (Array.isArray(detail)) {
+    const parts = detail
+      .map((item) => {
+        if (typeof item === 'string') return item.trim();
+        if (item && typeof item === 'object') {
+          if (typeof item.msg === 'string' && item.msg.trim()) return item.msg.trim();
+          if (typeof item.message === 'string' && item.message.trim()) return item.message.trim();
+          try {
+            return JSON.stringify(item);
+          } catch {
+            return '';
+          }
+        }
+        return item == null ? '' : String(item);
+      })
+      .filter(Boolean);
+    return parts.length > 0 ? parts.join('; ') : fallback;
+  }
+  if (detail && typeof detail === 'object') {
+    if (typeof detail.msg === 'string' && detail.msg.trim()) return detail.msg.trim();
+    if (typeof detail.message === 'string' && detail.message.trim()) return detail.message.trim();
+    try {
+      return JSON.stringify(detail);
+    } catch {
+      return fallback;
+    }
+  }
+  return fallback;
+};
+
+/**
  * @param {string} endpoint
  * @param {import('./types').ApiCallOptions} [options]
  * @returns {Promise<any>}
@@ -92,7 +132,7 @@ export const apiCall = async (endpoint, options = {}) => {
         window.dispatchEvent(new CustomEvent('hikayat:auth-expired'));
       }
       const apiError = /** @type {import('./types').ApiError} */ (
-        new Error(data.detail || 'API Error')
+        new Error(formatApiErrorDetail(data?.detail, 'API Error'))
       );
       apiError.status = res.status;
       throw apiError;

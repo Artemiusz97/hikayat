@@ -1,0 +1,1044 @@
+{
+  "version": 1,
+  "valid_season_lengths": [14, 21, 28],
+  "default_season_length": 14,
+  "season_order": ["spring", "summer", "autumn", "winter"],
+  "weather_periods": [
+    {"key": "morning", "label": "Morning", "start": 360, "end": 719},
+    {"key": "afternoon", "label": "Afternoon", "start": 720, "end": 1019},
+    {"key": "evening", "label": "Evening", "start": 1020, "end": 1199},
+    {"key": "night", "label": "Night", "start": 1200, "end": 359}
+  ],
+  "feel_bands": [
+    {"key": "freezing", "label": "Freezing", "max_c": 0},
+    {"key": "cold", "label": "Cold", "max_c": 7},
+    {"key": "chilly", "label": "Chilly", "max_c": 13},
+    {"key": "crisp", "label": "Crisp", "max_c": 17},
+    {"key": "mild", "label": "Mild", "max_c": 22},
+    {"key": "warm", "label": "Warm", "max_c": 27},
+    {"key": "hot", "label": "Hot", "max_c": 33},
+    {"key": "scorching", "label": "Scorching", "max_c": null}
+  ],
+  "seasons": {
+    "spring": {
+      "key": "spring",
+      "index": 0,
+      "name": "Spring",
+      "short_name": "Spr",
+      "icon_key": "flower2",
+      "emoji": "🌸",
+      "accent_token": "emerald",
+      "sunrise_minute": 360,
+      "sunset_minute": 1110,
+      "sdxl_outdoor_tag": "springtime ambience, fresh greenery",
+      "phases": [
+        {"key": "midnight", "start": 0, "end": 299, "name": "Midnight", "emoji": "🌌", "lighting": "Dead of night, dim shadows, late-night stillness"},
+        {"key": "early_morning", "start": 300, "end": 479, "name": "Early Morning", "emoji": "🌅", "lighting": "Crisp dawn light, pale morning sky, cool morning air"},
+        {"key": "morning", "start": 480, "end": 719, "name": "Morning", "emoji": "☀️", "lighting": "Bright daylight, active morning bustle"},
+        {"key": "afternoon", "start": 720, "end": 1019, "name": "Afternoon", "emoji": "☀️", "lighting": "Warm sun, midday to late afternoon light"},
+        {"key": "evening", "start": 1020, "end": 1199, "name": "Evening", "emoji": "🌇", "lighting": "Golden hour dusk, long shadows, twilight glow"},
+        {"key": "night", "start": 1200, "end": 1439, "name": "Night", "emoji": "🌙", "lighting": "Dark night sky, artificial lighting, moonlit atmosphere"}
+      ],
+      "js_phases": [
+        {"key": "midnight", "start": 0, "end": 299},
+        {"key": "dawn", "start": 300, "end": 419},
+        {"key": "morning", "start": 420, "end": 659},
+        {"key": "noon", "start": 660, "end": 839},
+        {"key": "afternoon", "start": 840, "end": 1019},
+        {"key": "dusk", "start": 1020, "end": 1199},
+        {"key": "night", "start": 1200, "end": 1439}
+      ],
+      "base_temp_c": {
+        "morning": [12, 16],
+        "afternoon": [17, 22],
+        "evening": [13, 17],
+        "night": [9, 13]
+      },
+      "weather_priors": {
+        "clear": 20,
+        "partly_cloudy": 22,
+        "overcast": 14,
+        "breeze": 20,
+        "fog": 8,
+        "light_rain": 12,
+        "heavy_rain": 3,
+        "thunderstorm": 1,
+        "heatwave": 0,
+        "light_snow": 0,
+        "heavy_snow": 0,
+        "blizzard": 0
+      },
+      "particle_overrides": {
+        "breeze": "sakura"
+      }
+    },
+    "summer": {
+      "key": "summer",
+      "index": 1,
+      "name": "Summer",
+      "short_name": "Sum",
+      "icon_key": "sun",
+      "emoji": "☀️",
+      "accent_token": "amber",
+      "sunrise_minute": 315,
+      "sunset_minute": 1200,
+      "sdxl_outdoor_tag": "summer sunlight, lush vibrant warmth",
+      "phases": [
+        {"key": "midnight", "start": 0, "end": 269, "name": "Midnight", "emoji": "🌌", "lighting": "Warm summer midnight sky, faint cicada hum, deep shadows"},
+        {"key": "early_morning", "start": 270, "end": 419, "name": "Early Morning", "emoji": "🌅", "lighting": "Early summer sunrise glow, dew-fresh pale horizon, gentle morning warmth"},
+        {"key": "morning", "start": 420, "end": 719, "name": "Morning", "emoji": "☀️", "lighting": "Bright high morning sun, lively warmth, clear open sky"},
+        {"key": "afternoon", "start": 720, "end": 1109, "name": "Afternoon", "emoji": "☀️", "lighting": "Long luminous afternoon sun, vibrant summer daylight, shimmering horizon"},
+        {"key": "evening", "start": 1110, "end": 1259, "name": "Evening", "emoji": "🌇", "lighting": "Extended golden dusk, amber horizon, warm twilight breeze"},
+        {"key": "night", "start": 1260, "end": 1439, "name": "Night", "emoji": "🌙", "lighting": "Mild starlit night, lingering summer warmth, glowing streetlights"}
+      ],
+      "js_phases": [
+        {"key": "midnight", "start": 0, "end": 269},
+        {"key": "dawn", "start": 270, "end": 389},
+        {"key": "morning", "start": 390, "end": 659},
+        {"key": "noon", "start": 660, "end": 839},
+        {"key": "afternoon", "start": 840, "end": 1109},
+        {"key": "dusk", "start": 1110, "end": 1259},
+        {"key": "night", "start": 1260, "end": 1439}
+      ],
+      "base_temp_c": {
+        "morning": [21, 25],
+        "afternoon": [27, 33],
+        "evening": [22, 26],
+        "night": [18, 22]
+      },
+      "weather_priors": {
+        "clear": 28,
+        "partly_cloudy": 20,
+        "overcast": 8,
+        "breeze": 12,
+        "fog": 2,
+        "light_rain": 8,
+        "heavy_rain": 6,
+        "thunderstorm": 6,
+        "heatwave": 10,
+        "light_snow": 0,
+        "heavy_snow": 0,
+        "blizzard": 0
+      },
+      "particle_overrides": {}
+    },
+    "autumn": {
+      "key": "autumn",
+      "index": 2,
+      "name": "Autumn",
+      "short_name": "Aut",
+      "icon_key": "leaf",
+      "emoji": "🍂",
+      "accent_token": "orange",
+      "sunrise_minute": 390,
+      "sunset_minute": 1065,
+      "sdxl_outdoor_tag": "autumn foliage, golden amber slant light",
+      "phases": [
+        {"key": "midnight", "start": 0, "end": 329, "name": "Midnight", "emoji": "🌌", "lighting": "Crisp autumn midnight chill, dark quiet sky, cool shadows"},
+        {"key": "early_morning", "start": 330, "end": 479, "name": "Early Morning", "emoji": "🌅", "lighting": "Slanted amber dawn, cool morning mist, brisk pale sky"},
+        {"key": "morning", "start": 480, "end": 719, "name": "Morning", "emoji": "☀️", "lighting": "Low golden morning sun, crisp invigorating air, long shadows"},
+        {"key": "afternoon", "start": 720, "end": 989, "name": "Afternoon", "emoji": "☀️", "lighting": "Mellow amber afternoon sunlight, brisk cooling breeze"},
+        {"key": "evening", "start": 990, "end": 1139, "name": "Evening", "emoji": "🌇", "lighting": "Early russet twilight, fast-lengthening shadows, cool dusk glow"},
+        {"key": "night", "start": 1140, "end": 1439, "name": "Night", "emoji": "🌙", "lighting": "Long crisp autumn night, sharp starlight, warm lantern glow"}
+      ],
+      "js_phases": [
+        {"key": "midnight", "start": 0, "end": 329},
+        {"key": "dawn", "start": 330, "end": 449},
+        {"key": "morning", "start": 450, "end": 659},
+        {"key": "noon", "start": 660, "end": 839},
+        {"key": "afternoon", "start": 840, "end": 989},
+        {"key": "dusk", "start": 990, "end": 1139},
+        {"key": "night", "start": 1140, "end": 1439}
+      ],
+      "base_temp_c": {
+        "morning": [8, 12],
+        "afternoon": [13, 18],
+        "evening": [9, 13],
+        "night": [5, 9]
+      },
+      "weather_priors": {
+        "clear": 14,
+        "partly_cloudy": 18,
+        "overcast": 20,
+        "breeze": 18,
+        "fog": 12,
+        "light_rain": 12,
+        "heavy_rain": 5,
+        "thunderstorm": 1,
+        "heatwave": 0,
+        "light_snow": 0,
+        "heavy_snow": 0,
+        "blizzard": 0
+      },
+      "particle_overrides": {
+        "breeze": "leaves"
+      }
+    },
+    "winter": {
+      "key": "winter",
+      "index": 3,
+      "name": "Winter",
+      "short_name": "Win",
+      "icon_key": "snowflake",
+      "emoji": "❄️",
+      "accent_token": "sky",
+      "sunrise_minute": 435,
+      "sunset_minute": 1005,
+      "sdxl_outdoor_tag": "winter atmosphere, frosty air",
+      "phases": [
+        {"key": "midnight", "start": 0, "end": 389, "name": "Midnight", "emoji": "🌌", "lighting": "Bitter deep winter midnight, frozen stillness, long night dark"},
+        {"key": "early_morning", "start": 390, "end": 509, "name": "Early Morning", "emoji": "🌅", "lighting": "Late pale winter dawn, icy horizon blush, biting frost chill"},
+        {"key": "morning", "start": 510, "end": 719, "name": "Morning", "emoji": "☀️", "lighting": "Low pale winter morning sun, thin bright gleam, sharp cold air"},
+        {"key": "afternoon", "start": 720, "end": 929, "name": "Afternoon", "emoji": "☀️", "lighting": "Brief low winter sun, pale slanted rays, early afternoon chill"},
+        {"key": "evening", "start": 930, "end": 1079, "name": "Evening", "emoji": "🌇", "lighting": "Early indigo winter dusk, rapid twilight fade, frosty evening air"},
+        {"key": "night", "start": 1080, "end": 1439, "name": "Night", "emoji": "🌙", "lighting": "Long biting winter night, frostbound darkness, warm hearth and lamp glow"}
+      ],
+      "js_phases": [
+        {"key": "midnight", "start": 0, "end": 389},
+        {"key": "dawn", "start": 390, "end": 479},
+        {"key": "morning", "start": 480, "end": 659},
+        {"key": "noon", "start": 660, "end": 839},
+        {"key": "afternoon", "start": 840, "end": 929},
+        {"key": "dusk", "start": 930, "end": 1079},
+        {"key": "night", "start": 1080, "end": 1439}
+      ],
+      "base_temp_c": {
+        "morning": [-2, 3],
+        "afternoon": [1, 6],
+        "evening": [-2, 2],
+        "night": [-6, -1]
+      },
+      "weather_priors": {
+        "clear": 10,
+        "partly_cloudy": 12,
+        "overcast": 22,
+        "breeze": 8,
+        "fog": 10,
+        "light_rain": 4,
+        "heavy_rain": 1,
+        "thunderstorm": 0,
+        "heatwave": 0,
+        "light_snow": 20,
+        "heavy_snow": 9,
+        "blizzard": 4
+      },
+      "particle_overrides": {}
+    }
+  },
+  "archetype_transitions": {
+    "clear": {
+      "clear": 0.45,
+      "partly_cloudy": 0.25,
+      "breeze": 0.20,
+      "heatwave": 0.10
+    },
+    "partly_cloudy": {
+      "clear": 0.25,
+      "partly_cloudy": 0.30,
+      "overcast": 0.20,
+      "breeze": 0.15,
+      "fog": 0.04,
+      "light_rain": 0.04,
+      "light_snow": 0.02
+    },
+    "overcast": {
+      "partly_cloudy": 0.18,
+      "overcast": 0.30,
+      "breeze": 0.08,
+      "fog": 0.12,
+      "light_rain": 0.18,
+      "heavy_rain": 0.04,
+      "light_snow": 0.10
+    },
+    "breeze": {
+      "clear": 0.28,
+      "partly_cloudy": 0.25,
+      "breeze": 0.30,
+      "overcast": 0.10,
+      "light_rain": 0.04,
+      "heatwave": 0.03
+    },
+    "fog": {
+      "partly_cloudy": 0.15,
+      "overcast": 0.30,
+      "fog": 0.32,
+      "breeze": 0.08,
+      "light_rain": 0.10,
+      "light_snow": 0.05
+    },
+    "light_rain": {
+      "overcast": 0.25,
+      "partly_cloudy": 0.12,
+      "fog": 0.10,
+      "light_rain": 0.32,
+      "heavy_rain": 0.15,
+      "thunderstorm": 0.04,
+      "light_snow": 0.02
+    },
+    "heavy_rain": {
+      "overcast": 0.15,
+      "light_rain": 0.32,
+      "heavy_rain": 0.30,
+      "thunderstorm": 0.18,
+      "fog": 0.05
+    },
+    "thunderstorm": {
+      "heavy_rain": 0.38,
+      "light_rain": 0.25,
+      "overcast": 0.15,
+      "thunderstorm": 0.22
+    },
+    "heatwave": {
+      "clear": 0.32,
+      "partly_cloudy": 0.15,
+      "breeze": 0.08,
+      "heatwave": 0.35,
+      "thunderstorm": 0.10
+    },
+    "light_snow": {
+      "overcast": 0.22,
+      "partly_cloudy": 0.08,
+      "fog": 0.10,
+      "light_snow": 0.38,
+      "heavy_snow": 0.18,
+      "blizzard": 0.04
+    },
+    "heavy_snow": {
+      "overcast": 0.12,
+      "light_snow": 0.34,
+      "heavy_snow": 0.36,
+      "blizzard": 0.18
+    },
+    "blizzard": {
+      "heavy_snow": 0.42,
+      "light_snow": 0.22,
+      "overcast": 0.08,
+      "blizzard": 0.28
+    }
+  },
+  "weather_archetypes": {
+    "clear": {
+      "icon_key": "sun",
+      "particle_kind": "none",
+      "temp_delta_c": 2,
+      "default_label": "Clear Sky",
+      "default_short_label": "Clear",
+      "llm_outdoor_cue": "Clean, cloudless expanse overhead casting sharp, unobstructed light across the surroundings.",
+      "llm_indoor_cue": "Broad beams of clear outside light slant steadily through clean windowpanes into the room.",
+      "sdxl_outdoor_tags": "clear sky, crisp unobstructed light, crisp shadows",
+      "sdxl_indoor_tags": "sunlit window, warm indoor light rays, sheltered interior"
+    },
+    "partly_cloudy": {
+      "icon_key": "cloud_sun",
+      "particle_kind": "none",
+      "temp_delta_c": 0,
+      "default_label": "Partly Cloudy",
+      "default_short_label": "Cloudy",
+      "llm_outdoor_cue": "Drifting broken clouds alternate between bright patches of sky and passing cool shade.",
+      "llm_indoor_cue": "Shifting window light brightens and dims gently as clouds drift past outside.",
+      "sdxl_outdoor_tags": "partly cloudy sky, scattered clouds, dappled ambient light",
+      "sdxl_indoor_tags": "soft diffused window light, sheltered room interior"
+    },
+    "overcast": {
+      "icon_key": "cloud",
+      "particle_kind": "none",
+      "temp_delta_c": -2,
+      "default_label": "Overcast",
+      "default_short_label": "Overcast",
+      "llm_outdoor_cue": "A heavy gray blanket of cloud mutes the sky and flattens colors beneath even shade.",
+      "llm_indoor_cue": "Cool, flat gray daylight filters softly through window glass from the overcast sky outside.",
+      "sdxl_outdoor_tags": "overcast sky, heavy cloud cover, soft shadowless light",
+      "sdxl_indoor_tags": "muted gray window glow, cool interior lighting, sheltered room"
+    },
+    "breeze": {
+      "icon_key": "wind",
+      "particle_kind": "none",
+      "temp_delta_c": -1,
+      "default_label": "Brisk Breeze",
+      "default_short_label": "Breeze",
+      "llm_outdoor_cue": "Steady gusts tug at cloaks and hair while carrying distant scents through stirring leaves.",
+      "llm_indoor_cue": "Faint drafts stir curtains and rattle window latches from the steady breeze outside.",
+      "sdxl_outdoor_tags": "breezy air, windswept hair, billowing fabric, sunlit sky",
+      "sdxl_indoor_tags": "curtains swaying by window, soft interior light, sheltered room"
+    },
+    "fog": {
+      "icon_key": "cloud_fog",
+      "particle_kind": "mist",
+      "temp_delta_c": -2,
+      "default_label": "Dense Fog",
+      "default_short_label": "Fog",
+      "llm_outdoor_cue": "Thick damp mist swallows the middle distance, muffling footsteps and softening silhouettes.",
+      "llm_indoor_cue": "Milky fog presses close against misty windowpanes, dimming everything beyond the glass.",
+      "sdxl_outdoor_tags": "dense fog, creeping mist, low visibility, atmospheric haze",
+      "sdxl_indoor_tags": "foggy windowpane view, muted hazy window light, sheltered interior"
+    },
+    "light_rain": {
+      "icon_key": "cloud_drizzle",
+      "particle_kind": "rain",
+      "temp_delta_c": -3,
+      "default_label": "Light Rain",
+      "default_short_label": "Drizzle",
+      "llm_outdoor_cue": "A fine, steady drizzle slicks cobbles and eaves while darkening cloth with dampness.",
+      "llm_indoor_cue": "Gentle tapping against the window glass and soft droplets racing down panes mark light drizzle outside.",
+      "sdxl_outdoor_tags": "light rainfall, damp stone reflections, overcast mist",
+      "sdxl_indoor_tags": "water droplets on window glass, cool window light, dry sheltered interior"
+    },
+    "heavy_rain": {
+      "icon_key": "cloud_rain",
+      "particle_kind": "heavy_rain",
+      "temp_delta_c": -4,
+      "default_label": "Heavy Rain",
+      "default_short_label": "Rain",
+      "llm_outdoor_cue": "Sheets of driving downpour drum hard across rooftops, pooling in channels and soaking open ground.",
+      "llm_indoor_cue": "Heavy streams of water sheet down exterior windowpanes while steady drumming outside emphasizes the dry warmth indoors.",
+      "sdxl_outdoor_tags": "heavy downpour, pouring rainfall, drenched reflective ground, dark storm sky",
+      "sdxl_indoor_tags": "streaked windowpane view, dim storm-lit interior, warm dry room"
+    },
+    "thunderstorm": {
+      "icon_key": "cloud_lightning",
+      "particle_kind": "heavy_rain",
+      "temp_delta_c": -3,
+      "default_label": "Thunderstorm",
+      "default_short_label": "Storm",
+      "llm_outdoor_cue": "Jagged lightning splits bruised storm clouds above roaring thunder and wind-whipped sheets of rain.",
+      "llm_indoor_cue": "Distant thunder rumbles through shutters and sudden flashes strobe briefly against streaming window glass outside.",
+      "sdxl_outdoor_tags": "thunderstorm clouds, lightning glow, driving gale outside",
+      "sdxl_indoor_tags": "sudden window lightning glare, shadowed interior, heavy shutters"
+    },
+    "heatwave": {
+      "icon_key": "thermometer_sun",
+      "particle_kind": "none",
+      "temp_delta_c": 6,
+      "default_label": "Heatwave",
+      "default_short_label": "Heatwave",
+      "llm_outdoor_cue": "Pressing stagnant heat rises in shimmering waves above sun-baked stone and breathless air.",
+      "llm_indoor_cue": "Warm afternoon glare presses against drawn blinds, leaving stagnant warmth trapped indoors.",
+      "sdxl_outdoor_tags": "blazing glare, heat shimmer, stark bright sunlight",
+      "sdxl_indoor_tags": "drawn blinds against bright window glare, warm interior shade"
+    },
+    "light_snow": {
+      "icon_key": "cloud_snow",
+      "particle_kind": "snow",
+      "temp_delta_c": -2,
+      "default_label": "Light Snow",
+      "default_short_label": "Snow",
+      "llm_outdoor_cue": "Quiet flakes drift lazily down through biting air, dusting ledges and shoulders in thin white.",
+      "llm_indoor_cue": "Silent white flakes drift past frosted exterior panes while cold air chills the window frame.",
+      "sdxl_outdoor_tags": "drifting snowflakes, pale winter sky, dusted snow ledges",
+      "sdxl_indoor_tags": "frosted windowpane, pale wintry window light, sheltered interior"
+    },
+    "heavy_snow": {
+      "icon_key": "snowflake",
+      "particle_kind": "snow",
+      "temp_delta_c": -4,
+      "default_label": "Heavy Snowfall",
+      "default_short_label": "Heavy Snow",
+      "llm_outdoor_cue": "Thick curtains of snow blanket the ground deep and fast, hushed beneath leaden winter clouds.",
+      "llm_indoor_cue": "Fresh drifts pile along exterior window sills outside frosted glass while indoor air stays hushed and dry.",
+      "sdxl_outdoor_tags": "thick snowfall, snow-blanketed scenery, pale wintry gloom",
+      "sdxl_indoor_tags": "snow-rimmed window frame, thick frost on glass, hushed dry interior"
+    },
+    "blizzard": {
+      "icon_key": "wind",
+      "particle_kind": "blizzard",
+      "temp_delta_c": -7,
+      "default_label": "Blizzard",
+      "default_short_label": "Blizzard",
+      "llm_outdoor_cue": "Howling freezing gales whip blinding white snow horizontally across visibility-zero drifts.",
+      "llm_indoor_cue": "Wind howls beyond frosted windowpanes and rattles sealed doors while icy draft lines trace the sill.",
+      "sdxl_outdoor_tags": "blizzard whiteout, howling winter gale, swirling frozen mist",
+      "sdxl_indoor_tags": "frost-rimed sealed windowpane, dim icy window glow, snug sheltered interior"
+    }
+  },
+  "genre_overlays": {
+    "standard": {
+      "scenarios": [
+        "fantasy",
+        "isekai_fantasy",
+        "nsfw_isekai_fantasy",
+        "high_school_drama",
+        "nsfw_high_school_drama",
+        "furry_high_school_drama",
+        "nsfw_furry_high_school_drama",
+        "slice_of_life",
+        "steampunk",
+        "anomalous_incursions",
+        "nsfw_gore_anomalous_incursions",
+        "furry_anomalous_incursions",
+        "nsfw_furry_gore_anomalous_incursions",
+        "anomalous_high_school",
+        "nsfw_gore_anomalous_high_school",
+        "furry_anomalous_high_school",
+        "nsfw_furry_gore_anomalous_high_school"
+      ],
+      "prior_multipliers": {},
+      "archetypes": {},
+      "season_archetypes": {
+        "spring": {
+          "breeze": {
+            "label": "Sakura Breeze",
+            "short_label": "Sakura",
+            "particle_kind": "sakura",
+            "llm_outdoor_cue": "Mild spring gusts swirl pale blossom petals lazily through bright, fragrant air.",
+            "llm_indoor_cue": "A mild spring breeze slips through window gaps, carrying faint blossom scent and drifting petals past the sill.",
+            "sdxl_outdoor_tags": "spring breeze, drifting cherry blossom petals, sunlit air",
+            "sdxl_indoor_tags": "open sunlit window, soft curtains swaying, sheltered interior"
+          }
+        },
+        "autumn": {
+          "breeze": {
+            "label": "Crisp Leaf-Breeze",
+            "short_label": "Breeze",
+            "particle_kind": "leaves",
+            "llm_outdoor_cue": "Brisk autumn gusts whisk copper and crimson leaves curling across the path.",
+            "llm_indoor_cue": "Dry autumn leaves skitter past outside windowpanes while crisp drafts whistle gently around the frame.",
+            "sdxl_outdoor_tags": "autumn wind, swirling fallen leaves, crisp amber air",
+            "sdxl_indoor_tags": "amber window light, leaves visible outside glass, sheltered interior"
+          }
+        },
+        "winter": {
+          "clear": {
+            "label": "Frost-Clear",
+            "short_label": "Frost",
+            "llm_outdoor_cue": "Razor-sharp winter clarity turns every breath into faint silver mist under cold open sky.",
+            "llm_indoor_cue": "Thin cold sunlight cuts cleanly across windowpanes edged with delicate morning frost.",
+            "sdxl_outdoor_tags": "frost-clear winter sky, crisp icy breath, sharp pale light",
+            "sdxl_indoor_tags": "frost-edged windowpane, bright pale window rays, sheltered interior"
+          }
+        }
+      }
+    },
+    "post_apoc": {
+      "scenarios": ["nuclear_post_apocalypse"],
+      "prior_multipliers": {
+        "overcast": 1.3,
+        "fog": 1.4,
+        "breeze": 1.3
+      },
+      "archetypes": {
+        "clear": {
+          "label": "Ash-Veiled Sun",
+          "short_label": "Ash Sun",
+          "particle_kind": "ash",
+          "llm_outdoor_cue": "A bleached disk of sun burns dimly through lingering high-altitude wasteland dust.",
+          "llm_indoor_cue": "Harsh pale glare filters through dusty cracks and grime-smeared bunker glass.",
+          "sdxl_outdoor_tags": "bleached wasteland sun, drifting ash specks, dusty horizon",
+          "sdxl_indoor_tags": "dust-streaked window slits, bleak sheltered interior"
+        },
+        "partly_cloudy": {
+          "label": "Sulfur Clouds",
+          "short_label": "Sulfur Sky",
+          "particle_kind": "none",
+          "llm_outdoor_cue": "Bruised yellow-gray cloud banks drift past sun-bleached ruins.",
+          "llm_indoor_cue": "Sallow diffused daylight creeps across dusty interior bulkheads."
+        },
+        "overcast": {
+          "label": "Fallout Haze",
+          "short_label": "Fallout",
+          "particle_kind": "ash",
+          "llm_outdoor_cue": "Low ochre haze traps the smell of rust, cold ash, and scorched earth overhead.",
+          "llm_indoor_cue": "Sallow grime-muted daylight leaks through reinforced window slits from the fallout haze outside.",
+          "sdxl_outdoor_tags": "ochre fallout haze, drifting soot, desolate wasteland sky",
+          "sdxl_indoor_tags": "sallow muted light through slit window, dusty bunker room"
+        },
+        "breeze": {
+          "label": "Dust Squall",
+          "short_label": "Dust",
+          "particle_kind": "ash",
+          "llm_outdoor_cue": "Grit-laden wasteland wind hisses through twisted rebar, stinging exposed skin.",
+          "llm_indoor_cue": "Fine grit hisses against sealed blast shutters and rattles loose vents.",
+          "sdxl_outdoor_tags": "wasteland dust storm, swirling grit, rusted silhouettes",
+          "sdxl_indoor_tags": "dusty air beams, sealed bunker interior, dim lamp glow"
+        },
+        "fog": {
+          "label": "Smog & Mire",
+          "short_label": "Smog",
+          "particle_kind": "mist",
+          "llm_outdoor_cue": "Chemical-laced yellow mist hangs thick around cratered streets and ruined concrete.",
+          "llm_indoor_cue": "Yellowish outside fog smears the reinforced glass in sickly muted light."
+        },
+        "light_rain": {
+          "label": "Acid Drizzle",
+          "short_label": "Acid Rain",
+          "particle_kind": "rain",
+          "llm_outdoor_cue": "Stinging oily drizzle hisses faintly on scrap metal and puddles with iridescent sheen.",
+          "llm_indoor_cue": "Oily droplets tick ominously against sealed outer shutters and exterior vents.",
+          "sdxl_outdoor_tags": "oily overcast drizzle, glistening scrap reflections, wasteland haze",
+          "sdxl_indoor_tags": "sealed bunker room, streaked armored viewport, warm interior lamp"
+        },
+        "heavy_rain": {
+          "label": "Black Downpour",
+          "short_label": "Black Rain",
+          "particle_kind": "heavy_rain",
+          "llm_outdoor_cue": "Heavy soot-dark sheets of rain lash cracked asphalt, churning gray ash runoff.",
+          "llm_indoor_cue": "Dark, heavy torrents pound relentlessly against outside corrugated iron roofing."
+        },
+        "thunderstorm": {
+          "label": "Rad-Storm",
+          "short_label": "Rad-Storm",
+          "particle_kind": "sparks",
+          "llm_outdoor_cue": "Sickly green-white arcs of static discharge split black dust clouds above roaring wasteland thunder.",
+          "llm_indoor_cue": "Geiger static crackles softly while green-tinged lightning strobes against sealed bulkhead slits.",
+          "sdxl_outdoor_tags": "sickly green storm lightning, rolling ash clouds, wasteland tempest",
+          "sdxl_indoor_tags": "flickering green viewport glow, sealed bunker interior"
+        },
+        "heatwave": {
+          "label": "Scorch",
+          "short_label": "Scorch",
+          "particle_kind": "ash",
+          "llm_outdoor_cue": "Radiant wasteland heat shimmers blisteringly over baked slag and rusted hulls.",
+          "llm_indoor_cue": "Stifling trapped heat radiates through metal walls under midday wasteland glare."
+        },
+        "light_snow": {
+          "label": "Nuclear Winter Snow",
+          "short_label": "Ash-Snow",
+          "particle_kind": "snow",
+          "llm_outdoor_cue": "Pale gray-white flakes sift silently onto frozen rubble in bitter stillness.",
+          "llm_indoor_cue": "Gray-white flurries drift past frosted exterior grates while cold seeps along the floor."
+        },
+        "heavy_snow": {
+          "label": "Fallout Drift",
+          "short_label": "Drift",
+          "particle_kind": "snow",
+          "llm_outdoor_cue": "Thick gray-white snowfall buries twisted scrap heaps beneath numb wasteland cold.",
+          "llm_indoor_cue": "Cold white-gray drifts bank outside sealed bunker thresholds."
+        },
+        "blizzard": {
+          "label": "Ash-Gale Blizzard",
+          "short_label": "Ash-Gale",
+          "particle_kind": "blizzard",
+          "llm_outdoor_cue": "Freezing wasteland gales shriek with blinding ice and gray ash across frozen ruins.",
+          "llm_indoor_cue": "Shrieking frozen gales hammer sealed bunker hatches and frost the viewport edges."
+        }
+      }
+    },
+    "cyberpunk": {
+      "scenarios": ["cyberpunk"],
+      "prior_multipliers": {
+        "overcast": 1.3,
+        "fog": 1.3,
+        "light_rain": 1.4,
+        "heavy_rain": 1.3
+      },
+      "archetypes": {
+        "clear": {
+          "label": "Neon Clear",
+          "short_label": "Clear",
+          "particle_kind": "none",
+          "llm_outdoor_cue": "Unusually sharp visibility leaves megatower spires and orbital holo-ads razor clear.",
+          "llm_indoor_cue": "Crisp city skyline light and unobstructed holo-billboard colors slice cleanly through apartment glass."
+        },
+        "partly_cloudy": {
+          "label": "Smog-Lit Sky",
+          "short_label": "Smog-Lit",
+          "particle_kind": "none",
+          "llm_outdoor_cue": "Fractured cloud decks catch magenta and cyan underglow from megacity towers below.",
+          "llm_indoor_cue": "Diffused neon-tinted ambient light washes softly across sleek interior surfaces."
+        },
+        "overcast": {
+          "label": "Chrome Overcast",
+          "short_label": "Chrome Sky",
+          "particle_kind": "none",
+          "llm_outdoor_cue": "A metallic ceiling of low smog reflects harsh billboard glare down into canyon avenues.",
+          "llm_indoor_cue": "Flat slate-gray overcast and faint neon bounce wash evenly through tinted tower glass."
+        },
+        "breeze": {
+          "label": "Thermal Draft",
+          "short_label": "Draft",
+          "particle_kind": "none",
+          "llm_outdoor_cue": "Warm vent exhaust and brisk canyon wind whip steam from street grates past neon signage.",
+          "llm_indoor_cue": "High-altitude wind whistles outside sealed tower panes and stirs ventilation louvers."
+        },
+        "fog": {
+          "label": "Neon Smog",
+          "short_label": "Neon Smog",
+          "particle_kind": "mist",
+          "llm_outdoor_cue": "Thick chemical smog blooms with diffuse cyan and magenta halos around every streetlamp.",
+          "llm_indoor_cue": "Blurred neon halos bleed softly through condensation-fogged exterior panes.",
+          "sdxl_outdoor_tags": "cyberpunk neon smog, glowing magenta and cyan halos, hazy street",
+          "sdxl_indoor_tags": "blurred neon window glow, hazy glass reflections, cyber interior"
+        },
+        "light_rain": {
+          "label": "Acid Drizzle",
+          "short_label": "Acid Drizzle",
+          "particle_kind": "rain",
+          "llm_outdoor_cue": "Fine lukewarm drizzle smears oil slicks across chrome trim and slicks neon-mirror asphalt.",
+          "llm_indoor_cue": "Fine beads of city drizzle trace glowing neon streaks down dark-tinted window glass.",
+          "sdxl_outdoor_tags": "cyberpunk acid drizzle, neon-reflected asphalt, mist",
+          "sdxl_indoor_tags": "rain-beaded tinted window, colorful neon reflections on glass, dry interior"
+        },
+        "heavy_rain": {
+          "label": "Neon Downpour",
+          "short_label": "Downpour",
+          "particle_kind": "heavy_rain",
+          "llm_outdoor_cue": "Relentless cybercity torrents hammer synth-awning roofs, turning every alley into a neon mirror.",
+          "llm_indoor_cue": "Cascades of rainwater outside refract dazzling magenta signage across the interior ceiling.",
+          "sdxl_outdoor_tags": "cyberpunk torrential downpour, drenched neon skyline, vivid puddles",
+          "sdxl_indoor_tags": "streaming neon-lit window glass, sleek dark interior"
+        },
+        "thunderstorm": {
+          "label": "Surge-Storm",
+          "short_label": "Surge-Storm",
+          "particle_kind": "sparks",
+          "llm_outdoor_cue": "EMP-charged storm fronts crackle above corporate spires while blue lightning flickers city power grids.",
+          "llm_indoor_cue": "Roof lightning flickers across smart-glass panes while exterior wind booms against tower steel.",
+          "sdxl_outdoor_tags": "cyberpunk electric storm, lightning behind megatowers, dramatic sky",
+          "sdxl_indoor_tags": "electric storm flash through smart-glass window, cyber apartment interior"
+        },
+        "heatwave": {
+          "label": "Grid Heatwave",
+          "short_label": "Heatwave",
+          "particle_kind": "none",
+          "llm_outdoor_cue": "Exhaust turbines roar against smothering urban heat radiating off concrete and dark chrome.",
+          "llm_indoor_cue": "Stifling street heat shimmers outside polarized window panes while AC units hum indoors."
+        },
+        "light_snow": {
+          "label": "Sleet Haze",
+          "short_label": "Sleet",
+          "particle_kind": "snow",
+          "llm_outdoor_cue": "Cold slushy sleet drifts beneath holographic billboards, melting fast on heated grates.",
+          "llm_indoor_cue": "Wet sleet crystals tap gently against chilled exterior smart-glass."
+        },
+        "heavy_snow": {
+          "label": "Chemical Snow",
+          "short_label": "Chem-Snow",
+          "particle_kind": "snow",
+          "llm_outdoor_cue": "Dense pale slush-snow muffles traffic roar and dusts drone pads in cold gray.",
+          "llm_indoor_cue": "Slush-heavy snowflakes gather along exterior window ledges outside warm indoor climate control."
+        },
+        "blizzard": {
+          "label": "Cryo-Gale",
+          "short_label": "Cryo-Gale",
+          "particle_kind": "blizzard",
+          "llm_outdoor_cue": "Shrieking subzero wind whips freezing snow down megablock corridors and coats antennae in rime.",
+          "llm_indoor_cue": "Icy high-rise wind rattles smart-glass mullions while frost rims the outer frame."
+        }
+      }
+    },
+    "dark_fantasy": {
+      "scenarios": ["dark_fantasy"],
+      "prior_multipliers": {
+        "overcast": 1.35,
+        "fog": 1.35,
+        "clear": 0.75
+      },
+      "archetypes": {
+        "clear": {
+          "label": "Pale Sun",
+          "short_label": "Pale Sun",
+          "particle_kind": "none",
+          "llm_outdoor_cue": "A thin, pale light hangs over scarred battlements without offering much warmth.",
+          "llm_indoor_cue": "Thin pale daylight needles through narrow stone casements into the dim chamber.",
+          "sdxl_outdoor_tags": "pale gothic sky, stark cold light, grim stonework",
+          "sdxl_indoor_tags": "narrow gothic stone window, thin pale rays, shadowed hall"
+        },
+        "partly_cloudy": {
+          "label": "Brooding Clouds",
+          "short_label": "Brooding",
+          "particle_kind": "none",
+          "llm_outdoor_cue": "Heavy slate clouds brood overhead, dragging cold shadows across mossy graves and iron spires.",
+          "llm_indoor_cue": "Fading and returning light shifts nervously through leaded windowpanes."
+        },
+        "overcast": {
+          "label": "Ashen Overcast",
+          "short_label": "Ashen",
+          "particle_kind": "none",
+          "llm_outdoor_cue": "A suffocating lead-gray pall swallows the horizon above silent gallows and blackened timber.",
+          "llm_indoor_cue": "Leaden gloom weighs against narrow leaded casements, leaving corners dark."
+        },
+        "breeze": {
+          "label": "Hollow Wind",
+          "short_label": "Hollow Wind",
+          "particle_kind": "none",
+          "llm_outdoor_cue": "A mournful, biting wind moans through iron chains and barren branches.",
+          "llm_indoor_cue": "Chill drafts moan beneath heavy oak doors and quiver candle flames beside shutters."
+        },
+        "fog": {
+          "label": "Blood-Mist",
+          "short_label": "Blood-Mist",
+          "particle_kind": "mist",
+          "llm_outdoor_cue": "Chill crimson-tinged ground mist coils waist-high around weathered stone, hiding whatever stalks within.",
+          "llm_indoor_cue": "Thick damp mist beads cold against leaded glass, swallowing everything beyond the sill.",
+          "sdxl_outdoor_tags": "thick gothic fog, eerie iron shadows, low misty ground",
+          "sdxl_indoor_tags": "mist-shrouded gothic window, dim candlelight interior"
+        },
+        "light_rain": {
+          "label": "Cold Drizzle",
+          "short_label": "Cold Rain",
+          "particle_kind": "rain",
+          "llm_outdoor_cue": "Icy miserable drizzle seeps through cloaks and stains dark slate black.",
+          "llm_indoor_cue": "Cold drizzle patters bleakly against leaded window glass while hearth fire sputters nearby."
+        },
+        "heavy_rain": {
+          "label": "Cold Deluge",
+          "short_label": "Deluge",
+          "particle_kind": "heavy_rain",
+          "llm_outdoor_cue": "A punishing cold deluge drowns muddy roads and overflows stone gargoyles.",
+          "llm_indoor_cue": "Relentless torrents lash the stone keep's outer shutters while drafts chill the flagstones."
+        },
+        "thunderstorm": {
+          "label": "Tempest of Ash",
+          "short_label": "Tempest",
+          "particle_kind": "heavy_rain",
+          "llm_outdoor_cue": "Violent thunderbolts carve across pitch-black storm skies above wind-lashed battlements.",
+          "llm_indoor_cue": "Violent thunder shakes heavy timber beams as stark white flashes cut through shutter gaps."
+        },
+        "heatwave": {
+          "label": "Blighted Heat",
+          "short_label": "Blight Heat",
+          "particle_kind": "none",
+          "llm_outdoor_cue": "Stagnant feverish heat clings over stagnant ditches and parched briars.",
+          "llm_indoor_cue": "Airless heat traps heavy tallow and incense smoke within thick stone walls."
+        },
+        "light_snow": {
+          "label": "Ashfall",
+          "short_label": "Ashfall",
+          "particle_kind": "ash",
+          "llm_outdoor_cue": "Cold gray flakes and fine pale ash drift sluggishly down onto silent cobblestones.",
+          "llm_indoor_cue": "Pale flakes and soot-gray motes drift silently past icy gothic casements.",
+          "sdxl_outdoor_tags": "drifting cold ashfall, bleak gothic rooftops, wintry gloom",
+          "sdxl_indoor_tags": "icy stone casement window, drifting ash outside, dim torchlit hall"
+        },
+        "heavy_snow": {
+          "label": "Grim Snowfall",
+          "short_label": "Grim Snow",
+          "particle_kind": "snow",
+          "llm_outdoor_cue": "Heavy lifeless snow entombs crossroads and tombstones in frozen white.",
+          "llm_indoor_cue": "Snow banks thickly outside arched window frames while biting chill creeps along stone floors."
+        },
+        "blizzard": {
+          "label": "Bone-Chill Blizzard",
+          "short_label": "Bone-Chill",
+          "particle_kind": "blizzard",
+          "llm_outdoor_cue": "Howling tomb-cold gales whip stinging frost across zero-visibility moors.",
+          "llm_indoor_cue": "Screaming freezing winds batter bolted oak shutters while frost climbs the inner stone."
+        }
+      }
+    },
+    "sci_fi": {
+      "scenarios": ["sci_fi"],
+      "prior_multipliers": {},
+      "archetypes": {
+        "clear": {
+          "label": "Orbital Clear",
+          "short_label": "Orbital Clear",
+          "particle_kind": "none",
+          "llm_outdoor_cue": "Razor-clean atmospheric clarity frames orbital docking rings and high-altitude domes against vivid sky.",
+          "llm_indoor_cue": "Clean, crisp daylight streams through reinforced viewport glass onto brushed hull panels."
+        },
+        "partly_cloudy": {
+          "label": "High Cirrus",
+          "short_label": "Cirrus",
+          "particle_kind": "none",
+          "llm_outdoor_cue": "Wispy high-altitude ice cirrus streaks gently above terraformed ridges.",
+          "llm_indoor_cue": "Softened high-altitude daylight passes calmly through wide observation ports."
+        },
+        "overcast": {
+          "label": "Atmospheric Haze",
+          "short_label": "Atmo Haze",
+          "particle_kind": "none",
+          "llm_outdoor_cue": "Dense planetary moisture bands veil distant orbital towers in flat silver haze.",
+          "llm_indoor_cue": "Muted silver ambient illumination settles evenly across glass bulkheads."
+        },
+        "breeze": {
+          "label": "Jetstream Gust",
+          "short_label": "Jetstream",
+          "particle_kind": "none",
+          "llm_outdoor_cue": "Brisk barometric gusts sweep landing pads and hum along composite antennae.",
+          "llm_indoor_cue": "High-pressure outside gusts vibrate gently against pressure-sealed exterior domes."
+        },
+        "fog": {
+          "label": "Vapor Veil",
+          "short_label": "Vapor",
+          "particle_kind": "mist",
+          "llm_outdoor_cue": "Low condenser mist hugs landing beacons, diffusing beacon strobes into amber haloes.",
+          "llm_indoor_cue": "Condensation mist shrouds the outer side of observation ports in pale white haze."
+        },
+        "light_rain": {
+          "label": "Ion Drizzle",
+          "short_label": "Ion Rain",
+          "particle_kind": "rain",
+          "llm_outdoor_cue": "Light charged precipitation shimmers faintly against landing lights and polymer plating.",
+          "llm_indoor_cue": "Fine droplets streak outside viewport plating, shimmering softly under deck lights."
+        },
+        "heavy_rain": {
+          "label": "Ion Squall",
+          "short_label": "Ion Squall",
+          "particle_kind": "heavy_rain",
+          "llm_outdoor_cue": "Fierce planetary downpour batters landing gantries under crackling atmospheric static.",
+          "llm_indoor_cue": "Heavy streams sluice across reinforced dome glass while hull sensors log high exterior wind."
+        },
+        "thunderstorm": {
+          "label": "Hull-Static Storm",
+          "short_label": "Static Storm",
+          "particle_kind": "sparks",
+          "llm_outdoor_cue": "Ionized lightning discharges leap across towering storm cells above whining deflector shields.",
+          "llm_indoor_cue": "Exterior electrostatic flashes strobe against shielded viewport glass while deep thunder thrums through the hull.",
+          "sdxl_outdoor_tags": "sci-fi ion storm, glowing lightning arcs, dramatic futuristic horizon",
+          "sdxl_indoor_tags": "shielded viewport window, sudden blue lightning glare, futuristic bridge interior"
+        },
+        "heatwave": {
+          "label": "Solar Flare",
+          "short_label": "Solar Flare",
+          "particle_kind": "sparks",
+          "llm_outdoor_cue": "Harsh solar radiation and blistering glare shimmer off heat-shield plating.",
+          "llm_indoor_cue": "UV-tinted smart shutters darken automatically against fierce outside solar glare."
+        },
+        "light_snow": {
+          "label": "Cryo-Frost",
+          "short_label": "Cryo-Frost",
+          "particle_kind": "snow",
+          "llm_outdoor_cue": "Crisp pale ice crystals drift slowly across frost-rimed colony walkways.",
+          "llm_indoor_cue": "Crystalline flurries drift past insulated viewport panes framed in fine white rime."
+        },
+        "heavy_snow": {
+          "label": "Cryo-Squall",
+          "short_label": "Cryo-Squall",
+          "particle_kind": "snow",
+          "llm_outdoor_cue": "Heavy frozen precipitation dusts solar arrays and starport aprons in deep pale drifts.",
+          "llm_indoor_cue": "Frozen snow piles silently along external viewport sills outside warm life-support air."
+        },
+        "blizzard": {
+          "label": "Subzero Whiteout",
+          "short_label": "Whiteout",
+          "particle_kind": "blizzard",
+          "llm_outdoor_cue": "Violent cryo-gales tear across landing pads in blinding whiteout conditions.",
+          "llm_indoor_cue": "Howling subzero gusts drum hard against thermal-sealed bulkheads and frost exterior sensors."
+        }
+      }
+    },
+    "spirit_realm": {
+      "scenarios": [],
+      "realm_ids": ["realm_veiled_spirit_world"],
+      "prior_multipliers": {
+        "heavy_rain": 0,
+        "thunderstorm": 0,
+        "heatwave": 0,
+        "light_snow": 0,
+        "heavy_snow": 0,
+        "blizzard": 0,
+        "breeze": 1.35,
+        "fog": 1.4
+      },
+      "archetypes": {
+        "clear": {
+          "label": "Ethereal Twilight",
+          "short_label": "Twilight",
+          "particle_kind": "none",
+          "llm_outdoor_cue": "Luminous violet-indigo twilight glows timelessly across floating paper lanterns and sacred torii.",
+          "llm_indoor_cue": "Soft pearlescent twilight filters serenely through shoji lattice screens from the timeless spirit sky.",
+          "sdxl_outdoor_tags": "ethereal spirit realm sky, luminous indigo twilight, floating lanterns",
+          "sdxl_indoor_tags": "luminous shoji screen glow, tranquil timeless interior, warm lantern light"
+        },
+        "partly_cloudy": {
+          "label": "Silver Moon-Haze",
+          "short_label": "Moon-Haze",
+          "particle_kind": "none",
+          "llm_outdoor_cue": "Translucent silver cloud ribbons trail calmly beneath dual spectral moons.",
+          "llm_indoor_cue": "Cool silver moonlight ebbs and flows softly across tatami floors through carved eaves."
+        },
+        "overcast": {
+          "label": "Veil Mist",
+          "short_label": "Veil Mist",
+          "particle_kind": "mist",
+          "llm_outdoor_cue": "A pearl-gray canopy of spirit clouds hushes the veiled court in dreamlike calm.",
+          "llm_indoor_cue": "Soft pearlescent mist-light bathes sliding paper doors in tranquil stillness."
+        },
+        "breeze": {
+          "label": "Drifting Petal Veil",
+          "short_label": "Petal Veil",
+          "particle_kind": "sakura",
+          "llm_outdoor_cue": "Warm spirit-wind carries glowing blossom petals and faint wind-chime echoes through misty lanterns.",
+          "llm_indoor_cue": "A gentle spirit breeze rustles silk curtains and tinkles porch wind-chimes outside.",
+          "sdxl_outdoor_tags": "drifting spirit blossoms, glowing dusk breeze, mystical Japanese courtyard",
+          "sdxl_indoor_tags": "silk curtains stirred by gentle breeze, lantern glow outside lattice window"
+        },
+        "fog": {
+          "label": "Foxfire Mist",
+          "short_label": "Foxfire",
+          "particle_kind": "sparks",
+          "llm_outdoor_cue": "Pale turquoise wisps of foxfire drift lazily through ankle-deep silver spirit mist.",
+          "llm_indoor_cue": "Faint azure wisps glide past misty lattice screens beyond the sheltered pavilion.",
+          "sdxl_outdoor_tags": "foxfire spirit mist, glowing cyan wisps, veiled mystical shrine",
+          "sdxl_indoor_tags": "faint blue foxfire glow beyond shoji screen, serene sheltered sanctuary"
+        },
+        "light_rain": {
+          "label": "Spirit Drizzle",
+          "short_label": "Spirit Rain",
+          "particle_kind": "rain",
+          "llm_outdoor_cue": "Silvery droplets drift downward slowly like liquid starlight, chiming softly on slate eaves.",
+          "llm_indoor_cue": "Silvery droplets bead softly along exterior veranda eaves, casting serene ripples of lantern reflection indoors.",
+          "sdxl_outdoor_tags": "silvery spiritual drizzle, glowing lantern reflections, tranquil veiled court",
+          "sdxl_indoor_tags": "serene pavilion interior, silvery droplets on outer veranda glass, warm lantern light"
+        },
+        "heavy_rain": {
+          "label": "Spirit Downpour",
+          "short_label": "Spirit Rain",
+          "particle_kind": "heavy_rain",
+          "llm_outdoor_cue": "Shining silver rain cascades across tiled shrine roofs in rhythmic, hypnotic hush.",
+          "llm_indoor_cue": "Steady silver cascades frame the outer eaves beyond dry tatami and warm brazier embers."
+        },
+        "thunderstorm": {
+          "label": "Spirit Gale",
+          "short_label": "Spirit Gale",
+          "particle_kind": "sparks",
+          "llm_outdoor_cue": "Silent azure lightning blooms soundlessly inside high veil clouds above swaying banners.",
+          "llm_indoor_cue": "Soft azure sky-light ripples quietly past paper screens without shaking the sanctuary."
+        },
+        "heatwave": {
+          "label": "Warm Incense Glow",
+          "short_label": "Incense Glow",
+          "particle_kind": "none",
+          "llm_outdoor_cue": "Heavy dreamlike warmth hangs motionless above lotus ponds and fragrant incense.",
+          "llm_indoor_cue": "Still fragrant warmth settles softly through open sanctuary latticework."
+        },
+        "light_snow": {
+          "label": "Moonlight Flurry",
+          "short_label": "Moon Flurry",
+          "particle_kind": "snow",
+          "llm_outdoor_cue": "Weightless silver-white motes drift down like cool frost beneath timeless twilight.",
+          "llm_indoor_cue": "Silent silver flakes pass beyond frosted wooden shutters in hushed serenity."
+        },
+        "heavy_snow": {
+          "label": "Silver Snowfall",
+          "short_label": "Silver Snow",
+          "particle_kind": "snow",
+          "llm_outdoor_cue": "Silent luminous flakes cloak sacred bridges in pristine, unmelting silver.",
+          "llm_indoor_cue": "Quiet white light rests softly outside snug lantern-lit shoji frames."
+        },
+        "blizzard": {
+          "label": "Veil Whiteout",
+          "short_label": "Veil Storm",
+          "particle_kind": "blizzard",
+          "llm_outdoor_cue": "Swirling ribbons of icy spirit mist veil every shrine lantern in blinding silver.",
+          "llm_indoor_cue": "Swirling silver mist sweeps past the outer shutters while the inner hearth burns steady."
+        }
+      }
+    }
+  },
+  "numeric_temp_scenarios": [
+    "sci_fi",
+    "cyberpunk",
+    "steampunk",
+    "nuclear_post_apocalypse",
+    "high_school_drama",
+    "nsfw_high_school_drama",
+    "furry_high_school_drama",
+    "nsfw_furry_high_school_drama",
+    "slice_of_life",
+    "anomalous_incursions",
+    "nsfw_gore_anomalous_incursions",
+    "furry_anomalous_incursions",
+    "nsfw_furry_gore_anomalous_incursions",
+    "anomalous_high_school",
+    "nsfw_gore_anomalous_high_school",
+    "furry_anomalous_high_school",
+    "nsfw_furry_gore_anomalous_high_school"
+  ],
+  "qualitative_only_scenarios": [
+    "fantasy",
+    "dark_fantasy",
+    "isekai_fantasy",
+    "nsfw_isekai_fantasy"
+  ]
+}

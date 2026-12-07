@@ -592,7 +592,6 @@ __all__ = [
     "get_folklore_sanctuary_rest_multiplier",
     "get_location_archetype",
     "get_location_emoji",
-    "get_location_scout_description",
     "get_node_effective_access_info",
     "get_notice_board_label",
     "get_npc_residence_name",

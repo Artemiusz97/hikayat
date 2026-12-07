@@ -19,6 +19,14 @@ from db import adb
 from content import scenario_data
 from content import scenario_variants
 from content import character_data as cd
+from mechanics.system.text_bounds import (
+    CLASS_DESC_MAX,
+    CUSTOM_GENDER_MAX,
+    CUSTOM_RACE_MAX,
+    HERO_NAME_MAX,
+    RACE_DESC_MAX,
+    WEAPON_DESC_MAX,
+)
 from ..deps import (
     ChangePasswordRequest,
     DeleteAccountRequest,
@@ -311,7 +319,7 @@ def rebuild_verified_client_starter_loadout(
         clean_name = sanitize_character_name(raw_name, max_len=80, fallback="")
         if not clean_name:
             continue
-        clean_desc = sanitize_prompt_lore(raw_desc, max_len=300)
+        clean_desc = sanitize_prompt_lore(raw_desc, max_len=WEAPON_DESC_MAX)
         safe_cost = max(1, min(3, raw_cost))
 
         base_entry = baseline.get(slot)
@@ -1318,16 +1326,16 @@ async def create_character(req: CharacterCreateRequest, request: Request = None)
                 appearance_payload["student_grade"] = str(req.student_grade).strip()
 
             from mechanics.system.input_sanitizer import sanitize_character_name, sanitize_prompt_lore
-            clean_gender = sanitize_character_name(req.gender or "Male", max_len=50, fallback="Male")
-            clean_race = sanitize_character_name(req.race or "Human", max_len=60, fallback="Human")
-            clean_race_desc = sanitize_prompt_lore(req.race_description or "", max_len=600)
-            clean_class_desc = sanitize_prompt_lore(req.class_description or "", max_len=1500)
+            clean_gender = sanitize_character_name(req.gender or "Male", max_len=CUSTOM_GENDER_MAX, fallback="Male")
+            clean_race = sanitize_character_name(req.race or "Human", max_len=CUSTOM_RACE_MAX, fallback="Human")
+            clean_race_desc = sanitize_prompt_lore(req.race_description or "", max_len=RACE_DESC_MAX)
+            clean_class_desc = sanitize_prompt_lore(req.class_description or "", max_len=CLASS_DESC_MAX)
             chosen_class = sanitize_character_name(chosen_class, max_len=60, fallback="Warrior")
 
             await adb(
                 db.create_character,
                 user_id=user_id,
-                name=sanitize_character_name(req.name, max_len=60, fallback="Adventurer"),
+                name=sanitize_character_name(req.name, max_len=HERO_NAME_MAX, fallback="Adventurer"),
                 char_class=chosen_class,
                 class_description=clean_class_desc,
                 stats=stats,
@@ -1379,7 +1387,7 @@ async def create_character(req: CharacterCreateRequest, request: Request = None)
 
             if not is_non_combat and (req.starting_weapon or not starter_loadout.get("Weapon")):
                 clean_start_w = sanitize_character_name(req.starting_weapon or "", max_len=80, fallback="")
-                clean_start_w_desc = sanitize_prompt_lore(req.starting_weapon_description or "", max_len=300)
+                clean_start_w_desc = sanitize_prompt_lore(req.starting_weapon_description or "", max_len=WEAPON_DESC_MAX)
                 if is_anomalous_create:
                     from mechanics.items.anomalous_gear import get_anomalous_faction_weapons
                     fac_w = get_anomalous_faction_weapons(req_starting_fac)

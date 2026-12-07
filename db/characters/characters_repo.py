@@ -6,6 +6,15 @@ import sqlite3
 import time
 from typing import Any, Callable, Optional
 from content import character_data as cd
+from mechanics.system.text_bounds import (
+    CLASS_DESC_MAX,
+    CUSTOM_GENDER_MAX,
+    CUSTOM_RACE_MAX,
+    HERO_NAME_MAX,
+    MAX_CHARACTERS_PER_USER,
+    RACE_DESC_MAX,
+    WEAPON_DESC_MAX,
+)
 from ..core import *
 from ..core import _delete_session_records
 log = logging.getLogger(__name__)
@@ -20,18 +29,18 @@ def create_character(user_id: int, name: str, char_class: str = "Adventurer", cl
     if stats is None:
         stats = {s: cd.BASE_STAT_VALUE for s in cd.STATS}
     existing = get_user_characters(user_id)
-    if len(existing) >= 6:
-        raise ValueError("Character creation limit reached (maximum 6 characters allowed per user).")
+    if len(existing) >= MAX_CHARACTERS_PER_USER:
+        raise ValueError(f"Character creation limit reached (maximum {MAX_CHARACTERS_PER_USER} characters allowed per user).")
     from mechanics.system.input_sanitizer import sanitize_character_name, sanitize_prompt_lore
     from mechanics.characters.races import normalize_race
     from mechanics.intimacy import normalize_appearance
     from content.scenario_data import is_anomalous_incursions_scenario
-    name = sanitize_character_name(name, max_len=60, fallback="Adventurer")
+    name = sanitize_character_name(name, max_len=HERO_NAME_MAX, fallback="Adventurer")
     char_class = sanitize_character_name(char_class or "Adventurer", max_len=60, fallback="Adventurer")
-    class_description = sanitize_prompt_lore(class_description or "", max_len=1500)
-    gender = sanitize_character_name(gender or "Male", max_len=50, fallback="Male")
-    race = sanitize_character_name(race or "human", max_len=60, fallback="human")
-    race_description = sanitize_prompt_lore(race_description or "", max_len=600)
+    class_description = sanitize_prompt_lore(class_description or "", max_len=CLASS_DESC_MAX)
+    gender = sanitize_character_name(gender or "Male", max_len=CUSTOM_GENDER_MAX, fallback="Male")
+    race = sanitize_character_name(race or "human", max_len=CUSTOM_RACE_MAX, fallback="human")
+    race_description = sanitize_prompt_lore(race_description or "", max_len=RACE_DESC_MAX)
     norm_race = normalize_race(race, scen_key=scenario, seed=name) if race else "human"
     hp = cd.calculate_max_hp(stats["END"])
     mp = cd.calculate_max_mp(stats["END"])
@@ -71,8 +80,8 @@ def create_character(user_id: int, name: str, char_class: str = "Adventurer", cl
             "SELECT COUNT(*) FROM characters WHERE user_id=?",
             (user_id,),
         ).fetchone()[0]
-        if int(char_count or 0) >= 6:
-            raise ValueError("Character creation limit reached (maximum 6 characters allowed per user).")
+        if int(char_count or 0) >= MAX_CHARACTERS_PER_USER:
+            raise ValueError(f"Character creation limit reached (maximum {MAX_CHARACTERS_PER_USER} characters allowed per user).")
         conn.execute("UPDATE characters SET is_active=0 WHERE user_id=?", (user_id,))
         cur = conn.execute(
             """INSERT INTO characters
@@ -131,9 +140,9 @@ def apply_adventure_loadout(
     from mechanics.system.input_sanitizer import sanitize_character_name, sanitize_prompt_lore
     from content.scenario_data import is_non_combat_scenario, is_anomalous_incursions_scenario
     char_class = sanitize_character_name(char_class or "Adventurer", max_len=60, fallback="Adventurer")
-    class_description = sanitize_prompt_lore(class_description or "", max_len=1500)
+    class_description = sanitize_prompt_lore(class_description or "", max_len=CLASS_DESC_MAX)
     weapon_name = sanitize_character_name(weapon_name or "", max_len=80, fallback="")
-    weapon_description = sanitize_prompt_lore(weapon_description or "", max_len=500)
+    weapon_description = sanitize_prompt_lore(weapon_description or "", max_len=WEAPON_DESC_MAX)
     is_non_combat = is_non_combat_scenario(scenario)
     is_anomalous = is_anomalous_incursions_scenario(scenario)
 
@@ -1074,18 +1083,18 @@ def update_character_fields(
         target_char_id = int(char["id"])
         from mechanics.system.input_sanitizer import sanitize_character_name
         if "name" in fields and fields["name"] is not None:
-            fields["name"] = sanitize_character_name(str(fields["name"]), max_len=60, fallback=char.get("name") or "Adventurer")
+            fields["name"] = sanitize_character_name(str(fields["name"]), max_len=HERO_NAME_MAX, fallback=char.get("name") or "Adventurer")
     from mechanics.system.input_sanitizer import sanitize_character_name, sanitize_prompt_lore
     if "char_class" in fields and fields["char_class"] is not None:
         fields["char_class"] = sanitize_character_name(str(fields["char_class"]), max_len=60, fallback="Adventurer")
     if "gender" in fields and fields["gender"] is not None:
-        fields["gender"] = sanitize_character_name(str(fields["gender"]), max_len=50, fallback="Male")
+        fields["gender"] = sanitize_character_name(str(fields["gender"]), max_len=CUSTOM_GENDER_MAX, fallback="Male")
     if "race" in fields and fields["race"] is not None:
-        fields["race"] = sanitize_character_name(str(fields["race"]), max_len=60, fallback="human")
+        fields["race"] = sanitize_character_name(str(fields["race"]), max_len=CUSTOM_RACE_MAX, fallback="human")
     if "class_description" in fields and fields["class_description"] is not None:
-        fields["class_description"] = sanitize_prompt_lore(str(fields["class_description"]), max_len=1500)
+        fields["class_description"] = sanitize_prompt_lore(str(fields["class_description"]), max_len=CLASS_DESC_MAX)
     if "race_description" in fields and fields["race_description"] is not None:
-        fields["race_description"] = sanitize_prompt_lore(str(fields["race_description"]), max_len=600)
+        fields["race_description"] = sanitize_prompt_lore(str(fields["race_description"]), max_len=RACE_DESC_MAX)
     cols = ", ".join(f"{k}=?" for k in fields)
     with get_conn() as conn:
         cur = conn.execute(

@@ -34,6 +34,7 @@ def get_narrative_requirements(
         CANON_PERSISTENCE_SHIELD,
         OPENING_CHOICE_INSTRUCTIONS,
         PACING_CHOICE_INSTRUCTIONS,
+        get_section_pacing_instructions,
         resolve_style_and_pacing,
     )
 
@@ -43,37 +44,7 @@ def get_narrative_requirements(
         dialogue_mode=dialogue_mode,
     )
 
-    _outcome_pacing = {
-        "concise": (
-            "`outcome_narrative`: Exactly 1 punchy paragraph (2-3 sentences max) covering only the immediate result. "
-            "STRICTLY FORBIDDEN: Do NOT write multiple paragraphs or pad with extra filler."
-        ),
-        "balanced": (
-            "`outcome_narrative`: 1-2 balanced paragraphs executing the player's new action and immediate consequence."
-        ),
-        "novelistic": (
-            "`outcome_narrative`: 2-3 unhurried paragraphs unfolding the action beat-by-beat with tactile detail."
-        ),
-    }
-
-    _next_pacing = {
-        "concise": (
-            "`next_narrative`: Exactly 1 compact paragraph (2-3 sentences max) covering the scene's next state. "
-            "STRICTLY FORBIDDEN: Do NOT write multiple paragraphs or extended scene-painting."
-        ),
-        "balanced": (
-            "`next_narrative`: 2-3 well-paced paragraphs covering scene aftermath, atmosphere, and immediate tension."
-        ),
-        "novelistic": (
-            "`next_narrative`: 3-4 immersive slow-burn paragraphs lingering on mood, character subtext, and scene evolution."
-        ),
-    }
-
-    _opening_pacing = {
-        "concise": "`narrative`: 1-2 short, punchy paragraphs (2-3 sentences each) setting the immediate opening scene.",
-        "balanced": "`narrative`: 2-3 balanced paragraphs setting up the opening scene, immediate hooks, and present NPCs.",
-        "novelistic": "`narrative`: 3-4 rich, slow-burn paragraphs immersing the player in opening atmosphere and detail.",
-    }
+    section_pacing = get_section_pacing_instructions(pacing)
 
     _style_voice = {
         "normal": (
@@ -134,7 +105,7 @@ def get_narrative_requirements(
     if kind == "opening":
         voice_line = voice_line.replace("`@@TITLE`", "`scene_title`").replace("`@@CHOICES`", "`choices[].label`")
         return (
-            f"- {_opening_pacing[pacing]}\n"
+            f"- {section_pacing['opening']}\n"
             f"- {voice_line}\n"
             f"- DIALOGUE RULE: {_dialogue_reqs[d]}\n"
             f"- {OPENING_CHOICE_INSTRUCTIONS[pacing]}\n"
@@ -142,8 +113,8 @@ def get_narrative_requirements(
         )
 
     return (
-        f"- {_outcome_pacing[pacing]}\n"
-        f"- {_next_pacing[pacing]}\n"
+        f"- {section_pacing['outcome']}\n"
+        f"- {section_pacing['next']}\n"
         f"- {voice_line}\n"
         f"- DIALOGUE RULE: {_dialogue_reqs[d]}\n"
         f"- {PACING_CHOICE_INSTRUCTIONS[pacing]}\n"
