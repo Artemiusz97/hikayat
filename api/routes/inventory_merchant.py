@@ -9,6 +9,7 @@ from db import adb
 from content import character_data as cd
 from content import scenario_data
 from mechanics.combat import is_in_combat
+from mechanics.system.text_bounds import DISPLAY_TITLE_MAX_LEN, truncate_display_text
 from mechanics.economy.merchant import (
     generate_merchant_shop,
     generate_grounded_merchant_rumors,
@@ -1346,7 +1347,7 @@ async def merchant_reveal_rumor(req: MerchantRumorRequest, request: Request = No
                 await adb(
                     db.add_session_clue,
                     session_id=req.session_id,
-                    title=rumor_text[:60],
+                    title=truncate_display_text(rumor_text, DISPLAY_TITLE_MAX_LEN),
                     lead_text=rumor_text,
                     category="testimonial",
                     source_location=session.get("current_location", "Merchant Shop"),

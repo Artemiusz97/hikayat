@@ -8,6 +8,7 @@ import time
 from typing import Any, Optional
 
 import db
+from mechanics.system.text_bounds import DISPLAY_TITLE_MAX_LEN, truncate_display_text
 from ..core import UnitOfWork, get_conn, uow_cache_get, uow_cache_set, uow_fast_copy
 from .core import append_quest_note_flag_in_db, get_session_quests
 from .epilogue import advance_waypoint
@@ -30,7 +31,7 @@ def add_session_clue(
     """Inserts a new structured evidence record into session_clues with deduplication check."""
     if not title or not lead_text:
         return 0
-    clean_title = title.strip()[:100]
+    clean_title = truncate_display_text(title, DISPLAY_TITLE_MAX_LEN)
     clean_lead = lead_text.strip()
     clean_cat = category.strip().lower() if category else "physical"
     if clean_cat not in ("physical", "testimonial", "digital", "document", "deduction"):

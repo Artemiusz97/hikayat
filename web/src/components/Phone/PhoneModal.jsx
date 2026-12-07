@@ -77,12 +77,16 @@ const PhoneModal = ({
     playerProfile: phonePlayerProfile = null,
     appointments,
     gossipFeed,
+    gossipHasMore = false,
+    loadingOlderFeed = false,
     mediaGallery,
     contacts,
     suggestedPeers = [],
     socialState,
     activeChatNpc,
     chatMessages,
+    hasMore: chatHasMore = false,
+    loadingOlder: loadingOlderChat = false,
     dailyLimits,
     loadingChat,
     sendingChat,
@@ -92,6 +96,8 @@ const PhoneModal = ({
     spiritRelayStaticNote = '',
     refreshPhone,
     loadChatMessages,
+    loadOlderMessages = null,
+    loadOlderGossip = null,
     closeChat,
   } = phoneHook;
   const hasLiveRealmHud =
@@ -686,6 +692,9 @@ const PhoneModal = ({
                   loadingChat={loadingChat}
                   chatMessages={chatMessages}
                   sendingChat={sendingChat}
+                  hasMore={chatHasMore}
+                  loadingOlder={loadingOlderChat}
+                  onLoadOlderMessages={loadOlderMessages}
                   dailyLimits={dailyLimits}
                   activeContactEntry={social.activeContactEntry}
                   selectedIntent={social.selectedIntent}
@@ -730,6 +739,9 @@ const PhoneModal = ({
                   onScourRumor={social.handleScourRumor}
                   onRefreshFeed={social.handleRefreshFeed}
                   gossipFeed={gossipFeed}
+                  gossipHasMore={gossipHasMore}
+                  loadingOlderFeed={loadingOlderFeed}
+                  onLoadOlderGossip={loadOlderGossip}
                   peerQuery={social.peerQuery}
                   onChangePeerQuery={social.setPeerQuery}
                   peerBusy={social.peerBusy}

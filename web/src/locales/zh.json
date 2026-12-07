@@ -1494,6 +1494,8 @@
     "contrastAllTalkTease": "嘴硬心软"
   },
   "phone": {
+    "load_older_messages": "加载更早的消息",
+    "load_older_posts": "加载更早的动态",
     "alerts_dispatch": "警报 / 调度通知",
     "read_only_broadcast": "官方自动广播频道 — 仅限阅读",
     "blocked_notice": "由于敌对关系，该联系人已拉黑你的号码。请先当面和解。",
@@ -2603,5 +2605,9 @@
     "no_cached": "此设备上尚未缓存任何离线编年史。",
     "no_cached_hint": "在私人会话登录游玩或载入存档后，此处将自动保留本地只读副本。",
     "read": "阅读"
+  },
+  "world_map": {
+    "more_npcs": "另外 +{{count}} 人",
+    "show_less": "收起"
   }
 }

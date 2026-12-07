@@ -4,7 +4,7 @@ import db
 import json
 import sqlite3
 import time
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 from ..core import get_conn, uow_cache_get, uow_cache_set, uow_fast_copy
 
 def _resolve_phone_contact_keys(conn: sqlite3.Connection, session_id: int, contact_npc_id: str) -> tuple[str, list[str]]:
@@ -46,22 +46,53 @@ def save_phone_message(session_id: int, contact_npc_id: str, sender: str, messag
             (session_id, primary_key, sender, message, intent, now)
         )
 
-def get_phone_messages(session_id: int, contact_npc_id: str, limit: int = 15) -> list[dict]:
+def get_phone_messages_page(
+    session_id: int,
+    contact_npc_id: str,
+    limit: int = 30,
+    before_id: int | None = None,
+) -> dict[str, Any]:
+    """Return one cursor-paginated slice of phone DMs ordered oldest-to-newest (`id ASC`)."""
+    safe_limit = max(1, min(200, int(limit if limit is not None else 30)))
     with get_conn() as conn:
         _, keys = _resolve_phone_contact_keys(conn, session_id, contact_npc_id)
         if not keys:
-            return []
+            return {"messages": [], "has_more": False, "next_before_id": None}
         placeholders = ",".join("?" for _ in keys)
-        rows = conn.execute(
-            f"""SELECT * FROM (
-                SELECT * FROM phone_messages
-                WHERE session_id=? AND contact_npc_id IN ({placeholders})
-                ORDER BY timestamp DESC, id DESC
-                LIMIT ?
-            ) ORDER BY timestamp ASC, id ASC""",
-            (session_id, *keys, limit)
-        ).fetchall()
-        return [dict(r) for r in rows]
+        sql = (
+            f"SELECT * FROM phone_messages "
+            f"WHERE session_id=? AND contact_npc_id IN ({placeholders})"
+        )
+        params: list[Any] = [session_id, *keys]
+        if before_id is not None:
+            sql += " AND id < ?"
+            params.append(int(before_id))
+        sql += " ORDER BY id DESC LIMIT ?"
+        params.append(safe_limit + 1)
+        rows = conn.execute(sql, tuple(params)).fetchall()
+    has_more = len(rows) > safe_limit
+    page = [dict(r) for r in rows[:safe_limit]]
+    page.reverse()
+    return {
+        "messages": page,
+        "has_more": has_more,
+        "next_before_id": page[0]["id"] if has_more and page else None,
+    }
+
+
+def get_phone_messages(
+    session_id: int,
+    contact_npc_id: str,
+    limit: int = 15,
+    before_id: int | None = None,
+) -> list[dict]:
+    """Return phone DMs for a contact ordered oldest-to-newest."""
+    return get_phone_messages_page(
+        session_id,
+        contact_npc_id,
+        limit=limit,
+        before_id=before_id,
+    )["messages"]
 
 
 def get_recent_incoming_phone_messages(session_id: int, limit: int = 10) -> list[dict]:
@@ -128,13 +159,93 @@ def save_gossip_feed(session_id: int, posts: list[dict]):
                 )
             )
 
-def get_gossip_feed(session_id: int, limit: int = 10) -> list[dict]:
+def get_gossip_feed_page(
+    session_id: int,
+    limit: int = 30,
+    before_id: int | None = None,
+    row_filter: Callable[[dict], bool] | None = None,
+) -> dict[str, Any]:
+    """Return one cursor-paginated slice of gossip feed posts ordered newest-first (`id DESC`)."""
+    safe_limit = max(1, min(200, int(limit if limit is not None else 30)))
+    if row_filter is None:
+        with get_conn() as conn:
+            sql = "SELECT * FROM phone_gossip_feed WHERE session_id=?"
+            params: list[Any] = [session_id]
+            if before_id is not None:
+                sql += " AND id < ?"
+                params.append(int(before_id))
+            sql += " ORDER BY id DESC LIMIT ?"
+            params.append(safe_limit + 1)
+            rows = conn.execute(sql, tuple(params)).fetchall()
+        has_more = len(rows) > safe_limit
+        page = [dict(r) for r in rows[:safe_limit]]
+        return {
+            "posts": page,
+            "has_more": has_more,
+            "next_before_id": page[-1]["id"] if has_more and page else None,
+        }
+
+    batch_size = max(safe_limit + 1, 40)
+    max_batches = 25
+    cursor_id: int | None = int(before_id) if before_id is not None else None
+    accepted: list[dict] = []
+    exhausted = False
     with get_conn() as conn:
-        rows = conn.execute(
-            "SELECT * FROM phone_gossip_feed WHERE session_id=? ORDER BY id DESC LIMIT ?",
-            (session_id, limit)
-        ).fetchall()
-        return [dict(r) for r in rows]
+        for _ in range(max_batches):
+            sql = "SELECT * FROM phone_gossip_feed WHERE session_id=?"
+            params_list: list[Any] = [session_id]
+            if cursor_id is not None:
+                sql += " AND id < ?"
+                params_list.append(cursor_id)
+            sql += " ORDER BY id DESC LIMIT ?"
+            params_list.append(batch_size)
+            batch = conn.execute(sql, tuple(params_list)).fetchall()
+            if not batch:
+                exhausted = True
+                break
+            for r in batch:
+                row_dict = dict(r)
+                if row_filter(row_dict):
+                    accepted.append(row_dict)
+                    if len(accepted) > safe_limit:
+                        break
+            if len(accepted) > safe_limit:
+                break
+            cursor_id = int(batch[-1]["id"])
+            if len(batch) < batch_size:
+                exhausted = True
+                break
+
+    if len(accepted) > safe_limit:
+        page = accepted[:safe_limit]
+        has_more = True
+        next_before_id = page[-1]["id"]
+    elif exhausted:
+        page = accepted
+        has_more = False
+        next_before_id = None
+    else:
+        page = accepted
+        has_more = bool(page) and cursor_id is not None
+        next_before_id = cursor_id if has_more else None
+    return {
+        "posts": page,
+        "has_more": has_more,
+        "next_before_id": next_before_id,
+    }
+
+
+def get_gossip_feed(
+    session_id: int,
+    limit: int = 10,
+    before_id: int | None = None,
+) -> list[dict]:
+    """Return recent gossip feed posts ordered newest-first (`id DESC`)."""
+    return get_gossip_feed_page(
+        session_id,
+        limit=limit,
+        before_id=before_id,
+    )["posts"]
 
 def _commitment_row_to_appointment_dict(r: sqlite3.Row | dict) -> dict:
     """Projects a normalized commitments_ledger row into the phone appointment dict view."""

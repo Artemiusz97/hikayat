@@ -1,6 +1,7 @@
 import {
   ChevronLeft,
   Heart,
+  Loader2,
   MessageSquare,
   RefreshCw,
   Rss,
@@ -23,6 +24,9 @@ const PhoneFeedApp = ({
   onScourRumor,
   onRefreshFeed,
   gossipFeed = [],
+  gossipHasMore = false,
+  loadingOlderFeed = false,
+  onLoadOlderGossip = null,
   peerQuery,
   onChangePeerQuery,
   peerBusy,
@@ -234,6 +238,19 @@ const PhoneFeedApp = ({
                   </div>
                 );
               })}
+              {gossipHasMore && onLoadOlderGossip && (
+                <button
+                  type="button"
+                  disabled={loadingOlderFeed}
+                  onClick={() => {
+                    if (!loadingOlderFeed) onLoadOlderGossip();
+                  }}
+                  className="w-full py-2 px-3 rounded-xl bg-neutral-900/90 hover:bg-neutral-800 border border-neutral-700/80 text-[11px] font-semibold text-purple-300 disabled:opacity-50 flex items-center justify-center gap-1.5 whitespace-normal break-words leading-snug text-center cursor-pointer transition-colors"
+                >
+                  {loadingOlderFeed && <Loader2 size={12} className="animate-spin shrink-0" />}
+                  <span>{t('phone.load_older_posts', 'Load older posts')}</span>
+                </button>
+              )}
             </div>
           )}
         </div>

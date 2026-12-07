@@ -64,6 +64,10 @@ from .contacts import _preload_fog_of_war_context
 router = APIRouter()
 
 
+def _gossip_row_filter(is_student: bool):
+    return None if is_student else (lambda row: not is_stale_campus_gossip_post(row))
+
+
 @router.get("/api/phone/{session_id}")
 async def get_phone_state(session_id: int, user_id: int = Query(...), request: Request = None):
     """Fetches smartphone OS state: scenario branding, appointments, gossip feed, contacts, social state, and digital media gallery."""
@@ -92,9 +96,13 @@ async def get_phone_state(session_id: int, user_id: int = Query(...), request: R
     pending_appts = await adb(db.get_phone_appointments, session_id, status="pending")
     arrived_appts = await adb(db.get_phone_appointments, session_id, status="arrived")
     appointments = (pending_appts or []) + (arrived_appts or [])
-    gossip = await adb(db.get_gossip_feed, session_id, limit=15)
-    if not is_student and gossip:
-        gossip = [g for g in gossip if not is_stale_campus_gossip_post(g)]
+    gossip_page = await adb(
+        db.get_gossip_feed_page,
+        session_id,
+        limit=30,
+        row_filter=_gossip_row_filter(is_student),
+    )
+    gossip = gossip_page["posts"]
     from content import scenario_data as _sd_phone
 
     if _sd_phone.is_anomalous_incursions_scenario(scen_key):
@@ -347,12 +355,43 @@ async def get_phone_state(session_id: int, user_id: int = Query(...), request: R
         "appointments": enriched_appointments,
         "commitments": enriched_commitments,
         "gossip_feed": [dict(g) for g in gossip],
+        "gossip_has_more": bool(gossip_page["has_more"]),
+        "gossip_next_before_id": gossip_page["next_before_id"],
         "recent_incoming_dms": recent_incoming_dms,
         "media_gallery": digital_media,
         "contacts": unlocked_contacts,
         "dispatch_channels": synthetic_channels,
         "suggested_peers": suggested_peers,
         "social_state": social_state,
+    }
+
+
+@router.get("/api/phone/{session_id}/feed")
+async def get_phone_feed_page(
+    session_id: int,
+    user_id: Optional[int] = Query(None),
+    limit: int = Query(30, ge=1, le=100),
+    before_id: Optional[int] = Query(None, ge=1),
+    request: Request = None,
+):
+    """Fetches cursor-paginated social media gossip timeline posts."""
+    session, eff_uid = await verify_session_participant(request, session_id, user_id)
+    canonical_id = await adb(db.resolve_canonical_user_id, eff_uid)
+    char_row = await adb(db.get_character, canonical_id, session_id=session_id)
+    if not char_row:
+        char_row = await adb(db.get_character, canonical_id)
+    is_student = bool(resolve_player_age_profile(session, char_row).get("is_student"))
+    gossip_page = await adb(
+        db.get_gossip_feed_page,
+        session_id,
+        limit=limit,
+        before_id=before_id,
+        row_filter=_gossip_row_filter(is_student),
+    )
+    return {
+        "gossip_feed": [dict(g) for g in gossip_page["posts"]],
+        "has_more": bool(gossip_page["has_more"]),
+        "next_before_id": gossip_page["next_before_id"],
     }
 
 
@@ -379,14 +418,20 @@ async def refresh_phone_feed(session_id: int, req: PhoneFeedActionRequest, reque
         if not is_student:
             await adb(cleanup_stale_campus_gossip_for_adult, session_id, dict(session))
         posts = await generate_gossip_feed_posts(dict(session), force_refresh=bool(req.force_refresh))
-        gossip = await adb(db.get_gossip_feed, session_id, limit=15)
-        if not is_student and gossip:
-            gossip = [g for g in gossip if not is_stale_campus_gossip_post(g)]
+        gossip_page = await adb(
+            db.get_gossip_feed_page,
+            session_id,
+            limit=30,
+            row_filter=_gossip_row_filter(is_student),
+        )
+        gossip = gossip_page["posts"]
         social_state = await adb(get_social_state_summary, session_id, session)
     return {
         "success": True,
         "posts": posts,
         "gossip_feed": [dict(g) for g in gossip],
+        "gossip_has_more": bool(gossip_page["has_more"]),
+        "gossip_next_before_id": gossip_page["next_before_id"],
         "social_state": social_state,
     }
 
@@ -396,6 +441,8 @@ async def scour_phone_feed(session_id: int, req: PhoneFeedActionRequest, request
     """Consumes 1 rumor charge (max 3) to roll a PER/INT check for a verified story clue."""
     session, canonical_id = await verify_session_participant(request, session_id, req.user_id)
 
+    fresh_sess = session
+    res: dict = {}
     async with distributed_session_lock(session_id):
         fresh_sess = await adb(db.get_session, session_id) or session
         await ensure_realm_comms_available(session_id, session=fresh_sess)
@@ -406,12 +453,23 @@ async def scour_phone_feed(session_id: int, req: PhoneFeedActionRequest, request
         except Exception:
             pass
     social_state = await adb(get_social_state_summary, session_id, session)
-    gossip = res.get("gossip_feed")
-    if not gossip:
-        gossip = [dict(g) for g in (await adb(db.get_gossip_feed, session_id, limit=20))]
+    player_char = (
+        await adb(db.get_character, canonical_id, session_id=session_id)
+        or await adb(db.get_character, canonical_id)
+    )
+    is_student = bool(resolve_player_age_profile(fresh_sess, player_char).get("is_student"))
+    gossip_page = await adb(
+        db.get_gossip_feed_page,
+        session_id,
+        limit=30,
+        row_filter=_gossip_row_filter(is_student),
+    )
+    gossip = gossip_page["posts"] or res.get("gossip_feed") or []
     resp = {
         **res,
         "gossip_feed": [dict(g) for g in gossip],
+        "gossip_has_more": bool(gossip_page["has_more"]),
+        "gossip_next_before_id": gossip_page["next_before_id"],
         "social_state": social_state,
     }
     if res.get("discovered_rumor"):
@@ -602,16 +660,31 @@ async def get_peerpulse_suggestions(session_id: int, user_id: int = Query(...), 
 
 
 @router.get("/api/phone/{session_id}/messages/{npc_id}")
-async def get_npc_messages(session_id: int, npc_id: str, user_id: Optional[int] = Query(None), request: Request = None):
+async def get_npc_messages(
+    session_id: int,
+    npc_id: str,
+    user_id: Optional[int] = Query(None),
+    limit: int = Query(30, ge=1, le=100),
+    before_id: Optional[int] = Query(None, ge=1),
+    request: Request = None,
+):
     """Fetches direct message chat history with a specific NPC contact."""
     await verify_session_participant(request, session_id, user_id)
     clean_npc_id = npc_id.strip().lower().replace(" ", "_")
-    messages = await adb(db.get_phone_messages, session_id, clean_npc_id, limit=20)
+    dm_page = await adb(
+        db.get_phone_messages_page,
+        session_id,
+        clean_npc_id,
+        limit=limit,
+        before_id=before_id,
+    )
     current_day, _, _ = await adb(db.get_session_time, session_id)
     daily_limits = await adb(db.get_phone_daily_limits, session_id, clean_npc_id, current_day)
     return {
-        "messages": [dict(m) for m in messages],
+        "messages": [dict(m) for m in dm_page["messages"]],
         "daily_limits": daily_limits,
+        "has_more": bool(dm_page["has_more"]),
+        "next_before_id": dm_page["next_before_id"],
     }
 
 
@@ -821,7 +894,12 @@ async def send_npc_message(session_id: int, npc_id: str, req: PhoneMessageReques
             if isinstance(reply_data.get("media_dropped"), dict):
                 reply_data["media_dropped"]["image_status"] = "generating"
 
-        messages = await adb(db.get_phone_messages, session_id, contact.get("npc_id", npc_id), limit=20)
+        dm_page = await adb(
+            db.get_phone_messages_page,
+            session_id,
+            contact.get("npc_id", npc_id),
+            limit=30,
+        )
         dm_lang = str(session.get("narration_language") or session.get("language") or "en")
         dm_static_active = await adb(is_spirit_relay_static_active, session_id)
         dm_static_note = await adb(get_spirit_relay_static_note, session_id, dm_lang) if dm_static_active else ""
@@ -829,7 +907,9 @@ async def send_npc_message(session_id: int, npc_id: str, req: PhoneMessageReques
             "success": True,
             "generated_message": text,
             "reply": reply_data,
-            "messages": [dict(m) for m in messages],
+            "messages": [dict(m) for m in dm_page["messages"]],
+            "has_more": bool(dm_page["has_more"]),
+            "next_before_id": dm_page["next_before_id"],
             "daily_limits": reply_data.get("daily_limits"),
             "spirit_relay_static_active": bool(dm_static_active),
             "spirit_relay_static_note": dm_static_note,

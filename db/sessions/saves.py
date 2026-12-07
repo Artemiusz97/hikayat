@@ -7,6 +7,7 @@ import logging
 import time
 import re
 import sqlite3
+from mechanics.system.text_bounds import DISPLAY_DESC_MAX_LEN, truncate_display_text
 from ..core import *
 from ..core import _json_dataclass_default
 from ..core.registry import SessionTableSpec, get_load_specs, get_save_specs
@@ -1020,7 +1021,7 @@ def save_adventure_slot(user_id: int, slot_name: str, overwrite: bool = False) -
 
         scenario = sess_dict.get("scenario", "fantasy")
         scene_title = sess_dict.get("scene_title") or "Adventure Continues"
-        narrative_snippet = (sess_dict.get("narrative") or "")[:250].strip()
+        narrative_snippet = truncate_display_text(sess_dict.get("narrative") or "", DISPLAY_DESC_MAX_LEN)
         current_location = sess_dict.get("current_location") or ""
         realm_name, show_realm_badge = _compute_save_realm_meta_from_snapshot(snapshot)
         show_badge_int = 1 if show_realm_badge else 0
@@ -1115,7 +1116,7 @@ def save_auto_checkpoint(
 
         scenario = sess_dict.get("scenario", "fantasy")
         scene_title = sess_dict.get("scene_title") or "Adventure Continues"
-        narrative_snippet = (sess_dict.get("narrative") or "")[:250].strip()
+        narrative_snippet = truncate_display_text(sess_dict.get("narrative") or "", DISPLAY_DESC_MAX_LEN)
         current_location = sess_dict.get("current_location") or ""
         realm_name, show_realm_badge = _compute_save_realm_meta_from_snapshot(snapshot)
         show_badge_int = 1 if show_realm_badge else 0
@@ -2414,7 +2415,7 @@ def import_adventure_save_bundle(
 
         snapshot_json = json.dumps(snapshot_copy, default=_json_dataclass_default)
         scene_title = str(sess_copy.get("scene_title") or "Adventure Continues")
-        narrative_snippet = str(sess_copy.get("narrative") or "")[:250].strip()
+        narrative_snippet = truncate_display_text(str(sess_copy.get("narrative") or ""), DISPLAY_DESC_MAX_LEN)
         current_location = str(sess_copy.get("current_location") or "")
         realm_name, show_realm_badge = _compute_save_realm_meta_from_snapshot(snapshot_copy)
         show_badge_int = 1 if show_realm_badge else 0

@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import {
   Calendar,
   Camera,
@@ -36,6 +36,9 @@ const PhoneDmsApp = ({
   loadingChat,
   chatMessages = [],
   sendingChat,
+  hasMore = false,
+  loadingOlder = false,
+  onLoadOlderMessages = null,
   dailyLimits,
   activeContactEntry,
   selectedIntent,
@@ -64,7 +67,47 @@ const PhoneDmsApp = ({
   t,
 }) => {
   const msgTabRefs = useRef({});
+  const messagesContainerRef = useRef(null);
+  const pendingScrollRef = useRef(null);
   const isImgGenActive = isImageGenModeActive(imageGenEnabled);
+
+  const handleLoadOlderClick = async () => {
+    if (!onLoadOlderMessages || !activeChatNpc || loadingOlder) return;
+    const el = messagesContainerRef.current;
+    if (el) {
+      pendingScrollRef.current = {
+        npcId: activeChatNpc,
+        prevScrollHeight: el.scrollHeight,
+        prevScrollTop: el.scrollTop,
+      };
+    }
+    try {
+      const res = await onLoadOlderMessages(activeChatNpc);
+      const msgs = res?.messages;
+      if (!msgs || msgs.length === 0) {
+        pendingScrollRef.current = null;
+      }
+    } catch {
+      pendingScrollRef.current = null;
+    }
+  };
+
+  useLayoutEffect(() => {
+    const snap = pendingScrollRef.current;
+    if (!snap) return;
+    if (snap.npcId !== activeChatNpc) {
+      pendingScrollRef.current = null;
+      return;
+    }
+    const el = messagesContainerRef.current;
+    if (el) {
+      const delta = el.scrollHeight - snap.prevScrollHeight;
+      if (delta > 0) {
+        el.scrollTop = snap.prevScrollTop + delta;
+      }
+    }
+    pendingScrollRef.current = null;
+  }, [chatMessages, activeChatNpc]);
   const activeHasSpiritRelay = Boolean(
     supportsSpiritRelay && !isDispatchThread && activeContactEntry?.spirit_relay_unlocked
   );
@@ -203,7 +246,23 @@ const PhoneDmsApp = ({
           )}
 
           {/* Messages Bubble Canvas - Edge to Edge */}
-          <div className="flex-1 overflow-y-auto custom-scrollbar space-y-2 py-1 pr-1 min-h-0">
+          <div
+            ref={messagesContainerRef}
+            className="flex-1 overflow-y-auto custom-scrollbar space-y-2 py-1 pr-1 min-h-0"
+          >
+            {!loadingChat && hasMore && onLoadOlderMessages && (
+              <div className="flex justify-center pb-1">
+                <button
+                  type="button"
+                  disabled={loadingOlder}
+                  onClick={handleLoadOlderClick}
+                  className="w-full py-1.5 px-3 rounded-xl bg-neutral-900/90 hover:bg-neutral-800 border border-neutral-700/80 text-[11px] font-semibold text-cyan-300 disabled:opacity-50 flex items-center justify-center gap-1.5 whitespace-normal break-words leading-snug text-center cursor-pointer transition-colors"
+                >
+                  {loadingOlder && <Loader2 size={12} className="animate-spin shrink-0" />}
+                  <span>{t('phone.load_older_messages', 'Load older messages')}</span>
+                </button>
+              </div>
+            )}
             {loadingChat ? (
               <p className="text-[11px] text-gray-500 italic text-center py-8">
                 {t('phone.dms.loading_history', 'Loading history...')}

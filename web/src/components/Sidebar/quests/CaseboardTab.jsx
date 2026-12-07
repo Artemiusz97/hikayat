@@ -9,6 +9,27 @@ const CATEGORY_META = {
   deduction: { icon: '⚡', label: 'Breakthrough', color: 'text-emerald-300 bg-emerald-950/60 border-emerald-600/60' },
 };
 
+const truncateOptionLabel = (text, maxLen = 90) => {
+  const raw = String(text || '').trim();
+  if (!raw || maxLen <= 0 || raw.length <= maxLen) return raw;
+  if (maxLen === 1) return '…';
+  const budget = maxLen - 1;
+  let clipped;
+  if (/\s/.test(raw[budget])) {
+    clipped = raw.slice(0, budget).trimEnd();
+  } else {
+    const prefix = raw.slice(0, budget);
+    const lastSpace = prefix.lastIndexOf(' ');
+    if (lastSpace >= Math.max(1, Math.floor(budget * 0.4))) {
+      clipped = prefix.slice(0, lastSpace).trimEnd();
+    } else {
+      clipped = prefix.trimEnd();
+    }
+  }
+  const trimmed = clipped.replace(/[\s,;:\-—–]+$/u, '') || clipped;
+  return `${trimmed}…`;
+};
+
 const CaseboardTab = ({
   clues = [],
   suspects = [],
@@ -57,7 +78,7 @@ const CaseboardTab = ({
                 .filter((c) => !clueBId || String(c.id) !== String(clueBId))
                 .map((c, idx) => (
                   <option key={c.id || idx} value={c.id}>
-                    {c.title || (c.lead_text || c.clue_text || '').slice(0, 50)}
+                    {c.title || truncateOptionLabel(c.lead_text || c.clue_text || '', 90)}
                   </option>
                 ))}
             </select>
@@ -73,7 +94,7 @@ const CaseboardTab = ({
                   .filter((c) => !clueAId || String(c.id) !== String(clueAId))
                   .map((c, idx) => (
                     <option key={c.id || idx} value={c.id}>
-                      {c.title || (c.lead_text || c.clue_text || '').slice(0, 50)}
+                      {c.title || truncateOptionLabel(c.lead_text || c.clue_text || '', 90)}
                     </option>
                   ))}
               </select>

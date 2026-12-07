@@ -1494,6 +1494,8 @@
     "contrastAllTalkTease": "Große Klappe, weicher Kern"
   },
   "phone": {
+    "load_older_messages": "Ältere Nachrichten laden",
+    "load_older_posts": "Ältere Beiträge laden",
     "alerts_dispatch": "Warnungen / Leitstelle",
     "read_only_broadcast": "Automatisierter offizieller Rundfunkkanal — Schreibgeschützt",
     "blocked_notice": "Dieser Kontakt hat deine Nummer wegen Feindseligkeit blockiert. Versöhne dich zuerst persönlich.",
@@ -2603,5 +2605,9 @@
     "no_cached": "Noch keine Offline-Chroniken auf diesem Gerät gespeichert.",
     "no_cached_hint": "Spiele oder lade ein Abenteuer in einer privaten Sitzung, um hier eine lokale Lesekopie zu behalten.",
     "read": "Lesen"
+  },
+  "world_map": {
+    "more_npcs": "+{{count}} weitere",
+    "show_less": "Weniger anzeigen"
   }
 }

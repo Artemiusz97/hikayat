@@ -1494,6 +1494,8 @@
     "contrastAllTalkTease": "Berani di Mulut"
   },
   "phone": {
+    "load_older_messages": "Muat mesej lebih lama",
+    "load_older_posts": "Muat siaran lebih lama",
     "alerts_dispatch": "Amaran / Siaran",
     "read_only_broadcast": "Saluran Siaran Rasmi Automatik — Baca Sahaja",
     "blocked_notice": "Kenalan ini telah menyekat nombor anda kerana permusuhan. Berdamai secara bersemuka dahulu.",
@@ -2603,5 +2605,9 @@
     "no_cached": "Tiada kronik luar talian disimpan pada peranti ini lagi.",
     "no_cached_hint": "Main atau muatkan mana-mana pengembaraan semasa log masuk pada sesi peribadi untuk menyimpan salinan baca sahaja di sini.",
     "read": "Baca"
+  },
+  "world_map": {
+    "more_npcs": "+{{count}} lagi",
+    "show_less": "Tunjuk kurang"
   }
 }

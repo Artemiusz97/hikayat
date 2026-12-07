@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowRight, ChevronDown, ChevronRight } from 'lucide-react';
 import {
@@ -7,6 +8,8 @@ import {
   getSubItemsForPlace,
   textMatchesQuery,
 } from './useWorldMapModel';
+
+const VISIBLE_NPC_CHIP_LIMIT = 3;
 
 const WorldMapNodeCard = ({
   place,
@@ -25,11 +28,19 @@ const WorldMapNodeCard = ({
   onTravel,
 }) => {
   const { t } = useTranslation();
+  const [expandedPlaceNpcs, setExpandedPlaceNpcs] = useState({});
+  const [expandedSubNpcs, setExpandedSubNpcs] = useState({});
 
   const placeName = place.name;
   const placeKey = `${activeZoneObj.zone_name}::${placeName}`;
   const placeRefKey = placeKey.toLowerCase();
   const isHere = Boolean(place.is_current_place);
+  const placeKnownNpcs = Array.isArray(place.known_npcs_here) ? place.known_npcs_here : [];
+  const showAllPlaceNpcs = Boolean(expandedPlaceNpcs[placeKey]);
+  const visiblePlaceNpcs = showAllPlaceNpcs
+    ? placeKnownNpcs
+    : placeKnownNpcs.slice(0, VISIBLE_NPC_CHIP_LIMIT);
+  const hiddenPlaceNpcCount = Math.max(0, placeKnownNpcs.length - VISIBLE_NPC_CHIP_LIMIT);
   const destValue = place.value || `${activeZoneObj.zone_name} ➔ ${placeName}`;
   const subLocationItems = getSubItemsForPlace(place);
 
@@ -180,9 +191,9 @@ const WorldMapNodeCard = ({
           </div>
 
           {/* Live Occupancy */}
-          {(place.known_npcs_here?.length > 0 || place.unmet_activity_count > 0) && (
+          {(placeKnownNpcs.length > 0 || place.unmet_activity_count > 0) && (
             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-              {place.known_npcs_here?.map((kn, knIdx) => (
+              {visiblePlaceNpcs.map((kn, knIdx) => (
                 <span
                   key={knIdx}
                   className={`text-xs px-2.5 py-0.5 rounded-full border font-medium inline-flex items-center gap-1 ${
@@ -197,6 +208,26 @@ const WorldMapNodeCard = ({
                   )}
                 </span>
               ))}
+              {placeKnownNpcs.length > VISIBLE_NPC_CHIP_LIMIT && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExpandedPlaceNpcs((prev) => ({
+                      ...prev,
+                      [placeKey]: !showAllPlaceNpcs,
+                    }))
+                  }
+                  aria-expanded={showAllPlaceNpcs}
+                  className="text-xs px-2.5 py-0.5 rounded-full border border-sky-700/45 bg-sky-950/35 hover:bg-sky-900/50 text-sky-200 font-medium whitespace-normal leading-snug cursor-pointer transition-colors"
+                >
+                  {showAllPlaceNpcs
+                    ? t('world_map.show_less', 'Show less')
+                    : t('world_map.more_npcs', {
+                        count: hiddenPlaceNpcCount,
+                        defaultValue: `+${hiddenPlaceNpcCount} more`,
+                      })}
+                </button>
+              )}
               {place.unmet_activity_count > 0 && (
                 <span className="text-xs px-2 py-0.5 rounded-full bg-black/40 text-gray-400 border border-fantasy-border/50 font-mono">
                   👥 +{place.unmet_activity_count}
@@ -323,6 +354,12 @@ const WorldMapNodeCard = ({
                   highlightedTarget.subName.toLowerCase() === subName.toLowerCase()
                 );
                 const roomRefKey = `${activeZoneObj.zone_name}::${placeName}::${subName}`.toLowerCase();
+                const subKnownNpcs = isObj && Array.isArray(sub.known_npcs_here) ? sub.known_npcs_here : [];
+                const showAllSubNpcs = Boolean(expandedSubNpcs[roomRefKey]);
+                const visibleSubNpcs = showAllSubNpcs
+                  ? subKnownNpcs
+                  : subKnownNpcs.slice(0, VISIBLE_NPC_CHIP_LIMIT);
+                const hiddenSubNpcCount = Math.max(0, subKnownNpcs.length - VISIBLE_NPC_CHIP_LIMIT);
 
                 const roomToneCls = subHere
                   ? 'border-emerald-600/60 bg-emerald-950/20'
@@ -362,7 +399,7 @@ const WorldMapNodeCard = ({
                       </div>
 
                       {/* Room Secondary Metadata */}
-                      {((!subHere && subEta) || subAccessPill || subTagLabels.length > 0 || (isObj && sub.anomalous_site_meta?.badge) || (isObj && sub.known_npcs_here?.length > 0)) && (
+                      {((!subHere && subEta) || subAccessPill || subTagLabels.length > 0 || (isObj && sub.anomalous_site_meta?.badge) || subKnownNpcs.length > 0) && (
                         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-gray-400">
                           {!subHere && subEta && (
                             <span className="font-mono text-gray-300">⏱ {subEta}</span>
@@ -387,7 +424,7 @@ const WorldMapNodeCard = ({
                               {sub.anomalous_site_meta.badge}
                             </span>
                           )}
-                          {isObj && sub.known_npcs_here?.map((kn, knIdx) => (
+                          {visibleSubNpcs.map((kn, knIdx) => (
                             <span
                               key={knIdx}
                               className={kn.status === 'Rendezvous' ? 'text-amber-300 font-medium' : 'text-sky-300'}
@@ -395,6 +432,26 @@ const WorldMapNodeCard = ({
                               👤 {kn.name}{kn.status === 'Rendezvous' ? ` ${t('atlas.meetup', '• Meetup')}` : ''}
                             </span>
                           ))}
+                          {subKnownNpcs.length > VISIBLE_NPC_CHIP_LIMIT && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedSubNpcs((prev) => ({
+                                  ...prev,
+                                  [roomRefKey]: !showAllSubNpcs,
+                                }))
+                              }
+                              aria-expanded={showAllSubNpcs}
+                              className="text-xs px-2 py-0.5 rounded-full border border-sky-700/45 bg-sky-950/35 hover:bg-sky-900/50 text-sky-200 font-medium whitespace-normal leading-snug cursor-pointer transition-colors"
+                            >
+                              {showAllSubNpcs
+                                ? t('world_map.show_less', 'Show less')
+                                : t('world_map.more_npcs', {
+                                    count: hiddenSubNpcCount,
+                                    defaultValue: `+${hiddenSubNpcCount} more`,
+                                  })}
+                            </button>
+                          )}
                         </div>
                       )}
 

@@ -1108,6 +1108,7 @@ def _assign_tier3_markers_for_place(
                 "is_unlocked": False,
                 "scene_residue": "",
                 "known_npcs_here": [],
+                "known_npcs_total": 0,
                 "unmet_activity_count": 0,
                 "is_transit_hub": False,
                 "is_faction_hq": False,
@@ -2064,7 +2065,9 @@ def get_zone_summary_tree(
                         p_item["is_trespassing"] = acc.get("is_trespassing", False)
                         p_item["is_unlocked"] = acc.get("is_unlocked", False)
                         p_item["scene_residue"] = acc.get("scene_residue") or p_item.get("scene_residue") or ""
-                        p_item["known_npcs_here"] = p_occ["known_npcs"][:3]
+                        full_known_npcs = list(p_occ["known_npcs"])
+                        p_item["known_npcs_here"] = full_known_npcs
+                        p_item["known_npcs_total"] = len(full_known_npcs)
                         p_item["unmet_activity_count"] = p_occ["unmet_count"]
                         if _is_anom_atlas and _anom_resolve_fn and _anom_meta_fn:
                             try:
@@ -2212,7 +2215,8 @@ def get_zone_summary_tree(
                                 "access_badge": cr_acc.get("status_badge", "Open"),
                                 "is_unlocked": cr_acc.get("is_unlocked", False),
                                 "scene_residue": cr_acc.get("scene_residue") or "",
-                                "known_npcs_here": cr_occ["known_npcs"][:3],
+                                "known_npcs_here": list(cr_occ["known_npcs"]),
+                                "known_npcs_total": len(cr_occ["known_npcs"]),
                                 "unmet_activity_count": cr_occ["unmet_count"],
                                 "is_transit_hub": cr_is_transit,
                                 "is_faction_hq": cr_is_faction_hq,

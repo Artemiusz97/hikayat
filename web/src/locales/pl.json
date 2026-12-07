@@ -1494,6 +1494,8 @@
     "contrastAllTalkTease": "Mocna w gębie"
   },
   "phone": {
+    "load_older_messages": "Wczytaj starsze wiadomości",
+    "load_older_posts": "Wczytaj starsze posty",
     "alerts_dispatch": "Alerty / Komunikaty",
     "read_only_broadcast": "Automatyczny oficjalny kanał komunikatów — tylko do odczytu",
     "blocked_notice": "Ten kontakt zablokował Twój numer z powodu wrogości. Pogódź się najpierw osobiście.",
@@ -2603,5 +2605,9 @@
     "no_cached": "Brak zapisanych kronik offline na tym urządzeniu.",
     "no_cached_hint": "Rozegraj lub wczytaj przygodę po zalogowaniu w sesji prywatnej, aby zachować tu lokalną kopię do odczytu.",
     "read": "Czytaj"
+  },
+  "world_map": {
+    "more_npcs": "+{{count}} więcej",
+    "show_less": "Pokaż mniej"
   }
 }

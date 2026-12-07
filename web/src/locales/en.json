@@ -1494,6 +1494,8 @@
     "contrastAllTalkTease": "All-Talk Tease"
   },
   "phone": {
+    "load_older_messages": "Load older messages",
+    "load_older_posts": "Load older posts",
     "alerts_dispatch": "Alerts / Dispatch",
     "read_only_broadcast": "Automated Official Broadcast Channel — Read-Only",
     "blocked_notice": "This contact has blocked your number due to hostility. Reconcile with them in person first.",
@@ -2603,5 +2605,9 @@
     "no_cached": "No offline chronicles cached on this device yet.",
     "no_cached_hint": "Play or load any adventure while signed in on a private session to keep a local read-only copy here.",
     "read": "Read"
+  },
+  "world_map": {
+    "more_npcs": "+{{count}} more",
+    "show_less": "Show less"
   }
 }

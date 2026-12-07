@@ -10,6 +10,11 @@ import uuid
 import db
 from content import scenario_data
 from llm_client import call_llm_json
+from mechanics.system.text_bounds import (
+    DISPLAY_DESC_MAX_LEN,
+    DISPLAY_TITLE_MAX_LEN,
+    truncate_display_text,
+)
 from .bounty_catalog import (
     ANOMALOUS_FACTION_BOARD_ARCHETYPE_WEIGHTS,
     BOUNTY_BOARD_SCHEMA,
@@ -362,8 +367,8 @@ async def generate_bounty_board(
             b_id = f"BNT-{uuid.uuid4().hex[:8].upper()}"
             q_type = str(b.get("quest_type", "Side Bounty"))
             raw_obj = b.get("objective") or b.get("description") or b.get("goal") or "Complete the bounty task."
-            obj_text = sanitize_dossier_prose(clean_narrative_location_arrows(str(raw_obj)))[:200]
-            title_text = sanitize_dossier_prose(clean_narrative_location_arrows(str(raw_title)))[:60]
+            obj_text = truncate_display_text(sanitize_dossier_prose(clean_narrative_location_arrows(str(raw_obj))), DISPLAY_DESC_MAX_LEN)
+            title_text = truncate_display_text(sanitize_dossier_prose(clean_narrative_location_arrows(str(raw_title))), DISPLAY_TITLE_MAX_LEN)
 
             from mechanics.narrative.quests.blueprints import get_blueprint_for_archetype, infer_required_item_and_count_from_text, roll_quest_deadline
             blueprint_id = get_blueprint_for_archetype(q_type, obj_text)
@@ -441,7 +446,7 @@ async def generate_bounty_board(
                 reward_xp=_safe_bounty_int(b.get("reward_xp"), 120),
                 reward_gold=_safe_bounty_int(b.get("reward_gold"), 35),
                 reward_stat_points=0,
-                reward_item=str(b.get("reward_item", "") or "")[:60],
+                reward_item=truncate_display_text(str(b.get("reward_item", "") or ""), DISPLAY_TITLE_MAX_LEN),
                 quest_notes=q_notes_gen,
                 blueprint_id=blueprint_id,
                 client_npc=client_npc,
@@ -463,7 +468,7 @@ async def generate_bounty_board(
                 client_location=client_loc,
                 reward_gold=_safe_bounty_int(b.get("reward_gold"), 35),
                 reward_xp=_safe_bounty_int(b.get("reward_xp"), 120),
-                reward_item=str(b.get("reward_item", "") or "")[:60],
+                reward_item=truncate_display_text(str(b.get("reward_item", "") or ""), DISPLAY_TITLE_MAX_LEN),
                 deadline_day=d_day,
                 deadline_minute=d_min,
                 scen_key=scen_key,

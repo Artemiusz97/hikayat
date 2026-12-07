@@ -9,6 +9,7 @@ import time
 
 import db
 import game_engine
+from mechanics.system.text_bounds import DISPLAY_TITLE_MAX_LEN, truncate_display_text
 from .items_comms import consume_quest_delivery_item_if_needed
 from .story_generation import sync_deterministic_campaign_goals
 
@@ -44,7 +45,7 @@ def apply_quest_update(session_id: int, quest_update: dict, party_user_ids: list
         reward_gold = int(quest_update.get("reward_gold") if quest_update.get("reward_gold") is not None else 35)
     except (ValueError, TypeError):
         reward_gold = 35
-    reward_item = str(quest_update.get("reward_item", "") or "")[:60]
+    reward_item = truncate_display_text(str(quest_update.get("reward_item", "") or ""), DISPLAY_TITLE_MAX_LEN)
 
     session = db.get_session(session_id)
     quest_id = quest_update.get("quest_id")
@@ -149,7 +150,7 @@ def apply_quest_update(session_id: int, quest_update: dict, party_user_ids: list
                         cur_loc = session.get("current_location", "") if session else ""
                         db.add_session_clue(
                             session_id=session_id,
-                            title=c[:60],
+                            title=truncate_display_text(c, DISPLAY_TITLE_MAX_LEN),
                             lead_text=c,
                             category=categorize_clue(c),
                             source_location=cur_loc,
@@ -261,7 +262,7 @@ def apply_quest_update(session_id: int, quest_update: dict, party_user_ids: list
                     cur_loc = session.get("current_location", "") if session else ""
                     db.add_session_clue(
                         session_id=session_id,
-                        title=n_text[:60],
+                        title=truncate_display_text(n_text, DISPLAY_TITLE_MAX_LEN),
                         lead_text=n_text,
                         category=categorize_clue(n_text),
                         source_location=cur_loc,

@@ -2,6 +2,29 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import { apiCall } from '../api/client';
 import { isValidSessionId } from '../utils/session';
 
+const DEFAULT_DM_PAGINATION = Object.freeze({
+  hasMore: false,
+  nextBeforeId: null,
+  loadingOlder: false,
+});
+
+const normalizeNpcKey = (npcId) =>
+  String(npcId || '').trim().toLowerCase().replace(/\s+/g, '_');
+
+const dedupeById = (items = []) => {
+  const seenIds = new Set();
+  const out = [];
+  for (const item of items || []) {
+    if (item && item.id != null) {
+      const idKey = String(item.id);
+      if (seenIds.has(idKey)) continue;
+      seenIds.add(idKey);
+    }
+    out.push(item);
+  }
+  return out;
+};
+
 export const usePhone = (sessionId, user) => {
   const [phoneData, setPhoneData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -10,15 +33,57 @@ export const usePhone = (sessionId, user) => {
   const [dailyLimits, setDailyLimits] = useState(null);
   const [loadingChat, setLoadingChat] = useState(false);
   const [sendingChat, setSendingChat] = useState(false);
+  const [dmPaginationByNpc, setDmPaginationByNpc] = useState({});
+  const [gossipHasMore, setGossipHasMore] = useState(false);
+  const [gossipNextBeforeId, setGossipNextBeforeId] = useState(null);
+  const [loadingOlderFeed, setLoadingOlderFeed] = useState(false);
   const chatSeqRef = useRef(0);
   const chatAbortRef = useRef(null);
+  const dmOlderAbortRef = useRef(null);
+  const feedSeqRef = useRef(0);
+  const feedOlderAbortRef = useRef(null);
   const stateSeqRef = useRef(0);
   const stateAbortRef = useRef(null);
   const activeSessionIdRef = useRef(sessionId);
   activeSessionIdRef.current = sessionId;
+  const dmPaginationRef = useRef({});
+  dmPaginationRef.current = dmPaginationByNpc;
+  const gossipPaginationRef = useRef({
+    hasMore: false,
+    nextBeforeId: null,
+    loadingOlder: false,
+  });
+  gossipPaginationRef.current = {
+    hasMore: gossipHasMore,
+    nextBeforeId: gossipNextBeforeId,
+    loadingOlder: loadingOlderFeed,
+  };
   const pendingMediaEventsRef = useRef(new Map());
   const wsEventSeqRef = useRef(0);
   const mediaWsStateRef = useRef(new Map());
+
+  const setNpcPagination = (npcKey, updater) => {
+    if (!npcKey) return;
+    const prevEntry = dmPaginationRef.current[npcKey] || DEFAULT_DM_PAGINATION;
+    const nextEntry = typeof updater === 'function' ? updater(prevEntry) : updater;
+    const nextMap = { ...dmPaginationRef.current, [npcKey]: nextEntry };
+    dmPaginationRef.current = nextMap;
+    setDmPaginationByNpc(nextMap);
+  };
+
+  const setGossipPagination = (hasMoreVal, nextBeforeIdVal, loadingVal) => {
+    const nextHasMore = Boolean(hasMoreVal);
+    const nextCursor = nextBeforeIdVal ?? null;
+    const nextLoading = Boolean(loadingVal);
+    gossipPaginationRef.current = {
+      hasMore: nextHasMore,
+      nextBeforeId: nextCursor,
+      loadingOlder: nextLoading,
+    };
+    setGossipHasMore(nextHasMore);
+    setGossipNextBeforeId(nextCursor);
+    setLoadingOlderFeed(nextLoading);
+  };
 
   const mergeGalleryMonotonic = (prevGallery = [], nextGallery = [], fetchStartWsSeq = 0) => {
     const pendingMap = pendingMediaEventsRef.current;
@@ -103,13 +168,21 @@ export const usePhone = (sessionId, user) => {
   const fetchPhoneState = useCallback(async () => {
     if (!isValidSessionId(sessionId) || !user) {
       stateSeqRef.current += 1;
+      feedSeqRef.current += 1;
       if (stateAbortRef.current) {
         try {
           stateAbortRef.current.abort();
         } catch {}
         stateAbortRef.current = null;
       }
+      if (feedOlderAbortRef.current) {
+        try {
+          feedOlderAbortRef.current.abort();
+        } catch {}
+        feedOlderAbortRef.current = null;
+      }
       setPhoneData(null);
+      setGossipPagination(false, null, false);
       setLoading(false);
       return;
     }
@@ -128,10 +201,22 @@ export const usePhone = (sessionId, user) => {
         signal: controller.signal,
       });
       if (seq !== stateSeqRef.current) return;
+      if (feedOlderAbortRef.current) {
+        try {
+          feedOlderAbortRef.current.abort();
+        } catch {}
+        feedOlderAbortRef.current = null;
+      }
+      feedSeqRef.current += 1;
       setPhoneData((prev) => ({
         ...data,
         media_gallery: mergeGalleryMonotonic(prev?.media_gallery, data?.media_gallery, fetchStartWsSeq),
       }));
+      setGossipPagination(
+        Boolean(data?.gossip_has_more),
+        data?.gossip_next_before_id ?? null,
+        false
+      );
     } catch (err) {
       if (err?.isUserAbort || err?.name === 'AbortError' || seq !== stateSeqRef.current) return;
       console.error("Failed to load phone state:", err);
@@ -160,14 +245,30 @@ export const usePhone = (sessionId, user) => {
 
   useEffect(() => {
     chatSeqRef.current += 1;
+    feedSeqRef.current += 1;
     if (chatAbortRef.current) {
       try {
         chatAbortRef.current.abort();
       } catch {}
       chatAbortRef.current = null;
     }
+    if (dmOlderAbortRef.current) {
+      try {
+        dmOlderAbortRef.current.abort();
+      } catch {}
+      dmOlderAbortRef.current = null;
+    }
+    if (feedOlderAbortRef.current) {
+      try {
+        feedOlderAbortRef.current.abort();
+      } catch {}
+      feedOlderAbortRef.current = null;
+    }
     pendingMediaEventsRef.current.clear();
     mediaWsStateRef.current.clear();
+    dmPaginationRef.current = {};
+    setDmPaginationByNpc({});
+    setGossipPagination(false, null, false);
     setPhoneData(null);
     setLoading(true);
     setActiveChatNpc(null);
@@ -179,6 +280,16 @@ export const usePhone = (sessionId, user) => {
       if (chatAbortRef.current) {
         try {
           chatAbortRef.current.abort();
+        } catch {}
+      }
+      if (dmOlderAbortRef.current) {
+        try {
+          dmOlderAbortRef.current.abort();
+        } catch {}
+      }
+      if (feedOlderAbortRef.current) {
+        try {
+          feedOlderAbortRef.current.abort();
         } catch {}
       }
     };
@@ -236,6 +347,13 @@ export const usePhone = (sessionId, user) => {
         chatAbortRef.current.abort();
       } catch {}
     }
+    if (dmOlderAbortRef.current) {
+      try {
+        dmOlderAbortRef.current.abort();
+      } catch {}
+      dmOlderAbortRef.current = null;
+    }
+    const npcKey = normalizeNpcKey(npcId);
     const reqSid = String(sessionId);
     const seq = ++chatSeqRef.current;
     const controller = new AbortController();
@@ -250,6 +368,11 @@ export const usePhone = (sessionId, user) => {
       );
       if (seq !== chatSeqRef.current || String(activeSessionIdRef.current) !== reqSid) return;
       setChatMessages(data.messages || []);
+      setNpcPagination(npcKey, {
+        hasMore: Boolean(data?.has_more),
+        nextBeforeId: data?.next_before_id ?? null,
+        loadingOlder: false,
+      });
       if (data.daily_limits) {
         setDailyLimits(data.daily_limits);
       }
@@ -264,12 +387,72 @@ export const usePhone = (sessionId, user) => {
       }
       console.error("Failed to fetch NPC chat messages:", err);
       setChatMessages([]);
+      setNpcPagination(npcKey, DEFAULT_DM_PAGINATION);
     } finally {
       if (seq === chatSeqRef.current && String(activeSessionIdRef.current) === reqSid) {
         setLoadingChat(false);
         if (chatAbortRef.current === controller) {
           chatAbortRef.current = null;
         }
+      }
+    }
+  };
+
+  const loadOlderMessages = async (npcId) => {
+    const targetNpc = npcId || activeChatNpc;
+    const npcKey = normalizeNpcKey(targetNpc);
+    const pageMeta = dmPaginationRef.current[npcKey];
+    if (
+      !isValidSessionId(sessionId) ||
+      !npcKey ||
+      !pageMeta?.hasMore ||
+      pageMeta?.nextBeforeId == null ||
+      pageMeta?.loadingOlder
+    ) {
+      return null;
+    }
+    if (dmOlderAbortRef.current) {
+      try {
+        dmOlderAbortRef.current.abort();
+      } catch {}
+    }
+    const reqSid = String(sessionId);
+    const seq = chatSeqRef.current;
+    const controller = new AbortController();
+    dmOlderAbortRef.current = controller;
+    setNpcPagination(npcKey, { ...pageMeta, loadingOlder: true });
+    try {
+      const uidParam = user?.user_id != null ? `&user_id=${encodeURIComponent(user.user_id)}` : '';
+      const data = await apiCall(
+        `/api/phone/${sessionId}/messages/${encodeURIComponent(targetNpc)}?limit=30&before_id=${encodeURIComponent(pageMeta.nextBeforeId)}${uidParam}`,
+        { signal: controller.signal }
+      );
+      if (seq !== chatSeqRef.current || String(activeSessionIdRef.current) !== reqSid) {
+        return null;
+      }
+      const olderMsgs = Array.isArray(data?.messages) ? data.messages : [];
+      setChatMessages((prev) => dedupeById([...olderMsgs, ...(prev || [])]));
+      setNpcPagination(npcKey, {
+        hasMore: Boolean(data?.has_more),
+        nextBeforeId: data?.next_before_id ?? null,
+        loadingOlder: false,
+      });
+      return data;
+    } catch (err) {
+      if (
+        err?.isUserAbort ||
+        err?.name === 'AbortError' ||
+        seq !== chatSeqRef.current ||
+        String(activeSessionIdRef.current) !== reqSid
+      ) {
+        return null;
+      }
+      console.error("Failed to fetch older NPC chat messages:", err);
+      setNpcPagination(npcKey, (cur) => ({ ...cur, loadingOlder: false }));
+      return null;
+    } finally {
+      if (dmOlderAbortRef.current === controller) {
+        dmOlderAbortRef.current = null;
       }
     }
   };
@@ -291,6 +474,13 @@ export const usePhone = (sessionId, user) => {
       if (String(activeSessionIdRef.current) !== reqSid) return null;
       if (data?.messages) {
         setChatMessages(data.messages);
+        if (data.has_more !== undefined || data.next_before_id !== undefined) {
+          setNpcPagination(normalizeNpcKey(npcId), {
+            hasMore: Boolean(data.has_more),
+            nextBeforeId: data.next_before_id ?? null,
+            loadingOlder: false,
+          });
+        }
       }
       if (data?.daily_limits) {
         setDailyLimits(data.daily_limits);
@@ -320,11 +510,23 @@ export const usePhone = (sessionId, user) => {
       }),
     });
     if (data && String(activeSessionIdRef.current) === reqSid) {
+      if (feedOlderAbortRef.current) {
+        try {
+          feedOlderAbortRef.current.abort();
+        } catch {}
+        feedOlderAbortRef.current = null;
+      }
+      feedSeqRef.current += 1;
       setPhoneData(prev => ({
         ...(prev || {}),
         gossip_feed: data.gossip_feed || data.posts || prev?.gossip_feed || [],
         social_state: data.social_state || prev?.social_state,
       }));
+      setGossipPagination(
+        Boolean(data?.gossip_has_more),
+        data?.gossip_next_before_id ?? null,
+        false
+      );
     }
     return data;
   };
@@ -339,13 +541,91 @@ export const usePhone = (sessionId, user) => {
       }),
     });
     if (data && String(activeSessionIdRef.current) === reqSid) {
+      if (feedOlderAbortRef.current) {
+        try {
+          feedOlderAbortRef.current.abort();
+        } catch {}
+        feedOlderAbortRef.current = null;
+      }
+      feedSeqRef.current += 1;
       setPhoneData(prev => ({
         ...(prev || {}),
         social_state: data.social_state || prev?.social_state,
         gossip_feed: data.gossip_feed || prev?.gossip_feed || [],
       }));
+      setGossipPagination(
+        Boolean(data?.gossip_has_more),
+        data?.gossip_next_before_id ?? null,
+        false
+      );
     }
     return data;
+  };
+
+  const loadOlderGossip = async () => {
+    const cur = gossipPaginationRef.current;
+    if (
+      !isValidSessionId(sessionId) ||
+      !cur.hasMore ||
+      cur.nextBeforeId == null ||
+      cur.loadingOlder
+    ) {
+      return null;
+    }
+    if (feedOlderAbortRef.current) {
+      try {
+        feedOlderAbortRef.current.abort();
+      } catch {}
+    }
+    const reqSid = String(sessionId);
+    const reqFeedSeq = feedSeqRef.current;
+    const controller = new AbortController();
+    feedOlderAbortRef.current = controller;
+    gossipPaginationRef.current = { ...cur, loadingOlder: true };
+    setLoadingOlderFeed(true);
+    try {
+      const uidParam = user?.user_id != null ? `&user_id=${encodeURIComponent(user.user_id)}` : '';
+      const data = await apiCall(
+        `/api/phone/${sessionId}/feed?limit=30&before_id=${encodeURIComponent(cur.nextBeforeId)}${uidParam}`,
+        { signal: controller.signal }
+      );
+      if (reqFeedSeq !== feedSeqRef.current || String(activeSessionIdRef.current) !== reqSid) {
+        return null;
+      }
+      const olderPosts = Array.isArray(data?.gossip_feed) ? data.gossip_feed : [];
+      setPhoneData((prev) => ({
+        ...(prev || {}),
+        gossip_feed: dedupeById([...(prev?.gossip_feed || []), ...olderPosts]),
+      }));
+      setGossipPagination(
+        Boolean(data?.has_more),
+        data?.next_before_id ?? null,
+        false
+      );
+      return data;
+    } catch (err) {
+      if (
+        err?.isUserAbort ||
+        err?.name === 'AbortError' ||
+        reqFeedSeq !== feedSeqRef.current ||
+        String(activeSessionIdRef.current) !== reqSid
+      ) {
+        return null;
+      }
+      console.error("Failed to fetch older gossip posts:", err);
+      return null;
+    } finally {
+      if (reqFeedSeq === feedSeqRef.current && String(activeSessionIdRef.current) === reqSid) {
+        gossipPaginationRef.current = {
+          ...gossipPaginationRef.current,
+          loadingOlder: false,
+        };
+        setLoadingOlderFeed(false);
+      }
+      if (feedOlderAbortRef.current === controller) {
+        feedOlderAbortRef.current = null;
+      }
+    }
   };
 
   const discoverPeer = async (queryName = '') => {
@@ -470,6 +750,8 @@ export const usePhone = (sessionId, user) => {
     }
   };
 
+  const activeDmPage = dmPaginationByNpc[normalizeNpcKey(activeChatNpc)] || DEFAULT_DM_PAGINATION;
+
   return {
     phoneData,
     imageGenEnabled: phoneData?.image_gen_enabled ?? 0,
@@ -490,6 +772,9 @@ export const usePhone = (sessionId, user) => {
     appointments: phoneData?.appointments || [],
     commitments: phoneData?.commitments || phoneData?.appointments || [],
     gossipFeed: phoneData?.gossip_feed || [],
+    gossipHasMore,
+    gossipNextBeforeId,
+    loadingOlderFeed,
     recentIncomingDms: phoneData?.recent_incoming_dms || [],
     mediaGallery: phoneData?.media_gallery || [],
     contacts: phoneData?.contacts || [],
@@ -504,6 +789,7 @@ export const usePhone = (sessionId, user) => {
     refreshPhoneData: fetchPhoneState,
     refreshFeed,
     scourFeed,
+    loadOlderGossip,
     discoverPeer,
     sendFriendRequest,
     cancelCommitment,
@@ -513,8 +799,23 @@ export const usePhone = (sessionId, user) => {
     dailyLimits,
     loadingChat,
     sendingChat,
+    dmPaginationByNpc,
+    hasMore: Boolean(activeDmPage.hasMore),
+    nextBeforeId: activeDmPage.nextBeforeId ?? null,
+    loadingOlder: Boolean(activeDmPage.loadingOlder),
     loadChatMessages,
+    loadOlderMessages,
     sendMessage,
-    closeChat: () => { setActiveChatNpc(null); setChatMessages([]); setDailyLimits(null); }
+    closeChat: () => {
+      if (dmOlderAbortRef.current) {
+        try {
+          dmOlderAbortRef.current.abort();
+        } catch {}
+        dmOlderAbortRef.current = null;
+      }
+      setActiveChatNpc(null);
+      setChatMessages([]);
+      setDailyLimits(null);
+    }
   };
 };

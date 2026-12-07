@@ -12,6 +12,11 @@ import db
 from content import scenario_data
 from llm_client import call_llm_json
 from mechanics.narrative.scene.dossier_compiler import is_safe_sanctuary_location
+from mechanics.system.text_bounds import (
+    DISPLAY_DESC_MAX_LEN,
+    DISPLAY_TITLE_MAX_LEN,
+    truncate_display_text,
+)
 from .bounty_board import _build_school_club_fallback_bounties
 from .bounty_catalog import (
     ANOMALOUS_FACTION_BOARD_ARCHETYPE_WEIGHTS,
@@ -304,8 +309,8 @@ async def generate_faction_bounty_board(session: dict, faction: dict,
                             wp_i["target_location"] = fb_safe_loc
             b_id = f"FBNT-{uuid.uuid4().hex[:8].upper()}"
             q_type = str(b.get("quest_type", "Faction Bounty"))
-            obj_text = clean_narrative_location_arrows(str(b.get("objective", "Complete the faction task.")))[:200]
-            title_text = clean_narrative_location_arrows(str(b.get("title")))[:60]
+            obj_text = truncate_display_text(clean_narrative_location_arrows(str(b.get("objective", "Complete the faction task."))), DISPLAY_DESC_MAX_LEN)
+            title_text = truncate_display_text(clean_narrative_location_arrows(str(b.get("title"))), DISPLAY_TITLE_MAX_LEN)
             faction_rep_reward = max(5, min(20, _safe_bounty_int(b.get("faction_rep_reward"), 10)))
 
             from mechanics.narrative.quests.blueprints import get_blueprint_for_archetype, infer_required_item_and_count_from_text
@@ -386,7 +391,7 @@ async def generate_faction_bounty_board(session: dict, faction: dict,
                 reward_xp=max(60, min(250, _safe_bounty_int(b.get("reward_xp"), 120))),
                 reward_gold=max(5, min(120, _safe_bounty_int(b.get("reward_gold"), 30))),
                 reward_stat_points=0,
-                reward_item=str(b.get("reward_item", "") or "")[:60],
+                reward_item=truncate_display_text(str(b.get("reward_item", "") or ""), DISPLAY_TITLE_MAX_LEN),
                 quest_notes=q_notes,
                 blueprint_id=blueprint_id,
                 client_npc=client_npc,
@@ -408,7 +413,7 @@ async def generate_faction_bounty_board(session: dict, faction: dict,
                 client_location=client_loc,
                 reward_gold=max(5, min(120, _safe_bounty_int(b.get("reward_gold"), 30))),
                 reward_xp=max(60, min(250, _safe_bounty_int(b.get("reward_xp"), 120))),
-                reward_item=str(b.get("reward_item", "") or "")[:60],
+                reward_item=truncate_display_text(str(b.get("reward_item", "") or ""), DISPLAY_TITLE_MAX_LEN),
                 deadline_day=d_day,
                 deadline_minute=d_min,
                 scen_key=scen_key,
@@ -530,24 +535,24 @@ def build_consequence_followup_bounty(session_id: int, session: dict = None) -> 
     b_id = f"BNT-FLW-{uuid.uuid4().hex[:6].upper()}"
 
     if followup_type == "spared":
-        title = f"Consequence: Inquiries on {target_npc}"[:60]
+        title = truncate_display_text(f"Consequence: Inquiries on {target_npc}", DISPLAY_TITLE_MAX_LEN)
         q_type = "Investigation"
         bp_id = "INVESTIGATION"
-        obj_text = f"Inquiries are spreading regarding the sudden disappearance of {target_npc} after '{parent_title}'. Ensure your deception remains concealed."[:200]
+        obj_text = truncate_display_text(f"Inquiries are spreading regarding the sudden disappearance of {target_npc} after '{parent_title}'. Ensure your deception remains concealed.", DISPLAY_DESC_MAX_LEN)
         new_client = client_npc
         new_target = "Informant"
     elif followup_type == "betrayed":
-        title = f"Retribution: {client_npc}'s Vengeance"[:60]
+        title = truncate_display_text(f"Retribution: {client_npc}'s Vengeance", DISPLAY_TITLE_MAX_LEN)
         q_type = "Rivalry"
         bp_id = "CONTEST_RIVALRY"
-        obj_text = f"{client_npc} has dispatched enforcers to retaliate for your breach of contract on '{parent_title}'. Neutralize the threat before they strike."[:200]
+        obj_text = truncate_display_text(f"{client_npc} has dispatched enforcers to retaliate for your breach of contract on '{parent_title}'. Neutralize the threat before they strike.", DISPLAY_DESC_MAX_LEN)
         new_client = "Underworld Fixer"
         new_target = f"{client_npc}'s Enforcer"
     else:  # escaped
-        title = f"Second Chance: Track {target_npc}"[:60]
+        title = truncate_display_text(f"Second Chance: Track {target_npc}", DISPLAY_TITLE_MAX_LEN)
         q_type = "Bounty Hunting"
         bp_id = "NEUTRALIZATION"
-        obj_text = f"Fresh sightings of {target_npc} from '{parent_title}' have surfaced. Track them down and finish the botched contract."[:200]
+        obj_text = truncate_display_text(f"Fresh sightings of {target_npc} from '{parent_title}' have surfaced. Track them down and finish the botched contract.", DISPLAY_DESC_MAX_LEN)
         new_client = client_npc
         new_target = target_npc
 
@@ -697,10 +702,10 @@ def seed_contact_commission_if_eligible(session_id: int, session: dict = None) -
     )
 
     comm_id = f"COMM-{uuid.uuid4().hex[:6].upper()}"
-    title = f"Discreet Favor: {c_name}'s Request"[:60]
+    title = truncate_display_text(f"Discreet Favor: {c_name}'s Request", DISPLAY_TITLE_MAX_LEN)
     q_type = "Personal Commission"
     bp_id = "SOCIAL_MANIPULATION"
-    obj_text = f"{c_name} reached out privately seeking your assistance with a delicate personal matter."[:200]
+    obj_text = truncate_display_text(f"{c_name} reached out privately seeking your assistance with a delicate personal matter.", DISPLAY_DESC_MAX_LEN)
 
     d_day, d_min = roll_quest_deadline(
         blueprint_id=bp_id,

@@ -8,6 +8,11 @@ import time
 from typing import Any, Optional
 
 import db
+from mechanics.system.text_bounds import (
+    DISPLAY_DESC_MAX_LEN,
+    DISPLAY_TITLE_MAX_LEN,
+    truncate_display_text,
+)
 from ..core import UnitOfWork, _safe_int_db, get_conn, is_in_uow, uow_cache_get, uow_cache_set, uow_fast_copy
 from ..dossiers import (
     append_dossier_state_event,
@@ -106,7 +111,7 @@ def save_quest_waypoints(
                 if wp.get("status") in ("active", "locked", "completed", "failed")
                 else ("active" if stage_idx == 1 else "locked")
             )
-            target_loc = str(wp.get("target_location", ""))[:200]
+            target_loc = truncate_display_text(str(wp.get("target_location", "")), DISPLAY_DESC_MAX_LEN)
             target_node = str(wp.get("target_node_id", "") or "").strip()
             if not target_node and target_loc:
                 if target_loc in node_id_cache:
@@ -122,7 +127,7 @@ def save_quest_waypoints(
             follow_sched = int(
                 bool(wp.get("follow_npc_schedule", 1 if wp.get("target_npc") else 0))
             )
-            req_item = str(wp.get("required_item", "") or "")[:100]
+            req_item = truncate_display_text(str(wp.get("required_item", "") or ""), DISPLAY_TITLE_MAX_LEN)
             phases_val = wp.get("valid_time_phases") or wp.get("valid_time_phases_json") or []
             phases_str = (
                 json.dumps(phases_val) if isinstance(phases_val, list) else str(phases_val or "[]")
@@ -137,10 +142,10 @@ def save_quest_waypoints(
                     quest_id,
                     sub_obj_id,
                     stage_idx,
-                    str(wp.get("stage_label", ""))[:200],
+                    truncate_display_text(str(wp.get("stage_label", "")), DISPLAY_DESC_MAX_LEN),
                     target_loc,
                     target_node,
-                    str(wp.get("target_npc", "") or "")[:100],
+                    truncate_display_text(str(wp.get("target_npc", "") or ""), DISPLAY_TITLE_MAX_LEN),
                     str(wp.get("completion_trigger", "arrival")),
                     int(wp.get("resource_target", 0)),
                     0,
