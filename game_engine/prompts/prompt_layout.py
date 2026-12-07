@@ -684,12 +684,14 @@ def resolve_prompt_epoch(
         turn_num = 1
 
     from game_engine.prompts.system_prompts import resolve_style_and_pacing
+    from mechanics.world.calendar import normalize_season_length
     eff_style, eff_pacing, eff_dialogue = resolve_style_and_pacing(session)
     style_triplet = f"{eff_style}|{eff_pacing}|{eff_dialogue}"
     settings_sig = (
         f"{style_triplet}|"
         f"{session.get('narration_language') or session.get('language') or 'en'}|"
-        f"{_party_build_signature(party)}"
+        f"{_party_build_signature(party)}|"
+        f"{normalize_season_length(session.get('season_length'))}"
     )
     prev_epoch = session.get("prompt_epoch")
 

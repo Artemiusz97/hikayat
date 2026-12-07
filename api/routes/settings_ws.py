@@ -18,11 +18,12 @@ from mechanics.system.text_bounds import PARTY_CHAT_MAX
 from mechanics.world.calendar import (
     SEASONS,
     WEATHER_ARCHETYPES,
-    compute_day_for_calendar_date,
+    compute_day_and_reanchor_for_date,
     normalize_season_length,
     resolve_calendar_date,
 )
 from ..deps import (
+    distributed_session_lock,
     logger,
     manager,
     SettingsUpdateRequest,
@@ -64,33 +65,53 @@ async def get_settings(user_id: int, request: Request = None):
 async def save_settings(user_id: int, req: SettingsUpdateRequest, request: Request = None):
     """Saves user preferences."""
     await verify_user_access(request, user_id)
-    await adb(
-        db.save_user_settings,
-        user_id=user_id,
-        language=req.language,
-        ui_language=req.ui_language,
-        narration_language=req.narration_language,
-        verbosity=req.verbosity if req.verbosity is not None else req.narrative_style,
-        narrative_pacing=req.narrative_pacing,
-        dialogue_mode=req.dialogue_mode,
-        image_gen_enabled=req.image_gen_enabled,
-        stream_narrative=req.stream_narrative,
-        show_percentages=req.show_percentages,
-        show_enemy_hp=req.show_enemy_hp,
-        show_enemy_intent=req.show_enemy_intent,
-        image_model=req.image_model,
-        season_length=req.season_length,
-    )
-    settings = await adb(db.get_user_settings, user_id)
-    resp: dict[str, Any] = {"success": True, "settings": settings}
+    save_kwargs = {
+        "user_id": user_id,
+        "language": req.language,
+        "ui_language": req.ui_language,
+        "narration_language": req.narration_language,
+        "verbosity": req.verbosity if req.verbosity is not None else req.narrative_style,
+        "narrative_pacing": req.narrative_pacing,
+        "dialogue_mode": req.dialogue_mode,
+        "image_gen_enabled": req.image_gen_enabled,
+        "stream_narrative": req.stream_narrative,
+        "show_percentages": req.show_percentages,
+        "show_enemy_hp": req.show_enemy_hp,
+        "show_enemy_intent": req.show_enemy_intent,
+        "image_model": req.image_model,
+        "season_length": req.season_length,
+    }
+    enriched_sess: dict[str, Any] | None = None
     if req.season_length is not None:
         active_sid = await adb(db.get_active_session_id_for_user, user_id)
         if active_sid:
-            active_sess = await adb(db.get_session, active_sid)
-            if isinstance(active_sess, dict):
-                resp["session"] = await adb(
-                    enrich_session_for_client, dict(active_sess), user_id, read_only=True
-                )
+            async with distributed_session_lock(active_sid, owner_id=f"settings:{user_id}"):
+                await adb(db.save_user_settings, **save_kwargs)
+                active_sess = await adb(db.get_session, active_sid)
+                if isinstance(active_sess, dict):
+                    is_host_or_solo = (
+                        int(active_sess.get("capacity") or 1) <= 1
+                        or int(active_sess.get("host_user_id") or 0) == int(user_id)
+                    )
+                    if is_host_or_solo:
+                        invalidate_examine_cache(active_sid)
+                    enriched_sess = await adb(
+                        enrich_session_for_client, dict(active_sess), user_id, read_only=True
+                    )
+                    if is_host_or_solo:
+                        await manager.broadcast(
+                            active_sid,
+                            {"type": "SESSION_UPDATED", "session": enriched_sess},
+                        )
+        else:
+            await adb(db.save_user_settings, **save_kwargs)
+    else:
+        await adb(db.save_user_settings, **save_kwargs)
+
+    settings = await adb(db.get_user_settings, user_id)
+    resp: dict[str, Any] = {"success": True, "settings": settings}
+    if enriched_sess is not None:
+        resp["session"] = enriched_sess
     return resp
 
 
@@ -167,8 +188,12 @@ async def save_debug_settings(user_id: int, req: DebugUpdateRequest, request: Re
             await verify_session_participant(request, debug_sid, user_id)
 
         if req.action == "set_calendar_date":
-            if req.target_year is not None and int(req.target_year) < 1:
-                raise HTTPException(status_code=400, detail="target_year must be >= 1")
+            if req.target_year is not None and (
+                isinstance(req.target_year, bool) or not (1 <= int(req.target_year) <= 9999)
+            ):
+                raise HTTPException(status_code=400, detail="target_year must be between 1 and 9999")
+            if isinstance(req.target_day_of_season, bool):
+                raise HTTPException(status_code=400, detail="Invalid target_day_of_season")
             target_season_clean: str | None = None
             if req.target_season is not None:
                 target_season_clean = str(req.target_season).strip().lower()
@@ -198,7 +223,7 @@ async def save_debug_settings(user_id: int, req: DebugUpdateRequest, request: Re
                     else:
                         eff_dos = min(slen, int(curr_date["day_of_season"]))
 
-                    target_day = compute_day_for_calendar_date(
+                    target_day, needs_reanchor = compute_day_and_reanchor_for_date(
                         eff_year,
                         eff_season_idx,
                         eff_dos,
@@ -211,7 +236,7 @@ async def save_debug_settings(user_id: int, req: DebugUpdateRequest, request: Re
                         season_length=slen,
                         calendar_state=cal_state,
                     )
-                    if (
+                    if needs_reanchor or (
                         int(resolved_target["year"]),
                         int(resolved_target["season_index"]),
                         int(resolved_target["day_of_season"]),
@@ -227,12 +252,17 @@ async def save_debug_settings(user_id: int, req: DebugUpdateRequest, request: Re
                     fresh = db.get_session(debug_sid)
                     return dict(fresh) if isinstance(fresh, dict) else {}
 
-            try:
-                updated_raw = await adb(_apply_set_calendar_date)
-            except LookupError as exc:
-                raise HTTPException(status_code=404, detail=str(exc)) from exc
-            except ValueError as exc:
-                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            async with distributed_session_lock(debug_sid, owner_id=f"debug:{user_id}"):
+                try:
+                    updated_raw = await adb(_apply_set_calendar_date)
+                except LookupError as exc:
+                    raise HTTPException(status_code=404, detail=str(exc)) from exc
+                except ValueError as exc:
+                    raise HTTPException(status_code=400, detail=str(exc)) from exc
+                invalidate_examine_cache(debug_sid)
+                updated_session = await adb(enrich_session_for_client, updated_raw, user_id, read_only=True)
+                await manager.broadcast(debug_sid, {"type": "SESSION_UPDATED", "session": updated_session})
+                extra_payload["session"] = updated_session
 
         elif req.action == "set_weather_override":
             w_ov = str(req.weather_override or "").strip().lower()
@@ -250,10 +280,15 @@ async def save_debug_settings(user_id: int, req: DebugUpdateRequest, request: Re
                     fresh = db.get_session(debug_sid)
                     return dict(fresh) if isinstance(fresh, dict) else {}
 
-            try:
-                updated_raw = await adb(_apply_set_weather)
-            except LookupError as exc:
-                raise HTTPException(status_code=404, detail=str(exc)) from exc
+            async with distributed_session_lock(debug_sid, owner_id=f"debug:{user_id}"):
+                try:
+                    updated_raw = await adb(_apply_set_weather)
+                except LookupError as exc:
+                    raise HTTPException(status_code=404, detail=str(exc)) from exc
+                invalidate_examine_cache(debug_sid)
+                updated_session = await adb(enrich_session_for_client, updated_raw, user_id, read_only=True)
+                await manager.broadcast(debug_sid, {"type": "SESSION_UPDATED", "session": updated_session})
+                extra_payload["session"] = updated_session
 
         else:
 
@@ -268,14 +303,15 @@ async def save_debug_settings(user_id: int, req: DebugUpdateRequest, request: Re
                     fresh = db.get_session(debug_sid)
                     return dict(fresh) if isinstance(fresh, dict) else {}
 
-            try:
-                updated_raw = await adb(_apply_reset_weather)
-            except LookupError as exc:
-                raise HTTPException(status_code=404, detail=str(exc)) from exc
-
-        invalidate_examine_cache(debug_sid)
-        updated_session = await adb(enrich_session_for_client, updated_raw, user_id, read_only=True)
-        extra_payload["session"] = updated_session
+            async with distributed_session_lock(debug_sid, owner_id=f"debug:{user_id}"):
+                try:
+                    updated_raw = await adb(_apply_reset_weather)
+                except LookupError as exc:
+                    raise HTTPException(status_code=404, detail=str(exc)) from exc
+                invalidate_examine_cache(debug_sid)
+                updated_session = await adb(enrich_session_for_client, updated_raw, user_id, read_only=True)
+                await manager.broadcast(debug_sid, {"type": "SESSION_UPDATED", "session": updated_session})
+                extra_payload["session"] = updated_session
 
     elif req.action == "reset_all":
         await adb(db.apply_stat_mode, user_id, "off")
@@ -304,12 +340,15 @@ async def save_debug_settings(user_id: int, req: DebugUpdateRequest, request: Re
                         return dict(fresh) if isinstance(fresh, dict) else None
                     return None
 
-            reset_sess_raw = await adb(_reset_session_weather_override)
-            if isinstance(reset_sess_raw, dict):
-                invalidate_examine_cache(debug_sid)
-                extra_payload["session"] = await adb(
-                    enrich_session_for_client, reset_sess_raw, user_id, read_only=True
-                )
+            async with distributed_session_lock(debug_sid, owner_id=f"debug:{user_id}"):
+                reset_sess_raw = await adb(_reset_session_weather_override)
+                if isinstance(reset_sess_raw, dict):
+                    invalidate_examine_cache(debug_sid)
+                    updated_reset_session = await adb(
+                        enrich_session_for_client, reset_sess_raw, user_id, read_only=True
+                    )
+                    await manager.broadcast(debug_sid, {"type": "SESSION_UPDATED", "session": updated_reset_session})
+                    extra_payload["session"] = updated_reset_session
 
     if req.debug_reveal_all_info is not None or req.action == "reset_all":
         if debug_sid is None:

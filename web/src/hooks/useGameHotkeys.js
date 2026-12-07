@@ -34,6 +34,8 @@ export function useGameHotkeys({
   onToggleInventory,
   onToggleCodex,
   onToggleHistory,
+  onOpenCalendar,
+  onOpenWeather,
   onToggleZenFocus,
   onToggleHotkeysHelp,
 } = {}) {
@@ -54,6 +56,8 @@ export function useGameHotkeys({
     onToggleInventory,
     onToggleCodex,
     onToggleHistory,
+    onOpenCalendar,
+    onOpenWeather,
     onToggleZenFocus,
     onToggleHotkeysHelp,
   });
@@ -75,6 +79,8 @@ export function useGameHotkeys({
     onToggleInventory,
     onToggleCodex,
     onToggleHistory,
+    onOpenCalendar,
+    onOpenWeather,
     onToggleZenFocus,
     onToggleHotkeysHelp,
   };

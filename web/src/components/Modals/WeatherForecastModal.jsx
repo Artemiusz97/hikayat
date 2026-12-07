@@ -8,9 +8,7 @@ import {
   Thermometer,
   X,
 } from 'lucide-react';
-import { useEscapeLayer } from '../../hooks/useEscapeLayer';
 import { AcrylicModal, MotionButton } from '../Common/MotionPrimitives';
-import { getDayOfWeekLabel } from '../../utils/timeFormat';
 import {
   formatFeelBandLabel,
   formatForecastTempRange,
@@ -18,6 +16,7 @@ import {
   formatWeatherLabel,
   formatWeatherPeriodLabel,
   formatWeatherTemp,
+  getCalendarWeekdayLabel,
   getSeasonMeta,
   getWeatherIconMeta,
   normalizeTodayPeriods,
@@ -31,7 +30,6 @@ const WeatherForecastModal = ({
   onSwitchToCalendar = null,
 }) => {
   const { t } = useTranslation();
-  useEscapeLayer(isOpen, onClose, 'weather-modal-esc');
 
   const weather = session?.weather || null;
   const calendarDate = useMemo(() => resolveClientCalendarDate(session), [session]);
@@ -271,7 +269,11 @@ const WeatherForecastModal = ({
                 const meta = getWeatherIconMeta(dayItem);
                 const FIcon = meta.Icon;
                 const dateLabel = formatSeasonDate(dayItem, t, { short: true, includeYear: false });
-                const weekdayText = getDayOfWeekLabel(dayItem.total_day || idx + 1, t, { short: true });
+                const weekdayText = getCalendarWeekdayLabel(
+                  dayItem?.weekday_index != null || dayItem?.day_of_season != null ? dayItem : idx + 1,
+                  t,
+                  { short: true }
+                );
                 const rangeText = formatForecastTempRange(dayItem, t);
 
                 return (

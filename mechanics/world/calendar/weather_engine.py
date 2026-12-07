@@ -93,6 +93,7 @@ _INDOOR_LEAF_WORDS = frozenset({
     "hallway",
     "room",
     "classroom",
+    "homeroom",
     "office",
     "dorm",
     "dormitory",
@@ -105,16 +106,24 @@ _INDOOR_LEAF_WORDS = frozenset({
     "taproom",
     "inn",
     "library",
+    "archives",
+    "stacks",
     "laboratory",
     "lab",
     "clinic",
+    "infirmary",
     "hospital",
+    "ward",
+    "cafeteria",
+    "canteen",
+    "gym",
     "basement",
     "cellar",
     "attic",
     "hall",
     "chamber",
     "chambers",
+    "throne",
     "lobby",
     "foyer",
     "cockpit",
@@ -125,8 +134,13 @@ _INDOOR_LEAF_WORDS = frozenset({
     "shop",
     "cafe",
     "restaurant",
+    "cathedral",
+    "church",
     "temple",
     "sanctuary",
+    "atelier",
+    "studio",
+    "auditorium",
     "inside",
     "indoors",
     "interior",
@@ -515,6 +529,7 @@ def _build_forecast_7d(
     scenario_key: str,
     realm_id: str,
 ) -> List[Dict[str, Any]]:
+    catalog = load_calendar_weather_catalog()
     out: List[Dict[str, Any]] = []
     for offset in range(1, 8):
         target_day = start_day + offset
@@ -529,7 +544,6 @@ def _build_forecast_7d(
         )
         dominant = day_periods["afternoon"]
         temps = [int(day_periods[p]["temp_c"]) for p in WEATHER_PERIODS]
-        catalog = load_calendar_weather_catalog()
         t_min = min(temps)
         t_max = max(temps)
         f_min = _resolve_feel_band(t_min, catalog)

@@ -3,6 +3,7 @@ from __future__ import annotations
 import db
 import json
 import sqlite3
+from typing import Any
 from mechanics.world.calendar import DEFAULT_SEASON_LENGTH, normalize_season_length, resize_season_length
 from ..core import *
 
@@ -56,6 +57,41 @@ def get_settings(user_id: int) -> dict:
         }
         uow_cache_set(cache_key, uow_fast_copy(d_default))
         return d_default
+
+def _maybe_resize_session_season(
+    conn: Any,
+    session_id: int,
+    user_id: int,
+    target_season_length: Any,
+    existing_cols: set[str],
+) -> dict[str, Any]:
+    """Build session season resize update fields when solo or session host requests a length change."""
+    if "season_length" not in existing_cols:
+        return {}
+    sess_row = conn.execute(
+        "SELECT current_day, season_length, calendar_state_json, capacity, host_user_id FROM sessions WHERE id=?",
+        (session_id,),
+    ).fetchone()
+    if not sess_row or (
+        int(sess_row["capacity"] or 1) > 1
+        and int(sess_row["host_user_id"] or 0) != int(user_id)
+    ):
+        return {}
+    old_len = normalize_season_length(sess_row["season_length"])
+    target_len = normalize_season_length(target_season_length)
+    if target_len == old_len and sess_row["season_length"] is not None:
+        return {}
+    new_len, new_cal_state = resize_season_length(
+        int(sess_row["current_day"] or 1),
+        old_len,
+        target_len,
+        sess_row["calendar_state_json"],
+    )
+    out: dict[str, Any] = {"season_length": new_len}
+    if "calendar_state_json" in existing_cols:
+        out["calendar_state_json"] = json.dumps(new_cal_state)
+    return out
+
 
 def get_user_settings(user_id: int) -> dict:
     return db.get_settings(user_id)
@@ -114,39 +150,25 @@ def update_settings(user_id: int, **fields):
             )}
             has_season_len_update = "season_length" in valid_user_fields
             if session_fields or has_season_len_update:
-                try:
-                    cur = conn.execute("PRAGMA table_info(sessions)")
-                    existing_cols = {row["name"] if isinstance(row, sqlite3.Row) else row[1] for row in cur.fetchall()}
-                    if has_season_len_update and "season_length" in existing_cols:
-                        sess_row = conn.execute(
-                            "SELECT current_day, season_length, calendar_state_json, capacity, host_user_id FROM sessions WHERE id=?",
-                            (session_id,),
-                        ).fetchone()
-                        if sess_row and (
-                            int(sess_row["capacity"] or 1) <= 1
-                            or int(sess_row["host_user_id"] or 0) == int(user_id)
-                        ):
-                            old_len = normalize_season_length(sess_row["season_length"])
-                            target_len = normalize_season_length(valid_user_fields["season_length"])
-                            if target_len != old_len or sess_row["season_length"] is None:
-                                new_len, new_cal_state = resize_season_length(
-                                    int(sess_row["current_day"] or 1),
-                                    old_len,
-                                    target_len,
-                                    sess_row["calendar_state_json"],
-                                )
-                                session_fields["season_length"] = new_len
-                                if "calendar_state_json" in existing_cols:
-                                    session_fields["calendar_state_json"] = json.dumps(new_cal_state)
-                    valid_fields = {k: v for k, v in session_fields.items() if k in existing_cols}
-                    if valid_fields:
-                        s_cols = ", ".join(f"{k}=?" for k in valid_fields)
-                        conn.execute(
-                            f"UPDATE sessions SET {s_cols} WHERE id=? AND (capacity <= 1 OR host_user_id=?)",
-                            (*valid_fields.values(), session_id, user_id),
+                cur = conn.execute("PRAGMA table_info(sessions)")
+                existing_cols = {row["name"] if isinstance(row, sqlite3.Row) else row[1] for row in cur.fetchall()}
+                if has_season_len_update:
+                    session_fields.update(
+                        _maybe_resize_session_season(
+                            conn,
+                            session_id,
+                            user_id,
+                            valid_user_fields["season_length"],
+                            existing_cols,
                         )
-                except Exception:
-                    pass
+                    )
+                valid_fields = {k: v for k, v in session_fields.items() if k in existing_cols}
+                if valid_fields:
+                    s_cols = ", ".join(f"{k}=?" for k in valid_fields)
+                    conn.execute(
+                        f"UPDATE sessions SET {s_cols} WHERE id=? AND (capacity <= 1 OR host_user_id=?)",
+                        (*valid_fields.values(), session_id, user_id),
+                    )
 
 
 def sync_user_settings_to_session(user_id: int, session_id: int) -> None:
@@ -169,27 +191,16 @@ def sync_user_settings_to_session(user_id: int, session_id: int) -> None:
         cur = conn.execute("PRAGMA table_info(sessions)")
         sess_cols = {row["name"] if isinstance(row, sqlite3.Row) else row[1] for row in cur.fetchall()}
         payload = {k: user_cfg[k] for k in sync_keys if k in user_cfg and k in sess_cols}
-        if "season_length" in user_cfg and "season_length" in sess_cols:
-            sess_row = conn.execute(
-                "SELECT current_day, season_length, calendar_state_json, capacity, host_user_id FROM sessions WHERE id=?",
-                (session_id,),
-            ).fetchone()
-            if sess_row and (
-                int(sess_row["capacity"] or 1) <= 1
-                or int(sess_row["host_user_id"] or 0) == int(user_id)
-            ):
-                old_len = normalize_season_length(sess_row["season_length"])
-                target_len = normalize_season_length(user_cfg.get("season_length"))
-                if target_len != old_len or sess_row["season_length"] is None:
-                    new_len, new_cal_state = resize_season_length(
-                        int(sess_row["current_day"] or 1),
-                        old_len,
-                        target_len,
-                        sess_row["calendar_state_json"],
-                    )
-                    payload["season_length"] = new_len
-                    if "calendar_state_json" in sess_cols:
-                        payload["calendar_state_json"] = json.dumps(new_cal_state)
+        if "season_length" in user_cfg:
+            payload.update(
+                _maybe_resize_session_season(
+                    conn,
+                    session_id,
+                    user_id,
+                    user_cfg.get("season_length"),
+                    sess_cols,
+                )
+            )
         if not payload:
             return
         s_cols = ", ".join(f"{k}=?" for k in payload)

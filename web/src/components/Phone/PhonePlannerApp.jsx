@@ -1,8 +1,9 @@
 import { Calendar, MapPin } from 'lucide-react';
 import { formatCleanLocation } from '../../utils/locationFormat';
-import { formatClockTime, getDayOfWeekLabel } from '../../utils/timeFormat';
+import { formatClockTime } from '../../utils/timeFormat';
 import {
   formatSeasonDate,
+  getCalendarWeekdayLabel,
   offsetCalendarDate,
   resolveClientCalendarDate,
 } from '../../utils/calendarFormat';
@@ -33,8 +34,8 @@ const PhonePlannerApp = ({
             </h3>
             <p className="text-[10px] text-neutral-400 font-mono">
               {session?.calendar?.season && session?.calendar?.day_of_season != null
-                ? `${getDayOfWeekLabel(session?.current_day || 1, t)} · ${formatSeasonDate(session.calendar, t, { short: true })}`
-                : getDayOfWeekLabel(session?.current_day || 1, t)}{' '}
+                ? `${getCalendarWeekdayLabel(session.calendar, t)} · ${formatSeasonDate(session.calendar, t, { short: true })}`
+                : getCalendarWeekdayLabel(session?.calendar || session?.current_day || 1, t)}{' '}
               • In-Game Timeline
             </p>
           </div>
@@ -120,7 +121,10 @@ const PhonePlannerApp = ({
                 const targetCal = offsetCalendarDate(baseCal, offset);
                 return formatSeasonDate(targetCal, t, { short: true });
               }
-              return `Day ${sDay}`;
+              return t('calendar.day_number', {
+                day: sDay,
+                defaultValue: `Day ${sDay}`,
+              });
             })();
             const timeWindowLabel = hasNumericWindow
               ? `${schedDayLabel} • ${formatClockTime(startMinVal, clockFormat)}${

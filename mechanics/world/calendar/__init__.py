@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from .calendar_engine import (
     build_year_calendar_overview,
+    compute_day_and_reanchor_for_date,
     compute_day_for_calendar_date,
     get_seasonal_daylight_phases,
     get_seasonal_time_phase,
@@ -50,6 +51,7 @@ __all__ = [
     "build_calendar_hud_payload",
     "build_weather_hud_payload",
     "build_year_calendar_overview",
+    "compute_day_and_reanchor_for_date",
     "compute_day_for_calendar_date",
     "detect_calendar_and_weather_transitions",
     "format_calendar_weather_prompt_block",

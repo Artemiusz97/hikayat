@@ -1694,6 +1694,50 @@ _INLINE_VITALS_LEAK_RE = re.compile(r"\b(?:HP|MP)\s*:\s*-?\d+\s*/\s*\d+\b", re.I
 _STAT_SPACE_COLLAPSE_RE = re.compile(r"[ \t]{2,}")
 _STAT_PUNCT_SPACE_RE = re.compile(r"[ \t]+([.,;:!?])")
 _STAT_EOL_SPACE_RE = re.compile(r"[ \t]+(\r?\n)")
+_PAREN_TEMP_LEAK_RE = re.compile(
+    r"\(\s*~?\s*-?\d+(?:\.\d+)?\s*(?:°\s*[CF]|degrees?\s+(?:Celsius|Fahrenheit|centigrade))\s*\)",
+    re.IGNORECASE,
+)
+_INLINE_TEMP_LEAK_RE = re.compile(
+    r"(?P<val>~?\s*-?\d+(?:\.\d+)?)\s*(?P<unit>°\s*[CF]|degrees?\s+(?:Celsius|Fahrenheit|centigrade))\b",
+    re.IGNORECASE,
+)
+
+
+def _qualitative_temp_label(temp_c: float) -> str:
+    """Map numeric Celsius temperature onto its catalog feel-band adjective."""
+    from content.data_paths import load_calendar_weather_catalog
+
+    bands = load_calendar_weather_catalog().get("feel_bands") or []
+    rounded = round(temp_c)
+    for band in bands:
+        max_c = band.get("max_c")
+        if max_c is None or rounded <= int(max_c):
+            return str(band.get("label") or band.get("key") or "mild").lower()
+    return "scorching"
+
+
+def sanitize_anachronistic_temperatures(text: str, *, allow_numeric_temp: bool = True) -> str:
+    """Replace or strip numeric `°C`/`°F`/Celsius temperature readings when disallowed by setting/stasis."""
+    if allow_numeric_temp or not text or not isinstance(text, str):
+        return text
+    cleaned = _PAREN_TEMP_LEAK_RE.sub(" ", text)
+
+    def _replace_temp(match: re.Match[str]) -> str:
+        raw_num = str(match.group("val") or "").lstrip("~").strip()
+        unit = str(match.group("unit") or "").lower()
+        try:
+            num = float(raw_num)
+        except (TypeError, ValueError):
+            return "mild"
+        temp_c = (num - 32.0) * 5.0 / 9.0 if "f" in unit else num
+        return _qualitative_temp_label(temp_c)
+
+    cleaned = _INLINE_TEMP_LEAK_RE.sub(_replace_temp, cleaned)
+    cleaned = _STAT_SPACE_COLLAPSE_RE.sub(" ", cleaned)
+    cleaned = _STAT_PUNCT_SPACE_RE.sub(r"\1", cleaned)
+    cleaned = _STAT_EOL_SPACE_RE.sub(r"\1", cleaned)
+    return cleaned.strip()
 
 
 def sanitize_internal_tags_and_raw_stats(text: str) -> str:
@@ -1841,11 +1885,33 @@ def _sanitize_narrator_prose_impl(
         except Exception:
             pass
     _hier_violations: list[dict] = []
+    _allow_numeric_temp = True
+    _sess_stasis = bool(
+        (sess.get("calendar") or {}).get("is_temporal_stasis")
+        if isinstance(sess.get("calendar"), dict)
+        else False
+    )
+    if _sess_stasis:
+        _allow_numeric_temp = False
+    if _sess_stasis:
+        _allow_numeric_temp = False
+    elif sess.get("scenario"):
+        from mechanics.world.calendar import should_show_numeric_temp
+
+        _temp_realm_id = str(
+            (sess.get("realm_hud") or {}).get("realm_id")
+            if isinstance(sess.get("realm_hud"), dict)
+            else ""
+        ) or str(sess.get("active_realm_id") or "")
+        _allow_numeric_temp = bool(
+            should_show_numeric_temp(str(sess["scenario"]), realm_id=_temp_realm_id)
+        )
 
     def _clean_field(text: str, is_next: bool) -> str:
         if not text or not isinstance(text, str):
             return text
         text = sanitize_internal_tags_and_raw_stats(text)
+        text = sanitize_anachronistic_temperatures(text, allow_numeric_temp=_allow_numeric_temp)
         text = sanitize_comparative_cliches(text)
         text = sanitize_meta_objective_leaks(text)
         text = sanitize_auditor_meta_leaks(text)

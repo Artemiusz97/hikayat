@@ -1455,12 +1455,19 @@ class SettingsUpdateRequest(BaseModel):
     image_model: Optional[str] = None
     season_length: Optional[int] = None
 
-    @field_validator("season_length")
+    @field_validator("season_length", mode="before")
     @classmethod
-    def _validate_season_length(cls, value: Optional[int]) -> Optional[int]:
+    def _validate_season_length(cls, value: Any) -> Optional[int]:
         if value is None:
             return None
-        if isinstance(value, bool) or value not in (14, 21, 28):
+        if isinstance(value, (bool, float)):
+            raise ValueError("season_length must be 14, 21, or 28")
+        if isinstance(value, str):
+            raw = value.strip()
+            if not raw.isdigit():
+                raise ValueError("season_length must be 14, 21, or 28")
+            value = int(raw)
+        if not isinstance(value, int) or value not in (14, 21, 28):
             raise ValueError("season_length must be 14, 21, or 28")
         return int(value)
 
@@ -1471,10 +1478,19 @@ class DebugUpdateRequest(BaseModel):
     debug_reveal_all_info: Optional[int] = None
     action: Optional[str] = None
     session_id: Optional[int] = None
-    target_year: Optional[int] = None
+    target_year: Optional[int] = Field(None, ge=1, le=9999)
     target_season: Optional[str] = None
-    target_day_of_season: Optional[int] = None
+    target_day_of_season: Optional[int] = Field(None, ge=1, le=28)
     weather_override: Optional[str] = None
+
+    @field_validator("target_year", "target_day_of_season", mode="before")
+    @classmethod
+    def _reject_bool_calendar_fields(cls, value: Any) -> Any:
+        if value is None:
+            return None
+        if isinstance(value, (bool, float)):
+            raise ValueError("Calendar debug targets must be valid integers")
+        return value
 
 
 class FactionHQActionRequest(BaseModel):

@@ -971,6 +971,7 @@ async def get_session_calendar(
                     "short_label": active_w.get("short_label"),
                     "icon_key": active_w.get("icon_key"),
                     "particle_kind": active_w.get("particle_kind"),
+                    "feel_band": active_w.get("feel_band"),
                     "feel_label": active_w.get("feel_label"),
                     "temp_c": active_w.get("temp_c"),
                     "show_temp_c": bool(active_w.get("show_temp_c")),

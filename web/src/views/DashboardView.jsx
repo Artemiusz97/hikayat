@@ -80,6 +80,7 @@ const DashboardView = ({
   clearSessionNotice = null,
   onOpenOfflineReader = null,
   onSessionLoaded,
+  onSessionUpdated = null,
 }) => {
   const { t, i18n } = useTranslation();
   const activeUiLang = (i18n.resolvedLanguage || i18n.language || 'en').slice(0, 2);
@@ -873,6 +874,12 @@ const DashboardView = ({
           character={character}
           initialTab={settingsInitialTab}
           authActions={authActions}
+          onSessionUpdated={(nextSess) => {
+            if (typeof onSessionUpdated === 'function') {
+              onSessionUpdated(nextSess);
+            }
+            fetchCharacterSessions();
+          }}
         />
       </LazyMount>
 

@@ -1,7 +1,8 @@
 """Deterministic 4-season calendar math, seasonal daylight phases, and mid-campaign resizing."""
 from __future__ import annotations
 
-from typing import Any, Dict, List, Mapping, Tuple
+import math
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from content.data_paths import load_calendar_weather_catalog
 
@@ -47,26 +48,56 @@ def get_seasonal_time_phase(minute: int, season: str = "spring") -> Tuple[str, s
     return "Day", "☀️", "Ambient light"
 
 
+def _safe_int(
+    value: Any,
+    default: int,
+    *,
+    min_val: Optional[int] = None,
+    max_val: Optional[int] = None,
+) -> int:
+    """Safely coerce an int-like value (rejecting bool and non-finite floats) with optional bounds."""
+    if isinstance(value, bool) or value is None:
+        return default
+    if isinstance(value, float) and not math.isfinite(value):
+        return default
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    if min_val is not None and parsed < min_val:
+        parsed = min_val
+    if max_val is not None and parsed > max_val:
+        parsed = max_val
+    return parsed
+
+
+def _reduce_day_of_season(day_of_season: int, season_length: int) -> int:
+    """Reduce `day_of_season` into `1..season_length` in O(1) steps while preserving Mon–Sun weekday."""
+    reduced = max(1, day_of_season)
+    if reduced > season_length:
+        reduced -= ((reduced - season_length + 6) // 7) * 7
+    if reduced < 1:
+        reduced = 1
+    return reduced
+
+
 def _extract_anchor(calendar_state: Mapping[str, Any] | str | None, season_length: int) -> Tuple[int, int, int, int]:
     """Return validated `(anchor_day, anchor_year, anchor_season_index, anchor_day_of_season)`."""
     state = parse_calendar_state(calendar_state)
     raw = state.get("anchor")
     if not isinstance(raw, Mapping):
         return 1, 1, 0, 1
-    try:
-        anchor_day = max(1, int(raw.get("anchor_day", 1)))
-        anchor_year = max(1, int(raw.get("year", 1)))
-        anchor_s_idx = int(raw.get("season_index", 0))
-        if anchor_s_idx < 0 or anchor_s_idx >= len(SEASONS):
-            anchor_s_idx = 0
-        anchor_dos = max(1, int(raw.get("day_of_season", 1)))
-        while anchor_dos > season_length:
-            anchor_dos -= 7
-        if anchor_dos < 1:
-            anchor_dos = 1
-        return anchor_day, anchor_year, anchor_s_idx, anchor_dos
-    except (TypeError, ValueError):
-        return 1, 1, 0, 1
+    for key in ("anchor_day", "year", "season_index", "day_of_season"):
+        v = raw.get(key)
+        if isinstance(v, bool) or (isinstance(v, float) and not math.isfinite(v)):
+            return 1, 1, 0, 1
+    anchor_day = _safe_int(raw.get("anchor_day", 1), 1, min_val=1, max_val=1_000_000)
+    anchor_year = _safe_int(raw.get("year", 1), 1, min_val=1, max_val=9999)
+    anchor_s_idx = _safe_int(raw.get("season_index", 0), 0)
+    if anchor_s_idx < 0 or anchor_s_idx >= len(SEASONS):
+        anchor_s_idx = 0
+    anchor_dos = _reduce_day_of_season(_safe_int(raw.get("day_of_season", 1), 1, min_val=1), season_length)
+    return anchor_day, anchor_year, anchor_s_idx, anchor_dos
 
 
 def _build_date_dict(
@@ -109,10 +140,7 @@ def resolve_calendar_date(
     """Resolve an engine `current_day` (>= 1) to its structured `(year, season, day_of_season, weekday)`."""
     slen = normalize_season_length(season_length)
     days_per_year = slen * len(SEASONS)
-    try:
-        safe_day = max(1, int(current_day if current_day is not None else 1))
-    except (TypeError, ValueError):
-        safe_day = 1
+    safe_day = _safe_int(current_day, 1, min_val=1, max_val=10_000_000)
 
     anchor_day, a_year, a_s_idx, a_dos = _extract_anchor(calendar_state, slen)
     anchor_cal_idx = (a_year - 1) * days_per_year + a_s_idx * slen + (a_dos - 1)
@@ -139,20 +167,13 @@ def resize_season_length(
     calendar_state: Mapping[str, Any] | str | None = None,
 ) -> Tuple[int, Dict[str, Any]]:
     """Resize season length mid-campaign while preserving Year, Season, and exact Mon–Sun weekday."""
-    try:
-        safe_day = max(1, int(current_day if current_day is not None else 1))
-    except (TypeError, ValueError):
-        safe_day = 1
+    safe_day = _safe_int(current_day, 1, min_val=1, max_val=1_000_000)
     old_slen = normalize_season_length(old_length)
     target_slen = normalize_season_length(new_length)
 
     state = parse_calendar_state(calendar_state)
     current = resolve_calendar_date(safe_day, season_length=old_slen, calendar_state=state)
-    new_dos = int(current["day_of_season"])
-    while new_dos > target_slen:
-        new_dos -= 7
-    if new_dos < 1:
-        new_dos = 1
+    new_dos = _reduce_day_of_season(int(current["day_of_season"]), target_slen)
 
     state["anchor"] = {
         "anchor_day": safe_day,
@@ -163,6 +184,34 @@ def resize_season_length(
     return target_slen, state
 
 
+def compute_day_and_reanchor_for_date(
+    target_year: int,
+    target_season_index: int,
+    target_day_of_season: int,
+    current_day: int,
+    season_length: int = DEFAULT_SEASON_LENGTH,
+    calendar_state: Mapping[str, Any] | str | None = None,
+) -> Tuple[int, bool]:
+    """Map `(year, season_index, day_of_season)` to `(target_day >= 1, needs_reanchor)`.
+
+    After a mid-campaign season expansion (for example `14 -> 28` on Day 15), earlier dates in the
+    anchored year/season can compute `raw_day < 1`; in that case this returns `(1, True)` so callers
+    know `calendar_state['anchor']` must be re-anchored to match the requested calendar date.
+    """
+    slen = normalize_season_length(season_length)
+    days_per_year = slen * len(SEASONS)
+    anchor_day, a_year, a_s_idx, a_dos = _extract_anchor(calendar_state, slen)
+
+    safe_y = _safe_int(target_year, 1, min_val=1, max_val=9999)
+    safe_s = _safe_int(target_season_index, 0, min_val=0, max_val=len(SEASONS) - 1)
+    safe_dos = _safe_int(target_day_of_season, 1, min_val=1, max_val=slen)
+
+    anchor_cal_idx = (a_year - 1) * days_per_year + a_s_idx * slen + (a_dos - 1)
+    target_cal_idx = (safe_y - 1) * days_per_year + safe_s * slen + (safe_dos - 1)
+    raw_day = anchor_day + (target_cal_idx - anchor_cal_idx)
+    return max(1, raw_day), raw_day < 1
+
+
 def compute_day_for_calendar_date(
     target_year: int,
     target_season_index: int,
@@ -171,18 +220,20 @@ def compute_day_for_calendar_date(
     season_length: int = DEFAULT_SEASON_LENGTH,
     calendar_state: Mapping[str, Any] | str | None = None,
 ) -> int:
-    """Inverse mapping from `(year, season_index, day_of_season)` back to engine `current_day` (>= 1)."""
-    slen = normalize_season_length(season_length)
-    days_per_year = slen * len(SEASONS)
-    anchor_day, a_year, a_s_idx, a_dos = _extract_anchor(calendar_state, slen)
+    """Inverse mapping from `(year, season_index, day_of_season)` to engine `current_day` (`>= 1`).
 
-    safe_y = max(1, int(target_year))
-    safe_s = max(0, min(len(SEASONS) - 1, int(target_season_index)))
-    safe_dos = max(1, min(slen, int(target_day_of_season)))
-
-    anchor_cal_idx = (a_year - 1) * days_per_year + a_s_idx * slen + (a_dos - 1)
-    target_cal_idx = (safe_y - 1) * days_per_year + safe_s * slen + (safe_dos - 1)
-    return max(1, anchor_day + (target_cal_idx - anchor_cal_idx))
+    Clamps at `1` if a prior mid-campaign season resize placed the target date before Day 1;
+    callers that require exact calendar parity should call `compute_day_and_reanchor_for_date`.
+    """
+    target_day, _needs_reanchor = compute_day_and_reanchor_for_date(
+        target_year,
+        target_season_index,
+        target_day_of_season,
+        current_day,
+        season_length=season_length,
+        calendar_state=calendar_state,
+    )
+    return target_day
 
 
 def build_year_calendar_overview(
@@ -194,7 +245,7 @@ def build_year_calendar_overview(
     """Build a 4-season × weeks × 7-day calendar grid overview for the requested `year`."""
     slen = normalize_season_length(season_length)
     days_per_year = slen * len(SEASONS)
-    safe_year = max(1, int(year if year is not None else 1))
+    safe_year = _safe_int(year, 1, min_val=1, max_val=9999)
     state = parse_calendar_state(calendar_state)
     today = resolve_calendar_date(current_day, season_length=slen, calendar_state=state)
     today_tuple = (int(today["year"]), int(today["season_index"]), int(today["day_of_season"]))
@@ -260,6 +311,7 @@ def build_year_calendar_overview(
 
 __all__ = [
     "build_year_calendar_overview",
+    "compute_day_and_reanchor_for_date",
     "compute_day_for_calendar_date",
     "get_seasonal_daylight_phases",
     "get_seasonal_time_phase",

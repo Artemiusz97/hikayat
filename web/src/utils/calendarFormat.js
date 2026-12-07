@@ -264,12 +264,12 @@ export const SPIRIT_REALM_WEATHER_META = Object.freeze({
 const FEEL_BAND_KEYS = Object.freeze({
   freezing: { key: 'weather.feel_freezing', def: 'Freezing' },
   cold: { key: 'weather.feel_cold', def: 'Cold' },
+  chilly: { key: 'weather.feel_chilly', def: 'Chilly' },
   crisp: { key: 'weather.feel_crisp', def: 'Crisp' },
-  cool: { key: 'weather.feel_cool', def: 'Cool' },
   mild: { key: 'weather.feel_mild', def: 'Mild' },
   warm: { key: 'weather.feel_warm', def: 'Warm' },
   hot: { key: 'weather.feel_hot', def: 'Hot' },
-  sweltering: { key: 'weather.feel_sweltering', def: 'Sweltering' },
+  scorching: { key: 'weather.feel_scorching', def: 'Scorching' },
 });
 
 const PERIOD_LABEL_KEYS = Object.freeze({
@@ -277,13 +277,6 @@ const PERIOD_LABEL_KEYS = Object.freeze({
   afternoon: { key: 'weather.period_afternoon', def: 'Afternoon' },
   evening: { key: 'weather.period_evening', def: 'Evening' },
   night: { key: 'weather.period_night', def: 'Night' },
-});
-
-const SEASONAL_WEATHER_PERIOD_BOUNDS = Object.freeze({
-  spring: [300, 720, 1020, 1200],
-  summer: [270, 720, 1110, 1260],
-  autumn: [330, 720, 990, 1140],
-  winter: [390, 720, 930, 1080],
 });
 
 const tr = (t, key, def, opts) => (typeof t === 'function' ? t(key, opts ? { ...opts, defaultValue: def } : def) : def);
@@ -300,14 +293,32 @@ export const normalizeSeasonKey = (season) => {
 
 export const getSeasonMeta = (season) => SEASON_META[normalizeSeasonKey(season)];
 
-export const getWeatherPeriodForMinute = (totalMinutes, season = 'spring') => {
+export const getWeatherPeriodForMinute = (totalMinutes, _season = 'spring') => {
   const norm = normalizeMinute(totalMinutes);
-  const [mornStart, aftStart, eveStart, nightStart] =
-    SEASONAL_WEATHER_PERIOD_BOUNDS[normalizeSeasonKey(season)] || SEASONAL_WEATHER_PERIOD_BOUNDS.spring;
-  if (norm < mornStart || norm >= nightStart) return 'night';
-  if (norm < aftStart) return 'morning';
-  if (norm < eveStart) return 'afternoon';
-  return 'evening';
+  if (norm >= 360 && norm < 720) return 'morning';
+  if (norm >= 720 && norm < 1020) return 'afternoon';
+  if (norm >= 1020 && norm < 1200) return 'evening';
+  return 'night';
+};
+
+export const getCalendarWeekdayLabel = (calOrDay, t = null, { short = false } = {}) => {
+  if (typeof calOrDay === 'number') {
+    return getDayOfWeekLabel(calOrDay, t, { short });
+  }
+  if (calOrDay && typeof calOrDay === 'object') {
+    if (calOrDay.weekday_index != null && Number.isFinite(Number(calOrDay.weekday_index))) {
+      const wIdx = ((Math.floor(Number(calOrDay.weekday_index)) % 7) + 7) % 7;
+      return getDayOfWeekLabel(wIdx + 1, t, { short });
+    }
+    if (calOrDay.day_of_season != null && Number.isFinite(Number(calOrDay.day_of_season))) {
+      const wIdx = (Math.max(1, Math.floor(Number(calOrDay.day_of_season))) - 1) % 7;
+      return getDayOfWeekLabel(wIdx + 1, t, { short });
+    }
+    if (calOrDay.total_day != null) {
+      return getDayOfWeekLabel(calOrDay.total_day, t, { short });
+    }
+  }
+  return getDayOfWeekLabel(1, t, { short });
 };
 
 export const getWeatherIconMeta = (weatherOrArchetype) => {
@@ -370,6 +381,7 @@ export const resolveClientCalendarDate = (session, seasonLengthOverride = null) 
     const sun = SEASONAL_SUN_MINUTES[season] || SEASONAL_SUN_MINUTES.spring;
     const len = normalizeSeasonLength(backendCal.season_length ?? seasonLengthOverride ?? session?.season_length ?? 14);
     const totalDay = Math.max(1, Math.floor(Number(backendCal.total_day ?? session?.current_day ?? session?.day ?? 1) || 1));
+    const dayOfSeason = Math.max(1, Math.floor(Number(backendCal.day_of_season) || 1));
     return {
       ...backendCal,
       season,
@@ -379,7 +391,7 @@ export const resolveClientCalendarDate = (session, seasonLengthOverride = null) 
       season_length: len,
       days_per_year: backendCal.days_per_year || len * 4,
       total_day: totalDay,
-      weekday_index: backendCal.weekday_index ?? (totalDay - 1) % 7,
+      weekday_index: backendCal.weekday_index ?? (dayOfSeason - 1) % 7,
       sunrise_minute: backendCal.sunrise_minute ?? sun.sunrise,
       sunset_minute: backendCal.sunset_minute ?? sun.sunset,
       is_temporal_stasis: Boolean(backendCal.is_temporal_stasis),
@@ -402,16 +414,22 @@ export const isSessionTemporalStasis = (session) =>
 export const buildFallbackYearOverview = (session, yearOverride = null, t = null) => {
   const today = resolveClientCalendarDate(session);
   const len = today.season_length || 14;
+  const daysPerYear = len * SEASONS_ORDER.length;
   const targetYear = Math.max(1, Math.floor(Number(yearOverride ?? today.year) || 1));
-  const yearStartTotalDay = (targetYear - 1) * len * 4 + 1;
+  const todaySeasonIdx = Number.isFinite(Number(today.season_index))
+    ? Number(today.season_index)
+    : getSeasonMeta(today.season).index;
+  const todayDos = Math.max(1, Math.floor(Number(today.day_of_season) || 1));
+  const todayCalIdx = (today.year - 1) * daysPerYear + todaySeasonIdx * len + (todayDos - 1);
 
   const seasons = SEASONS_ORDER.map((seasonKey, sIdx) => {
     const meta = getSeasonMeta(seasonKey);
     const sun = SEASONAL_SUN_MINUTES[seasonKey] || SEASONAL_SUN_MINUTES.spring;
-    const seasonStartDay = yearStartTotalDay + sIdx * len;
     const days = Array.from({ length: len }, (_, dIdx) => {
       const dayOfSeason = dIdx + 1;
-      const totalDay = seasonStartDay + dIdx;
+      const cellCalIdx = (targetYear - 1) * daysPerYear + sIdx * len + dIdx;
+      const rawDay = today.total_day + (cellCalIdx - todayCalIdx);
+      const totalDay = Math.max(1, rawDay);
       const wIdx = dIdx % 7;
       return {
         year: targetYear,
@@ -419,12 +437,13 @@ export const buildFallbackYearOverview = (session, yearOverride = null, t = null
         season_index: meta.index,
         day_of_season: dayOfSeason,
         total_day: totalDay,
+        has_exact_day: rawDay >= 1,
         weekday_index: wIdx,
-        weekday_name: getDayOfWeekLabel(totalDay, t),
-        weekday_short: getDayOfWeekLabel(totalDay, t, { short: true }),
-        is_today: targetYear === today.year && seasonKey === today.season && dayOfSeason === today.day_of_season,
-        is_past: totalDay < today.total_day,
-        is_future: totalDay > today.total_day,
+        weekday_name: getDayOfWeekLabel(wIdx + 1, t),
+        weekday_short: getDayOfWeekLabel(wIdx + 1, t, { short: true }),
+        is_today: cellCalIdx === todayCalIdx,
+        is_past: cellCalIdx < todayCalIdx,
+        is_future: cellCalIdx > todayCalIdx,
       };
     });
     const weeks = [];
@@ -523,7 +542,7 @@ export const offsetCalendarDate = (baseCal, dayOffset = 0) => {
     season_length: len,
     days_per_year: daysPerYear,
     total_day: totalDay,
-    weekday_index: (totalDay - 1) % 7,
+    weekday_index: (dayOfSeason - 1) % 7,
     sunrise_minute: sun.sunrise,
     sunset_minute: sun.sunset,
     is_temporal_stasis: Boolean(resolved.is_temporal_stasis),
@@ -634,8 +653,7 @@ export const normalizeTodayPeriods = (todayPeriods) => {
 export const resolveArrivalWeather = (session, dayOffset = 0, targetMinute = 480) => {
   const weather = session?.weather;
   if (!weather) return null;
-  const cal = resolveClientCalendarDate(session);
-  const targetPeriod = getWeatherPeriodForMinute(targetMinute, cal.season);
+  const targetPeriod = getWeatherPeriodForMinute(targetMinute);
   const offset = Math.max(0, Math.floor(Number(dayOffset) || 0));
 
   if (offset === 0) {

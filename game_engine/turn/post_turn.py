@@ -41,6 +41,7 @@ async def run_post_turn_phase(
     _staged_domain_vitals = pre_state._staged_domain_vitals
     _pending_calendar_last_observed = getattr(pre_state, "_pending_calendar_last_observed", None)
     _pending_season_arrival_toast = getattr(pre_state, "_pending_season_arrival_toast", None)
+    _calendar_transition_cue = str(getattr(pre_state, "calendar_transition_cue", "") or "").strip()
     from game_engine.npcs.cast_planner import apply_cast_events
     from mechanics.combat import reconcile_combat_results
     from mechanics.system.time_engine import advance_time, apply_sleep_rest
@@ -1306,6 +1307,8 @@ async def run_post_turn_phase(
                 cur_res["_pending_calendar_last_observed"] = dict(_pending_calendar_last_observed)
             if isinstance(cur_res, dict) and isinstance(_pending_season_arrival_toast, dict):
                 cur_res["_pending_season_arrival_toast"] = dict(_pending_season_arrival_toast)
+            if isinstance(cur_res, dict) and _calendar_transition_cue:
+                cur_res["_calendar_transition_cue"] = _calendar_transition_cue
         if not is_retry:
             if isinstance(cur_res, dict) and _staged_time_op is not None:
                 cur_res["_staged_time_op"] = _staged_time_op

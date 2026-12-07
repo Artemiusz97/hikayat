@@ -22,7 +22,6 @@ import AnalogClockDial from './AnalogClockDial';
 import { useUiPreferences } from '../../theme/UiPreferencesProvider';
 import {
   formatClockTime,
-  getDayOfWeekLabel,
   getTimeOfDayPhaseInfo,
   normalizeMinute,
 } from '../../utils/timeFormat';
@@ -30,6 +29,7 @@ import {
   formatSeasonDate,
   formatWeatherLabel,
   formatWeatherTemp,
+  getCalendarWeekdayLabel,
   getWeatherIconMeta,
   offsetCalendarDate,
   resolveArrivalWeather,
@@ -190,8 +190,8 @@ const TimeSkipModal = ({
   const currentTimeStr = formatClockTime(currentMinute, clockFormat);
   const targetTimeStr = formatClockTime(targetMinute, clockFormat);
   const targetTimePromptStr = formatClockTime(targetMinute, '24h');
-  const currentDayLabel = getDayOfWeekLabel(currentDay, t);
-  const targetDayLabel = getDayOfWeekLabel(targetDay, t);
+  const currentDayLabel = getCalendarWeekdayLabel(currentCal, t);
+  const targetDayLabel = getCalendarWeekdayLabel(targetCal, t);
   const currentPhase = getTimeOfDayPhaseInfo(currentMinute, t, currentCal.season);
   const targetPhase = getTimeOfDayPhaseInfo(targetMinute, t, targetCal.season);
   const CurrentPhaseIcon = currentPhase.Icon;

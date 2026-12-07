@@ -804,8 +804,11 @@ def format_scenery_archetype_tags(
     outdoor_signals = (
         "rooftop", "roof", "courtyard", "quad", "campus grounds", "street", "sidewalk",
         "park", "plaza", "garden", "forest", "woods", "grove", "mountain", "lake",
-        "beach", "field", "exterior", "outside", "open air", "balcony", "alley",
-        "terrace", "overlook", "crossroads", "trail", "bazaar", "market square"
+        "beach", "field", "exterior", "outside", "outdoors", "open air", "balcony", "alley",
+        "terrace", "veranda", "overlook", "crossroads", "crossing", "trail", "road",
+        "avenue", "bazaar", "market square", "pier", "dock", "shore", "gate",
+        "riverbank", "meadow", "glade", "clearing", "harbor", "promenade",
+        "wilderness", "moor", "camp", "lawn",
     )
     indoor_signals = (
         "class", "homeroom", "lab", "infirmary", "clinic", "library", "stacks",
@@ -1058,6 +1061,23 @@ def format_weather_and_atmosphere_tags(
         (realm_hud.get("time_scale") is not None and float(realm_hud.get("time_scale")) <= 0.0)
         or (isinstance(sess_dict.get("calendar"), dict) and sess_dict["calendar"].get("is_temporal_stasis"))
     )
+    sess_id_raw = sess_dict.get("id")
+    if (not realm_hud or not realm_id) and sess_id_raw:
+        try:
+            from mechanics.world.locations.realms.summary import build_session_realm_summary
+
+            nid_fallback = str(out_dict.get("current_node_id") or sess_dict.get("current_node_id") or "").strip()
+            rs_fb = build_session_realm_summary(int(sess_id_raw), nid_fallback)
+            curr_r_fb = rs_fb.get("current_realm") or {}
+            if not realm_id and curr_r_fb.get("realm_id"):
+                realm_id = str(curr_r_fb["realm_id"]).strip()
+            if not is_stasis and curr_r_fb:
+                ts_fb = curr_r_fb.get("time_scale", 1.0)
+                is_stasis = float(1.0 if ts_fb is None else ts_fb) <= 0.0
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            pass
 
     if isinstance(sess_dict.get("weather"), dict) and isinstance(sess_dict["weather"].get("active"), dict):
         eff_day_a = int(out_dict.get("current_day") or sess_dict.get("current_day") or 1)
@@ -1275,6 +1295,20 @@ def compose_turn_image_prompt(
             curr_node_img = None
     realm_hud_img = session.get("realm_hud") if isinstance(session.get("realm_hud"), dict) else {}
     realm_id_img = str(realm_hud_img.get("realm_id") or session.get("active_realm_id") or "").strip()
+    if (not realm_hud_img or not realm_id_img) and session_id:
+        try:
+            from mechanics.world.locations.realms.summary import build_session_realm_summary
+
+            rs_img = build_session_realm_summary(int(session_id), curr_nid_img)
+            curr_r_img = rs_img.get("current_realm") or {}
+            if curr_r_img:
+                realm_hud_img = dict(curr_r_img)
+                if not realm_id_img and curr_r_img.get("realm_id"):
+                    realm_id_img = str(curr_r_img["realm_id"]).strip()
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            pass
 
     scenery_archetype_tags, heuristic_indoor = format_scenery_archetype_tags(
         location=location,
@@ -1286,16 +1320,17 @@ def compose_turn_image_prompt(
             is_indoor = bool(int(curr_node_img["is_enclosed"]))
         except (TypeError, ValueError):
             is_indoor = bool(curr_node_img["is_enclosed"])
-    else:
+    elif location.strip():
         is_indoor = bool(
-            heuristic_indoor
-            or is_scene_sheltered_or_indoor(
+            is_scene_sheltered_or_indoor(
                 session,
                 current_node=curr_node_img,
                 location=location,
                 realm_id=realm_id_img,
             )
         )
+    else:
+        is_indoor = bool(heuristic_indoor)
 
     # 2. In-Game 24-Hour Clock & Lighting
     curr_min = (
@@ -1349,9 +1384,13 @@ def compose_turn_image_prompt(
     props_tags = format_props_tags(props_data=raw_props, focal_point=focal_point, max_props=3)
 
     # 4. Weather, Seasonal Particles & Atmospheric Dust
-    sess_for_weather = session
-    if isinstance(curr_node_img, dict) and not isinstance(session.get("current_world_node"), dict):
-        sess_for_weather = {**session, "current_world_node": curr_node_img}
+    sess_for_weather = dict(session)
+    if isinstance(curr_node_img, dict) and not isinstance(sess_for_weather.get("current_world_node"), dict):
+        sess_for_weather["current_world_node"] = curr_node_img
+    if realm_hud_img and not isinstance(sess_for_weather.get("realm_hud"), dict):
+        sess_for_weather["realm_hud"] = realm_hud_img
+    if realm_id_img and not sess_for_weather.get("active_realm_id"):
+        sess_for_weather["active_realm_id"] = realm_id_img
     weather_tags = format_weather_and_atmosphere_tags(
         session=sess_for_weather,
         outcome=outcome,

@@ -254,6 +254,7 @@ const SettingsPreferencesTab = ({
                   disabled={saving}
                   data-testid={`settings-season-length-${len}`}
                   onClick={async () => {
+                    if (isSelected || saving) return;
                     const res = await updateSettings({ season_length: len });
                     if (res?.session && typeof onSessionUpdated === 'function') {
                       onSessionUpdated(res.session);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   CalendarDays,
@@ -11,9 +11,8 @@ import {
   X,
 } from 'lucide-react';
 import { apiCall } from '../../api/client';
-import { useEscapeLayer } from '../../hooks/useEscapeLayer';
 import { AcrylicModal, MotionButton } from '../Common/MotionPrimitives';
-import { formatClockTime, getDayOfWeekLabel } from '../../utils/timeFormat';
+import { formatClockTime } from '../../utils/timeFormat';
 import {
   buildFallbackYearOverview,
   formatForecastTempRange,
@@ -21,6 +20,7 @@ import {
   formatSeasonLabel,
   formatWeatherLabel,
   formatWeatherTemp,
+  getCalendarWeekdayLabel,
   getSeasonMeta,
   getWeatherIconMeta,
   isSessionTemporalStasis,
@@ -36,25 +36,31 @@ const CalendarModal = ({
   onSwitchToWeather = null,
 }) => {
   const { t } = useTranslation();
-  useEscapeLayer(isOpen, onClose, 'calendar-modal-esc');
 
   const getDayKey = (d) => `${d?.year ?? 1}-${d?.season ?? 'spring'}-${d?.day_of_season ?? 1}`;
 
+  const sid = session?.id ?? session?.session_id ?? null;
+  const seasonLen = session?.season_length ?? session?.calendar?.season_length ?? 14;
+  const currDay = session?.current_day ?? session?.day ?? session?.calendar?.total_day ?? 1;
   const clientToday = useMemo(() => resolveClientCalendarDate(session), [session]);
+  const clientTodayRef = useRef(clientToday);
+  clientTodayRef.current = clientToday;
+
   const [viewedYear, setViewedYear] = useState(() => clientToday.year || 1);
   const [fetchedOverview, setFetchedOverview] = useState(null);
   const [loading, setLoading] = useState(false);
   const [selectedDayKey, setSelectedDayKey] = useState(() => getDayKey(clientToday));
 
   useEffect(() => {
+    setFetchedOverview(null);
     if (!isOpen) return;
-    setViewedYear(clientToday.year || 1);
-    setSelectedDayKey(getDayKey(clientToday));
-  }, [isOpen, clientToday]);
+    const snapToday = clientTodayRef.current;
+    setViewedYear(snapToday.year || 1);
+    setSelectedDayKey(getDayKey(snapToday));
+  }, [isOpen, sid]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
-    const sid = session?.id ?? session?.session_id;
     const uid = userId ?? session?.user_id ?? session?.host_user_id;
     if (!sid || !uid) {
       setFetchedOverview(null);
@@ -84,7 +90,7 @@ const CalendarModal = ({
       active = false;
       controller.abort();
     };
-  }, [isOpen, session?.id, session?.session_id, session?.user_id, session?.host_user_id, userId, viewedYear]);
+  }, [isOpen, sid, session?.user_id, session?.host_user_id, userId, viewedYear, seasonLen, currDay]);
 
   const fallbackOverview = useMemo(
     () => buildFallbackYearOverview(session, viewedYear, t),
@@ -92,11 +98,19 @@ const CalendarModal = ({
   );
 
   const overview = useMemo(() => {
-    if (fetchedOverview && Number(fetchedOverview.year) === Number(viewedYear)) {
+    if (
+      fetchedOverview &&
+      Number(fetchedOverview.year) === Number(viewedYear) &&
+      (!sid || String(fetchedOverview.session_id ?? '') === String(sid)) &&
+      Number(fetchedOverview.season_length ?? seasonLen) === Number(seasonLen) &&
+      Number(
+        fetchedOverview.today?.total_day ?? fetchedOverview.calendar?.total_day ?? currDay
+      ) === Number(currDay)
+    ) {
       return fetchedOverview;
     }
     return fallbackOverview;
-  }, [fetchedOverview, viewedYear, fallbackOverview]);
+  }, [fetchedOverview, viewedYear, sid, seasonLen, currDay, fallbackOverview]);
 
   const seasonsList = useMemo(
     () => (Array.isArray(overview?.seasons) ? overview.seasons : fallbackOverview.seasons),
@@ -346,7 +360,7 @@ const CalendarModal = ({
               </span>
               <div>
                 <h3 className="text-sm font-bold text-gray-100">
-                  {formatSeasonDate(selectedDay, t)} · {getDayOfWeekLabel(selectedDay?.total_day || 1, t)}
+                  {formatSeasonDate(selectedDay, t)} · {getCalendarWeekdayLabel(selectedDay, t)}
                 </h3>
                 <p className="text-[11px] text-gray-400 tabular-nums">
                   {t('calendar.world_day_counter', {

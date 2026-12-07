@@ -107,7 +107,11 @@ const PhoneHomeApp = ({
           ) : (
             (session?.current_day ?? session?.day) && (
               <span className="font-mono tabular-nums">
-                • Day {session?.current_day ?? session?.day}
+                •{' '}
+                {t('calendar.day_number', {
+                  day: session?.current_day ?? session?.day,
+                  defaultValue: `Day ${session?.current_day ?? session?.day}`,
+                })}
               </span>
             )
           )}

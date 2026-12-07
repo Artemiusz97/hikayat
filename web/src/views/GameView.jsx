@@ -88,6 +88,41 @@ import GameViewModals from './GameViewModals';
 
 const DockedPhoneModal = lazy(() => import('../components/Phone/PhoneModal'));
 
+export const computeSeasonArrivalToastUpdate = (seenSet, prevMeta, session) => {
+  const sid = session?.id ?? session?.session_id ?? null;
+  const turnNum = Number(session?.turn_count ?? 0);
+  const currDay = Number(session?.current_day ?? session?.day ?? 1);
+  if (
+    prevMeta &&
+    (prevMeta.sid !== sid || turnNum < Number(prevMeta.turn ?? -1) || currDay < Number(prevMeta.day ?? -1))
+  ) {
+    seenSet.clear();
+  }
+  const nextMeta = { sid, turn: turnNum, day: currDay };
+  const rawToast = session?.calendar?.arrival_toast || session?.season_arrival_toast;
+  if (!sid || !rawToast) {
+    return { nextMeta, clearToast: !sid, toast: undefined };
+  }
+  const seasonKey =
+    (typeof rawToast === 'object' ? rawToast.season : null) ||
+    session?.calendar?.season ||
+    'spring';
+  const yearNum =
+    (typeof rawToast === 'object' ? rawToast.year : null) ||
+    session?.calendar?.year ||
+    1;
+  const toastKey = `${sid}:${turnNum}:${yearNum}:${seasonKey}`;
+  if (seenSet.has(toastKey)) {
+    return { nextMeta, clearToast: false, toast: undefined };
+  }
+  seenSet.add(toastKey);
+  return {
+    nextMeta,
+    clearToast: false,
+    toast: { id: toastKey, season: seasonKey, year: yearNum },
+  };
+};
+
 const GameView = ({
   user,
   authActions = null,
@@ -165,6 +200,7 @@ const GameView = ({
   const [phoneToasts, setPhoneToasts] = useState([]);
   const [seasonArrivalToast, setSeasonArrivalToast] = useState(null);
   const seasonToastSeenRef = useRef(new Set());
+  const lastSeasonToastMetaRef = useRef({ sid: null, turn: -1, day: -1 });
   const seasonToastTimerRef = useRef(null);
   const [speechState, setSpeechState] = useState(() => getSpeechState());
   const actionPanelRef = useRef(null);
@@ -520,41 +556,65 @@ const GameView = ({
     };
   }, []);
 
+  const toastSid = session?.id ?? session?.session_id ?? null;
+  const toastTurn = session?.turn_count ?? 0;
+  const toastDay = session?.current_day ?? session?.day ?? 1;
+  const toastCalArrival = session?.calendar?.arrival_toast;
+  const toastSessArrival = session?.season_arrival_toast;
+  const toastCalSeason = session?.calendar?.season;
+  const toastCalYear = session?.calendar?.year;
+
   useEffect(() => {
-    const sid = session?.id ?? session?.session_id;
-    const rawToast = session?.calendar?.arrival_toast || session?.season_arrival_toast;
-    if (!sid || !rawToast) {
-      if (!sid) setSeasonArrivalToast(null);
+    const res = computeSeasonArrivalToastUpdate(
+      seasonToastSeenRef.current,
+      lastSeasonToastMetaRef.current,
+      {
+        id: toastSid,
+        turn_count: toastTurn,
+        current_day: toastDay,
+        calendar: {
+          season: toastCalSeason,
+          year: toastCalYear,
+          arrival_toast: toastCalArrival,
+        },
+        season_arrival_toast: toastSessArrival,
+      }
+    );
+    lastSeasonToastMetaRef.current = res.nextMeta;
+    if (res.clearToast) {
+      setSeasonArrivalToast(null);
       return;
     }
-    const seasonKey =
-      (typeof rawToast === 'object' ? rawToast.season : null) ||
-      session?.calendar?.season ||
-      'spring';
-    const yearNum =
-      (typeof rawToast === 'object' ? rawToast.year : null) ||
-      session?.calendar?.year ||
-      1;
-    const toastKey = `${sid}:${yearNum}:${seasonKey}`;
-    if (seasonToastSeenRef.current.has(toastKey)) return;
-    seasonToastSeenRef.current.add(toastKey);
-    setSeasonArrivalToast({
-      id: toastKey,
-      season: seasonKey,
-      year: yearNum,
-    });
+    if (!res.toast) return;
+    setSeasonArrivalToast(res.toast);
     if (seasonToastTimerRef.current) clearTimeout(seasonToastTimerRef.current);
     seasonToastTimerRef.current = setTimeout(() => {
-      setSeasonArrivalToast((cur) => (cur?.id === toastKey ? null : cur));
+      setSeasonArrivalToast((cur) => (cur?.id === res.toast.id ? null : cur));
     }, 7000);
   }, [
-    session?.id,
-    session?.session_id,
-    session?.calendar?.arrival_toast,
-    session?.season_arrival_toast,
-    session?.calendar?.season,
-    session?.calendar?.year,
+    toastSid,
+    toastTurn,
+    toastDay,
+    toastCalArrival,
+    toastSessArrival,
+    toastCalSeason,
+    toastCalYear,
   ]);
+
+  const rawHandleCheckpointLoaded = turnActions.handleCheckpointLoaded;
+  const handleCheckpointLoadedWithToastReset = useCallback(
+    (loadedSess) => {
+      seasonToastSeenRef.current.clear();
+      lastSeasonToastMetaRef.current = {
+        sid: loadedSess?.id ?? loadedSess?.session_id ?? null,
+        turn: Number(loadedSess?.turn_count ?? -1),
+        day: Number(loadedSess?.current_day ?? loadedSess?.day ?? -1),
+      };
+      setSeasonArrivalToast(null);
+      rawHandleCheckpointLoaded?.(loadedSess);
+    },
+    [rawHandleCheckpointLoaded]
+  );
 
   const dismissPhoneToast = useCallback((toastId) => {
     setPhoneToasts((prev) => prev.filter((item) => item.id !== toastId));
@@ -1218,7 +1278,7 @@ const GameView = ({
       }}
       onReloadSession={(loadedSess) => {
         if (loadedSess) {
-          turnActions.handleCheckpointLoaded(loadedSess);
+          handleCheckpointLoadedWithToastReset(loadedSess);
         } else if (refreshSession) {
           refreshSession();
         }
@@ -1709,7 +1769,7 @@ const GameView = ({
         handleAction={turnActions.handleAction}
         handlePrefillAction={ui.handlePrefillAction}
         handleSessionLoaded={turnActions.handleSessionLoaded}
-        handleCheckpointLoaded={turnActions.handleCheckpointLoaded}
+        handleCheckpointLoaded={handleCheckpointLoadedWithToastReset}
         refreshCharacter={refreshCharacter}
         onCharacterImported={handleCharacterImported}
         onOpenOfflineReader={onOpenOfflineReader}

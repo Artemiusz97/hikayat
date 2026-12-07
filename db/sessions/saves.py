@@ -4,13 +4,16 @@ from typing import Any, Callable, Optional
 import db
 import json
 import logging
+import math
 import time
 import re
 import sqlite3
 from mechanics.system.text_bounds import DISPLAY_DESC_MAX_LEN, truncate_display_text
 from mechanics.world.calendar import (
     DEFAULT_SEASON_LENGTH,
+    SEASONS,
     WEATHER_ARCHETYPES,
+    WEATHER_PERIODS,
     normalize_season_length,
     parse_calendar_state,
     resolve_calendar_date,
@@ -1320,6 +1323,10 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
         sess_data.setdefault("combat_boss_telegraph_json", "{}")
         sess_data.setdefault("show_enemy_hp", 1)
         sess_data.setdefault("show_enemy_intent", 1)
+        if "current_day" in sess_data:
+            sess_data["current_day"] = _clamp_loaded_int(
+                sess_data.get("current_day"), min_val=1, max_val=_MAX_IMPORT_DAYS, fallback=1
+            )
         sess_data["season_length"] = normalize_season_length(sess_data.get("season_length"))
         raw_cal_load = (
             sess_data.get("calendar_state_json")
@@ -1774,21 +1781,36 @@ def _extract_save_realm_meta(row_dict: dict[str, Any], conn: Any = None) -> dict
     return row_dict
 
 
+def _bounded_cal_int(val: Any, lo: int, hi: int) -> int | None:
+    """Coerce a numeric JSON field into `[lo, hi]`, returning `None` on bool, NaN/Inf, or overflow."""
+    if isinstance(val, bool) or val is None:
+        return None
+    if isinstance(val, float) and not math.isfinite(val):
+        return None
+    try:
+        parsed = int(val)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return max(lo, min(hi, parsed))
+
+
 def _sanitize_calendar_state_json(raw_val: Any) -> str:
     """Normalize untrusted or legacy calendar state data into a validated JSON dict string."""
     parsed = parse_calendar_state(raw_val)
     clean: dict[str, Any] = {}
     anchor = parsed.get("anchor")
     if isinstance(anchor, dict):
-        try:
+        a_day = _bounded_cal_int(anchor.get("anchor_day", 1), 1, _MAX_IMPORT_DAYS)
+        a_year = _bounded_cal_int(anchor.get("year", 1), 1, 9999)
+        a_sidx = _bounded_cal_int(anchor.get("season_index", 0), 0, 3)
+        a_dos = _bounded_cal_int(anchor.get("day_of_season", 1), 1, 28)
+        if None not in (a_day, a_year, a_sidx, a_dos):
             clean["anchor"] = {
-                "anchor_day": max(1, int(anchor.get("anchor_day", 1))),
-                "year": max(1, int(anchor.get("year", 1))),
-                "season_index": max(0, min(3, int(anchor.get("season_index", 0)))),
-                "day_of_season": max(1, min(28, int(anchor.get("day_of_season", 1)))),
+                "anchor_day": a_day,
+                "year": a_year,
+                "season_index": a_sidx,
+                "day_of_season": a_dos,
             }
-        except (TypeError, ValueError):
-            pass
     w_ov = parsed.get("weather_override")
     if isinstance(w_ov, str):
         w_type = w_ov.strip().lower()
@@ -1799,28 +1821,35 @@ def _sanitize_calendar_state_json(raw_val: Any) -> str:
         if w_type in WEATHER_ARCHETYPES:
             ov_entry: dict[str, Any] = {"archetype": w_type}
             if w_ov.get("expires_day") is not None:
-                try:
-                    ov_entry["expires_day"] = max(1, int(w_ov["expires_day"]))
-                except (TypeError, ValueError):
-                    pass
+                exp_day = _bounded_cal_int(w_ov.get("expires_day"), 1, _MAX_IMPORT_DAYS)
+                if exp_day is not None:
+                    ov_entry["expires_day"] = exp_day
             if w_ov.get("expires_period"):
-                ov_entry["expires_period"] = str(w_ov["expires_period"])[:32]
+                exp_per = str(w_ov["expires_period"]).strip().lower()
+                if exp_per in WEATHER_PERIODS:
+                    ov_entry["expires_period"] = exp_per
             if w_ov.get("set_by_debug") is not None:
                 ov_entry["set_by_debug"] = bool(w_ov["set_by_debug"])
             clean["weather_override"] = ov_entry
     last_obs = parsed.get("last_observed")
     if isinstance(last_obs, dict):
         clean_obs: dict[str, Any] = {}
-        for ok in ("year", "total_day"):
-            if last_obs.get(ok) is not None:
-                try:
-                    clean_obs[ok] = max(1, int(last_obs[ok]))
-                except (TypeError, ValueError):
-                    pass
-        for sk in ("season", "period", "archetype"):
-            if last_obs.get(sk) is not None:
-                clean_obs[sk] = str(last_obs[sk])[:32]
-        if clean_obs:
+        obs_year = _bounded_cal_int(last_obs.get("year"), 1, 9999) if last_obs.get("year") is not None else None
+        if obs_year is not None:
+            clean_obs["year"] = obs_year
+        obs_day = _bounded_cal_int(last_obs.get("total_day"), 1, _MAX_IMPORT_DAYS) if last_obs.get("total_day") is not None else None
+        if obs_day is not None:
+            clean_obs["total_day"] = obs_day
+        obs_season = str(last_obs.get("season") or "").strip().lower()
+        if obs_season in SEASONS:
+            clean_obs["season"] = obs_season
+        obs_period = str(last_obs.get("period") or "").strip().lower()
+        if obs_period in WEATHER_PERIODS:
+            clean_obs["period"] = obs_period
+        obs_arch = str(last_obs.get("archetype") or "").strip().lower()
+        if obs_arch in WEATHER_ARCHETYPES:
+            clean_obs["archetype"] = obs_arch
+        if clean_obs.get("year") is not None and clean_obs.get("season"):
             clean["last_observed"] = clean_obs
     return json.dumps(clean, default=str)
 
@@ -2337,6 +2366,13 @@ def import_adventure_save_bundle(
     bundle_scenario = str(raw_session.get("scenario") or "").strip()
     if not bundle_scenario:
         raise ValueError("Invalid save bundle: snapshot session missing scenario.")
+    if "current_day" in raw_session and raw_session.get("current_day") is not None:
+        _bounded_int(
+            raw_session.get("current_day"),
+            field_name="session.current_day",
+            min_val=1,
+            max_val=_MAX_IMPORT_DAYS,
+        )
 
     if "hp" in char_state and char_state.get("hp") is not None:
         _bounded_int(char_state.get("hp"), field_name="character_state.hp", min_val=0, max_val=_MAX_IMPORT_VITAL)

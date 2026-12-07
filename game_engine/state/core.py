@@ -1322,6 +1322,72 @@ def apply_outcome(
                         if isinstance(session, dict):
                             session["current_day"] = _new_rday
                             session["current_minute"] = _new_rmin
+                        if _r_td > 0 or _new_rday != _rc_day or _new_rmin != _rc_min:
+                            from mechanics.world.calendar import (
+                                detect_calendar_and_weather_transitions,
+                                is_scene_sheltered_or_indoor,
+                                normalize_season_length,
+                                resolve_calendar_date,
+                                resolve_current_weather,
+                            )
+                            from mechanics.world.locations.realms.summary import build_session_realm_summary
+
+                            _r_nid = str(
+                                _pc_ops.get("rescue_node_id")
+                                or (session.get("current_node_id") if isinstance(session, dict) else "")
+                                or ""
+                            ).strip()
+                            _r_loc = str(
+                                _pc_ops.get("rescue_location")
+                                or (session.get("current_location") if isinstance(session, dict) else "")
+                                or ""
+                            )
+                            _r_node = db.get_world_node(int(session_id), _r_nid) if _r_nid else None
+                            _r_realm_sum = build_session_realm_summary(int(session_id), _r_nid)
+                            _r_curr_r = _r_realm_sum.get("current_realm") or {}
+                            _r_realm_id = str(_r_curr_r.get("realm_id") or "")
+                            _r_ts_raw = _r_curr_r.get("time_scale", 1.0)
+                            try:
+                                _r_stasis = float(1.0 if _r_ts_raw is None else _r_ts_raw) <= 0.0
+                            except (TypeError, ValueError):
+                                _r_stasis = False
+                            _r_slen = normalize_season_length(
+                                session.get("season_length") if isinstance(session, dict) else 14
+                            )
+                            _r_cal_state = (
+                                session.get("calendar_state")
+                                if isinstance(session, dict) and isinstance(session.get("calendar_state"), dict)
+                                else (session.get("calendar_state_json") if isinstance(session, dict) else None)
+                            )
+                            _r_cal_date = resolve_calendar_date(
+                                _new_rday, season_length=_r_slen, calendar_state=_r_cal_state
+                            )
+                            _r_indoor = is_scene_sheltered_or_indoor(
+                                session if isinstance(session, dict) else None,
+                                current_node=_r_node if isinstance(_r_node, dict) else None,
+                                location=_r_loc,
+                                realm_id=_r_realm_id,
+                            )
+                            _r_weather = resolve_current_weather(
+                                int(session_id),
+                                _new_rday,
+                                _new_rmin,
+                                season_length=_r_slen,
+                                calendar_state=_r_cal_state,
+                                scenario_key=_pc_scen_key,
+                                realm_id=_r_realm_id,
+                                is_temporal_stasis=_r_stasis,
+                                is_indoor=_r_indoor,
+                            )
+                            _r_trans = detect_calendar_and_weather_transitions(
+                                _r_cal_date, _r_weather, _r_cal_state
+                            )
+                            if isinstance(_r_trans.get("next_last_observed"), dict):
+                                outcome["_pending_calendar_last_observed"] = dict(_r_trans["next_last_observed"])
+                            if isinstance(_r_trans.get("arrival_toast"), dict):
+                                outcome["_pending_season_arrival_toast"] = dict(_r_trans["arrival_toast"])
+                            if _r_trans.get("llm_transition_cue"):
+                                outcome["_calendar_transition_cue"] = str(_r_trans["llm_transition_cue"]).strip()
                     if _pc_ops.get("rescue_node_id") and _pc_ops.get("rescue_location"):
                         rescue_upd: dict[str, Any] = {
                             "current_node_id": str(_pc_ops["rescue_node_id"]),

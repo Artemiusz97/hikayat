@@ -2025,6 +2025,11 @@ async def _resolve_action_inner(
         _epoch_to_save = outcome.pop("_prompt_epoch", None) if isinstance(outcome, dict) else None
         _pending_cal_obs = outcome.pop("_pending_calendar_last_observed", None) if isinstance(outcome, dict) else None
         _pending_toast_raw = outcome.pop("_pending_season_arrival_toast", None) if isinstance(outcome, dict) else None
+        _cal_transition_cue_snap = (
+            str(outcome.pop("_calendar_transition_cue", "") or "").strip()
+            if isinstance(outcome, dict)
+            else ""
+        )
         _season_toast_holder[0] = dict(_pending_toast_raw) if isinstance(_pending_toast_raw, dict) else None
 
         if isinstance(f_sess, dict):
@@ -2062,6 +2067,8 @@ async def _resolve_action_inner(
             "dead_enemies": outcome.get("dead_enemies", []),
             "time_info": outcome.get("_time_info", {}),
             "sleep_info": outcome.get("_sleep_info"),
+            "calendar_transition_cue": _cal_transition_cue_snap,
+            "season_arrival_toast": dict(_season_toast_holder[0]) if isinstance(_season_toast_holder[0], dict) else None,
             "quest_updates": outcome.get("quest_updates", []),
             "relationship_updates": outcome.get("relationship_updates", []),
             "social_feedback_pills": list(outcome.get("social_feedback_pills") or []),
@@ -2336,6 +2343,7 @@ async def _resolve_action_inner(
                 recovered_response.levels_gained = levels_gained
                 recovered_response.xp_by_user = xp_by_user
                 recovered_response.levels_by_user = levels_by_user
+                recovered_response.season_arrival_toast = _season_toast_holder[0]
                 return recovered_response
             except asyncio.CancelledError:
                 if not retry_committed:
