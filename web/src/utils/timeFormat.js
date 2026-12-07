@@ -81,61 +81,84 @@ export const formatClockTime = (totalMinutes, clockFormat = '24h') => {
   return `${String(hours).padStart(2, '0')}:${mm}`;
 };
 
-export const getTimeOfDayPhaseInfo = (totalMinutes, t = null) => {
+export const SEASONAL_JS_PHASE_BOUNDS = Object.freeze({
+  spring: Object.freeze([300, 420, 660, 840, 1020, 1200]),
+  summer: Object.freeze([270, 390, 660, 840, 1110, 1260]),
+  autumn: Object.freeze([330, 450, 660, 840, 990, 1140]),
+  winter: Object.freeze([390, 480, 660, 840, 930, 1080]),
+});
+
+export const SEASONAL_SUN_MINUTES = Object.freeze({
+  spring: Object.freeze({ sunrise: 360, sunset: 1110 }),
+  summer: Object.freeze({ sunrise: 315, sunset: 1200 }),
+  autumn: Object.freeze({ sunrise: 390, sunset: 1065 }),
+  winter: Object.freeze({ sunrise: 435, sunset: 1005 }),
+});
+
+export const getTimeOfDayPhaseInfo = (totalMinutes, t = null, season = 'spring') => {
   const norm = normalizeMinute(totalMinutes);
   const tr = (k, def) => (typeof t === 'function' ? t(k, def) : def);
+  const seasonKey = String(season || 'spring').trim().toLowerCase();
+  const [midnightEnd, dawnEnd, morningEnd, noonEnd, afternoonEnd, duskEnd] =
+    SEASONAL_JS_PHASE_BOUNDS[seasonKey] || SEASONAL_JS_PHASE_BOUNDS.spring;
 
-  if (norm < 300) {
+  if (norm < midnightEnd) {
     return {
       key: 'midnight',
       label: tr('timeskip.phase_midnight', 'Midnight'),
       Icon: MoonStar,
       colorClass: 'text-indigo-300',
+      badgeClass: 'bg-indigo-400/15 ring-1 ring-indigo-400/30',
       emoji: '🌌',
     };
   }
-  if (norm < 420) {
+  if (norm < dawnEnd) {
     return {
       key: 'dawn',
       label: tr('timeskip.phase_dawn', 'Dawn'),
       Icon: Sunrise,
       colorClass: 'text-amber-300',
+      badgeClass: 'bg-amber-400/15 ring-1 ring-amber-400/30',
       emoji: '🌅',
     };
   }
-  if (norm < 660) {
+  if (norm < morningEnd) {
     return {
       key: 'morning',
       label: tr('timeskip.phase_morning', 'Morning'),
       Icon: CloudSun,
-      colorClass: 'text-yellow-300',
+      colorClass: 'text-amber-400',
+      badgeClass: 'bg-amber-400/15 ring-1 ring-amber-400/35',
       emoji: '🌤️',
     };
   }
-  if (norm < 840) {
+  if (norm < noonEnd) {
     return {
       key: 'noon',
       label: tr('timeskip.phase_noon', 'Noon'),
       Icon: Sun,
       colorClass: 'text-amber-400',
+      badgeClass: 'bg-amber-400/20 ring-1 ring-amber-400/35',
       emoji: '☀️',
     };
   }
-  if (norm < 1020) {
+  if (norm < afternoonEnd) {
     return {
       key: 'afternoon',
       label: tr('timeskip.phase_afternoon', 'Afternoon'),
       Icon: SunMedium,
-      colorClass: 'text-amber-200',
+      colorClass: 'text-amber-300',
+      badgeClass: 'bg-amber-400/15 ring-1 ring-amber-400/30',
       emoji: '☀️',
     };
   }
-  if (norm < 1200) {
+  if (norm < duskEnd) {
     return {
       key: 'dusk',
       label: tr('timeskip.phase_dusk', 'Dusk'),
       Icon: Sunset,
       colorClass: 'text-orange-400',
+      badgeClass: 'bg-orange-400/15 ring-1 ring-orange-400/35',
       emoji: '🌇',
     };
   }
@@ -144,6 +167,7 @@ export const getTimeOfDayPhaseInfo = (totalMinutes, t = null) => {
     label: tr('timeskip.phase_night', 'Night'),
     Icon: Moon,
     colorClass: 'text-indigo-300',
+    badgeClass: 'bg-indigo-400/15 ring-1 ring-indigo-400/30',
     emoji: '🌙',
   };
 };

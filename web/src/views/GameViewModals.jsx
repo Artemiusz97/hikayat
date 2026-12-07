@@ -11,6 +11,8 @@ const SettingsModal = lazy(() => import('../components/Modals/SettingsModal'));
 const WorldMapModal = lazy(() => import('../components/Modals/WorldMapModal'));
 const TurnHistoryModal = lazy(() => import('../components/Modals/TurnHistoryModal'));
 const TimeSkipModal = lazy(() => import('../components/Modals/TimeSkipModal'));
+const CalendarModal = lazy(() => import('../components/Modals/CalendarModal'));
+const WeatherForecastModal = lazy(() => import('../components/Modals/WeatherForecastModal'));
 const QuickBeltPopover = lazy(() => import('../components/Modals/QuickBeltPopover'));
 const GiveGiftModal = lazy(() => import('../components/Modals/GiveGiftModal'));
 const ExamineModal = lazy(() => import('../components/Modals/ExamineModal'));
@@ -88,6 +90,11 @@ const GameViewModals = ({
   setContractsModalOpen,
   timeSkipModalOpen,
   setTimeSkipModalOpen,
+  calendarModalOpen = false,
+  setCalendarModalOpen = null,
+  weatherModalOpen = false,
+  setWeatherModalOpen = null,
+  clockFormat = '24h',
   endSessionConfirmOpen,
   setEndSessionConfirmOpen,
   endingSessionBusy,
@@ -363,6 +370,34 @@ const GameViewModals = ({
           phoneHook={phone}
           onAction={handleAction}
           processing={processingTurn}
+        />
+      </LazyMount>
+
+      {/* Four-Season Almanac & Calendar Modal */}
+      <LazyMount open={calendarModalOpen}>
+        <CalendarModal
+          isOpen={calendarModalOpen}
+          onClose={() => setCalendarModalOpen?.(false)}
+          session={session}
+          userId={user?.user_id}
+          clockFormat={clockFormat}
+          onSwitchToWeather={() => {
+            setCalendarModalOpen?.(false);
+            setWeatherModalOpen?.(true);
+          }}
+        />
+      </LazyMount>
+
+      {/* Weather & 7-Day Forecast Modal */}
+      <LazyMount open={weatherModalOpen}>
+        <WeatherForecastModal
+          isOpen={weatherModalOpen}
+          onClose={() => setWeatherModalOpen?.(false)}
+          session={session}
+          onSwitchToCalendar={() => {
+            setWeatherModalOpen?.(false);
+            setCalendarModalOpen?.(true);
+          }}
         />
       </LazyMount>
 

@@ -173,6 +173,14 @@ export function useGameHotkeys({
           e.preventDefault();
           cfg.onToggleHistory?.();
           break;
+        case 'k':
+          e.preventDefault();
+          cfg.onOpenCalendar?.();
+          break;
+        case 'w':
+          e.preventDefault();
+          cfg.onOpenWeather?.();
+          break;
         case 'f':
           e.preventDefault();
           cfg.onToggleZenFocus?.();

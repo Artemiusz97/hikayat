@@ -1,4 +1,4 @@
-import { Compass, Map, MapPin, Smartphone, WifiOff } from 'lucide-react';
+import { Compass, Map, Smartphone, WifiOff } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { MotionButton } from '../components/Common/MotionPrimitives';
 import {
@@ -6,6 +6,15 @@ import {
   getDayOfWeekLabel,
   getTimeOfDayPhaseInfo,
 } from '../utils/timeFormat';
+import {
+  formatSeasonDate,
+  formatWeatherLabel,
+  formatWeatherTemp,
+  getSeasonMeta,
+  getWeatherIconMeta,
+  isSessionTemporalStasis,
+  resolveClientCalendarDate,
+} from '../utils/calendarFormat';
 
 const GameTopLeftControls = ({
   compact = false,
@@ -25,16 +34,27 @@ const GameTopLeftControls = ({
   onToggleUtility,
   onToggleWorldMap,
   onOpenTimeSkip,
+  onOpenCalendar = null,
+  onOpenWeather = null,
 }) => {
   const { t } = useTranslation();
 
-  const locationLabel = (() => {
-    const raw = session?.current_location || '';
-    const parts = String(raw)
-      .split(/\s*(?:->|→|➔|>|›|»|\|)\s*/)
-      .filter(Boolean);
-    return parts[parts.length - 1] || session?.scene_title || 'Hikayat';
-  })();
+  const calendarDate = resolveClientCalendarDate(session);
+  const seasonMeta = getSeasonMeta(calendarDate.season);
+  const SeasonIcon = seasonMeta.Icon;
+  const seasonDateFull = formatSeasonDate(calendarDate, t);
+  const seasonDateShort = formatSeasonDate(calendarDate, t, { short: true });
+  const isStasis = isSessionTemporalStasis(session);
+
+  const activeWeather = session?.weather?.active || {
+    archetype: 'clear',
+    feel_band: 'mild',
+  };
+  const weatherMeta = getWeatherIconMeta(activeWeather);
+  const WeatherIcon = weatherMeta.Icon;
+  const weatherFull = formatWeatherLabel(activeWeather, t);
+  const weatherShort = formatWeatherLabel(activeWeather, t, { short: true });
+  const weatherTemp = formatWeatherTemp(activeWeather, t);
 
   const currentDay = Number(session?.current_day || 1);
   const currentMinute =
@@ -52,7 +72,7 @@ const GameTopLeftControls = ({
   const dayLabel = getDayOfWeekLabel(currentDay, t);
   const shortDayLabel = getDayOfWeekLabel(currentDay, t, { short: true });
   const formattedClock = formatClockTime(currentMinute, clockFormat);
-  const timePhase = getTimeOfDayPhaseInfo(currentMinute, t);
+  const timePhase = getTimeOfDayPhaseInfo(currentMinute, t, calendarDate.season);
   const TimePhaseIcon = timePhase.Icon;
   const turnLabel = t('scene.turn_counter', {
     count: turnCount,
@@ -65,10 +85,6 @@ const GameTopLeftControls = ({
   const dayCountLabel = t('scene.day_counter', {
     count: currentDay,
     defaultValue: `Day ${currentDay}`,
-  });
-  const shortDayCountLabel = t('scene.day_counter_short', {
-    count: currentDay,
-    defaultValue: `D${currentDay}`,
   });
 
   const realmHud = session?.realm_hud;
@@ -167,45 +183,124 @@ const GameTopLeftControls = ({
       </MotionButton>
 
       <MotionButton
-        onClick={onToggleWorldMap}
-        title={session?.current_location || locationLabel}
-        className={`hk-acrylic-pill min-h-10 h-auto py-1.5 px-3.5 inline-flex items-center gap-2 text-left min-w-0 ${
-          compact ? 'flex-1 min-w-[5.5rem]' : 'max-w-[clamp(10rem,13vw,22rem)]'
-        }`}
+        onClick={onOpenTimeSkip}
+        disabled={processingTurn || inCombat}
+        data-testid="hud-clock-pill"
+        title={
+          inCombat
+            ? `${dayLabel} • ${formattedClock} (${timePhase.label}) • ${seasonDateFull} (${dayCountLabel}) • ${turnLabel} — ${t('actions.cannot_rest_combat', 'Cannot rest during combat')}`
+            : `${dayLabel} • ${formattedClock} (${timePhase.label}) • ${seasonDateFull} (${dayCountLabel}) • ${turnLabel} — ${t('actions.open_chronos', 'Skip time or rest')}`
+        }
+        className={`hk-acrylic-pill min-h-10 h-auto ${
+          compact ? 'px-3 py-1.5 gap-2' : 'px-4 sm:px-5 py-1.5 gap-2.5'
+        } inline-flex items-center shrink-0 disabled:opacity-75`}
       >
-        <MapPin size={14} className="text-fantasy-accent shrink-0" />
-        <div className="min-w-0 flex-1 flex flex-col">
-          <span className="text-xs font-semibold text-gray-100 truncate">
-            {locationLabel}
-          </span>
-        </div>
+        <span
+          aria-hidden="true"
+          className={`inline-grid place-items-center shrink-0 rounded-full ${
+            compact ? 'w-6 h-6' : 'w-7 h-7'
+          } ${timePhase.badgeClass}`}
+        >
+          <TimePhaseIcon
+            size={compact ? 16 : 19}
+            strokeWidth={2.15}
+            className={timePhase.colorClass}
+            aria-hidden="true"
+          />
+        </span>
+        <span
+          className={`inline-flex items-center ${
+            compact ? 'gap-1.5 text-[11px]' : 'gap-2 text-xs'
+          } font-semibold text-gray-100 tabular-nums whitespace-nowrap`}
+        >
+          <span>{compact ? shortDayLabel : dayLabel}</span>
+          <span aria-hidden="true" className="opacity-45">•</span>
+          <span>{formattedClock}</span>
+          <span aria-hidden="true" className="opacity-45">•</span>
+          <span>{compact ? shortTurnLabel : turnLabel}</span>
+        </span>
       </MotionButton>
 
       <MotionButton
-        onClick={onOpenTimeSkip}
-        disabled={processingTurn || inCombat}
-        title={
-          inCombat
-            ? `${dayLabel} • ${formattedClock} (${timePhase.label}) • ${dayCountLabel} • ${turnLabel} — ${t('actions.cannot_rest_combat', 'Cannot rest during combat')}`
-            : `${dayLabel} • ${formattedClock} (${timePhase.label}) • ${dayCountLabel} • ${turnLabel} — ${t('actions.open_chronos', 'Skip time or rest')}`
+        type="button"
+        onClick={onOpenCalendar}
+        data-testid="hud-calendar-pill"
+        aria-label={
+          isStasis
+            ? `${seasonDateFull} — ${t('calendar.stasis_pill_hint', 'Temporal Stasis')} — ${t('calendar.open_calendar', 'Open Almanac & Calendar')}`
+            : `${seasonDateFull} (${dayCountLabel}) — ${t('calendar.open_calendar', 'Open Almanac & Calendar')}`
         }
-        className={`hk-acrylic-pill min-h-10 h-auto py-1.5 ${
-          compact ? 'px-2.5' : 'px-3.5'
-        } inline-flex items-center gap-1.5 shrink-0 disabled:opacity-75`}
+        title={`${seasonDateFull} (${dayCountLabel})${isStasis ? ` • ${t('calendar.stasis_pill_hint', 'Temporal Stasis')}` : ''} — ${t('calendar.open_calendar', 'Open Almanac & Calendar')}`}
+        className={`hk-acrylic-pill min-h-10 h-auto ${
+          compact ? 'px-2.5 py-1.5 gap-1.5' : 'px-3.5 py-1.5 gap-2'
+        } inline-flex items-center shrink-0 hover:text-fantasy-accent`}
       >
-        <TimePhaseIcon
-          size={14}
-          className={`${timePhase.colorClass} shrink-0`}
-          aria-hidden="true"
-        />
         <span
-          className={`${
-            compact ? 'text-[11px]' : 'text-xs'
+          aria-hidden="true"
+          className={`inline-grid place-items-center shrink-0 rounded-full ${
+            compact ? 'w-6 h-6' : 'w-7 h-7'
+          } ${seasonMeta.badgeClass}`}
+        >
+          <SeasonIcon
+            size={compact ? 14 : 16}
+            strokeWidth={2.1}
+            className={seasonMeta.colorClass}
+            aria-hidden="true"
+          />
+        </span>
+        <span
+          className={`inline-flex items-center ${
+            compact ? 'gap-1 text-[11px]' : 'gap-1.5 text-xs'
           } font-semibold text-gray-100 tabular-nums whitespace-nowrap`}
         >
-          {compact
-            ? `${shortDayLabel} • ${formattedClock} • ${shortDayCountLabel} • ${shortTurnLabel}`
-            : `${dayLabel} • ${formattedClock} • ${dayCountLabel} • ${turnLabel}`}
+          <span>{compact ? seasonDateShort : seasonDateFull}</span>
+          {isStasis && (
+            <span
+              data-testid="hud-calendar-stasis-badge"
+              aria-hidden="true"
+              className="text-[11px]"
+            >
+              ⏳
+            </span>
+          )}
+        </span>
+      </MotionButton>
+
+      <MotionButton
+        type="button"
+        onClick={onOpenWeather}
+        data-testid="hud-weather-pill"
+        aria-label={`${weatherFull}${weatherTemp ? `, ${weatherTemp}` : ''} — ${t('weather.open_weather', 'Open Weather Forecast')}`}
+        title={`${weatherFull}${weatherTemp ? ` • ${weatherTemp}` : ''} — ${t('weather.open_weather', 'Open Weather Forecast')}`}
+        className={`hk-acrylic-pill min-h-10 h-auto ${
+          compact ? 'px-2.5 py-1.5 gap-1.5' : 'px-3.5 py-1.5 gap-2'
+        } inline-flex items-center shrink-0 hover:text-fantasy-accent`}
+      >
+        <span
+          aria-hidden="true"
+          className={`inline-grid place-items-center shrink-0 rounded-full ${
+            compact ? 'w-6 h-6' : 'w-7 h-7'
+          } ${weatherMeta.badgeClass}`}
+        >
+          <WeatherIcon
+            size={compact ? 14 : 16}
+            strokeWidth={2.1}
+            className={weatherMeta.colorClass}
+            aria-hidden="true"
+          />
+        </span>
+        <span
+          className={`inline-flex items-center ${
+            compact ? 'gap-1 text-[11px]' : 'gap-1.5 text-xs'
+          } font-semibold text-gray-100 whitespace-nowrap`}
+        >
+          <span>{compact ? weatherShort : weatherFull}</span>
+          {!compact && weatherTemp && (
+            <>
+              <span aria-hidden="true" className="opacity-45">•</span>
+              <span className="tabular-nums text-gray-200">{weatherTemp}</span>
+            </>
+          )}
         </span>
       </MotionButton>
 

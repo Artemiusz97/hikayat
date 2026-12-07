@@ -51,6 +51,8 @@ const SettingsInterfaceTab = ({
     refreshCustomFonts,
     ambientSceneBackdrop,
     setAmbientSceneBackdrop,
+    weatherAmbientParticles,
+    setWeatherAmbientParticles,
     rollRevealAnimation,
     setRollRevealAnimation,
     proseEntityLinks,
@@ -243,6 +245,29 @@ const SettingsInterfaceTab = ({
             aria-label={t('settings.ambient_backdrop', 'Ambient Scene Backdrop')}
             onClick={() => setAmbientSceneBackdrop(!ambientSceneBackdrop)}
             className={`hk-toggle ${ambientSceneBackdrop ? 'is-on' : ''} disabled:cursor-not-allowed`}
+          />
+        </div>
+
+        {/* Ambient Weather Particles Toggle */}
+        <div className="flex items-center justify-between gap-4 pt-1">
+          <div className="min-w-0">
+            <span className="text-xs font-semibold text-gray-200 block">
+              {t('settings.weather_particles_title', 'Ambient Weather Particles')}
+            </span>
+            <span className="text-[11px] text-gray-400 block">
+              {t(
+                'settings.weather_particles_desc',
+                'Show subtle falling rain, snow, mist, or sakura drifting gently behind the story surface.'
+              )}
+            </span>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={weatherAmbientParticles}
+            aria-label={t('settings.weather_particles_title', 'Ambient Weather Particles')}
+            onClick={() => setWeatherAmbientParticles(!weatherAmbientParticles)}
+            className={`hk-toggle ${weatherAmbientParticles ? 'is-on' : ''}`}
           />
         </div>
 

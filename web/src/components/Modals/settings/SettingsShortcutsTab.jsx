@@ -61,6 +61,14 @@ export const ShortcutsReferenceGrid = ({
           keys: ['H'],
           label: t('hotkeys.history', 'Open Turn History'),
         },
+        {
+          keys: ['K'],
+          label: t('hotkeys.calendar', 'Open Almanac & Calendar'),
+        },
+        {
+          keys: ['W'],
+          label: t('hotkeys.weather', 'Open Weather Forecast'),
+        },
       ],
     },
     {

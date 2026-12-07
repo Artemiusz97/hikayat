@@ -7,11 +7,12 @@ import {
   resolveTimeOfDayPhase,
 } from '../../theme/backgrounds';
 import { useUiPreferences } from '../../theme/UiPreferencesProvider';
+import WeatherParticlesOverlay from './WeatherParticlesOverlay';
 
 const CROSSFADE_EASE = [0.22, 1, 0.36, 1];
 
 const ScenarioBackdrop = ({ session = null, isMenu = false }) => {
-  const { ambientSceneBackdrop, illustratedBackdrops } = useUiPreferences();
+  const { ambientSceneBackdrop, illustratedBackdrops, weatherAmbientParticles } = useUiPreferences();
 
   const backdropId = resolveScenarioBackdrop(isMenu ? null : session);
   const nextUrl = BACKGROUND_URLS[backdropId] || BACKGROUND_URLS.menu;
@@ -61,7 +62,11 @@ const ScenarioBackdrop = ({ session = null, isMenu = false }) => {
 
   const timePhase = isMenu
     ? 'neutral'
-    : resolveTimeOfDayPhase(session?.formatted_time, session?.current_minute);
+    : resolveTimeOfDayPhase(
+        session?.formatted_time,
+        session?.current_minute,
+        session?.calendar?.season
+      );
   const timeGrade = TIME_OF_DAY_GRADES[timePhase];
 
   const showPrevious =
@@ -132,6 +137,10 @@ const ScenarioBackdrop = ({ session = null, isMenu = false }) => {
           className="absolute inset-0 transition-opacity duration-700"
           style={{ background: timeGrade }}
         />
+      )}
+
+      {!isMenu && weatherAmbientParticles && (
+        <WeatherParticlesOverlay session={session} enabled={weatherAmbientParticles} />
       )}
 
       <div className="hk-theme-atmosphere absolute inset-0" />

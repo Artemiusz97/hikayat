@@ -150,6 +150,7 @@ const SettingsModal = ({
             settings={settings}
             saving={saving}
             updateSettings={updateSettings}
+            onSessionUpdated={onSessionUpdated}
             onImageModeSaved={onImageModeSaved}
           />
         )}

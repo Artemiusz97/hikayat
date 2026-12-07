@@ -12,7 +12,8 @@ export const useSettings = (userId) => {
     show_enemy_hp: 1,
     show_enemy_intent: 1,
     image_gen_enabled: 0,
-    language: 'en'
+    language: 'en',
+    season_length: 14
   });
   const settingsRef = useRef(settings);
   settingsRef.current = settings;

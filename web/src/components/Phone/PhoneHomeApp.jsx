@@ -1,6 +1,16 @@
 import { Camera, MessageSquare, ShieldAlert, Sparkles } from 'lucide-react';
+import {
+  formatSeasonDate,
+  formatWeatherLabel,
+  getWeatherIconMeta,
+} from '../../utils/calendarFormat';
 
 const DOCK_APP_IDS = ['dms', 'photos', 'feed', 'settings'];
+
+const hasVisibleBadge = (badge) =>
+  badge !== null &&
+  badge !== undefined &&
+  (typeof badge === 'number' ? badge > 0 : String(badge).trim() !== '');
 
 const PhoneHomeApp = ({
   displayTime,
@@ -90,13 +100,31 @@ const PhoneHomeApp = ({
           <span className="truncate max-w-[200px]">
             {session?.scenario_display_name || session?.scenario || 'Connected OS'}
           </span>
-          {(session?.current_day ?? session?.day) && (
+          {(session?.calendar?.season && session?.calendar?.day_of_season != null) ? (
             <span className="font-mono tabular-nums">
-              • Day {session?.current_day ?? session?.day}
+              • {formatSeasonDate(session.calendar, t, { short: true })}
             </span>
+          ) : (
+            (session?.current_day ?? session?.day) && (
+              <span className="font-mono tabular-nums">
+                • Day {session?.current_day ?? session?.day}
+              </span>
+            )
           )}
-          {session?.time_of_day && (
-            <span className="hk-phone-home-accent font-semibold">• {session.time_of_day}</span>
+          {session?.weather?.active ? (() => {
+            const wMeta = getWeatherIconMeta(session.weather.active);
+            const WIcon = wMeta.Icon;
+            return (
+              <span className="inline-flex items-center gap-1 hk-phone-home-accent font-semibold">
+                <span>•</span>
+                <WIcon size={11} className={`${wMeta.colorClass} shrink-0`} aria-hidden="true" />
+                <span>{formatWeatherLabel(session.weather.active, t, { short: true })}</span>
+              </span>
+            );
+          })() : (
+            session?.time_of_day && (
+              <span className="hk-phone-home-accent font-semibold">• {session.time_of_day}</span>
+            )
           )}
         </span>
       </div>
@@ -176,7 +204,7 @@ const PhoneHomeApp = ({
                   className={`w-14 h-14 rounded-2xl bg-gradient-to-br ${app.gradient} flex items-center justify-center shadow-lg shadow-black/50 group-hover:shadow-pink-500/25 group-hover:scale-105 transition-all relative border border-white/25`}
                 >
                   <Icon size={25} className="drop-shadow-md hk-phone-icon-glyph" />
-                  {app.badge !== null && app.badge > 0 && (
+                  {hasVisibleBadge(app.badge) && (
                     <span
                       className={`absolute -top-1.5 -right-1.5 min-w-5 h-5 px-1 rounded-full ${app.badgeColor} hk-phone-icon-glyph text-[10px] font-bold tabular-nums flex items-center justify-center border-2 border-white/80 shadow-md`}
                     >
@@ -215,7 +243,7 @@ const PhoneHomeApp = ({
                     className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${app.gradient} flex items-center justify-center shadow-md shadow-black/45 group-hover:scale-105 transition-all relative border border-white/25`}
                   >
                     <Icon size={22} className="drop-shadow-md hk-phone-icon-glyph" />
-                    {app.badge !== null && app.badge > 0 && (
+                    {hasVisibleBadge(app.badge) && (
                       <span
                         className={`absolute -top-1.5 -right-1.5 min-w-4 h-4 px-1 rounded-full ${app.badgeColor} hk-phone-icon-glyph text-[9px] font-bold tabular-nums flex items-center justify-center border border-white/80 shadow`}
                       >

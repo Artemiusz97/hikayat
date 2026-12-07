@@ -2,6 +2,8 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   Bookmark,
   BookOpen,
+  CalendarDays,
+  CloudSun,
   Compass,
   Eye,
   Focus,
@@ -91,6 +93,8 @@ const CommandPaletteModal = ({
   onOpenInventory,
   onOpenCodex,
   onOpenQuests,
+  onOpenCalendar,
+  onOpenWeather,
   onOpenTimeSkip,
   onOpenSettings,
   onOpenHotkeys,
@@ -351,6 +355,24 @@ const CommandPaletteModal = ({
         keywords: ['quests', 'journal', 'bounties', 'objectives', 'caseboard'],
         onRun: () => onOpenQuests?.(),
       },
+      {
+        id: 'nav-calendar',
+        title: t('palette.open_calendar', 'Calendar & Almanac'),
+        subtitle: t('palette.open_calendar_sub', 'View seasons, holidays & daily events'),
+        shortcut: 'K',
+        icon: CalendarDays,
+        keywords: ['calendar', 'almanac', 'season', 'spring', 'summer', 'autumn', 'winter', 'date', 'year'],
+        onRun: () => onOpenCalendar?.(),
+      },
+      {
+        id: 'nav-weather',
+        title: t('palette.open_weather', 'Weather Forecast'),
+        subtitle: t('palette.open_weather_sub', "Current sky, today's periods & 7-day outlook"),
+        shortcut: 'W',
+        icon: CloudSun,
+        keywords: ['weather', 'forecast', 'rain', 'snow', 'storm', 'sun', 'climate'],
+        onRun: () => onOpenWeather?.(),
+      },
       ...(!inCombat
         ? [
             {
@@ -595,6 +617,8 @@ const CommandPaletteModal = ({
     onOpenInventory,
     onOpenCodex,
     onOpenQuests,
+    onOpenCalendar,
+    onOpenWeather,
     onOpenTimeSkip,
     onOpenSettings,
     onOpenHotkeys,

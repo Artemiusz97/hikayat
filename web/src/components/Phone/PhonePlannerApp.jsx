@@ -1,6 +1,11 @@
 import { Calendar, MapPin } from 'lucide-react';
 import { formatCleanLocation } from '../../utils/locationFormat';
 import { formatClockTime, getDayOfWeekLabel } from '../../utils/timeFormat';
+import {
+  formatSeasonDate,
+  offsetCalendarDate,
+  resolveClientCalendarDate,
+} from '../../utils/calendarFormat';
 
 const PhonePlannerApp = ({
   branding,
@@ -27,7 +32,10 @@ const PhonePlannerApp = ({
               {branding.planner_app_name || 'Planner & Agenda'}
             </h3>
             <p className="text-[10px] text-neutral-400 font-mono">
-              {getDayOfWeekLabel(session?.current_day || 1, t)} • In-Game Timeline
+              {session?.calendar?.season && session?.calendar?.day_of_season != null
+                ? `${getDayOfWeekLabel(session?.current_day || 1, t)} · ${formatSeasonDate(session.calendar, t, { short: true })}`
+                : getDayOfWeekLabel(session?.current_day || 1, t)}{' '}
+              • In-Game Timeline
             </p>
           </div>
         </div>
@@ -104,17 +112,27 @@ const PhonePlannerApp = ({
               startMinVal !== undefined &&
               startMinVal !== null &&
               Number.isFinite(Number(startMinVal));
+            const schedDayLabel = (() => {
+              const sDay = appt.scheduled_day || 1;
+              if (session?.calendar?.season && session?.calendar?.day_of_season != null) {
+                const offset = Number(sDay) - Number(session?.current_day || 1);
+                const baseCal = resolveClientCalendarDate(session);
+                const targetCal = offsetCalendarDate(baseCal, offset);
+                return formatSeasonDate(targetCal, t, { short: true });
+              }
+              return `Day ${sDay}`;
+            })();
             const timeWindowLabel = hasNumericWindow
-              ? `Day ${appt.scheduled_day || 1} • ${formatClockTime(startMinVal, clockFormat)}${
+              ? `${schedDayLabel} • ${formatClockTime(startMinVal, clockFormat)}${
                   endMinVal !== undefined && endMinVal !== null && Number.isFinite(Number(endMinVal))
                     ? `–${formatClockTime(endMinVal, clockFormat)}`
                     : ''
                 }`
               : appt.time_window_label ||
                 (isRendezvous
-                  ? `Day ${appt.scheduled_day || 1}`
+                  ? schedDayLabel
                   : appt.scheduled_day
-                    ? `Day ${appt.scheduled_day}`
+                    ? schedDayLabel
                     : 'Open Obligation');
 
             return (

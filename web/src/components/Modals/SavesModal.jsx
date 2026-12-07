@@ -27,6 +27,7 @@ import { useOptionalUiPreferences } from '../../theme/UiPreferencesProvider';
 import { AcrylicModal, MotionButton } from '../Common/MotionPrimitives';
 import ConfirmDialog from '../Common/ConfirmDialog';
 import { formatSaveDate } from '../../utils/timeFormat';
+import { formatSeasonDate, getSeasonMeta } from '../../utils/calendarFormat';
 import {
   buildChronicleEpubFilename,
   buildPortableSaveFilename,
@@ -874,13 +875,39 @@ const SavesModal = ({
                       </span>
                     )}
                     {(slot.current_day != null || slot.formatted_time) && (
-                      <span className="px-1.5 py-0.5 rounded bg-gray-500/15 border border-fantasy-border/40 text-gray-300 font-mono">
-                        {t('scene.day_counter', {
-                          count: slot.current_day || 1,
-                          defaultValue: `Day ${slot.current_day || 1}`,
-                        })}
-                        {slot.formatted_time ? ` · ${slot.formatted_time}` : ''}
-                      </span>
+                      slot.saved_season && slot.saved_season_day != null ? (() => {
+                        const sMeta = getSeasonMeta(slot.saved_season);
+                        const SIcon = sMeta.Icon;
+                        const slotDate = formatSeasonDate(
+                          {
+                            year: slot.saved_year || 1,
+                            season: slot.saved_season,
+                            day_of_season: slot.saved_season_day,
+                          },
+                          t,
+                          { short: false, includeYear: true }
+                        );
+                        return (
+                          <span
+                            data-testid="save-slot-season-chip"
+                            className={`px-1.5 py-0.5 rounded border inline-flex items-center gap-1 font-mono ${sMeta.surfaceClass} ${sMeta.borderClass} ${sMeta.accentTextClass}`}
+                          >
+                            <SIcon size={10} className={sMeta.colorClass} aria-hidden="true" />
+                            <span>
+                              {slotDate}
+                              {slot.formatted_time ? ` · ${slot.formatted_time}` : ''}
+                            </span>
+                          </span>
+                        );
+                      })() : (
+                        <span className="px-1.5 py-0.5 rounded bg-gray-500/15 border border-fantasy-border/40 text-gray-300 font-mono">
+                          {t('scene.day_counter', {
+                            count: slot.current_day || 1,
+                            defaultValue: `Day ${slot.current_day || 1}`,
+                          })}
+                          {slot.formatted_time ? ` · ${slot.formatted_time}` : ''}
+                        </span>
+                      )
                     )}
                     {slot.hp != null && (
                       <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-950/50 border border-red-700/40 text-red-200 font-mono">

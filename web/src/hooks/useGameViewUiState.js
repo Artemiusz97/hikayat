@@ -34,6 +34,8 @@ export function useGameViewUiState({
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState('preferences');
   const [timeSkipModalOpen, setTimeSkipModalOpen] = useState(false);
+  const [calendarModalOpen, setCalendarModalOpen] = useState(false);
+  const [weatherModalOpen, setWeatherModalOpen] = useState(false);
   const [quickBeltModalOpen, setQuickBeltModalOpen] = useState(false);
   const [giveGiftModalOpen, setGiveGiftModalOpen] = useState(false);
   const [examineModalOpen, setExamineModalOpen] = useState(false);
@@ -398,6 +400,8 @@ export function useGameViewUiState({
       giveGiftModalOpen ||
       contractsModalOpen ||
       timeSkipModalOpen ||
+      calendarModalOpen ||
+      weatherModalOpen ||
       commandPaletteOpen ||
       hotkeysModalOpen
   );
@@ -436,6 +440,10 @@ export function useGameViewUiState({
     openSettings,
     timeSkipModalOpen,
     setTimeSkipModalOpen,
+    calendarModalOpen,
+    setCalendarModalOpen,
+    weatherModalOpen,
+    setWeatherModalOpen,
     quickBeltModalOpen,
     setQuickBeltModalOpen,
     giveGiftModalOpen,

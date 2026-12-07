@@ -20,6 +20,8 @@ import {
   Sliders,
   User,
   Users,
+  Volume2,
+  VolumeX,
   X,
   Zap,
 } from 'lucide-react';
@@ -78,6 +80,7 @@ import { saveOfflineChronicle } from '../utils/offlineChronicleStore';
 import { sendBackgroundNotification } from '../utils/webNotifications';
 import { isAnomalousScenarioKey, isCoopSession, isValidSessionId } from '../utils/session';
 import { resolveSceneNpcProfile } from '../utils/npcProfile';
+import { formatSeasonLabel, getSeasonMeta } from '../utils/calendarFormat';
 import GameTopLeftControls from './GameTopLeftControls';
 import GameLeftDrawerContent from './GameLeftDrawerContent';
 import GameHeaderBar from './GameHeaderBar';
@@ -160,6 +163,9 @@ const GameView = ({
   } = useUiPreferences();
 
   const [phoneToasts, setPhoneToasts] = useState([]);
+  const [seasonArrivalToast, setSeasonArrivalToast] = useState(null);
+  const seasonToastSeenRef = useRef(new Set());
+  const seasonToastTimerRef = useRef(null);
   const [speechState, setSpeechState] = useState(() => getSpeechState());
   const actionPanelRef = useRef(null);
   const [lastSeenChatCount, setLastSeenChatCount] = useState(
@@ -510,8 +516,45 @@ const GameView = ({
     return () => {
       for (const id of timers.values()) clearTimeout(id);
       timers.clear();
+      if (seasonToastTimerRef.current) clearTimeout(seasonToastTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    const sid = session?.id ?? session?.session_id;
+    const rawToast = session?.calendar?.arrival_toast || session?.season_arrival_toast;
+    if (!sid || !rawToast) {
+      if (!sid) setSeasonArrivalToast(null);
+      return;
+    }
+    const seasonKey =
+      (typeof rawToast === 'object' ? rawToast.season : null) ||
+      session?.calendar?.season ||
+      'spring';
+    const yearNum =
+      (typeof rawToast === 'object' ? rawToast.year : null) ||
+      session?.calendar?.year ||
+      1;
+    const toastKey = `${sid}:${yearNum}:${seasonKey}`;
+    if (seasonToastSeenRef.current.has(toastKey)) return;
+    seasonToastSeenRef.current.add(toastKey);
+    setSeasonArrivalToast({
+      id: toastKey,
+      season: seasonKey,
+      year: yearNum,
+    });
+    if (seasonToastTimerRef.current) clearTimeout(seasonToastTimerRef.current);
+    seasonToastTimerRef.current = setTimeout(() => {
+      setSeasonArrivalToast((cur) => (cur?.id === toastKey ? null : cur));
+    }, 7000);
+  }, [
+    session?.id,
+    session?.session_id,
+    session?.calendar?.arrival_toast,
+    session?.season_arrival_toast,
+    session?.calendar?.season,
+    session?.calendar?.year,
+  ]);
 
   const dismissPhoneToast = useCallback((toastId) => {
     setPhoneToasts((prev) => prev.filter((item) => item.id !== toastId));
@@ -870,6 +913,8 @@ const GameView = ({
     onToggleInventory: () => ui.openUtilityTabFromShortcut('inventory', { toggleIfActive: true }),
     onToggleCodex: () => ui.openUtilityTabFromShortcut('codex', { toggleIfActive: true }),
     onToggleHistory: () => ui.openHistoryAtTurn(),
+    onOpenCalendar: () => ui.setCalendarModalOpen(true),
+    onOpenWeather: () => ui.setWeatherModalOpen(true),
     onToggleZenFocus: ui.handleToggleZenFocus,
     onToggleHotkeysHelp: () => ui.openSettings('shortcuts'),
   });
@@ -917,6 +962,21 @@ const GameView = ({
       active: Boolean(hud.zenFocus),
       onClick: ui.handleToggleZenFocus,
       hidden: !isDesktop,
+    },
+    {
+      id: 'audio_toggle',
+      testId: 'audio-mute-toggle',
+      label: sfxEnabled
+        ? t('audio.menu_sfx_on', 'Sound Effects: ON')
+        : t('audio.menu_sfx_off', 'Sound Effects: OFF'),
+      title: sfxEnabled
+        ? t('audio.mute_btn', 'Mute Sound Effects')
+        : t('audio.unmute_btn', 'Unmute Sound Effects'),
+      icon: sfxEnabled ? Volume2 : VolumeX,
+      active: Boolean(sfxEnabled),
+      checked: Boolean(sfxEnabled),
+      keepOpen: true,
+      onClick: toggleSfxEnabled,
     },
     {
       id: 'settings',
@@ -1055,6 +1115,8 @@ const GameView = ({
     onOpenTimeSkip: () => {
       if (!turnActions.turnBusy && !inCombat) ui.setTimeSkipModalOpen(true);
     },
+    onOpenCalendar: () => ui.setCalendarModalOpen(true),
+    onOpenWeather: () => ui.setWeatherModalOpen(true),
   };
 
   const renderDockedPhoneContent = () => (
@@ -1359,8 +1421,6 @@ const GameView = ({
                 isPhoneDockedMode={ui.isPhoneDockedMode}
                 rightRailTab={ui.rightRailTab}
                 setRightRailTab={ui.setRightRailTab}
-                sfxEnabled={sfxEnabled}
-                toggleSfxEnabled={toggleSfxEnabled}
                 menuItems={menuItems}
                 menuHeaderSlot={menuHeaderSlot}
                 topLeftControlsProps={topLeftControlsProps}
@@ -1410,8 +1470,6 @@ const GameView = ({
         >
           <GameHeaderBar
             variant="mobile"
-            sfxEnabled={sfxEnabled}
-            toggleSfxEnabled={toggleSfxEnabled}
             menuItems={menuItems}
             menuHeaderSlot={menuHeaderSlot}
             topLeftControlsProps={topLeftControlsProps}
@@ -1483,9 +1541,10 @@ const GameView = ({
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
                   transition={{ duration: reducedMotion ? 0.12 : 0.2, ease: EASE_OUT }}
-                  className="fixed inset-0 z-50 flex hk-modal-backdrop-blur p-2 sm:p-3"
+                  className="fixed inset-0 z-50 flex p-2 sm:p-3"
                   onClick={() => setHudField('leftPanel', null)}
                 >
+                  <div aria-hidden="true" className="fixed inset-0 hk-modal-backdrop-blur pointer-events-none" />
                   <motion.div
                     role="dialog"
                     aria-modal="true"
@@ -1521,9 +1580,10 @@ const GameView = ({
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
                   transition={{ duration: reducedMotion ? 0.12 : 0.2, ease: EASE_OUT }}
-                  className="fixed inset-0 z-50 flex items-end justify-center hk-modal-backdrop-blur sm:p-4"
+                  className="fixed inset-0 z-50 flex items-end justify-center sm:p-4"
                   onClick={() => ui.setMobileSheet(null)}
                 >
+                  <div aria-hidden="true" className="fixed inset-0 hk-modal-backdrop-blur pointer-events-none" />
                   <motion.div
                     role="dialog"
                     aria-modal="true"
@@ -1699,6 +1759,11 @@ const GameView = ({
         setContractsModalOpen={ui.setContractsModalOpen}
         timeSkipModalOpen={ui.timeSkipModalOpen}
         setTimeSkipModalOpen={ui.setTimeSkipModalOpen}
+        calendarModalOpen={ui.calendarModalOpen}
+        setCalendarModalOpen={ui.setCalendarModalOpen}
+        weatherModalOpen={ui.weatherModalOpen}
+        setWeatherModalOpen={ui.setWeatherModalOpen}
+        clockFormat={clockFormat}
         endSessionConfirmOpen={turnActions.endSessionConfirmOpen}
         setEndSessionConfirmOpen={turnActions.setEndSessionConfirmOpen}
         endingSessionBusy={turnActions.endingSessionBusy}
@@ -1745,6 +1810,8 @@ const GameView = ({
           onOpenTimeSkip: () => {
             if (!turnActions.turnBusy && !inCombat) ui.setTimeSkipModalOpen(true);
           },
+          onOpenCalendar: () => ui.setCalendarModalOpen(true),
+          onOpenWeather: () => ui.setWeatherModalOpen(true),
           onOpenSettings: () => ui.openSettings('preferences'),
           onOpenHotkeys: () => ui.openSettings('shortcuts'),
           onInspectNpc: ui.handleInspectNpcFromPalette,
@@ -1777,6 +1844,64 @@ const GameView = ({
           onToggleAudioMute: toggleSfxEnabled,
         }}
       />
+
+      <AnimatePresence>
+        {seasonArrivalToast &&
+          (() => {
+            const meta = getSeasonMeta(seasonArrivalToast.season);
+            const ToastSeasonIcon = meta.Icon;
+            const seasonName = formatSeasonLabel(seasonArrivalToast.season, t);
+            return (
+              <motion.div
+                key={seasonArrivalToast.id}
+                data-testid="season-arrival-toast"
+                role="status"
+                aria-live="polite"
+                initial={reducedMotion ? { opacity: 1 } : { opacity: 0, y: 16, scale: 0.97 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.97 }}
+                transition={SPRING_PANEL}
+                className={`fixed bottom-5 right-4 sm:right-6 z-40 max-w-xs rounded-2xl border shadow-2xl px-3.5 py-3 flex items-start gap-2.5 bg-fantasy-panel/95 backdrop-blur-md ${meta.borderClass}`}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSeasonArrivalToast(null);
+                    ui.setCalendarModalOpen(true);
+                  }}
+                  className="flex items-start gap-2.5 text-left min-w-0 flex-1"
+                >
+                  <span className={`w-8 h-8 rounded-xl grid place-items-center shrink-0 ${meta.badgeClass}`}>
+                    <ToastSeasonIcon size={16} className={meta.colorClass} aria-hidden="true" />
+                  </span>
+                  <span className="min-w-0 space-y-0.5 block">
+                    <span className="block text-xs font-rpg font-bold text-gray-100">
+                      {t('calendar.arrival_toast_title', {
+                        season: seasonName,
+                        defaultValue: `${seasonName} Arrives`,
+                      })}
+                    </span>
+                    <span className="block text-[11px] text-gray-300 leading-snug">
+                      {t('calendar.arrival_toast_body', {
+                        season: seasonName,
+                        year: seasonArrivalToast.year,
+                        defaultValue: `The season turns to ${seasonName} (Year ${seasonArrivalToast.year}).`,
+                      })}
+                    </span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSeasonArrivalToast(null)}
+                  aria-label={t('common.close', 'Close')}
+                  className="p-1 rounded-lg text-gray-400 hover:text-white hover:bg-gray-500/15 shrink-0"
+                >
+                  <X size={14} aria-hidden="true" />
+                </button>
+              </motion.div>
+            );
+          })()}
+      </AnimatePresence>
 
       <PhoneNotificationToast
         toasts={phoneToasts}
