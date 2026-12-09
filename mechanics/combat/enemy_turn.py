@@ -18,7 +18,7 @@ from mechanics.items.equipment import parse_equipment_metadata
 from mechanics.combat.attributes import calculate_combat_attributes
 from mechanics.stealth import is_actor_combat_vanished
 
-from .formulas import calculate_tactical_damage, try_inflict_status
+from .formulas import calculate_tactical_damage, is_combat_target_wet, try_inflict_status
 from .loadouts import is_mundane_combat_scenario
 from .status_effects import apply_status_effect, get_status_stat_modifiers, normalize_status_effect
 from .targeting import arm_boss_telegraph, populate_enemy_hud_telemetry, resolve_threat_target
@@ -191,6 +191,12 @@ def resolve_enemy_combat_phase(ctx: Dict[str, Any]) -> None:
     equip_cache_by_uid: Dict[int, Dict[str, Any]] = (
         {int(k): v for k, v in raw_preloaded_eq.items() if k is not None}
         if isinstance(raw_preloaded_eq, dict)
+        else {}
+    )
+    raw_preloaded_inv = session.get("_preloaded_inventory_by_uid") if isinstance(session, dict) else None
+    inv_cache_by_uid: Dict[int, List[Any]] = (
+        {int(k): list(v or ()) for k, v in raw_preloaded_inv.items() if k is not None}
+        if isinstance(raw_preloaded_inv, dict)
         else {}
     )
 
@@ -422,6 +428,13 @@ def resolve_enemy_combat_phase(ctx: Dict[str, Any]) -> None:
         has_optics = any(t in enemy_atk_attrs.get("tags", []) for t in ("precision", "optics", "hud", "smart_link"))
         optics_bonus = 5 if has_optics else 0
         base_hit = 50 + (enemy_atk_attrs.get("acc", 66) - (target_attrs.get("eva", 11) - optics_bonus))
+        seasonal_cmods = ctx.get("seasonal_combat_modifiers") or {}
+        ranged_per_delta = int(seasonal_cmods.get("ranged_per_delta") or 0) if isinstance(seasonal_cmods, dict) else 0
+        if ranged_per_delta < 0 and (
+            "ranged" in [str(x).lower() for x in (enemy_weapon.get("attack_types") or ())]
+            or "ranged" in str(enemy.get("archetype") or "").lower()
+        ):
+            base_hit += ranged_per_delta * 4
         if t_user_id == acting_user_id and action.get("tier") in ("fail", "failure", "crit_fail"):
             base_hit += 25
         e_crit_roll_max = 10
@@ -443,6 +456,42 @@ def resolve_enemy_combat_phase(ctx: Dict[str, Any]) -> None:
         roll = random.randint(1, 100)
         e_tier = "crit_success" if roll <= e_crit_roll_max else ("success" if roll <= hit_chance else "fail")
 
+        t_inv: Any = ()
+        t_has_explicit_wet = False
+        if isinstance(chosen_target, dict):
+            t_inv = chosen_target.get("inventory") or chosen_target.get("inventory_items") or ()
+            t_has_explicit_wet = "is_wet" in chosen_target
+            if (
+                not t_inv
+                and t_uid_int
+                and isinstance(seasonal_cmods, dict)
+                and seasonal_cmods.get("is_active")
+                and seasonal_cmods.get("weather_applies_wet")
+            ):
+                if t_uid_int not in inv_cache_by_uid:
+                    inv_cache_by_uid[t_uid_int] = list(
+                        db.call_with_supported_kwargs(
+                            db.get_inventory,
+                            t_uid_int,
+                            char=chosen_target,
+                            session_id=session.get("id") if isinstance(session, dict) else None,
+                        )
+                        or ()
+                    )
+                t_inv = inv_cache_by_uid[t_uid_int]
+        wet_target_obj: Dict[str, Any] = (
+            {
+                "name": target_name,
+                "equipped": t_equipped,
+                "inventory": t_inv,
+                "status_effects": chosen_target.get("status_effects", []),
+            }
+            if isinstance(chosen_target, dict)
+            else {"name": target_name}
+        )
+        if t_has_explicit_wet and isinstance(chosen_target, dict):
+            wet_target_obj["is_wet"] = chosen_target["is_wet"]
+        target_wet_flag = is_combat_target_wet(wet_target_obj, ctx)
         e_res = calculate_tactical_damage(
             attacker_attrs=enemy_atk_attrs,
             defender_attrs=target_attrs,
@@ -452,6 +501,8 @@ def resolve_enemy_combat_phase(ctx: Dict[str, Any]) -> None:
             attacker_level=enemy.get("level") or 1,
             defender_max_hp=target_max_hp,
             is_enemy_attacker=True,
+            seasonal_combat_mods=seasonal_cmods,
+            target_is_wet=target_wet_flag,
         )
         e_dmg = e_res["damage"]
 

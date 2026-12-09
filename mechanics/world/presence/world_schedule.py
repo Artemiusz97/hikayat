@@ -35,7 +35,7 @@ with deep support for High School scenarios:
      `isekai`, and `fantasy`, plus automatic fallback for any future genre/scenario.
 """
 from __future__ import annotations
-from typing import Dict, Any, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 
 # Canonical scenario schedule profiles for all current and future genres
@@ -428,12 +428,215 @@ def is_campus_node_or_location(
     return False
 
 
+def resolve_calendar_schedule_overrides(
+    scen_key: str = "fantasy",
+    current_day: int = 1,
+    current_minute: int = 480,
+    session: Optional[Dict[str, Any]] = None,
+    session_id: int = 0,
+    *,
+    is_adult_ahs_override: Optional[bool] = None,
+    graph_view: Any = None,
+    nodes_by_id: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Resolve active calendar schedule overrides including post-midnight festival extensions."""
+    from mechanics.world.calendar import (
+        normalize_season_length,
+        parse_calendar_state,
+        resolve_calendar_date,
+        resolve_festivals_for_date,
+    )
+
+    safe_day = max(1, int(current_day or 1))
+    safe_min = int(0 if current_minute is None else current_minute) % 1440
+
+    sess_obj: Dict[str, Any] = dict(session) if isinstance(session, dict) else {}
+    if not sess_obj and session_id:
+        try:
+            import db as _ws_db
+            sess_obj = _ws_db.get_session_meta(int(session_id)) or {}
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            sess_obj = {}
+
+    is_ahs = False
+    is_adult_ahs = False
+    try:
+        from content import scenario_data as _ws_sd
+        is_ahs = bool(_ws_sd.is_anomalous_high_school_scenario(scen_key))
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        is_ahs = ("anomalous_high_school" in str(scen_key or "").lower())
+
+    if is_ahs:
+        if is_adult_ahs_override is not None:
+            is_adult_ahs = bool(is_adult_ahs_override)
+        elif sess_obj or session_id:
+            try:
+                from mechanics.characters.rosters.origin_mode import is_adult_ahs_operative_fail_closed
+                is_adult_ahs = bool(
+                    is_adult_ahs_operative_fail_closed(sess_obj or None, session_id=int(session_id or 0), scen_key=scen_key)
+                )
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception:
+                is_adult_ahs = False
+
+    is_stasis = bool(sess_obj.get("is_temporal_stasis"))
+    if not is_stasis:
+        try:
+            from mechanics.system.calendar_context import _detect_session_stasis
+            is_stasis = bool(_detect_session_stasis(sess_obj))
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            is_stasis = False
+    eff_sid = int(session_id or sess_obj.get("id") or 0)
+    curr_nid = str(sess_obj.get("current_node_id") or "").strip()
+    if not is_stasis and eff_sid and curr_nid:
+        try:
+            from mechanics.world.calendar import SPIRIT_REALM_ID
+            rh = sess_obj.get("realm_hud")
+            rh_resolved = False
+            if isinstance(rh, Mapping) and (rh.get("realm_id") is not None or rh.get("time_scale") is not None):
+                rh_rid = str(rh.get("realm_id") or "").strip()
+                rh_ts = rh.get("time_scale", 1.0)
+                if rh_rid == SPIRIT_REALM_ID or (rh_ts is not None and float(rh_ts) <= 0.0):
+                    is_stasis = True
+                rh_resolved = True
+            if not rh_resolved:
+                from mechanics.world.locations.realms.hierarchy import (
+                    get_node_realm,
+                    get_node_realm_in_memory,
+                    get_realm_rules,
+                )
+                eff_nodes_map: Optional[Mapping[str, Any]] = (
+                    nodes_by_id
+                    if isinstance(nodes_by_id, Mapping)
+                    else (
+                        getattr(graph_view, "nodes_by_id", None)
+                        if graph_view is not None and isinstance(getattr(graph_view, "nodes_by_id", None), Mapping)
+                        else None
+                    )
+                )
+                realm_node = (
+                    get_node_realm_in_memory(curr_nid, eff_nodes_map)
+                    if eff_nodes_map is not None
+                    else get_node_realm(eff_sid, curr_nid)
+                )
+                if isinstance(realm_node, Mapping):
+                    r_nid = str(realm_node.get("node_id") or "").strip()
+                    r_rules = get_realm_rules(realm_node)
+                    r_ts = r_rules.get("time_scale", 1.0)
+                    if r_nid == SPIRIT_REALM_ID or (r_ts is not None and float(r_ts) <= 0.0):
+                        is_stasis = True
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            pass
+    if is_stasis:
+        return {
+            "is_adult_ahs": is_adult_ahs,
+            "is_temporal_stasis": True,
+            "suspend_school_classes": False,
+            "unlock_campus_weekend": False,
+            "commercial_close_minute": None,
+            "curfew_minute": None,
+            "extended_hours_until_minute": 0,
+            "extended_hours_active_now": False,
+            "extended_commercial_open_now": False,
+            "extended_curfew_lifted_now": False,
+            "post_midnight_extended": False,
+            "festival_titles": [],
+        }
+
+    slen = normalize_season_length(sess_obj.get("season_length"))
+    cal_state = parse_calendar_state(
+        sess_obj.get("calendar_state")
+        if isinstance(sess_obj.get("calendar_state"), dict)
+        else sess_obj.get("calendar_state_json")
+    )
+
+    today_date = resolve_calendar_date(safe_day, season_length=slen, calendar_state=cal_state)
+    today_bundle = resolve_festivals_for_date(today_date, scen_key, is_adult_ahs=is_adult_ahs)
+    today_ovr = dict(today_bundle.get("schedule_overrides") or {})
+
+    suspend_school_classes = bool(today_ovr.get("suspend_school_classes")) and not is_adult_ahs
+    unlock_campus_weekend = bool(today_ovr.get("unlock_campus_weekend"))
+    comm_close_ovr = int(today_ovr["commercial_close_minute"]) if today_ovr.get("commercial_close_minute") is not None else None
+    curfew_ovr = int(today_ovr["curfew_minute"]) if today_ovr.get("curfew_minute") is not None else None
+    ext_until_min = int(today_ovr["extended_hours_until_minute"]) if today_ovr.get("extended_hours_until_minute") is not None else 0
+
+    same_day_extended = bool(
+        (ext_until_min > 0 or (comm_close_ovr is not None and comm_close_ovr > 1320) or (curfew_ovr is not None and curfew_ovr > 1200))
+    )
+    extended_commercial_open_now = bool(
+        safe_min >= 1320 and (ext_until_min > 0 or (comm_close_ovr is not None and comm_close_ovr > 1320))
+    )
+    extended_curfew_lifted_now = bool(
+        safe_min >= 1200 and (ext_until_min > 0 or (curfew_ovr is not None and curfew_ovr > 1200))
+    )
+    extended_hours_active_now = bool(
+        safe_min >= 1200 and same_day_extended
+    )
+    post_midnight_extended = False
+
+    festival_titles: List[str] = [
+        str(ev.get("title") or "").strip()
+        for ev in (today_bundle.get("all_events") or ())
+        if isinstance(ev, dict) and not ev.get("is_masked_omen") and str(ev.get("title") or "").strip()
+    ]
+
+    if safe_day > 1 and safe_min < 240:
+        yest_date = resolve_calendar_date(safe_day - 1, season_length=slen, calendar_state=cal_state)
+        yest_bundle = resolve_festivals_for_date(yest_date, scen_key, is_adult_ahs=is_adult_ahs)
+        yest_ovr = dict(yest_bundle.get("schedule_overrides") or {})
+        yest_ext = int(yest_ovr.get("extended_hours_until_minute") or 0)
+        yest_comm = int(yest_ovr.get("commercial_close_minute") or 0)
+        yest_curfew = int(yest_ovr.get("curfew_minute") or 0)
+        eff_yest_until = yest_ext if yest_ext > 0 else max(0, max(yest_comm, yest_curfew) - 1440)
+        if eff_yest_until > 0 and safe_min < eff_yest_until:
+            post_midnight_extended = True
+            extended_hours_active_now = True
+            if yest_ext > 0 or yest_comm > 1440:
+                extended_commercial_open_now = True
+                comm_close_ovr = max(comm_close_ovr or 0, yest_comm or (1440 + eff_yest_until))
+            if yest_ext > 0 or yest_curfew > 1440:
+                extended_curfew_lifted_now = True
+                curfew_ovr = max(curfew_ovr or 0, yest_curfew or (1440 + eff_yest_until))
+            ext_until_min = max(ext_until_min, eff_yest_until)
+            for yev in (yest_bundle.get("all_events") or ()):
+                if isinstance(yev, dict) and not yev.get("is_masked_omen") and str(yev.get("title") or "").strip():
+                    yt = str(yev["title"]).strip()
+                    if yt not in festival_titles:
+                        festival_titles.append(yt)
+
+    return {
+        "is_adult_ahs": is_adult_ahs,
+        "suspend_school_classes": suspend_school_classes,
+        "unlock_campus_weekend": unlock_campus_weekend,
+        "commercial_close_minute": comm_close_ovr,
+        "curfew_minute": curfew_ovr,
+        "extended_hours_until_minute": ext_until_min,
+        "extended_hours_active_now": extended_hours_active_now,
+        "extended_commercial_open_now": extended_commercial_open_now,
+        "extended_curfew_lifted_now": extended_curfew_lifted_now,
+        "post_midnight_extended": post_midnight_extended,
+        "festival_titles": festival_titles,
+    }
+
+
 def get_world_schedule_state(
     scen_key: str = "fantasy",
     current_day: int = 1,
     current_minute: int = 480,
     session: Optional[Dict[str, Any]] = None,
     session_id: int = 0,
+    *,
+    graph_view: Any = None,
+    nodes_by_id: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Computes the active World Schedule state for any scenario, day, and minute.
@@ -444,28 +647,62 @@ def get_world_schedule_state(
     profile = get_scenario_schedule_profile(scen_key)
     genre_family = profile["genre_family"]
 
-    is_ahs = False
-    is_adult_ahs = False
+    cal_ovr = resolve_calendar_schedule_overrides(
+        scen_key=scen_key,
+        current_day=current_day,
+        current_minute=safe_min,
+        session=session,
+        session_id=session_id,
+        graph_view=graph_view,
+        nodes_by_id=nodes_by_id,
+    )
+    is_adult_ahs = bool(cal_ovr["is_adult_ahs"])
     try:
         from content import scenario_data as _ws_sd
         is_ahs = bool(_ws_sd.is_anomalous_high_school_scenario(scen_key))
     except Exception:
         is_ahs = ("anomalous_high_school" in str(scen_key or "").lower())
-    if is_ahs and (session is not None or session_id):
-        try:
-            from mechanics.characters.rosters.origin_mode import is_adult_ahs_operative_fail_closed
-            is_adult_ahs = bool(is_adult_ahs_operative_fail_closed(session, session_id=session_id, scen_key=scen_key))
-        except Exception:
-            is_adult_ahs = False
     if is_ahs and is_adult_ahs:
         genre_family = "urban_fantasy"
 
     comm_open = int(profile.get("commercial_open_min", 480))
     comm_close = int(profile.get("commercial_close_min", 1320))
-    commercial_venues_open = (comm_open <= safe_min < comm_close) if comm_open < comm_close else True
+    if cal_ovr.get("commercial_close_minute") is not None and not cal_ovr.get("post_midnight_extended"):
+        comm_close = max(comm_close, int(cal_ovr["commercial_close_minute"]))
+    commercial_venues_open = bool(
+        cal_ovr.get("extended_commercial_open_now")
+        or ((comm_open <= safe_min < comm_close) if comm_open < comm_close else True)
+    )
+    fest_title_str = ", ".join(cal_ovr.get("festival_titles") or [])
 
     if genre_family == "high_school":
-        if not weekend:
+        if not weekend and cal_ovr.get("suspend_school_classes") and 420 <= safe_min < 1200:
+            period_key = "school_break_daytime"
+            period_label = "School Break / Holiday (Classes Suspended 07:00–20:00)"
+            school_open = False
+            school_status = "school_break"
+            can_leave_campus = True
+            is_trespassing = False
+            holiday_ctx = f" ({fest_title_str})" if fest_title_str else ""
+            narrative_directive = (
+                f"School classes are suspended today for the seasonal break/holiday{holiday_ctx}! "
+                "Students have no class lockdown and are free to stay off-campus, visit commercial/festival districts, "
+                "or enjoy sports grounds and club rooms (academic classrooms and dining hall are closed)."
+            )
+        elif weekend and cal_ovr.get("unlock_campus_weekend") and 420 <= safe_min < 1200:
+            period_key = "weekend_campus_festival"
+            period_label = "Weekend Campus Festival (Public Visitor Access 07:00–20:00)"
+            school_open = True
+            school_status = "weekend_festival_open"
+            can_leave_campus = True
+            is_trespassing = False
+            holiday_ctx = f" for {fest_title_str}" if fest_title_str else ""
+            narrative_directive = (
+                f"Academy campus gates are OPEN to students and public visitors{holiday_ctx} (07:00–20:00)! "
+                "The Main Academic Wing, Cafeteria, Courtyard, Auditorium, Sports Facilities, and Clubrooms are open "
+                "with festival stalls and booths (inner security/staff closets remain locked)."
+            )
+        elif not weekend:
             # MONDAY - FRIDAY
             if 420 <= safe_min < 480:
                 period_key = "school_arrival_prep"
@@ -519,6 +756,18 @@ def get_world_schedule_state(
                     "at sports facilities, while restricted rooms (School Rooftop, Chemical Storage Closet, "
                     "and Staff Room & School Infirmary after 17:00) are locked."
                 )
+            elif cal_ovr.get("extended_curfew_lifted_now"):
+                period_key = "festival_extended_night"
+                period_label = "Festival Extended Night Hours (Open until 01:00)"
+                school_open = True
+                school_status = "festival_extended_hours"
+                can_leave_campus = True
+                is_trespassing = False
+                holiday_ctx = f" for {fest_title_str}" if fest_title_str else ""
+                narrative_directive = (
+                    f"Late-night festival hours are extended until 01:00 AM{holiday_ctx}! "
+                    "Evening curfews are relaxed while festival crowds and open-air stalls stay lively past midnight."
+                )
             else:
                 # 20:00 - 07:00
                 period_key = "after_hours_restricted"
@@ -548,6 +797,18 @@ def get_world_schedule_state(
                     "is permitted until 20:00: Sports Facilities and Club HQs are open for weekend "
                     "sports training and club meetings, while most students roam the town freely."
                 )
+            elif cal_ovr.get("extended_curfew_lifted_now"):
+                period_key = "festival_extended_night"
+                period_label = "Festival Extended Night Hours (Open until 01:00)"
+                school_open = True
+                school_status = "festival_extended_hours"
+                can_leave_campus = True
+                is_trespassing = False
+                holiday_ctx = f" for {fest_title_str}" if fest_title_str else ""
+                narrative_directive = (
+                    f"Weekend festival night hours are extended until 01:00 AM{holiday_ctx}! "
+                    "Late-night curfews are lifted while celebrations and festival grounds remain open."
+                )
             else:
                 # 20:00 - 07:00 Weekend Night
                 period_key = "after_hours_restricted"
@@ -562,7 +823,12 @@ def get_world_schedule_state(
                     "(except the Abandoned Old Campus Building, which remains unlocked 24/7)."
                 )
 
-        if is_ahs:
+        if cal_ovr.get("extended_commercial_open_now"):
+            comm_status_note = (
+                "Festival Late-Night Extension active: commercial shops, food stalls, cafés, "
+                "and night-market vendors remain OPEN past midnight until 01:00 AM!"
+            )
+        elif is_ahs:
             if safe_min >= 1320 or safe_min < 480:
                 metro_note = (
                     "Metropolitan retail shops are closed (22:00–08:00), while 24/7 Agency HQ divisions, "
@@ -607,6 +873,7 @@ def get_world_schedule_state(
             "commercial_status_note": comm_status_note,
             "wake_minute": profile["wake_minute"],
             "sleep_minute": profile["sleep_minute"],
+            "calendar_schedule_overrides": cal_ovr,
             "narrative_directive": f"{narrative_directive} {comm_status_note}",
         }
 
@@ -615,11 +882,12 @@ def get_world_schedule_state(
         period_key = "weekend_daytime" if weekend else "daytime_operations"
         period_label = "Weekend Daytime Activity" if weekend else "Standard Daytime Operations"
         if genre_family == "urban_fantasy":
-            ahs_campus_note = (
-                " (Academy classes/extracurriculars are active for students until 20:00.)"
-                if (is_ahs and is_adult_ahs)
-                else ""
-            )
+            if is_ahs and is_adult_ahs and weekend and cal_ovr.get("unlock_campus_weekend"):
+                ahs_campus_note = " (Academy campus grounds are open to public festival visitors today until 20:00.)"
+            elif is_ahs and is_adult_ahs:
+                ahs_campus_note = " (Academy classes/extracurriculars are active for students until 20:00.)"
+            else:
+                ahs_campus_note = ""
             narrative_directive = (
                 f"Metropolitan daytime operations are active ({'Weekend' if weekend else 'Weekday'}). "
                 f"{'Commercial districts, transit hubs, cafés, and agency headquarters are open (Theme Park operates normal family hours).' if commercial_venues_open else 'Early morning transit rush before commercial storefronts open at 08:00; 24/7 Agency HQ and convenience stores are active.'}"
@@ -631,15 +899,25 @@ def get_world_schedule_state(
                 f"{'Commercial venues and guild halls are open.' if commercial_venues_open else 'Early morning preparation before commercial venues open at 08:00.'}"
             )
     else:
-        period_key = "night_operations"
-        period_label = "Nighttime / After-Hours (20:00–07:00)"
+        period_key = "festival_extended_night" if cal_ovr.get("extended_commercial_open_now") else "night_operations"
+        period_label = (
+            "Festival Extended Night Hours (Open until 01:00)"
+            if cal_ovr.get("extended_commercial_open_now")
+            else "Nighttime / After-Hours (20:00–07:00)"
+        )
         if genre_family == "urban_fantasy":
             ahs_campus_note = (
                 " (Academy campus is locked down to students after 20:00, though adult Agency operatives retain clearance.)"
                 if (is_ahs and is_adult_ahs)
                 else ""
             )
-            if 1200 <= safe_min < 1320:
+            if cal_ovr.get("extended_commercial_open_now"):
+                narrative_directive = (
+                    f"Festival Late-Night Hours (open until 01:00 AM) are in effect{f' for {fest_title_str}' if fest_title_str else ''}. "
+                    "Commercial storefronts, cafés, night stalls, and festival venues remain OPEN past midnight until 01:00 AM!"
+                    + ahs_campus_note
+                )
+            elif 1200 <= safe_min < 1320:
                 closing_warn = (
                     " Theme Park loudspeakers broadcast final 22:00 closing announcements as staff usher late visitors toward the gates before the Anomalous Shift begins!"
                     if safe_min >= 1290
@@ -664,10 +942,16 @@ def get_world_schedule_state(
                     + ahs_campus_note
                 )
         else:
-            narrative_directive = (
-                "Nighttime hours are in effect. "
-                + ("24/7 neon nightlife and street markets remain active." if genre_family == "cyberpunk" else "Standard daytime shops are shuttered for the night (08:00–22:00 daily), while taverns, inns, and outdoor districts remain accessible.")
-            )
+            if cal_ovr.get("extended_commercial_open_now"):
+                narrative_directive = (
+                    f"Festival Late-Night Hours (open until 01:00 AM) are active{f' for {fest_title_str}' if fest_title_str else ''}: "
+                    "market stalls, shops, taverns, and lantern plazas stay open past midnight until 01:00 AM."
+                )
+            else:
+                narrative_directive = (
+                    "Nighttime hours are in effect. "
+                    + ("24/7 neon nightlife and street markets remain active." if genre_family == "cyberpunk" else "Standard daytime shops are shuttered for the night (08:00–22:00 daily), while taverns, inns, and outdoor districts remain accessible.")
+                )
 
     return {
         "genre_family": genre_family,
@@ -680,9 +964,14 @@ def get_world_schedule_state(
         "can_leave_campus": True,
         "is_trespassing_on_campus": False,
         "commercial_venues_open": commercial_venues_open,
-        "commercial_status_note": "Commercial venues open (08:00–22:00)." if commercial_venues_open else "Commercial venues closed (22:00–08:00).",
+        "commercial_status_note": (
+            "Commercial venues and festival stalls remain OPEN until 01:00 AM."
+            if cal_ovr.get("extended_commercial_open_now")
+            else ("Commercial venues open (08:00–22:00)." if commercial_venues_open else "Commercial venues closed (22:00–08:00).")
+        ),
         "wake_minute": profile["wake_minute"],
         "sleep_minute": profile["sleep_minute"],
+        "calendar_schedule_overrides": cal_ovr,
         "narrative_directive": narrative_directive,
     }
 
@@ -704,6 +993,9 @@ def evaluate_world_schedule_node_access(
     current_minute: int = 480,
     session_id: int = 0,
     session: Optional[Dict[str, Any]] = None,
+    *,
+    graph_view: Any = None,
+    nodes_by_id: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Evaluates dynamic world-schedule facility locks for a node at (current_day, current_minute).
@@ -730,6 +1022,15 @@ def evaluate_world_schedule_node_access(
     combined = f"{n_id} {n_name} {p_id} {p_name}"
 
     genre_family = resolve_genre_schedule_key(scen_key)
+    cal_ovr = resolve_calendar_schedule_overrides(
+        scen_key=scen_key,
+        current_day=current_day,
+        current_minute=safe_min,
+        session=session,
+        session_id=session_id,
+        graph_view=graph_view,
+        nodes_by_id=nodes_by_id,
+    )
 
     # 0. Special Rule: Theme Park & Amusement Resort (`zone_theme_park`) closes at 22:00 (10:00 PM)
     # and manifests its anomalous state from 22:00 (1320) until it reopens at 08:00 AM (480).
@@ -841,10 +1142,15 @@ def evaluate_world_schedule_node_access(
                 "reason_label": "Chinatown Night Market Closed (Open 18:00–03:00 Nightly)",
             }
 
-        # 3a-hs. Lantern Night Market & Bazaar (`loc_night_market`): strictly 18:00 (1080) to 22:00 (1320)
+        # 3a-hs. Lantern Night Market & Bazaar (`loc_night_market`): strictly 18:00 (1080) to 22:00 (1320), or 01:00 on festival nights
         if any(k in combined for k in ("loc_night_market", "lantern night market", "night market & bazaar")):
-            if 1080 <= safe_min < 1320:
-                return {"schedule_locked": False, "is_trespassing": False, "force_open": True, "badge_override": "Open (18:00–22:00)"}
+            if 1080 <= safe_min < 1320 or cal_ovr.get("extended_commercial_open_now"):
+                return {
+                    "schedule_locked": False,
+                    "is_trespassing": False,
+                    "force_open": True,
+                    "badge_override": "Open (Festival Hours until 01:00)" if cal_ovr.get("extended_commercial_open_now") else "Open (18:00–22:00)",
+                }
             return {
                 "schedule_locked": True,
                 "is_trespassing": False,
@@ -869,10 +1175,15 @@ def evaluate_world_schedule_node_access(
                 "reason_label": "Nightclub Closed (Open 18:00–02:00 Nightly)",
             }
 
-        # 3c. Velvet Curtain Adult Boutique (`loc_adult_store`): 12:00 (720) to 00:00 (1440)
+        # 3c. Velvet Curtain Adult Boutique (`loc_adult_store`): 12:00 (720) to 00:00 (1440), or 01:00 on festival nights
         if any(k in combined for k in ("loc_adult_store", "velvet curtain adult boutique")):
-            if 720 <= safe_min < 1440:
-                return {"schedule_locked": False, "is_trespassing": False, "force_open": True, "badge_override": "Open (12:00–00:00)"}
+            if 720 <= safe_min < 1440 or cal_ovr.get("extended_commercial_open_now"):
+                return {
+                    "schedule_locked": False,
+                    "is_trespassing": False,
+                    "force_open": True,
+                    "badge_override": "Open (Festival Hours until 01:00)" if cal_ovr.get("extended_commercial_open_now") else "Open (12:00–00:00)",
+                }
             return {
                 "schedule_locked": True,
                 "is_trespassing": False,
@@ -883,8 +1194,10 @@ def evaluate_world_schedule_node_access(
                 "reason_label": "Adult Boutique Closed (Open 12:00–00:00 Daily)",
             }
 
-        # 3d. Luxury Designer Boutique (`loc_brand_clothing_store`): 10:00 (600) to 22:00 (1320)
+        # 3d. Luxury Designer Boutique (`loc_brand_clothing_store`): 10:00 (600) to 22:00 (1320), or 01:00 on festival nights
         if any(k in combined for k in ("loc_brand_clothing_store", "luxury designer boutique")):
+            if cal_ovr.get("extended_commercial_open_now"):
+                return {"schedule_locked": False, "is_trespassing": False, "force_open": True, "badge_override": "Open (Festival Hours until 01:00)"}
             if 600 <= safe_min < 1320:
                 return {"schedule_locked": False, "is_trespassing": False, "force_open": False, "badge_override": "Open (10:00–22:00)"}
             return {
@@ -915,7 +1228,14 @@ def evaluate_world_schedule_node_access(
         if is_outdoor_street:
             return {"schedule_locked": False, "is_trespassing": False, "force_open": True, "badge_override": "Open (24/7)"}
 
-        # Standard commercial operating hours: 08:00 (480) to 22:00 (1320) every day
+        # Standard commercial operating hours: 08:00 (480) to 22:00 (1320), extended to 01:00 on festival nights
+        if cal_ovr.get("extended_commercial_open_now"):
+            return {
+                "schedule_locked": False,
+                "is_trespassing": False,
+                "force_open": True,
+                "badge_override": "Open (Festival Hours until 01:00)",
+            }
         profile = get_scenario_schedule_profile(scen_key)
         c_open = int(profile.get("commercial_open_min", 480))
         c_close = int(profile.get("commercial_close_min", 1320))
@@ -988,8 +1308,41 @@ def evaluate_world_schedule_node_access(
                     "reason_label": "Resonance Breach Entry (Active After-Hours Anomaly 20:00–06:00)",
                 }
 
+        _inner_restricted_markers = (
+            "chemical_closet",
+            "chemical storage",
+            "council_archives",
+            "archive files",
+            "soundproof_closet",
+            "loc_staff_room",
+            "staff room",
+            "teachers' staff",
+            "teacher's desk",
+            "print room",
+            "loc_rooftop",
+            "school rooftop",
+        )
+
         # 4a. After-Hours Campus Lockdown & Trespassing: 20:00 (1200) to 07:00 (420) every day
         if safe_min >= 1200 or safe_min < 420:
+            if cal_ovr.get("extended_curfew_lifted_now"):
+                if any(k in combined for k in _inner_restricted_markers):
+                    return {
+                        "schedule_locked": True,
+                        "is_trespassing": False,
+                        "force_open": False,
+                        "badge_override": "Locked (Restricted)",
+                        "curfew_label": "Restricted Faculty/Closet Room",
+                        "reason_code": "restricted",
+                        "reason_label": "Inner security and faculty rooms remain locked during festival hours.",
+                    }
+                return {
+                    "schedule_locked": False,
+                    "is_trespassing": False,
+                    "force_open": True,
+                    "clear_curfew": True,
+                    "badge_override": "Open (Festival Night until 01:00)",
+                }
             return {
                 "schedule_locked": True,
                 "is_trespassing": True,
@@ -1000,21 +1353,45 @@ def evaluate_world_schedule_node_access(
                 "reason_label": "After-Hours Campus Lockdown & Trespassing (20:00–07:00)",
             }
 
-        # 4b. Weekend Daytime (07:00–20:00 on Saturday & Sunday)
-        if weekend:
-            # Campus Dining Hall / Cafeteria is explicitly closed on weekends
+        # 4b. Weekend Daytime (07:00–20:00) OR School Break Weekday (suspend_school_classes)
+        is_break_weekday = (not weekend) and bool(cal_ovr.get("suspend_school_classes")) and not cal_ovr.get("unlock_campus_weekend")
+        if weekend or is_break_weekday:
+            if weekend and cal_ovr.get("unlock_campus_weekend"):
+                if any(k in combined for k in _inner_restricted_markers):
+                    return {
+                        "schedule_locked": True,
+                        "is_trespassing": False,
+                        "force_open": False,
+                        "badge_override": "Locked (Restricted)",
+                        "curfew_label": "Restricted Faculty/Closet Room",
+                        "reason_code": "restricted",
+                        "reason_label": "Inner security and faculty closets remain locked during Campus Festival.",
+                    }
+                return {
+                    "schedule_locked": False,
+                    "is_trespassing": False,
+                    "force_open": True,
+                    "clear_curfew": True,
+                    "badge_override": "Open (Campus Festival 07:00–20:00)",
+                }
+
+            # Campus Dining Hall / Cafeteria is explicitly closed on weekends & school breaks
             if n_id == "loc_cafeteria" or "dining hall" in n_name or "cafeteria" in n_name:
                 return {
                     "schedule_locked": True,
                     "is_trespassing": False,
                     "force_open": False,
-                    "badge_override": "Locked (Weekend)",
-                    "curfew_label": "Weekend Closure",
-                    "reason_code": "weekend_closed",
-                    "reason_label": "School Closed for Weekend (Only Sports Facilities & Club HQs Open)",
+                    "badge_override": "Locked (School Break)" if is_break_weekday else "Locked (Weekend)",
+                    "curfew_label": "School Break" if is_break_weekday else "Weekend Closure",
+                    "reason_code": "school_break_closed" if is_break_weekday else "weekend_closed",
+                    "reason_label": (
+                        "Classes Suspended for School Break (Sports Facilities & Club HQs Open)"
+                        if is_break_weekday
+                        else "School Closed for Weekend (Only Sports Facilities & Club HQs Open)"
+                    ),
                 }
 
-            # Open on weekends: Sports Facilities, Club HQs / Cultural Arts, Courtyard, Main Gates, and Discreet Sheds/Booths
+            # Open on weekends / school breaks: Sports Facilities, Club HQs / Cultural Arts, Courtyard, Main Gates, and Discreet Sheds/Booths
             weekend_open_markers = (
                 "zone_school_athletics", "zone_school_arts",
                 "bld_school_athletics", "bld_school_arts", "bld_school_commons",
@@ -1052,15 +1429,19 @@ def evaluate_world_schedule_node_access(
                 return {"schedule_locked": False, "is_trespassing": False, "force_open": False}
 
             # All other school facilities (Main Academic Wing: Classrooms, Infirmary, Library,
-            # Science Lab, Staff Room, Rooftop, Entrance Foyer, Hallways, and Cafeteria) are locked on weekends
+            # Science Lab, Staff Room, Rooftop, Entrance Foyer, Hallways, and Cafeteria) are locked on weekends / breaks
             return {
                 "schedule_locked": True,
                 "is_trespassing": False,
                 "force_open": False,
-                "badge_override": "Locked (Weekend)",
-                "curfew_label": "Weekend Closure",
-                "reason_code": "weekend_closed",
-                "reason_label": "School Closed for Weekend (Only Sports Facilities & Club HQs Open)",
+                "badge_override": "Locked (School Break)" if is_break_weekday else "Locked (Weekend)",
+                "curfew_label": "School Break" if is_break_weekday else "Weekend Closure",
+                "reason_code": "school_break_closed" if is_break_weekday else "weekend_closed",
+                "reason_label": (
+                    "Classes Suspended for School Break (Sports Facilities & Club HQs Open)"
+                    if is_break_weekday
+                    else "School Closed for Weekend (Only Sports Facilities & Club HQs Open)"
+                ),
             }
 
         # 4c. Weekday Extracurricular Period (15:00–20:00 on Monday–Friday)

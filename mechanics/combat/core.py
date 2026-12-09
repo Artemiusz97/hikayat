@@ -14,6 +14,7 @@ from .formulas import (
     calculate_tactical_damage,
     calculate_turn_damage,
     get_elemental_multiplier,
+    get_seasonal_weather_damage_mult,
     tick_status_timers,
     try_inflict_status,
 )
@@ -42,8 +43,10 @@ from .precompute import (
     COMBAT_CHOICE_SCHEMA,
     COMBAT_SYSTEM_PROMPT,
     get_combat_prompt_and_schema,
+    is_combat_target_wet,
     is_in_combat,
     precompute_combat_turn,
+    resolve_combat_seasonal_context,
 )
 from .player_spells import apply_status_with_boss_surge, resolve_player_spell_action
 from .player_turn import resolve_player_combat_phase
@@ -120,6 +123,8 @@ __all__ = [
     # Precompute & Reconcile Pipelines
     "precompute_combat_turn",
     "reconcile_combat_results",
+    "is_combat_target_wet",
+    "resolve_combat_seasonal_context",
     "resolve_player_combat_phase",
     "resolve_player_spell_action",
     "resolve_extra_player_actions",
@@ -155,6 +160,7 @@ __all__ = [
     "calculate_tactical_damage",
     "calculate_turn_damage",
     "get_elemental_multiplier",
+    "get_seasonal_weather_damage_mult",
     "tick_status_timers",
     "try_inflict_status",
     "is_sparring_monster",

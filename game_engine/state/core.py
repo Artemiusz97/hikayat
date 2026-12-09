@@ -1050,6 +1050,7 @@ def apply_outcome(
                             session_id,
                             int(t_op.get("delta_minutes", 0) or 0),
                             party_uids=t_uids,
+                            is_outdoor_travel=bool(t_op.get("is_outdoor_travel")),
                         )
                         outcome["_time_info"] = tm_info
                         _merge_time_fields_from_db(include_npcs=False, include_physical=False)
@@ -1327,9 +1328,9 @@ def apply_outcome(
                                 detect_calendar_and_weather_transitions,
                                 is_scene_sheltered_or_indoor,
                                 normalize_season_length,
-                                resolve_calendar_date,
                                 resolve_current_weather,
                             )
+                            from mechanics.system.calendar_context import resolve_session_festival_context
                             from mechanics.world.locations.realms.summary import build_session_realm_summary
 
                             _r_nid = str(
@@ -1359,9 +1360,6 @@ def apply_outcome(
                                 if isinstance(session, dict) and isinstance(session.get("calendar_state"), dict)
                                 else (session.get("calendar_state_json") if isinstance(session, dict) else None)
                             )
-                            _r_cal_date = resolve_calendar_date(
-                                _new_rday, season_length=_r_slen, calendar_state=_r_cal_state
-                            )
                             _r_indoor = is_scene_sheltered_or_indoor(
                                 session if isinstance(session, dict) else None,
                                 current_node=_r_node if isinstance(_r_node, dict) else None,
@@ -1379,8 +1377,20 @@ def apply_outcome(
                                 is_temporal_stasis=_r_stasis,
                                 is_indoor=_r_indoor,
                             )
+                            _r_fest_ctx = resolve_session_festival_context(
+                                int(session_id),
+                                session if isinstance(session, dict) else None,
+                                current_day=_new_rday,
+                                is_temporal_stasis=_r_stasis,
+                                calendar_state=_r_cal_state,
+                            )
+                            _r_cal_date = _r_fest_ctx["calendar_date"]
                             _r_trans = detect_calendar_and_weather_transitions(
-                                _r_cal_date, _r_weather, _r_cal_state
+                                _r_cal_date,
+                                _r_weather,
+                                _r_cal_state,
+                                active_festivals=_r_fest_ctx.get("festival_bundle"),
+                                active_birthdays=_r_fest_ctx.get("active_birthdays"),
                             )
                             if isinstance(_r_trans.get("next_last_observed"), dict):
                                 outcome["_pending_calendar_last_observed"] = dict(_r_trans["next_last_observed"])
@@ -1388,6 +1398,8 @@ def apply_outcome(
                                 outcome["_pending_season_arrival_toast"] = dict(_r_trans["arrival_toast"])
                             if _r_trans.get("llm_transition_cue"):
                                 outcome["_calendar_transition_cue"] = str(_r_trans["llm_transition_cue"]).strip()
+                            if _r_trans.get("newly_discovered_omens"):
+                                outcome["_pending_discovered_omens"] = list(_r_trans["newly_discovered_omens"])
                     if _pc_ops.get("rescue_node_id") and _pc_ops.get("rescue_location"):
                         rescue_upd: dict[str, Any] = {
                             "current_node_id": str(_pc_ops["rescue_node_id"]),
@@ -1700,6 +1712,61 @@ def apply_outcome(
             if _adv_q_dump != _orig_sess_dumps.get("_just_advanced_quest_ids"):
                 _deferred_apply_extra["_just_advanced_quest_ids"] = _just_adv_qids
         _reduce_physical_state_and_memories(session_id, session, outcome, party, scen_key, actions, ctx=ctx, deferred_tail_writes=deferred_tail_writes)
+        if session_id and isinstance(session, dict):
+            try:
+                from mechanics.system.calendar_context import sync_scene_outdoor_wetness
+
+                _sess_wet_post = dict(session)
+                _prev_node_w = _sess_wet_post.get("current_world_node")
+                _prev_nid_w = str(_prev_node_w.get("node_id") or "").strip() if isinstance(_prev_node_w, dict) else ""
+                _new_nid_w = str(outcome.get("current_node_id") or "").strip()
+                if outcome.get("location"):
+                    _sess_wet_post["current_location"] = outcome["location"]
+                if _new_nid_w:
+                    _sess_wet_post["current_node_id"] = outcome["current_node_id"]
+                if (_new_nid_w and _new_nid_w != _prev_nid_w) or (
+                    outcome.get("location")
+                    and str(outcome["location"]).strip() != str(session.get("current_location") or "").strip()
+                ):
+                    _sess_wet_post.pop("current_world_node", None)
+                    _sess_wet_post.pop("active_realm_id", None)
+                    _sess_wet_post.pop("weather", None)
+                _post_npcs_w = (
+                    outcome.get("npcs_present")
+                    if isinstance(outcome.get("npcs_present"), list)
+                    else session.get("current_npcs")
+                )
+                _wet_phys = outcome.get("_physical_state")
+                if not isinstance(_wet_phys, dict) and ctx is not None:
+                    _w_st_p = getattr(getattr(ctx, "world_stage", None), "physical_state", None)
+                    if isinstance(_w_st_p, dict):
+                        _wet_phys = _w_st_p
+                _wet_nodes = None
+                if ctx is not None:
+                    _sg = getattr(ctx, "spatial_graph", None)
+                    _nbid = getattr(_sg, "nodes_by_id", None) if _sg is not None else None
+                    if isinstance(_nbid, dict) and _nbid:
+                        _wet_nodes = list(_nbid.values())
+                _wet_res = sync_scene_outdoor_wetness(
+                    int(session_id),
+                    _sess_wet_post,
+                    party=party,
+                    present_npcs=_post_npcs_w,
+                    physical_state=_wet_phys if isinstance(_wet_phys, dict) else None,
+                    nodes=_wet_nodes,
+                    in_combat=bool(is_combat),
+                    persist_db=(deferred_tail_writes is None),
+                )
+                if deferred_tail_writes is not None and _wet_res.get("changed") and isinstance(_wet_res.get("physical_state"), dict):
+                    _upd_wet_phys = _wet_res["physical_state"]
+                    outcome["_physical_state"] = _upd_wet_phys
+                    if ctx is not None and getattr(ctx, "world_stage", None) is not None:
+                        ctx.world_stage.physical_state = _upd_wet_phys
+                    session["physical_state"] = _upd_wet_phys
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception as _wet_post_err:
+                log.debug("Post-turn outdoor wetness sync skipped: %s", _wet_post_err)
         if not outcome.get("_b17_neutralized"):
             _b17_killed = list(outcome.get("deceased_characters") or []) + list(outcome.get("dead_enemies") or [])
             _b17_ko = list(outcome.get("ko_characters") or [])

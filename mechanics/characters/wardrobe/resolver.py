@@ -10,6 +10,21 @@ player cosmetic sync.
 
 from typing import Any, Iterable, Mapping
 
+from content import scenario_data
+from mechanics.characters.rosters.roster_tags import (
+    is_child_record,
+    is_youth_age_group,
+    resolve_record_age_group,
+)
+from mechanics.world.calendar import (
+    is_scene_sheltered_or_indoor,
+    normalize_season_length,
+    parse_calendar_state,
+    resolve_calendar_date,
+    resolve_current_weather,
+    resolve_festivals_for_date,
+    resolve_seasonal_npc_wardrobe_override,
+)
 from mechanics.world.presence.world_schedule import is_weekend
 
 from .catalog import build_npc_wardrobe_presets
@@ -143,7 +158,6 @@ def is_nsfw_context(session: Mapping[str, Any] | None = None, scen_key: str = ""
     key = str(scen_key or (session or {}).get("scenario_key") or "").strip()
     if key:
         try:
-            from content import scenario_data
             if scenario_data.is_nsfw_scenario(key):
                 return True
         except Exception:
@@ -619,6 +633,167 @@ def _apply_pending_outfit_request_if_applicable(
     return out, ""
 
 
+def _extract_gifted_wearable_records(npc: Mapping[str, Any]) -> list[dict[str, Any]]:
+    basic = safe_json_dict(npc.get("basic_info") or npc.get("basic_info_json"))
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for raw_rec in basic.get("gifted_wardrobe_items") or ():
+        if isinstance(raw_rec, Mapping) and str(raw_rec.get("name") or "").strip():
+            rec = dict(raw_rec)
+            seen.add(str(rec["name"]).strip().lower())
+            out.append(rec)
+    by_preset = safe_json_dict(basic.get("gifted_wardrobe_by_preset"))
+    for p_key, slot_map in by_preset.items():
+        if not isinstance(slot_map, Mapping):
+            continue
+        for s_key, item_nm in slot_map.items():
+            nm = str(item_nm or "").strip()
+            if nm and nm.lower() not in seen:
+                seen.add(nm.lower())
+                out.append({"name": nm, "preset": str(p_key), "slot": str(s_key)})
+    legacy = safe_json_dict(basic.get("gifted_wardrobe"))
+    for s_key, item_nm in legacy.items():
+        nm = str(item_nm or "").strip()
+        if nm and nm.lower() not in seen:
+            seen.add(nm.lower())
+            out.append({"name": nm, "slot": str(s_key)})
+    return out
+
+
+def _resolve_seasonal_wardrobe_inputs(
+    sess: Mapping[str, Any],
+    *,
+    scen_key: str,
+    sess_id: int,
+    day_val: int,
+    min_val: int,
+    loc_val: str,
+    nid_val: str,
+    npc: Mapping[str, Any],
+    is_indoor_override: bool | None = None,
+    weather_archetype_override: str | None = None,
+    season_override: str | None = None,
+    active_festival_ids_override: Iterable[str] | None = None,
+    at_festival_hub_override: bool | None = None,
+    on_festival_outing_override: bool | None = None,
+) -> dict[str, Any]:
+    cal_state = parse_calendar_state(sess.get("calendar_state") or sess.get("calendar_state_json"))
+    slen = normalize_season_length(sess.get("season_length"))
+    cal_date = resolve_calendar_date(day_val, season_length=slen, calendar_state=cal_state)
+    season = str(season_override or cal_date.get("season") or "spring").strip().lower()
+
+    if is_indoor_override is not None:
+        eff_indoor = bool(is_indoor_override)
+    else:
+        curr_node = sess.get("current_world_node") if isinstance(sess.get("current_world_node"), Mapping) else None
+        eff_indoor = bool(
+            is_scene_sheltered_or_indoor(
+                sess,
+                current_node=curr_node,
+                location=loc_val,
+                realm_id=str(sess.get("active_realm_id") or ""),
+            )
+        )
+
+    if weather_archetype_override is not None:
+        weather_arch = str(weather_archetype_override or "clear").strip().lower()
+    else:
+        w_raw = sess.get("weather")
+        if isinstance(w_raw, Mapping):
+            active_w = w_raw.get("active") if isinstance(w_raw.get("active"), Mapping) else w_raw
+            weather_arch = str(active_w.get("archetype") or "clear").strip().lower()
+        else:
+            w_res = resolve_current_weather(
+                sess_id,
+                day_val,
+                min_val,
+                season_length=slen,
+                calendar_state=cal_state,
+                scenario_key=scen_key,
+                realm_id=str(sess.get("active_realm_id") or ""),
+                is_indoor=eff_indoor,
+            )
+            active_w = w_res.get("active") if isinstance(w_res.get("active"), Mapping) else {}
+            weather_arch = str(active_w.get("archetype") or "clear").strip().lower()
+
+    age_group = resolve_record_age_group(npc, scen_key=scen_key)
+    npc_is_youth = bool(is_child_record(npc, scen_key=scen_key) or is_youth_age_group(age_group))
+    child_in_scene = npc_is_youth or bool(sess.get("_has_child_romance_block"))
+    if not child_in_scene:
+        for sc_n in sess.get("current_npcs") or ():
+            if isinstance(sc_n, Mapping) and is_child_record(sc_n, scen_key=scen_key):
+                child_in_scene = True
+                break
+
+    if active_festival_ids_override is not None:
+        fest_ids = [str(f).strip() for f in active_festival_ids_override if str(f).strip()]
+    else:
+        raw_fests = sess.get("active_festivals")
+        if not raw_fests and isinstance(sess.get("calendar"), Mapping):
+            raw_fests = sess["calendar"].get("active_festivals")
+        if isinstance(raw_fests, (list, tuple)):
+            fest_ids = [
+                str(ev.get("id") if isinstance(ev, Mapping) else ev).strip()
+                for ev in raw_fests
+                if (ev.get("id") if isinstance(ev, Mapping) else ev)
+                and not (isinstance(ev, Mapping) and ev.get("is_masked_omen"))
+                and not (child_in_scene and isinstance(ev, Mapping) and ev.get("is_nsfw_event"))
+            ]
+        else:
+            f_bundle = resolve_festivals_for_date(
+                cal_date,
+                scen_key,
+                strip_nsfw=child_in_scene,
+            )
+            fest_ids = [
+                str(ev["id"]).strip()
+                for ev in (f_bundle.get("all_events") or ())
+                if isinstance(ev, Mapping) and ev.get("id") and not ev.get("is_masked_omen")
+            ]
+
+    probe_hub = f"{loc_val} {nid_val}".lower()
+    in_private_room = is_private_bedroom_sublocation(loc_val, nid_val) or is_bathing_sublocation(loc_val, nid_val)
+    if at_festival_hub_override is not None:
+        at_hub = bool(at_festival_hub_override)
+    elif "at_festival_hub" in sess:
+        at_hub = bool(sess.get("at_festival_hub"))
+    else:
+        at_hub = (not in_private_room) and any(
+            tok in probe_hub
+            for tok in (
+                "plaza", "square", "shrine", "temple", "festival", "market", "bazaar",
+                "campus", "courtyard", "quad", "park", "tavern", "promenade", "harbor",
+                "amphitheater", "street", "district", "town", "village", "hub",
+            )
+        )
+
+    on_date_prep, _ = _has_active_romantic_rendezvous_prep(npc, sess, day_val, min_val)
+    if on_festival_outing_override is not None:
+        on_outing = bool(on_festival_outing_override)
+    else:
+        on_outing = bool(sess.get("on_festival_outing") or sess.get("active_outing") or (on_date_prep and fest_ids))
+
+    scen_tags = list(scenario_data.get_scenario_tags(scen_key))
+    if isinstance(sess.get("scenario"), Mapping):
+        for st_val in sess["scenario"].get("tags") or ():
+            s_clean = str(st_val).strip().lower()
+            if s_clean and s_clean not in scen_tags:
+                scen_tags.append(s_clean)
+
+    nsfw_allowed = bool(is_nsfw_context(sess, scen_key)) and not child_in_scene
+    return {
+        "season": season,
+        "weather_archetype": weather_arch,
+        "is_indoor": eff_indoor,
+        "active_festival_ids": fest_ids,
+        "at_festival_hub": at_hub,
+        "on_festival_outing": on_outing,
+        "scenario_tags": scen_tags,
+        "is_nsfw": nsfw_allowed,
+        "is_youth": npc_is_youth,
+    }
+
+
 def resolve_actor_wardrobe_state(
     npc: Mapping[str, Any],
     *,
@@ -632,6 +807,13 @@ def resolve_actor_wardrobe_state(
     viewer_relationship: Mapping[str, Any] | None = None,
     is_combat_breach_responder: bool = False,
     active_incursion: Any = None,
+    is_on_screen_frozen: bool = False,
+    is_indoor: bool | None = None,
+    weather_archetype: str | None = None,
+    season: str | None = None,
+    active_festival_ids: Iterable[str] | None = None,
+    at_festival_hub: bool | None = None,
+    on_festival_outing: bool | None = None,
 ) -> dict[str, Any]:
     """
     Computes the complete resolved 6-slot wardrobe state for an NPC at the given
@@ -731,6 +913,81 @@ def resolve_actor_wardrobe_state(
     _raw_pend = _raw_bi.get("pending_outfit_request")
     _pend_st = str(_raw_pend.get("status") or "").strip().lower() if isinstance(_raw_pend, Mapping) else ""
 
+    seasonal_ctx = _resolve_seasonal_wardrobe_inputs(
+        sess,
+        scen_key=resolved_scen,
+        sess_id=sess_id,
+        day_val=day_val,
+        min_val=min_val,
+        loc_val=loc_val,
+        nid_val=nid_val,
+        npc=npc,
+        is_indoor_override=is_indoor,
+        weather_archetype_override=weather_archetype,
+        season_override=season,
+        active_festival_ids_override=active_festival_ids,
+        at_festival_hub_override=at_festival_hub,
+        on_festival_outing_override=on_festival_outing,
+    )
+    eff_kit_for_seasonal = active_kit or (PRESET_SLEEPWEAR if base_preset == PRESET_SLEEPWEAR else "")
+    seasonal_override = resolve_seasonal_npc_wardrobe_override(
+        npc_meta=meta,
+        season=seasonal_ctx["season"],
+        weather_archetype=seasonal_ctx["weather_archetype"],
+        is_indoor=seasonal_ctx["is_indoor"],
+        active_festival_ids=seasonal_ctx["active_festival_ids"],
+        at_festival_hub=seasonal_ctx["at_festival_hub"],
+        on_festival_outing=seasonal_ctx["on_festival_outing"],
+        active_kit=eff_kit_for_seasonal,
+        is_on_screen_frozen=is_on_screen_frozen,
+        has_explicit_outfit_request=bool(req_tag),
+        gifted_wearables=_extract_gifted_wearable_records(npc),
+        scenario_tags=seasonal_ctx["scenario_tags"],
+        is_nsfw=seasonal_ctx["is_nsfw"],
+        is_youth=seasonal_ctx["is_youth"],
+        genre_family=resolved_scen,
+    )
+    wearing_gift = bool(seasonal_override.get("override_applied") and seasonal_override.get("used_player_gift"))
+    gifted_item_name = ""
+    seasonal_sdxl = ""
+    seasonal_prose = ""
+    if seasonal_override.get("override_applied"):
+        seasonal_sdxl = str(seasonal_override.get("sdxl_tags") or "").strip()
+        seasonal_prose = str(seasonal_override.get("prose_cue") or "").strip()
+        src = str(seasonal_override.get("source") or "")
+        o_desc = str(seasonal_override.get("outfit_desc") or "").strip()
+        if src == "player_gift":
+            prefix_w = "wearing the "
+            gifted_item_name = o_desc[len(prefix_w):].split(" gifted by")[0].strip() if o_desc.startswith(prefix_w) else o_desc
+            cur_out = str(clothing.get("outerwear") or "none").strip()
+            if cur_out.lower() in ("none", ""):
+                clothing["outerwear"] = o_desc
+            else:
+                clothing["top"] = f"{o_desc} ({clothing.get('top', 'clothes')})" if clothing.get("top") else o_desc
+        elif src == "festival_attire" and o_desc:
+            clothing["top"] = o_desc
+            clothing["outerwear"] = "none"
+        elif src == "seasonal_outerwear" and o_desc:
+            cur_out = str(clothing.get("outerwear") or "none").strip()
+            if cur_out.lower() in ("none", ""):
+                clothing["outerwear"] = o_desc
+            elif o_desc.lower() not in cur_out.lower():
+                clothing["outerwear"] = f"{o_desc} ({cur_out})"
+
+    wardrobe_meta = {
+        "base_preset": base_preset,
+        "activity_kit": active_kit,
+        "overlay": applied_overlay,
+        "preset_catalog_version": 1,
+        "fulfilled_pending_request": bool(req_tag and _pend_st == "deferred_to_venue_or_date"),
+        "seasonal_source": str(seasonal_override.get("source") or ""),
+        "seasonal_festival_id": str(seasonal_override.get("festival_id") or ""),
+        "wearing_gifted_seasonal_item": wearing_gift,
+        "gifted_item_name": gifted_item_name,
+        "seasonal_sdxl_tags": seasonal_sdxl,
+        "seasonal_prose_cue": seasonal_prose,
+    }
+
     return {
         "active_outfit_preset": effective_preset,
         "base_preset": base_preset,
@@ -739,13 +996,12 @@ def resolve_actor_wardrobe_state(
         "request_tag": req_tag,
         "clothing": dict(clothing),
         "canonical_outfit": dict(clothing),
-        "wardrobe_meta": {
-            "base_preset": base_preset,
-            "activity_kit": active_kit,
-            "overlay": applied_overlay,
-            "preset_catalog_version": 1,
-            "fulfilled_pending_request": bool(req_tag and _pend_st == "deferred_to_venue_or_date"),
-        },
+        "seasonal_wardrobe_override": dict(seasonal_override),
+        "wearing_gifted_seasonal_item": wearing_gift,
+        "gifted_item_name": gifted_item_name,
+        "seasonal_sdxl_tags": seasonal_sdxl,
+        "seasonal_prose_cue": seasonal_prose,
+        "wardrobe_meta": wardrobe_meta,
         "presets": presets,
         "activity_kits": kits,
         "overlays": overlays,
@@ -995,15 +1251,21 @@ def evaluate_turn_wardrobe_transitions(
             should_break_freeze = True
 
         if should_break_freeze:
+            r_meta = resolved.get("wardrobe_meta") or {}
+            seasonal_changed = bool(
+                str(r_meta.get("seasonal_source") or "") != str(latched_meta.get("seasonal_source") or "")
+                or str(r_meta.get("seasonal_festival_id") or "") != str(latched_meta.get("seasonal_festival_id") or "")
+            )
             target_changed = (
                 resolved["active_outfit_preset"] != latched_preset
                 or can_clean_soiled
-                or bool((resolved.get("wardrobe_meta") or {}).get("fulfilled_pending_request"))
+                or seasonal_changed
+                or bool(r_meta.get("fulfilled_pending_request"))
             )
             if target_changed:
                 clean_slots = _clean_disheveled_slots(resolved["clothing"])
                 a_data["active_outfit_preset"] = resolved["active_outfit_preset"]
-                a_data["wardrobe_meta"] = dict(resolved["wardrobe_meta"])
+                a_data["wardrobe_meta"] = dict(r_meta)
                 a_data["canonical_outfit"] = dict(clean_slots)
                 a_data["clothing"] = dict(clean_slots)
                 a_data["is_wet"] = 0
@@ -1114,3 +1376,103 @@ def sync_player_cosmetic_slice_of_life_attire(
             p_actor["canonical_outfit"] = dict(restored)
 
     return state
+
+
+def resolve_npc_wardrobe(
+    npc: Mapping[str, Any],
+    *,
+    session: Mapping[str, Any] | None = None,
+    scen_key: str = "",
+    location_str: str = "",
+    node_id: str = "",
+    current_day: int | None = None,
+    current_minute: int | None = None,
+    is_colocated_with_player: bool = False,
+    viewer_relationship: Mapping[str, Any] | None = None,
+    is_combat_breach_responder: bool = False,
+    active_incursion: Any = None,
+    is_on_screen_frozen: bool = False,
+    is_indoor: bool | None = None,
+    weather_archetype: str | None = None,
+    season: str | None = None,
+    active_festival_ids: Iterable[str] | None = None,
+    at_festival_hub: bool | None = None,
+    on_festival_outing: bool | None = None,
+) -> dict[str, Any]:
+    """Public entrypoint resolving a single NPC's contextual + seasonal wardrobe state."""
+    return resolve_actor_wardrobe_state(
+        npc,
+        session=session,
+        scen_key=scen_key,
+        location_str=location_str,
+        node_id=node_id,
+        current_day=current_day,
+        current_minute=current_minute,
+        is_colocated_with_player=is_colocated_with_player,
+        viewer_relationship=viewer_relationship,
+        is_combat_breach_responder=is_combat_breach_responder,
+        active_incursion=active_incursion,
+        is_on_screen_frozen=is_on_screen_frozen,
+        is_indoor=is_indoor,
+        weather_archetype=weather_archetype,
+        season=season,
+        active_festival_ids=active_festival_ids,
+        at_festival_hub=at_festival_hub,
+        on_festival_outing=on_festival_outing,
+    )
+
+
+def resolve_scene_npc_wardrobes(
+    npcs: Iterable[Mapping[str, Any]] | None,
+    *,
+    session: Mapping[str, Any] | None = None,
+    scen_key: str = "",
+    location_str: str = "",
+    node_id: str = "",
+    current_day: int | None = None,
+    current_minute: int | None = None,
+    relationships_by_name: Mapping[str, Mapping[str, Any]] | None = None,
+    active_incursion: Any = None,
+    physical_state: Mapping[str, Any] | None = None,
+    is_indoor: bool | None = None,
+    weather_archetype: str | None = None,
+    season: str | None = None,
+    active_festival_ids: Iterable[str] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Resolve seasonal/contextual wardrobe states for all present NPCs in a scene."""
+    out: dict[str, dict[str, Any]] = {}
+    rels_low = (
+        {str(k).strip().lower(): v for k, v in relationships_by_name.items() if isinstance(v, Mapping)}
+        if isinstance(relationships_by_name, Mapping)
+        else {}
+    )
+    actors = physical_state.get("actors") if isinstance(physical_state, Mapping) else None
+    for raw_npc in npcs or ():
+        if not isinstance(raw_npc, Mapping):
+            continue
+        nm = str(raw_npc.get("name") or raw_npc.get("npc_name") or "").strip()
+        if not nm:
+            continue
+        is_frozen = False
+        if isinstance(actors, Mapping):
+            act_entry = actors.get(nm) or actors.get(nm.lower())
+            if isinstance(act_entry, Mapping) and act_entry.get("active_outfit_preset"):
+                is_frozen = True
+        out[nm] = resolve_npc_wardrobe(
+            raw_npc,
+            session=session,
+            scen_key=scen_key,
+            location_str=location_str,
+            node_id=node_id,
+            current_day=current_day,
+            current_minute=current_minute,
+            is_colocated_with_player=True,
+            viewer_relationship=rels_low.get(nm.lower()),
+            active_incursion=active_incursion,
+            is_on_screen_frozen=is_frozen,
+            is_indoor=is_indoor,
+            weather_archetype=weather_archetype,
+            season=season,
+            active_festival_ids=active_festival_ids,
+        )
+    return out

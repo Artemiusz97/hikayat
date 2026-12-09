@@ -125,6 +125,37 @@ async def generate_gossip_feed_posts(session: dict, force_refresh: bool = False)
     except Exception:
         pass
     try:
+        from mechanics.system.calendar_context import resolve_session_festival_context
+
+        fest_ctx = await db.adb(
+            resolve_session_festival_context,
+            session_id,
+            session,
+            strip_nsfw=bool(session.get("_has_child_romance_block")),
+            include_birthdays=False,
+        )
+        if not fest_ctx.get("is_temporal_stasis"):
+            fest_lines = []
+            for _fev in ((fest_ctx.get("festival_bundle") or {}).get("all_events") or ()):
+                if not isinstance(_fev, dict) or _fev.get("is_masked_omen"):
+                    continue
+                if _fev.get("kind") != "landmark":
+                    continue
+                _ftitle = str(_fev.get("title") or "").strip()
+                _fsum = str(_fev.get("short_summary") or "").strip()
+                if _ftitle:
+                    fest_lines.append(f"- {_ftitle}: {_fsum}" if _fsum else f"- {_ftitle}")
+            if fest_lines:
+                system_prompt += (
+                    "\nACTIVE FESTIVALS & SEASONAL BUZZ (Reflect today's public festival atmosphere if appropriate; never mention secret occult events):\n"
+                    + "\n".join(fest_lines[:3])
+                    + "\n"
+                )
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        pass
+    try:
         from mechanics.characters.rosters.population_seeder import is_population_seeding_supported
         if is_population_seeding_supported(scen_key):
             wr_locals = [
@@ -212,6 +243,38 @@ async def generate_gossip_feed_posts(session: dict, force_refresh: bool = False)
                 }
             ]
         else:
+            _fb_arch = "clear"
+            try:
+                from mechanics.world.calendar import normalize_season_length, resolve_current_weather
+
+                _fb_w = resolve_current_weather(
+                    int(session_id or 0),
+                    int(session.get("current_day") or 1),
+                    int(480 if session.get("current_minute") is None else session.get("current_minute")),
+                    season_length=normalize_season_length(session.get("season_length")),
+                    calendar_state=session.get("calendar_state") or session.get("calendar_state_json"),
+                    scenario_key=scen_key,
+                )
+                _fb_arch = str(((_fb_w.get("active") if isinstance(_fb_w.get("active"), dict) else {}) or {}).get("archetype") or "clear").lower()
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception:
+                _fb_arch = "clear"
+
+            _weather_posts = {
+                "light_rain": "Light drizzle rolled across the avenue; commuters are crowding under cafe awnings.",
+                "heavy_rain": "Heavy downpours cleared out downtown stalls early; delivery couriers are backed up.",
+                "thunderstorm": "Thunderstorms rattled the grid near the plazas; most open-air stalls closed early.",
+                "fog": "Thick evening fog rolled off the riverfront, slowing crosstown shuttles to a crawl.",
+                "light_snow": "Flurries dusted the sidewalks downtown; corner bakeries are packed for hot drinks.",
+                "heavy_snow": "Heavy snowfall piled up along the curb; transit teams are out salting the main avenues.",
+                "blizzard": "Whiteout winds forced open-air vendors indoors; stay warm if you're heading out.",
+                "heatwave": "Blistering heat has everyone ducking into air-conditioned arcades and shaded alleys.",
+            }
+            _ambient_msg = _weather_posts.get(
+                _fb_arch,
+                "Clear skies over the district tonight; street stalls and late-shift couriers are moving smoothly.",
+            )
             posts = [
                 {
                     "author_name": "Metro Traffic Desk",
@@ -225,7 +288,7 @@ async def generate_gossip_feed_posts(session: dict, force_refresh: bool = False)
                 {
                     "author_name": "District Pulse",
                     "author_handle": "@city_pulse",
-                    "content": "Evening rain cleared out downtown stalls early; delivery couriers are backed up.",
+                    "content": _ambient_msg,
                     "tag": "#CityChatter",
                     "likes": 36,
                     "clue_hook": "",

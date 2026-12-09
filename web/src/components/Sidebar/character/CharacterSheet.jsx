@@ -11,11 +11,14 @@ import {
   Shirt,
   Sparkles,
   Swords,
+  Thermometer,
+  Umbrella,
   Wrench,
   X,
   Zap,
 } from 'lucide-react';
 import { apiCall } from '../../../api/client';
+import { getComfortBadgeMeta, resolveWeatherComfortState } from '../../../utils/calendarFormat';
 import { AcrylicModal, CollapsibleSection, MotionButton } from '../../Common/MotionPrimitives';
 import CurrencyBadge from '../../Common/CurrencyBadge';
 import {
@@ -152,15 +155,36 @@ export const parseAndTranslateStatus = (effect, t) => {
     durationUnit = match[3].toLowerCase().startsWith('m') ? 'm' : 't';
   }
 
-  const displayLabel = effName.includes(' & ')
-    ? effName
-        .split(' & ')
-        .map(part => {
-          const pk = part.trim().toLowerCase().replace(/[\s-]+/g, '_');
-          return t(`conditions.${pk}`, part.trim());
-        })
-        .join(' & ')
-    : t(`conditions.${effName.toLowerCase().replace(/[\s-]+/g, '_')}`, effName);
+  let modifierTag = null;
+  let bareStatLabel = null;
+  if (typeof effName === 'string') {
+    const statMatch = effName.match(/^(.+?)\s*\[([+-]\d+%?\s+[A-Za-z_]+)\]$/);
+    if (statMatch) {
+      effName = statMatch[1].trim();
+      modifierTag = statMatch[2].trim();
+    } else {
+      const bareMatch = effName.match(/^\[([+-]\d+%?\s+[A-Za-z_]+)\]$/);
+      if (bareMatch) {
+        bareStatLabel = bareMatch[1].trim();
+        effName = bareStatLabel;
+      }
+    }
+  }
+
+  const translateBase = (rawPart) => {
+    const pk = rawPart.trim().toLowerCase().replace(/[\s-]+/g, '_');
+    return t(`conditions.${pk}`, rawPart.trim());
+  };
+
+  let displayLabel = bareStatLabel
+    ? bareStatLabel
+    : effName.includes(' & ')
+      ? effName.split(' & ').map(translateBase).join(' & ')
+      : translateBase(effName);
+
+  if (modifierTag) {
+    displayLabel = `${displayLabel} (${modifierTag})`;
+  }
 
   const stackSuffix = stacks > 1 ? ` x${stacks}` : '';
   const formattedText = duration !== null && duration > 0
@@ -227,8 +251,8 @@ export const StatusEffectBadge = ({ effect }) => {
   const { effName, displayLabel, duration, durationUnit, stacks } = parseAndTranslateStatus(effect, t);
   
   const lower = effName.toLowerCase();
-  const isNegative = ['bleed', 'poison', 'burn', 'stun', 'prone', 'weaken', 'wound', 'curse', 'drain', 'freeze'].some(k => lower.includes(k));
-  const isPositive = ['shield', 'buff', 'bless', 'haste', 'regen', 'focus', 'inspire', 'guard', 'satisfied'].some(k => lower.includes(k));
+  const isNegative = ['bleed', 'poison', 'burn', 'stun', 'prone', 'weaken', 'wound', 'curse', 'drain', 'freeze', 'misfortune', 'soaked', 'chilled', 'overheated', 'exposed'].some(k => lower.includes(k));
+  const isPositive = ['shield', 'buff', 'bless', 'haste', 'regen', 'focus', 'inspire', 'guard', 'satisfied', 'omikuji', 'fortune', 'warm', 'cooling', 'vigor', 'cozy', 'sheltered'].some(k => lower.includes(k));
 
   const badgeColor = isNegative 
     ? 'bg-red-950/70 text-red-300 border-red-700/70' 
@@ -255,6 +279,8 @@ export const StatusEffectBadge = ({ effect }) => {
 
 const CharacterSheet = ({
   character,
+  session = null,
+  weatherComfort = null,
   scenario = null,
   playerProfile = null,
   onAllocateStat,
@@ -456,6 +482,32 @@ const CharacterSheet = ({
   const xpPct = Math.min(100, Math.round(((character.xp || 0) / nextLevelXp) * 100));
   const skillsMeta = getScenarioSkillsMeta(scenario || character?.scenario);
   const SkillsIcon = skillsMeta.icon;
+  const comfort = resolveWeatherComfortState(
+    weatherComfort ? { weather_comfort: weatherComfort } : session,
+    character
+  );
+  const comfortMeta = comfort ? getComfortBadgeMeta(comfort.comfort_state, t) : null;
+  const ComfortIcon = comfortMeta?.Icon || null;
+  const comfortTooltip = comfort && comfortMeta
+    ? [
+        comfortMeta.label,
+        comfort.protection_sources?.length
+          ? t('character.comfort_protected_hint', {
+              sources: comfort.protection_sources.join(', '),
+              defaultValue: `Protected by: ${comfort.protection_sources.join(', ')}`,
+            })
+          : '',
+        comfort.comfort_state === 'cozy' || comfort.cozy_indoor_recovery_bonus > 0
+          ? t(
+              'character.comfort_cozy_recovery_hint',
+              '+10% recovery boost when resting or enjoying warm treats indoors'
+            )
+          : '',
+        comfort.prose_summary || '',
+      ]
+        .filter(Boolean)
+        .join(' — ')
+    : '';
 
   return (
     <div className="space-y-3 select-none">
@@ -593,7 +645,7 @@ const CharacterSheet = ({
         <div className="flex items-start justify-between gap-2">
           <span className="text-gray-300 font-medium flex items-center gap-1.5 min-w-0 pt-0.5">
             <Activity size={14} className="text-amber-400 shrink-0" />
-            <span className="truncate">{t('stats.status_effect', 'Status Effect')}:</span>
+            <span className="leading-snug break-words">{t('stats.status_effect', 'Status Effect')}:</span>
           </span>
           {statusList && statusList.length > 0 ? (
             <div className="flex flex-wrap justify-end gap-1">
@@ -612,11 +664,69 @@ const CharacterSheet = ({
           <div className="flex items-center justify-between gap-2">
             <span className="text-gray-300 font-medium flex items-center gap-1.5 min-w-0">
               <Shirt size={14} className="text-sky-400 shrink-0" />
-              <span className="truncate">{t('stats.clothing_status', 'Clothing Status')}:</span>
+              <span className="leading-snug break-words">{t('stats.clothing_status', 'Clothing Status')}:</span>
             </span>
             <span className="font-semibold text-gray-100 bg-gray-500/15 px-2.5 py-0.5 rounded-lg border border-fantasy-border/40 text-xs shrink-0">
               {character.clothing_status}
             </span>
+          </div>
+        )}
+
+        {comfort && comfortMeta && ComfortIcon && (
+          <div
+            data-testid="character-weather-comfort"
+            className="flex flex-wrap items-center justify-between gap-2 pt-0.5"
+          >
+            <span className="text-gray-300 font-medium flex items-center gap-1.5">
+              <Thermometer size={14} className="text-sky-400 shrink-0" aria-hidden="true" />
+              <span>{t('character.weather_comfort_title', 'Weather & Attire')}:</span>
+            </span>
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
+              <span
+                data-testid="character-comfort-pill"
+                title={comfortTooltip}
+                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold leading-snug ${comfortMeta.badgeClass}`}
+              >
+                <ComfortIcon size={12} className={comfortMeta.colorClass} aria-hidden="true" />
+                <span>{comfortMeta.label}</span>
+              </span>
+
+              {comfort.festival_attire_active && (
+                <span
+                  data-testid="character-festival-attire-pill"
+                  title={t(
+                    'character.festival_attire_tooltip',
+                    'Festive attire grants a warm social impression bonus during active celebrations.'
+                  )}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold leading-snug bg-amber-500/15 text-amber-200 border border-amber-400/35"
+                >
+                  <Sparkles size={11} className="text-amber-300 shrink-0" aria-hidden="true" />
+                  <span>{t('character.festival_attire_badge', 'Festival Attire')}</span>
+                </span>
+              )}
+
+              {comfort.umbrella_shared_with && (
+                <span
+                  data-testid="character-umbrella-shared-pill"
+                  title={
+                    comfort.prose_summary ||
+                    t('character.umbrella_shared_tooltip', {
+                      name: comfort.umbrella_shared_with,
+                      defaultValue: `Sharing outdoor cover with ${comfort.umbrella_shared_with}.`,
+                    })
+                  }
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold leading-snug bg-sky-500/15 text-sky-200 border border-sky-400/35"
+                >
+                  <Umbrella size={11} className="text-sky-300 shrink-0" aria-hidden="true" />
+                  <span>
+                    {t('character.umbrella_shared_badge', {
+                      name: comfort.umbrella_shared_with,
+                      defaultValue: `Sharing with ${comfort.umbrella_shared_with}`,
+                    })}
+                  </span>
+                </span>
+              )}
+            </div>
           </div>
         )}
       </div>
@@ -682,9 +792,9 @@ const CharacterSheet = ({
           aria-expanded={specialOpen}
           className="w-full py-1 text-xs uppercase font-bold text-gray-200 hover:text-fantasy-accent tracking-wider flex justify-between items-center transition-colors"
         >
-          <span className="flex items-center gap-1.5 min-w-0">
+          <span className="flex items-center gap-1.5 min-w-0 text-left">
             <Sparkles size={14} className="text-amber-400 shrink-0" />
-            <span className="truncate">{t('stats.special_attributes', 'S.P.E.C.I.A.L. Attributes')}</span>
+            <span className="leading-snug break-words">{t('stats.special_attributes', 'S.P.E.C.I.A.L. Attributes')}</span>
           </span>
           <ChevronDown
             size={14}
@@ -747,9 +857,9 @@ const CharacterSheet = ({
           aria-expanded={combatStatsOpen}
           className="w-full py-1 text-xs uppercase font-bold text-gray-300 hover:text-fantasy-accent tracking-wider flex justify-between items-center transition-colors"
         >
-          <span className="flex items-center gap-1.5 min-w-0">
+          <span className="flex items-center gap-1.5 min-w-0 text-left">
             <Swords size={14} className="text-rose-400 shrink-0" />
-            <span className="truncate">{t('stats.combat_tactical_stats', 'Combat & Tactical Stats')}</span>
+            <span className="leading-snug break-words">{t('stats.combat_tactical_stats', 'Combat & Tactical Stats')}</span>
           </span>
           <ChevronDown
             size={14}
@@ -760,7 +870,7 @@ const CharacterSheet = ({
           <div className="grid grid-cols-[repeat(auto-fill,minmax(4.6rem,1fr))] gap-1.5 text-center pt-0.5">
             {combatGrid.map((cg) => (
               <div key={cg.label} className="bg-black/45 border border-fantasy-border/60 hover:border-fantasy-border/90 rounded-lg p-2 shadow-sm transition-colors">
-                <div className="text-[10px] font-bold text-gray-400 uppercase truncate">{cg.label}</div>
+                <div className="text-[10px] font-bold text-gray-400 uppercase leading-snug break-words">{cg.label}</div>
                 <div className="text-[13px] font-mono tabular-nums font-bold text-gray-100 mt-0.5">{cg.val}</div>
               </div>
             ))}
@@ -777,9 +887,9 @@ const CharacterSheet = ({
             aria-expanded={skillsOpen}
             className="w-full py-1 text-xs uppercase font-bold text-indigo-300 hover:text-indigo-200 tracking-wider flex items-center justify-between transition-colors"
           >
-            <span className="flex items-center gap-1.5 min-w-0">
+            <span className="flex items-center gap-1.5 min-w-0 text-left">
               <SkillsIcon size={14} className="text-indigo-400 shrink-0" />
-              <span className="truncate">
+              <span className="leading-snug break-words">
                 {t(skillsMeta.labelKey, skillsMeta.defaultLabel)} ({character.learned_spells.length})
               </span>
             </span>

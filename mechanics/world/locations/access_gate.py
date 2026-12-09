@@ -582,6 +582,7 @@ def get_node_effective_access_info(
         current_minute=current_minute,
         session_id=session_id,
         session=session,
+        nodes_by_id=ctx_nodes_by_id if isinstance(ctx_nodes_by_id, Mapping) else None,
     )
 
     schedule_locked = bool(sched_access.get("schedule_locked"))
@@ -1169,6 +1170,7 @@ def evaluate_node_access_gate(
         is_high_school_setting,
         is_university_node_or_location,
         is_weekend,
+        resolve_calendar_schedule_overrides,
     )
     time_block = (session.get("time_slot") if isinstance(session, dict) else None) or get_time_block_key(curr_min)
 
@@ -1227,7 +1229,22 @@ def evaluate_node_access_gate(
 
     # 0b. High School Weekday Class Hours (08:00–15:00 Mon–Fri): Outbound Truancy Lockdown & Late Arrival
     late_arrival_directive = ""
+    cal_sched_ovr: dict[str, Any] = {}
     if is_high_school_setting(scen_key) and not is_weekend(curr_day) and (480 <= safe_min < 900):
+        cal_sched_ovr = resolve_calendar_schedule_overrides(
+            scen_key,
+            curr_day,
+            safe_min,
+            session=session if isinstance(session, dict) else None,
+            session_id=session_id,
+            graph_view=graph_view,
+        )
+    if (
+        is_high_school_setting(scen_key)
+        and not is_weekend(curr_day)
+        and not cal_sched_ovr.get("suspend_school_classes")
+        and (480 <= safe_min < 900)
+    ):
         raw_curr_loc = (session.get("current_location") if isinstance(session, dict) else "") or ""
         curr_node_id = (session.get("current_node_id") if isinstance(session, dict) else "") or ""
         curr_node_obj = _get_node(curr_node_id) if curr_node_id else None

@@ -259,6 +259,7 @@ async def start_adventure(
             show_enemy_intent=int(user_settings.get("show_enemy_intent", 1)),
             is_public=1 if (is_public and eff_mode != "solo") else 0,
             season_length=season_length,
+            seasonal_mechanics_intensity=user_settings.get("seasonal_mechanics_intensity", "balanced"),
         )
 
         await adb(db.add_session_member, session_id, canonical_id)
@@ -441,6 +442,27 @@ async def commit_opening_scene(
         current_node_id=init_node_id,
         focal_point=scene.get("focal_point", ""),
     )
+
+    try:
+        from mechanics.system.calendar_context import sync_scene_outdoor_wetness
+
+        _wet_sess = dict(sess_dict)
+        _wet_sess["current_location"] = location
+        if init_node_id:
+            _wet_sess["current_node_id"] = init_node_id
+        await adb(
+            sync_scene_outdoor_wetness,
+            session_id,
+            _wet_sess,
+            party=party,
+            present_npcs=npcs_arg or [],
+            in_combat=bool(scene.get("nearby_enemies")),
+            persist_db=True,
+        )
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception as _emb_wet_err:
+        logger.debug("Turn-0 outdoor wetness sync skipped for session %s: %s", session_id, _emb_wet_err)
 
     lead_char = char_row if isinstance(char_row, dict) else (party[0][0] if party and isinstance(party[0][0], dict) else {})
     char_id = int(lead_char.get("id") or 0) if isinstance(lead_char, dict) else 0

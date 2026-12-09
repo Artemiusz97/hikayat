@@ -1,5 +1,11 @@
 // Scenario-aware backdrop registry and time-of-day atmospheric grading.
 // Pure ES module with zero React dependencies.
+import {
+  SEASONAL_BACKDROP_MINUTES,
+  getSeasonalDaylightBounds,
+} from '../utils/seasonalDaylight.js';
+
+export { SEASONAL_BACKDROP_MINUTES, getSeasonalDaylightBounds };
 
 export const IN_GAME_BACKGROUND_IDS = [
   'fantasy',
@@ -145,18 +151,11 @@ export function resolveScenarioBackdrop(source) {
   return 'fantasy';
 }
 
-export const SEASONAL_BACKDROP_MINUTES = Object.freeze({
-  spring: Object.freeze({ dawnStart: 300, dayStart: 480, duskStart: 1020, nightStart: 1200 }),
-  summer: Object.freeze({ dawnStart: 270, dayStart: 420, duskStart: 1110, nightStart: 1260 }),
-  autumn: Object.freeze({ dawnStart: 330, dayStart: 480, duskStart: 990, nightStart: 1140 }),
-  winter: Object.freeze({ dawnStart: 390, dayStart: 510, duskStart: 930, nightStart: 1080 }),
-});
-
 /**
  * Parse a session clock string (e.g. "Day 1 • 08:00", "7:30 PM", "Dusk")
  * into a coarse time-of-day atmospheric phase using seasonal daylight bounds.
  */
-export function resolveTimeOfDayPhase(formattedTime, currentMinute = null, season = 'spring') {
+export function resolveTimeOfDayPhase(formattedTime, currentMinute = null, seasonOrCalendar = 'spring') {
   const text = formattedTime ? String(formattedTime).trim() : '';
 
   let totalMinutes = null;
@@ -192,8 +191,7 @@ export function resolveTimeOfDayPhase(formattedTime, currentMinute = null, seaso
   }
 
   if (totalMinutes !== null && !Number.isNaN(totalMinutes)) {
-    const seasonKey = String(season || 'spring').trim().toLowerCase();
-    const bounds = SEASONAL_BACKDROP_MINUTES[seasonKey] || SEASONAL_BACKDROP_MINUTES.spring;
+    const bounds = getSeasonalDaylightBounds(seasonOrCalendar);
     if (totalMinutes >= bounds.dawnStart && totalMinutes < bounds.dayStart) return 'dawn';
     if (totalMinutes >= bounds.dayStart && totalMinutes < bounds.duskStart) return 'day';
     if (totalMinutes >= bounds.duskStart && totalMinutes < bounds.nightStart) return 'dusk';

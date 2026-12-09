@@ -19,6 +19,7 @@ from . import (
 from .consequences import (
     apply_quest_approach_effects,
     apply_quest_failure_consequences,
+    can_accept_festival_bounty,
     can_accept_minor_bounty,
     can_accept_rumor_investigation,
     can_accept_side_bounty,
@@ -83,6 +84,7 @@ __all__ = [
     "apply_quest_approach_effects",
     "apply_quest_failure_consequences",
     "apply_quest_update",
+    "can_accept_festival_bounty",
     "can_accept_minor_bounty",
     "can_accept_rumor_investigation",
     "can_accept_side_bounty",

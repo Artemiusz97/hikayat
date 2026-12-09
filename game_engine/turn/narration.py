@@ -1,6 +1,8 @@
 from __future__ import annotations
 import logging
+from typing import Any
 
+from config import LLM_PASS2_TIMEOUT, LLM_STREAM_TOTAL_DEADLINE
 import db
 from models.llm_schemas import DeterministicTurnNarration, DeterministicCombatNarration
 import llm_client
@@ -52,6 +54,44 @@ You MUST NOT change mechanical damage, defeats, or positions. Do NOT emit `@@CHO
 4. `@@META` (optional): Emit `pose: <Actor Name> | <posture> | <holding> | [optional: anchor_prop=<slug_or_spot> | proximity=<tier>]` or `memory: <1-sentence combat turning point>` lines if warranted.
 - Strictly obey the active Narrative Style, Pacing, and Dialogue Style directives.
 """
+
+def _describe_excitement_tier(meter: Any) -> str:
+    try:
+        m = int(round(float(meter or 0)))
+    except (TypeError, ValueError):
+        m = 0
+    if m <= 0:
+        return "calm"
+    if m < 25:
+        return "warming"
+    if m < 50:
+        return "aroused"
+    if m < 75:
+        return "heightened"
+    if m < 95:
+        return "near peak"
+    return "at climax edge"
+
+
+def _describe_affinity_tier(score: Any) -> str:
+    try:
+        s = int(round(float(score or 0)))
+    except (TypeError, ValueError):
+        s = 0
+    if s <= -60:
+        return "hostile"
+    if s <= -20:
+        return "cold"
+    if s < 20:
+        return "neutral"
+    if s < 60:
+        return "friendly"
+    if s < 120:
+        return "warm"
+    if s < 200:
+        return "close"
+    return "devoted"
+
 
 def _build_frozen_state_text(snapshot: dict) -> str:
     lines = []
@@ -110,25 +150,25 @@ def _build_frozen_state_text(snapshot: dict) -> str:
         p_climaxes = int_up.get("partner_climaxes") or {}
         if isinstance(p_meters, list) and len(p_meters) >= 2:
             p_summary_str = ", ".join(
-                f"{item.get('name', 'Partner')}={item.get('meter', 0)}% (Climaxed={bool(item.get('climaxed', p_climaxes.get(item.get('name', ''), False)))})"
+                f"{item.get('name', 'Partner')}={_describe_excitement_tier(item.get('meter', 0))} (Climaxed={bool(item.get('climaxed', p_climaxes.get(item.get('name', ''), False)))})"
                 for item in p_meters
                 if isinstance(item, dict)
             )
             lines.append(
                 f"Intimate Act & Excitement: Act={int_up.get('act_type', 'none')}, "
-                f"{int_up.get('player_name', 'Player')}={int_up.get('player_meter', 0)}%, "
+                f"{int_up.get('player_name', 'Player')}={_describe_excitement_tier(int_up.get('player_meter', 0))}, "
                 f"Partners=[{p_summary_str}], "
                 f"Player Climaxed={int_up.get('player_climaxed', False)}, "
                 f"Premature Finish={int_up.get('premature_finish', False)}"
             )
         elif isinstance(p_meters, dict) and len(p_meters) >= 2:
             p_summary_str = ", ".join(
-                f"{p_n}={p_v}% (Climaxed={bool(p_climaxes.get(p_n, False))})"
+                f"{p_n}={_describe_excitement_tier(p_v)} (Climaxed={bool(p_climaxes.get(p_n, False))})"
                 for p_n, p_v in p_meters.items()
             )
             lines.append(
                 f"Intimate Act & Excitement: Act={int_up.get('act_type', 'none')}, "
-                f"{int_up.get('player_name', 'Player')}={int_up.get('player_meter', 0)}%, "
+                f"{int_up.get('player_name', 'Player')}={_describe_excitement_tier(int_up.get('player_meter', 0))}, "
                 f"Partners=[{p_summary_str}], "
                 f"Player Climaxed={int_up.get('player_climaxed', False)}, "
                 f"Premature Finish={int_up.get('premature_finish', False)}"
@@ -136,8 +176,8 @@ def _build_frozen_state_text(snapshot: dict) -> str:
         else:
             lines.append(
                 f"Intimate Act & Excitement: Act={int_up.get('act_type', 'none')}, "
-                f"{int_up.get('player_name', 'Player')}={int_up.get('player_meter', 0)}%, "
-                f"{int_up.get('partner_name', 'Partner')}={int_up.get('partner_meter', 0)}%, "
+                f"{int_up.get('player_name', 'Player')}={_describe_excitement_tier(int_up.get('player_meter', 0))}, "
+                f"{int_up.get('partner_name', 'Partner')}={_describe_excitement_tier(int_up.get('partner_meter', 0))}, "
                 f"Partner Climaxed={int_up.get('partner_climaxed', False)}, "
                 f"Player Climaxed={int_up.get('player_climaxed', False)}, "
                 f"Premature Finish={int_up.get('premature_finish', False)}"
@@ -145,7 +185,7 @@ def _build_frozen_state_text(snapshot: dict) -> str:
 
     if not lines:
         lines.append("(No significant mechanical changes)")
-    lines.append("[PROSE GUARD]: Describe all physical and tactical consequences qualitatively; never mention numeric HP/MP numbers or XP digits in story prose.")
+    lines.append("[PROSE GUARD]: Describe all physical and tactical consequences qualitatively; never mention numeric HP/MP numbers, percentages, affinity scores, or XP digits in story prose.")
         
     return "\n".join(lines)
 
@@ -174,8 +214,6 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
     from mechanics.characters.genealogy import build_topic_aware_npc_context
     from mechanics.characters.physical_state import build_physical_prompt_block
 
-    style_str = game_engine._style_block(session, kind="turn")
-    scenario_str = game_engine._scenario_block(session)
     present_npcs = snapshot.get("applied", {}).get("npcs_present", []) or session.get("current_npcs", [])
     is_combat_retry = bool(snapshot.get("applied", {}).get("nearby_enemies"))
 
@@ -201,7 +239,7 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
                 if contact:
                     c_details = [
                         f"Track: {contact.get('track', 'platonic')}",
-                        f"Affinity: {contact.get('relationship_score', 0)}",
+                        f"Bond: {_describe_affinity_tier(contact.get('relationship_score', 0))}",
                     ]
                     topic_ctx = build_topic_aware_npc_context(
                         contact,
@@ -216,13 +254,13 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
             c_block = "\n\nKNOWN CHARACTER CONTEXT & RELATIONSHIPS:\n" + "\n".join(c_lines) if c_lines else ""
 
             p_block_str = ""
+            _retry_child_blocked = any(
+                isinstance(a, dict) and a.get("_child_romance_blocked")
+                for a in (actions or [])
+            )
             try:
                 lead_char_obj = actions[0].get("char") if actions and isinstance(actions[0], dict) else None
                 party_for_phys = [(lead_char_obj, [])] if isinstance(lead_char_obj, dict) else []
-                _retry_child_blocked = any(
-                    isinstance(a, dict) and a.get("_child_romance_blocked")
-                    for a in (actions or [])
-                )
                 phys_block = build_physical_prompt_block(
                     session,
                     party_for_phys,
@@ -273,11 +311,16 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
             eff_nid_ctx = str(applied_ctx.get("current_node_id") or session.get("current_node_id") or "").strip()
             curr_node_ctx = db.get_world_node(int(session_id), eff_nid_ctx) if (session_id and eff_nid_ctx) else None
             from mechanics.world.locations.realms.summary import build_session_realm_summary
+            from mechanics.system.calendar_context import (
+                build_seasonal_turn_prose_cue,
+                has_child_npc_in_scene,
+                resolve_session_festival_context,
+                resolve_session_seasonal_mechanics_context,
+            )
             from mechanics.system.time_engine import format_llm_time_context
             from mechanics.world.calendar import (
                 is_scene_sheltered_or_indoor,
                 normalize_season_length,
-                resolve_calendar_date,
                 resolve_current_weather,
             )
 
@@ -297,7 +340,6 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
                 if isinstance(session.get("calendar_state"), dict)
                 else session.get("calendar_state_json")
             )
-            cal_date_ctx = resolve_calendar_date(eff_day_ctx, season_length=slen_ctx, calendar_state=cal_state_ctx)
             is_indoor_ctx = is_scene_sheltered_or_indoor(
                 session,
                 current_node=curr_node_ctx if isinstance(curr_node_ctx, dict) else session.get("current_world_node"),
@@ -316,9 +358,30 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
                 is_indoor=is_indoor_ctx,
             )
             sess_time_ctx = dict(session)
+            sess_time_ctx["current_day"] = eff_day_ctx
+            sess_time_ctx["current_minute"] = eff_min_ctx
             sess_time_ctx["current_location"] = eff_loc_ctx
+            if eff_nid_ctx:
+                sess_time_ctx["current_node_id"] = eff_nid_ctx
             if isinstance(curr_node_ctx, dict):
                 sess_time_ctx["current_world_node"] = curr_node_ctx
+            _retry_strip_nsfw_cal = _retry_child_blocked or has_child_npc_in_scene(
+                present_npcs,
+                contacts=list(all_contacts_map.values()),
+                scen_key=scen_ctx,
+            )
+            fest_ctx_r = resolve_session_festival_context(
+                int(session_id or 0),
+                sess_time_ctx,
+                current_day=eff_day_ctx,
+                lang=str(session.get("narration_language") or session.get("language") or "en"),
+                contacts=list(all_contacts_map.values()),
+                strip_nsfw=_retry_strip_nsfw_cal,
+                include_birthdays=True,
+                is_temporal_stasis=is_stasis_ctx,
+                calendar_state=cal_state_ctx,
+            )
+            cal_date_ctx = fest_ctx_r["calendar_date"]
             time_weather_str = format_llm_time_context(
                 eff_day_ctx,
                 eff_min_ctx,
@@ -328,11 +391,40 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
                 weather_state=weather_ctx,
                 is_indoor=is_indoor_ctx,
                 transition_cue="",
+                active_festivals=fest_ctx_r.get("festival_bundle"),
+                active_birthdays=fest_ctx_r.get("active_birthdays"),
+                has_child_romance_block=_retry_strip_nsfw_cal,
             )
+            retry_seasonal_cue = ""
+            try:
+                _sc_retry = resolve_session_seasonal_mechanics_context(
+                    int(session_id or 0),
+                    sess_time_ctx,
+                    actor_char=lead_char_obj if isinstance(lead_char_obj, dict) else None,
+                    present_npcs=present_npcs,
+                    weather_payload=weather_ctx,
+                    festival_ctx=fest_ctx_r,
+                    is_indoor=is_indoor_ctx,
+                    contacts=list(all_contacts_map.values()),
+                    lang=str(session.get("narration_language") or session.get("language") or "en"),
+                )
+                retry_seasonal_cue = build_seasonal_turn_prose_cue(
+                    _sc_retry,
+                    scene_npcs=list(present_npcs or ()),
+                    physical_state=(
+                        session.get("physical_state")
+                        if isinstance(session.get("physical_state"), dict)
+                        else (db.get_session_physical_state(int(session_id)) if session_id else None)
+                    ),
+                )
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception:
+                retry_seasonal_cue = ""
 
-            return h_str, kw_str, c_block, p_block_str, ch_sheet_str, resolved_gender, time_weather_str
+            return h_str, kw_str, c_block, p_block_str, ch_sheet_str, resolved_gender, time_weather_str, retry_seasonal_cue
 
-    history_str, known_world_str, contact_block, phys_block_str, char_sheet_str, resolved_lead_gender, time_weather_block = await db.adb(_build_retry_db_context)
+    history_str, known_world_str, contact_block, phys_block_str, char_sheet_str, resolved_lead_gender, time_weather_block, retry_seasonal_cue = await db.adb(_build_retry_db_context)
 
     context_str = f"{known_world_str}{char_sheet_str}{contact_block}{phys_block_str}\n\nRECENT HISTORY:\n{history_str}"
     
@@ -374,7 +466,6 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
 
     active_narration_prompt = COMBAT_NARRATION_SYSTEM_PROMPT if is_combat_retry else NARRATION_SYSTEM_PROMPT
     narration_core_zone = f"{GM_SHARED_RULES}\n\n{active_narration_prompt}"
-    style_zone = style_str
 
     # Ensure lead character gender is populated if available
     lead_char_obj = actions[0].get("char") if actions and isinstance(actions[0], dict) else None
@@ -384,22 +475,11 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
         elif resolved_lead_gender:
             session["lead_character_gender"] = resolved_lead_gender
 
-    from game_engine.prompts.prompt_layout import (
-        build_anomalous_resonance_directive,
-        build_language_directive,
-        build_scenario_genre_zone_rules,
-    )
-    from mechanics.economy.merchant import merchant_prompt_note
-    genre_rules = build_scenario_genre_zone_rules(session, kind="turn")
-    anom_dir = build_anomalous_resonance_directive(session)
-    merch_note = merchant_prompt_note(scen_key=session.get("scenario"))
-    lang_dir = build_language_directive(session)
-    sys_zones = tuple(
-        z
-        for z in (narration_core_zone, scenario_str, style_zone, genre_rules, anom_dir, merch_note, lang_dir)
-        if z
-    )
-    sys_prompt = "\n\n".join(sys_zones)
+    from game_engine.prompts import prompt_layout
+
+    session_zone = prompt_layout.build_session_zone(session, kind="turn")
+    sys_zones = tuple(z for z in (narration_core_zone, session_zone) if z)
+    sys_prompt = prompt_layout.SEP.join(sys_zones)
 
     # Check for conversational exit intent in retry pass
     from mechanics.narrative.scene.intent import is_dialogue_exit_action
@@ -434,6 +514,8 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
     retry_cal_block = f"{time_weather_block}\n" if time_weather_block else ""
     if retry_cal_cue:
         retry_cal_block += f"[SEASONAL / WEATHER TRANSITION]: {retry_cal_cue}\n\n"
+    if retry_seasonal_cue:
+        retry_cal_block += f"[SEASONAL ATMOSPHERE & COMFORT]: {retry_seasonal_cue}\n\n"
 
     frozen_block = (
         f"## FROZEN STATE (Authoritative Facts)\n"
@@ -463,6 +545,7 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
                 on_narrative_token=stream_callback,
                 temperature=retry_temp,
                 is_nsfw=is_nsfw,
+                timeout=LLM_STREAM_TOTAL_DEADLINE,
                 response_model=retry_schema,
                 system_zones=sys_zones,
             )
@@ -472,6 +555,7 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
                 user_prompt=user_prompt,
                 temperature=retry_temp,
                 is_nsfw=is_nsfw,
+                timeout=LLM_PASS2_TIMEOUT,
                 response_model=retry_schema,
                 system_zones=sys_zones,
             )
@@ -531,8 +615,24 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
         )
         out["next_choices"] = cleaned_retry
         out["choices"] = cleaned_retry
+    except (NameError, UnboundLocalError, ImportError):
+        raise
     except Exception as e:
         log.warning("Failed to clean retry choices: %s", e)
+        fallback_choices = (
+            []
+            if is_combat_retry
+            else [
+                {
+                    "label": "Look around and assess the situation",
+                    "stat": "PER",
+                    "requirement": 4,
+                    "mp_cost": 0,
+                }
+            ]
+        )
+        out["next_choices"] = list(fallback_choices)
+        out["choices"] = list(fallback_choices)
 
     return out
 

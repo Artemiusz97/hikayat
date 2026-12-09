@@ -1,0 +1,4838 @@
+{
+  "version": 1,
+  "locales": [
+    "en",
+    "pl",
+    "ms",
+    "de",
+    "zh"
+  ],
+  "intensity_profiles": {
+    "cozy": {
+      "key": "cozy",
+      "elemental_damage_delta": 0.0,
+      "stability_shred_boost": 0.0,
+      "stability_shred_dampen": 0.0,
+      "wet_electric_damage_delta": 0.0,
+      "wet_electric_shred_delta": 0.0,
+      "exposure_check_penalty": 0,
+      "travel_fatigue_delta": 0,
+      "genre_hazard_enabled": false,
+      "ranged_per_penalty_enabled": false,
+      "stealth_penalties_enabled": false,
+      "stealth_scale": 1.0,
+      "labels": {
+        "en": "Cozy",
+        "pl": "Przytulny",
+        "ms": "Santai",
+        "de": "Gemütlich",
+        "zh": "悠闲舒适"
+      },
+      "descriptions": {
+        "en": "Disables combat, stealth, and exposure penalties while keeping wardrobes, festival shops, and cozy shelter bonuses active.",
+        "pl": "Wyłącza kary pogodowe w walce, skradaniu i ekspozycji, zachowując garderobę, sklepy festiwalowe i premie schronienia.",
+        "ms": "Menyahaktifkan penalti cuaca dalam pertempuran, penyelinapan dan pendedahan sambil mengekalkan pakaian, kedai perayaan dan bonus berteduh.",
+        "de": "Deaktiviert Kampf-, Schleich- und Wetter-Abzüge, während Garderobe, Festläden und gemütliche Schutzboni aktiv bleiben.",
+        "zh": "关闭战斗、潜行与极端天气检定惩罚，保留季节服饰、节日商店与室内暖意加成。"
+      }
+    },
+    "balanced": {
+      "key": "balanced",
+      "elemental_damage_delta": 0.15,
+      "stability_shred_boost": 0.1,
+      "stability_shred_dampen": -0.1,
+      "wet_electric_damage_delta": 0.15,
+      "wet_electric_shred_delta": 0.1,
+      "exposure_check_penalty": -1,
+      "travel_fatigue_delta": 0,
+      "genre_hazard_enabled": true,
+      "ranged_per_penalty_enabled": true,
+      "stealth_penalties_enabled": true,
+      "stealth_scale": 1.0,
+      "labels": {
+        "en": "Balanced",
+        "pl": "Zbalansowany",
+        "ms": "Seimbang",
+        "de": "Ausgewogen",
+        "zh": "平衡模式"
+      },
+      "descriptions": {
+        "en": "Symmetric elemental shifts, tactical stealth masking, gentle exposure nudges, and full seasonal wardrobes.",
+        "pl": "Symetryczne modyfikatory żywiołów, taktyczne krycie w skradaniu, łagodne testy ekspozycji i pełna garderoba sezonowa.",
+        "ms": "Anjakan unsur seimbang, penyamaran taktikal, ujian pendedahan ringan dan pakaian bermusim penuh.",
+        "de": "Symmetrische Elementar-Modifikatoren, taktisches Schleichen, milde Kälte/Hitze-Proben und volle Saisongarderobe.",
+        "zh": "对称元素伤害与稳定削减波动、战术潜行掩护、轻微环境检定修正及完整季节服饰玩法。"
+      }
+    },
+    "harsh": {
+      "key": "harsh",
+      "elemental_damage_delta": 0.25,
+      "stability_shred_boost": 0.15,
+      "stability_shred_dampen": -0.1,
+      "wet_electric_damage_delta": 0.25,
+      "wet_electric_shred_delta": 0.15,
+      "exposure_check_penalty": -2,
+      "travel_fatigue_delta": 1,
+      "genre_hazard_enabled": true,
+      "ranged_per_penalty_enabled": true,
+      "stealth_penalties_enabled": true,
+      "stealth_scale": 1.25,
+      "labels": {
+        "en": "Harsh",
+        "pl": "Surowy",
+        "ms": "Keras",
+        "de": "Rau",
+        "zh": "严苛模式"
+      },
+      "descriptions": {
+        "en": "Stronger elemental amplification, sharper exposure pressure, and mild outdoor travel fatigue during storms or blizzards.",
+        "pl": "Silniejsze wzmocnienie żywiołów, ostrzejsza presja pogody i lekkie zmęczenie podczas podróży w burze lub zamiecie.",
+        "ms": "Penguatan unsur lebih tinggi, tekanan cuaca lebih ketara dan keletihan ringan semasa perjalanan luar ketika ribut.",
+        "de": "Stärkere Elementar-Verstärkung, deutlichere Kälte/Sturm-Proben und leichte Reiseerschöpfung bei Unwettern.",
+        "zh": "更显著的元素增幅、更严峻的户外气候压力，并在暴风雪或恶劣天气外出时增加轻度行旅疲劳。"
+      }
+    }
+  },
+  "combat_weather_modifiers": {
+    "canonical_elements": [
+      "fire",
+      "water",
+      "ice",
+      "electric",
+      "wind",
+      "earth",
+      "bio",
+      "aether"
+    ],
+    "archetypes": {
+      "clear": {
+        "element_signs": {},
+        "shred_signs": {},
+        "ranged_per_delta": 0,
+        "wet_applies": false,
+        "chip_icon": "sun",
+        "chip_tone": "amber",
+        "chip_labels": {
+          "en": "Clear Visibility",
+          "pl": "Czyste niebo",
+          "ms": "Langit Cerah",
+          "de": "Klare Sicht",
+          "zh": "晴朗视野"
+        },
+        "chip_details": {
+          "en": "Unobstructed sightlines and steady ambient elements.",
+          "pl": "Niezmącona widoczność i neutralne żywioły.",
+          "ms": "Penglihatan jelas tanpa gangguan cuaca.",
+          "de": "Ungetrübte Sicht und neutrale Elemente.",
+          "zh": "视野开阔，元素波动平稳。"
+        },
+        "atmosphere_cue": "Clean, unobstructed light leaves sightlines crisp without tilting elemental balance."
+      },
+      "partly_cloudy": {
+        "element_signs": {},
+        "shred_signs": {},
+        "ranged_per_delta": 0,
+        "wet_applies": false,
+        "chip_icon": "cloud_sun",
+        "chip_tone": "slate",
+        "chip_labels": {
+          "en": "Dappled Clouds",
+          "pl": "Zmienne chmury",
+          "ms": "Berawan Sebahagian",
+          "de": "Leicht bewölkt",
+          "zh": "少云微阴"
+        },
+        "chip_details": {
+          "en": "Broken cloud cover keeps outdoor elements neutral.",
+          "pl": "Rozproszone chmury utrzymują neutralne żywioły.",
+          "ms": "Awan bertaburan mengekalkan kestabilan unsur.",
+          "de": "Lockere Bewölkung hält Elemente im Gleichgewicht.",
+          "zh": "疏云遮日，环境元素保持均衡。"
+        },
+        "atmosphere_cue": "Drifting clouds cast moving patches of shade without impeding combat or travel."
+      },
+      "overcast": {
+        "element_signs": {},
+        "shred_signs": {},
+        "ranged_per_delta": 0,
+        "wet_applies": false,
+        "chip_icon": "cloud",
+        "chip_tone": "slate",
+        "chip_labels": {
+          "en": "Heavy Overcast",
+          "pl": "Pochmurnie",
+          "ms": "Mendung",
+          "de": "Bedeckt",
+          "zh": "阴云低垂"
+        },
+        "chip_details": {
+          "en": "Muted skies keep temperature mild and elements balanced.",
+          "pl": "Szare niebo utrzymuje zrównoważone warunki.",
+          "ms": "Langit mendung mengekalkan keseimbangan unsur.",
+          "de": "Grauer Himmel ohne elementare Verschiebung.",
+          "zh": "厚重云层笼罩天际，元素保持平衡。"
+        },
+        "atmosphere_cue": "An even canopy of cloud flattens glare across the open terrain."
+      },
+      "breeze": {
+        "element_signs": {
+          "wind": 1
+        },
+        "shred_signs": {
+          "wind": 1
+        },
+        "ranged_per_delta": 0,
+        "wet_applies": false,
+        "chip_icon": "wind",
+        "chip_tone": "emerald",
+        "chip_labels": {
+          "en": "Gale Currents",
+          "pl": "Podmuchy wiatru",
+          "ms": "Angin Kencang",
+          "de": "Frische Böen",
+          "zh": "疾风助力"
+        },
+        "chip_details": {
+          "en": "Steady gusts carry wind techniques farther and lightly mask soft footsteps.",
+          "pl": "Równe podmuchy wzmacniają wiatr i lekko tłumią kroki.",
+          "ms": "Tiupan angin menguatkan serangan angin dan menyamarkan bunyi langkah ringan.",
+          "de": "Stetige Böen verstärken Windtechniken und dämpfen leise Schritte.",
+          "zh": "强劲气流助长风系威能，并略微掩盖轻步声。"
+        },
+        "atmosphere_cue": "Brisk open-air currents whip cloaks and carry wind-borne strikes effortlessly."
+      },
+      "fog": {
+        "element_signs": {
+          "water": 1,
+          "aether": 1,
+          "fire": -1
+        },
+        "shred_signs": {
+          "aether": 1
+        },
+        "ranged_per_delta": -1,
+        "wet_applies": false,
+        "chip_icon": "cloud_fog",
+        "chip_tone": "indigo",
+        "chip_labels": {
+          "en": "Shrouding Fog",
+          "pl": "Gęsta mgła",
+          "ms": "Kabus Tebal",
+          "de": "Dichter Nebel",
+          "zh": "浓雾掩映"
+        },
+        "chip_details": {
+          "en": "Dense mist dampens fire, lifts water and aether, and obscures distant targets.",
+          "pl": "Mgła tłumi ogień, wzmacnia wodę i eter oraz osłania przed wykryciem.",
+          "ms": "Kabus melemahkan api, menguatkan air dan eter serta meningkatkan penyembunyian.",
+          "de": "Dichter Nebel schwächt Feuer, stärkt Wasser sowie Äther und tarnt Schleicher.",
+          "zh": "浓密水汽削弱火势、助长水与以太之力，同时遮蔽远距离视线并便于潜行。"
+        },
+        "atmosphere_cue": "Clinging mist swallows long sightlines, dampens open flames, and hums with uncanny stillness."
+      },
+      "light_rain": {
+        "element_signs": {
+          "water": 1,
+          "electric": 1,
+          "fire": -1
+        },
+        "shred_signs": {
+          "water": 1,
+          "fire": -1
+        },
+        "ranged_per_delta": 0,
+        "wet_applies": true,
+        "chip_icon": "cloud_drizzle",
+        "chip_tone": "sky",
+        "chip_labels": {
+          "en": "Conductive Drizzle",
+          "pl": "Mżawka",
+          "ms": "Gerimis Berarus",
+          "de": "Leichter Regen",
+          "zh": "微雨导电"
+        },
+        "chip_details": {
+          "en": "Damp surfaces bolster water and lightning, dampen fire, and muffle light sound.",
+          "pl": "Wilgoć wzmacnia wodę i elektryczność, tłumi ogień i wycisza kroki.",
+          "ms": "Kelembapan menguatkan air dan elektrik, melemahkan api serta meredam bunyi.",
+          "de": "Feuchte Luft stärkt Wasser sowie Blitz, dämpft Feuer und schluckt Geräusche.",
+          "zh": "细雨润湿地面，水与雷电威力提升、火势受抑，雨声可掩盖轻微动静。"
+        },
+        "atmosphere_cue": "Fine rain slicks stone and fabric alike, tempering open flame and softening footsteps."
+      },
+      "heavy_rain": {
+        "element_signs": {
+          "water": 1,
+          "electric": 1,
+          "fire": -1
+        },
+        "shred_signs": {
+          "water": 1,
+          "electric": 1,
+          "fire": -1
+        },
+        "ranged_per_delta": -1,
+        "wet_applies": true,
+        "chip_icon": "cloud_rain",
+        "chip_tone": "sky",
+        "chip_labels": {
+          "en": "Driving Downpour",
+          "pl": "Ulewny deszcz",
+          "ms": "Hujan Lebat",
+          "de": "Starkregen",
+          "zh": "倾盆暴雨"
+        },
+        "chip_details": {
+          "en": "Pouring rain soaks unprotected targets, boosts water and electric, and drowns out noise.",
+          "pl": "Ulewa przemacza nieosłoniętych, wzmacnia wodę i pioruny oraz zagłusza hałas.",
+          "ms": "Hujan lebat membasahi sasaran tanpa perlindungan, menguatkan air serta kilat dan meredam bunyi.",
+          "de": "Prasselnder Regen durchnässt Ungeschützte, stärkt Wasser/Blitz und übertönt Lärm.",
+          "zh": "暴雨如注，易打湿无防护者，强化水与雷电、压制火焰并大幅遮蔽声响。"
+        },
+        "atmosphere_cue": "Drumming sheets of rainwater saturate the air, muffling distant sound and hissing against sparks."
+      },
+      "thunderstorm": {
+        "element_signs": {
+          "electric": 1,
+          "wind": 1,
+          "water": 1,
+          "fire": -1
+        },
+        "shred_signs": {
+          "electric": 1,
+          "wind": 1,
+          "fire": -1
+        },
+        "ranged_per_delta": -1,
+        "wet_applies": true,
+        "chip_icon": "cloud_lightning",
+        "chip_tone": "violet",
+        "chip_labels": {
+          "en": "Charged Tempest",
+          "pl": "Burza z piorunami",
+          "ms": "Ribut Petir",
+          "de": "Gewittersturm",
+          "zh": "雷暴交加"
+        },
+        "chip_details": {
+          "en": "Storm-charged air empowers lightning, wind, and water while thunder masks loud actions.",
+          "pl": "Naelektryzowane powietrze wzmacnia pioruny, wiatr i wodę, a grzmoty maskują hałas.",
+          "ms": "Ribut petir menguatkan kilat, angin dan air sambil guruh menyamarkan bunyi kuat.",
+          "de": "Geladene Sturmluft verstärkt Blitz, Wind und Wasser; Donner übertönt Lärm.",
+          "zh": "狂风骤雨伴随雷鸣电闪，雷、风、水元素大盛，轰鸣雷声掩盖高噪动作。"
+        },
+        "atmosphere_cue": "Ozone crackles through wind-lashed sheets of rain while rolling thunder swallows sharp noises."
+      },
+      "heatwave": {
+        "element_signs": {
+          "fire": 1,
+          "earth": 1,
+          "ice": -1,
+          "water": -1
+        },
+        "shred_signs": {
+          "fire": 1,
+          "ice": -1
+        },
+        "ranged_per_delta": 0,
+        "wet_applies": false,
+        "chip_icon": "thermometer_sun",
+        "chip_tone": "orange",
+        "chip_labels": {
+          "en": "Sweltering Heatwave",
+          "pl": "Upał",
+          "ms": "Gelombang Haba",
+          "de": "Hitzewelle",
+          "zh": "炽烈热浪"
+        },
+        "chip_details": {
+          "en": "Blistering heat fuels fire and earth while weakening frost and water, taxing heavy layers.",
+          "pl": "Żar wzmacnia ogień i ziemię, osłabia lód i wodę oraz męczy w ciężkich warstwach.",
+          "ms": "Bahang terik menguatkan api dan tanah, melemahkan ais serta air.",
+          "de": "Glühende Hitze nährt Feuer und Erde, schwächt Eis sowie Wasser und erhitzt schwere Kleidung.",
+          "zh": "酷热蒸腾助长火与土元素、削弱冰与水，不透气的厚重穿着容易闷热。"
+        },
+        "atmosphere_cue": "Stagnant, shimmering heat radiates off stone and metal, parching cool moisture from the air."
+      },
+      "light_snow": {
+        "element_signs": {
+          "ice": 1,
+          "fire": -1
+        },
+        "shred_signs": {
+          "ice": 1
+        },
+        "ranged_per_delta": 0,
+        "wet_applies": false,
+        "chip_icon": "cloud_snow",
+        "chip_tone": "cyan",
+        "chip_labels": {
+          "en": "Light Snowfall",
+          "pl": "Lekki śnieg",
+          "ms": "Salji Ringan",
+          "de": "Leichter Schneefall",
+          "zh": "微雪纷飞"
+        },
+        "chip_details": {
+          "en": "Chilled flurries favor frost techniques while fresh snow preserves footprints outdoors.",
+          "pl": "Prószący śnieg sprzyja lodowi, lecz świeży puch zdradza ślady stóp.",
+          "ms": "Salji ringan menguatkan ais, namun kesan tapak kaki jelas di atas salji baharu.",
+          "de": "Leichter Schnee stärkt Eis, hinterlässt aber frische Spuren im Freien.",
+          "zh": "细雪飘落助长冰系术式，但松软雪面会在户外留下清晰足迹。"
+        },
+        "atmosphere_cue": "Crisp snowflakes dust open ground cleanly, chilling exposed hands and preserving fresh tracks."
+      },
+      "heavy_snow": {
+        "element_signs": {
+          "ice": 1,
+          "water": -1,
+          "fire": -1
+        },
+        "shred_signs": {
+          "ice": 1,
+          "fire": -1
+        },
+        "ranged_per_delta": -1,
+        "wet_applies": false,
+        "chip_icon": "snowflake",
+        "chip_tone": "cyan",
+        "chip_labels": {
+          "en": "Heavy Snowfall",
+          "pl": "Śnieżyca",
+          "ms": "Salji Lebat",
+          "de": "Starker Schneefall",
+          "zh": "大雪纷扬"
+        },
+        "chip_details": {
+          "en": "Thick snowfall empowers ice, obscures distant movement, and leaves clear snow tracks.",
+          "pl": "Gęsty śnieg wzmacnia lód, utrudnia obserwację z daleka i zostawia wyraźne tropy.",
+          "ms": "Salji lebat menguatkan ais, mengehadkan penglihatan jauh dan meninggalkan jejak jelas.",
+          "de": "Dichter Schnee stärkt Eis, trübt Fernsicht und macht Spuren deutlich sichtbar.",
+          "zh": "大雪弥漫增强冰元素并遮蔽远景，但深雪上的足印极易暴露行踪。"
+        },
+        "atmosphere_cue": "Dense curtains of drifting snow chill the air, obscure silhouettes, and catch every footprint."
+      },
+      "blizzard": {
+        "element_signs": {
+          "ice": 1,
+          "wind": 1,
+          "fire": -1,
+          "bio": -1
+        },
+        "shred_signs": {
+          "ice": 1,
+          "wind": 1,
+          "fire": -1
+        },
+        "ranged_per_delta": -2,
+        "wet_applies": false,
+        "chip_icon": "wind",
+        "chip_tone": "sky",
+        "chip_labels": {
+          "en": "Howling Blizzard",
+          "pl": "Zamieć śnieżna",
+          "ms": "Ribut Salji",
+          "de": "Schneesturm",
+          "zh": "暴雪狂飙"
+        },
+        "chip_details": {
+          "en": "Freezing gales amplify ice and wind, mask footsteps in wind roar, and punish uninsulated exposure.",
+          "pl": "Lodowata zamieć wzmacnia lód i wiatr, tłumi hałas i wychładza bez ciepłej odzieży.",
+          "ms": "Ribut salji menguatkan ais dan angin, menenggelamkan bunyi dan menguji perlindungan sejuk.",
+          "de": "Eisige Böen verstärken Eis und Wind, schlucken Laute und kühlen Ungeschützte rasch aus.",
+          "zh": "狂暴风雪大幅增强冰与风元素、掩盖声响并遮蔽视线，未做好防寒保暖者易受寒气侵袭。"
+        },
+        "atmosphere_cue": "Screaming whiteout winds drive razor-cold snow across open ground, swallowing sight and sound alike."
+      }
+    },
+    "festival_convergence_modifiers": {
+      "anomalous_blood_harvest_moon": {
+        "element_deltas": {
+          "bio": 0.1,
+          "aether": 0.1
+        },
+        "shred_deltas": {
+          "bio": 0.05,
+          "aether": 0.05
+        },
+        "icon_key": "moon",
+        "tone": "rose",
+        "labels": {
+          "en": "Blood Harvest Convergence",
+          "pl": "Koniunkcja Krwawego Księżyca",
+          "ms": "Pertembungan Bulan Menuai Darah",
+          "de": "Blutmond-Konvergenz",
+          "zh": "血月共振"
+        },
+        "details": {
+          "en": "Crimson lunar tide amplifies bio and aether anomalies outdoors.",
+          "pl": "Karmazynowy księżyc wzmacnia anomalie bio i eteru na zewnątrz.",
+          "ms": "Sinaran bulan merah menguatkan anomali bio dan eter di luar.",
+          "de": "Blutrotes Mondlicht verstärkt Bio- und Äther-Anomalien im Freien.",
+          "zh": "血色月华垂落，户外生物与以太异常能量共鸣增强。"
+        },
+        "atmosphere_cue": "Crimson moonlight hangs heavy over rooftops, quickening pulses and stirring restless blood-bound wards."
+      },
+      "anomalous_all_hallows_breach": {
+        "element_deltas": {
+          "aether": 0.1,
+          "fire": 0.05
+        },
+        "shred_deltas": {
+          "aether": 0.1
+        },
+        "icon_key": "flame",
+        "tone": "violet",
+        "labels": {
+          "en": "All Hallows' Veil Thinning",
+          "pl": "Pęknięcie Zasłony Zaduszek",
+          "ms": "Penipisan Tirai Malam Roh",
+          "de": "Allerheiligen-Riss",
+          "zh": "万圣裂隙薄暮"
+        },
+        "details": {
+          "en": "Thinning veil barriers empower spectral aether and hearth-flame rituals.",
+          "pl": "Cienka zasłona wzmacnia eter oraz obrzędowy ogień.",
+          "ms": "Tirai yang menipis menguatkan eter dan api ritual.",
+          "de": "Der dünne Schleier stärkt Äther- und Ritualfeuer-Kräfte.",
+          "zh": "灵界帷幕变薄，以太与仪典火光在外围街巷激荡。"
+        },
+        "atmosphere_cue": "Jack-o'-lantern flames burn strangely pale as thin veil fissures hum through the evening air."
+      },
+      "anomalous_static_eclipse": {
+        "element_deltas": {
+          "electric": 0.1,
+          "aether": 0.1
+        },
+        "shred_deltas": {
+          "electric": 0.1
+        },
+        "icon_key": "zap",
+        "tone": "indigo",
+        "labels": {
+          "en": "Static Eclipse Resonance",
+          "pl": "Rezonans Statycznego Zaćmienia",
+          "ms": "Resonans Gerhana Statik",
+          "de": "Statische Finsternis",
+          "zh": "静电蚀日共鸣"
+        },
+        "details": {
+          "en": "Silent eclipse charge spikes electric and aether discharges outdoors.",
+          "pl": "Zaćmienie potęguje wyładowania elektryczne i eteryczne na zewnątrz.",
+          "ms": "Gerhana senyap menguatkan nyahcas elektrik dan eter di kawasan terbuka.",
+          "de": "Eine stille Finsternis lädt Blitz- und Ätherentladungen im Freien auf.",
+          "zh": "寂静日蚀激起强烈静电与以太乱流，户外电弧跃动。"
+        },
+        "atmosphere_cue": "Every streetlamp hums in eerie unison beneath a bruised corona of static-charged twilight."
+      },
+      "anomalous_wild_hunt": {
+        "element_deltas": {
+          "ice": 0.1,
+          "wind": 0.1
+        },
+        "shred_deltas": {
+          "ice": 0.05,
+          "wind": 0.05
+        },
+        "icon_key": "snowflake",
+        "tone": "sky",
+        "labels": {
+          "en": "Wild Hunt Squall",
+          "pl": "Szkwał Dzikiego Gonu",
+          "ms": "Badai Pemburuan Liar",
+          "de": "Wilde Jagd-Böen",
+          "zh": "狂猎寒飙"
+        },
+        "details": {
+          "en": "Spectral winter horsemen drive biting ice and wind currents.",
+          "pl": "Widmowy orszak napędza mroźne podmuchy lodu i wiatru.",
+          "ms": "Pasukan pemburuan ghaib menguatkan ais dan angin malam.",
+          "de": "Geisterhafte Reiter treiben schneidende Eis- und Windböen voran.",
+          "zh": "幽灵猎团随冬夜风雪驰骋，冰霜与疾风之力格外凌厉。"
+        },
+        "atmosphere_cue": "Distant horn echoes ride freezing winter gusts as silver hoarfrost creeps across shuttered glass."
+      },
+      "anomalous_hungry_ghost_tide": {
+        "element_deltas": {
+          "water": 0.1,
+          "aether": 0.1
+        },
+        "shred_deltas": {
+          "water": 0.05,
+          "aether": 0.05
+        },
+        "icon_key": "waves",
+        "tone": "teal",
+        "labels": {
+          "en": "Ghost Tide Undertow",
+          "pl": "Przypływ Głodnych Duchów",
+          "ms": "Pasang Roh Lapar",
+          "de": "Geisterflut-Sog",
+          "zh": "中元鬼潮涌动"
+        },
+        "details": {
+          "en": "Incense-laden river mist amplifies water and spectral aether outdoors.",
+          "pl": "Rzeczna mgła z kadzidłem wzmacnia wodę i eter na zewnątrz.",
+          "ms": "Kabus sungai berbau kemenyan menguatkan air dan eter di luar.",
+          "de": "Weihrauchschwaden über dem Wasser verstärken Wasser und Äther.",
+          "zh": "香火雾气顺水岸弥漫，水系与幽冥以太共鸣攀升。"
+        },
+        "atmosphere_cue": "Joss-smoke clings low above dark canal water as drifting paper offerings glow faintly along the quay."
+      }
+    },
+    "genre_overlay_hazards": {
+      "post_apoc": {
+        "thunderstorm": {
+          "id": "rad_storm",
+          "name": "Rad-Storm",
+          "element": "electric",
+          "status_risk": "radiation_sickness",
+          "check_stat": "END",
+          "required_protection_tag": "rad_sealed",
+          "alt_protection_tags": [],
+          "icon_key": "radiation",
+          "tone": "lime",
+          "labels": {
+            "en": "Rad-Storm Hazard",
+            "pl": "Burza radiacyjna",
+            "ms": "Ribut Radiasi",
+            "de": "Strahlungssturm",
+            "zh": "辐射风暴警报"
+          },
+          "details": {
+            "en": "Green static lightning carries fallout dust; sealed or heavy wasteland armor blocks exposure.",
+            "pl": "Zielone wyładowania niosą pył opadowy; szczelny pancerz lub kombinezon chroni przed skażeniem.",
+            "ms": "Kilat statik membawa habuk radioaktif; perisai tertutup atau sut kalis radiasi menangkis pendedahan.",
+            "de": "Grüne Blitze tragen Fallout-Staub; versiegelte oder schwere Rüstung schützt.",
+            "zh": "翠绿电弧卷起辐射尘暴，穿戴密封防护服或重型废土护甲可隔绝侵蚀。"
+          },
+          "atmosphere_cue": "Sickly emerald lightning crackles through airborne ash, demanding sealed protection outdoors."
+        },
+        "light_rain": {
+          "id": "acid_drizzle_post_apoc",
+          "name": "Acid Drizzle",
+          "element": "bio",
+          "status_risk": "corrosive_burn",
+          "check_stat": "END",
+          "required_protection_tag": "rad_sealed",
+          "alt_protection_tags": [
+            "rainproof"
+          ],
+          "icon_key": "droplets",
+          "tone": "amber",
+          "labels": {
+            "en": "Acid Drizzle",
+            "pl": "Kwaśna mżawka",
+            "ms": "Gerimis Asid",
+            "de": "Säureniesel",
+            "zh": "酸蚀微雨"
+          },
+          "details": {
+            "en": "Caustic wasteland drizzle stings exposed skin; rainproof ponchos or sealed gear neutralize it.",
+            "pl": "Żrąca mżawka szczypie nieosłoniętą skórę; płaszcz przeciwdeszczowy lub szczelny strój chroni.",
+            "ms": "Gerimis berasid memedihkan kulit terdedah; baju hujan atau gear bertutup melindungi pemakai.",
+            "de": "Ätzender Nieselregen reizt ungeschützte Haut; Regenschutz oder versiegelte Ausrüstung schützt.",
+            "zh": "带腐蚀性的废土微雨滴落在金属上嗤嗤作响，雨衣或密封装备可挡住灼刺。"
+          },
+          "atmosphere_cue": "Oily, pungent droplets hiss faintly against rusted scrap and sting bare skin."
+        }
+      },
+      "cyberpunk": {
+        "thunderstorm": {
+          "id": "surge_storm",
+          "name": "Surge-Storm",
+          "element": "electric",
+          "status_risk": "emp_static",
+          "check_stat": "END",
+          "required_protection_tag": "rad_sealed",
+          "alt_protection_tags": [],
+          "icon_key": "zap",
+          "tone": "cyan",
+          "labels": {
+            "en": "EMP Surge-Storm",
+            "pl": "Burza EMP",
+            "ms": "Ribut Lonjakan EMP",
+            "de": "EMP-Sturm",
+            "zh": "电磁脉冲风暴"
+          },
+          "details": {
+            "en": "Corporate-spire static discharges scramble unshielded optics; sealed or Faraday gear stabilizes.",
+            "pl": "Wyładowania EMP zakłócają nieosłoniętą elektronikę; szczelna lub ekranowana odzież chroni.",
+            "ms": "Nyahcas statik mengganggu implan tanpa perisai; pakaian kalis statik menstabilkan sistem.",
+            "de": "EMP-Entladungen stören ungeschützte Optik; versiegelte oder abgeschirmte Kleidung schützt.",
+            "zh": "摩天楼顶高压电弧激起强电磁干扰，穿戴密封绝缘护具可维持状态稳定。"
+          },
+          "atmosphere_cue": "Arc-blue lightning dances between megatower antennae, sending sharp static prickling across unshielded chrome."
+        },
+        "light_rain": {
+          "id": "acid_drizzle_cyberpunk",
+          "name": "Acid Drizzle",
+          "element": "bio",
+          "status_risk": "smog_irritation",
+          "check_stat": "END",
+          "required_protection_tag": "rainproof",
+          "alt_protection_tags": [
+            "rad_sealed"
+          ],
+          "icon_key": "cloud_drizzle",
+          "tone": "teal",
+          "labels": {
+            "en": "Smog Acid Drizzle",
+            "pl": "Kwaśna mżawka smogu",
+            "ms": "Gerimis Asid Neon",
+            "de": "Smog-Säuremiesel",
+            "zh": "霓虹酸雨"
+          },
+          "details": {
+            "en": "Chemical city drizzle irritates unshielded travelers; an umbrella, raincoat, or sealed coat prevents soak.",
+            "pl": "Chemiczna mżawka drażni bez ochrony; parasol, płaszcz przeciwdeszczowy lub szczelny strój wystarczy.",
+            "ms": "Gerimis kimia bandar memedihkan kulit; payung atau baju kalis hujan menghalang kesan basah.",
+            "de": "Chemischer Stadtniesel stört ungeschützte Reisende; Schirm oder Regenmantel reicht zum Schutz.",
+            "zh": "夹杂都市污染的微雨在霓虹下泛起油光，雨伞、雨衣或密封外套均可妥善隔绝。"
+          },
+          "atmosphere_cue": "Neon-tinted chemical drizzle beads across synthetic awnings and slicks darkened asphalt."
+        }
+      },
+      "sci_fi": {
+        "heatwave": {
+          "id": "solar_flare",
+          "name": "Solar Flare",
+          "element": "fire",
+          "status_risk": "radiation_glare",
+          "check_stat": "END",
+          "required_protection_tag": "rad_sealed",
+          "alt_protection_tags": [
+            "breathable"
+          ],
+          "icon_key": "sun",
+          "tone": "orange",
+          "labels": {
+            "en": "Solar Flare Exposure",
+            "pl": "Rozbłysk słoneczny",
+            "ms": "Suar Suria",
+            "de": "Sonneneruption",
+            "zh": "恒星耀斑辐射"
+          },
+          "details": {
+            "en": "High UV glare sweeps unshielded landing decks; sealed suits, breathable cooling wear, or parasols protect.",
+            "pl": "Silne promieniowanie UV zalewa lądowiska; skafander, przewiewny strój lub parasol osłania.",
+            "ms": "Sinaran UV terik menyapu dek pendaratan; sut bertutup, pakaian sejuk atau payung suria melindungi.",
+            "de": "Starke UV-Strahlung fegt über Landedecks; Schutzanzug, atmungsaktive Kleidung oder Sonnenschirm hilft.",
+            "zh": "强烈太阳耀斑灼烤露天地表与起降平台，密封宇航服、透气夏装或遮阳伞可有效抵御。"
+          },
+          "atmosphere_cue": "Harsh stellar glare floods exposed metal walkways with blinding heat and faint ion shimmer."
+        },
+        "light_snow": {
+          "id": "cryo_frost",
+          "name": "Cryo-Frost",
+          "element": "ice",
+          "status_risk": "cryo_chill",
+          "check_stat": "END",
+          "required_protection_tag": "winter_insulated",
+          "alt_protection_tags": [
+            "rad_sealed"
+          ],
+          "icon_key": "cloud_snow",
+          "tone": "cyan",
+          "labels": {
+            "en": "Cryo-Frost",
+            "pl": "Krio-szron",
+            "ms": "Fros Krio",
+            "de": "Kryo-Frost",
+            "zh": "低温霜降"
+          },
+          "details": {
+            "en": "Subzero condensation coats exterior walkways; thermal jackets or sealed suits keep you warm.",
+            "pl": "Ujemna kondensacja osadza szron; ocieplana kurtka lub skafander utrzymuje ciepło.",
+            "ms": "Kabus beku melitupi laluan luar; jaket hangat atau sut tertutup mengekalkan haba.",
+            "de": "Eisige Kondensation überzieht Außenstege; Thermojacke oder Schutzanzug hält warm.",
+            "zh": "极寒冰晶凝结在殖民地外廊，穿戴保暖外套或密封防护服即可从容应对。"
+          },
+          "atmosphere_cue": "Fine cryo-crystals glitter along insulated plating and chill bare fingertips."
+        },
+        "blizzard": {
+          "id": "subzero_whiteout",
+          "name": "Subzero Whiteout",
+          "element": "ice",
+          "status_risk": "deep_freeze",
+          "check_stat": "END",
+          "required_protection_tag": "rad_sealed",
+          "alt_protection_tags": [
+            "winter_insulated"
+          ],
+          "icon_key": "snowflake",
+          "tone": "sky",
+          "labels": {
+            "en": "Subzero Whiteout",
+            "pl": "Kriogeniczna zamieć",
+            "ms": "Badai Beku Subzero",
+            "de": "Subzero-Whiteout",
+            "zh": "极寒白化暴雪"
+          },
+          "details": {
+            "en": "Brutal planetary cryo-gales howl across exterior pads; sealed suits or winter insulation shield against chill.",
+            "pl": "Mroźne wichury planetarne wymagają szczelnego skafandra lub zimowej izolacji.",
+            "ms": "Ribut beku melanda pelantar luar; sut tertutup atau pakaian musim sejuk melindungi daripada kesejukan.",
+            "de": "Brutale Kryo-Stürme erfordern einen versiegelten Anzug oder Winterisolierung.",
+            "zh": "行星级极寒暴雪席卷外区，需穿戴密封防护服或厚实冬装方能抵御刺骨寒流。"
+          },
+          "atmosphere_cue": "Howling planetary cryo-gales erase horizon beacons behind blinding walls of frost."
+        }
+      },
+      "dark_fantasy": {
+        "fog": {
+          "id": "blood_mist",
+          "name": "Blood-Mist",
+          "element": "aether",
+          "status_risk": "dread_chill",
+          "check_stat": "END",
+          "required_protection_tag": "rad_sealed",
+          "alt_protection_tags": [],
+          "icon_key": "cloud_fog",
+          "tone": "rose",
+          "labels": {
+            "en": "Blood-Mist Veil",
+            "pl": "Krwawa mgła",
+            "ms": "Kabus Darah",
+            "de": "Blutnebel",
+            "zh": "血雾弥漫"
+          },
+          "details": {
+            "en": "Copper-scented ground mist unnerves travelers and amplifies occult dread outdoors.",
+            "pl": "Miedziana mgła niepokoi wędrowców i potęguje mroczny lęk na zewnątrz.",
+            "ms": "Kabus berbau tembaga menguji ketenangan dan menguatkan aura ghaib di luar.",
+            "de": "Kupfriger Bodennebel zehrt an den Nerven und nährt okkultes Grauen im Freien.",
+            "zh": "带着铁锈气息的暗红雾霭盘踞低空，在户外令人心神紧绷并强化幽冥威压。"
+          },
+          "atmosphere_cue": "Crimson-tinted mist coils ankle-deep around weathered stone, carrying a metallic chill."
+        },
+        "blizzard": {
+          "id": "bone_chill_blizzard",
+          "name": "Bone-Chill Blizzard",
+          "element": "ice",
+          "status_risk": "marrow_frost",
+          "check_stat": "END",
+          "required_protection_tag": "winter_insulated",
+          "alt_protection_tags": [],
+          "icon_key": "snowflake",
+          "tone": "sky",
+          "labels": {
+            "en": "Bone-Chill Blizzard",
+            "pl": "Kościany mróz",
+            "ms": "Ribut Salji Tulang",
+            "de": "Knochenfrost-Sturm",
+            "zh": "彻骨暴雪"
+          },
+          "details": {
+            "en": "Graveyard gales freeze uncloaked travelers fast; heavy cloaks or winter gear guard against numbness.",
+            "pl": "Przeszywająca zamieć szybko wychładza; gruby płaszcz lub odzież zimowa chroni przed drętwieniem.",
+            "ms": "Angin beku menembusi tulang; jubah tebal atau pakaian musim sejuk menghalang kedinginan.",
+            "de": "Schneidende Stürme verlangen schwere Mäntel oder Winterkleidung gegen Erstarrung.",
+            "zh": "凛冽刺骨的荒原风雪呼啸而过，厚斗篷或保暖冬装能防止手脚僵冷。"
+          },
+          "atmosphere_cue": "Tomb-cold gales shriek past crooked iron fences, driving stinging sleet and freezing mist."
+        }
+      }
+    },
+    "site_domain_rules": {
+      "elemental_amp_min": 0.7,
+      "elemental_amp_max": 1.3,
+      "open_air_site_ids": [
+        "loc_inverted_skybridge",
+        "loc_ghost_freighter",
+        "loc_abyssal_drydock",
+        "loc_cul_de_sac_9",
+        "loc_hilltop_shrine",
+        "loc_fog_lighthouse",
+        "loc_crooked_monolith",
+        "loc_woods_staircase",
+        "loc_ap_ghost_runway",
+        "loc_theme_park"
+      ],
+      "sealed_pocket_site_ids": [
+        "loc_platform_zero",
+        "loc_hosp_floor_13",
+        "loc_hosp_theater_zero",
+        "loc_endless_dept_store",
+        "loc_static_cinema",
+        "loc_whispering_paleontology",
+        "loc_weeping_crypt",
+        "loc_bz_carnivorous_dome",
+        "loc_bz_tank_nine",
+        "loc_crimson_auction_house",
+        "loc_glass_mirage_estate",
+        "loc_liminal_residential",
+        "loc_flesh_sewer_junction",
+        "loc_subterranean_bunker",
+        "loc_reactor_silo_7",
+        "loc_haunted_manor",
+        "loc_abandoned_school_wing",
+        "loc_13th_stairwell",
+        "loc_singing_sea_grotto",
+        "loc_et_weeping_statues",
+        "loc_ap_baggage_void",
+        "loc_uni_parapsych_lab",
+        "loc_uni_escher_stairwell",
+        "loc_ct_paper_opera",
+        "loc_ct_blood_jade_vault",
+        "loc_uc_ossuary_catacombs",
+        "loc_uc_fault_monolith",
+        "loc_cult_sanctum_hq",
+        "loc_clandestine_syndicate_hq"
+      ]
+    }
+  },
+  "stealth_weather_rules": {
+    "visibility_concealment_deltas": {
+      "fog": 12,
+      "heavy_rain": 6,
+      "thunderstorm": 8,
+      "heavy_snow": 10,
+      "blizzard": 16
+    },
+    "acoustic_noise_multipliers": {
+      "breeze": 0.95,
+      "light_rain": 0.9,
+      "heavy_rain": 0.8,
+      "thunderstorm": 0.7,
+      "blizzard": 0.75
+    },
+    "snow_footprint_archetypes": [
+      "light_snow",
+      "heavy_snow",
+      "blizzard"
+    ],
+    "snow_tracking_dc_deltas": {
+      "cozy": 0,
+      "balanced": -2,
+      "harsh": -3
+    },
+    "festival_crowd_blend_bonus": 8,
+    "isolated_festival_ids": [
+      "anomalous_static_eclipse",
+      "anomalous_wild_hunt",
+      "anomalous_blood_harvest_moon"
+    ],
+    "chip_specs": {
+      "visibility_concealment": {
+        "icon_key": "eye_off",
+        "tone": "indigo",
+        "labels": {
+          "en": "Weather Concealment",
+          "pl": "Osłona pogody",
+          "ms": "Litupan Cuaca",
+          "de": "Wetterschleier",
+          "zh": "天气视觉遮蔽"
+        },
+        "details": {
+          "en": "Mist, downpour, or snowfall breaks distant sightlines for easier hiding.",
+          "pl": "Mgła, ulewa lub śnieżyca utrudnia dostrzeżenie sylwetki z daleka.",
+          "ms": "Kabus, hujan lebat atau salji menyukarkan musuh mengesan dari jauh.",
+          "de": "Nebel, Starkregen oder Schnee erschwert das Entdecken aus der Ferne.",
+          "zh": "雾气、大雨或风雪削弱远距视线，更利于隐蔽潜行。"
+        },
+        "atmosphere_cue": "Thick weather obscures distant silhouettes and softens sharp outlines across the street."
+      },
+      "acoustic_masking": {
+        "icon_key": "volume_x",
+        "tone": "sky",
+        "labels": {
+          "en": "Sound Dampening",
+          "pl": "Tłumienie hałasu",
+          "ms": "Redaman Bunyi",
+          "de": "Schalldämpfung",
+          "zh": "雨风消音"
+        },
+        "details": {
+          "en": "Rain drumming and wind gusts muffle footsteps and equipment clatter.",
+          "pl": "Szum deszczu i wiatru zagłusza kroki oraz brzęk ekwipunku.",
+          "ms": "Deruan hujan dan angin meredam bunyi tapak kaki serta peralatan.",
+          "de": "Regenprasseln und Windböen schlucken Schritte und Ausrüstungsgeräusche.",
+          "zh": "雨声与风啸掩盖了脚步和装备碰撞声。"
+        },
+        "atmosphere_cue": "Steady rain and wind roar swallow stray footsteps and subtle clinks."
+      },
+      "snow_tracks": {
+        "icon_key": "footprints",
+        "tone": "amber",
+        "labels": {
+          "en": "Fresh Snow Tracks",
+          "pl": "Ślady na śniegu",
+          "ms": "Jejak di Salji",
+          "de": "Frische Schneespuren",
+          "zh": "雪地足迹"
+        },
+        "details": {
+          "en": "Fresh snow records clear footprints outdoors, making pursuit tracking easier.",
+          "pl": "Świeży śnieg utrwala ślady stóp na zewnątrz, ułatwiając tropienie.",
+          "ms": "Salji baharu merakam jejak kaki dengan jelas dan memudahkan penjejakan.",
+          "de": "Frischer Schnee hinterlässt klare Spuren und erleichtert das Fährtenlesen.",
+          "zh": "户外新雪会清晰留下脚印，追索者更容易顺藤摸瓜。"
+        },
+        "atmosphere_cue": "Soft fallen snow captures crisp bootprints across open paths."
+      },
+      "festival_crowd_blend": {
+        "icon_key": "users",
+        "tone": "amber",
+        "labels": {
+          "en": "Festival Crowd Cover",
+          "pl": "Tłum festiwalowy",
+          "ms": "Litupan Orang Ramai",
+          "de": "Festmenge-Tarnung",
+          "zh": "节日人潮掩护"
+        },
+        "details": {
+          "en": "Lively outdoor festival stalls and foot traffic let you slip unnoticed through crowds.",
+          "pl": "Gwarny tłum na festiwalu ułatwia wtopienie się w otoczenie.",
+          "ms": "Kesibukan gerai dan pengunjung perayaan memudahkan anda menyelinap.",
+          "de": "Buntes Festtreiben lässt dich mühelos in der Menge untertauchen.",
+          "zh": "户外节庆摊位与往来人流让你可以自然融入人群掩蔽行迹。"
+        },
+        "atmosphere_cue": "Lantern-lit crowds and bustling festival stalls offer natural cover in plain sight."
+      },
+      "sheltered_indoor": {
+        "icon_key": "home",
+        "tone": "emerald",
+        "labels": {
+          "en": "Dry Indoor Shelter",
+          "pl": "Bezpieczne schronienie",
+          "ms": "Berteduh di Dalam",
+          "de": "Trockene Zuflucht",
+          "zh": "室内避风港"
+        },
+        "details": {
+          "en": "Walls and rafters keep outdoor storms, cold, and rain strictly outside.",
+          "pl": "Ściany i dach odgradzają wnętrze od deszczu, mrozu i wichury.",
+          "ms": "Dinding dan bumbung melindungi sepenuhnya daripada hujan, sejuk dan ribut di luar.",
+          "de": "Wände und Dach halten Regen, Kälte und Sturm zuverlässig draußen.",
+          "zh": "坚实的屋檐与墙体将户外的风雨寒气完全隔绝在外。"
+        },
+        "atmosphere_cue": "Dry interior walls shelter the room cleanly from the weather drumming outside."
+      }
+    }
+  },
+  "comfort_and_wardrobe_rules": {
+    "comfort_states": {
+      "sheltered": {
+        "hp_drain": 0,
+        "icon_key": "home",
+        "tone": "emerald",
+        "labels": {
+          "en": "Sheltered",
+          "pl": "Pod dachem",
+          "ms": "Berteduh",
+          "de": "Geschützt",
+          "zh": "室内避风"
+        },
+        "prose_cue": "Dry interior air keeps you comfortably insulated from conditions outside."
+      },
+      "cozy": {
+        "hp_drain": 0,
+        "icon_key": "coffee",
+        "tone": "amber",
+        "labels": {
+          "en": "Cozy & Warm",
+          "pl": "Przytulnie ciepło",
+          "ms": "Selesa & Hangat",
+          "de": "Behaglich warm",
+          "zh": "暖意融融"
+        },
+        "prose_cue": "Warm shelter wraps the room in gentle comfort while foul weather taps against the windows."
+      },
+      "crisp": {
+        "hp_drain": 0,
+        "icon_key": "wind",
+        "tone": "cyan",
+        "labels": {
+          "en": "Crisp & Fresh",
+          "pl": "Rześko",
+          "ms": "Segar Dingin",
+          "de": "Frisch & klar",
+          "zh": "清冽舒爽"
+        },
+        "prose_cue": "Cool, crisp air feels brisk and invigorating without biting into your composure."
+      },
+      "mild": {
+        "hp_drain": 0,
+        "icon_key": "sun",
+        "tone": "emerald",
+        "labels": {
+          "en": "Comfortable",
+          "pl": "Komfortowo",
+          "ms": "Selesa",
+          "de": "Angenehm",
+          "zh": "温和舒适"
+        },
+        "prose_cue": "Temperate air settles comfortably over the surroundings."
+      },
+      "soaked": {
+        "hp_drain": 0,
+        "icon_key": "cloud_rain",
+        "tone": "sky",
+        "labels": {
+          "en": "Damp & Soaked",
+          "pl": "Przemoczony",
+          "ms": "Basah Lencun",
+          "de": "Durchnässt",
+          "zh": "衣衫湿透"
+        },
+        "prose_cue": "Rain-soaked fabric clings heavily at your shoulders and chills every gust of wind."
+      },
+      "chilled": {
+        "hp_drain": 0,
+        "icon_key": "snowflake",
+        "tone": "sky",
+        "labels": {
+          "en": "Chilled",
+          "pl": "Wychłodzony",
+          "ms": "Kesejukan",
+          "de": "Unterkühlt",
+          "zh": "寒意袭人"
+        },
+        "prose_cue": "Sharp cold seeps past thin layers, stiffening fingers and misting each breath."
+      },
+      "overheated": {
+        "hp_drain": 0,
+        "icon_key": "thermometer_sun",
+        "tone": "orange",
+        "labels": {
+          "en": "Overheated",
+          "pl": "Przegrzany",
+          "ms": "Kepanasan",
+          "de": "Überhitzt",
+          "zh": "闷热难耐"
+        },
+        "prose_cue": "Trapped warmth beneath heavy layers leaves sweat prickling along your brow in the glare."
+      },
+      "exposed": {
+        "hp_drain": 0,
+        "icon_key": "alert_triangle",
+        "tone": "rose",
+        "labels": {
+          "en": "Weather-Exposed",
+          "pl": "Narażony na żywioł",
+          "ms": "Terdedah Cuaca",
+          "de": "Wetter-exponiert",
+          "zh": "恶劣暴露"
+        },
+        "prose_cue": "Harsh outdoor turbulence batters unprotected gear and strains steady focus."
+      }
+    },
+    "cozy_indoor_recovery_bonus": 0.1,
+    "cozy_indoor_weather_archetypes": [
+      "heavy_rain",
+      "thunderstorm",
+      "light_snow",
+      "heavy_snow",
+      "blizzard"
+    ],
+    "cozy_indoor_location_keywords": [
+      "cafe",
+      "café",
+      "coffee",
+      "bakery",
+      "onsen",
+      "hot spring",
+      "bathhouse",
+      "home",
+      "apartment",
+      "dorm",
+      "bedroom",
+      "living room",
+      "tavern",
+      "inn",
+      "hearth",
+      "sanctuary",
+      "lounge",
+      "tearoom",
+      "kitchen",
+      "cottage"
+    ],
+    "festival_attire_cha_bonus": 1,
+    "duo_umbrella_social_mood_bonus": 1,
+    "duo_umbrella_rain_archetypes": [
+      "light_rain",
+      "heavy_rain",
+      "thunderstorm"
+    ],
+    "duo_umbrella_sun_archetypes": [
+      "heatwave"
+    ],
+    "protected_kits": [
+      "tactical",
+      "combat",
+      "armor",
+      "swim",
+      "swimwear",
+      "bath",
+      "bathhouse",
+      "onsen",
+      "sleep",
+      "sleepwear",
+      "pajamas",
+      "lingerie"
+    ],
+    "readiness_matchers": {
+      "winter_insulated": {
+        "tags": [
+          "winter_insulated",
+          "insulated",
+          "thermal",
+          "cold_weather",
+          "parka",
+          "fur_lined",
+          "winter"
+        ],
+        "keywords": [
+          "parka",
+          "winter coat",
+          "trench coat",
+          "overcoat",
+          "wool coat",
+          "fur coat",
+          "puffer",
+          "down jacket",
+          "shearling",
+          "thermal",
+          "insulated",
+          "scarf",
+          "muffler",
+          "snow boots",
+          "fur cloak",
+          "cloak",
+          "mantle",
+          "greatcoat",
+          "sweater",
+          "cardigan",
+          "fleece",
+          "hoodie",
+          "ushanka",
+          "mittens",
+          "snow gear",
+          "cryo suit",
+          "heated vest"
+        ]
+      },
+      "rainproof": {
+        "tags": [
+          "rainproof",
+          "waterproof",
+          "stormproof",
+          "slicker",
+          "sealed_coat"
+        ],
+        "keywords": [
+          "raincoat",
+          "rain coat",
+          "rain jacket",
+          "poncho",
+          "slicker",
+          "mackintosh",
+          "waterproof",
+          "storm cloak",
+          "waxed cloak",
+          "oilskin",
+          "trench coat",
+          "galoshes",
+          "umbrella",
+          "parasol",
+          "rad-poncho",
+          "rad poncho"
+        ]
+      },
+      "breathable": {
+        "tags": [
+          "breathable",
+          "summer_wear",
+          "cooling",
+          "lightweight_cloth",
+          "linen"
+        ],
+        "keywords": [
+          "linen",
+          "sundress",
+          "shorts",
+          "t-shirt",
+          "tank top",
+          "yukata",
+          "breathable",
+          "cooling vest",
+          "summer shirt",
+          "short-sleeve",
+          "straw hat",
+          "sun hat",
+          "sandals",
+          "parasol",
+          "cooling parasol",
+          "mesh",
+          "lightweight"
+        ]
+      },
+      "rad_sealed": {
+        "tags": [
+          "rad_sealed",
+          "sealed",
+          "hazmat",
+          "nbc",
+          "faraday",
+          "vacuum_sealed",
+          "environmental_seal",
+          "heavy",
+          "power_armor"
+        ],
+        "keywords": [
+          "hazmat",
+          "rad-suit",
+          "rad suit",
+          "rad-poncho",
+          "rad poncho",
+          "radiation",
+          "gas mask",
+          "respirator",
+          "rebreather",
+          "exosuit",
+          "exo-suit",
+          "power armor",
+          "powered armor",
+          "eva suit",
+          "space suit",
+          "spacesuit",
+          "cryo suit",
+          "hermetic",
+          "sealed armor",
+          "containment suit",
+          "nbcd",
+          "faraday",
+          "heavy plate",
+          "environmental suit"
+        ]
+      },
+      "umbrella_passive": {
+        "tags": [
+          "umbrella_passive",
+          "umbrella",
+          "rain_shelter"
+        ],
+        "keywords": [
+          "umbrella",
+          "brolly",
+          "folding umbrella",
+          "clear vinyl umbrella",
+          "parasol"
+        ]
+      },
+      "parasol_passive": {
+        "tags": [
+          "parasol_passive",
+          "parasol",
+          "sun_shade"
+        ],
+        "keywords": [
+          "parasol",
+          "sun parasol",
+          "lace parasol",
+          "uv umbrella",
+          "cooling parasol"
+        ]
+      },
+      "warmer_passive": {
+        "tags": [
+          "warmer_passive",
+          "hand_warmer",
+          "heat_pack"
+        ],
+        "keywords": [
+          "hand warmer",
+          "hand-warmer",
+          "kairo",
+          "heat pack",
+          "pocket warmer",
+          "brazier flask"
+        ]
+      },
+      "festival_outfit": {
+        "tags": [
+          "festival_attire",
+          "festival_outfit",
+          "formal_festival"
+        ],
+        "keywords": [
+          "yukata",
+          "kimono",
+          "hakama",
+          "cheongsam",
+          "qipao",
+          "hanfu",
+          "baju kurung",
+          "baju melayu",
+          "ballgown",
+          "tuxedo",
+          "prom dress",
+          "evening gown",
+          "masquerade gown",
+          "costume",
+          "haori",
+          "festival robe",
+          "festive",
+          "gala"
+        ]
+      },
+      "festival_accessory": {
+        "tags": [
+          "festival_accessory",
+          "festival_attire"
+        ],
+        "keywords": [
+          "kitsune mask",
+          "fox mask",
+          "sakura hairpin",
+          "hairpin",
+          "masquerade mask",
+          "domino mask",
+          "corsage",
+          "boutonniere",
+          "festive sash",
+          "festival fan",
+          "paper lantern",
+          "flower crown",
+          "ribbon",
+          "bunny ears",
+          "festival badge"
+        ]
+      }
+    },
+    "furry_species_sensory_cues": {
+      "canine": {
+        "tokens": [
+          "wolf",
+          "canine",
+          "fox",
+          "kitsune",
+          "dog",
+          "jackal",
+          "coyote",
+          "husky",
+          "shiba",
+          "fennec"
+        ],
+        "cues": {
+          "chilled": "Your ears flatten slightly against the biting draft while your winter ruff fluffs instinctively.",
+          "soaked": "Wet fur mats heavily along your ears and brush-like tail, begging for a warm towel.",
+          "overheated": "Stagnant heat weighs down your thick coat, leaving your ears drooping for shade.",
+          "cozy": "Your fur dries fluffy beside the indoor warmth, ears perking comfortably at the shelter.",
+          "crisp": "Cool air ruffles cleanly through your coat while a quick shake keeps your tail buoyant.",
+          "exposed": "Driving gusts whip against your flattened ears and thick tail fur."
+        }
+      },
+      "feline": {
+        "tokens": [
+          "cat",
+          "feline",
+          "lynx",
+          "panther",
+          "tiger",
+          "lion",
+          "leopard",
+          "cheetah",
+          "neko"
+        ],
+        "cues": {
+          "chilled": "Cold air prickles your sensitive whiskers and sets your tail curling tight for warmth.",
+          "soaked": "Drenched fur clings irritably to your ankles and makes your tail flick with feline distaste.",
+          "overheated": "Heavy heat leaves your sleek coat stifling and your tail swaying sluggishly.",
+          "cozy": "Warm indoor air turns your coat velvety soft as your ears relax completely.",
+          "crisp": "Brisk air tickles your whiskers cleanly, keeping your step alert and springy.",
+          "exposed": "Gale force ruffles your ears flat and sets your whiskers twitching against flying grit."
+        }
+      },
+      "avian": {
+        "tokens": [
+          "bird",
+          "avian",
+          "owl",
+          "hawk",
+          "eagle",
+          "crow",
+          "raven",
+          "harpy",
+          "falcon",
+          "swan",
+          "griffin"
+        ],
+        "cues": {
+          "chilled": "Biting air slips beneath outer feathers, nudging your plumage to puff instinctively.",
+          "soaked": "Waterlogged feathers weigh heavily against your shoulders and cling damply in the draft.",
+          "overheated": "Stagnant heat traps warmth beneath layered plumage, prompting restless wing-adjustments.",
+          "cozy": "Sheltered warmth lets damp feathers preen dry and settle smoothly.",
+          "crisp": "Cool currents lift lightly along your plumage without chilling your core.",
+          "exposed": "Crosswinds buffet ruffled feathers and tug sharply at trailing pinions."
+        }
+      },
+      "reptilian": {
+        "tokens": [
+          "lizard",
+          "reptil",
+          "dragon",
+          "drake",
+          "kobold",
+          "snake",
+          "serpent",
+          "gator",
+          "croc",
+          "scale"
+        ],
+        "cues": {
+          "chilled": "Biting cold slows the warmth along your scales, making every brisk draft feel sluggish.",
+          "soaked": "Cold water beads sharply off slick scales while chilling every crease between plates.",
+          "overheated": "Blistering heat warms your scales fast, yet stagnant glare leaves even hardy hides restless.",
+          "cozy": "Dry indoor hearth heat soaks gratefully across chilled scales.",
+          "crisp": "Cool air sharpens your senses cleanly along sun-warmed scales.",
+          "exposed": "Harsh outside turbulence batters directly across cold-chilled scales."
+        }
+      },
+      "default": {
+        "tokens": [],
+        "cues": {
+          "chilled": "Cold wind parts fur and sensitive ears, raising a brisk shiver under thin clothing.",
+          "soaked": "Dampness clings stubbornly through thick fur and matted tail fluff until dried.",
+          "overheated": "Stuffy warmth builds beneath dense fur under harsh outdoor glare.",
+          "cozy": "Gentle indoor warmth dries damp fur cleanly into soft, comfortable loft.",
+          "crisp": "Crisp air brushes cleanly over sensitive ears and fur without stinging.",
+          "exposed": "Fierce gusts ruffle fur and whip across sensitive ears in the open."
+        }
+      }
+    },
+    "npc_seasonal_outerwear_presets": {
+      "modern": {
+        "rain": {
+          "outfit_desc": "wearing a sleek water-repellent trench coat and carrying a compact dark umbrella",
+          "sdxl_tags": "trench coat, rain-shedding jacket, compact umbrella",
+          "furry_addendum": "ear-cutout rain hood, tail-slit trench hem",
+          "prose_cue": "brushes stray droplets off a dark waterproof coat before stepping out of the rain."
+        },
+        "snow": {
+          "outfit_desc": "bundled in a cozy wool coat, soft knit scarf, and warm lined gloves",
+          "sdxl_tags": "winter wool coat, knit scarf, warm gloves",
+          "furry_addendum": "ear-cutout knit beanie, tail-slit wool coat",
+          "prose_cue": "tucks their chin slightly into a thick wool scarf as cold flakes gather along their collar."
+        },
+        "blizzard": {
+          "outfit_desc": "bundled up in a heavy fur-trimmed parka, thick scarf, and insulated winter boots",
+          "sdxl_tags": "heavy fur-trimmed winter parka, thick scarf, winter boots",
+          "furry_addendum": "fur-lined ear-cutout parka hood, tail-slit hem",
+          "prose_cue": "pulls a heavy fur-trimmed hood tight against the screaming winter wind."
+        },
+        "cold": {
+          "outfit_desc": "layered in a warm tailored coat and light cashmere scarf",
+          "sdxl_tags": "warm autumn coat, light knit scarf",
+          "furry_addendum": "tail-slit coat hem",
+          "prose_cue": "keeps hands tucked into coat pockets against the crisp chill."
+        },
+        "heatwave": {
+          "outfit_desc": "dressed in breezy light linen and rolled sleeves to beat the summer glare",
+          "sdxl_tags": "lightweight linen shirt, breezy summer attire",
+          "furry_addendum": "loose airy collar, tail-slit breezy shorts",
+          "prose_cue": "fans their collar lightly in the stagnant summer warmth."
+        },
+        "spring": {
+          "outfit_desc": "wearing a light spring cardigan over crisp casual clothes",
+          "sdxl_tags": "light spring cardigan, breezy casual outfit",
+          "furry_addendum": "spring coat ribbons, tail-slit hem",
+          "prose_cue": "adjusts a light spring cardigan as mild petals drift past."
+        },
+        "autumn": {
+          "outfit_desc": "wearing an amber-toned autumn jacket and soft knit scarf",
+          "sdxl_tags": "autumn trench jacket, warm knit layer",
+          "furry_addendum": "tail-slit autumn jacket",
+          "prose_cue": "wraps a light autumn scarf snugly against the brisk breeze."
+        }
+      },
+      "high_school": {
+        "rain": {
+          "outfit_desc": "wearing a light rain-proof windbreaker over their school uniform with a clear vinyl umbrella",
+          "sdxl_tags": "school uniform with rain windbreaker, clear vinyl umbrella",
+          "furry_addendum": "ear-cutout school rain hood, tail-slit skirt or trousers",
+          "prose_cue": "shakes rainwater from a clear vinyl umbrella outside the doorway."
+        },
+        "snow": {
+          "outfit_desc": "wearing a winter school duffel coat and checkered muffler scarf over their blazer",
+          "sdxl_tags": "school uniform, duffel coat, plaid winter scarf",
+          "furry_addendum": "ear-cutout duffel hood, tail-slit duffel hem",
+          "prose_cue": "peeks over a thick plaid school scarf with rosy winter cheeks."
+        },
+        "blizzard": {
+          "outfit_desc": "bundled in a heavy padded campus parka and mittens over their winter uniform",
+          "sdxl_tags": "padded winter parka over school uniform, warm knit scarf, mittens",
+          "furry_addendum": "ear-cutout padded hood, tail-slit uniform coat",
+          "prose_cue": "huddles into a heavy padded campus coat against the biting blizzard."
+        },
+        "cold": {
+          "outfit_desc": "wearing a neat knit cardigan and wool blazer against the morning chill",
+          "sdxl_tags": "school blazer, knit vest cardigan",
+          "furry_addendum": "tail-slit school blazer",
+          "prose_cue": "smooths down their blazer collar in the brisk hallway chill."
+        },
+        "heatwave": {
+          "outfit_desc": "dressed in crisp short-sleeve summer uniform with a loosened tie or ribbon",
+          "sdxl_tags": "short-sleeve summer school uniform, light summer fabric",
+          "furry_addendum": "breathable summer uniform, tail-slit skirt",
+          "prose_cue": "flutters a notebook lightly to stir cool air around a short-sleeve summer collar."
+        },
+        "spring": {
+          "outfit_desc": "wearing a fresh spring school uniform accented with seasonal ribbon trim",
+          "sdxl_tags": "spring school uniform, light cardigan",
+          "furry_addendum": "spring coat ribbons, ear-accent ribbon",
+          "prose_cue": "brushes stray blossom petals from their shoulder."
+        },
+        "autumn": {
+          "outfit_desc": "wearing an autumn sweater-vest beneath their crisp academy blazer",
+          "sdxl_tags": "autumn school blazer, knit sweater vest",
+          "furry_addendum": "tail-slit autumn blazer",
+          "prose_cue": "tugs their blazer sleeves neat in the crisp autumn air."
+        }
+      },
+      "fantasy": {
+        "rain": {
+          "outfit_desc": "draped in a heavy oiled-wool traveling cloak with hood raised against the rain",
+          "sdxl_tags": "oiled wool travel cloak, hooded rain mantle",
+          "furry_addendum": "ear-cutout cloak hood, tail-slit cloak hem",
+          "prose_cue": "draws a waxed travel hood tighter while water beads off the oiled wool."
+        },
+        "snow": {
+          "outfit_desc": "wrapped in a fur-lined mantle and thick woolen gauntlets",
+          "sdxl_tags": "fur-lined medieval cloak, warm wool tunic",
+          "furry_addendum": "ear-cutout fur hood, tail-slit mantle",
+          "prose_cue": "shakes dry snow off a heavy fur-trimmed shoulder mantle."
+        },
+        "blizzard": {
+          "outfit_desc": "swathed in thick winter pelts, woolen wraps, and fur-cuffed boots",
+          "sdxl_tags": "heavy fur winter cloak, layered pelts, winter travel garb",
+          "furry_addendum": "ear-cutout winter cowl, tail-slit fur cloak",
+          "prose_cue": "anchors a thick winter cowl firmly against freezing mountain gusts."
+        },
+        "cold": {
+          "outfit_desc": "layered in a sturdy wool travel cloak fastened with a brass clasp",
+          "sdxl_tags": "wool travel cloak, warm layered tunic",
+          "furry_addendum": "tail-slit cloak hem",
+          "prose_cue": "fastens their cloak brooch snug against the chill."
+        },
+        "heatwave": {
+          "outfit_desc": "clad in breathable pale linen traveling garments and light woven wraps",
+          "sdxl_tags": "breezy linen tunic, light summer travel clothes",
+          "furry_addendum": "airy linen wraps, tail-slit tunic",
+          "prose_cue": "adjusts airy linen sleeves under the relentless noon sun."
+        },
+        "spring": {
+          "outfit_desc": "wearing a light woven travel capelet trimmed for mild spring roads",
+          "sdxl_tags": "light spring capelet, embroidered travel tunic",
+          "furry_addendum": "spring coat ribbons, tail-slit tunic",
+          "prose_cue": "lets a light spring capelet flutter in the fresh breeze."
+        },
+        "autumn": {
+          "outfit_desc": "wearing a russet leather jerkin over a warm wool tunic",
+          "sdxl_tags": "russet travel cloak, warm autumn wool",
+          "furry_addendum": "tail-slit autumn cloak",
+          "prose_cue": "pulls a russet mantle closer as autumn gusts stir fallen leaves."
+        }
+      },
+      "dark_fantasy": {
+        "rain": {
+          "outfit_desc": "shrouded in a pitch-dark waxed storm coat with high buckled collar",
+          "sdxl_tags": "dark waxed gothic greatcoat, high buckled collar",
+          "furry_addendum": "ear-cutout storm hood, tail-slit greatcoat",
+          "prose_cue": "keeps a high oiled collar upturned against cold, relentless rain."
+        },
+        "snow": {
+          "outfit_desc": "clad in a heavy raven-wool greatcoat lined with dark wolf-fleece",
+          "sdxl_tags": "dark fur-lined greatcoat, heavy winter gothic cloak",
+          "furry_addendum": "ear-cutout cowl, tail-slit greatcoat",
+          "prose_cue": "brushes pale frost off dark heavy wool."
+        },
+        "blizzard": {
+          "outfit_desc": "wrapped in thick grim-pelt winter furs and iron-buckled frost wraps",
+          "sdxl_tags": "heavy dark winter furs, storm hood, gothic winter gear",
+          "furry_addendum": "ear-cutout fur hood, tail-slit cloak",
+          "prose_cue": "leans against bone-cold winds beneath layered dark furs."
+        },
+        "cold": {
+          "outfit_desc": "wearing a heavy dark wool mantle over layered vest and gloves",
+          "sdxl_tags": "dark wool gothic cloak, leather gloves",
+          "furry_addendum": "tail-slit dark mantle",
+          "prose_cue": "flexes gloved fingers against the creeping stone chill."
+        },
+        "heatwave": {
+          "outfit_desc": "wearing loose dark linen vestments stripped of heavy outer wool",
+          "sdxl_tags": "loose dark linen tunic, light gothic garb",
+          "furry_addendum": "tail-slit linen vestments",
+          "prose_cue": "unlaces a high collar slightly in the stale, feverish heat."
+        },
+        "spring": {
+          "outfit_desc": "wearing a light ash-gray mantle fastened neatly at the throat",
+          "sdxl_tags": "light gothic capelet, tailored dark attire",
+          "furry_addendum": "spring coat ribbons, tail-slit hem",
+          "prose_cue": "lets an ash-gray capelet settle over narrow shoulders."
+        },
+        "autumn": {
+          "outfit_desc": "wearing a weathered charcoal trench mantle over dark wool",
+          "sdxl_tags": "charcoal gothic mantle, autumn cloak",
+          "furry_addendum": "tail-slit charcoal mantle",
+          "prose_cue": "watches mist coil past the hem of a charcoal cloak."
+        }
+      },
+      "cyberpunk": {
+        "rain": {
+          "outfit_desc": "clad in a translucent synth-vinyl rain jacket glowing softly with neon collar piping",
+          "sdxl_tags": "cyberpunk translucent rain jacket, neon trim, techwear",
+          "furry_addendum": "ear-cutout synth-vinyl hood, tail-slit techwear coat",
+          "prose_cue": "flicks acid-rain beads off translucent techwear sleeves."
+        },
+        "snow": {
+          "outfit_desc": "wearing a thermal-lined cyber-parka with glowing collar telemetry",
+          "sdxl_tags": "cyberpunk thermal parka, techwear winter jacket",
+          "furry_addendum": "ear-cutout thermal hood, tail-slit cyber-parka",
+          "prose_cue": "engages the heated lining of a high-collared cyber-parka."
+        },
+        "blizzard": {
+          "outfit_desc": "sealed in a heavy cryo-insulated corporate shell jacket and visor",
+          "sdxl_tags": "heavy cyberpunk cryo shell jacket, storm visor, techwear",
+          "furry_addendum": "ear-cutout cryo hood, tail-slit insulated hem",
+          "prose_cue": "taps a wrist cuff to boost jacket heat against the cryo-gale."
+        },
+        "cold": {
+          "outfit_desc": "wearing a sleek insulated bomber jacket with high ribbed collar",
+          "sdxl_tags": "cyberpunk techwear bomber jacket",
+          "furry_addendum": "tail-slit bomber hem",
+          "prose_cue": "zips a techwear collar higher against upper-tier exhaust drafts."
+        },
+        "heatwave": {
+          "outfit_desc": "wearing lightweight vented mesh streetwear and tinted street shades",
+          "sdxl_tags": "cyberpunk vented mesh top, futuristic summer streetwear",
+          "furry_addendum": "vented ear-clear visor, tail-slit streetwear",
+          "prose_cue": "adjusts cool vented mesh against suffocating street heat."
+        },
+        "spring": {
+          "outfit_desc": "wearing a light cropped techwear wind-shell with clean neon accents",
+          "sdxl_tags": "light cyber windbreaker, techwear",
+          "furry_addendum": "spring coat ribbons, tail-slit wind-shell",
+          "prose_cue": "slips hands into sleek techwear pockets in the mild night breeze."
+        },
+        "autumn": {
+          "outfit_desc": "wearing a layered matte-synth street coat over tactical weave",
+          "sdxl_tags": "matte cyberpunk street trench, layered techwear",
+          "furry_addendum": "tail-slit street trench",
+          "prose_cue": "flips up a matte-synth collar against the brisk canyon wind."
+        }
+      },
+      "sci_fi": {
+        "rain": {
+          "outfit_desc": "wearing a hydrophobic colony slicker over streamlined deck wear",
+          "sdxl_tags": "sci-fi hydrophobic jacket, futuristic rain shell",
+          "furry_addendum": "ear-cutout polymer hood, tail-slit slicker",
+          "prose_cue": "watches ionized rain roll smoothly off hydrophobic polymer shoulders."
+        },
+        "snow": {
+          "outfit_desc": "wearing a thermal colony parka with brushed aluminum seam seals",
+          "sdxl_tags": "sci-fi thermal colony jacket, futuristic winter gear",
+          "furry_addendum": "ear-cutout thermal cowl, tail-slit colony parka",
+          "prose_cue": "checks a subtle sleeve warmth indicator against drifting cryo-frost."
+        },
+        "blizzard": {
+          "outfit_desc": "wearing a full thermal-sealed EVA parka and frost-shielded collar",
+          "sdxl_tags": "heavy sci-fi cryo-environment coat, sealed thermal gear",
+          "furry_addendum": "ear-cutout cryo cowl, tail-slit EVA coat",
+          "prose_cue": "seals a heated collar cuff tightly against the subzero whiteout."
+        },
+        "cold": {
+          "outfit_desc": "layered in an insulated orbital flight jacket",
+          "sdxl_tags": "sci-fi insulated flight jacket",
+          "furry_addendum": "tail-slit flight jacket",
+          "prose_cue": "smooths an insulated flight jacket in the cool corridor air."
+        },
+        "heatwave": {
+          "outfit_desc": "wearing reflective UV-weave cooling fatigues and sun visor",
+          "sdxl_tags": "sci-fi cooling weave uniform, UV visor",
+          "furry_addendum": "ear-clear UV visor, tail-slit cooling fatigues",
+          "prose_cue": "checks UV-weave cooling vents under harsh stellar glare."
+        },
+        "spring": {
+          "outfit_desc": "wearing a crisp lightweight colony jacket with clean trim",
+          "sdxl_tags": "clean futuristic colony jacket",
+          "furry_addendum": "spring coat ribbons, tail-slit hem",
+          "prose_cue": "adjusts a lightweight colony collar in the gentle breeze."
+        },
+        "autumn": {
+          "outfit_desc": "wearing a warm slate-weave utility coat over mission fatigues",
+          "sdxl_tags": "sci-fi slate utility coat",
+          "furry_addendum": "tail-slit utility coat",
+          "prose_cue": "zips a slate-weave coat against brisk barometric gusts."
+        }
+      },
+      "post_apoc": {
+        "rain": {
+          "outfit_desc": "draped in a patched tarpaulin rad-poncho with sealed hood and goggles",
+          "sdxl_tags": "post-apocalyptic patched poncho, weather goggles",
+          "furry_addendum": "ear-cutout tarpaulin hood, tail-slit rad-poncho",
+          "prose_cue": "keeps an oilskin rad-poncho draped tight against stinging wasteland drizzle."
+        },
+        "snow": {
+          "outfit_desc": "wearing a salvaged sheepskin wasteland coat and wrapped wool scarf",
+          "sdxl_tags": "wasteland fur-lined coat, wrapped scarf, scavenger winter gear",
+          "furry_addendum": "ear-cutout fur hood, tail-slit wasteland coat",
+          "prose_cue": "pulls a ragged wool wrap up over their chin against drifting ash-snow."
+        },
+        "blizzard": {
+          "outfit_desc": "bundled in layered scrap-padded winter hides, storm goggles, and heavy gloves",
+          "sdxl_tags": "heavy wasteland winter coat, storm goggles, layered rags",
+          "furry_addendum": "ear-cutout storm hood, tail-slit winter coat",
+          "prose_cue": "tightens battered storm goggles against howling ice and ash."
+        },
+        "cold": {
+          "outfit_desc": "wearing a rugged leather duster patched with warm blanket lining",
+          "sdxl_tags": "patched leather duster, wasteland scarf",
+          "furry_addendum": "tail-slit duster hem",
+          "prose_cue": "hunches comfortably inside a weathered blanket-lined duster."
+        },
+        "heatwave": {
+          "outfit_desc": "wearing sun-bleached breathable desert wraps and dust goggles",
+          "sdxl_tags": "wasteland breathable desert wraps, light linen",
+          "furry_addendum": "airy desert wraps, tail-slit tunic",
+          "prose_cue": "loosen sand-stained wraps against blistering wasteland heat."
+        },
+        "spring": {
+          "outfit_desc": "wearing a light patched canvas field vest over faded cloth",
+          "sdxl_tags": "patched wasteland field vest",
+          "furry_addendum": "spring coat ribbons, tail-slit vest",
+          "prose_cue": "shakes dry dust from a patched canvas vest."
+        },
+        "autumn": {
+          "outfit_desc": "wearing a scarred canvas field jacket and fingerless wool gloves",
+          "sdxl_tags": "weathered canvas field jacket, fingerless gloves",
+          "furry_addendum": "tail-slit canvas jacket",
+          "prose_cue": "tugs a worn canvas collar shut against gritty wind."
+        }
+      },
+      "steampunk": {
+        "rain": {
+          "outfit_desc": "wearing a waxed canvas mackintosh with brass storm clasps and folding brass-ribbed umbrella",
+          "sdxl_tags": "victorian waxed mackintosh, brass clasps, umbrella",
+          "furry_addendum": "ear-cutout storm cap, tail-slit mackintosh",
+          "prose_cue": "snaps open a brass-ribbed umbrella while rainwater beads on waxed canvas."
+        },
+        "snow": {
+          "outfit_desc": "wearing a tailored Victorian greatcoat, fur-trimmed muff, and brass-buckled boots",
+          "sdxl_tags": "victorian winter greatcoat, fur collar, brass buttons",
+          "furry_addendum": "ear-cutout winter cap, tail-slit greatcoat",
+          "prose_cue": "buttons a fur-collared greatcoat neatly against the snow."
+        },
+        "blizzard": {
+          "outfit_desc": "wrapped in a heavy fur-caped Inverness coat and brass thermal hand-warmer",
+          "sdxl_tags": "heavy victorian inverness winter coat, fur cape, winter goggles",
+          "furry_addendum": "ear-cutout fur hood, tail-slit inverness coat",
+          "prose_cue": "clasps a brass hand-warmer inside a heavy fur-caped coat."
+        },
+        "cold": {
+          "outfit_desc": "wearing a smart wool waistcoat beneath a brass-buttoned frock coat",
+          "sdxl_tags": "victorian frock coat, wool waistcoat",
+          "furry_addendum": "tail-slit frock coat",
+          "prose_cue": "tugs a neatly tailored frock coat snug against the draft."
+        },
+        "heatwave": {
+          "outfit_desc": "wearing crisp light linen shirtwaists and carrying a lace-trimmed sun parasol",
+          "sdxl_tags": "light victorian linen attire, lace sun parasol",
+          "furry_addendum": "airy linen collar, tail-slit breezy skirts or trousers",
+          "prose_cue": "tilts a light sun parasol gracefully against midday glare."
+        },
+        "spring": {
+          "outfit_desc": "wearing a breezy spring bolero and ribbon-trimmed waistcoat",
+          "sdxl_tags": "victorian spring waistcoat, light bolero",
+          "furry_addendum": "spring coat ribbons, tail-slit hem",
+          "prose_cue": "adjusts crisp spring ribbons along a tailored lapel."
+        },
+        "autumn": {
+          "outfit_desc": "wearing a tweed capelet and polished leather gloves",
+          "sdxl_tags": "victorian tweed capelet, leather gloves",
+          "furry_addendum": "tail-slit tweed capelet",
+          "prose_cue": "settles a tweed capelet comfortably over their shoulders."
+        }
+      }
+    },
+    "npc_festival_attire_presets": {
+      "modern_summer_matsuri": {
+        "requires_hub_or_outing": true,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "outfit_desc": "dressed in a crisp summer festival yukata tied with a bright obi sash and holding a paper fan",
+        "sdxl_tags": "summer festival yukata, bright obi sash, paper uchiwa fan",
+        "furry_variant": "tail-slit summer yukata, flower ear-ribbon, bright obi sash",
+        "prose_cue": "straightens their patterned yukata sleeve with a warm festival smile."
+      },
+      "modern_bon_odori": {
+        "requires_hub_or_outing": true,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "outfit_desc": "wearing a lantern-patterned summer yukata and wooden geta sandals for the evening dance",
+        "sdxl_tags": "traditional bon odori yukata, wooden geta, lantern light",
+        "furry_variant": "tail-slit bon odori yukata, lantern ear-ribbon",
+        "prose_cue": "sways gently in time with distant taiko beats in a breezy summer yukata."
+      },
+      "modern_tanabata": {
+        "requires_hub_or_outing": true,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "outfit_desc": "dressed in a star-motif pastel yukata accented with braided silk ribbons",
+        "sdxl_tags": "star-patterned pastel yukata, silk hairpin, tanabata festival",
+        "furry_variant": "tail-slit star yukata, braided ear ribbons",
+        "prose_cue": "carries a colorful tanabata wish slip tucked neatly inside their yukata sleeve."
+      },
+      "modern_halloween": {
+        "requires_hub_or_outing": true,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "outfit_desc": "dressed in playful gothic Halloween costume attire with a carved lantern charm",
+        "sdxl_tags": "festive halloween costume, gothic cape, masquerade flair",
+        "furry_variant": "tail-slit halloween costume, playful ear ribbons",
+        "nsfw_variant": "form-fitting velvet halloween costume with lacy accents and theatrical cape",
+        "prose_cue": "flashes a mischievous grin in crisp Halloween costume attire."
+      },
+      "hs_halloween_bash": {
+        "requires_hub_or_outing": true,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "outfit_desc": "wearing a lively student Halloween costume with spooky accessories and glowing pins",
+        "sdxl_tags": "playful halloween costume, witch or phantom accessories, party lights",
+        "furry_variant": "tail-slit school halloween costume, decorative ear ribbons",
+        "nsfw_variant": "flirtatious fitted halloween party outfit with bold satin ribbons",
+        "prose_cue": "adjusts a festive Halloween costume piece amid glowing campus lanterns."
+      },
+      "hs_winter_formal_prom": {
+        "requires_hub_or_outing": true,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "outfit_desc": "dressed in crisp winter formal eveningwear pinned with a fresh corsage",
+        "sdxl_tags": "elegant winter formal suit or evening gown, corsage, fairy lights",
+        "furry_variant": "tail-slit winter formal attire, neat corsage, silk ear accent",
+        "nsfw_variant": "daring slit-hem winter formal attire with satin sheen and corsage",
+        "prose_cue": "smooths spotless formal eveningwear beside twinkling winter garlands."
+      },
+      "hs_sports_festival": {
+        "requires_hub_or_outing": true,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "outfit_desc": "wearing neat athletic gym kit and a colorful team hachimaki headband",
+        "sdxl_tags": "school sports festival athletic jersey, team headband",
+        "furry_variant": "tail-slit athletic shorts, team headband tied around ears",
+        "prose_cue": "reties a brightly colored team headband with spirited determination."
+      },
+      "hs_culture_festival": {
+        "requires_hub_or_outing": true,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "outfit_desc": "wearing a festive student stall apron or theatrical booth outfit over their uniform",
+        "sdxl_tags": "school culture festival cafe apron, festive booth ribbon",
+        "furry_variant": "tail-slit festival apron, decorative ear pin",
+        "prose_cue": "straightens a handmade culture-festival booth apron proudly."
+      },
+      "modern_lunar_new_year": {
+        "requires_hub_or_outing": true,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "outfit_desc": "dressed in crimson-and-gold auspicious New Year attire trimmed with cloud embroidery",
+        "sdxl_tags": "crimson and gold lunar new year outfit, silk embroidery",
+        "furry_variant": "tail-slit crimson silk outfit, auspicious gold ear tassel",
+        "prose_cue": "radiates cheerful warmth in auspicious crimson-and-gold festival silk."
+      },
+      "modern_mid_autumn_mooncake": {
+        "requires_hub_or_outing": true,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "outfit_desc": "wearing graceful jade-and-ivory silk festive attire holding a warm paper lantern",
+        "sdxl_tags": "mid-autumn silk attire, warm glowing paper lantern",
+        "furry_variant": "tail-slit mid-autumn silk robes, jade ear ornament",
+        "prose_cue": "lifts a glowing paper lantern that bathes crisp silk embroidery in amber."
+      },
+      "modern_hanami_peak": {
+        "requires_hub_or_outing": true,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "outfit_desc": "dressed in pastel cherry-blossom spring attire accented with a delicate sakura hairpin",
+        "sdxl_tags": "pastel spring coat, sakura hairpin, cherry blossom festival",
+        "furry_variant": "spring coat ribbons, tail-slit pastel hem, sakura hairpin",
+        "prose_cue": "catches a falling blossom petal near a delicate sakura hairpin."
+      },
+      "modern_christmas": {
+        "requires_hub_or_outing": true,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "outfit_desc": "dressed in warm festive holiday knitwear with velvet holly-red scarf and white trim",
+        "sdxl_tags": "festive red and cream winter outfit, holiday scarf, warm fairy lights",
+        "furry_variant": "ear-cutout festive knit cap, tail-slit holiday coat",
+        "prose_cue": "beams warmly in cozy holly-red holiday layers beneath golden fairy lights."
+      },
+      "modern_valentines_day": {
+        "requires_hub_or_outing": true,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "outfit_desc": "dressed with extra care in warm rose-accented winter style and subtle sweet perfume",
+        "sdxl_tags": "stylish rose-accented winter date outfit, ribbon box",
+        "furry_variant": "tail-slit date coat, rose silk ear ribbon",
+        "nsfw_variant": "alluring lace-trimmed rose date attire beneath a tailored winter coat",
+        "prose_cue": "looks notably dressed up for Valentine's, adjusting a ribboned sleeve with quiet anticipation."
+      },
+      "modern_new_years_day": {
+        "requires_hub_or_outing": true,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "outfit_desc": "dressed in crisp ceremonial New Year haori and fine winter kimono layers",
+        "sdxl_tags": "traditional new year kimono and haori, shrine visit",
+        "furry_variant": "tail-slit new year kimono, auspicious silk ear ribbon",
+        "prose_cue": "stands neatly in fresh ceremonial New Year robes beside the shrine path."
+      },
+      "generic_grand_harvest_jubilee": {
+        "requires_hub_or_outing": true,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "outfit_desc": "dressed in richly embroidered harvest-gold festival garments and wheat-ribbon trim",
+        "sdxl_tags": "harvest festival attire, autumn gold ribbons, woven garland",
+        "furry_variant": "tail-slit harvest cloak, woven autumn ear ribbon",
+        "prose_cue": "sports bright harvest-gold festival ribbons pinned proudly at the shoulder."
+      },
+      "generic_frostlight_solstice": {
+        "requires_hub_or_outing": true,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "outfit_desc": "dressed in silver-trimmed winter solstice robes lined with warm snow-white fleece",
+        "sdxl_tags": "winter solstice ceremonial coat, silver embroidery, lantern glow",
+        "furry_variant": "ear-cutout solstice hood, tail-slit silver-trimmed robes",
+        "prose_cue": "wears silver-embroidered solstice trim catching warm lantern light."
+      },
+      "generic_night_of_veils": {
+        "requires_hub_or_outing": true,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "outfit_desc": "wearing a carved masquerade domino mask and draped dark festival cloak",
+        "sdxl_tags": "carved masquerade mask, dark autumn festival cloak, lantern glow",
+        "furry_variant": "half-mask fitted cleanly for muzzle/ears, tail-slit festival cloak",
+        "prose_cue": "peers calmly from behind an ornate carved masquerade mask."
+      },
+      "generic_midsummer_solstice": {
+        "requires_hub_or_outing": true,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "outfit_desc": "dressed in sun-bright summer solstice tunic crowned with woven wildflowers",
+        "sdxl_tags": "summer solstice festival tunic, wildflower crown, bonfire glow",
+        "furry_variant": "wildflower crown tucked beside ears, tail-slit solstice tunic",
+        "prose_cue": "wears fresh woven wildflowers catching golden bonfire light."
+      },
+      "mod_nsfw_velvet_masquerade": {
+        "requires_hub_or_outing": true,
+        "requires_furry": false,
+        "requires_nsfw": true,
+        "outfit_desc": "clad in sumptuous crimson velvet masquerade attire with lace domino mask and low-cut tailoring",
+        "sdxl_tags": "crimson velvet masquerade eveningwear, lace domino mask, candlelit glamour",
+        "furry_variant": "custom velvet masquerade mask, tail-slit velvet formalwear",
+        "prose_cue": "glides into candlelight clad in plush crimson velvet and a delicate lace domino mask."
+      },
+      "mod_nsfw_midsummer_indulgence": {
+        "requires_hub_or_outing": true,
+        "requires_furry": false,
+        "requires_nsfw": true,
+        "outfit_desc": "wearing sheer silk midsummer evening wraps and gilded body chains under lantern light",
+        "sdxl_tags": "sheer silk summer nightwear, warm lantern glow, flower garland",
+        "furry_variant": "tail-slit sheer silk wraps, gilded ear cuffs",
+        "prose_cue": "wears sheer, warm-night silk drapes that catch every breeze and lantern highlight."
+      },
+      "mod_furry_moonlit_pack_run": {
+        "requires_hub_or_outing": false,
+        "requires_furry": true,
+        "requires_nsfw": false,
+        "outfit_desc": "dressed in agile moonlit pack-run wraps with tail-slit freedom and woven silver-bell charms",
+        "sdxl_tags": "agile athletic festival wraps, tail-slit hem, silver moonlight bells",
+        "prose_cue": "sports agile pack-run wraps adorned with tiny chiming moonlight charms."
+      },
+      "mod_furry_den_warming": {
+        "requires_hub_or_outing": false,
+        "requires_furry": true,
+        "requires_nsfw": false,
+        "outfit_desc": "snuggled into plush ear-cutout fleece loungewear and oversized knitted hearth socks",
+        "sdxl_tags": "plush furry-friendly winter loungewear, ear-cutout fleece, hearth warmth",
+        "prose_cue": "settles happily into plush fleece layers stitched generously for tail and ears."
+      },
+      "mod_furry_nsfw_vernal_bloom": {
+        "requires_hub_or_outing": false,
+        "requires_furry": true,
+        "requires_nsfw": true,
+        "outfit_desc": "wearing blossom-scented silk spring ribbons and daring tail-slit vernal festival wraps",
+        "sdxl_tags": "spring coat ribbons, silk vernal wraps, blossom petals",
+        "prose_cue": "wears soft blossom ribbons knotted playfully around collar and tail-slit silk."
+      }
+    }
+  },
+  "seasonal_spawn_weights": {
+    "folklore_codex_weights": {
+      "folk_kitsune": {
+        "by_season": {
+          "spring": 2.6
+        },
+        "by_weather": {
+          "light_rain": 2.8,
+          "clear": 1.6
+        },
+        "by_festival": {
+          "anomalous_kitsune_wedding": 3.0
+        }
+      },
+      "folk_bunian_sorok": {
+        "by_season": {
+          "spring": 2.7
+        },
+        "by_weather": {
+          "fog": 2.6,
+          "breeze": 2.5
+        },
+        "by_festival": {
+          "anomalous_bunian_bloom": 3.0
+        }
+      },
+      "folk_leshy": {
+        "by_season": {
+          "spring": 2.6,
+          "autumn": 2.5
+        },
+        "by_weather": {
+          "breeze": 2.5,
+          "fog": 2.5
+        }
+      },
+      "folk_changeling": {
+        "by_season": {
+          "spring": 2.5
+        },
+        "by_weather": {
+          "breeze": 2.5,
+          "fog": 2.5
+        }
+      },
+      "folk_pelesit": {
+        "by_season": {
+          "spring": 2.5
+        },
+        "by_weather": {
+          "breeze": 2.5
+        }
+      },
+      "folk_karakasa_kozo": {
+        "by_season": {
+          "spring": 2.5
+        },
+        "by_weather": {
+          "light_rain": 2.8,
+          "heavy_rain": 2.6
+        }
+      },
+      "folk_kappa": {
+        "by_season": {
+          "summer": 2.7
+        },
+        "by_weather": {
+          "light_rain": 2.5,
+          "heavy_rain": 2.8
+        }
+      },
+      "folk_rusalka": {
+        "by_season": {
+          "summer": 2.6
+        },
+        "by_weather": {
+          "light_rain": 2.5,
+          "heavy_rain": 2.7,
+          "fog": 2.5
+        }
+      },
+      "folk_shui_gui": {
+        "by_season": {
+          "summer": 2.7
+        },
+        "by_weather": {
+          "heavy_rain": 2.9,
+          "thunderstorm": 2.6
+        },
+        "by_festival": {
+          "anomalous_hungry_ghost_tide": 3.0
+        }
+      },
+      "folk_hantu_air": {
+        "by_season": {
+          "summer": 2.6
+        },
+        "by_weather": {
+          "heavy_rain": 2.8,
+          "thunderstorm": 2.7
+        },
+        "by_festival": {
+          "anomalous_hungry_ghost_tide": 2.9
+        }
+      },
+      "folk_pontianak": {
+        "by_season": {
+          "summer": 2.6
+        },
+        "by_weather": {
+          "breeze": 2.5,
+          "fog": 2.6
+        },
+        "by_festival": {
+          "anomalous_hyakki_yagyo": 2.8
+        }
+      },
+      "folk_toyol": {
+        "by_season": {
+          "summer": 2.5
+        },
+        "by_weather": {
+          "heatwave": 2.5
+        },
+        "by_festival": {
+          "anomalous_dusk_confluence_bazaar": 2.8
+        }
+      },
+      "folk_mothman": {
+        "by_season": {
+          "summer": 2.5
+        },
+        "by_weather": {
+          "thunderstorm": 2.9,
+          "fog": 2.5
+        }
+      },
+      "folk_will_o_wisp": {
+        "by_season": {
+          "summer": 2.6
+        },
+        "by_weather": {
+          "fog": 2.7,
+          "heatwave": 2.5
+        }
+      },
+      "folk_brass_vessel": {
+        "by_season": {
+          "summer": 2.6
+        },
+        "by_weather": {
+          "heatwave": 2.9
+        }
+      },
+      "folk_qareen": {
+        "by_season": {
+          "summer": 2.5
+        },
+        "by_weather": {
+          "heatwave": 2.8
+        }
+      },
+      "folk_jiangshi": {
+        "by_season": {
+          "autumn": 2.7
+        },
+        "by_weather": {
+          "fog": 2.7
+        },
+        "by_festival": {
+          "anomalous_blood_harvest_moon": 2.9
+        }
+      },
+      "folk_ghost_market": {
+        "by_season": {
+          "autumn": 2.6
+        },
+        "by_weather": {
+          "fog": 2.8
+        },
+        "by_festival": {
+          "anomalous_dusk_confluence_bazaar": 3.0,
+          "anomalous_hollow_carnival": 2.9
+        }
+      },
+      "folk_dullahan": {
+        "by_season": {
+          "autumn": 2.8
+        },
+        "by_weather": {
+          "breeze": 2.5,
+          "fog": 2.7
+        },
+        "by_festival": {
+          "anomalous_all_hallows_breach": 3.0
+        }
+      },
+      "folk_banshee": {
+        "by_season": {
+          "autumn": 2.7
+        },
+        "by_weather": {
+          "breeze": 2.6,
+          "thunderstorm": 2.7
+        },
+        "by_festival": {
+          "anomalous_all_hallows_breach": 2.9
+        }
+      },
+      "folk_kuchisake_onna": {
+        "by_season": {
+          "autumn": 2.6
+        },
+        "by_weather": {
+          "fog": 2.9,
+          "overcast": 2.5
+        }
+      },
+      "folk_noppera_bo": {
+        "by_season": {
+          "autumn": 2.5
+        },
+        "by_weather": {
+          "fog": 2.8
+        }
+      },
+      "folk_crimson_palanquin": {
+        "by_season": {
+          "autumn": 2.6
+        },
+        "by_weather": {
+          "fog": 2.6
+        },
+        "by_festival": {
+          "anomalous_blood_harvest_moon": 2.9
+        }
+      },
+      "folk_la_llorona": {
+        "by_season": {
+          "autumn": 2.6
+        },
+        "by_weather": {
+          "heavy_rain": 2.7,
+          "fog": 2.7
+        }
+      },
+      "folk_vetala": {
+        "by_season": {
+          "autumn": 2.6
+        },
+        "by_weather": {
+          "overcast": 2.5
+        },
+        "by_festival": {
+          "anomalous_blood_harvest_moon": 2.8
+        }
+      },
+      "folk_ghul": {
+        "by_season": {
+          "autumn": 2.5
+        },
+        "by_weather": {
+          "fog": 2.5
+        },
+        "by_festival": {
+          "anomalous_blood_harvest_moon": 2.8
+        }
+      },
+      "folk_yuki_onna": {
+        "by_season": {
+          "winter": 2.9
+        },
+        "by_weather": {
+          "light_snow": 2.7,
+          "heavy_snow": 2.9,
+          "blizzard": 3.0
+        },
+        "by_festival": {
+          "anomalous_wild_hunt": 2.9
+        }
+      },
+      "folk_wendigo": {
+        "by_season": {
+          "winter": 2.8
+        },
+        "by_weather": {
+          "heavy_snow": 2.8,
+          "blizzard": 3.0
+        },
+        "by_festival": {
+          "anomalous_wild_hunt": 3.0
+        }
+      },
+      "folk_gumiho": {
+        "by_season": {
+          "winter": 2.6
+        },
+        "by_weather": {
+          "light_snow": 2.6,
+          "fog": 2.5
+        },
+        "by_festival": {
+          "anomalous_static_eclipse": 2.8
+        }
+      },
+      "folk_ungaikyo": {
+        "by_season": {
+          "winter": 2.5
+        },
+        "by_weather": {
+          "overcast": 2.5,
+          "light_snow": 2.5
+        },
+        "by_festival": {
+          "anomalous_static_eclipse": 2.9
+        }
+      },
+      "folk_kisaragi_platform": {
+        "by_season": {
+          "winter": 2.6
+        },
+        "by_weather": {
+          "fog": 2.7,
+          "overcast": 2.5
+        },
+        "by_festival": {
+          "anomalous_static_eclipse": 3.0
+        }
+      },
+      "folk_heibai_watch": {
+        "by_season": {
+          "winter": 2.6
+        },
+        "by_weather": {
+          "fog": 2.6,
+          "light_snow": 2.6
+        },
+        "by_festival": {
+          "anomalous_midnight_purification": 2.9
+        }
+      }
+    },
+    "element_seasonal_weights": {
+      "seasons": {
+        "spring": {
+          "bio": 1.6,
+          "wind": 1.5
+        },
+        "summer": {
+          "water": 1.5,
+          "electric": 1.5,
+          "fire": 1.6
+        },
+        "autumn": {
+          "earth": 1.5,
+          "aether": 1.6
+        },
+        "winter": {
+          "ice": 1.8,
+          "aether": 1.5
+        }
+      },
+      "weather": {
+        "breeze": {
+          "wind": 1.5
+        },
+        "fog": {
+          "aether": 1.6,
+          "water": 1.4
+        },
+        "light_rain": {
+          "water": 1.5,
+          "electric": 1.3
+        },
+        "heavy_rain": {
+          "water": 1.8,
+          "electric": 1.5
+        },
+        "thunderstorm": {
+          "electric": 1.9,
+          "wind": 1.6
+        },
+        "heatwave": {
+          "fire": 1.9,
+          "earth": 1.4
+        },
+        "light_snow": {
+          "ice": 1.7
+        },
+        "heavy_snow": {
+          "ice": 1.9
+        },
+        "blizzard": {
+          "ice": 2.0,
+          "wind": 1.6
+        }
+      }
+    },
+    "enemy_archetype_weights": {
+      "universal": {
+        "spring": {
+          "plant": 2.2,
+          "primal": 1.8,
+          "beast": 1.6,
+          "swarm": 1.5
+        },
+        "summer": {
+          "beast": 1.7,
+          "insectoid": 2.0,
+          "swarm": 1.9,
+          "demon": 1.5
+        },
+        "autumn": {
+          "undead": 2.0,
+          "occult": 1.9,
+          "incorporeal": 1.9,
+          "spectral_echo": 2.0
+        },
+        "winter": {
+          "construct": 1.6,
+          "undead": 1.7,
+          "aberration": 1.8,
+          "spatial_warp": 1.8
+        }
+      },
+      "fantasy": {
+        "spring": {
+          "plant": 2.5,
+          "primal": 2.0,
+          "beast": 1.8
+        },
+        "summer": {
+          "demon": 1.8,
+          "beast": 1.8,
+          "arcane": 1.6
+        },
+        "autumn": {
+          "undead": 2.3,
+          "occult": 2.2,
+          "incorporeal": 2.1
+        },
+        "winter": {
+          "construct": 1.9,
+          "undead": 2.0,
+          "aberration": 1.9
+        }
+      },
+      "isekai": {
+        "spring": {
+          "beast": 2.1,
+          "plant": 2.2,
+          "primal": 1.9
+        },
+        "summer": {
+          "demon": 2.0,
+          "beast": 1.9,
+          "arcane": 1.8
+        },
+        "autumn": {
+          "occult": 2.1,
+          "construct": 1.9,
+          "undead": 2.0
+        },
+        "winter": {
+          "aberration": 2.0,
+          "demon": 1.8,
+          "construct": 1.9
+        }
+      },
+      "dark_fantasy": {
+        "spring": {
+          "primal": 1.9,
+          "aberration": 1.9,
+          "beast": 1.8
+        },
+        "summer": {
+          "insectoid": 2.2,
+          "swarm": 2.1,
+          "demon": 2.0
+        },
+        "autumn": {
+          "undead": 2.5,
+          "occult": 2.5,
+          "incorporeal": 2.2
+        },
+        "winter": {
+          "undead": 2.3,
+          "divine": 1.7,
+          "aberration": 2.1
+        }
+      },
+      "post_apoc": {
+        "spring": {
+          "mutant": 2.0,
+          "feral": 1.8,
+          "beast": 1.8
+        },
+        "summer": {
+          "irradiated": 2.4,
+          "insectoid": 2.3,
+          "chem_fueled": 1.9
+        },
+        "autumn": {
+          "scrap_rigged": 1.9,
+          "aberration": 2.1,
+          "mutant": 2.0
+        },
+        "winter": {
+          "construct": 2.0,
+          "robot": 2.0,
+          "feral": 1.9
+        }
+      },
+      "cyberpunk": {
+        "spring": {
+          "technological": 1.8,
+          "humanoid": 1.6
+        },
+        "summer": {
+          "cybernetic": 2.0,
+          "cyborg": 1.9,
+          "android": 1.8
+        },
+        "autumn": {
+          "incorporeal": 2.1,
+          "technological": 2.0,
+          "robot": 1.9
+        },
+        "winter": {
+          "robot": 2.2,
+          "cyborg": 2.0,
+          "cybernetic": 2.0
+        }
+      },
+      "sci_fi": {
+        "spring": {
+          "biological": 2.2,
+          "alien": 2.0,
+          "swarm": 1.9
+        },
+        "summer": {
+          "alien": 2.1,
+          "nanotech": 2.0,
+          "swarm": 2.0
+        },
+        "autumn": {
+          "psionic": 2.2,
+          "cybernetic": 1.9,
+          "robot": 1.9
+        },
+        "winter": {
+          "robot": 2.2,
+          "construct": 2.0,
+          "technological": 2.1
+        }
+      },
+      "steampunk": {
+        "spring": {
+          "alchemical": 2.1,
+          "humanoid": 1.6
+        },
+        "summer": {
+          "steam_powered": 2.3,
+          "pneumatic": 2.0
+        },
+        "autumn": {
+          "incorporeal": 2.2,
+          "alchemical": 2.1,
+          "aberration": 2.0
+        },
+        "winter": {
+          "clockwork": 2.4,
+          "construct": 2.2,
+          "robot": 2.0
+        }
+      },
+      "anomalous_incursions": {
+        "spring": {
+          "bio_aberration": 2.2,
+          "spatial_warp": 2.0,
+          "swarm": 1.9
+        },
+        "summer": {
+          "bio_aberration": 2.1,
+          "eldritch": 2.0,
+          "psionic": 1.9
+        },
+        "autumn": {
+          "spectral_echo": 2.5,
+          "cognitohazard": 2.4,
+          "cursed_relic": 2.3
+        },
+        "winter": {
+          "spatial_warp": 2.4,
+          "cursed_relic": 2.2,
+          "construct": 2.0
+        }
+      },
+      "modern": {
+        "spring": {
+          "academic": 1.9,
+          "athletic": 1.8
+        },
+        "summer": {
+          "athletic": 2.2,
+          "beast": 1.7
+        },
+        "autumn": {
+          "academic": 2.0,
+          "delinquent": 1.8
+        },
+        "winter": {
+          "bureaucratic": 2.0,
+          "technological": 1.9
+        }
+      }
+    },
+    "bounty_archetype_weights": {
+      "gathering": {
+        "by_season": {
+          "spring": 2.4,
+          "autumn": 1.8
+        },
+        "by_weather": {
+          "clear": 1.5,
+          "breeze": 1.4
+        }
+      },
+      "alchemy": {
+        "by_season": {
+          "spring": 2.1,
+          "autumn": 2.0
+        },
+        "by_weather": {
+          "fog": 1.6
+        }
+      },
+      "beast_taming": {
+        "by_season": {
+          "spring": 2.2,
+          "summer": 1.9
+        },
+        "by_weather": {
+          "clear": 1.4
+        }
+      },
+      "escort": {
+        "by_season": {
+          "spring": 1.7,
+          "winter": 1.9
+        },
+        "by_weather": {
+          "heavy_rain": 1.8,
+          "blizzard": 2.2
+        }
+      },
+      "rescue": {
+        "by_season": {
+          "winter": 2.3,
+          "autumn": 1.8
+        },
+        "by_weather": {
+          "blizzard": 2.5,
+          "heavy_snow": 2.1,
+          "thunderstorm": 2.0
+        }
+      },
+      "survival": {
+        "by_season": {
+          "winter": 2.4,
+          "summer": 1.8
+        },
+        "by_weather": {
+          "blizzard": 2.5,
+          "heatwave": 2.1
+        }
+      },
+      "resource_run": {
+        "by_season": {
+          "winter": 2.1,
+          "autumn": 1.9
+        },
+        "by_weather": {
+          "heavy_snow": 1.8,
+          "heavy_rain": 1.7
+        }
+      },
+      "exorcism": {
+        "by_season": {
+          "autumn": 2.5,
+          "winter": 1.9
+        },
+        "by_weather": {
+          "fog": 2.1,
+          "thunderstorm": 1.9
+        }
+      },
+      "cleansing": {
+        "by_season": {
+          "spring": 2.0,
+          "autumn": 2.2
+        },
+        "by_weather": {
+          "light_rain": 1.7,
+          "fog": 1.8
+        }
+      },
+      "sealing": {
+        "by_season": {
+          "autumn": 2.3,
+          "winter": 2.1
+        },
+        "by_weather": {
+          "fog": 2.0,
+          "blizzard": 1.8
+        }
+      },
+      "arcane_ritual": {
+        "by_season": {
+          "autumn": 2.2,
+          "winter": 2.0
+        },
+        "by_weather": {
+          "clear": 1.5,
+          "fog": 1.9
+        }
+      },
+      "monster_hunting": {
+        "by_season": {
+          "summer": 2.0,
+          "winter": 2.1
+        },
+        "by_weather": {
+          "blizzard": 2.0,
+          "thunderstorm": 1.8
+        }
+      },
+      "radiation_run": {
+        "by_season": {
+          "summer": 1.9,
+          "autumn": 1.8
+        },
+        "by_weather": {
+          "thunderstorm": 2.4,
+          "light_rain": 2.0
+        }
+      },
+      "toxic_zone_scavenge": {
+        "by_season": {
+          "spring": 1.7,
+          "autumn": 2.0
+        },
+        "by_weather": {
+          "fog": 2.1,
+          "light_rain": 2.0
+        }
+      },
+      "netrunning": {
+        "by_season": {
+          "winter": 1.8,
+          "autumn": 1.7
+        },
+        "by_weather": {
+          "thunderstorm": 2.2,
+          "heavy_rain": 1.8
+        }
+      },
+      "rogue_ai_containment": {
+        "by_season": {
+          "winter": 2.0,
+          "summer": 1.8
+        },
+        "by_weather": {
+          "thunderstorm": 2.3
+        }
+      },
+      "club_showdown": {
+        "by_season": {
+          "summer": 2.2,
+          "autumn": 2.0
+        },
+        "by_weather": {
+          "clear": 1.6,
+          "breeze": 1.5
+        }
+      },
+      "urban_legend_dare": {
+        "by_season": {
+          "autumn": 2.5,
+          "summer": 2.0
+        },
+        "by_weather": {
+          "fog": 2.4,
+          "thunderstorm": 2.0
+        }
+      },
+      "matchmaking": {
+        "by_season": {
+          "winter": 2.2,
+          "spring": 2.0
+        },
+        "by_weather": {
+          "light_snow": 1.9,
+          "breeze": 1.8
+        }
+      },
+      "gossip_control": {
+        "by_season": {
+          "spring": 1.9,
+          "autumn": 1.9
+        },
+        "by_weather": {
+          "overcast": 1.4
+        }
+      },
+      "rogue_entity_termination": {
+        "by_season": {
+          "winter": 2.1,
+          "autumn": 2.0
+        },
+        "by_weather": {
+          "blizzard": 2.1,
+          "thunderstorm": 2.0
+        }
+      },
+      "non_hostile_entity_pacification": {
+        "by_season": {
+          "spring": 2.3,
+          "summer": 1.8
+        },
+        "by_weather": {
+          "light_rain": 2.0,
+          "fog": 1.8
+        }
+      },
+      "spatial_rift_sealing": {
+        "by_season": {
+          "winter": 2.2,
+          "spring": 1.8
+        },
+        "by_weather": {
+          "fog": 2.0,
+          "blizzard": 1.9
+        }
+      },
+      "temporal_loop_anchor": {
+        "by_season": {
+          "winter": 2.2,
+          "autumn": 2.0
+        },
+        "by_weather": {
+          "fog": 2.1,
+          "overcast": 1.7
+        }
+      },
+      "missing_agent_rescue": {
+        "by_season": {
+          "spring": 2.0,
+          "autumn": 2.2
+        },
+        "by_weather": {
+          "fog": 2.3,
+          "heavy_snow": 2.0
+        }
+      },
+      "cursed_relic_retrieval": {
+        "by_season": {
+          "autumn": 2.4,
+          "winter": 2.0
+        },
+        "by_weather": {
+          "fog": 2.0
+        }
+      },
+      "cult_ritual_disruption": {
+        "by_season": {
+          "autumn": 2.5,
+          "winter": 2.1
+        },
+        "by_weather": {
+          "thunderstorm": 2.1,
+          "fog": 1.9
+        }
+      },
+      "sensory_anomaly_purge": {
+        "by_season": {
+          "winter": 2.1,
+          "autumn": 2.1
+        },
+        "by_weather": {
+          "fog": 2.2
+        }
+      },
+      "urban_legend_debunking": {
+        "by_season": {
+          "autumn": 2.3,
+          "summer": 1.9
+        },
+        "by_weather": {
+          "fog": 2.1
+        }
+      },
+      "cognitohazard_quarantine": {
+        "by_season": {
+          "autumn": 2.1,
+          "winter": 2.0
+        },
+        "by_weather": {
+          "thunderstorm": 2.0,
+          "fog": 1.9
+        }
+      },
+      "consecrate_ley_fracture": {
+        "by_season": {
+          "spring": 2.2,
+          "autumn": 2.3
+        },
+        "by_weather": {
+          "light_rain": 1.8,
+          "clear": 1.5
+        }
+      },
+      "harvest_resonance_core": {
+        "by_season": {
+          "autumn": 2.4,
+          "summer": 1.9
+        },
+        "by_weather": {
+          "thunderstorm": 1.9
+        }
+      }
+    },
+    "seasonal_apex_contracts": {
+      "accepted_grace_days": 3,
+      "seasons": {
+        "spring": {
+          "combat_anomalous": {
+            "contract_id": "apex_spring_vernal_bloom_sovereign",
+            "codex_hint_id": "folk_bunian_sorok",
+            "element": "bio",
+            "threat_grade": "A",
+            "base_xp": 260,
+            "base_gold": 220,
+            "titles": {
+              "en": "Spring Apex Hunt: Sovereign of the Verdant Breach",
+              "pl": "Wiosenne Polowanie: Władca Zielonego Wyłomu",
+              "ms": "Pemburuan Kemuncak Musim Bunga: Penjaga Celah Rimba",
+              "de": "Frühlings-Apexjagd: Herrscher des Grünen Risses",
+              "zh": "春季巅峰委托：翠蔓裂隙主宰"
+            },
+            "summaries": {
+              "en": "A seasonal ley-bloom apex entity is anchoring wild roots across outer shrines; track and pacify or defeat it before season's end.",
+              "pl": "Sezonowa istota rozkwitu zakorzenia się przy zewnętrznych kapliczkach; wytrop ją i pokonaj przed końcem wiosny.",
+              "ms": "Entiti kemuncak musim bunga memacu akar ghaib di pinggir kota; jejaki dan tumpaskannya sebelum musim berlalu.",
+              "de": "Eine saisonale Blüten-Anomalie überwuchert äußere Schreine; spüre sie auf und bezwinge sie vor Frühlingsende.",
+              "zh": "春脉盛放催生出一尊盘踞外郊灵祠的巅危实体，趁春末封绝前将其讨伐或镇伏。"
+            },
+            "objectives": {
+              "en": "Follow bloom-pollen disturbances to the vernal epicenter and resolve the Apex entity.",
+              "pl": "Podążaj za śladami pyłku do epicentrum rozkwitu i pokonaj byt szczytowy.",
+              "ms": "Ikuti jejak debunga ke pusat gegaran dan selesaikan entiti kemuncak tersebut.",
+              "de": "Folge der Blüten-Resonanz zum Epizentrum und bezwinge die Apex-Entität.",
+              "zh": "追踪灵粉扰动直抵春潮震源，讨伐或收容春季巅峰目标。"
+            },
+            "trophy_item": {
+              "item_type": "Accessory",
+              "slot": "Accessory 1",
+              "element": "bio",
+              "stat_key": "per",
+              "names": {
+                "en": "Verdant Blossom Signet",
+                "pl": "Sygnet Wiosennego Rozkwitu",
+                "ms": "Mohor Mekar Musim Bunga",
+                "de": "Siegel der Frühlingsblüte",
+                "zh": "春华灵印"
+              },
+              "descriptions": {
+                "en": "Crystallized spring ley-nectar encased in brass filigree, humming softly with verdant clarity.",
+                "pl": "Skrystalizowany wiosenny nektar w mosiężnej oprawie, wyostrzający zmysły.",
+                "ms": "Nektar musim bunga terhablur dalam bingkai tembaga yang menajamkan deria.",
+                "de": "Kristallisierter Frühlingsnektar in Messingfassung, der die Wahrnehmung schärft.",
+                "zh": "封存于黄铜雕纹中的结晶春露，佩戴后令人耳目清明。"
+              }
+            }
+          },
+          "non_combat": {
+            "contract_id": "milestone_spring_sakura_gala_showcase",
+            "codex_hint_id": "",
+            "element": "wind",
+            "threat_grade": "Milestone",
+            "base_xp": 220,
+            "base_gold": 180,
+            "titles": {
+              "en": "Spring Milestone: Grand Sakura Courtyard Showcase",
+              "pl": "Wiosenny Cel: Wielki Pokaz pod Wiśniami",
+              "ms": "Pencapaian Musim Bunga: Pesta Mekar Sakura",
+              "de": "Frühlings-Meilenstein: Großes Kirschblüten-Fest",
+              "zh": "春季盛典里程碑：樱庭雅集主舞台"
+            },
+            "summaries": {
+              "en": "Coordinate club booths, blossom lanterns, and your closest circle to headline the late-spring courtyard showcase.",
+              "pl": "Zorganizuj stoiska klubowe i lampiony pod wiśniami na finałowy pokaz wiosenny.",
+              "ms": "Selaraskan gerai kelab dan tanglung bunga sakura untuk menjayakan acara kemuncak musim bunga.",
+              "de": "Organisiere Club-Stände und Kirschblüten-Laternen für die große Frühlings-Show.",
+              "zh": "统筹社团展位、樱灯布置与同伴排演，圆满呈现晚春樱庭压轴大秀。"
+            },
+            "objectives": {
+              "en": "Complete spring showcase preparations and deliver a memorable courtyard performance.",
+              "pl": "Ukończ przygotowania do pokazu wiosennego i zachwyć widownię na dziedzińcu.",
+              "ms": "Lengkapkan persiapan acara musim bunga dan serikan pentas laman utama.",
+              "de": "Schließe die Vorbereitungen ab und liefere eine unvergessliche Frühlingsdarbietung.",
+              "zh": "完成晚春庆典筹备并在中庭舞台奉上令人难忘的压轴演出。"
+            },
+            "trophy_item": {
+              "item_type": "Accessory",
+              "slot": "Accessory 1",
+              "element": "wind",
+              "stat_key": "cha",
+              "names": {
+                "en": "Gilded Sakura Ribbon Pin",
+                "pl": "Złocona Broszka Kwiatu Wiśni",
+                "ms": "Kerongsang Sakura Keemasan",
+                "de": "Vergoldete Sakura-Anstecknadel",
+                "zh": "鎏金樱花胸针"
+              },
+              "descriptions": {
+                "en": "A treasured keepsake pin commemorating the spring courtyard showcase.",
+                "pl": "Pamiątkowa broszka upamiętniająca wielki pokaz wiosenny.",
+                "ms": "Cenderamata khas sempena kejayaan pementasan musim bunga.",
+                "de": "Ein Erinnerungsabzeichen an die erfolgreiche Frühlingsaufführung.",
+                "zh": "纪念春季中庭盛典圆满落幕的精致鎏金樱花徽章。"
+              }
+            }
+          }
+        },
+        "summer": {
+          "combat_anomalous": {
+            "contract_id": "apex_summer_abyssal_monsoon_leviathan",
+            "codex_hint_id": "folk_shui_gui",
+            "element": "water",
+            "threat_grade": "A",
+            "base_xp": 280,
+            "base_gold": 250,
+            "titles": {
+              "en": "Summer Apex Hunt: Undertow of the Floodgate",
+              "pl": "Letnie Polowanie: Władca Morskiego Wiru",
+              "ms": "Pemburuan Kemuncak Musim Panas: Pusaran Pintu Air",
+              "de": "Sommer-Apexjagd: Strudel der Schleusentore",
+              "zh": "夏季巅峰委托：潮汐水闸深渊主宰"
+            },
+            "summaries": {
+              "en": "A storm-fed abyssal phantom lurks along coastal sluiceways; neutralize it before summer monsoon surges peak.",
+              "pl": "Burzowy upiór głębin czai się przy śluzach wybrzeża; powstrzymaj go przed szczytem monsunu.",
+              "ms": "Entiti laut dalam bersembunyi di pintu air pantai; tumpaskannya sebelum ribut musim panas memuncak.",
+              "de": "Ein sturmgenährtes Tiefseephantom lauert an Küstenschleusen; schalte es vor dem Monsunhöhepunkt aus.",
+              "zh": "借夏汛暴雨盘踞海岸水闸的深渊巨影正在聚集水雷乱流，需在季风巅峰前讨伐。"
+            },
+            "objectives": {
+              "en": "Investigate storm-drenched coastal thresholds and defeat the Summer Apex threat.",
+              "pl": "Zbadaj zalane śluzy i pokonaj letnie zagrożenie szczytowe.",
+              "ms": "Siasat laluan pantai yang dilanda ribut dan kalahkan ancaman kemuncak musim panas.",
+              "de": "Untersuche die sturmgepeitschte Küste und bezwinge die Sommer-Apex-Bedrohung.",
+              "zh": "深入暴雨倾盆的海岸水闸区域，击溃夏季巅峰异象体。"
+            },
+            "trophy_item": {
+              "item_type": "Accessory",
+              "slot": "Accessory 1",
+              "element": "water",
+              "stat_key": "end",
+              "names": {
+                "en": "Tidebreaker Pearl Talisman",
+                "pl": "Talizman Perły Przypływu",
+                "ms": "Azimat Mutiara Pemecah Ombak",
+                "de": "Gezeitenbrecher-Perlentalisman",
+                "zh": "破潮玄珠护符"
+              },
+              "descriptions": {
+                "en": "A storm-tempered black pearl etched with steady tide-warding runes.",
+                "pl": "Burzowa czarna perła z runami chroniącymi przed falami.",
+                "ms": "Mutiara hitam ditempa ribut bersama ukiran penstabil arus.",
+                "de": "Eine sturmgehärtete schwarze Perle mit ruhigen Gezeitenrunen.",
+                "zh": "经夏雷潮汐淬炼的玄黑灵珠，护持佩戴者沉稳如礁。"
+              }
+            }
+          },
+          "non_combat": {
+            "contract_id": "milestone_summer_starlight_fireworks_finale",
+            "codex_hint_id": "",
+            "element": "fire",
+            "threat_grade": "Milestone",
+            "base_xp": 230,
+            "base_gold": 195,
+            "titles": {
+              "en": "Summer Milestone: Starlight Fireworks & Regatta Finale",
+              "pl": "Letni Cel: Finał Regat i Pokaz Fajerwerków",
+              "ms": "Pencapaian Musim Panas: Kemuncak Bunga Api & Regata",
+              "de": "Sommer-Meilenstein: Sternenlicht-Feuerwerk & Finale",
+              "zh": "夏季盛典里程碑：星夜烟火祭典闭幕"
+            },
+            "summaries": {
+              "en": "Rally teammates and companions to sweep the late-summer festival games and claim the shoreline fireworks crest.",
+              "pl": "Zgrany zespół i przyjaciele walczą o główną nagrodę letnich igrzysk pod fajerwerkami.",
+              "ms": "Ganding bahu bersama rakan untuk mengungguli acara sukan dan malam bunga api pantai.",
+              "de": "Meistere mit Freunden die Sommerwettkämpfe und sichere das große Feuerwerks-Abzeichen.",
+              "zh": "携手同伴在盛夏竞赛与海滨烟火夜中脱颖而出，赢得夏季纪念徽记。"
+            },
+            "objectives": {
+              "en": "Win the summer showcase relay or lantern regatta before season rollover.",
+              "pl": "Wygraj letnią sztafetę lub regaty lampionów przed końcem lata.",
+              "ms": "Menangi acara kemuncak musim panas sebelum musim berganti.",
+              "de": "Gewinne das Sommer-Finale vor dem Jahreszeitenwechsel.",
+              "zh": "在夏季结束前完成海滨烟火夜或夏日竞逐压轴考验。"
+            },
+            "trophy_item": {
+              "item_type": "Accessory",
+              "slot": "Accessory 1",
+              "element": "fire",
+              "stat_key": "agi",
+              "names": {
+                "en": "Starlight Sparkler Brooch",
+                "pl": "Broszka Gwiezdnych Iskier",
+                "ms": "Kerongsang Percikan Bintang",
+                "de": "Sternenfunken-Brosche",
+                "zh": "星火流光胸针"
+              },
+              "descriptions": {
+                "en": "An iridescent summer keepsake gleaming like late-August fireworks over water.",
+                "pl": "Iskrzysta letnia pamiątka błyszcząca niczym fajerwerki nad wodą.",
+                "ms": "Cenderamata musim panas berkilau bagaikan bunga api di atas air.",
+                "de": "Ein schillerndes Sommerandenken wie Feuerwerk über dunklem Wasser.",
+                "zh": "折射夏夜烟火光芒的流彩胸针，凝聚着海风与欢呼的记忆。"
+              }
+            }
+          }
+        },
+        "autumn": {
+          "combat_anomalous": {
+            "contract_id": "apex_autumn_headless_harvester",
+            "codex_hint_id": "folk_dullahan",
+            "element": "aether",
+            "threat_grade": "S",
+            "base_xp": 310,
+            "base_gold": 280,
+            "titles": {
+              "en": "Autumn Apex Hunt: Rider of the Crimson Moon",
+              "pl": "Jesienne Polowanie: Jeździec Krwawego Księżyca",
+              "ms": "Pemburuan Kemuncak Musim Luruh: Penunggang Bulan Merah",
+              "de": "Herbst-Apexjagd: Reiter des Blutmondes",
+              "zh": "秋季巅峰委托：赤月无头收割者"
+            },
+            "summaries": {
+              "en": "As the autumn veil grows razor-thin, an ancient spectral harvester rides lantern-lit crossroads; intercept its procession.",
+              "pl": "Gdy jesienna zasłona staje się cienka, widmowy żniwiarz przemierza rozstaje; powstrzymaj jego orszak.",
+              "ms": "Apabila tirai musim luruh menipis, penuai ghaib meronda simpang jalan; sekat perarakannya.",
+              "de": "Wenn der Herbstschleier reißt, reitet ein uralter Schnitter durch die Gassen; halte ihn auf.",
+              "zh": "秋夜帷幕薄如蝉翼，幽冥收割者的铁蹄正逼近灯火十字路口，必须在收割前迎击拦截。"
+            },
+            "objectives": {
+              "en": "Confront the Autumn Apex apparition along twilight crossroads and break its harvest toll.",
+              "pl": "Staw czoła jesiennej zjawie na rozstajach i przerwij jej krwawe żniwo.",
+              "ms": "Berdepan dengan jelmaan kemuncak musim luruh di persimpangan senja dan hentikan sumpahannya.",
+              "de": "Stelle dich der Herbst-Erscheinung an der Dämmerungskreuzung und brich ihren Bann.",
+              "zh": "在暮色岔道迎战秋季巅峰灵体，斩断它的幽冥收割仪式。"
+            },
+            "trophy_item": {
+              "item_type": "Accessory",
+              "slot": "Accessory 1",
+              "element": "aether",
+              "stat_key": "luk",
+              "names": {
+                "en": "Lantern of the Thin Veil",
+                "pl": "Latarnia Cienkiej Zasłony",
+                "ms": "Lentera Tirai Ghaib",
+                "de": "Laterne des Dünnen Schleiers",
+                "zh": "薄暮幽冥提灯"
+              },
+              "descriptions": {
+                "en": "A cold iron charm holding a steady violet ember that refuses to blow out in fog.",
+                "pl": "Żelazny talizman z fioletowym żarem, który nigdy nie gaśnie we mgle.",
+                "ms": "Azimat besi sejuk dengan bara ungu yang tetap menyala dalam kabus.",
+                "de": "Ein kühler Eisenanhänger mit violetter Glut, die in keinem Nebel erlischt.",
+                "zh": "嵌有幽紫微火的冷铁护符，哪怕在深秋浓雾中也不会熄灭。"
+              }
+            }
+          },
+          "non_combat": {
+            "contract_id": "milestone_autumn_grand_bunkasai_crown",
+            "codex_hint_id": "",
+            "element": "earth",
+            "threat_grade": "Milestone",
+            "base_xp": 240,
+            "base_gold": 210,
+            "titles": {
+              "en": "Autumn Milestone: Grand Harvest & Cultural Crown",
+              "pl": "Jesienny Cel: Korona Festiwalu Kultury i Żniw",
+              "ms": "Pencapaian Musim Luruh: Mahkota Pesta Budaya & Tuaia",
+              "de": "Herbst-Meilenstein: Krone des Ernte- & Kulturfests",
+              "zh": "秋季盛典里程碑：秋祭文化冠冕大赏"
+            },
+            "summaries": {
+              "en": "Unite merchants, clubs, and allies to earn top honors at the grand autumn festival exhibition.",
+              "pl": "Połącz wysiłki kupców, klubów i towarzyszy, by zdobyć główne wyróżnienie jesiennego festiwalu.",
+              "ms": "Gabungkan tenaga kelab, penjaja dan rakan untuk meraih pengiktirafan utama pesta musim luruh.",
+              "de": "Vereine Clubs, Händler und Verbündete, um den Hauptpreis des Herbstfestes zu gewinnen.",
+              "zh": "联合摊位、社团与盟友策划文化压轴大展，角逐秋季盛典最高荣誉。"
+            },
+            "objectives": {
+              "en": "Secure top festival acclaim through craftsmanship, performance, or social diplomacy.",
+              "pl": "Zdobądź uznanie festiwalu dzięki kunsztowi, występowi lub dyplomacji.",
+              "ms": "Raih pujian tertinggi pesta melalui karya, persembahan atau diplomasi.",
+              "de": "Erringe höchste Festanerkennung durch Handwerk, Auftritt oder Diplomatie.",
+              "zh": "以精湛技艺、才艺演出或纵横筹谋赢取秋祭文化最高评价。"
+            },
+            "trophy_item": {
+              "item_type": "Accessory",
+              "slot": "Accessory 1",
+              "element": "earth",
+              "stat_key": "int",
+              "names": {
+                "en": "Amber Maple Medallion",
+                "pl": "Bursztynowy Medalion Klonu",
+                "ms": "Pingat Daun Maple Ambar",
+                "de": "Bernstein-Ahorn-Medaillon",
+                "zh": "琥珀枫叶勋章"
+              },
+              "descriptions": {
+                "en": "A finely engraved harvest medallion honoring autumn's top organizer.",
+                "pl": "Kunsztowny medalion żniwny dla najlepszego organizatora jesieni.",
+                "ms": "Pingat tuaian berukir halus buat penganjur terbaik musim luruh.",
+                "de": "Ein fein graviertes Erntemedaillon für den besten Organisator des Herbstes.",
+                "zh": "精雕细琢的秋实纪念章，嘉奖统筹秋季庆典的佼佼者。"
+              }
+            }
+          }
+        },
+        "winter": {
+          "combat_anomalous": {
+            "contract_id": "apex_winter_whiteout_monarch",
+            "codex_hint_id": "folk_yuki_onna",
+            "element": "ice",
+            "threat_grade": "S",
+            "base_xp": 340,
+            "base_gold": 320,
+            "titles": {
+              "en": "Winter Apex Hunt: Monarch of the Silent Whiteout",
+              "pl": "Zimowe Polowanie: Władczyni Cichej Zamieci",
+              "ms": "Pemburuan Kemuncak Musim Sejuk: Penguasa Badai Salji",
+              "de": "Winter-Apexjagd: Herrscher der Stillen Weißglut",
+              "zh": "冬季巅峰委托：寂静白雾冰雪之君"
+            },
+            "summaries": {
+              "en": "An ancient frost sovereign rides the final winter squalls, freezing wards solid; shatter its throne before spring thaw.",
+              "pl": "Pradawny władca mrozu niesie końcoworoczną zamieć; rozbij jego tron przed wiosenną odwilżą.",
+              "ms": "Raja fros purba membawa badai salji terakhir musim sejuk; runtuhkan kuasanya sebelum musim bunga tiba.",
+              "de": "Ein uralter Frostherrscher reitet die letzten Winterstürme; brich seine Macht vor dem Tauwetter.",
+              "zh": "统御岁末风雪的远古冰霜君主正将结界冻结，必须在春融前击碎它的极寒王座。"
+            },
+            "objectives": {
+              "en": "Brave the frozen outer perimeter, withstand the chill, and defeat the Winter Apex monarch.",
+              "pl": "Staw czoła mrozowi na rubieżach i pokonaj zimowego monarchę.",
+              "ms": "Tempuhi sempadan beku dan tumpaskan penguasa kemuncak musim sejuk.",
+              "de": "Trotze dem eisigen Außenbereich und bezwinge den Winter-Apex-Monarchen.",
+              "zh": "顶住彻骨风雪深入外围冻土，击败冬季巅峰君主。"
+            },
+            "trophy_item": {
+              "item_type": "Accessory",
+              "slot": "Accessory 1",
+              "element": "ice",
+              "stat_key": "end",
+              "names": {
+                "en": "Everwarm Frostheart Pendant",
+                "pl": "Wiecznie Ciepły Wisior Serca Mrozu",
+                "ms": "Loket Hati Fros Abadi",
+                "de": "Immerwarmer Frostherz-Anhänger",
+                "zh": "恒温霜心吊坠"
+              },
+              "descriptions": {
+                "en": "A crystalline shard of winter's apex core that radiates gentle hearth warmth to its bearer.",
+                "pl": "Krystaliczny odłamek zimowego rdzenia emanujący łagodnym ciepłem paleniska.",
+                "ms": "Serpihan hablur teras musim sejuk yang memancarkan kehangatan lembut.",
+                "de": "Ein kristalliner Splitter des Winterkerns, der sanfte Herdwärme ausstrahlt.",
+                "zh": "蕴含温和炉火暖意的结晶霜核吊坠，助佩戴者无惧酷寒。"
+              }
+            }
+          },
+          "non_combat": {
+            "contract_id": "milestone_winter_starlit_gala_finale",
+            "codex_hint_id": "",
+            "element": "aether",
+            "threat_grade": "Milestone",
+            "base_xp": 260,
+            "base_gold": 230,
+            "titles": {
+              "en": "Winter Milestone: Starlit Gala & Year-End Promise",
+              "pl": "Zimowy Cel: Gwiaździsty Bal i Obietnica Końca Roku",
+              "ms": "Pencapaian Musim Sejuk: Gala Bintang & Janji Akhir Tahun",
+              "de": "Winter-Meilenstein: Sternenball & Jahresversprechen",
+              "zh": "冬季盛典里程碑：星辉冬夜舞会与岁末之约"
+            },
+            "summaries": {
+              "en": "Host or attend the year-end starlit gala, exchange heartfelt keepsakes, and ring in the coming spring.",
+              "pl": "Zorganizuj lub uświetnij końcoworoczny bal pod gwiazdami i przywitaj nadchodzącą wiosnę.",
+              "ms": "Serikan malam gala bintang akhir tahun, bertukar cenderamata bermakna dan sambut musim bunga baharu.",
+              "de": "Glänze beim Jahresend-Sternenball, tausche Geschenke und begrüße den neuen Frühling.",
+              "zh": "盛装出席或筹办岁末星辉冬夜舞会，交换真心信物并许下新年祈愿。"
+            },
+            "objectives": {
+              "en": "Share a memorable winter gala night or year-end countdown celebration.",
+              "pl": "Spędź niezapomniany wieczór na balu zimowym lub powitaniu nowego roku.",
+              "ms": "Raikan malam gala musim sejuk atau detik ambang tahun baharu yang bermakna.",
+              "de": "Erlebe einen unvergesslichen Winterball oder Jahreswechsel.",
+              "zh": "在冬夜星辉舞会或跨年倒数中共度难忘一宵。"
+            },
+            "trophy_item": {
+              "item_type": "Accessory",
+              "slot": "Accessory 1",
+              "element": "aether",
+              "stat_key": "cha",
+              "names": {
+                "en": "Silver Starlight Keepsake Clasp",
+                "pl": "Srebrna Zapinka Światła Gwiazd",
+                "ms": "Pengapit Perak Cahaya Bintang",
+                "de": "Silberne Sternenlicht-Schließe",
+                "zh": "银星誓约别针"
+              },
+              "descriptions": {
+                "en": "A delicate silver keepsake etched with winter constellations and year-end promises.",
+                "pl": "Delikatna srebrna zapinka z grawerunkiem zimowych gwiazdozbiorów.",
+                "ms": "Pengapit perak halus berukir buruj musim sejuk dan janji tahun baharu.",
+                "de": "Eine zarte Silberschließe mit eingravierten Wintersternbildern.",
+                "zh": "镌刻着冬夜星图与岁末誓约的精致银质纪念胸扣。"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "seasonal_shop_catalog": {
+    "seasonal_essentials": [
+      {
+        "id": "ess_compact_storm_umbrella",
+        "seasons": [
+          "spring",
+          "summer",
+          "autumn",
+          "winter"
+        ],
+        "item_type": "Accessory",
+        "slot": "Accessory 2",
+        "price": 28,
+        "tier": 3,
+        "tags": [
+          "umbrella_passive",
+          "rainproof"
+        ],
+        "names": {
+          "en": "Compact Storm Umbrella",
+          "pl": "Kompaktowy parasol przeciwdeszczowy",
+          "ms": "Payung Ribut Kompak",
+          "de": "Kompakter Sturmschirm",
+          "zh": "便携防风雨伞"
+        },
+        "descriptions": {
+          "en": "Sturdy folding umbrella carried in your pack; shields you—and one companion—from sudden rain.",
+          "pl": "Wytrzymały składany parasol w plecaku; chroni Ciebie i jednego towarzysza przed deszczem.",
+          "ms": "Payung lipat kukuh di dalam beg; melindungi anda dan seorang rakan daripada hujan lebat.",
+          "de": "Robuster Taschenschirm im Gepäck; schützt dich und einen Begleiter vor Regen.",
+          "zh": "随身携带的结实折叠伞，撑开时可为你与身旁一位同伴挡去风雨。"
+        },
+        "stat_modifiers": {},
+        "store_category": "accessories",
+        "is_giftable": true,
+        "combat_only": false,
+        "requires_overlays": []
+      },
+      {
+        "id": "ess_oiled_raincoat",
+        "seasons": [
+          "spring",
+          "autumn"
+        ],
+        "item_type": "Clothing",
+        "slot": "Outerwear",
+        "price": 45,
+        "tier": 3,
+        "tags": [
+          "rainproof"
+        ],
+        "names": {
+          "en": "Waterproof Commuter Raincoat",
+          "pl": "Wodoodporny płaszcz przeciwdeszczowy",
+          "ms": "Baju Hujan Kalis Air",
+          "de": "Wasserdichter Regenmantel",
+          "zh": "防水长款风衣"
+        },
+        "descriptions": {
+          "en": "Sealed-seam coat that sheds driving drizzle and keeps layers bone-dry outdoors.",
+          "pl": "Szczelny płaszcz odprowadzający ulewę i chroniący przed przemoczeniem.",
+          "ms": "Jaket bertutup rapat yang menangkis hujan lebat daripada membasahi pakaian.",
+          "de": "Nahtversiegelter Mantel, der Nässe und Regen zuverlässig abweist.",
+          "zh": "压胶防水风衣，在绵绵阴雨或暴雨中保持衣衫干爽。"
+        },
+        "stat_modifiers": {},
+        "store_category": "clothing",
+        "is_giftable": true,
+        "combat_only": false,
+        "requires_overlays": []
+      },
+      {
+        "id": "ess_insulated_winter_parka",
+        "seasons": [
+          "winter",
+          "autumn"
+        ],
+        "item_type": "Clothing",
+        "slot": "Outerwear",
+        "price": 72,
+        "tier": 2,
+        "tags": [
+          "winter_insulated"
+        ],
+        "names": {
+          "en": "Insulated Down Winter Parka",
+          "pl": "Ocieplana puchowa parka zimowa",
+          "ms": "Parka Musim Sejuk Tebal",
+          "de": "Isolierter Winterparka",
+          "zh": "加厚羽绒御寒大衣"
+        },
+        "descriptions": {
+          "en": "Plush thermal winter parka built to laugh off freezing winds and heavy snow.",
+          "pl": "Ciepła parka termiczna chroniąca przed mrozem i śnieżycą.",
+          "ms": "Parka haba tebal yang menangkis angin beku dan salji lebat.",
+          "de": "Warmer Thermoparka gegen eisigen Wind und dichten Schneefall.",
+          "zh": "厚实防风保暖羽绒大衣，无惧严寒与风雪。"
+        },
+        "stat_modifiers": {
+          "end": 1
+        },
+        "store_category": "clothing",
+        "is_giftable": true,
+        "combat_only": false,
+        "requires_overlays": []
+      },
+      {
+        "id": "ess_knit_cashmere_scarf",
+        "seasons": [
+          "winter",
+          "autumn"
+        ],
+        "item_type": "Accessory",
+        "slot": "Accessory 2",
+        "price": 36,
+        "tier": 3,
+        "tags": [
+          "winter_insulated"
+        ],
+        "names": {
+          "en": "Soft Woven Winter Scarf",
+          "pl": "Miękki zimowy szalik",
+          "ms": "Skaf Musim Sejuk Lembut",
+          "de": "Weicher Winterschal",
+          "zh": "柔软针织冬日围巾"
+        },
+        "descriptions": {
+          "en": "Warm knitted scarf that blocks biting drafts and makes an affectionate seasonal gift.",
+          "pl": "Ciepły dzianinowy szalik chroniący przed wiatrem i świetny na prezent.",
+          "ms": "Skaf kait hangat yang menghalang angin sejuk dan sesuai dijadikan hadiah.",
+          "de": "Warmer Strickschal gegen kalte Zugluft und als herzliches Geschenk.",
+          "zh": "手感绵软的保暖针织围巾，防风又适合当作冬日礼物。"
+        },
+        "stat_modifiers": {
+          "cha": 1
+        },
+        "store_category": "accessories",
+        "is_giftable": true,
+        "combat_only": false,
+        "requires_overlays": []
+      },
+      {
+        "id": "ess_pocket_hand_warmer",
+        "seasons": [
+          "winter",
+          "autumn"
+        ],
+        "item_type": "Misc",
+        "slot": "Accessory 2",
+        "price": 22,
+        "tier": 3,
+        "tags": [
+          "warmer_passive",
+          "winter_insulated"
+        ],
+        "names": {
+          "en": "Pocket Hearth Hand-Warmer",
+          "pl": "Kieszonkowy ogrzewacz do rąk",
+          "ms": "Pemanas Tangan Saku",
+          "de": "Taschen-Handwärmer",
+          "zh": "便携暖手宝"
+        },
+        "descriptions": {
+          "en": "Passive pocket warmer tucked in your bag to keep chilly fingers steady outdoors.",
+          "pl": "Kieszonkowy ogrzewacz noszony w torbie, rozgrzewający dłonie na mrozie.",
+          "ms": "Pemanas poket pasif di dalam beg yang memastikan jari sentiasa hangat di luar.",
+          "de": "Passiver Taschenwärmer im Gepäck gegen klamme Finger in der Kälte.",
+          "zh": "置于包袋即可持续散发温热的随身暖手器，令指尖不再僵冷。"
+        },
+        "stat_modifiers": {},
+        "store_category": "accessories",
+        "is_giftable": true,
+        "combat_only": false,
+        "requires_overlays": []
+      },
+      {
+        "id": "ess_uv_cooling_parasol",
+        "seasons": [
+          "summer",
+          "spring"
+        ],
+        "item_type": "Accessory",
+        "slot": "Accessory 2",
+        "price": 34,
+        "tier": 3,
+        "tags": [
+          "parasol_passive",
+          "breathable"
+        ],
+        "names": {
+          "en": "UV Shade Cooling Parasol",
+          "pl": "Chłodząca parasolka przeciwsłoneczna",
+          "ms": "Payung Teduh Penyejuk UV",
+          "de": "Kühlender Sonnenschirm",
+          "zh": "防晒遮阳晴雨伞"
+        },
+        "descriptions": {
+          "en": "Reflective folding parasol offering portable shade for you and one companion in heatwaves.",
+          "pl": "Odbijająca ciepło parasolka chroniąca Ciebie i towarzysza podczas upału.",
+          "ms": "Payung pantul haba yang memberi teduhan mudah alih untuk anda dan seorang rakan.",
+          "de": "Reflektierender Sonnenschirm für kühlen Schatten zu zweit in Hitzewellen.",
+          "zh": "隔热防晒遮阳伞，烈日酷暑下可为你和一位同伴撑出一片阴凉。"
+        },
+        "stat_modifiers": {},
+        "store_category": "accessories",
+        "is_giftable": true,
+        "combat_only": false,
+        "requires_overlays": []
+      },
+      {
+        "id": "ess_breezy_linen_outfit",
+        "seasons": [
+          "summer",
+          "spring"
+        ],
+        "item_type": "Clothing",
+        "slot": "Top",
+        "price": 40,
+        "tier": 3,
+        "tags": [
+          "breathable"
+        ],
+        "names": {
+          "en": "Breezy Summer Linen Outfit",
+          "pl": "Przewiewny letni strój z lnu",
+          "ms": "Pakaian Linen Musim Panas",
+          "de": "Luftiges Leinen-Outfit",
+          "zh": "清爽透气亚麻夏装"
+        },
+        "descriptions": {
+          "en": "Crisp lightweight linen woven to let summer breezes cool away stifling heat.",
+          "pl": "Lekki len zapewniający przewiew podczas gorących dni.",
+          "ms": "Kain linen ringan yang membiarkan angin musim panas menyejukkan badan.",
+          "de": "Leichtes Sommerleinen gegen drückende Hitze.",
+          "zh": "轻盈透气的天然亚麻夏装，随风带走盛夏暑气。"
+        },
+        "stat_modifiers": {},
+        "store_category": "clothing",
+        "is_giftable": true,
+        "combat_only": false,
+        "requires_overlays": []
+      },
+      {
+        "id": "ess_sealed_rad_poncho",
+        "seasons": [
+          "spring",
+          "summer",
+          "autumn",
+          "winter"
+        ],
+        "item_type": "Clothing",
+        "slot": "Outerwear",
+        "price": 64,
+        "tier": 2,
+        "tags": [
+          "rad_sealed",
+          "rainproof"
+        ],
+        "names": {
+          "en": "Hermetic Hazard Rad-Poncho",
+          "pl": "Hermetyczne ponczo ochronne",
+          "ms": "Ponco Kalis Bahaya Tertutup",
+          "de": "Hermetischer Schutz-Poncho",
+          "zh": "密封防尘防酸斗篷"
+        },
+        "descriptions": {
+          "en": "Rubberized environmental poncho sealing out acid drizzle, storm static, and fallout grit.",
+          "pl": "Gumowane ponczo odcinające kwaśny deszcz, wyładowania i skażony pył.",
+          "ms": "Ponco bertutup getah yang menangkis gerimis asid, statik dan debu bahaya.",
+          "de": "Versiegelter Schutzponcho gegen Säureregen, EMP-Staub und Fallout.",
+          "zh": "高密封防护斗篷，隔绝酸雨、辐射尘暴与强静电侵蚀。"
+        },
+        "stat_modifiers": {},
+        "store_category": "clothing",
+        "is_giftable": true,
+        "combat_only": false,
+        "requires_overlays": [
+          "post_apoc",
+          "cyberpunk",
+          "sci_fi",
+          "dark_fantasy"
+        ]
+      }
+    ],
+    "festival_items": [
+      {
+        "id": "fest_spring_omikuji_amulet",
+        "festivals": [
+          "modern_new_years_day",
+          "generic_new_years_dawn"
+        ],
+        "kind": "gear",
+        "item_type": "Accessory",
+        "slot": "Accessory 2",
+        "price": 45,
+        "tier": 2,
+        "names": {
+          "en": "Auspicious Omamori Charm",
+          "pl": "Pomyślny amulet Omamori",
+          "ms": "Azimat Bertuah Omamori",
+          "de": "Glücksbringer-Omamori",
+          "zh": "新年开运御守"
+        },
+        "descriptions": {
+          "en": "Brocade shrine charm blessed for crisp New Year fortune.",
+          "pl": "Świątynny amulet w brokacie na szczęście w nowym roku.",
+          "ms": "Azimat sutera yang diberkati untuk tuah tahun baharu.",
+          "de": "Bestickter Schreinglücksbringer für das neue Jahr.",
+          "zh": "绣纹精致的新年开运御守，伴随铃音带来好兆头。"
+        },
+        "tags": [
+          "festival_accessory",
+          "festival_gift"
+        ],
+        "store_category": "gifts",
+        "combat_only": false,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "requires_spirit_bazaar": false,
+        "hp_restore": 0,
+        "mp_restore": 0,
+        "buffs": {},
+        "taste_tags": [],
+        "purpose_tags": [],
+        "effect_tags": [],
+        "stat_modifiers": {
+          "luk": 1
+        },
+        "base_damage_mult": null,
+        "base_dt": 0,
+        "social_affinity_bonus": 2,
+        "mystery_kind": ""
+      },
+      {
+        "id": "fest_angpao_packet",
+        "festivals": [
+          "modern_lunar_new_year"
+        ],
+        "kind": "mystery",
+        "item_type": "Consumable",
+        "slot": "",
+        "price": 35,
+        "tier": 2,
+        "names": {
+          "en": "Gilded Crimson Angpao Packet",
+          "pl": "Złocona Czerwona Koperta Angpao",
+          "ms": "Sampul Angpao Merah Keemasan",
+          "de": "Goldroter Angpao-Umschlag",
+          "zh": "鎏金红封压岁红包"
+        },
+        "descriptions": {
+          "en": "Sealed red-and-gold fortune envelope containing auspicious festival currency.",
+          "pl": "Zapewniająca szczęście czerwona koperta ze świątecznymi monetami.",
+          "ms": "Sampul merah berhias emas berisi duit raya bertuah.",
+          "de": "Roter Glücksumschlag mit festlichem Inhalt.",
+          "zh": "封口烫金的吉祥红包，拆开后可获节日压岁钱。"
+        },
+        "tags": [
+          "festival_gift",
+          "mystery_item"
+        ],
+        "store_category": "gifts",
+        "combat_only": false,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "requires_spirit_bazaar": false,
+        "hp_restore": 0,
+        "mp_restore": 0,
+        "buffs": {},
+        "taste_tags": [],
+        "purpose_tags": [],
+        "effect_tags": [
+          "morale_boost"
+        ],
+        "stat_modifiers": {},
+        "base_damage_mult": null,
+        "base_dt": 0,
+        "social_affinity_bonus": 3,
+        "mystery_kind": "angpao"
+      },
+      {
+        "id": "fest_renewal_painted_egg",
+        "festivals": [
+          "modern_easter_carnival",
+          "generic_festival_of_renewal"
+        ],
+        "kind": "mystery",
+        "item_type": "Consumable",
+        "slot": "",
+        "price": 26,
+        "tier": 3,
+        "names": {
+          "en": "Hand-Painted Renewal Egg",
+          "pl": "Malowane Jajko Odnowy",
+          "ms": "Telur Lukisan Musim Bunga",
+          "de": "Handbemaltes Frühlingsei",
+          "zh": "彩绘新生彩蛋"
+        },
+        "descriptions": {
+          "en": "Hollowed decorative pastel egg hiding sweet treats or a small spring keepsake.",
+          "pl": "Ozdobne pisankowe jajko kryjące słodycze lub drobną pamiątkę.",
+          "ms": "Telur hiasan bercorak pastel yang menyimpan kejutan manis.",
+          "de": "Handbemaltes Ei mit einer kleinen Frühlingsüberraschung.",
+          "zh": "绘满春花纹样的精致彩蛋，敲开藏着甜点或小巧纪念物。"
+        },
+        "tags": [
+          "festival_gift",
+          "mystery_item"
+        ],
+        "store_category": "food",
+        "combat_only": false,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "requires_spirit_bazaar": false,
+        "hp_restore": 0,
+        "mp_restore": 0,
+        "buffs": {},
+        "taste_tags": [],
+        "purpose_tags": [],
+        "effect_tags": [
+          "morale_boost"
+        ],
+        "stat_modifiers": {},
+        "base_damage_mult": null,
+        "base_dt": 0,
+        "social_affinity_bonus": 2,
+        "mystery_kind": "painted_renewal_egg"
+      },
+      {
+        "id": "fest_sakura_hairpin",
+        "festivals": [
+          "modern_hanami_peak",
+          "generic_vernal_awakening"
+        ],
+        "kind": "gear",
+        "item_type": "Accessory",
+        "slot": "Accessory 2",
+        "price": 52,
+        "tier": 2,
+        "names": {
+          "en": "Gilded Sakura Hairpin",
+          "pl": "Spinka Kwiatu Wiśni",
+          "ms": "Penyemat Rambut Sakura",
+          "de": "Sakura-Haarnadel",
+          "zh": "樱瓣琉璃发簪"
+        },
+        "descriptions": {
+          "en": "Delicate enamel cherry-blossom hairpin prized as a spring festival keepsake.",
+          "pl": "Emaliowana spinka z kwiatem wiśni na wiosenne święto.",
+          "ms": "Penyemat rambut bunga sakura berkilau untuk pesta musim bunga.",
+          "de": "Zarte Kirschblüten-Haarnadel als Frühlingsgeschenk.",
+          "zh": "工艺精巧的樱花发簪，戴上即显春意盎然。"
+        },
+        "tags": [
+          "festival_accessory",
+          "festival_gift"
+        ],
+        "store_category": "gifts",
+        "combat_only": false,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "requires_spirit_bazaar": false,
+        "hp_restore": 0,
+        "mp_restore": 0,
+        "buffs": {},
+        "taste_tags": [],
+        "purpose_tags": [],
+        "effect_tags": [],
+        "stat_modifiers": {
+          "cha": 1
+        },
+        "base_damage_mult": null,
+        "base_dt": 0,
+        "social_affinity_bonus": 3,
+        "mystery_kind": ""
+      },
+      {
+        "id": "fest_matsuri_yukata",
+        "festivals": [
+          "modern_summer_matsuri",
+          "modern_bon_odori",
+          "modern_tanabata"
+        ],
+        "kind": "gear",
+        "item_type": "Clothing",
+        "slot": "Top",
+        "price": 68,
+        "tier": 2,
+        "names": {
+          "en": "Indigo Fireworks Festival Yukata",
+          "pl": "Festiwalowa Yukata Fajerwerków",
+          "ms": "Yukata Bunga Api Indigo",
+          "de": "Indigo-Feuerwerk-Yukata",
+          "zh": "靛蓝花火祭典浴衣"
+        },
+        "descriptions": {
+          "en": "Crisp breathable cotton yukata patterned with golden sparklers for warm festival nights.",
+          "pl": "Przewiewna bawełniana yukata ze wzorem fajerwerków.",
+          "ms": "Yukata kapas sejuk bercorak bunga api emas untuk malam perayaan.",
+          "de": "Luftiger Baumwoll-Yukata mit goldenem Feuerwerksmuster.",
+          "zh": "清凉透气的棉质浴衣，印着绚丽夏日花火纹样。"
+        },
+        "tags": [
+          "festival_outfit",
+          "festival_attire",
+          "breathable"
+        ],
+        "store_category": "clothing",
+        "combat_only": false,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "requires_spirit_bazaar": false,
+        "hp_restore": 0,
+        "mp_restore": 0,
+        "buffs": {},
+        "taste_tags": [],
+        "purpose_tags": [],
+        "effect_tags": [],
+        "stat_modifiers": {
+          "cha": 1
+        },
+        "base_damage_mult": null,
+        "base_dt": 0,
+        "social_affinity_bonus": 3,
+        "mystery_kind": ""
+      },
+      {
+        "id": "fest_shaved_ice_kakigori",
+        "festivals": [
+          "modern_summer_matsuri",
+          "generic_midsummer_solstice"
+        ],
+        "kind": "consumable",
+        "item_type": "Food",
+        "slot": "",
+        "price": 18,
+        "tier": 3,
+        "names": {
+          "en": "Matcha-Melon Festival Kakigōri",
+          "pl": "Festiwalowe Kakigōri Matcha",
+          "ms": "Ais Sagat Kakigōri Matcha",
+          "de": "Festliches Matcha-Kakigōri",
+          "zh": "祭典宇治抹茶刨冰"
+        },
+        "descriptions": {
+          "en": "Fluffy shaved ice drenched in chilled syrup, restoring energy in summer heat.",
+          "pl": "Puszysty lód z syropem przywracający siły w letni upał.",
+          "ms": "Ais sagat lembut bersirap sejuk yang menyegarkan badan.",
+          "de": "Lockeres Schabeis mit Sirup für heiße Sommertage.",
+          "zh": "绵密清甜的祭典刨冰，在暑热中畅快恢复精力。"
+        },
+        "tags": [
+          "festival_treat"
+        ],
+        "store_category": "food",
+        "combat_only": false,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "requires_spirit_bazaar": false,
+        "hp_restore": 25,
+        "mp_restore": 18,
+        "buffs": {},
+        "taste_tags": [
+          "sweet",
+          "chilled"
+        ],
+        "purpose_tags": [
+          "health",
+          "mana"
+        ],
+        "effect_tags": [
+          "healing",
+          "mana_restore",
+          "morale_boost"
+        ],
+        "stat_modifiers": {},
+        "base_damage_mult": null,
+        "base_dt": 0,
+        "social_affinity_bonus": 2,
+        "mystery_kind": ""
+      },
+      {
+        "id": "fest_kitsune_festival_mask",
+        "festivals": [
+          "modern_summer_matsuri",
+          "modern_halloween",
+          "generic_night_of_veils"
+        ],
+        "kind": "gear",
+        "item_type": "Headwear",
+        "slot": "Head",
+        "price": 48,
+        "tier": 2,
+        "names": {
+          "en": "Painted Porcelain Kitsune Mask",
+          "pl": "Malowana Maska Kitsune",
+          "ms": "Topeng Kitsune Porselin",
+          "de": "Bemalte Kitsune-Maske",
+          "zh": "彩绘狐面具"
+        },
+        "descriptions": {
+          "en": "Hand-painted fox mask worn tilted above the brow at vibrant night stalls.",
+          "pl": "Ręcznie malowana maska lisa noszona podczas nocnych festynów.",
+          "ms": "Topeng musang lukisan tangan untuk perayaan malam.",
+          "de": "Handbemalte Fuchsmaske für lebendige Nachtfeste.",
+          "zh": "朱砂彩绘祭典狐面具，斜戴额前风情十足。"
+        },
+        "tags": [
+          "festival_accessory",
+          "festival_attire"
+        ],
+        "store_category": "accessories",
+        "combat_only": false,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "requires_spirit_bazaar": false,
+        "hp_restore": 0,
+        "mp_restore": 0,
+        "buffs": {},
+        "taste_tags": [],
+        "purpose_tags": [],
+        "effect_tags": [],
+        "stat_modifiers": {
+          "cha": 1
+        },
+        "base_damage_mult": null,
+        "base_dt": 0,
+        "social_affinity_bonus": 2,
+        "mystery_kind": ""
+      },
+      {
+        "id": "fest_autumn_mooncake_box",
+        "festivals": [
+          "modern_mid_autumn_mooncake",
+          "generic_grand_harvest_jubilee"
+        ],
+        "kind": "consumable",
+        "item_type": "Food",
+        "slot": "",
+        "price": 24,
+        "tier": 2,
+        "names": {
+          "en": "Lotus-Yolk Mooncake Gift Box",
+          "pl": "Pudełko Ciasteczek Księżycowych",
+          "ms": "Kotak Kuih Bulan Teratai",
+          "de": "Mondkuchen-Geschenkbox",
+          "zh": "双黄莲蓉中秋礼盒"
+        },
+        "descriptions": {
+          "en": "Rich baked pastries stamped with harvest moons, ideal for sharing under lanterns.",
+          "pl": "Bogate wypieki z motywem pełni księżyca idealne do dzielenia się.",
+          "ms": "Kuih bulan berinti teratai yang enak dinikmati bersama di bawah tanglung.",
+          "de": "Feines Gebäck mit Mondmotiv zum Teilen im Laternenlicht.",
+          "zh": "印有秋月纹样的精致月饼礼盒，最宜与同伴灯下分食。"
+        },
+        "tags": [
+          "festival_gift",
+          "festival_treat"
+        ],
+        "store_category": "food",
+        "combat_only": false,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "requires_spirit_bazaar": false,
+        "hp_restore": 35,
+        "mp_restore": 22,
+        "buffs": {
+          "cha": 1
+        },
+        "taste_tags": [
+          "sweet",
+          "bakery",
+          "luxury"
+        ],
+        "purpose_tags": [
+          "health",
+          "buff"
+        ],
+        "effect_tags": [
+          "healing",
+          "charisma_buff",
+          "morale_boost"
+        ],
+        "stat_modifiers": {},
+        "base_damage_mult": null,
+        "base_dt": 0,
+        "social_affinity_bonus": 4,
+        "mystery_kind": ""
+      },
+      {
+        "id": "fest_masquerade_domino_mask",
+        "festivals": [
+          "modern_halloween",
+          "hs_halloween_bash",
+          "generic_night_of_veils",
+          "mod_nsfw_velvet_masquerade"
+        ],
+        "kind": "gear",
+        "item_type": "Headwear",
+        "slot": "Head",
+        "price": 50,
+        "tier": 2,
+        "names": {
+          "en": "Silver-Filigree Masquerade Mask",
+          "pl": "Srebrna Maska Balowa",
+          "ms": "Topeng Pesta Perak",
+          "de": "Silberne Maskenball-Maske",
+          "zh": "银丝镂空假面"
+        },
+        "descriptions": {
+          "en": "Elegant half-mask inlaid with midnight filigree for masked autumn galas.",
+          "pl": "Elegancka półmaska z filigranem na jesienne bale maskowe.",
+          "ms": "Topeng separuh berhias perak untuk malam pesta topeng.",
+          "de": "Elegante Halbmaske mit Silberfiligran für Herbstbälle.",
+          "zh": "银丝精镂的优雅假面，舞会与万圣夜派对的焦点配饰。"
+        },
+        "tags": [
+          "festival_accessory",
+          "festival_attire"
+        ],
+        "store_category": "accessories",
+        "combat_only": false,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "requires_spirit_bazaar": false,
+        "hp_restore": 0,
+        "mp_restore": 0,
+        "buffs": {},
+        "taste_tags": [],
+        "purpose_tags": [],
+        "effect_tags": [],
+        "stat_modifiers": {
+          "cha": 1,
+          "eva": 2
+        },
+        "base_damage_mult": null,
+        "base_dt": 0,
+        "social_affinity_bonus": 2,
+        "mystery_kind": ""
+      },
+      {
+        "id": "fest_undokai_sports_towel",
+        "festivals": [
+          "hs_sports_festival",
+          "hs_culture_festival"
+        ],
+        "kind": "gear",
+        "item_type": "Accessory",
+        "slot": "Accessory 2",
+        "price": 28,
+        "tier": 3,
+        "names": {
+          "en": "Academy Spirit Hachimaki & Towel",
+          "pl": "Opaska Sportowa Akademii",
+          "ms": "Ikatan Kepala Sukan Akademi",
+          "de": "Sportfest-Stirnband",
+          "zh": "学园运动祭应援头带"
+        },
+        "descriptions": {
+          "en": "Team-dyed cotton headband celebrating academy sports and booth camaraderie.",
+          "pl": "Drużynowa opaska ze święta sportu i festiwalu kultury.",
+          "ms": "Ikatan kepala pasukan yang menyemarakkan hari sukan dan pesta kelab.",
+          "de": "Team-Stirnband voller Schulgeist für Sport- und Kulturfeste.",
+          "zh": "染有团队徽色的棉质应援头带与毛巾，满溢青春斗志。"
+        },
+        "tags": [
+          "festival_accessory",
+          "breathable"
+        ],
+        "store_category": "accessories",
+        "combat_only": false,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "requires_spirit_bazaar": false,
+        "hp_restore": 0,
+        "mp_restore": 0,
+        "buffs": {},
+        "taste_tags": [],
+        "purpose_tags": [],
+        "effect_tags": [],
+        "stat_modifiers": {
+          "cha": 1
+        },
+        "base_damage_mult": null,
+        "base_dt": 0,
+        "social_affinity_bonus": 2,
+        "mystery_kind": ""
+      },
+      {
+        "id": "fest_winter_prom_corsage",
+        "festivals": [
+          "hs_winter_formal_prom",
+          "modern_valentines_day",
+          "modern_christmas"
+        ],
+        "kind": "gear",
+        "item_type": "Accessory",
+        "slot": "Accessory 2",
+        "price": 58,
+        "tier": 2,
+        "names": {
+          "en": "Frost-Rose Formal Corsage",
+          "pl": "Zimowy Korsarz Różany",
+          "ms": "Korsaj Mawar Musim Sejuk",
+          "de": "Winterrosen-Anstecker",
+          "zh": "霜玫瑰礼服胸花"
+        },
+        "descriptions": {
+          "en": "Preserved winter rose pinned with silver ribbon for formal dances and dates.",
+          "pl": "Zimowa róża na srebrnej wstążce na bal zimowy lub randkę.",
+          "ms": "Bunga mawar berikat reben perak untuk majlis tari atau janji temu.",
+          "de": "Konservierte Winterrose am Silberband für Bälle und Verabredungen.",
+          "zh": "缀有银丝绸带的冰霜玫瑰胸花，冬夜舞会与约会的浪漫信物。"
+        },
+        "tags": [
+          "festival_accessory",
+          "festival_gift"
+        ],
+        "store_category": "accessories",
+        "combat_only": false,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "requires_spirit_bazaar": false,
+        "hp_restore": 0,
+        "mp_restore": 0,
+        "buffs": {},
+        "taste_tags": [],
+        "purpose_tags": [],
+        "effect_tags": [],
+        "stat_modifiers": {
+          "cha": 2
+        },
+        "base_damage_mult": null,
+        "base_dt": 0,
+        "social_affinity_bonus": 4,
+        "mystery_kind": ""
+      },
+      {
+        "id": "fest_spiced_hearth_cocoa",
+        "festivals": [
+          "modern_christmas",
+          "generic_frostlight_solstice",
+          "modern_new_years_eve",
+          "generic_hearthside_hot_springs"
+        ],
+        "kind": "consumable",
+        "item_type": "Drink",
+        "slot": "",
+        "price": 20,
+        "tier": 3,
+        "names": {
+          "en": "Cinnamon Hearth Hot Cocoa",
+          "pl": "Cynamonowe Kakao Zimowe",
+          "ms": "Koko Panas Kayu Manis",
+          "de": "Zimt-Kamin-Kakao",
+          "zh": "肉桂炉火热可可"
+        },
+        "descriptions": {
+          "en": "Steaming spiced cocoa topped with toasted marshmallow warmth.",
+          "pl": "Gorące kakao korzenne rozgrzewające w mroźny wieczór.",
+          "ms": "Koko panas berempah yang menghangatkan badan di musim sejuk.",
+          "de": "Dampfender Gewürzkakao für kalte Winterabende.",
+          "zh": "香气浓郁的热可可佐肉桂，在冬夜驱散严寒。"
+        },
+        "tags": [
+          "festival_treat"
+        ],
+        "store_category": "drinks",
+        "combat_only": false,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "requires_spirit_bazaar": false,
+        "hp_restore": 20,
+        "mp_restore": 25,
+        "buffs": {},
+        "taste_tags": [
+          "sweet",
+          "warm",
+          "spiced"
+        ],
+        "purpose_tags": [
+          "health",
+          "mana"
+        ],
+        "effect_tags": [
+          "healing",
+          "mana_restore",
+          "morale_boost"
+        ],
+        "stat_modifiers": {},
+        "base_damage_mult": null,
+        "base_dt": 0,
+        "social_affinity_bonus": 2,
+        "mystery_kind": ""
+      },
+      {
+        "id": "fest_harvest_solstice_glaive",
+        "festivals": [
+          "generic_grand_harvest_jubilee",
+          "generic_crimson_foliage_hunt",
+          "anomalous_blood_harvest_moon"
+        ],
+        "kind": "weapon",
+        "item_type": "Weapon",
+        "slot": "Weapon",
+        "price": 145,
+        "tier": 2,
+        "names": {
+          "en": "Amber Solstice Ceremony Blade",
+          "pl": "Klinga Przesilenia Jesiennego",
+          "ms": "Bilah Istiadat Musim Luruh",
+          "de": "Bernstein-Sonnenwend-Klinge",
+          "zh": "秋分琥珀礼仪长刃"
+        },
+        "descriptions": {
+          "en": "Balanced ceremonial sidegrade blade tempered with autumn resonance.",
+          "pl": "Wyważone ostrze ceremonialne nasycone jesiennym rezonansem.",
+          "ms": "Bilah seimbang ditempa khas sempena musim tuaian.",
+          "de": "Ausgewogene Festklinge mit warmer Herbst-Resonanz.",
+          "zh": "经秋分共鸣锻造的平衡型礼仪战刃，仅供战斗情景选用。"
+        },
+        "tags": [
+          "festival_weapon"
+        ],
+        "store_category": "weapons",
+        "combat_only": true,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "requires_spirit_bazaar": false,
+        "hp_restore": 0,
+        "mp_restore": 0,
+        "buffs": {},
+        "taste_tags": [],
+        "purpose_tags": [],
+        "effect_tags": [],
+        "stat_modifiers": {
+          "atk": 5,
+          "cha": 1
+        },
+        "base_damage_mult": 1.22,
+        "base_dt": 0,
+        "social_affinity_bonus": 0,
+        "mystery_kind": ""
+      },
+      {
+        "id": "fest_frostlight_ward_coat",
+        "festivals": [
+          "generic_frostlight_solstice",
+          "anomalous_wild_hunt",
+          "anomalous_static_eclipse"
+        ],
+        "kind": "armor",
+        "item_type": "Armor",
+        "slot": "Armor",
+        "price": 155,
+        "tier": 2,
+        "names": {
+          "en": "Frostlight Ward Greatcoat",
+          "pl": "Płaszcz Ochronny Światła Mrozu",
+          "ms": "Kot Perisai Cahaya Fros",
+          "de": "Frostlicht-Schutzmantel",
+          "zh": "霜辉御寒战衣"
+        },
+        "descriptions": {
+          "en": "Reinforced winter armor coat offering steady protection alongside cold insulation.",
+          "pl": "Wzmocniony płaszcz bojowy chroniący przed ciosami i mrozem.",
+          "ms": "Kot perisai musim sejuk yang melindungi daripada serangan serta kesejukan.",
+          "de": "Verstärkter Winter-Schutzmantel für Gefechte im Schnee.",
+          "zh": "内衬防护夹层的御寒战衣，兼顾冬季防寒与实战防御。"
+        },
+        "tags": [
+          "festival_armor",
+          "winter_insulated"
+        ],
+        "store_category": "armor",
+        "combat_only": true,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "requires_spirit_bazaar": false,
+        "hp_restore": 0,
+        "mp_restore": 0,
+        "buffs": {},
+        "taste_tags": [],
+        "purpose_tags": [],
+        "effect_tags": [],
+        "stat_modifiers": {
+          "dt": 6,
+          "end": 1
+        },
+        "base_damage_mult": null,
+        "base_dt": 6,
+        "social_affinity_bonus": 0,
+        "mystery_kind": ""
+      },
+      {
+        "id": "fest_dusk_confluence_talisman",
+        "festivals": [
+          "anomalous_dusk_confluence_bazaar"
+        ],
+        "kind": "gear",
+        "item_type": "Accessory",
+        "slot": "Accessory 1",
+        "price": 165,
+        "tier": 1,
+        "names": {
+          "en": "Lantern-Weave Spirit Curio",
+          "pl": "Widmowy Talizman Zmierzchu",
+          "ms": "Azimat Bazar Senja",
+          "de": "Dämmerbasar-Geistertalisman",
+          "zh": "黄昏交汇灵市奇物"
+        },
+        "descriptions": {
+          "en": "Rare Dusk Confluence curio humming softly with twilight spirit-market resonance.",
+          "pl": "Rzadki artefakt z Bazaru Zmierzchu rezonujący z eterem.",
+          "ms": "Barangan ghaib nadir dari Bazar Pertemuan Senja.",
+          "de": "Seltenes Kuriosum vom Geistermarkt der Dämmerung.",
+          "zh": "仅在黄昏交汇鬼市现身的稀有灵物，隐隐与灵界帷幕共鸣。"
+        },
+        "tags": [
+          "festival_accessory",
+          "spirit_bazaar"
+        ],
+        "store_category": "arcane",
+        "combat_only": false,
+        "requires_furry": false,
+        "requires_nsfw": false,
+        "requires_spirit_bazaar": true,
+        "hp_restore": 0,
+        "mp_restore": 0,
+        "buffs": {},
+        "taste_tags": [],
+        "purpose_tags": [],
+        "effect_tags": [],
+        "stat_modifiers": {
+          "int": 1,
+          "luk": 1
+        },
+        "base_damage_mult": null,
+        "base_dt": 0,
+        "social_affinity_bonus": 3,
+        "mystery_kind": ""
+      },
+      {
+        "id": "fest_furry_grooming_ribbon_brush",
+        "festivals": [
+          "mod_furry_great_molt",
+          "mod_furry_moonlit_pack_run",
+          "mod_furry_den_warming"
+        ],
+        "kind": "gear",
+        "item_type": "Accessory",
+        "slot": "Accessory 2",
+        "price": 44,
+        "tier": 2,
+        "names": {
+          "en": "Cedar Coat-Care Brush & Ear Ribbons",
+          "pl": "Szczotka Cedrowa i Wstążki na Uszy",
+          "ms": "Berus Bulu Kayu Aras & Reben",
+          "de": "Zedernbürste & Ohrenbänder",
+          "zh": "雪松理毛刷与耳饰缎带"
+        },
+        "descriptions": {
+          "en": "Fragrant cedar grooming kit with soft spring coat ribbons tailored for furry companions.",
+          "pl": "Pachnący zestaw do pielęgnacji futra ze wstążkami na uszy.",
+          "ms": "Set penjagaan bulu wangi bersama reben khas untuk teman berbulu.",
+          "de": "Duftende Fellpflege-Bürste mit weichen Schleifenbändern.",
+          "zh": "雪松木理毛刷与柔软春季耳饰缎带，令毛绒同伴格外舒畅。"
+        },
+        "tags": [
+          "festival_accessory",
+          "festival_gift",
+          "furry"
+        ],
+        "store_category": "gifts",
+        "combat_only": false,
+        "requires_furry": true,
+        "requires_nsfw": false,
+        "requires_spirit_bazaar": false,
+        "hp_restore": 0,
+        "mp_restore": 0,
+        "buffs": {},
+        "taste_tags": [],
+        "purpose_tags": [],
+        "effect_tags": [],
+        "stat_modifiers": {
+          "cha": 1
+        },
+        "base_damage_mult": null,
+        "base_dt": 0,
+        "social_affinity_bonus": 4,
+        "mystery_kind": ""
+      },
+      {
+        "id": "fest_nsfw_velvet_choker",
+        "festivals": [
+          "mod_nsfw_velvet_masquerade",
+          "mod_nsfw_midsummer_indulgence",
+          "modern_valentines_day"
+        ],
+        "kind": "gear",
+        "item_type": "Lingerie",
+        "slot": "Lingerie",
+        "price": 96,
+        "tier": 2,
+        "names": {
+          "en": "Velvet Masquerade Lace Choker & Set",
+          "pl": "Aksamitny Komplet Maskaradowy",
+          "ms": "Set Renda Baldu Tengah Malam",
+          "de": "Samt-Maskenball-Dessous",
+          "zh": "丝绒假面蕾丝礼服组"
+        },
+        "descriptions": {
+          "en": "Plush midnight-velvet lace ensemble boxed discreetly for intimate masquerade evenings.",
+          "pl": "Zmysłowy komplet z aksamitu i koronki na wieczory maskowe.",
+          "ms": "Set baldu renda mewah khas untuk malam intim bertopeng.",
+          "de": "Sinnliches Samt- und Spitzen-Set für vertrauliche Maskenabende.",
+          "zh": "午夜丝绒与细腻蕾丝交织的私密礼服组，专为成年玩家节日夜晚准备。"
+        },
+        "tags": [
+          "festival_outfit",
+          "nsfw"
+        ],
+        "store_category": "adult",
+        "combat_only": false,
+        "requires_furry": false,
+        "requires_nsfw": true,
+        "requires_spirit_bazaar": false,
+        "hp_restore": 0,
+        "mp_restore": 0,
+        "buffs": {},
+        "taste_tags": [],
+        "purpose_tags": [],
+        "effect_tags": [],
+        "stat_modifiers": {
+          "cha": 2
+        },
+        "base_damage_mult": null,
+        "base_dt": 0,
+        "social_affinity_bonus": 4,
+        "mystery_kind": ""
+      },
+      {
+        "id": "fest_furry_nsfw_blossom_silk_wrap",
+        "festivals": [
+          "mod_furry_nsfw_vernal_bloom"
+        ],
+        "kind": "gear",
+        "item_type": "Lingerie",
+        "slot": "Lingerie",
+        "price": 105,
+        "tier": 2,
+        "names": {
+          "en": "Vernal Bloom Tail-Slit Silk Ribbon Set",
+          "pl": "Jedwabny Komplet Wiosennego Rozkwitu",
+          "ms": "Set Sutera Mekar Ekor & Reben",
+          "de": "Frühlingsblüten-Seidenband-Set",
+          "zh": "春潮花韵开尾真丝系带套装"
+        },
+        "descriptions": {
+          "en": "Sheer blossom-pink silk wraps tailored with soft ear ties and tail-slit ribbons.",
+          "pl": "Zwiewny różowy jedwab z wiązaniami dopasowanymi do uszu i ogona.",
+          "ms": "Sutera merah jambu lembut direka khas dengan ikatan telinga dan ekor.",
+          "de": "Zarte Seidenbänder maßgeschneidert für Ohren und Schweif.",
+          "zh": "轻薄如烟的樱粉真丝套装，贴心预留耳饰系带与开尾丝绸飘带。"
+        },
+        "tags": [
+          "festival_outfit",
+          "furry",
+          "nsfw"
+        ],
+        "store_category": "adult",
+        "combat_only": false,
+        "requires_furry": true,
+        "requires_nsfw": true,
+        "requires_spirit_bazaar": false,
+        "hp_restore": 0,
+        "mp_restore": 0,
+        "buffs": {},
+        "taste_tags": [],
+        "purpose_tags": [],
+        "effect_tags": [],
+        "stat_modifiers": {
+          "cha": 2
+        },
+        "base_damage_mult": null,
+        "base_dt": 0,
+        "social_affinity_bonus": 5,
+        "mystery_kind": ""
+      }
+    ],
+    "festival_discounts": {
+      "generic_grand_harvest_jubilee": 0.85,
+      "modern_autumn_foliage_bazaar": 0.85,
+      "generic_midsummer_bazaars": 0.85,
+      "modern_beach_night_market": 0.9,
+      "generic_spring_foraging_fair": 0.9,
+      "anomalous_dusk_confluence_bazaar": 0.9
+    },
+    "omikuji_tiers": {
+      "max_draws_per_day": 1,
+      "allow_shrine_redraw_after_misfortune": true,
+      "tiers": [
+        {
+          "key": "great_blessing",
+          "weight": 15,
+          "is_misfortune": false,
+          "shrine_clearable": false,
+          "stat_modifiers": {
+            "luk": 2,
+            "cha": 1
+          },
+          "hp_restore": 15,
+          "mp_restore": 15,
+          "labels": {
+            "en": "Great Blessing (Daikichi)",
+            "pl": "Wielkie Szczęście (Daikichi)",
+            "ms": "Tuah Agung (Daikichi)",
+            "de": "Großer Segen (Daikichi)",
+            "zh": "大吉 (Daikichi)"
+          },
+          "messages": {
+            "en": "Radiant fortune smiles upon every step today—timing and charm align cleanly.",
+            "pl": "Dziś los sprzyja każdemu Twojemu krokowi — szczęście i urok idą w parze.",
+            "ms": "Tuah gemilang menyebelahi setiap langkah anda hari ini.",
+            "de": "Strahlendes Glück begleitet jeden deiner Schritte an diesem Tag.",
+            "zh": "大吉上签：今日诸事顺遂，机缘与魅力齐聚一身。"
+          }
+        },
+        {
+          "key": "small_blessing",
+          "weight": 40,
+          "is_misfortune": false,
+          "shrine_clearable": false,
+          "stat_modifiers": {
+            "luk": 1
+          },
+          "hp_restore": 5,
+          "mp_restore": 5,
+          "labels": {
+            "en": "Small Blessing (Shōkichi)",
+            "pl": "Małe Szczęście (Shōkichi)",
+            "ms": "Tuah Kecil (Shōkichi)",
+            "de": "Kleiner Segen (Shōkichi)",
+            "zh": "小吉 (Shōkichi)"
+          },
+          "messages": {
+            "en": "A gentle breeze of good luck steadies your day with pleasant surprises.",
+            "pl": "Łagodny powiew pomyślności przynosi dziś miłe niespodzianki.",
+            "ms": "Angin tuah lembut membawa kejutan kecil yang menyenangkan hari ini.",
+            "de": "Ein sanfter Glückshauch sorgt heute für angenehme Überraschungen.",
+            "zh": "小吉之签：微风拂面，今日偶有小确幸相随。"
+          }
+        },
+        {
+          "key": "modest_fortune",
+          "weight": 33,
+          "is_misfortune": false,
+          "shrine_clearable": false,
+          "stat_modifiers": {},
+          "hp_restore": 10,
+          "mp_restore": 10,
+          "labels": {
+            "en": "Modest Fortune (Suekichi)",
+            "pl": "Skromny Los (Suekichi)",
+            "ms": "Nasib Sederhana (Suekichi)",
+            "de": "Bescheidenes Glück (Suekichi)",
+            "zh": "末吉 (Suekichi)"
+          },
+          "messages": {
+            "en": "Steady patience yields calm clarity and refreshed spirits by afternoon.",
+            "pl": "Spokojna cierpliwość przynosi dziś jasność myśli i odpoczynek.",
+            "ms": "Kesabaran tenang membuahkan kejernihan fikiran dan semangat segar.",
+            "de": "Ruhige Geduld schenkt dir heute Klarheit und neue Kraft.",
+            "zh": "末吉之签：守心笃行，午后自有清朗转机。"
+          }
+        },
+        {
+          "key": "minor_misfortune",
+          "weight": 12,
+          "is_misfortune": true,
+          "shrine_clearable": true,
+          "stat_modifiers": {
+            "luk": -1
+          },
+          "hp_restore": 0,
+          "mp_restore": 0,
+          "labels": {
+            "en": "Minor Misfortune (Kyō)",
+            "pl": "Drobny Pech (Kyō)",
+            "ms": "Nasib Kurang Baik (Kyō)",
+            "de": "Kleines Missgeschick (Kyō)",
+            "zh": "小凶 (Kyō)"
+          },
+          "messages": {
+            "en": "A comical slip-up omen—tie the paper slip onto the shrine rack to clear the bad luck.",
+            "pl": "Żartobliwy znak pecha — zawiąż los na świątynnym stojaku, by go odwrócić.",
+            "ms": "Petanda silap kecil—ikatkan kertas ini di rak kuil untuk menolaknya.",
+            "de": "Ein neckisches Pech-Omen – binde den Zettel am Schrein fest, um es zu vertreiben.",
+            "zh": "喜剧般的小凶下签——将签纸系在神社结签架上即可驱散霉运并重新抽签。"
+          }
+        }
+      ]
+    },
+    "mystery_items": {
+      "angpao": {
+        "bought_payout_ratio_min": 0.5,
+        "bought_payout_ratio_max": 1.0,
+        "rewarded_base_min": 25,
+        "rewarded_base_max": 65,
+        "rewarded_level_bonus": 12,
+        "titles": {
+          "en": "Gilded Angpao Opened!",
+          "pl": "Otwarto Kopertę Angpao!",
+          "ms": "Angpao Dibuka!",
+          "de": "Angpao geöffnet!",
+          "zh": "拆开压岁红包！"
+        },
+        "messages": {
+          "en": "Crisp auspicious festival coins gleam inside the crimson packet.",
+          "pl": "W czerwonej kopercie połyskują świąteczne monety szczęścia.",
+          "ms": "Duit perayaan berkilauan di dalam sampul merah keemasan.",
+          "de": "Frische Festmünzen glänzen im roten Glücksumschlag.",
+          "zh": "烫金红封内整齐叠放着崭新的节日吉庆币。"
+        }
+      },
+      "painted_renewal_egg": {
+        "titles": {
+          "en": "Painted Renewal Egg Cracked!",
+          "pl": "Otwarto Jajko Odnowy!",
+          "ms": "Telur Musim Bunga Dibuka!",
+          "de": "Frühlingsei geöffnet!",
+          "zh": "敲开弹簧彩蛋！"
+        },
+        "reward_pool": [
+          {
+            "id": "egg_mint_truffle",
+            "reward_type": "treat",
+            "hp_restore": 20,
+            "mp_restore": 15,
+            "gold_bonus": 0,
+            "buffs": {},
+            "names": {
+              "en": "Spring Mint-Honey Truffle",
+              "pl": "Miodowo-Miętowa Trufla Wiosenna",
+              "ms": "Trufel Madu Pudina",
+              "de": "Frühlings-Minztrüffel",
+              "zh": "春日薄荷蜂蜜松露糖"
+            },
+            "messages": {
+              "en": "Sweet spring confections tumble neatly from the shell.",
+              "pl": "Ze skorupki wysypują się słodkie wiosenne praliny.",
+              "ms": "Manisan musim bunga yang lazat tersimpan di dalamnya.",
+              "de": "Süße Frühlingspralinen kullern aus der bemalten Schale.",
+              "zh": "彩蛋壳内滚出一颗清甜沁脾的薄荷蜜糖。"
+            }
+          },
+          {
+            "id": "egg_lucky_clover_pin",
+            "reward_type": "keepsake",
+            "hp_restore": 0,
+            "mp_restore": 0,
+            "gold_bonus": 10,
+            "buffs": {
+              "luk": 1
+            },
+            "names": {
+              "en": "Pressed Four-Leaf Clover Charm",
+              "pl": "Talizman Czterolistnej Koniczyny",
+              "ms": "Azimat Semanggi Bertuah",
+              "de": "Vierblättriger Kleeglücksbringer",
+              "zh": "四叶草压花纪念章"
+            },
+            "messages": {
+              "en": "A tiny resin-sealed four-leaf clover brightens your pocket.",
+              "pl": "Mała czterolistna koniczyna w żywicy przynosi szczęście.",
+              "ms": "Semanggi empat daun bertuah tersimpan kemas di dalam.",
+              "de": "Ein kleines vierblättriges Kleeblatt im Harzanhänger bringt Glück.",
+              "zh": "封入晶莹树脂的四叶草书签带来柔和好运。"
+            }
+          },
+          {
+            "id": "egg_sunbeam_tea_sachet",
+            "reward_type": "buff",
+            "hp_restore": 10,
+            "mp_restore": 25,
+            "gold_bonus": 0,
+            "buffs": {
+              "cha": 1
+            },
+            "names": {
+              "en": "Blossom Sunbeam Tea Sachet",
+              "pl": "Saszetka Herbaty Wiosennej",
+              "ms": "Uncang Teh Bunga Matahari",
+              "de": "Frühlingsblüten-Teebeutel",
+              "zh": "春阳花茶香包"
+            },
+            "messages": {
+              "en": "Fragrant spring blossom tea leaves restore calm energy.",
+              "pl": "Aromatyczna herbata z kwiatów przywraca pogodę ducha.",
+              "ms": "Daun teh bunga harum menyegarkan semangat.",
+              "de": "Duftender Blütentee belebt Geist und Laune.",
+              "zh": "清雅春花茶包散发柔和茶香，令精神焕然一新。"
+            }
+          },
+          {
+            "id": "egg_festival_tokens",
+            "reward_type": "coins",
+            "hp_restore": 5,
+            "mp_restore": 5,
+            "gold_bonus": 18,
+            "buffs": {},
+            "names": {
+              "en": "Foil-Wrapped Festival Coins",
+              "pl": "Złocone Monety Czekoladowe i Żetony",
+              "ms": "Syiling Pesta Berbalut Emas",
+              "de": "Foliierte Festmünzen",
+              "zh": "金箔庆典纪念币"
+            },
+            "messages": {
+              "en": "Bright foil-wrapped coins and a crisp carnival voucher appear inside.",
+              "pl": "W środku czekają błyszczące żetony festiwalowe.",
+              "ms": "Kepingan syiling dan baucar pesta berkilauan di dalamnya.",
+              "de": "Glänzende Festmünzen und ein Gutschein liegen darin.",
+              "zh": "亮闪闪的庆典纪念币与市集小礼券藏于彩蛋之中。"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

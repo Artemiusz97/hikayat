@@ -7,6 +7,12 @@ import {
   Sunrise,
   Sunset,
 } from 'lucide-react';
+import {
+  SEASONAL_JS_PHASE_BOUNDS,
+  SEASONAL_SUN_MINUTES,
+} from './seasonalDaylight.js';
+
+export { SEASONAL_JS_PHASE_BOUNDS, SEASONAL_SUN_MINUTES };
 
 export const DAYS_OF_WEEK_KEYS = [
   'monday',
@@ -80,20 +86,6 @@ export const formatClockTime = (totalMinutes, clockFormat = '24h') => {
   }
   return `${String(hours).padStart(2, '0')}:${mm}`;
 };
-
-export const SEASONAL_JS_PHASE_BOUNDS = Object.freeze({
-  spring: Object.freeze([300, 420, 660, 840, 1020, 1200]),
-  summer: Object.freeze([270, 390, 660, 840, 1110, 1260]),
-  autumn: Object.freeze([330, 450, 660, 840, 990, 1140]),
-  winter: Object.freeze([390, 480, 660, 840, 930, 1080]),
-});
-
-export const SEASONAL_SUN_MINUTES = Object.freeze({
-  spring: Object.freeze({ sunrise: 360, sunset: 1110 }),
-  summer: Object.freeze({ sunrise: 315, sunset: 1200 }),
-  autumn: Object.freeze({ sunrise: 390, sunset: 1065 }),
-  winter: Object.freeze({ sunrise: 435, sunset: 1005 }),
-});
 
 export const getTimeOfDayPhaseInfo = (totalMinutes, t = null, season = 'spring') => {
   const norm = normalizeMinute(totalMinutes);

@@ -166,6 +166,20 @@ def claim_quest_reward(session_id: int, quest_id: str, party_user_ids: list[int]
         except Exception as exc:
             log.warning("Anomalous quest payout/containment hook failed (quest=%s, session=%s): %s", quest_id, session_id, exc)
 
+        from mechanics.narrative.quests.bounty import (
+            is_seasonal_apex_contract,
+            record_seasonal_apex_completion_and_grant_trophy,
+        )
+
+        apex_completion_res = None
+        if is_seasonal_apex_contract(quest):
+            apex_completion_res = record_seasonal_apex_completion_and_grant_trophy(
+                session_id,
+                quest,
+                party_user_ids,
+                conn=conn,
+            )
+
         levels_gained_by_user = {}
         for uid in party_user_ids:
             lvl_ups = db.add_xp(uid, rxp, session_id=session_id)
@@ -174,7 +188,7 @@ def claim_quest_reward(session_id: int, quest_id: str, party_user_ids: list[int]
 
             db.apply_hp_mp_delta(uid, 0, 0, rgold, session_id=session_id)
 
-            if ritem:
+            if ritem and not apex_completion_res:
                 if scenario_data.is_anomalous_incursions_scenario(scen_key):
                     try:
                         from mechanics.items.consumables.generators import (

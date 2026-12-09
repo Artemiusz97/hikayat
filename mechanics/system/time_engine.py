@@ -15,7 +15,7 @@ import json
 import logging
 import random
 import re
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Dict, Any, List, Optional, Sequence, Tuple
 
 import db
 from mechanics.world.calendar import (
@@ -85,13 +85,40 @@ def get_day_of_week(current_day: int) -> str:
     return DAYS_OF_WEEK[day_idx]
 
 
-def format_time_header(current_day: int, current_minute: int) -> str:
+def resolve_session_season_key(session: Optional[Dict[str, Any]], current_day: Optional[int] = None) -> str:
+    """Resolve the active season key for a session (calendar payload first, then calendar math)."""
+    sess = session if isinstance(session, dict) else {}
+    cal = sess.get("calendar")
+    if isinstance(cal, dict) and str(cal.get("season") or "").strip() and (
+        current_day is None or cal.get("total_day") is None or int(cal.get("total_day") or 0) == int(current_day)
+    ):
+        return str(cal["season"]).strip().lower()
+    try:
+        cal_state = (
+            sess.get("calendar_state")
+            if isinstance(sess.get("calendar_state"), dict)
+            else sess.get("calendar_state_json")
+        )
+        day_val = int(current_day if current_day is not None else (sess.get("current_day") or 1))
+        eff = resolve_calendar_date(
+            day_val,
+            season_length=normalize_season_length(sess.get("season_length")),
+            calendar_state=cal_state,
+        )
+        return str(eff.get("season") or "spring")
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        return "spring"
+
+
+def format_time_header(current_day: int, current_minute: int, season: str = "spring") -> str:
     """Formats the time display for the adventure dashboard.
     Example: 📅 Monday | 🕒 08:30 (Morning ☀️)
     """
     day_name = get_day_of_week(current_day)
     clock_str = format_clock(current_minute)
-    phase_name, emoji, _ = get_time_of_day_phase(current_minute)
+    phase_name, emoji, _ = get_time_of_day_phase(current_minute, season=season or "spring")
     return f"📅 {day_name} | 🕒 {clock_str} ({phase_name} {emoji})"
 
 
@@ -684,10 +711,56 @@ def run_boundary_autonomy_and_epistemic_tick(
     }
 
 
+def _apply_outdoor_travel_fatigue(session_id: int, party_uids: List[int]) -> List[str]:
+    """Escalate party fatigue by 1 mild tier on Harsh extreme outdoor travel (strictly 0 HP drain)."""
+    notices: List[str] = []
+    for uid in party_uids:
+        try:
+            char = db.get_character(uid, session_id=session_id)
+            if not char:
+                continue
+            raw_status = char.get("status_effects") or "[]"
+            if isinstance(raw_status, str):
+                try:
+                    status_list = json.loads(raw_status)
+                except Exception:
+                    status_list = [raw_status]
+            elif isinstance(raw_status, list):
+                status_list = list(raw_status)
+            else:
+                status_list = []
+
+            cleaned = [
+                (s.get("name", "") if isinstance(s, dict) else str(s)).strip()
+                for s in status_list
+                if (s.get("name", "") if isinstance(s, dict) else str(s)).strip()
+            ]
+            low_set = {s.lower() for s in cleaned}
+            if "delirious" in low_set:
+                continue
+            if "exhausted" in low_set:
+                new_list = [s for s in cleaned if s.lower() != "exhausted"] + ["Delirious"]
+                new_tag = "Delirious"
+            elif "fatigued" in low_set or "sleep deprived" in low_set:
+                new_list = [s for s in cleaned if s.lower() not in ("fatigued", "sleep deprived")] + ["Exhausted"]
+                new_tag = "Exhausted"
+            else:
+                new_list = cleaned + ["Fatigued"]
+                new_tag = "Fatigued"
+            db.set_status_effects(uid, new_list, session_id=session_id, character_id=char.get("id"))
+            notices.append(f"{char.get('name', 'Traveler')} grew **{new_tag}** from harsh weather travel")
+        except Exception as e:
+            log.warning("Failed applying harsh outdoor travel fatigue for user %s: %s", uid, e)
+    return notices
+
+
 def advance_time(
     session_id: int,
     delta_minutes: int,
-    party_uids: Optional[List[int]] = None
+    party_uids: Optional[List[int]] = None,
+    *,
+    is_outdoor_travel: bool = False,
+    travel_fatigue_delta: Optional[int] = None,
 ) -> Dict[str, Any]:
     """
     Advances session time by delta_minutes.
@@ -726,9 +799,11 @@ def advance_time(
         )
 
     # Check rendezvous appointment reminders & stand-up expirations via unified commitments_ledger
+    weather_rainchecks: List[Dict[str, Any]] = []
     try:
         from mechanics.system.commitments_engine import audit_and_expire_commitments
-        audit_and_expire_commitments(session_id, new_day, new_minute)
+        _audited_adv = audit_and_expire_commitments(session_id, new_day, new_minute)
+        weather_rainchecks = [e for e in (_audited_adv or []) if isinstance(e, dict) and e.get("weather_raincheck")]
     except Exception as e:
         log.warning("Failed processing commitments audit/expiration for session %s: %s", session_id, e)
 
@@ -739,12 +814,18 @@ def advance_time(
         except Exception:
             pass
 
-        # Phase 4 Daily Board Replenishment:
+        # Phase 4 Daily Board, Festival & Seasonal Apex Bounty Replenishment:
         try:
-            from mechanics.narrative.quests.bounty import replenish_daily_bounties_deterministic
+            from mechanics.narrative.quests.bounty import (
+                replenish_daily_bounties_deterministic,
+                sync_festival_bounties_for_session,
+                sync_seasonal_apex_contract_for_session,
+            )
+            sync_festival_bounties_for_session(session_id, current_day=new_day)
+            sync_seasonal_apex_contract_for_session(session_id, current_day=new_day)
             existing_quests = db.get_session_quests(session_id)
             if existing_quests:
-                replenish_daily_bounties_deterministic(session_id)
+                replenish_daily_bounties_deterministic(session_id, sync_festivals=False)
         except Exception as e:
             log.warning("Failed daily bounty replenishment for session %s: %s", session_id, e)
 
@@ -767,6 +848,25 @@ def advance_time(
     fatigue_notices = []
     if (curr_min < 300 and new_minute >= 300) or days_elapsed > 0:
         fatigue_notices = check_and_apply_fatigue(session_id, party_uids or [])
+
+    eff_travel_fatigue = 0
+    if is_outdoor_travel and delta_minutes >= 45 and party_uids:
+        if travel_fatigue_delta is not None:
+            eff_travel_fatigue = max(0, int(travel_fatigue_delta))
+        else:
+            try:
+                from mechanics.system.calendar_context import resolve_session_seasonal_mechanics_context
+
+                sc_ctx = resolve_session_seasonal_mechanics_context(
+                    session_id,
+                    user_id=party_uids[0] if party_uids else None,
+                    is_indoor=False,
+                )
+                eff_travel_fatigue = max(0, int((sc_ctx.get("player_comfort") or {}).get("travel_fatigue_delta") or 0))
+            except Exception:
+                eff_travel_fatigue = 0
+        if eff_travel_fatigue > 0:
+            fatigue_notices.extend(_apply_outdoor_travel_fatigue(session_id, party_uids))
 
     threat_clock_tick = None
     try:
@@ -850,6 +950,9 @@ def advance_time(
         "minutes_elapsed": delta_minutes,
         "day_rolled_over": day_rolled,
         "fatigue_applied": fatigue_notices,
+        "travel_fatigue_applied": eff_travel_fatigue > 0,
+        "travel_fatigue_delta": eff_travel_fatigue,
+        "weather_rainchecks": weather_rainchecks,
         "threat_clock_tick": threat_clock_tick,
         "boundary_tick": boundary_tick,
     }
@@ -864,6 +967,7 @@ def apply_sleep_rest(
     surface_label: str = "Bed",
     freeze_clock: bool = False,
     override_clock_minutes: Optional[int] = None,
+    cozy_recovery_bonus: Optional[float] = None,
 ) -> Dict[str, Any]:
     """
     Executes a full night's sleep.
@@ -908,10 +1012,12 @@ def apply_sleep_rest(
         consecutive_days_awake=0
     )
 
+    weather_rainchecks: List[Dict[str, Any]] = []
     if clock_advanced:
         try:
             from mechanics.system.commitments_engine import audit_and_expire_commitments
-            audit_and_expire_commitments(session_id, new_day, new_minute)
+            _audited_sl = audit_and_expire_commitments(session_id, new_day, new_minute)
+            weather_rainchecks = [e for e in (_audited_sl or []) if isinstance(e, dict) and e.get("weather_raincheck")]
         except Exception as e:
             log.warning("Failed processing commitments audit/expiration on sleep for session %s: %s", session_id, e)
 
@@ -928,8 +1034,14 @@ def apply_sleep_rest(
         except Exception as e:
             log.warning("Failed anomalous daily rollover on sleep for session %s: %s", session_id, e)
         try:
-            from mechanics.narrative.quests.bounty import replenish_daily_bounties_deterministic
-            replenish_daily_bounties_deterministic(session_id)
+            from mechanics.narrative.quests.bounty import (
+                replenish_daily_bounties_deterministic,
+                sync_festival_bounties_for_session,
+                sync_seasonal_apex_contract_for_session,
+            )
+            sync_festival_bounties_for_session(session_id, current_day=new_day)
+            sync_seasonal_apex_contract_for_session(session_id, current_day=new_day)
+            replenish_daily_bounties_deterministic(session_id, sync_festivals=False)
         except Exception as e:
             log.warning("Failed daily bounty replenishment on sleep for session %s: %s", session_id, e)
 
@@ -981,6 +1093,23 @@ def apply_sleep_rest(
     except Exception:
         pass
     eff_recovery_ratio = max(float(recovery_ratio), float(banquet_bonus.get("rest_multiplier") or 1.0)) if banquet_bonus.get("active") else float(recovery_ratio)
+    eff_cozy_bonus = 0.0
+    if cozy_recovery_bonus is not None:
+        eff_cozy_bonus = max(0.0, float(cozy_recovery_bonus))
+    elif session_id:
+        try:
+            from mechanics.system.calendar_context import resolve_session_seasonal_mechanics_context
+
+            sc_rest = resolve_session_seasonal_mechanics_context(
+                session_id,
+                session,
+                user_id=party_uids[0] if party_uids else None,
+            )
+            eff_cozy_bonus = max(0.0, float((sc_rest.get("player_comfort") or {}).get("cozy_indoor_recovery_bonus") or 0.0))
+        except Exception:
+            eff_cozy_bonus = 0.0
+    if eff_cozy_bonus > 0 and eff_recovery_ratio < 1.0:
+        eff_recovery_ratio = min(1.0, round(eff_recovery_ratio + eff_cozy_bonus, 4))
 
     for uid in party_uids:
         try:
@@ -1040,7 +1169,12 @@ def apply_sleep_rest(
                 if b_tag not in filtered_status:
                     filtered_status.append(b_tag)
 
-            if len(filtered_status) != len(status_list) or banquet_bonus.get("active"):
+            if eff_cozy_bonus > 0:
+                cozy_tag = "Warm Hearth Rested [+1 CHA] [3 turns]"
+                if cozy_tag not in filtered_status:
+                    filtered_status.append(cozy_tag)
+
+            if len(filtered_status) != len(status_list) or banquet_bonus.get("active") or eff_cozy_bonus > 0:
                 db.set_status_effects(uid, filtered_status, session_id=session_id, character_id=char.get("id"))
 
         except Exception as e:
@@ -1186,10 +1320,13 @@ def apply_sleep_rest(
         "hp_restored": True,
         "mp_restored": True,
         "recovery_ratio": eff_recovery_ratio,
+        "cozy_shelter_bonus_applied": eff_cozy_bonus > 0,
+        "cozy_recovery_bonus": eff_cozy_bonus,
         "banquet_buff_applied": bool(banquet_bonus.get("active")),
         "banquet_buff_name": str(banquet_bonus.get("buff_name") or ""),
         "surface_label": surface_label,
         "morning_npcs": morning_npcs,
+        "weather_rainchecks": weather_rainchecks,
         "threat_clock_tick": sleep_clock_tick,
         "boundary_tick": sleep_boundary_tick,
     }
@@ -1203,6 +1340,7 @@ def apply_nap_rest(
     surface_label: str = "Bed",
     freeze_clock: bool = False,
     clock_minutes: Optional[int] = None,
+    cozy_recovery_bonus: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Advances time by eff_clock_mins (or freezes when freeze_clock=True) and restores proportional HP/MP."""
     curr_day, curr_min, _ = db.get_session_time(session_id)
@@ -1212,16 +1350,33 @@ def apply_nap_rest(
     new_total = curr_min + eff_clock_mins
     new_day = curr_day + (new_total // 1440)
     new_min = new_total % 1440
+    weather_rainchecks: List[Dict[str, Any]] = []
     if eff_clock_mins > 0:
         db.update_session_time(session_id=session_id, current_day=new_day, current_minute=new_min)
 
         try:
             from mechanics.system.commitments_engine import audit_and_expire_commitments
-            audit_and_expire_commitments(session_id, new_day, new_min)
+            _audited_nap = audit_and_expire_commitments(session_id, new_day, new_min)
+            weather_rainchecks = [e for e in (_audited_nap or []) if isinstance(e, dict) and e.get("weather_raincheck")]
         except Exception as e:
             log.warning("Failed processing commitments audit/expiration on nap for session %s: %s", session_id, e)
 
-    eff_ratio = (float(nap_minutes) / 480.0) * float(recovery_ratio)
+    eff_cozy_bonus = 0.0
+    if cozy_recovery_bonus is not None:
+        eff_cozy_bonus = max(0.0, float(cozy_recovery_bonus))
+    elif session_id:
+        try:
+            from mechanics.system.calendar_context import resolve_session_seasonal_mechanics_context
+
+            sc_nap = resolve_session_seasonal_mechanics_context(
+                session_id,
+                user_id=party_uids[0] if party_uids else None,
+            )
+            eff_cozy_bonus = max(0.0, float((sc_nap.get("player_comfort") or {}).get("cozy_indoor_recovery_bonus") or 0.0))
+        except Exception:
+            eff_cozy_bonus = 0.0
+
+    eff_ratio = (float(nap_minutes) / 480.0) * (float(recovery_ratio) + eff_cozy_bonus)
     for uid in party_uids:
         try:
             char = db.get_character(uid, session_id=session_id)
@@ -1279,7 +1434,10 @@ def apply_nap_rest(
         "day_name": get_day_of_week(new_day),
         "nap_minutes": nap_minutes,
         "recovery_ratio": recovery_ratio,
+        "cozy_shelter_bonus_applied": eff_cozy_bonus > 0,
+        "cozy_recovery_bonus": eff_cozy_bonus,
         "surface_label": surface_label,
+        "weather_rainchecks": weather_rainchecks,
         "boundary_tick": nap_boundary_tick,
     }
 
@@ -1353,6 +1511,9 @@ def format_llm_time_context(
     weather_state: Optional[Dict[str, Any]] = None,
     is_indoor: Optional[bool] = None,
     transition_cue: str = "",
+    active_festivals: Any = None,
+    active_birthdays: Optional[Sequence[Dict[str, Any]]] = None,
+    has_child_romance_block: bool = False,
 ) -> str:
     """
     Formats the time block, seasonal calendar/weather state, and World Schedule state
@@ -1382,9 +1543,31 @@ def format_llm_time_context(
     ]
 
     if is_sleep_time(current_minute, scen_key=scen_key):
-        context_lines.append(
-            f"- Late-Night Flavor: It is late evening / nighttime ({clock_str}). Most shops and facilities are closed, hallways/streets are quiet, and characters feel natural weariness if active."
-        )
+        _ext_hours_now = False
+        try:
+            from mechanics.world.presence.world_schedule import resolve_calendar_schedule_overrides
+
+            _ext_ovr = resolve_calendar_schedule_overrides(
+                scen_key=scen_key,
+                current_day=int(current_day or 1),
+                current_minute=int(current_minute or 0) % 1440,
+                session=sess_dict or None,
+                session_id=int(sess_dict.get("id") or 0),
+            )
+            _ext_hours_now = bool((_ext_ovr or {}).get("extended_hours_active_now"))
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            _ext_hours_now = False
+        if _ext_hours_now:
+            context_lines.append(
+                f"- Late-Night Flavor: It is late evening / nighttime ({clock_str}), but festival extended hours keep "
+                "stalls, venues, and festival grounds open and lively; characters may still feel natural weariness."
+            )
+        else:
+            context_lines.append(
+                f"- Late-Night Flavor: It is late evening / nighttime ({clock_str}). Most shops and facilities are closed, hallways/streets are quiet, and characters feel natural weariness if active."
+            )
     else:
         context_lines.append(
             f"- Day Progression: Daytime activities, ambient NPCs, and normal operations are active."
@@ -1441,11 +1624,51 @@ def format_llm_time_context(
             is_temporal_stasis=is_stasis,
             is_indoor=eff_indoor,
         )
+    eff_festivals = active_festivals
+    eff_birthdays = active_birthdays
+    if not is_stasis and (eff_festivals is None or eff_birthdays is None):
+        try:
+            sid_t = int(sess_dict.get("id") or 0)
+            if sid_t > 0:
+                from mechanics.system.calendar_context import resolve_session_festival_context
+
+                _t_fctx = resolve_session_festival_context(
+                    sid_t,
+                    sess_dict,
+                    current_day=int(eff_cal.get("total_day") or current_day or 1),
+                    lang=str(sess_dict.get("narration_language") or sess_dict.get("language") or "en"),
+                    strip_nsfw=bool(has_child_romance_block),
+                    include_birthdays=(eff_birthdays is None),
+                    is_temporal_stasis=is_stasis,
+                    calendar_date=eff_cal,
+                    calendar_state=cal_state,
+                )
+                if eff_festivals is None:
+                    eff_festivals = _t_fctx.get("festival_bundle")
+                if eff_birthdays is None:
+                    eff_birthdays = _t_fctx.get("active_birthdays")
+            elif eff_festivals is None:
+                from mechanics.world.calendar import resolve_festivals_for_date
+
+                eff_festivals = resolve_festivals_for_date(
+                    eff_cal,
+                    str(scen_key or "fantasy"),
+                    lang=str(sess_dict.get("narration_language") or sess_dict.get("language") or "en"),
+                    strip_nsfw=bool(has_child_romance_block),
+                )
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            pass
+
     cal_block = format_calendar_weather_prompt_block(
         eff_cal,
         eff_weather,
         is_indoor=eff_indoor,
         transition_cue=transition_cue,
+        active_festivals=eff_festivals,
+        active_birthdays=eff_birthdays,
+        has_child_romance_block=has_child_romance_block,
     ).rstrip()
     if cal_block:
         context_lines.append(cal_block)

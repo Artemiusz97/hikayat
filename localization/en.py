@@ -288,3 +288,28 @@ PHONE_DEVICE_NAMES = {
     "telegraph_pad": "Telegraph Pad",
     "arcane_slate": "Arcane Slate",
 }
+
+SEASONAL_UI_LABELS = {
+    "intensity_cozy": "Cozy",
+    "intensity_balanced": "Balanced",
+    "intensity_harsh": "Harsh",
+    "comfort_sheltered": "Sheltered",
+    "comfort_cozy": "Cozy",
+    "comfort_crisp": "Crisp",
+    "comfort_mild": "Mild",
+    "comfort_soaked": "Soaked",
+    "comfort_chilled": "Chilled",
+    "comfort_overheated": "Overheated",
+    "comfort_exposed": "Exposed",
+    "festival_stall": "Seasonal & Festival Stall",
+    "festival_limited": "Festival Limited",
+    "seasonal_essential": "Seasonal",
+    "spirit_bazaar": "Spirit Bazaar",
+    "festival_attire": "Festival Attire",
+    "apex_contract_active": "Seasonal Apex Contract Active",
+    "folklore_surge": "Folklore Anomaly Surge",
+    "omikuji_blessing": "Omikuji Blessing",
+    "omikuji_misfortune": "Omikuji Misfortune",
+    "festival_stall_keeper": "Seasonal Stallholder",
+    "festival_stall_open_msg": "Seasonal festival stalls are open in the square.",
+}

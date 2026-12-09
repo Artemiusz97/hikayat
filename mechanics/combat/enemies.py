@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import random
 import re
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from .loadouts import (
     ALL_STATS,
@@ -378,13 +379,109 @@ def roll_enemy_intent(archetype: str) -> str:
     return random.choice(intents)
 
 
+def _resolve_enemy_seasonal_inputs(
+    *,
+    session_id: Optional[int] = None,
+    season: Optional[str] = None,
+    weather_archetype: Optional[str] = None,
+    active_festival_ids: Optional[Sequence[str]] = None,
+) -> Tuple[Optional[str], str, Tuple[str, ...]]:
+    if season is not None and str(season).strip():
+        return (
+            str(season).strip().lower(),
+            str(weather_archetype or "clear").strip().lower() or "clear",
+            tuple(str(f).strip() for f in (active_festival_ids or ()) if str(f).strip()),
+        )
+    if not session_id:
+        return None, "clear", ()
+    try:
+        import db
+        from mechanics.system.calendar_context import resolve_session_festival_context
+        from mechanics.world.calendar import normalize_season_length, resolve_current_weather
+
+        sess = db.get_session_meta(int(session_id)) or db.get_session(int(session_id))
+        if not isinstance(sess, dict) or not sess:
+            return None, "clear", ()
+        f_ctx = resolve_session_festival_context(int(session_id), session=sess, include_birthdays=False)
+        if f_ctx.get("is_temporal_stasis"):
+            return None, "clear", ()
+        cal_date = f_ctx.get("calendar_date") or {}
+        eff_season = str(cal_date.get("season") or "spring").strip().lower()
+        bundle = f_ctx.get("festival_bundle") or {}
+        eff_fests = tuple(
+            str(ev["id"]).strip()
+            for ev in (bundle.get("all_events") or ())
+            if isinstance(ev, dict) and ev.get("id") and not ev.get("is_masked_omen")
+        )
+        eff_w = weather_archetype
+        if not eff_w:
+            from mechanics.world.calendar import is_scene_sheltered_or_indoor
+
+            curr_nid = str(sess.get("current_node_id") or "").strip()
+            curr_node = db.get_world_node(int(session_id), curr_nid) if curr_nid else None
+            if is_scene_sheltered_or_indoor(
+                sess,
+                current_node=curr_node,
+                location=str(sess.get("current_location") or sess.get("location") or ""),
+            ):
+                eff_w = "clear"
+            else:
+                w_res = resolve_current_weather(
+                    int(session_id),
+                    int(sess.get("current_day") or 1),
+                    int(480 if sess.get("current_minute") is None else sess.get("current_minute")),
+                    season_length=normalize_season_length(sess.get("season_length")),
+                    calendar_state=sess.get("calendar_state") or sess.get("calendar_state_json"),
+                    scenario_key=str(sess.get("scenario") or "fantasy"),
+                )
+                eff_w = str(((w_res.get("active") if isinstance(w_res.get("active"), dict) else {}) or {}).get("archetype") or "clear")
+        return eff_season, str(eff_w or "clear").strip().lower(), eff_fests
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        return None, "clear", ()
+
+
+def _pick_weighted_enemy_template(
+    pool: List[Dict[str, Any]],
+    *,
+    scenario_lower: str,
+    eff_season: Optional[str],
+    eff_weather_arch: str,
+) -> Dict[str, Any]:
+    if not eff_season or not pool:
+        return random.choice(pool)
+    from mechanics.world.calendar import compute_enemy_seasonal_weight
+
+    weights = [
+        compute_enemy_seasonal_weight(
+            tmpl,
+            season=eff_season,
+            weather_archetype=eff_weather_arch,
+            scenario_family=scenario_lower,
+        )
+        for tmpl in pool
+    ]
+    return random.choices(pool, weights=weights, k=1)[0]
+
+
 def generate_scenario_enemy(scenario: str, location: str, chapter: int, custom_name: str = None,
                             custom_archetype: str = None, custom_primary: list = None, custom_forbidden: list = None,
                             exact_tier: int = None, exact_extra_points: int = None,
                             exact_level: int = None,
                             language: str = "en",
-                            current_minute: int = 1200) -> dict:
+                            current_minute: int = 1200,
+                            season: Optional[str] = None,
+                            weather_archetype: Optional[str] = None,
+                            session_id: Optional[int] = None,
+                            active_festival_ids: Optional[Sequence[str]] = None) -> dict:
     scenario_lower = _resolve_enemy_scenario_key(scenario)
+    eff_season, eff_weather_arch, eff_fests = _resolve_enemy_seasonal_inputs(
+        session_id=session_id,
+        season=season,
+        weather_archetype=weather_archetype,
+        active_festival_ids=active_festival_ids,
+    )
     
     template = None
     if custom_name:
@@ -399,7 +496,12 @@ def generate_scenario_enemy(scenario: str, location: str, chapter: int, custom_n
             if template: break
     else:
         pool = SCENARIO_ENEMY_TEMPLATES.get(scenario_lower, SCENARIO_ENEMY_TEMPLATES["fantasy"])
-        template = random.choice(pool)
+        template = _pick_weighted_enemy_template(
+            pool,
+            scenario_lower=scenario_lower,
+            eff_season=eff_season,
+            eff_weather_arch=eff_weather_arch,
+        )
         name, arch_name = template["name"], template["archetype"]
         if scenario_lower == "anomalous_incursions":
             try:
@@ -534,6 +636,10 @@ def generate_scenario_enemy(scenario: str, location: str, chapter: int, custom_n
                     tier_rank=tier_rank,
                     scen_key=str(scenario or "anomalous_incursions"),
                     force_procedural=preserve_custom,
+                    session_id=session_id,
+                    season=eff_season,
+                    weather_archetype=eff_weather_arch,
+                    active_festival_ids=eff_fests,
                     # Unique per-encounter seed: a static seed cloned the same anomaly in every room forever
                     seed_key=f"wild:{tier_rank}:{final_name}:{random.getrandbits(32)}",
                 )
@@ -553,7 +659,18 @@ def generate_scenario_enemy(scenario: str, location: str, chapter: int, custom_n
 generate_scenario_monster = generate_scenario_enemy
 
 
-def generate_balanced_encounter(party_members: list, scenario: str, location: str, chapter: int, language: str = "en", current_minute: int = 1200) -> tuple[list, float]:
+def generate_balanced_encounter(
+    party_members: list,
+    scenario: str,
+    location: str,
+    chapter: int,
+    language: str = "en",
+    current_minute: int = 1200,
+    season: Optional[str] = None,
+    weather_archetype: Optional[str] = None,
+    session_id: Optional[int] = None,
+    active_festival_ids: Optional[Sequence[str]] = None,
+) -> tuple[list, float]:
     if not party_members:
         party_members = [{"level": 1, "str_": 2, "per_": 2, "end_": 2, "cha": 1, "int_": 2, "agi": 2, "luk": 1}]
 
@@ -612,11 +729,22 @@ def generate_balanced_encounter(party_members: list, scenario: str, location: st
         stat_allocations = [leader_pts, p1, p2, p3]
 
     scenario_lower = _resolve_enemy_scenario_key(scenario)
+    eff_season_enc, eff_weather_enc, eff_fests_enc = _resolve_enemy_seasonal_inputs(
+        session_id=session_id,
+        season=season,
+        weather_archetype=weather_archetype,
+        active_festival_ids=active_festival_ids,
+    )
     pool = SCENARIO_ENEMY_TEMPLATES.get(scenario_lower, SCENARIO_ENEMY_TEMPLATES["fantasy"])
     enemies = []
 
     for i, extra_pts in enumerate(stat_allocations):
-        template = random.choice(pool)
+        template = _pick_weighted_enemy_template(
+            pool,
+            scenario_lower=scenario_lower,
+            eff_season=eff_season_enc,
+            eff_weather_arch=eff_weather_enc,
+        )
         
         base_name = template["name"]
         arch_name = template["archetype"]
@@ -643,6 +771,10 @@ def generate_balanced_encounter(party_members: list, scenario: str, location: st
             exact_level=enemy_level,
             language=language,
             current_minute=current_minute,
+            season=eff_season_enc,
+            weather_archetype=eff_weather_enc,
+            session_id=session_id,
+            active_festival_ids=eff_fests_enc,
         )
         if scenario_lower == "anomalous_incursions" and not e_obj.get("anomaly_blueprint") and not e_obj.get("is_human_operative"):
             try:

@@ -7,6 +7,7 @@ from __future__ import annotations
 from llm_client import call_llm_json
 from .branding import *
 from .branding import _localize_phone_branding
+from .festival_reactivity import dispatch_festival_phone_reactivity
 from .gossip_feed import *
 from .social_graph import *
 from .messaging import *

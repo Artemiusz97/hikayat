@@ -8,6 +8,7 @@ suspicion halving/resets and quiet-turn decay, and synthesizes zero-leakage
 truth directives for LLM narration.
 """
 from contextlib import nullcontext
+from collections.abc import Mapping
 import re
 from typing import Dict, Any, Optional, List, Tuple
 
@@ -812,6 +813,40 @@ def apply_stealth_distraction(session: Dict[str, Any], reduction: int = 30) -> D
     return set_session_stealth_state(session, st)
 
 
+def _resolve_session_stealth_weather(
+    session: Optional[Dict[str, Any]],
+    *,
+    user_id: Optional[int] = None,
+    actor_char: Optional[Dict[str, Any]] = None,
+) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    if not isinstance(session, dict):
+        return None, None
+    sctx = session.get("seasonal_mechanics_context")
+    if isinstance(sctx, dict) and isinstance(sctx.get("stealth_modifiers"), dict):
+        return dict(sctx["stealth_modifiers"]), str(sctx.get("season") or "spring")
+    direct = session.get("seasonal_stealth_modifiers")
+    if isinstance(direct, dict):
+        cal_raw = session.get("calendar") if isinstance(session.get("calendar"), dict) else {}
+        return dict(direct), str(cal_raw.get("season") or "spring")
+    try:
+        from mechanics.system.calendar_context import resolve_session_seasonal_mechanics_context
+
+        sid = int(session.get("id") or session.get("session_id") or 0)
+        explicit_weather = session.get("weather") if isinstance(session.get("weather"), dict) else None
+        sc_ctx = resolve_session_seasonal_mechanics_context(
+            sid,
+            session,
+            user_id=user_id,
+            actor_char=actor_char,
+            weather_payload=explicit_weather,
+        )
+        return dict(sc_ctx.get("stealth_modifiers") or {}), str(sc_ctx.get("season") or "spring")
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        return None, None
+
+
 def resolve_distraction_action(
     session: Dict[str, Any],
     actor_char: Dict[str, Any],
@@ -854,6 +889,7 @@ def resolve_distraction_action(
     target_per = resolve_scene_target_per(session)
     actor_stats = actor_char.get("stats") or actor_char
     luck = int(actor_stats.get("LUK", actor_stats.get("luk", 3)) or 3)
+    weather_mods, season_key = _resolve_session_stealth_weather(session, user_id=eff_uid, actor_char=actor_char)
     check_res, odds = resolve_opposed_stealth_check(
         actor_stats=actor_stats,
         target_per=target_per,
@@ -867,6 +903,8 @@ def resolve_distraction_action(
         luck=luck,
         check_mode=check_mode,
         dc_modifier=2,
+        weather_modifiers=weather_mods,
+        season=season_key,
     )
 
     if check_res.succeeded:
@@ -977,8 +1015,14 @@ def resolve_scene_environment_context(session: Optional[Dict[str, Any]], explici
         return explicit_env
     if not isinstance(session, dict):
         return ""
+    raw_w = session.get("weather")
+    if isinstance(raw_w, Mapping):
+        active_w = raw_w.get("active") if isinstance(raw_w.get("active"), Mapping) else raw_w
+        weather_hint = str(active_w.get("archetype") or "")
+    else:
+        weather_hint = str(raw_w or "")
     parts = [
-        str(session.get("weather") or ""),
+        weather_hint,
         str(session.get("environment") or ""),
         str(session.get("current_location") or ""),
         str(session.get("focal_point") or ""),
@@ -1069,6 +1113,44 @@ def resolve_actor_cover_bonus(
     return 0
 
 
+def _resolve_preview_stealth_dc_modifier(session: Optional[Dict[str, Any]]) -> int:
+    """Mirror the turn pipeline's world-event + festival AGI/STEALTH DC delta for UI odds previews.
+
+    The turn pipeline only applies positive (harder) DC deltas to opposed stealth, clamped to [-4, +4].
+    """
+    if not isinstance(session, dict) or not session.get("id"):
+        return 0
+    total = 0
+    try:
+        from mechanics.world.events.modifiers import compute_event_dc_modifier
+
+        total += int(
+            compute_event_dc_modifier(
+                session.get("_world_events_snapshot"),
+                stat="AGI",
+                location_node_id=str(session.get("current_node_id") or ""),
+                is_stealth=True,
+            )
+        )
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        pass
+    try:
+        from mechanics.system.calendar_context import resolve_session_festival_context
+
+        f_ctx = resolve_session_festival_context(int(session["id"]), session, include_birthdays=False)
+        if not f_ctx.get("is_temporal_stasis"):
+            dc_map = (f_ctx.get("festival_bundle") or {}).get("dc_modifiers") or {}
+            if isinstance(dc_map, dict):
+                total += int(dc_map.get("AGI") or 0) + int(dc_map.get("STEALTH") or 0)
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        pass
+    return max(0, min(4, total))
+
+
 def compute_choice_stealth_odds(
     session: Optional[Dict[str, Any]],
     actor_char: Optional[Dict[str, Any]],
@@ -1114,9 +1196,10 @@ def compute_choice_stealth_odds(
     target_per = resolve_scene_target_per(session, target_name=str(choice.get("target_npc") or choice.get("target_entity") or ""))
     curr_min = session.get("current_minute") if isinstance(session, dict) else None
     env = resolve_scene_environment_context(session)
+    weather_mods, season_key = _resolve_session_stealth_weather(session, user_id=eff_uid, actor_char=actor_char)
     status_effects = actor_char.get("status_effects") or []
     is_invisible = any("invisib" in str(eff).lower() or "optical_camo" in str(eff).lower() for eff in status_effects)
-    action_noise = calculate_action_noise(choice.get("action_type", ""), lbl_low)
+    action_noise = calculate_action_noise(choice.get("action_type", ""), lbl_low, weather_modifiers=weather_mods)
     cover_bonus = resolve_actor_cover_bonus(
         session,
         user_id=eff_uid,
@@ -1124,6 +1207,7 @@ def compute_choice_stealth_odds(
         target_prop_slug=str(choice.get("target_prop_slug") or ""),
         is_stealth_action=bool(hidden_now or is_covert_choice),
     )
+    preview_dc_mod = _resolve_preview_stealth_dc_modifier(session)
 
     odds = calculate_opposed_stealth_odds(
         actor_stats=actor_char.get("stats") or actor_char,
@@ -1138,6 +1222,9 @@ def compute_choice_stealth_odds(
         action_is_overt=any(w in lbl_low for w in ("attack", "assault", "strike", "break", "smash", "cast", "intim", "flash", "grope", "strip", "rob")),
         action_noise=action_noise,
         cover_bonus=cover_bonus,
+        dc_modifier=preview_dc_mod,
+        weather_modifiers=weather_mods,
+        season=season_key,
     )
     return int(odds["success_chance"])
 
@@ -1172,9 +1259,14 @@ def resolve_stealth_action(
     )
     target_per = resolve_scene_target_per(session, target_entity=target_entity, target_name=target_name)
     eff_env = resolve_scene_environment_context(session, explicit_env=environment)
+    weather_mods, season_key = _resolve_session_stealth_weather(session, user_id=eff_uid, actor_char=actor_char)
 
     action_label = str(action_data.get("label") or action_data.get("custom_action_text") or "")
-    action_noise = calculate_action_noise(action_data.get("action_type", ""), action_label)
+    action_noise = calculate_action_noise(
+        action_data.get("action_type", ""),
+        action_label,
+        weather_modifiers=weather_mods,
+    )
 
     status_effects = actor_char.get("status_effects") or []
     is_invisible = any("invisib" in str(eff).lower() or "optical_camo" in str(eff).lower() for eff in status_effects)
@@ -1205,6 +1297,8 @@ def resolve_stealth_action(
         check_mode=check_mode,
         dc_modifier=dc_modifier,
         cover_bonus=cover_bonus,
+        weather_modifiers=weather_mods,
+        season=season_key,
     )
 
     new_meter, new_stage = accumulate_detection(

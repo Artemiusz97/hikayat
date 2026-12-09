@@ -50,6 +50,7 @@ async def assemble_and_call_turn_llm(
     stage_info = pre_state.stage_info
     time_prompt_block = pre_state.time_prompt_block
     calendar_transition_cue = str(getattr(pre_state, "calendar_transition_cue", "") or "").strip()
+    seasonal_turn_cue = str(getattr(pre_state, "seasonal_turn_cue", "") or "").strip()
     weather_epoch_key = str(getattr(pre_state, "weather_epoch_key", "") or "")
     world_bundle = pre_state.world_bundle
     wp_block = pre_state.wp_block
@@ -261,14 +262,14 @@ async def assemble_and_call_turn_llm(
     rumors_z3 = format_rumors_for_z3(
         _we_snap, lang=_we_lang, is_nsfw_enabled=_we_nsfw, current_location=str(scene_loc or ""), current_realm_id=_pa_realm_id
     )
-    # Z2 ordered least -> most volatile; the clock changes every turn so it goes last.
+    # Z2 ordered least -> most volatile. The per-turn clock/weather block lives strictly in Z3
+    # (prompt_layout.resolve_prompt_epoch) so Z2 stays byte-stable across turns.
     fresh_zone_2 = "\n".join(p for p in [
         f"CHARACTER SHEET(S):\n{game_engine._party_sheet_text(party, session=session)}",
         f"{prompt_layout.SCENE_CONTEXT_HEADER}\n{trimmed_scene_ctx}",
         enemies_str.strip(),
         f"PHYSICAL CONTINUITY ANCHOR:\n{phys_prompt_block}",
         macro_events_z2,
-        time_prompt_block,
     ] if p)
 
     present_npc_names = [
@@ -286,7 +287,7 @@ async def assemble_and_call_turn_llm(
     else:
         _hist_tail = list(session.get("history") or [])[-1:]
         _last_turn_summary = (
-            game_engine._history_text(_hist_tail, session_id=session.get("id"))
+            game_engine._history_text(_hist_tail, session_id=session.get("id"), session=session)
             if _hist_tail
             else ""
         )
@@ -315,10 +316,16 @@ async def assemble_and_call_turn_llm(
         if calendar_transition_cue
         else ""
     )
+    seasonal_turn_note = (
+        f"[SEASONAL ATMOSPHERE & COMFORT]: {seasonal_turn_cue}\n\n"
+        if seasonal_turn_cue
+        else ""
+    )
 
     user_prompt = (
         f"{user_prompt_prefix}"
         f"{cal_transition_note}"
+        f"{seasonal_turn_note}"
         f"ACTIONS:\n{actions_text}\n{simultaneity_note}\n{directive_note}\n\n"
         f"{trimmed_dialogue}"
         f"{ambush_req_note}"

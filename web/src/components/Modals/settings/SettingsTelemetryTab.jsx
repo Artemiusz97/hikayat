@@ -1,13 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Activity, CalendarDays, CloudSun, HeartPulse, RefreshCw, Skull, Terminal } from 'lucide-react';
+import { Activity, CalendarDays, CloudSun, HeartPulse, RefreshCw, Skull, Sparkles, Terminal } from 'lucide-react';
 import { apiCall } from '../../../api/client';
 import {
   SEASONS_ORDER,
   WEATHER_ARCHETYPES,
   formatSeasonLabel,
+  formatSeasonalIntensityLabel,
   formatWeatherLabel,
+  getComfortBadgeMeta,
+  isSessionTemporalStasis,
   normalizeSeasonLength,
+  normalizeSeasonalIntensity,
+  resolveActiveConditionsState,
+  resolveLocalizedFestivalTitle,
+  resolveWeatherComfortState,
 } from '../../../utils/calendarFormat';
 import { MotionButton } from '../../Common/MotionPrimitives';
 
@@ -19,7 +26,8 @@ const SettingsTelemetryTab = ({
   onRefreshCharacter,
   onRefreshCodex,
 }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const uiLang = i18n?.language || 'en';
   const [telemetry, setTelemetry] = useState(null);
   const [debugStatMode, setDebugStatMode] = useState('off');
   const [debugCheckMode, setDebugCheckMode] = useState('off');
@@ -32,7 +40,22 @@ const SettingsTelemetryTab = ({
   const [sbWeather, setSbWeather] = useState(
     () => session?.weather?.active?.archetype || 'clear'
   );
+  const [availableFestivals, setAvailableFestivals] = useState([]);
+  const [sbFestivalId, setSbFestivalId] = useState('');
+  const [seasonalTelemetry, setSeasonalTelemetry] = useState(null);
+  const [debugSeasonalIntensity, setDebugSeasonalIntensity] = useState(null);
+  const [apexSyncInfo, setApexSyncInfo] = useState(null);
+  const [debugBusy, setDebugBusy] = useState(false);
+  const debugBusyRef = useRef(false);
+  const mountedRef = useRef(true);
   const debugTimerRef = useRef(null);
+  const diagReqIdRef = useRef(0);
+  const diagAbortRef = useRef(null);
+  const prevSessionSyncRef = useRef({
+    intensity: session?.seasonal_mechanics_intensity,
+    comfort: session?.weather_comfort,
+    conds: session?.active_conditions || session?.weather?.active_conditions,
+  });
 
   const calYear = session?.calendar?.year;
   const calSeason = session?.calendar?.season;
@@ -45,20 +68,77 @@ const SettingsTelemetryTab = ({
   }, [calYear, calSeason, calDayOfSeason]);
 
   useEffect(() => {
+    setAvailableFestivals([]);
+    setSbFestivalId('');
+    setSeasonalTelemetry(null);
+    setDebugSeasonalIntensity(null);
+    setApexSyncInfo(null);
+  }, [session?.id, user?.user_id]);
+
+  useEffect(() => {
     if (session?.weather?.active?.archetype) {
       setSbWeather(session.weather.active.archetype);
     }
   }, [session?.weather?.active?.archetype]);
 
-  useEffect(() => () => {
-    if (debugTimerRef.current) clearTimeout(debugTimerRef.current);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (debugTimerRef.current) clearTimeout(debugTimerRef.current);
+      if (diagAbortRef.current) diagAbortRef.current.abort();
+    };
   }, []);
 
+  useEffect(() => {
+    const nextConds = session?.active_conditions || session?.weather?.active_conditions;
+    const prev = prevSessionSyncRef.current;
+    const intensityChanged = prev.intensity !== session?.seasonal_mechanics_intensity;
+    const comfortChanged = prev.comfort !== session?.weather_comfort;
+    const condsChanged = prev.conds !== nextConds;
+    prevSessionSyncRef.current = {
+      intensity: session?.seasonal_mechanics_intensity,
+      comfort: session?.weather_comfort,
+      conds: nextConds,
+    };
+    if (!intensityChanged && !comfortChanged && !condsChanged) return;
+    if (intensityChanged && session?.seasonal_mechanics_intensity) {
+      setDebugSeasonalIntensity(session.seasonal_mechanics_intensity);
+    }
+    setSeasonalTelemetry((curr) => {
+      if (!curr) return curr;
+      return {
+        ...curr,
+        ...(intensityChanged && session?.seasonal_mechanics_intensity
+          ? { intensity: session.seasonal_mechanics_intensity }
+          : {}),
+        ...(comfortChanged && session?.weather_comfort
+          ? { player_comfort: session.weather_comfort }
+          : {}),
+        ...(condsChanged && nextConds ? { active_conditions: nextConds } : {}),
+      };
+    });
+  }, [
+    session?.seasonal_mechanics_intensity,
+    session?.weather_comfort,
+    session?.active_conditions,
+    session?.weather?.active_conditions,
+  ]);
+
   const loadDiagnostics = useCallback(async () => {
+    if (diagAbortRef.current) diagAbortRef.current.abort();
+    const controller = new AbortController();
+    diagAbortRef.current = controller;
+    const reqId = ++diagReqIdRef.current;
+
     setLoadingTelemetry(true);
     try {
       if (user?.user_id) {
-        const data = await apiCall(`/api/debug/${user.user_id}`);
+        const query = session?.id ? `?session_id=${encodeURIComponent(session.id)}` : '';
+        const data = await apiCall(`/api/debug/${user.user_id}${query}`, {
+          signal: controller.signal,
+        });
+        if (!mountedRef.current || reqId !== diagReqIdRef.current || controller.signal.aborted) return;
         setTelemetry(
           data?.telemetry
             ? {
@@ -70,8 +150,25 @@ const SettingsTelemetryTab = ({
         setDebugStatMode(data.debug_stat_mode || 'off');
         setDebugCheckMode(data.debug_check_mode || 'off');
         setDebugRevealAll(data.debug_reveal_all_info ? 1 : 0);
+        setSeasonalTelemetry(data?.seasonal_mechanics || null);
+        setDebugSeasonalIntensity(data?.seasonal_mechanics_intensity || null);
+        const festList = Array.isArray(data?.available_festivals) ? data.available_festivals : [];
+        setAvailableFestivals(festList);
+        setSbFestivalId((prev) =>
+          prev && festList.some((f) => f.id === prev) ? prev : festList[0]?.id || ''
+        );
       } else {
-        const data = await apiCall('/api/settings/debug/telemetry');
+        setAvailableFestivals([]);
+        setSbFestivalId('');
+        const query = session?.id ? `?session_id=${encodeURIComponent(session.id)}` : '';
+        const data = await apiCall(`/api/settings/debug/telemetry${query}`, {
+          signal: controller.signal,
+        });
+        if (!mountedRef.current || reqId !== diagReqIdRef.current || controller.signal.aborted) return;
+        setSeasonalTelemetry(data?.seasonal_mechanics || null);
+        if (data?.seasonal_mechanics?.intensity) {
+          setDebugSeasonalIntensity(data.seasonal_mechanics.intensity);
+        }
         setTelemetry(
           data?.telemetry
             ? {
@@ -82,11 +179,13 @@ const SettingsTelemetryTab = ({
         );
       }
     } catch {
-      // ignore
+      // ignore aborted/network errors
     } finally {
-      setLoadingTelemetry(false);
+      if (mountedRef.current && reqId === diagReqIdRef.current) {
+        setLoadingTelemetry(false);
+      }
     }
-  }, [user?.user_id]);
+  }, [user?.user_id, session?.id]);
 
   useEffect(() => {
     if (isOpen) {
@@ -95,34 +194,73 @@ const SettingsTelemetryTab = ({
   }, [isOpen, loadDiagnostics]);
 
   const handleDebugUpdate = async (payload, label) => {
-    if (!user?.user_id) return;
+    if (!user?.user_id || debugBusyRef.current) return;
+    debugBusyRef.current = true;
+    setDebugBusy(true);
     try {
       const res = await apiCall(`/api/debug/${user.user_id}`, {
         method: 'POST',
         body: JSON.stringify(payload),
       });
+      if (!mountedRef.current) return;
       setDebugStatMode(res.debug_stat_mode || 'off');
       setDebugCheckMode(res.debug_check_mode || 'off');
       if (res.debug_reveal_all_info !== undefined) {
         setDebugRevealAll(res.debug_reveal_all_info ? 1 : 0);
       }
       setDebugNotice(label || 'Sandbox updated');
+      if (res?.apex_contract_sync) {
+        setApexSyncInfo(res.apex_contract_sync);
+      }
+      if (res?.session) {
+        setSeasonalTelemetry((prev) => ({
+          ...(prev || {}),
+          ...(res.session.seasonal_mechanics_intensity
+            ? { intensity: res.session.seasonal_mechanics_intensity }
+            : {}),
+          ...(res.session.active_conditions
+            ? { active_conditions: res.session.active_conditions }
+            : {}),
+          ...(res.session.weather_comfort
+            ? { player_comfort: res.session.weather_comfort }
+            : {}),
+        }));
+      }
       if (payload.action && onRefreshCharacter) {
-        onRefreshCharacter();
+        Promise.resolve(onRefreshCharacter()).catch(() => {});
       }
       if (res.session && onSessionUpdated) {
         onSessionUpdated(res.session);
       }
       if (
-        (payload.debug_reveal_all_info !== undefined || payload.action === 'reset_all') &&
+        (payload.debug_reveal_all_info !== undefined ||
+          payload.action === 'reset_all' ||
+          payload.action === 'jump_to_festival' ||
+          payload.action === 'set_calendar_date' ||
+          payload.action === 'spawn_seasonal_apex' ||
+          payload.action === 'force_festival_shop_refresh') &&
         onRefreshCodex
       ) {
-        onRefreshCodex();
+        Promise.resolve(onRefreshCodex()).catch(() => {});
       }
       if (debugTimerRef.current) clearTimeout(debugTimerRef.current);
-      debugTimerRef.current = setTimeout(() => setDebugNotice(null), 2500);
-    } catch {
-      // ignore
+      if (mountedRef.current) {
+        debugTimerRef.current = setTimeout(() => {
+          if (mountedRef.current) setDebugNotice(null);
+        }, 2500);
+      }
+    } catch (err) {
+      if (!mountedRef.current) return;
+      setDebugNotice(err?.message || t('settings.debug_action_failed', 'Sandbox action failed.'));
+      if (debugTimerRef.current) clearTimeout(debugTimerRef.current);
+      debugTimerRef.current = setTimeout(() => {
+        if (mountedRef.current) setDebugNotice(null);
+      }, 3500);
+    } finally {
+      debugBusyRef.current = false;
+      if (mountedRef.current) {
+        setDebugBusy(false);
+      }
     }
   };
 
@@ -177,6 +315,54 @@ const SettingsTelemetryTab = ({
       dotClass: 'bg-purple-400',
     },
   ];
+
+  const isTemporalStasis = Boolean(
+    isSessionTemporalStasis(session) ||
+      seasonalTelemetry?.is_temporal_stasis ||
+      session?.is_temporal_stasis ||
+      session?.active_realm_id === 'realm_veiled_spirit_world' ||
+      session?.active_realm_id === 'spirit_realm'
+  );
+  const effSeasonalIntensity = normalizeSeasonalIntensity(
+    seasonalTelemetry?.intensity ??
+      session?.seasonal_mechanics_intensity ??
+      debugSeasonalIntensity
+  );
+  const effSeasonalIntensityLabel = formatSeasonalIntensityLabel(effSeasonalIntensity, t);
+  const effComfortPayload =
+    seasonalTelemetry?.player_comfort || resolveWeatherComfortState(session);
+  const effComfortMeta = effComfortPayload
+    ? getComfortBadgeMeta(effComfortPayload.comfort_state, t)
+    : null;
+  const effCondChips = Array.isArray(seasonalTelemetry?.active_conditions?.chips)
+    ? seasonalTelemetry.active_conditions.chips
+    : resolveActiveConditionsState(session).chips;
+  const sessionApexQuest = [
+    ...(Array.isArray(session?.active_quests) ? session.active_quests : []),
+    ...(Array.isArray(session?.quests) ? session.quests : []),
+  ].find((q) => {
+    if (!q || typeof q !== 'object') return false;
+    const qid = String(q.quest_id || '').toUpperCase();
+    const status = String(q.status || 'Active').trim().toLowerCase();
+    return (
+      !['completed', 'failed', 'expired', 'abandoned'].includes(status) &&
+      (qid.startsWith('APEX-') || q.board_source === 'seasonal_apex')
+    );
+  });
+  const effApexSummary =
+    apexSyncInfo?.quest_id ||
+    apexSyncInfo?.contract?.quest_id ||
+    apexSyncInfo?.contract?.title ||
+    sessionApexQuest?.quest_id ||
+    sessionApexQuest?.title ||
+    session?.active_apex_contract?.quest_id ||
+    session?.active_apex_contract?.title ||
+    session?.calendar?.active_apex_contract?.quest_id ||
+    session?.calendar?.active_apex_contract?.title ||
+    (apexSyncInfo?.spawned || apexSyncInfo?.active
+      ? t('settings.seasonal_telemetry_apex_active', 'Active')
+      : '') ||
+    t('settings.seasonal_telemetry_apex_idle', 'None Active');
 
   return (
     <div>
@@ -303,7 +489,7 @@ const SettingsTelemetryTab = ({
                 >
                   <span className="flex items-center gap-1.5 min-w-0">
                     <span className={`w-2 h-2 rounded-full shrink-0 ${seg.dotClass}`} />
-                    <span className="truncate">{seg.label}</span>
+                    <span className="leading-snug break-words">{seg.label}</span>
                   </span>
                   <span className="font-mono text-gray-200 tabular-nums shrink-0">
                     {Math.round(seg.ms)}ms
@@ -364,13 +550,14 @@ const SettingsTelemetryTab = ({
               </label>
               <select
                 value={debugCheckMode}
+                disabled={debugBusy}
                 onChange={(e) =>
                   handleDebugUpdate(
                     { debug_check_mode: e.target.value },
                     t('settings.notice_check_updated', 'Skill check mode updated')
                   )
                 }
-                className="w-full bg-fantasy-dark/70 border border-fantasy-border/60 p-2 rounded-lg text-xs text-gray-100"
+                className="w-full bg-fantasy-dark/70 border border-fantasy-border/60 p-2 rounded-lg text-xs text-gray-100 disabled:opacity-50"
               >
                 <option value="off">{t('settings.odds_normal', 'Normal (Standard Odds)')}</option>
                 <option value="always_success">{t('settings.odds_always_succeed', 'Always Succeed (100%)')}</option>
@@ -386,13 +573,14 @@ const SettingsTelemetryTab = ({
               </label>
               <select
                 value={debugStatMode}
+                disabled={debugBusy}
                 onChange={(e) =>
                   handleDebugUpdate(
                     { debug_stat_mode: e.target.value },
                     t('settings.notice_stat_updated', 'Stat mode updated')
                   )
                 }
-                className="w-full bg-fantasy-dark/70 border border-fantasy-border/60 p-2 rounded-lg text-xs text-gray-100"
+                className="w-full bg-fantasy-dark/70 border border-fantasy-border/60 p-2 rounded-lg text-xs text-gray-100 disabled:opacity-50"
               >
                 <option value="off">{t('settings.stats_normal', 'Normal Character Stats')}</option>
                 <option value="max">{t('settings.stats_god_mode', 'God Mode (All Stats 10)')}</option>
@@ -403,30 +591,33 @@ const SettingsTelemetryTab = ({
 
           <div className="grid grid-cols-2 gap-2 pt-2">
             <MotionButton
+              disabled={debugBusy}
               onClick={() =>
                 handleDebugUpdate(
                   { action: 'full_heal' },
                   t('settings.notice_full_heal', 'Character fully restored!')
                 )
               }
-              className="py-1.5 px-3 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+              className="py-1.5 px-3 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
             >
               <HeartPulse size={13} />
               <span>{t('settings.full_heal', 'Full Heal HP/MP')}</span>
             </MotionButton>
             <MotionButton
+              disabled={debugBusy}
               onClick={() =>
                 handleDebugUpdate(
                   { action: 'hp_to_1' },
                   t('settings.notice_hp_to_1', 'HP set to 1!')
                 )
               }
-              className="py-1.5 px-3 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-500/40 text-red-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+              className="py-1.5 px-3 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-500/40 text-red-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
             >
               <Skull size={13} />
               <span>{t('settings.set_hp_one', 'Set HP to 1')}</span>
             </MotionButton>
             <MotionButton
+              disabled={debugBusy}
               onClick={() =>
                 handleDebugUpdate(
                   { debug_reveal_all_info: debugRevealAll ? 0 : 1 },
@@ -435,7 +626,7 @@ const SettingsTelemetryTab = ({
                     : t('settings.notice_npc_revealed', 'All NPC Info Revealed!')
                 )
               }
-              className={`py-1.5 px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+              className={`py-1.5 px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
                 debugRevealAll
                   ? 'bg-purple-500/25 border-purple-500 text-purple-200'
                   : 'bg-purple-500/15 hover:bg-purple-500/25 border-purple-500/40 text-purple-300'
@@ -448,13 +639,14 @@ const SettingsTelemetryTab = ({
               </span>
             </MotionButton>
             <MotionButton
+              disabled={!session?.id || debugBusy}
               onClick={() =>
                 handleDebugUpdate(
                   { action: 'force_enemy', session_id: session?.id },
                   t('settings.notice_enemy_spawned', 'Dummy enemy spawned!')
                 )
               }
-              className="py-1.5 px-3 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+              className="py-1.5 px-3 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
             >
               <span>{t('settings.force_enemy', '👹 Force Enemy (Spawn Dummy)')}</span>
             </MotionButton>
@@ -524,6 +716,7 @@ const SettingsTelemetryTab = ({
                   <MotionButton
                     type="button"
                     data-testid="sandbox-apply-date-btn"
+                    disabled={!session?.id || debugBusy || isTemporalStasis}
                     onClick={() =>
                       handleDebugUpdate(
                         {
@@ -539,9 +732,82 @@ const SettingsTelemetryTab = ({
                         })}`
                       )
                     }
-                    className="py-1.5 px-3 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 text-xs font-semibold transition-colors"
+                    className="py-1.5 px-3 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 text-xs font-semibold transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
                   >
                     {t('settings.sandbox_apply_date', 'Set Date')}
+                  </MotionButton>
+                </div>
+              </div>
+
+              <div className="space-y-1.5 pt-1 border-t border-fantasy-border/25">
+                <div className="text-[11px] font-semibold text-gray-300 flex items-center gap-1.5">
+                  <Sparkles size={12} className="text-amber-300 shrink-0" aria-hidden="true" />
+                  <span>{t('settings.sandbox_jump_festival_label', 'Jump to Festival')}</span>
+                </div>
+                <div
+                  data-testid="sandbox-jump-festival-section"
+                  className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto] gap-2 items-center"
+                >
+                  <select
+                    value={sbFestivalId}
+                    data-testid="sandbox-festival-select"
+                    aria-label={t('settings.sandbox_jump_festival_label', 'Jump to Festival')}
+                    disabled={!session?.id || availableFestivals.length === 0}
+                    onChange={(e) => setSbFestivalId(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-fantasy-panel border border-fantasy-border/45 text-xs text-gray-100 disabled:opacity-50"
+                  >
+                    {availableFestivals.length === 0 ? (
+                      <option value="">
+                        {t('settings.sandbox_no_festivals', 'No festivals loaded')}
+                      </option>
+                    ) : (
+                      SEASONS_ORDER.map((sKey) => {
+                        const group = availableFestivals.filter((f) => f.season === sKey);
+                        if (group.length === 0) return null;
+                        return (
+                          <optgroup key={sKey} label={formatSeasonLabel(sKey, t)}>
+                            {group.map((f) => {
+                              const fTitle = resolveLocalizedFestivalTitle(f, uiLang, t);
+                              const sShort = formatSeasonLabel(f.season, t, { short: true });
+                              const yrSuffix =
+                                Number(f.min_year || 1) > 1
+                                  ? ` · ${t('calendar.year_short', {
+                                      year: f.min_year,
+                                      defaultValue: `Yr ${f.min_year}`,
+                                    })}+`
+                                  : '';
+                              return (
+                                <option key={f.id} value={f.id}>
+                                  {`${f.emoji || '🎉'} ${fTitle} (${sShort} ${f.start_day}${yrSuffix})`}
+                                </option>
+                              );
+                            })}
+                          </optgroup>
+                        );
+                      })
+                    )}
+                  </select>
+                  <MotionButton
+                    type="button"
+                    data-testid="sandbox-jump-festival-btn"
+                    disabled={!session?.id || !sbFestivalId || debugBusy || isTemporalStasis}
+                    onClick={() => {
+                      const picked = availableFestivals.find((f) => f.id === sbFestivalId);
+                      const pickedTitle = picked
+                        ? resolveLocalizedFestivalTitle(picked, uiLang, t)
+                        : sbFestivalId;
+                      handleDebugUpdate(
+                        {
+                          action: 'jump_to_festival',
+                          session_id: session?.id,
+                          festival_id: sbFestivalId,
+                        },
+                        pickedTitle
+                      );
+                    }}
+                    className="py-1.5 px-3.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-xs font-semibold transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
+                  >
+                    {t('settings.sandbox_jump_festival_btn', 'Jump')}
                   </MotionButton>
                 </div>
               </div>
@@ -568,6 +834,7 @@ const SettingsTelemetryTab = ({
                   <MotionButton
                     type="button"
                     data-testid="sandbox-lock-weather-btn"
+                    disabled={!session?.id || debugBusy}
                     onClick={() =>
                       handleDebugUpdate(
                         {
@@ -578,13 +845,14 @@ const SettingsTelemetryTab = ({
                         formatWeatherLabel({ archetype: sbWeather }, t)
                       )
                     }
-                    className="py-1.5 px-3 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-200 text-xs font-semibold transition-colors"
+                    className="py-1.5 px-3 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-200 text-xs font-semibold transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
                   >
                     {t('settings.sandbox_weather_apply', 'Lock Weather')}
                   </MotionButton>
                   <MotionButton
                     type="button"
                     data-testid="sandbox-clear-weather-btn"
+                    disabled={!session?.id || debugBusy}
                     onClick={() =>
                       handleDebugUpdate(
                         {
@@ -594,14 +862,109 @@ const SettingsTelemetryTab = ({
                         t('settings.sandbox_weather_clear', 'Clear Weather Lock')
                       )
                     }
-                    className="py-1.5 px-3 rounded-lg bg-gray-500/15 hover:bg-gray-500/25 border border-fantasy-border/40 text-gray-200 text-xs font-semibold transition-colors"
+                    className="py-1.5 px-3 rounded-lg bg-gray-500/15 hover:bg-gray-500/25 border border-fantasy-border/40 text-gray-200 text-xs font-semibold transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
                   >
                     {t('settings.sandbox_weather_clear', 'Clear Weather Lock')}
                   </MotionButton>
                 </div>
               </div>
+
+              {/* Phase 3 Seasonal Telemetry Readout & Sandbox Controls */}
+              <div className="space-y-2 pt-2 border-t border-fantasy-border/25">
+                <div className="text-[11px] font-semibold text-gray-300 flex items-center gap-1.5">
+                  <Sparkles size={12} className="text-rose-300 shrink-0" aria-hidden="true" />
+                  <span>{t('settings.seasonal_telemetry_title', 'Phase 3 Seasonal Telemetry & Actions')}</span>
+                </div>
+                <div
+                  data-testid="sandbox-seasonal-telemetry"
+                  className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center"
+                >
+                  <div className="bg-fantasy-panel/60 border border-fantasy-border/35 rounded-lg p-2">
+                    <div className="text-[10px] text-gray-400 uppercase leading-snug">
+                      {t('settings.seasonal_telemetry_intensity', 'Intensity')}
+                    </div>
+                    <div className="text-xs font-semibold text-amber-200 mt-0.5 leading-snug">
+                      {effSeasonalIntensityLabel}
+                    </div>
+                  </div>
+                  <div className="bg-fantasy-panel/60 border border-fantasy-border/35 rounded-lg p-2">
+                    <div className="text-[10px] text-gray-400 uppercase leading-snug">
+                      {t('settings.seasonal_telemetry_comfort', 'Comfort')}
+                    </div>
+                    <div className="text-xs font-semibold text-sky-200 mt-0.5 leading-snug">
+                      {effComfortMeta ? effComfortMeta.label : '—'}
+                    </div>
+                  </div>
+                  <div className="bg-fantasy-panel/60 border border-fantasy-border/35 rounded-lg p-2">
+                    <div className="text-[10px] text-gray-400 uppercase leading-snug">
+                      {t('settings.seasonal_telemetry_modifiers', 'Active Modifiers')}
+                    </div>
+                    <div className="font-mono text-xs font-bold text-gray-100 tabular-nums mt-0.5">
+                      {effCondChips.length}
+                    </div>
+                  </div>
+                  <div className="bg-fantasy-panel/60 border border-fantasy-border/35 rounded-lg p-2">
+                    <div className="text-[10px] text-gray-400 uppercase leading-snug">
+                      {t('settings.seasonal_telemetry_apex', 'Apex Contract')}
+                    </div>
+                    <div className="text-xs font-semibold text-rose-200 mt-0.5 leading-snug break-words">
+                      {effApexSummary}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <MotionButton
+                    type="button"
+                    data-testid="sandbox-spawn-apex-btn"
+                    disabled={!session?.id || debugBusy || isTemporalStasis}
+                    onClick={() =>
+                      handleDebugUpdate(
+                        {
+                          action: 'spawn_seasonal_apex',
+                          session_id: session?.id,
+                        },
+                        t(
+                          'settings.sandbox_spawn_apex_notice',
+                          'Seasonal Apex Contract checked / spawned!'
+                        )
+                      )
+                    }
+                    className="py-1.5 px-3 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-200 text-xs font-semibold flex items-center justify-center gap-1.5 leading-snug transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
+                  >
+                    <Skull size={12} className="shrink-0" aria-hidden="true" />
+                    <span>
+                      {t('settings.sandbox_spawn_apex_btn', 'Spawn Seasonal Apex Contract')}
+                    </span>
+                  </MotionButton>
+                  <MotionButton
+                    type="button"
+                    data-testid="sandbox-refresh-shop-btn"
+                    disabled={!session?.id || debugBusy || isTemporalStasis}
+                    onClick={() =>
+                      handleDebugUpdate(
+                        {
+                          action: 'force_festival_shop_refresh',
+                          session_id: session?.id,
+                        },
+                        t(
+                          'settings.sandbox_refresh_shop_notice',
+                          'Seasonal & festival shop cache cleared!'
+                        )
+                      )
+                    }
+                    className="py-1.5 px-3 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-xs font-semibold flex items-center justify-center gap-1.5 leading-snug transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
+                  >
+                    <RefreshCw size={12} className="shrink-0" aria-hidden="true" />
+                    <span>
+                      {t('settings.sandbox_refresh_shop_btn', 'Force Shop Seasonal Refresh')}
+                    </span>
+                  </MotionButton>
+                </div>
+              </div>
             </div>
             <MotionButton
+              disabled={debugBusy}
               onClick={() =>
                 handleDebugUpdate(
                   {
@@ -613,7 +976,7 @@ const SettingsTelemetryTab = ({
                   t('settings.notice_sandbox_reset', 'All sandbox overrides reset!')
                 )
               }
-              className="col-span-2 py-1.5 px-3 rounded-lg bg-gray-500/15 hover:bg-gray-500/25 border border-fantasy-border/40 text-gray-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+              className="col-span-2 py-1.5 px-3 rounded-lg bg-gray-500/15 hover:bg-gray-500/25 border border-fantasy-border/40 text-gray-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
             >
               <span>{t('settings.reset_overrides', '🔄 Reset All Overrides')}</span>
             </MotionButton>

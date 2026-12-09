@@ -107,6 +107,13 @@ def is_adult_ahs_operative_fail_closed(
     scen_key: str = "",
 ) -> bool:
     """Return True ONLY when an authoritative Anomalous High session explicitly records `adult` origin."""
+    known_scen = str(
+        scen_key
+        or (session_or_id.get("scenario") if isinstance(session_or_id, Mapping) else "")
+        or ""
+    ).strip()
+    if known_scen and not scenario_data.is_anomalous_high_school_scenario(known_scen):
+        return False
     sess = resolve_authoritative_origin_session(session_or_id, session_id=session_id, scen_key=scen_key)
     if not scenario_data.is_anomalous_high_school_scenario(str(sess.get("scenario") or "")):
         return False

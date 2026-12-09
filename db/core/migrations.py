@@ -1054,6 +1054,16 @@ SCHEMA_MIGRATIONS.append(
     )
 )
 
+SCHEMA_MIGRATIONS.append(
+    (
+        69,
+        "add_seasonal_mechanics_intensity_v69",
+        [
+            "ALTER TABLE user_settings ADD COLUMN seasonal_mechanics_intensity TEXT DEFAULT 'balanced'",
+        ],
+    )
+)
+
 CURRENT_SCHEMA_VERSION: int = SCHEMA_MIGRATIONS[-1][0]
 
 

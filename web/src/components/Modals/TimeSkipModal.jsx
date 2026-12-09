@@ -34,6 +34,8 @@ import {
   offsetCalendarDate,
   resolveArrivalWeather,
   resolveClientCalendarDate,
+  resolveLocalizedFestivalTitle,
+  resolveTimeSkipCalendarAlerts,
 } from '../../utils/calendarFormat';
 
 const MIN_SKIP_MINUTES = 15;
@@ -66,7 +68,8 @@ const TimeSkipModal = ({
   onAction,
   processing,
 }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const uiLang = i18n?.language || 'en';
   const { clockFormat, timeSkipControl } = useUiPreferences();
   const useAnalogDial = timeSkipControl === 'dial';
   const sliderId = useId();
@@ -185,6 +188,10 @@ const TimeSkipModal = ({
   const arrivalWeather = useMemo(
     () => (isTemporalStasis ? null : resolveArrivalWeather(session, targetDayOffset, targetMinute)),
     [isTemporalStasis, session, targetDayOffset, targetMinute]
+  );
+  const calendarAlerts = useMemo(
+    () => (isTemporalStasis ? [] : resolveTimeSkipCalendarAlerts(session, currentDay, targetDayOffset)),
+    [isTemporalStasis, session, currentDay, targetDayOffset]
   );
 
   const currentTimeStr = formatClockTime(currentMinute, clockFormat);
@@ -418,7 +425,7 @@ const TimeSkipModal = ({
       <div className="px-4 sm:px-5 py-3.5 border-b border-fantasy-border/35 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <Clock size={16} className="text-fantasy-accent shrink-0" aria-hidden="true" />
-          <h2 className="font-rpg font-bold text-base text-gray-100 truncate">
+          <h2 className="font-rpg font-bold text-base text-gray-100 leading-snug break-words">
             {t('timeskip.title', 'Time Skip')}
           </h2>
         </div>
@@ -438,7 +445,7 @@ const TimeSkipModal = ({
           <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
             {/* Current Time */}
             <div className="min-w-0 space-y-0.5">
-              <div className="text-[11px] text-gray-400 truncate">
+              <div className="text-[11px] text-gray-400 leading-snug break-words">
                 {currentDayLabel}
               </div>
               <div className="text-base sm:text-lg font-semibold text-gray-300 tabular-nums whitespace-nowrap">
@@ -450,7 +457,7 @@ const TimeSkipModal = ({
                   className={`${currentPhase.colorClass} shrink-0`}
                   aria-hidden="true"
                 />
-                <span className="truncate">{currentPhase.label}</span>
+                <span className="leading-snug break-words">{currentPhase.label}</span>
               </div>
             </div>
 
@@ -465,7 +472,7 @@ const TimeSkipModal = ({
             {/* Target Arrival Time */}
             <div className="min-w-0 text-right space-y-0.5">
               <div className="text-[11px] text-gray-300 flex items-center justify-end gap-1.5">
-                <span className="truncate">{targetDayLabel}</span>
+                <span className="leading-snug break-words">{targetDayLabel}</span>
                 {session?.calendar?.season && (
                   <span className="text-[10px] text-gray-400 tabular-nums shrink-0">
                     ({targetSeasonDateLabel})
@@ -484,7 +491,7 @@ const TimeSkipModal = ({
                 className={`flex items-center justify-end gap-1 text-[11px] font-medium ${targetPhase.colorClass}`}
               >
                 <TargetPhaseIcon size={12} className="shrink-0" aria-hidden="true" />
-                <span className="truncate">{targetPhase.label}</span>
+                <span className="leading-snug break-words">{targetPhase.label}</span>
               </div>
             </div>
           </div>
@@ -540,6 +547,48 @@ const TimeSkipModal = ({
             </div>
           );
         })()}
+
+        {/* Festival, Occult & Birthday Arrival / Cross-Over Alert */}
+        {calendarAlerts.length > 0 && (
+          <div
+            data-testid="timeskip-calendar-alert"
+            className="rounded-xl px-3 py-2 border border-amber-400/35 bg-amber-500/10 text-xs space-y-1.5"
+          >
+            {calendarAlerts.map((alert) => {
+              const AIcon = alert.meta.Icon;
+              const alertLabel =
+                alert.type === 'birthday'
+                  ? t('timeskip.calendar_birthday_label', {
+                      name: alert.name,
+                      defaultValue: `${alert.name}'s Birthday`,
+                    })
+                  : resolveLocalizedFestivalTitle(alert.event, uiLang, t) || alert.title;
+              return (
+                <div key={alert.key} className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className={`w-6 h-6 rounded-lg grid place-items-center shrink-0 ${alert.meta.badgeClass}`}
+                    >
+                      <AIcon size={13} className={alert.meta.colorClass} aria-hidden="true" />
+                    </span>
+                    <span className="font-semibold text-gray-100 leading-snug">{alertLabel}</span>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-semibold leading-snug ${
+                      alert.relation === 'arrival'
+                        ? 'bg-amber-500/20 text-amber-200 border border-amber-400/40'
+                        : 'bg-white/10 text-gray-200 border border-white/20'
+                    }`}
+                  >
+                    {alert.relation === 'arrival'
+                      ? t('timeskip.calendar_on_arrival', 'On arrival')
+                      : t('timeskip.calendar_crossed_way', 'Crossed along the way')}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
 
         {/* Temporal Stasis / Realm Time Scale Notice */}
         {(isTemporalStasis || isScaledTime) && (
@@ -775,7 +824,7 @@ const TimeSkipModal = ({
                   }`}
                 >
                   <TargetIcon size={12} className="shrink-0" aria-hidden="true" />
-                  <span className="truncate">{target.label}</span>
+                  <span className="leading-snug break-words">{target.label}</span>
                 </button>
               );
             })}

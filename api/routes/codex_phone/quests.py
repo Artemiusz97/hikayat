@@ -7,7 +7,11 @@ from fastapi import APIRouter, HTTPException, Query, Request
 import db
 from db import adb
 import game_engine
-from mechanics.narrative.quests.bounty import classify_bounty_scope
+from mechanics.narrative.quests.bounty import (
+    classify_bounty_scope,
+    extract_apex_quest_metadata,
+    is_festival_bounty_quest,
+)
 from mechanics.social.factions.factions_engine import (
     is_school_club_faction,
     resolve_board_club_faction_for_location,
@@ -259,6 +263,16 @@ def _build_quests_payload(
             is_spirit_court_quest,
         )
         _sc_kv = _parse_notes_kv(q_notes_raw)
+        _is_fest_q = is_festival_bounty_quest(scope_probe)
+        q["is_festival_bounty"] = bool(_is_fest_q)
+        q["festival_id"] = str(_sc_kv.get("festival_id") or "") if _is_fest_q else ""
+        _apex_meta_q = extract_apex_quest_metadata(scope_probe)
+        q["is_apex_contract"] = bool(_apex_meta_q.get("is_apex_contract"))
+        if q["is_apex_contract"]:
+            q["apex_season"] = str(_apex_meta_q.get("apex_season") or "")
+            q["apex_year"] = int(_apex_meta_q.get("apex_year") or 1)
+            q["apex_variant"] = str(_apex_meta_q.get("apex_variant") or "")
+            q["apex_grace_days"] = int(_apex_meta_q.get("apex_grace_days") or 3)
         _is_sc_q = is_spirit_court_quest(scope_probe)
         q["is_spirit_court_commission"] = bool(_is_sc_q)
         q["spirit_court_village"] = get_spirit_court_village_key_for_quest(scope_probe) if _is_sc_q else ""
@@ -522,12 +536,14 @@ async def get_quests(session_id: int, user_id: Optional[int] = Query(None), requ
     """Fetches active, available, and completed quests, active story quest, Fog-of-War dossiers, and Caseboard clues."""
     user_id = user_id if isinstance(user_id, (int, str)) and not isinstance(user_id, bool) else None
     raw_sess = await adb(db.get_session, session_id)
+    eff_uid = user_id
     if raw_sess:
-        await verify_session_participant(request, session_id, user_id, session=raw_sess)
+        _, verified_uid = await verify_session_participant(request, session_id, user_id, session=raw_sess)
+        eff_uid = user_id if user_id is not None else verified_uid
     else:
         await _verify_missing_session_codex_auth(request, user_id)
     allow_reveal = await is_debug_operator(request)
-    res = await adb(_build_quests_payload, session_id, user_id, allow_debug_reveal=allow_reveal)
+    res = await adb(_build_quests_payload, session_id, eff_uid, allow_debug_reveal=allow_reveal)
     return serializable_action(res)
 
 
@@ -535,6 +551,7 @@ async def get_quests(session_id: int, user_id: Optional[int] = Query(None), requ
 async def generate_session_bounties(session_id: int, req: BountyGenerateRequest, request: Request = None):
     """Generates or refreshes the Bounty Board contracts for the session."""
     session, verified_uid = await verify_session_participant(request, session_id, req.user_id)
+    eff_uid = req.user_id if req.user_id is not None else verified_uid
     check_llm_rate_limit(
         request,
         verified_uid or req.user_id or (session or {}).get("host_user_id") or 0,
@@ -543,7 +560,7 @@ async def generate_session_bounties(session_id: int, req: BountyGenerateRequest,
         refill_per_sec=0.25,
     )
 
-    char_row = await adb(db.get_character, req.user_id, session_id=session_id) if req.user_id else None
+    char_row = await adb(db.get_character, eff_uid, session_id=session_id) if eff_uid else None
     is_student = bool(resolve_player_age_profile(session, char_row).get("is_student"))
     req_scope = str(req.board_scope or "").strip().lower()
     if req_scope == "school" and not is_student:
@@ -565,7 +582,7 @@ async def generate_session_bounties(session_id: int, req: BountyGenerateRequest,
                 )
             if target_f:
                 hq_ok, hq_err, hq_code = await adb(
-                    validate_faction_hq_action_access, session_id, req.user_id, target_f, "bounty", fresh_sess
+                    validate_faction_hq_action_access, session_id, eff_uid, target_f, "bounty", fresh_sess
                 )
                 if not hq_ok:
                     raise HTTPException(status_code=hq_code, detail=hq_err)
@@ -598,7 +615,7 @@ async def generate_session_bounties(session_id: int, req: BountyGenerateRequest,
                 )
 
     allow_reveal = await is_debug_operator(request)
-    payload = await adb(_build_quests_payload, session_id, req.user_id, allow_debug_reveal=allow_reveal)
+    payload = await adb(_build_quests_payload, session_id, eff_uid, allow_debug_reveal=allow_reveal)
     if req.faction_id or scoped_club_faction:
         resp_bounties = bounties or []
     elif req_scope == "school":
@@ -619,7 +636,8 @@ async def generate_session_bounties(session_id: int, req: BountyGenerateRequest,
 @router.post("/api/quests/{session_id}/bounties/action")
 async def bounty_contract_action(session_id: int, req: BountyActionRequest, request: Request = None):
     """Accepts an available bounty (compiling Stage-2 QuestDossier + optional CHA advance) or abandons/forfeits an active bounty."""
-    session, _ = await verify_session_participant(request, session_id, req.user_id)
+    session, verified_uid = await verify_session_participant(request, session_id, req.user_id)
+    eff_uid = req.user_id if req.user_id is not None else verified_uid
     scen_key = str(session.get("scenario") or "fantasy")
     if not location_has_bounty_board(str(session.get("current_location") or ""), scen_key=scen_key):
         await ensure_realm_comms_available(session_id, session=session)
@@ -635,7 +653,7 @@ async def bounty_contract_action(session_id: int, req: BountyActionRequest, requ
         if action == "accept":
             from mechanics.narrative.quests.bounty import evaluate_anomalous_bounty_eligibility
 
-            elig = await adb(evaluate_anomalous_bounty_eligibility, session_id, req.user_id, quest)
+            elig = await adb(evaluate_anomalous_bounty_eligibility, session_id, eff_uid, quest)
             if not elig.get("allowed", True):
                 raise HTTPException(
                     status_code=400,
@@ -658,7 +676,7 @@ async def bounty_contract_action(session_id: int, req: BountyActionRequest, requ
             acc_res = await game_engine.accept_bounty_contract_async(
                 session_id=session_id,
                 quest_id=req.quest_id,
-                user_id=req.user_id,
+                user_id=eff_uid,
                 haggle_advance=bool(req.haggle_advance),
                 enrich_llm=False,
             )
@@ -683,8 +701,8 @@ async def bounty_contract_action(session_id: int, req: BountyActionRequest, requ
                 game_engine.forfeit_side_bounty,
                 session_id,
                 req.quest_id,
-                [req.user_id] if req.user_id is not None else None,
-                req.user_id,
+                [eff_uid] if eff_uid is not None else None,
+                eff_uid,
             )
             if not forfeit_res.get("success"):
                 raise HTTPException(
@@ -701,7 +719,7 @@ async def bounty_contract_action(session_id: int, req: BountyActionRequest, requ
         raise HTTPException(status_code=400, detail=f"Invalid bounty action: {req.action}")
 
     allow_reveal = await is_debug_operator(request)
-    payload = await adb(_build_quests_payload, session_id, req.user_id, allow_debug_reveal=allow_reveal)
+    payload = await adb(_build_quests_payload, session_id, eff_uid, allow_debug_reveal=allow_reveal)
     return serializable_action(
         {
             "success": True,
@@ -718,7 +736,8 @@ async def bounty_contract_action(session_id: int, req: BountyActionRequest, requ
 @router.post("/api/quests/{session_id}/clues/deduce")
 async def deduce_caseboard_clues(session_id: int, req: ClueDeductionRequest, request: Request = None):
     """Deterministically cross-references two evidence clues via QuestDossier clue_graph / Logic Caseboard (zero RNG!)."""
-    await verify_session_participant(request, session_id, req.user_id)
+    _, verified_uid = await verify_session_participant(request, session_id, req.user_id)
+    eff_uid = req.user_id if req.user_id is not None else verified_uid
     is_single = req.clue_b_id is None or int(req.clue_a_id) == int(req.clue_b_id)
 
     async with distributed_session_lock(session_id):
@@ -753,13 +772,13 @@ async def deduce_caseboard_clues(session_id: int, req: ClueDeductionRequest, req
             )
 
         ded_res = await adb(
-            game_engine.resolve_caseboard_deduction, session_id, req.clue_a_id, eff_clue_b_id, req.user_id
+            game_engine.resolve_caseboard_deduction, session_id, req.clue_a_id, eff_clue_b_id, eff_uid
         )
         attempts_map[pair_key] = cur_turn
         await adb(db.update_session, session_id, extra={"deduction_attempts_turn": attempts_map})
 
         allow_reveal = await is_debug_operator(request)
-        payload = await adb(_build_quests_payload, session_id, req.user_id, allow_debug_reveal=allow_reveal)
+        payload = await adb(_build_quests_payload, session_id, eff_uid, allow_debug_reveal=allow_reveal)
     return serializable_action(
         {
             "success": True,
@@ -781,7 +800,8 @@ async def deduce_caseboard_clues(session_id: int, req: ClueDeductionRequest, req
 @router.post("/api/quests/{session_id}/caseboard/accuse")
 async def accuse_caseboard_suspect(session_id: int, req: SuspectAccusationRequest, request: Request = None):
     """Resolves a Private Confrontation vs. Formal Public Accusation against a Caseboard suspect."""
-    await verify_session_participant(request, session_id, req.user_id)
+    _, verified_uid = await verify_session_participant(request, session_id, req.user_id)
+    eff_uid = req.user_id if req.user_id is not None else verified_uid
     async with distributed_session_lock(session_id):
         session = await adb(db.get_session, session_id)
         if not session:
@@ -793,7 +813,7 @@ async def accuse_caseboard_suspect(session_id: int, req: SuspectAccusationReques
             req.quest_id,
             req.suspect_name,
             req.mode,
-            req.user_id,
+            eff_uid,
         )
         if not res.get("success"):
             raise HTTPException(
@@ -802,14 +822,15 @@ async def accuse_caseboard_suspect(session_id: int, req: SuspectAccusationReques
             )
 
         allow_reveal = await is_debug_operator(request)
-        payload = await adb(_build_quests_payload, session_id, req.user_id, allow_debug_reveal=allow_reveal)
+        payload = await adb(_build_quests_payload, session_id, eff_uid, allow_debug_reveal=allow_reveal)
     return serializable_action({**res, **payload})
 
 
 @router.post("/api/quests/{session_id}/turn-in")
 async def resolve_contract_turn_in(session_id: int, req: QuestTurnInRequest, request: Request = None):
     """Resolves Contract Turn-In, Side-Switching, `2x` Twist Blackmail, or Tangible MacGuffin Keep/Destroy/Fence."""
-    await verify_session_participant(request, session_id, req.user_id)
+    _, verified_uid = await verify_session_participant(request, session_id, req.user_id)
+    eff_uid = req.user_id if req.user_id is not None else verified_uid
     async with distributed_session_lock(session_id):
         session = await adb(db.get_session, session_id)
         if not session:
@@ -819,7 +840,7 @@ async def resolve_contract_turn_in(session_id: int, req: QuestTurnInRequest, req
             game_engine.resolve_quest_turn_in_or_betrayal,
             session_id,
             req.quest_id,
-            req.user_id,
+            eff_uid,
             req.disposition,
             None,
             str(session.get("current_location") or ""),
@@ -831,14 +852,15 @@ async def resolve_contract_turn_in(session_id: int, req: QuestTurnInRequest, req
             )
 
         allow_reveal = await is_debug_operator(request)
-        payload = await adb(_build_quests_payload, session_id, req.user_id, allow_debug_reveal=allow_reveal)
+        payload = await adb(_build_quests_payload, session_id, eff_uid, allow_debug_reveal=allow_reveal)
     return serializable_action({**res, **payload})
 
 
 @router.post("/api/quests/{session_id}/epilogue")
 async def resolve_campaign_epilogue_choice(session_id: int, req: EpilogueChoiceRequest, request: Request = None):
     """Resolves Chapter 11 Universal Epilogue choice: 'archive' vs 'endless'."""
-    await verify_session_participant(request, session_id, req.user_id)
+    _, verified_uid = await verify_session_participant(request, session_id, req.user_id)
+    eff_uid = req.user_id if req.user_id is not None else verified_uid
     async with distributed_session_lock(session_id):
         session = await adb(db.get_session, session_id)
         if not session:
@@ -848,8 +870,8 @@ async def resolve_campaign_epilogue_choice(session_id: int, req: EpilogueChoiceR
             game_engine.resolve_epilogue_choice,
             session_id,
             req.choice_id,
-            [req.user_id] if req.user_id is not None else None,
+            [eff_uid] if eff_uid is not None else None,
         )
         allow_reveal = await is_debug_operator(request)
-        payload = await adb(_build_quests_payload, session_id, req.user_id, allow_debug_reveal=allow_reveal)
+        payload = await adb(_build_quests_payload, session_id, eff_uid, allow_debug_reveal=allow_reveal)
     return serializable_action({"success": True, **res, **payload})

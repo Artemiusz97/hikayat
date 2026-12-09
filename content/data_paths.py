@@ -43,6 +43,8 @@ WORLD_EVENTS_PATH: Path = NARRATIVE_DIR / "world_events.json"
 
 # World
 CALENDAR_WEATHER_PATH: Path = WORLD_DIR / "calendar_weather.json"
+FESTIVALS_PATH: Path = WORLD_DIR / "festivals.json"
+SEASONAL_MECHANICS_PATH: Path = WORLD_DIR / "seasonal_mechanics.json"
 
 # Lore
 FOLKLORE_CODEX_DIR: Path = LORE_DIR / "folklore_codex"
@@ -72,6 +74,8 @@ ALL_CATALOG_PATHS: Dict[str, Path] = {
     "campaign_storylets": CAMPAIGN_STORYLETS_PATH,
     "world_events": WORLD_EVENTS_PATH,
     "calendar_weather": CALENDAR_WEATHER_PATH,
+    "festivals": FESTIVALS_PATH,
+    "seasonal_mechanics": SEASONAL_MECHANICS_PATH,
     "folklore_codex": FOLKLORE_CODEX_DIR,
     "entity_patrons": ENTITY_PATRONS_PATH,
     "anomaly_procedural_pools": ANOMALY_PROCEDURAL_POOLS_PATH,
@@ -227,6 +231,18 @@ def load_calendar_weather_catalog() -> Dict[str, Any]:
     return _read_json_file(CALENDAR_WEATHER_PATH)
 
 
+@functools.lru_cache(maxsize=1)
+def load_festivals_catalog() -> Dict[str, Any]:
+    """Load and cache the static multi-layer festivals and seasonal events catalog."""
+    return _read_json_file(FESTIVALS_PATH)
+
+
+@functools.lru_cache(maxsize=1)
+def load_seasonal_mechanics_catalog() -> Dict[str, Any]:
+    """Load and cache the static seasonal combat, stealth, comfort, spawn, and shop catalog."""
+    return _read_json_file(SEASONAL_MECHANICS_PATH)
+
+
 _CATALOG_CLEAR_HOOKS: List[Callable[[], None]] = []
 
 
@@ -243,6 +259,8 @@ def clear_catalog_caches() -> None:
     load_folklore_codex_catalog.cache_clear()
     load_anomalous_sites_catalog.cache_clear()
     load_calendar_weather_catalog.cache_clear()
+    load_festivals_catalog.cache_clear()
+    load_seasonal_mechanics_catalog.cache_clear()
     for hook in list(_CATALOG_CLEAR_HOOKS):
         try:
             hook()
@@ -266,6 +284,7 @@ __all__ = [
     "DIRECTORY_CATALOG_KEYS",
     "DYNAMIC_REALM_TEMPLATES_PATH",
     "ENTITY_PATRONS_PATH",
+    "FESTIVALS_PATH",
     "FOLKLORE_CODEX_DIR",
     "FOLKLORE_VILLAGES_PATH",
     "GENRES_PATH",
@@ -278,6 +297,7 @@ __all__ = [
     "QUEST_ENGINES_PATH",
     "REPO_ROOT",
     "SCENARIOS_PATH",
+    "SEASONAL_MECHANICS_PATH",
     "STARTING_WEAPONS_PATH",
     "WORLD_DIR",
     "WORLD_EVENTS_PATH",
@@ -286,7 +306,9 @@ __all__ = [
     "load_anomalous_sites_catalog",
     "load_calendar_weather_catalog",
     "load_class_templates_catalog",
+    "load_festivals_catalog",
     "load_folklore_codex_catalog",
     "load_locations_seed_catalog",
+    "load_seasonal_mechanics_catalog",
     "register_catalog_cache_clear_hook",
 ]

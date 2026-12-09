@@ -1161,7 +1161,10 @@ def try_advance_on_arrival(session_id: int, quest_id: str, sub_obj_id: Optional[
     session = db.get_session_meta(session_id)
     curr_min = session.get("current_minute", 480) if session else 480
     from mechanics.narrative.quests.blueprints import evaluate_waypoint_time_window
-    time_eval = evaluate_waypoint_time_window(curr_min, waypoint.get("valid_time_phases"))
+    from mechanics.system.time_engine import resolve_session_season_key
+
+    _wp_season = resolve_session_season_key(dict(session) if isinstance(session, dict) else None)
+    time_eval = evaluate_waypoint_time_window(curr_min, waypoint.get("valid_time_phases"), season=_wp_season)
     if not time_eval.get("is_valid", True):
         return None
 

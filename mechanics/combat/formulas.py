@@ -2,7 +2,7 @@ from __future__ import annotations
 """
 Combat formulas, DC calculation, damage modifiers, and status effect logic.
 """
-from typing import Optional, Union
+from typing import Any, Mapping, Optional, Union
 import random
 
 def calculate_opposed_dc(player_stat_val: int, enemy_stat_val: int, player_luk: int = 5) -> int:
@@ -154,6 +154,98 @@ def get_attack_type_multiplier(attack_types: list[str], armor_meta: dict) -> flo
     return (sum(mults) / len(mults)) if mults else 1.0
 
 
+_SEASONAL_CANONICAL_ELEMENTS: dict[str, str] = {
+    "fire": "fire", "flame": "fire", "burn": "fire", "heat": "fire",
+    "water": "water", "aqua": "water", "hydro": "water", "tidal": "water", "ocean": "water", "torrent": "water", "rain": "water",
+    "ice": "ice", "cold": "ice", "frost": "ice", "chill": "ice",
+    "electric": "electric", "electricity": "electric", "shock": "electric", "lightning": "electric",
+    "wind": "wind", "air": "wind", "gale": "wind", "tempest": "wind", "aero": "wind", "zephyr": "wind", "cyclone": "wind", "breeze": "wind",
+    "earth": "earth", "stone": "earth", "rock": "earth", "terra": "earth", "geomantic": "earth", "boulder": "earth", "ground": "earth",
+    "bio": "bio", "poison": "bio", "toxic": "bio", "venom": "bio", "acid": "bio", "corrosive": "bio",
+    "aether": "aether", "hume": "aether", "rift": "aether",
+}
+
+
+def is_combat_target_wet(target_obj: Optional[Mapping[str, Any]], ctx: Optional[Mapping[str, Any]]) -> bool:
+    """Return True if target combatant is wet via state, status effect, or unprotected rain exposure."""
+    if isinstance(target_obj, Mapping):
+        if target_obj.get("is_wet"):
+            return True
+        for st in target_obj.get("status_effects") or ():
+            s_low = (
+                str(st.get("name") or "").lower()
+                if isinstance(st, Mapping)
+                else str(st or "").lower()
+            )
+            if any(k in s_low for k in ("soaked", "drenched", "wet")):
+                return True
+
+    sess = (ctx or {}).get("session") if isinstance(ctx, Mapping) else None
+    if isinstance(target_obj, Mapping) and isinstance(sess, Mapping):
+        phys = sess.get("physical_state")
+        actors = phys.get("actors") if isinstance(phys, Mapping) else None
+        if isinstance(actors, Mapping):
+            t_name = str(target_obj.get("name") or target_obj.get("character_name") or "").strip()
+            if t_name:
+                from mechanics.characters.physical_state import match_actor_key
+
+                mk = match_actor_key(t_name, dict(actors))
+                if mk in actors and isinstance(actors[mk], Mapping) and "is_wet" in actors[mk]:
+                    return bool(actors[mk].get("is_wet"))
+
+    mods = (ctx or {}).get("seasonal_combat_modifiers") if isinstance(ctx, Mapping) else None
+    if not (isinstance(mods, Mapping) and mods.get("is_active") and mods.get("weather_applies_wet")):
+        return False
+
+    if isinstance(target_obj, Mapping):
+        if target_obj.get("is_wet") is False:
+            return False
+        from mechanics.world.calendar import inspect_actor_weather_readiness
+
+        t_rd = inspect_actor_weather_readiness(
+            target_obj.get("equipped") or target_obj.get("equipment") or (),
+            target_obj.get("inventory") or target_obj.get("inventory_items") or (),
+            target_obj.get("physical_state") if isinstance(target_obj.get("physical_state"), Mapping) else None,
+        )
+        if t_rd.get("rainproof") or t_rd.get("has_umbrella") or t_rd.get("rad_sealed"):
+            return False
+    return True
+
+
+def get_seasonal_weather_damage_mult(
+    damage_type: str,
+    seasonal_combat_mods: Optional[Mapping[str, Any]],
+    *,
+    target_is_wet: bool = False,
+) -> float:
+    """Resolve symmetric weather/site elemental multiplier and wet-target electric boost."""
+    if not isinstance(seasonal_combat_mods, Mapping):
+        return 1.0
+    suppressed = str(seasonal_combat_mods.get("suppressed_reason") or "").strip()
+    if suppressed in ("non_combat", "stasis"):
+        return 1.0
+    raw_dt = str(damage_type or "").strip().lower()
+    if not raw_dt:
+        return 1.0
+    canon_el = _SEASONAL_CANONICAL_ELEMENTS.get(raw_dt, raw_dt)
+    dmg_mults = seasonal_combat_mods.get("element_damage_mults")
+    mult = 1.0
+    if isinstance(dmg_mults, Mapping):
+        try:
+            mult = float(dmg_mults.get(canon_el, 1.0) or 1.0)
+        except (TypeError, ValueError):
+            mult = 1.0
+    if canon_el == "electric" and target_is_wet and bool(seasonal_combat_mods.get("is_active")):
+        wet_mult = seasonal_combat_mods.get("wet_electric_damage_mult_if_wet")
+        if wet_mult is None or float(wet_mult or 1.0) <= 1.0:
+            wet_mult = seasonal_combat_mods.get("wet_electric_damage_mult", 1.0)
+        try:
+            mult *= max(1.0, float(wet_mult or 1.0))
+        except (TypeError, ValueError):
+            pass
+    return round(max(0.5, min(2.0, mult)), 4)
+
+
 def get_elemental_multiplier(
     damage_types: dict[str, float],
     armor_meta: dict,
@@ -201,7 +293,9 @@ def calculate_tactical_damage(
     defender_max_hp: int = 100,
     is_enemy_attacker: bool = False,
     attack_type: Optional[str] = None,
-    stance: Optional[str] = None
+    stance: Optional[str] = None,
+    seasonal_combat_mods: Optional[Mapping[str, Any]] = None,
+    target_is_wet: bool = False,
 ) -> dict:
     """
     Unified 4-Phase Combat Resolution:
@@ -321,6 +415,25 @@ def calculate_tactical_damage(
             if matches_damage_type([amp_k], chosen_dmg_type):
                 elem_mult *= (1.0 + max(0.0, float(amp_v or 0.0)))
 
+    eff_seasonal_mods = (
+        seasonal_combat_mods
+        if isinstance(seasonal_combat_mods, Mapping)
+        else attacker_attrs.get("_seasonal_combat_mods")
+    )
+    if isinstance(eff_seasonal_mods, Mapping):
+        w_mult = get_seasonal_weather_damage_mult(
+            chosen_dmg_type,
+            eff_seasonal_mods,
+            target_is_wet=bool(target_is_wet or defender_attrs.get("is_wet")),
+        )
+        if is_magical:
+            elem_mult *= w_mult
+        elif w_mult != 1.0 and str(chosen_dmg_type).lower() not in (
+            "physical", "ballistic", "ranged", "slash", "slashing",
+            "hack", "thrust", "pierce", "piercing", "stabbing", "blunt", "bludgeoning",
+        ):
+            phys_mult *= w_mult
+
     # Projectile type resolution
     proj_type = weapon_meta.get("projectile_type") if active_type == "ranged" else None
 
@@ -382,13 +495,41 @@ def calculate_tactical_damage(
     is_versatile_2h = False
     is_dual_wield = False
 
+    def _resolve_converted_elem_mult(conv_type: str) -> float:
+        mult = get_elemental_multiplier({conv_type: 1.0}, armor_meta, defender_attrs)
+        if matches_damage_type(target_resistances, conv_type):
+            mult *= 0.5
+        if matches_damage_type(target_weaknesses, conv_type):
+            mult *= 1.5
+        if isinstance(attacker_elem_amp, dict):
+            for amp_k, amp_v in attacker_elem_amp.items():
+                if matches_damage_type([amp_k], conv_type):
+                    mult *= (1.0 + max(0.0, float(amp_v or 0.0)))
+        if isinstance(eff_seasonal_mods, Mapping):
+            mult *= get_seasonal_weather_damage_mult(
+                conv_type,
+                eff_seasonal_mods,
+                target_is_wet=bool(target_is_wet or defender_attrs.get("is_wet")),
+            )
+        return mult
+
     if is_enemy_attacker:
         target_hp = max(30, defender_max_hp)
         offensive_stat = matk if is_magical else atk
         stat_mult = max(0.60, min(1.60, float(offensive_stat) / 20.0))
         base_incoming = ((target_hp * random.uniform(0.11, 0.16)) + ((attacker_level or 1) * 0.75)) * stat_mult
-        raw_incoming = base_incoming * (elem_mult if is_magical else phys_mult)
-        net_after_dt, is_glancing = _apply_dt(raw_incoming, chosen_dmg_type, active_proj=proj_type)
+        if convert_pct > 0 and convert_type:
+            phys_portion = max(0.0, 1.0 - convert_pct)
+            raw_phys_in = max(1.0, base_incoming * phys_portion * (elem_mult if is_magical else phys_mult))
+            net_phys_in, is_glancing_p = _apply_dt(raw_phys_in, chosen_dmg_type, active_proj=proj_type)
+            elem_mult_conv = _resolve_converted_elem_mult(str(convert_type))
+            raw_elem_in = max(1.0, base_incoming * convert_pct * elem_mult_conv)
+            net_elem_in, is_glancing_e = _apply_dt(raw_elem_in, convert_type)
+            net_after_dt = net_phys_in + net_elem_in
+            is_glancing = is_glancing_p and is_glancing_e
+        else:
+            raw_incoming = base_incoming * (elem_mult if is_magical else phys_mult)
+            net_after_dt, is_glancing = _apply_dt(raw_incoming, chosen_dmg_type, active_proj=proj_type)
         base_dmg = max(2.0, net_after_dt)
         base_dmg = min(base_dmg, target_hp * 0.25)  # keep safety ceiling
     else:
@@ -405,15 +546,7 @@ def calculate_tactical_damage(
                 raw_phys = max(1.0, adjusted_stat * phys_portion * phys_mult)
                 net_phys, is_glancing_p = _apply_dt(raw_phys, chosen_dmg_type, active_proj=proj_type)
 
-            elem_mult_conv = get_elemental_multiplier({convert_type: 1.0}, armor_meta, defender_attrs)
-            if matches_damage_type(target_resistances, str(convert_type)):
-                elem_mult_conv *= 0.5
-            if matches_damage_type(target_weaknesses, str(convert_type)):
-                elem_mult_conv *= 1.5
-            if isinstance(attacker_elem_amp, dict):
-                for amp_k, amp_v in attacker_elem_amp.items():
-                    if matches_damage_type([amp_k], str(convert_type)):
-                        elem_mult_conv *= (1.0 + max(0.0, float(amp_v or 0.0)))
+            elem_mult_conv = _resolve_converted_elem_mult(str(convert_type))
             raw_elem = max(1.0, adjusted_stat * convert_pct * elem_mult_conv)
             net_elem, is_glancing_e = _apply_dt(raw_elem, convert_type)
 
@@ -526,7 +659,13 @@ def calculate_turn_damage(action: dict, player_stats: dict, monster_stats: dict)
     player_damage = max(0, int(monster_stats.get("ATK", 10) * 0.5))
     return max(0, enemy_damage), max(0, player_damage)
 
-def tick_status_timers(entity: dict, non_lethal_mode: bool = False) -> dict:
+def tick_status_timers(
+    entity: dict,
+    non_lethal_mode: bool = False,
+    *,
+    is_wet: bool = False,
+    weather_archetype: str = "",
+) -> dict:
     """Hybrid Status Effect Timer System & DoT Lifecycle.
     Decrements turn timers on any status effect (both StatusEffectInstance dicts and '<effect> [N turns]' strings).
     Applies DoT damage (Burn, Poison, Bleed) with intensity stacking and removes effects when timer reaches 0.
@@ -534,6 +673,11 @@ def tick_status_timers(entity: dict, non_lethal_mode: bool = False) -> dict:
     Mutates entity['status_effects'] in-place and returns it.
     """
     from .status_effects import tick_status_instance_timers
-    return tick_status_instance_timers(entity, non_lethal_mode=non_lethal_mode)
+    return tick_status_instance_timers(
+        entity,
+        non_lethal_mode=non_lethal_mode,
+        is_wet=is_wet,
+        weather_archetype=weather_archetype,
+    )
 
 

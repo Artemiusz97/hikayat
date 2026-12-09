@@ -3,11 +3,16 @@ from __future__ import annotations
 import db
 import json
 import sqlite3
-from typing import Any
-from mechanics.world.calendar import DEFAULT_SEASON_LENGTH, normalize_season_length, resize_season_length
+from typing import Any, Optional
 from ..core import *
 
 def get_settings(user_id: int) -> dict:
+    from mechanics.world.calendar import (
+        DEFAULT_SEASONAL_INTENSITY,
+        DEFAULT_SEASON_LENGTH,
+        normalize_season_length,
+        normalize_seasonal_intensity,
+    )
     cache_key = ("user_settings", int(user_id or 0))
     hit, cached = uow_cache_get(cache_key)
     if hit:
@@ -37,6 +42,9 @@ def get_settings(user_id: int) -> dict:
             d.setdefault("ui_language", d.get("language") or "en")
             d.setdefault("narration_language", d.get("language") or "en")
             d["season_length"] = normalize_season_length(d.get("season_length"))
+            d["seasonal_mechanics_intensity"] = normalize_seasonal_intensity(
+                d.get("seasonal_mechanics_intensity")
+            )
             uow_cache_set(cache_key, uow_fast_copy(d))
             return d
         d_default = {
@@ -54,6 +62,7 @@ def get_settings(user_id: int) -> dict:
             "ui_language": "en",
             "narration_language": "en",
             "season_length": DEFAULT_SEASON_LENGTH,
+            "seasonal_mechanics_intensity": DEFAULT_SEASONAL_INTENSITY,
         }
         uow_cache_set(cache_key, uow_fast_copy(d_default))
         return d_default
@@ -66,6 +75,7 @@ def _maybe_resize_session_season(
     existing_cols: set[str],
 ) -> dict[str, Any]:
     """Build session season resize update fields when solo or session host requests a length change."""
+    from mechanics.world.calendar import normalize_season_length, resize_season_length
     if "season_length" not in existing_cols:
         return {}
     sess_row = conn.execute(
@@ -93,6 +103,43 @@ def _maybe_resize_session_season(
     return out
 
 
+def _maybe_sync_session_seasonal_intensity(
+    conn: Any,
+    session_id: int,
+    user_id: int,
+    target_intensity: Any,
+    existing_cols: set[str],
+    current_cal_state_json: Optional[str] = None,
+) -> dict[str, Any]:
+    """Mirror normalized seasonal_mechanics_intensity into sessions.calendar_state_json for solo/host."""
+    from mechanics.world.calendar import normalize_seasonal_intensity, parse_calendar_state
+    if "calendar_state_json" not in existing_cols:
+        return {}
+    sess_row = conn.execute(
+        "SELECT calendar_state_json, capacity, host_user_id FROM sessions WHERE id=?",
+        (session_id,),
+    ).fetchone()
+    if not sess_row or (
+        int(sess_row["capacity"] or 1) > 1
+        and int(sess_row["host_user_id"] or 0) != int(user_id)
+    ):
+        return {}
+    raw_cal = (
+        current_cal_state_json
+        if current_cal_state_json is not None
+        else sess_row["calendar_state_json"]
+    )
+    cal_state = parse_calendar_state(raw_cal)
+    norm_intensity = normalize_seasonal_intensity(target_intensity)
+    if (
+        cal_state.get("seasonal_mechanics_intensity") == norm_intensity
+        and current_cal_state_json is None
+    ):
+        return {}
+    cal_state["seasonal_mechanics_intensity"] = norm_intensity
+    return {"calendar_state_json": json.dumps(cal_state)}
+
+
 def get_user_settings(user_id: int) -> dict:
     return db.get_settings(user_id)
 
@@ -102,6 +149,7 @@ def save_user_settings(user_id: int, **fields):
         update_settings(user_id, **filtered)
 
 def update_settings(user_id: int, **fields):
+    from mechanics.world.calendar import normalize_season_length, normalize_seasonal_intensity
     cur_settings = db.get_settings(user_id)  # load current/default settings
     if "narrative_style" in fields:
         style_val = fields.pop("narrative_style")
@@ -129,6 +177,13 @@ def update_settings(user_id: int, **fields):
             fields.pop("season_length", None)
         else:
             fields["season_length"] = normalize_season_length(fields["season_length"])
+    if "seasonal_mechanics_intensity" in fields:
+        if fields["seasonal_mechanics_intensity"] is None:
+            fields.pop("seasonal_mechanics_intensity", None)
+        else:
+            fields["seasonal_mechanics_intensity"] = normalize_seasonal_intensity(
+                fields["seasonal_mechanics_intensity"]
+            )
     if not fields:
         return
     with UnitOfWork() as conn:
@@ -149,7 +204,8 @@ def update_settings(user_id: int, **fields):
                 "show_percentages", "show_enemy_hp", "show_enemy_intent"
             )}
             has_season_len_update = "season_length" in valid_user_fields
-            if session_fields or has_season_len_update:
+            has_intensity_update = "seasonal_mechanics_intensity" in valid_user_fields
+            if session_fields or has_season_len_update or has_intensity_update:
                 cur = conn.execute("PRAGMA table_info(sessions)")
                 existing_cols = {row["name"] if isinstance(row, sqlite3.Row) else row[1] for row in cur.fetchall()}
                 if has_season_len_update:
@@ -160,6 +216,17 @@ def update_settings(user_id: int, **fields):
                             user_id,
                             valid_user_fields["season_length"],
                             existing_cols,
+                        )
+                    )
+                if has_intensity_update:
+                    session_fields.update(
+                        _maybe_sync_session_seasonal_intensity(
+                            conn,
+                            session_id,
+                            user_id,
+                            valid_user_fields["seasonal_mechanics_intensity"],
+                            existing_cols,
+                            current_cal_state_json=session_fields.get("calendar_state_json"),
                         )
                     )
                 valid_fields = {k: v for k, v in session_fields.items() if k in existing_cols}
@@ -199,6 +266,17 @@ def sync_user_settings_to_session(user_id: int, session_id: int) -> None:
                     user_id,
                     user_cfg.get("season_length"),
                     sess_cols,
+                )
+            )
+        if "seasonal_mechanics_intensity" in user_cfg:
+            payload.update(
+                _maybe_sync_session_seasonal_intensity(
+                    conn,
+                    session_id,
+                    user_id,
+                    user_cfg.get("seasonal_mechanics_intensity"),
+                    sess_cols,
+                    current_cal_state_json=payload.get("calendar_state_json"),
                 )
             )
         if not payload:

@@ -1092,8 +1092,43 @@ def compute_excitement_step(
             from mechanics.world.events.modifiers import compute_arousal_event_multiplier
             _snap_ev = session.get("_world_events_snapshot") or db.get_world_events_snapshot(int(session["id"]))
             _ev_arousal_mult = compute_arousal_event_multiplier(_snap_ev, location_node_id=str(session.get("current_node_id") or ""))
+        except (NameError, UnboundLocalError, ImportError):
+            raise
         except Exception:
             _ev_arousal_mult = 1.0
+        try:
+            from content.scenario_data import is_nsfw_scenario
+            from mechanics.characters.rosters.roster_tags import is_child_record
+            from mechanics.system.calendar_context import resolve_session_festival_context
+
+            _scen_ar = str(session.get("scenario") or "fantasy")
+            _child_blocked_ar = bool(session.get("_has_child_romance_block"))
+            if not _child_blocked_ar:
+                for _t_ar in partner_actor_tuples:
+                    _c_ar = _t_ar[2] if len(_t_ar) > 2 else None
+                    if isinstance(_c_ar, dict) and is_child_record(_c_ar, scen_key=_scen_ar):
+                        _child_blocked_ar = True
+                        break
+            if not _child_blocked_ar:
+                for _npc_ar in (session.get("npcs_present") or session.get("current_npcs") or ()):
+                    if isinstance(_npc_ar, dict) and is_child_record(_npc_ar, scen_key=_scen_ar):
+                        _child_blocked_ar = True
+                        break
+            if is_nsfw_scenario(_scen_ar) and not _child_blocked_ar:
+                _fest_ar_ctx = resolve_session_festival_context(
+                    int(session["id"]),
+                    session,
+                    strip_nsfw=False,
+                    include_birthdays=False,
+                )
+                if not _fest_ar_ctx["is_temporal_stasis"]:
+                    _fest_mult = float((_fest_ar_ctx["festival_bundle"] or {}).get("arousal_multiplier", 1.0) or 1.0)
+                    _ev_arousal_mult = float(_ev_arousal_mult) * _fest_mult
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            pass
+        _ev_arousal_mult = max(0.5, min(2.0, float(_ev_arousal_mult)))
     any_partner_stimulated_now = any(cl.get("partner_stimulated") for cl in partner_classifications.values())
     targeted_parts_turn = detect_targeted_anatomy_parts(action_str, act_type=act_type, sub_intent=sub_intent or "")
     eff_partner_count = int(partner_count or len(partner_actor_tuples) or 1)

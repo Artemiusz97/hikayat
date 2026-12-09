@@ -496,7 +496,12 @@ def generate_quest_action_choices(
                 continue
 
         v_phases = wp.get("valid_time_phases") or []
-        time_eval = evaluate_waypoint_time_window(curr_min, v_phases)
+        from mechanics.system.time_engine import resolve_session_season_key
+
+        _wp_sess = session if isinstance(session, dict) else (session_id if isinstance(session_id, dict) else None)
+        time_eval = evaluate_waypoint_time_window(
+            curr_min, v_phases, season=resolve_session_season_key(_wp_sess, curr_day)
+        )
         out_of_window_dc_penalty = 0
         if not sched_info.get("is_off_duty") and v_phases and not time_eval["is_valid"]:
             t_phase = time_eval["target_phase"]

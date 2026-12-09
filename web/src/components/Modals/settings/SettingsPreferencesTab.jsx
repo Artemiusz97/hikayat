@@ -1,7 +1,11 @@
 import { useTranslation } from 'react-i18next';
-import { BookOpen, CalendarDays, Check, Clock, Image as ImageIcon, ShieldAlert, Zap } from 'lucide-react';
+import { BookOpen, CalendarDays, Check, Clock, Gauge, Image as ImageIcon, ShieldAlert, Zap } from 'lucide-react';
 import { useUiPreferences } from '../../../theme/UiPreferencesProvider';
-import { VALID_SEASON_LENGTHS } from '../../../utils/calendarFormat';
+import {
+  VALID_SEASONAL_INTENSITIES,
+  VALID_SEASON_LENGTHS,
+  normalizeSeasonalIntensity,
+} from '../../../utils/calendarFormat';
 import { MotionButton } from '../../Common/MotionPrimitives';
 
 const SettingsPreferencesTab = ({
@@ -30,12 +34,12 @@ const SettingsPreferencesTab = ({
 
   const handleToggleStreaming = () => {
     const currentVal = settings.stream_narrative ?? 1;
-    updateSettings({ stream_narrative: currentVal === 1 ? 0 : 1 });
+    Promise.resolve(updateSettings({ stream_narrative: currentVal === 1 ? 0 : 1 })).catch(() => {});
   };
 
   const handleTogglePercentages = () => {
     const currentVal = settings.show_percentages ?? 1;
-    updateSettings({ show_percentages: currentVal === 1 ? 0 : 1 });
+    Promise.resolve(updateSettings({ show_percentages: currentVal === 1 ? 0 : 1 })).catch(() => {});
   };
 
   return (
@@ -255,10 +259,12 @@ const SettingsPreferencesTab = ({
                   data-testid={`settings-season-length-${len}`}
                   onClick={async () => {
                     if (isSelected || saving) return;
-                    const res = await updateSettings({ season_length: len });
-                    if (res?.session && typeof onSessionUpdated === 'function') {
-                      onSessionUpdated(res.session);
-                    }
+                    try {
+                      const res = await updateSettings({ season_length: len });
+                      if (res?.session && typeof onSessionUpdated === 'function') {
+                        onSessionUpdated(res.session);
+                      }
+                    } catch {}
                   }}
                   aria-pressed={isSelected}
                   className={`flex flex-col p-2.5 rounded-xl border text-left transition-all disabled:opacity-60 ${
@@ -285,6 +291,86 @@ const SettingsPreferencesTab = ({
                 </MotionButton>
               );
             })}
+          </div>
+        </div>
+
+        {/* Seasonal Mechanics Intensity Selector (Cozy / Balanced / Harsh) */}
+        <div className="pt-3 border-t border-fantasy-border/25">
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <div>
+              <span className="text-xs font-semibold text-gray-200 flex items-center gap-1.5">
+                <Gauge size={13} className="text-fantasy-accent shrink-0" aria-hidden="true" />
+                <span>{t('settings.seasonal_intensity_title', 'Seasonal Mechanics Intensity')}</span>
+              </span>
+              <span className="text-[11px] text-gray-400 block mt-0.5 leading-relaxed">
+                {t(
+                  'settings.seasonal_intensity_desc',
+                  'Tune how strongly weather elements, stealth acoustics, and thermal exposure affect gameplay.'
+                )}
+              </span>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            {[
+              {
+                id: 'cozy',
+                label: t('settings.seasonal_intensity_cozy_title', 'Cozy (Narrative Only)'),
+                desc: t(
+                  'settings.seasonal_intensity_cozy_desc',
+                  'Disables combat and exposure penalties while keeping wardrobes, festival shops, and cozy shelter bonuses.'
+                ),
+              },
+              {
+                id: 'balanced',
+                label: t('settings.seasonal_intensity_balanced_title', 'Balanced (Default)'),
+                desc: t(
+                  'settings.seasonal_intensity_balanced_desc',
+                  'Bounded elemental shifts, tactical stealth masking, and gentle thermal comfort nudges.'
+                ),
+              },
+              {
+                id: 'harsh',
+                label: t('settings.seasonal_intensity_harsh_title', 'Harsh'),
+                desc: t(
+                  'settings.seasonal_intensity_harsh_desc',
+                  'Stronger elemental stakes, sharper visibility pressure, and outdoor storm travel fatigue.'
+                ),
+              },
+            ]
+              .filter((opt) => VALID_SEASONAL_INTENSITIES.includes(opt.id))
+              .map((opt) => {
+                const currentTier = normalizeSeasonalIntensity(settings.seasonal_mechanics_intensity);
+                const isSelected = currentTier === opt.id;
+                return (
+                  <MotionButton
+                    key={opt.id}
+                    type="button"
+                    disabled={saving}
+                    data-testid={`settings-seasonal-intensity-${opt.id}`}
+                    onClick={async () => {
+                      if (isSelected || saving) return;
+                      try {
+                        const res = await updateSettings({ seasonal_mechanics_intensity: opt.id });
+                        if (res?.session && typeof onSessionUpdated === 'function') {
+                          onSessionUpdated(res.session);
+                        }
+                      } catch {}
+                    }}
+                    aria-pressed={isSelected}
+                    className={`flex flex-col p-2.5 rounded-xl border text-left transition-all disabled:opacity-60 ${
+                      isSelected
+                        ? 'bg-fantasy-accent/15 border-fantasy-accent text-fantasy-accent'
+                        : 'bg-gray-500/10 border-fantasy-border/40 text-gray-300 hover:border-fantasy-border hover:text-gray-100'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-xs font-bold mb-1 w-full gap-2">
+                      <span className="leading-snug">{opt.label}</span>
+                      {isSelected && <Check size={12} className="shrink-0" />}
+                    </div>
+                    <span className="text-[10px] opacity-75 leading-snug">{opt.desc}</span>
+                  </MotionButton>
+                );
+              })}
           </div>
         </div>
 

@@ -297,6 +297,9 @@ def apply_status_effect(
 def tick_status_instance_timers(
     entity: Dict[str, Any],
     non_lethal_mode: bool = False,
+    *,
+    is_wet: bool = False,
+    weather_archetype: str = "",
 ) -> Dict[str, Any]:
     """Ticks turn timers on active status effects and applies DoT damage.
 
@@ -327,17 +330,28 @@ def tick_status_instance_timers(
 
     new_effects: List[Any] = []
     total_dot = 0.0
+    rain_quench = bool(
+        is_wet
+        or bool(entity.get("is_wet"))
+        or str(weather_archetype or "").strip().lower() in ("heavy_rain", "thunderstorm")
+    )
 
     for eff in effects:
         inst = normalize_status_effect(eff)
         name_lower = inst["name"].lower()
         eff_lower = eff.lower() if isinstance(eff, str) else name_lower
+        is_fire_burn = ("burn" in name_lower or "ignite" in name_lower) and not (
+            "corrosive" in name_lower or "acid" in name_lower
+        )
+        quenched_this_effect = bool(rain_quench and is_fire_burn)
+        timer_step = 2 if quenched_this_effect else 1
 
         # Check for DoT damage accumulation
         if inst["potency"] > 0.0:
             stacks = inst.get("intensity_stacks", 1)
             mult = INTENSITY_MULTIPLIERS.get(stacks, 1.0 + 0.5 * (stacks - 1))
-            total_dot += inst["potency"] * mult
+            potency_tick = inst["potency"] * (0.5 if quenched_this_effect else 1.0)
+            total_dot += potency_tick * mult
 
         # Check if timer tag already exists on raw string: "Stunned [2 turns]"
         if isinstance(eff, str):
@@ -355,7 +369,7 @@ def tick_status_instance_timers(
             # 3. Check for existing turn bracket
             match = re.search(r"\s*\[(\d+)\s*turns?\]$", eff, re.IGNORECASE)
             if match:
-                turns = int(match.group(1)) - 1
+                turns = int(match.group(1)) - timer_step
                 base = eff[:match.start()].strip()
                 if turns > 0:
                     new_effects.append(f"{base} [{turns} turn{'s' if turns != 1 else ''}]")
@@ -364,8 +378,9 @@ def tick_status_instance_timers(
                 if any(k in eff_lower for k in NON_COMBAT_KEYWORDS):
                     new_effects.append(eff)
                 else:
-                    # New combat effect without timer - attach default 2-turn timer
-                    new_effects.append(f"{eff} [2 turns]")
+                    # New combat effect without timer - attach default 2-turn timer (or 1 if quenched by rain)
+                    init_turns = 1 if quenched_this_effect else 2
+                    new_effects.append(f"{eff} [{init_turns} turn{'s' if init_turns != 1 else ''}]")
             continue
 
         # Dict instance handling
@@ -379,7 +394,7 @@ def tick_status_instance_timers(
             continue
 
         # Decrement turn duration for dict instances
-        remaining = inst["remaining_duration"] - 1
+        remaining = inst["remaining_duration"] - timer_step
         if remaining > 0:
             inst["remaining_duration"] = remaining
             inst["duration"] = remaining
@@ -473,5 +488,20 @@ def get_status_stat_modifiers(entity: Dict[str, Any]) -> Dict[str, float]:
             mods["accuracy_bonus"] += 15.0
         if "swarmed" in name_lower:
             mods["accuracy_bonus"] -= 10.0
+        if "exposed" in name_lower:
+            mods["damage_taken_mult"] *= 1.15
+        if any(k in name_lower for k in ("cryo_chill", "cryo chill", "deep_freeze", "deep freeze", "marrow_frost", "marrow frost", "chilled")):
+            mods["accuracy_bonus"] -= 8.0
+            mods["damage_dealt_mult"] *= 0.92
+        if "dread_chill" in name_lower or "dread chill" in name_lower:
+            mods["damage_dealt_mult"] *= 0.90
+        if "emp_static" in name_lower or "emp static" in name_lower:
+            mods["accuracy_bonus"] -= 10.0
+            mods["damage_dealt_mult"] *= 0.90
+        if any(k in name_lower for k in ("smog_irritation", "smog irritation", "radiation_glare", "radiation glare")):
+            mods["accuracy_bonus"] -= 10.0
+        if "radiation_sickness" in name_lower or "radiation sickness" in name_lower:
+            mods["damage_taken_mult"] *= 1.10
+            mods["damage_dealt_mult"] *= 0.92
 
     return mods

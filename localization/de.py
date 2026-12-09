@@ -303,3 +303,28 @@ PHONE_DEVICE_NAMES = {
     "telegraph_pad": "Telegrafenpad",
     "arcane_slate": "Arkane Tafel",
 }
+
+SEASONAL_UI_LABELS = {
+    "intensity_cozy": "Gemütlich",
+    "intensity_balanced": "Ausgewogen",
+    "intensity_harsh": "Rau",
+    "comfort_sheltered": "Geschützt",
+    "comfort_cozy": "Gemütlich",
+    "comfort_crisp": "Frisch",
+    "comfort_mild": "Mild",
+    "comfort_soaked": "Durchnässt",
+    "comfort_chilled": "Unterkühlt",
+    "comfort_overheated": "Überhitzt",
+    "comfort_exposed": "Exponiert",
+    "festival_stall": "Saison- & Feststand",
+    "festival_limited": "Fest-Limitiert",
+    "seasonal_essential": "Saisonal",
+    "spirit_bazaar": "Geisterbasar",
+    "festival_attire": "Festkleidung",
+    "apex_contract_active": "Saisonaler Apex-Auftrag aktiv",
+    "folklore_surge": "Folklore-Anomaliewoge",
+    "omikuji_blessing": "Omikuji-Segen",
+    "omikuji_misfortune": "Omikuji-Unglück",
+    "festival_stall_keeper": "Saisonaler Standbetreiber",
+    "festival_stall_open_msg": "Saisonale Feststände sind auf dem Platz geöffnet.",
+}

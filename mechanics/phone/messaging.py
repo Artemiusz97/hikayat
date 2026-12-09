@@ -564,12 +564,15 @@ async def generate_contact_dm_reply(
 
     # Fetch recent message history and in-game time cleanly off the event loop
     def _load_msg_history_and_time():
+        from mechanics.system.time_engine import resolve_session_season_key
+
         with db.ReadUnitOfWork():
             rows = db.get_phone_messages(session_id, npc_id, limit=6)
             day_v, min_v, _ = db.get_session_time(session_id)
-        return rows, day_v, min_v
+            season_v = resolve_session_season_key(db.get_session(session_id) or {}, day_v)
+        return rows, day_v, min_v, season_v
 
-    history_rows, curr_day_val, curr_min_val = await db.adb(_load_msg_history_and_time)
+    history_rows, curr_day_val, curr_min_val, curr_season_val = await db.adb(_load_msg_history_and_time)
     history_text = format_dm_history_for_prompt(
         history_rows,
         contact_name,
@@ -579,7 +582,7 @@ async def generate_contact_dm_reply(
     # In-Game Time & World Schedule Context
     from mechanics.system.time_engine import format_time_header
     from mechanics.world.presence.world_schedule import get_world_schedule_state
-    time_str = format_time_header(curr_day_val, curr_min_val)
+    time_str = format_time_header(curr_day_val, curr_min_val, season=curr_season_val)
     world_sched = get_world_schedule_state(
         scen_key,
         current_day=curr_day_val,
@@ -1222,7 +1225,45 @@ async def generate_contact_dm_reply(
             "[Attached Intimate Photo:", "[Attached Photo:"
         ])
         if not has_attachment:
-            fallback_caption = generate_npc_photo_caption(contact, intent=intent, location=current_loc)
+            def _load_cap_cal_ctx() -> tuple[str, str, list[str]]:
+                from mechanics.system.calendar_context import resolve_session_festival_context
+                from mechanics.world.calendar import normalize_season_length, resolve_current_weather
+
+                _f_ctx_m = resolve_session_festival_context(
+                    session_id,
+                    session,
+                    current_day=curr_day_val,
+                    include_birthdays=False,
+                )
+                if _f_ctx_m.get("is_temporal_stasis"):
+                    return "", "", []
+                _c_date_m = _f_ctx_m.get("calendar_date") or {}
+                _seas_m = str(_c_date_m.get("season") or "")
+                _w_m = resolve_current_weather(
+                    session_id,
+                    curr_day_val,
+                    curr_min_val,
+                    season_length=normalize_season_length(session.get("season_length")),
+                    calendar_state=session.get("calendar_state") or session.get("calendar_state_json"),
+                    scenario_key=scen_key,
+                )
+                _arch_m = str(((_w_m.get("active") if isinstance(_w_m.get("active"), dict) else {}) or {}).get("archetype") or "")
+                _fests_m = [
+                    str(ev.get("title") or "").strip()
+                    for ev in ((_f_ctx_m.get("festival_bundle") or {}).get("landmarks") or ())
+                    if isinstance(ev, dict) and not ev.get("is_masked_omen") and str(ev.get("title") or "").strip()
+                ]
+                return _seas_m, _arch_m, _fests_m
+
+            cap_season, cap_weather, cap_fests = await db.adb(_load_cap_cal_ctx)
+            fallback_caption = generate_npc_photo_caption(
+                contact,
+                intent=intent,
+                location=current_loc,
+                season=cap_season,
+                weather_archetype=cap_weather,
+                active_festivals=cap_fests,
+            )
             if intent in ("nsfw_video",):
                 reply_text += f"\n[Attached Intimate Video: {fallback_caption}]"
             elif intent in ("video",):
@@ -1238,7 +1279,11 @@ async def generate_contact_dm_reply(
             import hashlib
             seed_bonus = (contact_name + str(session_id) + str(int(time.time()))).encode("utf-8")
             if (int(hashlib.md5(seed_bonus).hexdigest(), 16) % 100) < 50:
-                bonus_caption = generate_npc_photo_caption(contact, intent="nsfw_video", location=current_loc)
+                bonus_caption = generate_npc_photo_caption(
+                    contact,
+                    intent="nsfw_video",
+                    location=current_loc,
+                )
                 reply_text += f"\n[Attached Bonus Intimate Video: {bonus_caption}]"
 
     # Enforce deterministic bounds based on check tier, intent, and gender dynamics

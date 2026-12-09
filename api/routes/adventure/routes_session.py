@@ -18,14 +18,28 @@ from fastapi.responses import JSONResponse, Response
 from db import adb
 from content.scenario_data import get_scenario_display_name
 from mechanics.system.text_bounds import MAX_ACTIVE_SESSION_SLOTS
+from mechanics.system.calendar_context import (
+    build_upcoming_7d_markers,
+    detect_session_veil_discovery,
+    resolve_player_household_id,
+    resolve_session_festival_context,
+    resolve_session_seasonal_mechanics_context,
+)
 from mechanics.world.calendar import (
     build_calendar_hud_payload,
     build_weather_hud_payload,
     build_year_calendar_overview,
+    compact_hud_birthday,
+    compact_hud_festivals,
+    get_festival_discount_multiplier,
+    get_festival_discounts_map,
+    get_upcoming_festival_summary,
     is_scene_sheltered_or_indoor,
     normalize_season_length,
     resolve_calendar_date,
     resolve_current_weather,
+    resolve_visible_birthdays_for_year,
+    resolve_year_festivals,
 )
 from mechanics.world.locations.realms import build_session_realm_summary
 from services.examine_service import invalidate_examine_cache
@@ -41,8 +55,10 @@ from ...security import (
     check_llm_rate_limit,
     extract_actor_token,
     extract_verified_token_claims,
+    is_debug_operator,
     is_local_or_tailscale_origin,
     is_strict_auth_context,
+    resolve_actor_debug_reveal_all,
     verify_optional_strict_actor,
     verify_session_participant,
     verify_user_access,
@@ -123,6 +139,7 @@ async def get_character_sessions_endpoint(character_id: int, request: Request = 
         return {"sessions": []}
     await verify_user_access(request, char["user_id"])
     user_id = char["user_id"]
+    is_dbg_op = await is_debug_operator(request)
 
     def _load_and_enrich_char_sessions() -> list[dict]:
         with db.ReadUnitOfWork():
@@ -130,6 +147,7 @@ async def get_character_sessions_endpoint(character_id: int, request: Request = 
             if not sessions:
                 return []
             shared_settings = db.get_settings(user_id) or {}
+            is_dbg_reveal = bool(is_dbg_op and int((shared_settings or {}).get("debug_reveal_all_info") or 0))
             shared_inv = db.get_inventory(user_id, char=char) or []
             from db.characters import _apply_debug_stat_override
             sids = [int(s["id"]) for s in sessions if s and s.get("id")]
@@ -161,6 +179,7 @@ async def get_character_sessions_endpoint(character_id: int, request: Request = 
                         preloaded_inv=shared_inv,
                         preloaded_pacts=slot_pacts,
                         preloaded_physical_state=s.get("physical_state") if isinstance(s.get("physical_state"), dict) else None,
+                        **({"debug_reveal_all": True} if is_dbg_reveal else {}),
                     )
                 )
             return out
@@ -200,12 +219,14 @@ async def resume_session_endpoint(req: ResumeSessionRequest, request: Request = 
 
     sess_dict = dict(session_row)
     pre_roster = await adb(heal_session_before_projection, sess_dict, req.session_id)
+    is_dbg_reveal = await resolve_actor_debug_reveal_all(request, canonical_id)
     enriched = await adb(
         enrich_session_for_client,
         sess_dict,
         canonical_id,
         pre_agent_roster=pre_roster,
         pre_healed=True,
+        **({"debug_reveal_all": True} if is_dbg_reveal else {}),
     )
     return {"success": True, "session": enriched}
 
@@ -222,7 +243,14 @@ async def get_active_session(user_id: int, request: Request = None):
     if not session:
         return {"has_active_session": False, "session": None}
 
-    session = await adb(enrich_session_for_client, session, user_id, read_only=True)
+    is_dbg_reveal = await resolve_actor_debug_reveal_all(request, user_id)
+    session = await adb(
+        enrich_session_for_client,
+        session,
+        user_id,
+        read_only=True,
+        **({"debug_reveal_all": True} if is_dbg_reveal else {}),
+    )
 
     return {
         "has_active_session": True,
@@ -234,6 +262,7 @@ async def _execute_start_adventure_locked(
     req: StartAdventureRequest,
     canonical_id: int,
     lock_sids: list[int],
+    debug_reveal_all: bool = False,
 ) -> dict:
     """Acquire adventure lock, run TurnService.start_adventure, enrich session, and broadcast."""
     async with distributed_adventure_lock(canonical_id, lock_sids):
@@ -294,12 +323,26 @@ async def _execute_start_adventure_locked(
         session_id = start_result["session_id"]
         scenario_key = start_result["scenario_key"]
         scene = start_result["scene"]
-        updated_session = start_result["session"]
-        updated_session = await adb(enrich_session_for_client, updated_session, req.user_id)
+        raw_start_session = start_result["session"]
+        updated_session = await adb(
+            enrich_session_for_client,
+            raw_start_session,
+            req.user_id,
+            **({"debug_reveal_all": True} if debug_reveal_all else {}),
+        )
+        is_mp_start = (
+            int((raw_start_session or {}).get("capacity") or 1) > 1
+            or str((raw_start_session or {}).get("mode") or "solo").strip().lower() != "solo"
+        )
+        ws_start_session = (
+            await adb(enrich_session_for_client, raw_start_session, req.user_id, read_only=True)
+            if (debug_reveal_all and is_mp_start)
+            else updated_session
+        )
 
         await manager.broadcast(session_id, {
             "type": "NEW_SCENE",
-            "session": updated_session,
+            "session": ws_start_session,
             "sync_timestamp": time.time()
         })
 
@@ -382,8 +425,14 @@ async def start_adventure(req: StartAdventureRequest, request: Request = None):
             detail="Adventure start already in progress for this user. Please wait.",
         )
 
+    is_dbg_reveal = await resolve_actor_debug_reveal_all(request, canonical_id)
     if not req.async_start:
-        return await _execute_start_adventure_locked(req, canonical_id, lock_sids)
+        return await _execute_start_adventure_locked(
+            req,
+            canonical_id,
+            lock_sids,
+            **({"debug_reveal_all": True} if is_dbg_reveal else {}),
+        )
 
     _prune_completed_start_jobs()
     start_id = uuid.uuid4().hex
@@ -403,7 +452,12 @@ async def start_adventure(req: StartAdventureRequest, request: Request = None):
 
     async def _run_start_bg() -> None:
         try:
-            result = await _execute_start_adventure_locked(req, canonical_id, lock_sids)
+            result = await _execute_start_adventure_locked(
+                req,
+                canonical_id,
+                lock_sids,
+                **({"debug_reveal_all": True} if is_dbg_reveal else {}),
+            )
             entry["status"] = "completed"
             entry["session"] = result.get("session")
             entry["finished_at"] = time.time()
@@ -518,7 +572,13 @@ async def join_adventure(req: JoinAdventureRequest, request: Request = None):
             raise HTTPException(status_code=404, detail="Active adventure session not found with that invite code.")
         if join_err == "full":
             raise HTTPException(status_code=400, detail="This adventure session is already full.")
-        session = await adb(enrich_session_for_client, dict(session_fresh), canonical_id)
+        is_dbg_reveal = await resolve_actor_debug_reveal_all(request, canonical_id)
+        session = await adb(
+            enrich_session_for_client,
+            dict(session_fresh),
+            canonical_id,
+            **({"debug_reveal_all": True} if is_dbg_reveal else {}),
+        )
 
     await manager.broadcast_presence(session_id)
     return {"success": True, "session": session}
@@ -870,12 +930,28 @@ async def load_slot(req: LoadSlotRequest, request: Request = None):
             invalidate_examine_cache(session_id)
     except Exception:
         pass
-    updated_session = await adb(db.get_session, session_id) if session_id else res
-    if updated_session:
-        updated_session = await adb(enrich_session_for_client, updated_session, req.user_id)
+    raw_loaded = await adb(db.get_session, session_id) if session_id else res
+    updated_session = raw_loaded
+    if raw_loaded:
+        is_dbg_reveal = await resolve_actor_debug_reveal_all(request, req.user_id)
+        updated_session = await adb(
+            enrich_session_for_client,
+            dict(raw_loaded),
+            req.user_id,
+            **({"debug_reveal_all": True} if is_dbg_reveal else {}),
+        )
+        is_mp_load = (
+            int((raw_loaded or {}).get("capacity") or 1) > 1
+            or str((raw_loaded or {}).get("mode") or "solo").strip().lower() != "solo"
+        )
+        ws_loaded_session = (
+            await adb(enrich_session_for_client, dict(raw_loaded), req.user_id, read_only=True)
+            if (is_dbg_reveal and is_mp_load)
+            else updated_session
+        )
         await manager.broadcast(session_id, {
             "type": "NEW_SCENE",
-            "session": updated_session,
+            "session": ws_loaded_session,
             "sync_timestamp": time.time()
         })
 
@@ -903,8 +979,9 @@ async def get_session_calendar(
     year: Optional[int] = None,
     request: Request = None,
 ):
-    """Returns read-only 4-season calendar overview, 7-day weather, commitment, and world-event markers."""
-    await verify_session_participant(request, session_id, user_id)
+    """Returns read-only 4-season calendar overview, festivals, birthdays, 7-day weather, commitment, and world-event markers."""
+    _, eff_uid = await verify_session_participant(request, session_id, user_id)
+    is_dbg_op = await is_debug_operator(request)
 
     def _load_calendar_overview() -> dict | None:
         with db.ReadUnitOfWork():
@@ -917,6 +994,10 @@ async def get_session_calendar(
             slen = normalize_season_length(sess.get("season_length"))
             cal_state = sess.get("calendar_state") if isinstance(sess.get("calendar_state"), dict) else {}
             cal_date = resolve_calendar_date(curr_day, season_length=slen, calendar_state=cal_state)
+            user_settings = db.get_settings(eff_uid) if eff_uid else {}
+            debug_reveal_all = bool(is_dbg_op and int((user_settings or {}).get("debug_reveal_all_info") or 0))
+            eff_lang = str((user_settings or {}).get("ui_language") or sess.get("language") or "en")
+            scen_key = str(sess.get("scenario") or "fantasy")
 
             realm_sum = build_session_realm_summary(session_id, sess.get("current_node_id"))
             curr_r = realm_sum.get("current_realm") or {}
@@ -947,18 +1028,243 @@ async def get_session_calendar(
                 curr_min,
                 season_length=slen,
                 calendar_state=cal_state,
-                scenario_key=str(sess.get("scenario") or "fantasy"),
+                scenario_key=scen_key,
                 realm_id=realm_id,
                 is_temporal_stasis=is_stasis,
                 is_indoor=is_indoor,
+            )
+            all_contacts = db.get_contacts(session_id, ensure_scene=False) or []
+            all_nodes = db.get_session_world_nodes(session_id) or []
+            fest_ctx = resolve_session_festival_context(
+                int(session_id),
+                sess,
+                current_day=curr_day,
+                lang=eff_lang,
+                nodes=all_nodes,
+                contacts=all_contacts,
+                debug_reveal_all=debug_reveal_all,
+                include_birthdays=True,
+                is_temporal_stasis=is_stasis,
+                calendar_date=cal_date,
+                calendar_state=cal_state,
+            )
+            year_plans_cache = (
+                {int(cal_date["year"]): fest_ctx["year_plan"]}
+                if isinstance(fest_ctx.get("year_plan"), dict)
+                else {}
+            )
+            upcoming = (
+                get_upcoming_festival_summary(
+                    cal_date,
+                    scen_key,
+                    is_adult_ahs=fest_ctx["is_adult_ahs"],
+                    discovered_omens=fest_ctx["discovered_omens"],
+                    discovered_villages=list(fest_ctx["discovered_villages"]),
+                    spirit_realm_discovered=fest_ctx["spirit_realm_discovered"],
+                    lang=eff_lang,
+                    debug_reveal_all=debug_reveal_all,
+                    year_plan=year_plans_cache.get(int(cal_date["year"])),
+                )
+                if not is_stasis
+                else {}
+            )
+            markers_7d = build_upcoming_7d_markers(
+                int(session_id),
+                cal_date,
+                slen,
+                fest_ctx["calendar_state"],
+                scen_key,
+                is_adult_ahs=fest_ctx["is_adult_ahs"],
+                discovered_omens=fest_ctx["discovered_omens"],
+                discovered_villages=fest_ctx["discovered_villages"],
+                spirit_realm_discovered=fest_ctx["spirit_realm_discovered"],
+                contacts=all_contacts,
+                player_household_id=fest_ctx["player_household_id"],
+                lang=eff_lang,
+                debug_reveal_all=debug_reveal_all,
+                is_temporal_stasis=is_stasis,
+                year_plans=year_plans_cache,
             )
             cal_hud = build_calendar_hud_payload(
                 cal_date,
                 is_temporal_stasis=is_stasis,
                 realm_name=realm_name,
                 arrival_toast=None,
+                active_festivals=fest_ctx["festival_bundle"],
+                active_birthdays=fest_ctx["active_birthdays"],
+                next_festival=upcoming.get("next_festival"),
+                upcoming_7d_markers=markers_7d,
+                has_occult_layer=bool((fest_ctx["festival_bundle"] or {}).get("has_occult_layer")),
             )
             weather_hud = build_weather_hud_payload(weather_state, cal_date)
+            char_cal = db.get_character(eff_uid, session_id=session_id, settings=user_settings) if eff_uid else None
+            inv_cal = (db.get_inventory(eff_uid, char=char_cal) or []) if (eff_uid and char_cal) else []
+            eq_cal = [
+                it
+                for it in inv_cal
+                if isinstance(it, dict) and (it.get("equipped") or it.get("is_equipped"))
+            ]
+            phys_cal = db.get_session_physical_state(session_id) or {}
+            host_uid_cal = int(sess.get("host_user_id") or 0)
+            cap_cal = int(sess.get("capacity") or 1)
+            is_mp_cal = cap_cal > 1 or str(sess.get("mode") or "solo").strip().lower() != "solo"
+            is_guest_mp_cal = is_mp_cal and host_uid_cal > 0 and int(eff_uid or 0) != host_uid_cal
+            if is_guest_mp_cal or sess.get("seasonal_mechanics_intensity"):
+                sess_cal_s3 = sess
+            else:
+                intens_cal = (
+                    (user_settings or {}).get("seasonal_mechanics_intensity")
+                    or "balanced"
+                )
+                sess_cal_s3 = {**sess, "seasonal_mechanics_intensity": intens_cal}
+            s3_cal_ctx = resolve_session_seasonal_mechanics_context(
+                int(session_id),
+                sess_cal_s3,
+                user_id=eff_uid,
+                present_npcs=sess.get("current_npcs") or [],
+                is_indoor=is_indoor,
+                lang=eff_lang,
+                current_day=curr_day,
+                current_minute=curr_min,
+                equipped_items=eq_cal,
+                inventory_items=inv_cal,
+                physical_state=phys_cal,
+                weather_payload=weather_state,
+                festival_ctx=fest_ctx,
+                contacts=all_contacts,
+                nodes=all_nodes,
+                actor_char=char_cal or {},
+            )
+            cal_active_conditions = s3_cal_ctx["active_conditions"]
+            cal_weather_comfort = {
+                **s3_cal_ctx["player_comfort"],
+                "intensity": s3_cal_ctx["intensity"],
+                "duo_umbrella": s3_cal_ctx["duo_umbrella"],
+            }
+            cal_seasonal_intensity = s3_cal_ctx["intensity"]
+
+            year_disc_villages = fest_ctx["discovered_villages"]
+            year_spirit_disc = fest_ctx["spirit_realm_discovered"]
+            year_hh_id = fest_ctx["player_household_id"]
+            if is_stasis:
+                year_disc_villages, year_spirit_disc = detect_session_veil_discovery(
+                    int(session_id), nodes=all_nodes, session=sess
+                )
+                year_hh_id = resolve_player_household_id(
+                    int(session_id), contacts=all_contacts, session=sess
+                )
+            if not is_stasis and target_year in year_plans_cache:
+                year_plan = year_plans_cache[target_year]
+            else:
+                year_plan = resolve_year_festivals(
+                    target_year,
+                    slen,
+                    scen_key,
+                    is_adult_ahs=fest_ctx["is_adult_ahs"],
+                    discovered_omens=fest_ctx["discovered_omens"],
+                    discovered_villages=list(year_disc_villages),
+                    spirit_realm_discovered=year_spirit_disc,
+                    lang=eff_lang,
+                    debug_reveal_all=debug_reveal_all,
+                )
+            bdays_by_sday_raw = resolve_visible_birthdays_for_year(
+                int(session_id),
+                all_contacts,
+                season_length=slen,
+                player_household_id=year_hh_id,
+                birthday_seed=fest_ctx.get("birthday_seed"),
+            )
+            discounts_map = get_festival_discounts_map()
+
+            def _annotate_festival_discounts(items: list[dict] | tuple | None) -> list[dict]:
+                annotated: list[dict] = []
+                for raw_ev in items or ():
+                    if not isinstance(raw_ev, dict):
+                        continue
+                    ev_copy = dict(raw_ev)
+                    fid = str(ev_copy.get("id") or "").strip()
+                    if not ev_copy.get("is_masked_omen") and fid and fid in discounts_map:
+                        mult = discounts_map[fid]
+                        ev_copy["festival_discount_multiplier"] = mult
+                        ev_copy["discount_pct"] = int(round((1.0 - mult) * 100))
+                        ev_copy["has_shop_discount"] = True
+                    annotated.append(ev_copy)
+                return annotated
+
+            active_fests_hud = _annotate_festival_discounts(cal_hud.get("active_festivals"))
+            if is_stasis:
+                for af_ev in active_fests_hud:
+                    af_ev.pop("festival_discount_multiplier", None)
+                    af_ev.pop("discount_pct", None)
+                    af_ev.pop("has_shop_discount", None)
+            cal_hud["active_festivals"] = active_fests_hud
+            cal_fest_disc_mult = get_festival_discount_multiplier(
+                [
+                    str(e.get("id") or "").strip()
+                    for e in active_fests_hud
+                    if isinstance(e, dict) and not e.get("is_masked_omen")
+                ],
+                is_stasis=bool(is_stasis),
+            )
+
+            festivals_by_season_day: dict[str, list[dict]] = {
+                sday_k: _annotate_festival_discounts(
+                    compact_hud_festivals([ev for ev in ev_list if isinstance(ev, dict)])
+                )
+                for sday_k, ev_list in (year_plan.get("by_season_day") or {}).items()
+                if ev_list
+            }
+            birthdays_by_season_day: dict[str, list[dict]] = {
+                sday_k: [compact_hud_birthday(b) for b in b_list if isinstance(b, dict)]
+                for sday_k, b_list in bdays_by_sday_raw.items()
+                if b_list
+            }
+            festivals_by_day: dict[str, list[dict]] = {}
+            windows_by_day: dict[str, list[dict]] = {}
+            birthdays_by_day: dict[str, list[dict]] = {}
+            for s_obj in overview.get("seasons") or ():
+                if not isinstance(s_obj, dict):
+                    continue
+                for week in s_obj.get("weeks") or ():
+                    for d_cell in week or ():
+                        if not isinstance(d_cell, dict):
+                            continue
+                        if d_cell.get("has_exact_day") is False:
+                            continue
+                        t_day = d_cell.get("total_day")
+                        if t_day is None:
+                            continue
+                        sday_k = f"{d_cell.get('season', 'spring')}:{int(d_cell.get('day_of_season') or 1)}"
+                        if sday_k in festivals_by_season_day:
+                            day_items = [dict(item) for item in festivals_by_season_day[sday_k]]
+                            festivals_by_day[str(int(t_day))] = day_items
+                            win_items = [dict(item) for item in day_items if item.get("kind") == "window"]
+                            if win_items:
+                                windows_by_day[str(int(t_day))] = win_items
+                        if sday_k in birthdays_by_season_day:
+                            birthdays_by_day[str(int(t_day))] = [dict(item) for item in birthdays_by_season_day[sday_k]]
+
+            year_festivals = _annotate_festival_discounts(
+                compact_hud_festivals(
+                    [ev for ev in (year_plan.get("all_events_list") or ()) if isinstance(ev, dict)]
+                )
+            )
+            active_apex_contract = None
+            for q_row in db.get_session_quests(int(session_id), status="active", resolve_schedule=False) or ():
+                if not isinstance(q_row, dict):
+                    continue
+                q_id = str(q_row.get("quest_id") or "").upper()
+                q_st = str(q_row.get("status") or "Active").strip().lower()
+                if q_st in ("completed", "failed", "expired", "abandoned"):
+                    continue
+                if q_id.startswith("APEX-") or q_row.get("board_source") == "seasonal_apex":
+                    active_apex_contract = {
+                        "quest_id": str(q_row.get("quest_id") or ""),
+                        "title": str(q_row.get("title") or ""),
+                        "status": str(q_row.get("status") or "Active"),
+                        "board_source": str(q_row.get("board_source") or ""),
+                    }
+                    break
 
             weather_by_day: dict[str, dict] = {}
             active_w = weather_hud.get("active")
@@ -1052,9 +1358,27 @@ async def get_session_calendar(
                 "seasons": overview["seasons"],
                 "calendar": cal_hud,
                 "weather": weather_hud,
+                "active_conditions": cal_active_conditions,
+                "weather_comfort": cal_weather_comfort,
+                "seasonal_mechanics_intensity": cal_seasonal_intensity,
+                "festival_discount_multiplier": cal_fest_disc_mult,
+                "active_apex_contract": active_apex_contract,
                 "weather_by_day": weather_by_day,
                 "commitments_by_day": commitments_by_day,
                 "events_by_day": events_by_day,
+                "festivals_by_day": festivals_by_day,
+                "windows_by_day": windows_by_day,
+                "festivals_by_season_day": festivals_by_season_day,
+                "birthdays_by_day": birthdays_by_day,
+                "birthdays_by_season_day": birthdays_by_season_day,
+                "active_festivals": cal_hud.get("active_festivals", []),
+                "active_today": cal_hud.get("active_festivals", []),
+                "active_windows": cal_hud.get("active_windows", []),
+                "active_birthdays": cal_hud.get("active_birthdays", []),
+                "next_festival": cal_hud.get("next_festival"),
+                "upcoming_7d_markers": cal_hud.get("upcoming_7d_markers", []),
+                "has_occult_layer": bool(cal_hud.get("has_occult_layer")),
+                "year_festivals": year_festivals,
                 "is_temporal_stasis": bool(is_stasis),
                 "realm_name": realm_name,
             }

@@ -220,9 +220,9 @@ def build_examine_snapshot(
     except (TypeError, ValueError):
         cur_min = 480
     try:
-        from mechanics.system.time_engine import get_day_of_week, get_time_of_day_phase
+        from mechanics.system.time_engine import get_day_of_week, get_time_of_day_phase, resolve_session_season_key
         day_name = get_day_of_week(cur_day)
-        time_phase, _, _ = get_time_of_day_phase(cur_min)
+        time_phase, _, _ = get_time_of_day_phase(cur_min, season=resolve_session_season_key(session, cur_day))
     except Exception:
         _days = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
         day_name = _days[max(0, cur_day - 1) % 7]

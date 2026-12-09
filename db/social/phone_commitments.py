@@ -37,14 +37,15 @@ def _resolve_phone_contact_keys(conn: sqlite3.Connection, session_id: int, conta
 
     return (raw_slug or canon_slug), keys
 
-def save_phone_message(session_id: int, contact_npc_id: str, sender: str, message: str, intent: str = "chat"):
+def save_phone_message(session_id: int, contact_npc_id: str, sender: str, message: str, intent: str = "chat") -> int:
     now = time.time()
     with get_conn() as conn:
         primary_key, _ = _resolve_phone_contact_keys(conn, session_id, contact_npc_id)
-        conn.execute(
+        cur = conn.execute(
             "INSERT INTO phone_messages (session_id, contact_npc_id, sender, message, intent, timestamp) VALUES (?, ?, ?, ?, ?, ?)",
             (session_id, primary_key, sender, message, intent, now)
         )
+        return int(cur.lastrowid or 0)
 
 def get_phone_messages_page(
     session_id: int,
@@ -140,11 +141,12 @@ def update_contact_in_person_timestamp(session_id: int, npc_name_or_id: str | di
                 (json.dumps(binfo), cid)
             )
 
-def save_gossip_feed(session_id: int, posts: list[dict]):
+def save_gossip_feed(session_id: int, posts: list[dict]) -> list[int]:
     now = time.time()
+    inserted_ids: list[int] = []
     with get_conn() as conn:
         for p in posts:
-            conn.execute(
+            cur = conn.execute(
                 """INSERT INTO phone_gossip_feed (session_id, author_name, author_handle, content, tag, clue_hook, time_ago, created_at)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
@@ -158,6 +160,9 @@ def save_gossip_feed(session_id: int, posts: list[dict]):
                     now
                 )
             )
+            if cur.lastrowid:
+                inserted_ids.append(int(cur.lastrowid))
+    return inserted_ids
 
 def get_gossip_feed_page(
     session_id: int,

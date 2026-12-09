@@ -6,25 +6,26 @@ import {
   ChevronRight,
   CloudSun,
   Hourglass,
+  Sparkles,
   Sunrise,
   Sunset,
   X,
 } from 'lucide-react';
 import { apiCall } from '../../api/client';
 import { AcrylicModal, MotionButton } from '../Common/MotionPrimitives';
+import CalendarDayDetailPanel from './CalendarDayDetailPanel';
 import { formatClockTime } from '../../utils/timeFormat';
 import {
   buildFallbackYearOverview,
-  formatForecastTempRange,
+  computeCalendarCellDisplay,
   formatSeasonDate,
   formatSeasonLabel,
-  formatWeatherLabel,
-  formatWeatherTemp,
-  getCalendarWeekdayLabel,
+  getFestivalBadgeMeta,
   getSeasonMeta,
-  getWeatherIconMeta,
   isSessionTemporalStasis,
   resolveClientCalendarDate,
+  resolveLocalizedFestivalTitle,
+  resolveTodayCalendarHighlights,
 } from '../../utils/calendarFormat';
 
 const CalendarModal = ({
@@ -35,7 +36,8 @@ const CalendarModal = ({
   clockFormat = '24h',
   onSwitchToWeather = null,
 }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const uiLang = i18n?.language || 'en';
 
   const getDayKey = (d) => `${d?.year ?? 1}-${d?.season ?? 'spring'}-${d?.day_of_season ?? 1}`;
 
@@ -50,6 +52,7 @@ const CalendarModal = ({
   const [fetchedOverview, setFetchedOverview] = useState(null);
   const [loading, setLoading] = useState(false);
   const [selectedDayKey, setSelectedDayKey] = useState(() => getDayKey(clientToday));
+  const [activeFilter, setActiveFilter] = useState('all');
 
   useEffect(() => {
     setFetchedOverview(null);
@@ -57,12 +60,17 @@ const CalendarModal = ({
     const snapToday = clientTodayRef.current;
     setViewedYear(snapToday.year || 1);
     setSelectedDayKey(getDayKey(snapToday));
+    setActiveFilter('all');
   }, [isOpen, sid]);
+
+  const weatherArchetype = session?.weather?.active?.archetype || null;
+  const weatherIsOverride = Boolean(session?.weather?.active?.is_override);
+  const seasonalIntensity = session?.seasonal_mechanics_intensity || '';
 
   useEffect(() => {
     if (!isOpen) return undefined;
     const uid = userId ?? session?.user_id ?? session?.host_user_id;
-    if (!sid || !uid) {
+    if (!sid) {
       setFetchedOverview(null);
       return undefined;
     }
@@ -71,10 +79,15 @@ const CalendarModal = ({
     let active = true;
     setLoading(true);
 
-    apiCall(
-      `/api/adventure/${sid}/calendar?user_id=${encodeURIComponent(uid)}&year=${viewedYear}`,
-      { signal: controller.signal }
-    )
+    const params = new URLSearchParams();
+    if (uid != null && uid !== '') {
+      params.set('user_id', String(uid));
+    }
+    params.set('year', String(viewedYear));
+
+    apiCall(`/api/adventure/${sid}/calendar?${params.toString()}`, {
+      signal: controller.signal,
+    })
       .then((res) => {
         if (!active || !res || typeof res !== 'object') return;
         setFetchedOverview(res);
@@ -90,7 +103,20 @@ const CalendarModal = ({
       active = false;
       controller.abort();
     };
-  }, [isOpen, sid, session?.user_id, session?.host_user_id, userId, viewedYear, seasonLen, currDay]);
+  }, [
+    isOpen,
+    sid,
+    session?.user_id,
+    session?.host_user_id,
+    userId,
+    viewedYear,
+    seasonLen,
+    currDay,
+    uiLang,
+    weatherArchetype,
+    weatherIsOverride,
+    seasonalIntensity,
+  ]);
 
   const fallbackOverview = useMemo(
     () => buildFallbackYearOverview(session, viewedYear, t),
@@ -105,12 +131,15 @@ const CalendarModal = ({
       Number(fetchedOverview.season_length ?? seasonLen) === Number(seasonLen) &&
       Number(
         fetchedOverview.today?.total_day ?? fetchedOverview.calendar?.total_day ?? currDay
-      ) === Number(currDay)
+      ) === Number(currDay) &&
+      (!seasonalIntensity ||
+        !fetchedOverview.seasonal_mechanics_intensity ||
+        String(fetchedOverview.seasonal_mechanics_intensity) === String(seasonalIntensity))
     ) {
       return fetchedOverview;
     }
     return fallbackOverview;
-  }, [fetchedOverview, viewedYear, sid, seasonLen, currDay, fallbackOverview]);
+  }, [fetchedOverview, viewedYear, sid, seasonLen, currDay, seasonalIntensity, fallbackOverview]);
 
   const seasonsList = useMemo(
     () => (Array.isArray(overview?.seasons) ? overview.seasons : fallbackOverview.seasons),
@@ -142,18 +171,202 @@ const CalendarModal = ({
     session?.realm_hud?.realm_name ||
     t('calendar.stasis_default_realm', 'the Spirit Realm');
 
-  const weatherByDay = overview?.weather_by_day || {};
-  const commitmentsByDay = overview?.commitments_by_day || {};
-  const eventsByDay = overview?.events_by_day || {};
+  const weatherByDay = useMemo(() => overview?.weather_by_day || {}, [overview?.weather_by_day]);
+  const commitmentsByDay = useMemo(() => overview?.commitments_by_day || {}, [overview?.commitments_by_day]);
+  const eventsByDay = useMemo(() => overview?.events_by_day || {}, [overview?.events_by_day]);
+  const festivalsByDay = useMemo(() => overview?.festivals_by_day || {}, [overview?.festivals_by_day]);
+  const windowsByDay = useMemo(() => overview?.windows_by_day || {}, [overview?.windows_by_day]);
+  const birthdaysByDay = useMemo(() => overview?.birthdays_by_day || {}, [overview?.birthdays_by_day]);
+  const festivalsBySeasonDay = useMemo(
+    () => overview?.festivals_by_season_day || {},
+    [overview?.festivals_by_season_day]
+  );
+  const birthdaysBySeasonDay = useMemo(
+    () => overview?.birthdays_by_season_day || {},
+    [overview?.birthdays_by_season_day]
+  );
 
-  const selKey = String(selectedDay?.total_day || 1);
-  const selWeather = weatherByDay[selKey] || null;
-  const selCommitments = Array.isArray(commitmentsByDay[selKey]) ? commitmentsByDay[selKey] : [];
-  const selEvents = Array.isArray(eventsByDay[selKey]) ? eventsByDay[selKey] : [];
-  const selWeatherMeta = selWeather ? getWeatherIconMeta(selWeather) : null;
-  const SelWeatherIcon = selWeatherMeta?.Icon || null;
+  const resolveDayBuckets = useMemo(
+    () => (dayObj) => {
+      const hasExactDay = dayObj?.has_exact_day !== false && dayObj?.total_day != null;
+      const dk = hasExactDay ? String(dayObj.total_day) : null;
+      const sdayKey =
+        dayObj?.season && dayObj?.day_of_season != null
+          ? `${dayObj.season}:${dayObj.day_of_season}`
+          : null;
+      const sdayFests =
+        sdayKey && Array.isArray(festivalsBySeasonDay[sdayKey])
+          ? festivalsBySeasonDay[sdayKey]
+          : null;
+      const festivals = sdayFests || (dk ? festivalsByDay[dk] : undefined);
+      const windows =
+        dk && Array.isArray(windowsByDay[dk])
+          ? windowsByDay[dk]
+          : sdayFests
+            ? sdayFests.filter((ev) => ev && ev.kind === 'window')
+            : undefined;
+      const birthdays =
+        sdayKey && Array.isArray(birthdaysBySeasonDay[sdayKey])
+          ? birthdaysBySeasonDay[sdayKey]
+          : dk
+            ? birthdaysByDay[dk]
+            : undefined;
+      return {
+        dk,
+        festivals,
+        windows,
+        birthdays,
+        weather: dk ? weatherByDay[dk] || null : null,
+        commitments: dk && Array.isArray(commitmentsByDay[dk]) ? commitmentsByDay[dk] : [],
+        worldEvents: dk && Array.isArray(eventsByDay[dk]) ? eventsByDay[dk] : [],
+      };
+    },
+    [
+      festivalsByDay,
+      windowsByDay,
+      birthdaysByDay,
+      festivalsBySeasonDay,
+      birthdaysBySeasonDay,
+      weatherByDay,
+      commitmentsByDay,
+      eventsByDay,
+    ]
+  );
+
+  const hasOccultLayer = useMemo(() => {
+    if (typeof overview?.has_occult_layer === 'boolean') {
+      return overview.has_occult_layer;
+    }
+    if (session?.calendar?.has_occult_layer) {
+      return true;
+    }
+    return [
+      ...Object.values(festivalsByDay),
+      ...Object.values(festivalsBySeasonDay),
+    ]
+      .flat()
+      .some((ev) => ev && (ev.kind === 'occult' || ev.is_occult || ev.is_masked_omen));
+  }, [
+    overview?.has_occult_layer,
+    session?.calendar?.has_occult_layer,
+    festivalsByDay,
+    festivalsBySeasonDay,
+  ]);
+
+  useEffect(() => {
+    if (activeFilter === 'occult' && !hasOccultLayer) {
+      setActiveFilter('all');
+    }
+  }, [activeFilter, hasOccultLayer]);
+
+  const effectiveFilter = activeFilter === 'occult' && !hasOccultLayer ? 'all' : activeFilter;
+
+  const todayAnchor = overview?.today || clientToday;
+  const todayTotalKey = String(todayAnchor?.total_day ?? currDay ?? 1);
+  const { activeFestivals: activeTodayFestivals, nextFestival } = resolveTodayCalendarHighlights(
+    overview,
+    {
+      lang: uiLang,
+      t,
+      fallbackSession: session,
+      fallbackTodayFestivals: festivalsByDay[todayTotalKey],
+    }
+  );
+
+  const selBuckets = useMemo(() => resolveDayBuckets(selectedDay), [resolveDayBuckets, selectedDay]);
+  const selWeather = selBuckets.weather;
+  const selCommitments = selBuckets.commitments;
+  const selEvents = selBuckets.worldEvents;
+  const selCellDisplay = useMemo(
+    () =>
+      computeCalendarCellDisplay(selectedDay, {
+        festivals: selBuckets.festivals,
+        windows: selBuckets.windows,
+        birthdays: selBuckets.birthdays,
+        commitments: selCommitments,
+        worldEvents: selEvents,
+        filter: 'all',
+      }),
+    [selectedDay, selBuckets, selCommitments, selEvents]
+  );
+
   const selSeasonMeta = getSeasonMeta(selectedDay?.season);
-  const SelSeasonIcon = selSeasonMeta.Icon;
+
+  const sessionActiveConditions =
+    session?.weather?.active_conditions ||
+    session?.active_conditions ||
+    null;
+  const overviewIntensity = overview?.seasonal_mechanics_intensity || '';
+  const activeConditions =
+    seasonalIntensity && overviewIntensity && String(overviewIntensity) !== String(seasonalIntensity)
+      ? sessionActiveConditions || overview?.active_conditions || null
+      : overview?.active_conditions || sessionActiveConditions || null;
+
+  const activeApexContract = useMemo(() => {
+    const direct =
+      overview?.active_apex_contract ||
+      session?.active_apex_contract ||
+      session?.calendar?.active_apex_contract ||
+      null;
+    if (direct && typeof direct === 'object') return direct;
+    const questPool = [
+      ...(Array.isArray(session?.active_quests) ? session.active_quests : []),
+      ...(Array.isArray(session?.quests) ? session.quests : []),
+    ];
+    const questMatch = questPool.find((q) => {
+      if (!q || typeof q !== 'object') return false;
+      const qid = String(q.quest_id || '').toUpperCase();
+      const status = String(q.status || 'Active').trim().toLowerCase();
+      if (['completed', 'failed', 'expired', 'abandoned'].includes(status)) return false;
+      return qid.startsWith('APEX-') || q.board_source === 'seasonal_apex';
+    });
+    if (questMatch) return questMatch;
+    const evMatch = (Array.isArray(selEvents) ? selEvents : []).find(
+      (ev) =>
+        ev &&
+        (ev.event_subtype === 'seasonal_apex' ||
+          String(ev.event_key || '').toUpperCase().startsWith('APEX-'))
+    );
+    return evMatch || null;
+  }, [overview, session, selEvents]);
+
+  const festivalDiscountPct = useMemo(() => {
+    const rawMult =
+      overview?.festival_discount_multiplier ??
+      session?.festival_discount_multiplier ??
+      session?.merchant?.festival_discount_multiplier;
+    const mult = Number(rawMult);
+    if (Number.isFinite(mult) && mult > 0 && mult < 1) {
+      return Math.round((1 - mult) * 100);
+    }
+    return 0;
+  }, [overview, session]);
+
+  const filterOptions = useMemo(() => {
+    const opts = [
+      { id: 'all', label: t('calendar.filter_all', 'All') },
+      { id: 'festivals', label: t('calendar.filter_festivals', 'Festivals') },
+    ];
+    if (hasOccultLayer) {
+      opts.push({ id: 'occult', label: t('calendar.filter_occult', 'Occult') });
+    }
+    opts.push({ id: 'birthdays', label: t('calendar.filter_birthdays', 'Birthdays') });
+    return opts;
+  }, [hasOccultLayer, t]);
+
+  const handleJumpToday = () => {
+    setViewedYear(todayAnchor?.year || clientToday.year || 1);
+    setSelectedDayKey(getDayKey(todayAnchor));
+  };
+
+  const handleJumpNextFestival = () => {
+    if (!nextFestival) return;
+    const targetYr = nextFestival.year || todayAnchor?.year || 1;
+    setViewedYear(targetYr);
+    setSelectedDayKey(
+      `${targetYr}-${nextFestival.season || 'spring'}-${nextFestival.day_of_season || 1}`
+    );
+  };
 
   return (
     <AcrylicModal
@@ -256,6 +469,98 @@ const CalendarModal = ({
           </div>
         )}
 
+        {/* Active Today & Next Festival Countdown Strip */}
+        {!isStasis && (activeTodayFestivals.length > 0 || nextFestival) && (
+          <div
+            data-testid="calendar-countdown-strip"
+            className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl border border-fantasy-border/40 bg-black/25"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              {activeTodayFestivals.length > 0 && (
+                <>
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300 inline-flex items-center gap-1 leading-snug">
+                    <Sparkles size={12} aria-hidden="true" />
+                    <span>{t('calendar.active_today_label', 'Active Today')}:</span>
+                  </span>
+                  {activeTodayFestivals.map((ev, idx) => {
+                    const meta = getFestivalBadgeMeta(ev);
+                    const EIcon = meta.Icon;
+                    const label = resolveLocalizedFestivalTitle(ev, uiLang, t);
+                    return (
+                      <button
+                        key={`today-fest-${ev.id || idx}`}
+                        type="button"
+                        onClick={handleJumpToday}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold leading-snug transition-opacity hover:opacity-90 ${meta.badgeClass}`}
+                      >
+                        <EIcon size={12} aria-hidden="true" />
+                        <span>{label}</span>
+                      </button>
+                    );
+                  })}
+                </>
+              )}
+            </div>
+
+            {nextFestival && (
+              <button
+                type="button"
+                onClick={handleJumpNextFestival}
+                data-testid="calendar-next-festival-btn"
+                className="inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-xl border border-fantasy-border/45 bg-fantasy-panel/75 hover:border-fantasy-accent/55 text-xs text-gray-200 transition-colors leading-snug"
+              >
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">
+                  {t('calendar.next_festival_label', 'Next Festival')}:
+                </span>
+                <span className="font-bold text-amber-200 tabular-nums">
+                  {Number(nextFestival.days_until) === 1
+                    ? t('calendar.countdown_tomorrow', 'Tomorrow')
+                    : t('calendar.countdown_in_days', {
+                        count: nextFestival.days_until,
+                        defaultValue: `In ${nextFestival.days_until} days`,
+                      })}
+                </span>
+                <span aria-hidden="true" className="opacity-45">·</span>
+                <span className="font-semibold text-gray-100">
+                  {resolveLocalizedFestivalTitle(nextFestival, uiLang, t)}
+                </span>
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Wrap-Safe Filter Pills */}
+        <div
+          data-testid="calendar-filter-bar"
+          role="group"
+          aria-label={t('calendar.filter_bar_aria', 'Filter almanac markers')}
+          className="flex flex-wrap items-center gap-1.5"
+        >
+          {filterOptions.map((opt) => {
+            const isActive = effectiveFilter === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                data-testid={`calendar-filter-${opt.id}`}
+                aria-pressed={isActive}
+                onClick={() => setActiveFilter(opt.id)}
+                className={`px-3 py-1 rounded-full text-xs font-semibold border leading-snug transition-colors ${
+                  isActive
+                    ? opt.id === 'occult'
+                      ? 'bg-violet-500/25 border-violet-400/65 text-violet-100'
+                      : opt.id === 'birthdays'
+                        ? 'bg-pink-500/25 border-pink-400/65 text-pink-100'
+                        : 'bg-fantasy-accent/20 border-fantasy-accent/65 text-fantasy-accent'
+                    : 'bg-black/25 border-fantasy-border/40 text-gray-300 hover:border-white/40 hover:text-white'
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+
         {/* 2x2 Four-Season Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {seasonsList.map((seasonEntry) => {
@@ -281,7 +586,7 @@ const CalendarModal = ({
                     <span className={`w-7 h-7 rounded-lg grid place-items-center ${meta.badgeClass}`}>
                       <SIcon size={15} className={meta.colorClass} aria-hidden="true" />
                     </span>
-                    <h3 className={`font-rpg font-bold text-sm ${meta.accentTextClass}`}>
+                    <h3 className={`font-rpg font-bold text-sm leading-snug ${meta.accentTextClass}`}>
                       {formatSeasonLabel(sKey, t)}
                     </h3>
                   </div>
@@ -300,12 +605,54 @@ const CalendarModal = ({
                 {/* 7-column day grid */}
                 <div className="grid grid-cols-7 gap-1.5">
                   {days.map((dayObj) => {
-                    const dk = String(dayObj.total_day);
+                    const dayBuckets = resolveDayBuckets(dayObj);
                     const cellKey = getDayKey(dayObj);
                     const isSelected = getDayKey(selectedDay) === cellKey;
-                    const hasWeather = Boolean(weatherByDay[dk]);
-                    const hasCommitment = Array.isArray(commitmentsByDay[dk]) && commitmentsByDay[dk].length > 0;
-                    const hasEvent = Array.isArray(eventsByDay[dk]) && eventsByDay[dk].length > 0;
+                    const hasWeather = Boolean(dayBuckets.weather);
+                    const cellDisplay = computeCalendarCellDisplay(dayObj, {
+                      festivals: dayBuckets.festivals,
+                      windows: dayBuckets.windows,
+                      birthdays: dayBuckets.birthdays,
+                      commitments: dayBuckets.commitments,
+                      worldEvents: dayBuckets.worldEvents,
+                      filter: effectiveFilter,
+                    });
+
+                    const cellTitles = [
+                      formatSeasonDate(dayObj, t),
+                      ...cellDisplay.festivals.map((f) => resolveLocalizedFestivalTitle(f, uiLang, t)),
+                      ...(cellDisplay.birthdays.length > 0
+                        ? [
+                            t('calendar.cell_birthdays_tooltip', {
+                              names: cellDisplay.birthdays.map((b) => b.name || b.npc_key).join(', '),
+                              defaultValue: `Birthday: ${cellDisplay.birthdays.map((b) => b.name || b.npc_key).join(', ')}`,
+                            }),
+                          ]
+                        : []),
+                    ]
+                      .filter(Boolean)
+                      .join(' • ');
+
+                    let cellClasses = '';
+                    if (dayObj.is_today) {
+                      cellClasses =
+                        'border-fantasy-accent bg-fantasy-accent/20 text-white ring-1 ring-fantasy-accent/60 font-bold';
+                    } else if (isSelected) {
+                      cellClasses = 'border-white/55 bg-white/15 text-white font-semibold';
+                    } else if (cellDisplay.hasWindowTint && cellDisplay.windowMeta?.tintClass) {
+                      cellClasses = `${cellDisplay.windowMeta.tintClass} text-gray-100 hover:border-white/45`;
+                    } else if (dayObj.is_past) {
+                      cellClasses =
+                        'border-white/10 bg-black/20 text-gray-400 hover:border-white/25 hover:text-gray-200';
+                    } else {
+                      cellClasses = 'border-white/15 bg-black/30 text-gray-200 hover:border-white/35';
+                    }
+
+                    const dimNonMatch =
+                      effectiveFilter !== 'all' &&
+                      !cellDisplay.matchesFilter &&
+                      !dayObj.is_today &&
+                      !isSelected;
 
                     return (
                       <button
@@ -314,28 +661,64 @@ const CalendarModal = ({
                         onClick={() => setSelectedDayKey(cellKey)}
                         aria-pressed={isSelected}
                         data-testid={`calendar-day-${sKey}-${dayObj.day_of_season}`}
-                        title={formatSeasonDate(dayObj, t)}
-                        className={`rounded-xl py-1.5 px-1 border text-center transition-colors flex flex-col items-center justify-between min-h-[2.75rem] ${
-                          dayObj.is_today
-                            ? 'border-fantasy-accent bg-fantasy-accent/20 text-white ring-1 ring-fantasy-accent/60 font-bold'
-                            : isSelected
-                              ? 'border-white/55 bg-white/15 text-white font-semibold'
-                              : dayObj.is_past
-                                ? 'border-white/10 bg-black/20 text-gray-400 hover:border-white/25 hover:text-gray-200'
-                                : 'border-white/15 bg-black/30 text-gray-200 hover:border-white/35'
+                        title={cellTitles}
+                        className={`relative overflow-hidden rounded-xl py-1.5 px-1 border text-center transition-colors flex flex-col items-center justify-between min-h-[3.25rem] ${cellClasses} ${
+                          dimNonMatch ? 'opacity-45' : ''
                         }`}
                       >
-                        <span className="text-xs tabular-nums leading-none">
+                        {cellDisplay.hasWindowTint && cellDisplay.windowMeta?.stripClass && (
+                          <span
+                            data-testid="calendar-window-tint"
+                            aria-hidden="true"
+                            className={`absolute top-0 inset-x-0 h-1 ${cellDisplay.windowMeta.stripClass}`}
+                          />
+                        )}
+
+                        <span className="text-xs tabular-nums leading-none mt-0.5">
                           {dayObj.day_of_season}
                         </span>
-                        <span className="flex items-center justify-center gap-0.5 min-h-[6px] mt-1">
-                          {hasWeather && (
+
+                        {cellDisplay.visibleBadges.length > 0 && (
+                          <span className="flex flex-wrap items-center justify-center gap-0.5 mt-1">
+                            {cellDisplay.visibleBadges.map((badge) => {
+                              const BIcon = badge.meta.Icon;
+                              return (
+                                <span
+                                  key={badge.id}
+                                  data-testid={`calendar-cell-badge-${badge.meta.category}`}
+                                  aria-hidden="true"
+                                  className={`inline-flex items-center justify-center rounded-full leading-none ${
+                                    badge.kind === 'birthday' && badge.count > 1
+                                      ? 'h-4 px-1 gap-0.5 text-[9px] font-bold tabular-nums'
+                                      : 'w-4 h-4'
+                                  } ${badge.meta.badgeClass}`}
+                                >
+                                  <BIcon size={10} className={badge.meta.colorClass} />
+                                  {badge.kind === 'birthday' && badge.count > 1 && (
+                                    <span>{badge.count}</span>
+                                  )}
+                                </span>
+                              );
+                            })}
+                            {cellDisplay.overflowCount > 0 && (
+                              <span
+                                data-testid="calendar-cell-overflow"
+                                className="px-1 rounded text-[9px] font-bold tabular-nums bg-white/15 text-gray-100 leading-tight"
+                              >
+                                +{cellDisplay.overflowCount}
+                              </span>
+                            )}
+                          </span>
+                        )}
+
+                        <span className="flex items-center justify-center gap-0.5 min-h-[6px] mt-0.5">
+                          {hasWeather && effectiveFilter === 'all' && (
                             <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-sky-400" />
                           )}
-                          {hasCommitment && (
+                          {cellDisplay.showCommitmentDot && (
                             <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-amber-400" />
                           )}
-                          {hasEvent && (
+                          {cellDisplay.showWorldEventDot && (
                             <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-violet-400" />
                           )}
                         </span>
@@ -349,103 +732,24 @@ const CalendarModal = ({
         </div>
 
         {/* Selected Day Details Panel */}
-        <section
-          data-testid="calendar-day-detail"
-          className="rounded-2xl border border-fantasy-border/40 bg-fantasy-panel/70 p-4 space-y-3"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-fantasy-border/25 pb-2.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className={`w-7 h-7 rounded-lg grid place-items-center ${selSeasonMeta.badgeClass}`}>
-                <SelSeasonIcon size={15} className={selSeasonMeta.colorClass} aria-hidden="true" />
-              </span>
-              <div>
-                <h3 className="text-sm font-bold text-gray-100">
-                  {formatSeasonDate(selectedDay, t)} · {getCalendarWeekdayLabel(selectedDay, t)}
-                </h3>
-                <p className="text-[11px] text-gray-400 tabular-nums">
-                  {t('calendar.world_day_counter', {
-                    day: selectedDay?.total_day || 1,
-                    defaultValue: `World Day ${selectedDay?.total_day || 1}`,
-                  })}
-                </p>
-              </div>
-              {selectedDay?.is_today && (
-                <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-fantasy-accent/20 text-fantasy-accent border border-fantasy-accent/45">
-                  {t('calendar.today_badge', 'Today')}
-                </span>
-              )}
-            </div>
-
-            {loading && (
-              <span className="text-[11px] text-gray-400">
-                {t('calendar.syncing', 'Syncing almanac...')}
-              </span>
-            )}
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {/* Day Weather Card */}
-            <div className="rounded-xl border border-fantasy-border/30 bg-black/25 p-3 space-y-1.5">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
-                {t('calendar.weather_forecast_badge', 'Forecast')}
-              </div>
-              {selWeather && SelWeatherIcon ? (
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className={`w-7 h-7 rounded-lg grid place-items-center ${selWeatherMeta.badgeClass}`}>
-                      <SelWeatherIcon size={15} className={selWeatherMeta.colorClass} aria-hidden="true" />
-                    </span>
-                    <span className="text-sm font-semibold text-gray-100">
-                      {formatWeatherLabel(selWeather, t)}
-                    </span>
-                  </div>
-                  <span className="text-xs font-semibold text-gray-300 tabular-nums">
-                    {selWeather.temp_min_c != null || selWeather.temp_max_c != null || selWeather.feel_min
-                      ? formatForecastTempRange(selWeather, t)
-                      : formatWeatherTemp(selWeather, t)}
-                  </span>
-                </div>
-              ) : (
-                <p className="text-xs text-gray-400">
-                  {t('calendar.no_weather_far_day', 'Atmospheric outlook extends 7 days ahead from the current date.')}
-                </p>
-              )}
-            </div>
-
-            {/* Commitments & Events */}
-            <div className="rounded-xl border border-fantasy-border/30 bg-black/25 p-3 space-y-2">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
-                {t('calendar.commitments_heading', 'Scheduled Commitments')}
-              </div>
-              {selCommitments.length === 0 && selEvents.length === 0 ? (
-                <p className="text-xs text-gray-400">
-                  {t('calendar.no_commitments', 'No scheduled commitments on this day.')}
-                </p>
-              ) : (
-                <ul className="space-y-1.5 text-xs">
-                  {selCommitments.map((cm, idx) => (
-                    <li key={`cm-${cm.id || cm.commitment_key || idx}`} className="flex items-start gap-2 text-amber-200">
-                      <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-amber-400 mt-1.5 shrink-0" />
-                      <span>
-                        {cm.title || cm.target_entity || cm.commitment_key}
-                        {cm.target_location ? ` · ${cm.target_location}` : ''}
-                      </span>
-                    </li>
-                  ))}
-                  {selEvents.map((ev, idx) => (
-                    <li key={`ev-${ev.event_key || idx}`} className="flex items-start gap-2 text-violet-200">
-                      <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-violet-400 mt-1.5 shrink-0" />
-                      <span>
-                        {ev.title || ev.event_key}
-                        {ev.location_name ? ` · ${ev.location_name}` : ''}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </div>
-        </section>
+        <CalendarDayDetailPanel
+          selectedDay={selectedDay}
+          selWeather={selWeather}
+          selCommitments={selCommitments}
+          selEvents={selEvents}
+          selFestivals={selCellDisplay.festivals}
+          selWindows={selCellDisplay.windows}
+          selBirthdays={selCellDisplay.birthdays}
+          activeConditions={activeConditions}
+          isStasis={isStasis}
+          hasOccultLayer={hasOccultLayer}
+          activeApexContract={activeApexContract}
+          festivalDiscountPct={festivalDiscountPct}
+          clockFormat={clockFormat}
+          loading={loading}
+          lang={uiLang}
+          t={t}
+        />
       </div>
     </AcrylicModal>
   );

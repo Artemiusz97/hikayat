@@ -541,8 +541,12 @@ def check_and_expire_overdue_quests(
                     db.upsert_quest_dossier(session_id, qid, engaged_flag=1, outcome_tier="failure")
                 except Exception:
                     pass
+            is_fest_expired = (
+                str(qid or "").strip().upper().startswith("FEST-")
+                or "festival_bounty:1" in str(q.get("quest_notes") or "").lower()
+            )
             client_npc = q.get("client_npc") or ""
-            if client_npc:
+            if client_npc and not is_fest_expired:
                 try:
                     db.update_relationship_score(session_id, client_npc, delta_score=-5)
                 except Exception:
@@ -552,7 +556,7 @@ def check_and_expire_overdue_quests(
             fac_id = fac_match.group(1).strip() if fac_match else ""
             if not fac_id:
                 fac_id = str(q.get("target_faction") or "").strip()
-            if fac_id:
+            if fac_id and not is_fest_expired:
                 fac_norm = fac_id.lower().replace(" ", "_")
                 fac_spaced = fac_id.lower().replace("_", " ")
                 try:
@@ -566,9 +570,14 @@ def check_and_expire_overdue_quests(
                 except Exception:
                     pass
             expired_quests.append(qid)
-            directives.append(
-                f"[QUEST CONTRACT EXPIRED]: The deadline for '{q.get('title')}' has expired! A rival mercenary company claimed the target. Mild standing penalty applied (-5 affinity/reputation)."
-            )
+            if is_fest_expired:
+                directives.append(
+                    f"[FESTIVAL COMMISSION CONCLUDED]: The aftermath window for '{q.get('title')}' has ended with the festival; the contract closed quietly."
+                )
+            else:
+                directives.append(
+                    f"[QUEST CONTRACT EXPIRED]: The deadline for '{q.get('title')}' has expired! A rival mercenary company claimed the target. Mild standing penalty applied (-5 affinity/reputation)."
+                )
         else:
             # Check if within 24 hours (1440 mins)
             mins_remaining = (d_day - curr_day) * 1440 + (d_min - curr_min)
@@ -639,8 +648,19 @@ def forfeit_side_bounty(
     return res
 
 
+def can_accept_festival_bounty(session_id: int) -> bool:
+    """Checks if session is below the max active festival bounties concurrency cap of 2."""
+    active_fest = [
+        q for q in (db.get_session_quests(session_id, status="Active") or [])
+        if str(q.get("quest_id") or "").upper().startswith("FEST-")
+        or "festival_bounty:1" in str(q.get("quest_notes") or "").lower()
+    ]
+    return len(active_fest) < 2
+
+
 def can_accept_side_bounty(session_id: int, quest: dict | None = None) -> bool:
-    """Checks if session is below the max active side bounties concurrency cap of 3 (exempting mandatory dispatches, rumor leads, loyalty quests, and Spirit Court commissions)."""
+    """Checks if session is below the max active side bounties concurrency cap of 3 (exempting mandatory dispatches, rumor leads, loyalty quests, Spirit Court commissions, festival bounties, and seasonal Apex contracts)."""
+    from mechanics.narrative.quests.festival_bounties import is_seasonal_apex_contract
     from mechanics.narrative.quests.spirit_court_bounties import (
         can_accept_spirit_court_commission,
         is_spirit_court_quest,
@@ -650,8 +670,12 @@ def can_accept_side_bounty(session_id: int, quest: dict | None = None) -> bool:
         if is_spirit_court_quest(quest):
             allowed, _ = can_accept_spirit_court_commission(session_id, quest)
             return allowed
+        if is_seasonal_apex_contract(quest):
+            return True
         q_notes = str(quest.get("quest_notes") or "")
         q_id = str(quest.get("quest_id") or "").upper()
+        if q_id.startswith("FEST-") or "festival_bounty:1" in q_notes.lower():
+            return can_accept_festival_bounty(session_id)
         if q_id.startswith("MAND-") or "mandatory_daily:1" in q_notes:
             return True
         if q_id.startswith("RMR-") or "rumor_investigation:1" in q_notes:
@@ -664,6 +688,9 @@ def can_accept_side_bounty(session_id: int, quest: dict | None = None) -> bool:
         q for q in (db.get_session_quests(session_id, status="Active") or [])
         if not q.get("is_story_quest")
         and not is_spirit_court_quest(q)
+        and not is_seasonal_apex_contract(q)
+        and not str(q.get("quest_id") or "").upper().startswith("FEST-")
+        and "festival_bounty:1" not in str(q.get("quest_notes") or "").lower()
         and not str(q.get("quest_id") or "").upper().startswith("MAND-")
         and "mandatory_daily:1" not in str(q.get("quest_notes") or "")
         and not str(q.get("quest_id") or "").upper().startswith("RMR-")

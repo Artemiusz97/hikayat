@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import re
+from typing import Optional
 
 import db
 from content import scenario_data
@@ -506,7 +507,46 @@ def get_quest_type_icon(quest_type: str) -> str:
     return "📜"
 
 
-def get_archetypes_for_scenario(scenario: str = None) -> list[str]:
+_EXTRA_BOUNTY_KEY_ALIASES: dict[str, str] = {
+    "resource scavenge": "gathering",
+    "resource run": "resource_run",
+    "perimeter patrol": "sealing",
+    "bounty hunting": "monster_hunting",
+    "off-campus errand": "escort",
+    "toxic zone scavenge": "toxic_zone_scavenge",
+    "radiation run": "radiation_run",
+    "rogue ai containment": "rogue_ai_containment",
+    "urban legend dare": "urban_legend_dare",
+    "gossip control": "gossip_control",
+    "club showdown": "club_showdown",
+    "arcane ritual": "arcane_ritual",
+    "monster hunting": "monster_hunting",
+    "beast taming": "beast_taming",
+}
+
+
+def resolve_bounty_archetype_key(label_or_key: str) -> str:
+    """Map display labels or raw archetype names to canonical snake_case seasonal_mechanics keys."""
+    raw = str(label_or_key or "").strip()
+    if not raw:
+        return ""
+    low = raw.lower()
+    for entry in ANOMALOUS_BOUNTY_ARCHETYPES:
+        lbl = str(entry.get("label") or "").strip().lower()
+        key = str(entry.get("key") or "").strip().lower()
+        if low == lbl or low == key:
+            return key
+    if low in _EXTRA_BOUNTY_KEY_ALIASES:
+        return _EXTRA_BOUNTY_KEY_ALIASES[low]
+    return re.sub(r"[\s\-/]+", "_", low).strip("_")
+
+
+def get_archetypes_for_scenario(
+    scenario: str = None,
+    *,
+    season: Optional[str] = None,
+    weather_archetype: Optional[str] = None,
+) -> list[str]:
     """Returns ONLY the relevant archetypes for the active session scenario, prioritized."""
     from content.scenario_data import has_tag, is_anomalous_incursions_scenario
     from mechanics.world.locations.seeds import is_school_scenario
@@ -549,6 +589,18 @@ def get_archetypes_for_scenario(scenario: str = None) -> list[str]:
         if a not in seen:
             seen.add(a)
             result.append(a)
+    if season:
+        from mechanics.world.calendar import compute_bounty_seasonal_weight
+
+        w_arch = str(weather_archetype or "clear").strip().lower() or "clear"
+        result.sort(
+            key=lambda a: compute_bounty_seasonal_weight(
+                resolve_bounty_archetype_key(a),
+                season=str(season),
+                weather_archetype=w_arch,
+            ),
+            reverse=True,
+        )
     return result
 
 
@@ -586,9 +638,14 @@ BOUNTY_BOARD_SCHEMA = """{
 }"""
 
 
-def build_bounty_system_prompt(scenario: str = None) -> str:
+def build_bounty_system_prompt(
+    scenario: str = None,
+    *,
+    season: Optional[str] = None,
+    weather_archetype: Optional[str] = None,
+) -> str:
     """Dynamically constructs a focused system prompt containing ONLY scenario-appropriate archetypes."""
-    archetypes = get_archetypes_for_scenario(scenario)
+    archetypes = get_archetypes_for_scenario(scenario, season=season, weather_archetype=weather_archetype)
     archetypes_str = ", ".join(archetypes)
     return (
         f"Generate 3 distinct bounty board postings tailored specifically to the given scenario and location.\n"

@@ -15,7 +15,7 @@ import hashlib
 import json
 import logging
 import random
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from content.data_paths import (
     ANOMALY_PROCEDURAL_POOLS_PATH as _PROCEDURAL_POOLS_PATH,
@@ -366,6 +366,60 @@ def _entry_matches_forced_constraints(
     return True
 
 
+def _resolve_session_season_weather_festivals(
+    session_id: Optional[int],
+    *,
+    season: Optional[str] = None,
+    weather_archetype: Optional[str] = None,
+    active_festival_ids: Optional[Sequence[str]] = None,
+) -> Tuple[Optional[str], str, Tuple[str, ...]]:
+    """Resolve optional seasonal spawn weights from explicit inputs or active session state."""
+    if season is not None and str(season).strip():
+        from mechanics.world.calendar import normalize_season_key
+
+        eff_w = str(weather_archetype or "clear").strip().lower() or "clear"
+        eff_f = tuple(str(f).strip() for f in (active_festival_ids or ()) if str(f).strip())
+        return normalize_season_key(season), eff_w, eff_f
+
+    if not session_id:
+        return None, "clear", ()
+
+    try:
+        sess = db.get_session_meta(int(session_id)) or db.get_session(int(session_id))
+        if not isinstance(sess, dict) or not sess:
+            return None, "clear", ()
+        from mechanics.system.calendar_context import resolve_session_festival_context
+        from mechanics.world.calendar import normalize_season_length, resolve_current_weather
+
+        f_ctx = resolve_session_festival_context(int(session_id), session=sess, include_birthdays=False)
+        if f_ctx.get("is_temporal_stasis"):
+            return None, "clear", ()
+        cal_date = f_ctx.get("calendar_date") or {}
+        eff_season = str(cal_date.get("season") or "spring").strip().lower()
+        bundle = f_ctx.get("festival_bundle") or {}
+        eff_fests = tuple(
+            str(ev["id"]).strip()
+            for ev in (bundle.get("all_events") or ())
+            if isinstance(ev, dict) and ev.get("id") and not ev.get("is_masked_omen")
+        )
+        eff_w = weather_archetype
+        if not eff_w:
+            w_res = resolve_current_weather(
+                int(session_id),
+                int(sess.get("current_day") or 1),
+                int(480 if sess.get("current_minute") is None else sess.get("current_minute")),
+                season_length=normalize_season_length(sess.get("season_length")),
+                calendar_state=sess.get("calendar_state") or sess.get("calendar_state_json"),
+                scenario_key=str(sess.get("scenario") or "anomalous_incursions"),
+            )
+            eff_w = str(((w_res.get("active") if isinstance(w_res.get("active"), dict) else {}) or {}).get("archetype") or "clear")
+        return eff_season, str(eff_w or "clear").strip().lower(), eff_fests
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        return None, "clear", ()
+
+
 def select_canonical_folklore_entry(
     rng: random.Random,
     *,
@@ -385,6 +439,9 @@ def select_canonical_folklore_entry(
     force_physicality: Optional[str] = None,
     force_element: Optional[str] = None,
     sapient_weight_mult: float = 1.0,
+    season: Optional[str] = None,
+    weather_archetype: Optional[str] = None,
+    active_festival_ids: Optional[Sequence[str]] = None,
 ) -> Optional[Dict[str, Any]]:
     """
     Hybrid router for Track B (Canonical Folklore Codex):
@@ -444,6 +501,26 @@ def select_canonical_folklore_entry(
 
     pool = biome_time_pool if (biome_time_pool and rng.random() < 0.80) else strict_candidates
 
+    eff_season, eff_weather_arch, eff_fests = _resolve_session_season_weather_festivals(
+        session_id,
+        season=season,
+        weather_archetype=weather_archetype,
+        active_festival_ids=active_festival_ids,
+    )
+    seasonal_weight_by_cid: Dict[str, float] = {}
+    if eff_season:
+        from mechanics.world.calendar import weight_folklore_codex_candidates
+
+        for ranked_entry, s_w in weight_folklore_codex_candidates(
+            pool,
+            season=eff_season,
+            weather_archetype=eff_weather_arch,
+            active_festival_ids=eff_fests,
+        ):
+            r_cid = str(ranked_entry.get("codex_id") or "")
+            if r_cid:
+                seasonal_weight_by_cid[r_cid] = float(s_w or 1.0)
+
     weights: List[float] = []
     for e in pool:
         w = 1.0
@@ -458,6 +535,8 @@ def select_canonical_folklore_entry(
             w *= 2.5
         if sapient_weight_mult != 1.0 and str(e.get("sapience") or "").lower() == "sapient":
             w *= float(sapient_weight_mult or 1.0)
+        if cid and cid in seasonal_weight_by_cid:
+            w *= seasonal_weight_by_cid[cid]
         weights.append(w)
 
     chosen = rng.choices(pool, weights=weights, k=1)[0]

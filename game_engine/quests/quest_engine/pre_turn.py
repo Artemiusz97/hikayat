@@ -155,7 +155,12 @@ def _resolve_pre_turn_quests_impl(
     # Fast-forward time if wait action selected
     if act_approach in ("wait_for_window", "wait_until_morning") and act_wait_minutes > 0 and session_id:
         try:
-            from mechanics.system.time_engine import advance_time, format_clock, get_time_of_day_phase
+            from mechanics.system.time_engine import (
+                advance_time,
+                format_clock,
+                get_time_of_day_phase,
+                resolve_session_season_key,
+            )
             time_adv = advance_time(session_id, delta_minutes=act_wait_minutes, party_uids=party_uids)
             new_day = time_adv.get("new_day", 1)
             new_min = time_adv.get("new_minute", 480)
@@ -163,7 +168,9 @@ def _resolve_pre_turn_quests_impl(
                 session["current_day"] = new_day
                 session["current_minute"] = new_min
             clock_str = format_clock(new_min)
-            phase_name, emoji, _ = get_time_of_day_phase(new_min)
+            phase_name, emoji, _ = get_time_of_day_phase(
+                new_min, season=resolve_session_season_key(session if isinstance(session, dict) else None, new_day)
+            )
             directives.append(f"⏳ Time passed: waited {act_wait_minutes} minutes ({clock_str}, {phase_name} {emoji}).")
         except Exception as e:
             logger.warning("Failed to advance time for wait action: %s", e)

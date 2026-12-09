@@ -10,10 +10,12 @@ import {
   formatSeasonDate,
   formatWeatherLabel,
   formatWeatherTemp,
+  getComfortBadgeMeta,
   getSeasonMeta,
   getWeatherIconMeta,
-  isSessionTemporalStasis,
   resolveClientCalendarDate,
+  resolveTodayCalendarHighlights,
+  resolveWeatherComfortState,
 } from '../utils/calendarFormat';
 
 const GameTopLeftControls = ({
@@ -37,14 +39,25 @@ const GameTopLeftControls = ({
   onOpenCalendar = null,
   onOpenWeather = null,
 }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
 
   const calendarDate = resolveClientCalendarDate(session);
   const seasonMeta = getSeasonMeta(calendarDate.season);
   const SeasonIcon = seasonMeta.Icon;
   const seasonDateFull = formatSeasonDate(calendarDate, t);
   const seasonDateShort = formatSeasonDate(calendarDate, t, { short: true });
-  const isStasis = isSessionTemporalStasis(session);
+  const uiLang = i18n?.language || 'en';
+  const {
+    isStasis,
+    hasActiveFestival,
+    hasActiveOccult,
+    festivalTitleJoined,
+  } = resolveTodayCalendarHighlights(session, { lang: uiLang, t });
+  const festivalHintSuffix = festivalTitleJoined
+    ? ` • ${festivalTitleJoined}`
+    : hasActiveFestival
+      ? ` • ${t('calendar.festival_active_pill', 'Festival Today')}`
+      : '';
 
   const activeWeather = session?.weather?.active || {
     archetype: 'clear',
@@ -55,6 +68,26 @@ const GameTopLeftControls = ({
   const weatherFull = formatWeatherLabel(activeWeather, t);
   const weatherShort = formatWeatherLabel(activeWeather, t, { short: true });
   const weatherTemp = formatWeatherTemp(activeWeather, t);
+  const weatherComfort = resolveWeatherComfortState(session);
+  const comfortMeta = weatherComfort
+    ? getComfortBadgeMeta(weatherComfort.comfort_state, t)
+    : null;
+  const showExposureDot = Boolean(!isStasis && weatherComfort?.exposure_warning);
+  const comfortTooltipDetail =
+    !isStasis && weatherComfort && comfortMeta
+      ? [
+          comfortMeta.label,
+          weatherComfort.protection_sources?.length
+            ? t('character.comfort_protected_hint', {
+                sources: weatherComfort.protection_sources.join(', '),
+                defaultValue: `Protected by: ${weatherComfort.protection_sources.join(', ')}`,
+              })
+            : weatherComfort.prose_summary || '',
+        ]
+          .filter(Boolean)
+          .join(' — ')
+      : '';
+  const weatherTooltipSuffix = comfortTooltipDetail ? ` • ${comfortTooltipDetail}` : '';
 
   const currentDay = Number(session?.current_day || 1);
   const currentMinute =
@@ -228,12 +261,18 @@ const GameTopLeftControls = ({
         aria-label={
           isStasis
             ? `${seasonDateFull} — ${t('calendar.stasis_pill_hint', 'Temporal Stasis')} — ${t('calendar.open_calendar', 'Open Almanac & Calendar')}`
-            : `${seasonDateFull} (${dayCountLabel}) — ${t('calendar.open_calendar', 'Open Almanac & Calendar')}`
+            : `${seasonDateFull} (${dayCountLabel})${festivalHintSuffix} — ${t('calendar.open_calendar', 'Open Almanac & Calendar')}`
         }
-        title={`${seasonDateFull} (${dayCountLabel})${isStasis ? ` • ${t('calendar.stasis_pill_hint', 'Temporal Stasis')}` : ''} — ${t('calendar.open_calendar', 'Open Almanac & Calendar')}`}
-        className={`hk-acrylic-pill min-h-10 h-auto ${
+        title={`${seasonDateFull} (${dayCountLabel})${festivalHintSuffix}${isStasis ? ` • ${t('calendar.stasis_pill_hint', 'Temporal Stasis')}` : ''} — ${t('calendar.open_calendar', 'Open Almanac & Calendar')}`}
+        className={`hk-acrylic-pill min-h-10 h-auto relative ${
           compact ? 'px-2.5 py-1.5 gap-1.5' : 'px-3.5 py-1.5 gap-2'
-        } inline-flex items-center shrink-0 hover:text-fantasy-accent`}
+        } inline-flex items-center shrink-0 hover:text-fantasy-accent ${
+          hasActiveFestival
+            ? hasActiveOccult
+              ? 'border-violet-400/45'
+              : 'border-amber-400/45'
+            : ''
+        }`}
       >
         <span
           aria-hidden="true"
@@ -264,15 +303,26 @@ const GameTopLeftControls = ({
             </span>
           )}
         </span>
+        {hasActiveFestival && (
+          <span
+            data-testid="hud-calendar-festival-indicator"
+            aria-hidden="true"
+            className={`absolute top-1 right-1 w-2 h-2 rounded-full animate-pulse ${
+              hasActiveOccult
+                ? 'bg-violet-400 shadow-[0_0_8px_rgba(167,139,250,0.85)]'
+                : 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.85)]'
+            }`}
+          />
+        )}
       </MotionButton>
 
       <MotionButton
         type="button"
         onClick={onOpenWeather}
         data-testid="hud-weather-pill"
-        aria-label={`${weatherFull}${weatherTemp ? `, ${weatherTemp}` : ''} — ${t('weather.open_weather', 'Open Weather Forecast')}`}
-        title={`${weatherFull}${weatherTemp ? ` • ${weatherTemp}` : ''} — ${t('weather.open_weather', 'Open Weather Forecast')}`}
-        className={`hk-acrylic-pill min-h-10 h-auto ${
+        aria-label={`${weatherFull}${weatherTemp ? `, ${weatherTemp}` : ''}${weatherTooltipSuffix} — ${t('weather.open_weather', 'Open Weather Forecast')}`}
+        title={`${weatherFull}${weatherTemp ? ` • ${weatherTemp}` : ''}${weatherTooltipSuffix} — ${t('weather.open_weather', 'Open Weather Forecast')}`}
+        className={`hk-acrylic-pill min-h-10 h-auto relative ${
           compact ? 'px-2.5 py-1.5 gap-1.5' : 'px-3.5 py-1.5 gap-2'
         } inline-flex items-center shrink-0 hover:text-fantasy-accent`}
       >
@@ -290,6 +340,7 @@ const GameTopLeftControls = ({
           />
         </span>
         <span
+          data-testid="hud-weather-pill-text"
           className={`inline-flex items-center ${
             compact ? 'gap-1 text-[11px]' : 'gap-1.5 text-xs'
           } font-semibold text-gray-100 whitespace-nowrap`}
@@ -302,6 +353,26 @@ const GameTopLeftControls = ({
             </>
           )}
         </span>
+        {showExposureDot && comfortMeta && (
+          <>
+            <span
+              data-testid="hud-weather-exposure-dot"
+              aria-hidden="true"
+              className={`absolute top-1 right-1 w-2 h-2 rounded-full ${
+                weatherComfort.comfort_state === 'soaked' ||
+                weatherComfort.comfort_state === 'chilled'
+                  ? 'bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.85)]'
+                  : 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.85)]'
+              }`}
+            />
+            <span className="sr-only">
+              {t('weather.exposure_dot_sr', {
+                state: comfortMeta.label,
+                defaultValue: `Weather comfort notice: ${comfortMeta.label}`,
+              })}
+            </span>
+          </>
+        )}
       </MotionButton>
 
       {wsStatus === 'reconnecting' && (

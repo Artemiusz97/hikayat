@@ -222,8 +222,8 @@ def _get_folklore_spirit_merchant_stores(location_str: str) -> list[dict]:
     return hits
 
 
-def get_available_merchant_types_for_location(location_str: str, scen_key: str = None) -> list[dict]:
-    """Returns a list of available specialist merchant stores for the current location."""
+def _collect_base_merchant_types_for_location(location_str: str, scen_key: str = None) -> list[dict]:
+    """Compute specialist merchant stores for the current location before optional pop-up stalls."""
     from mechanics.economy.merchant import MERCHANT_ARCHETYPES
     from content.scenario_data import has_school_campus_mechanics, is_anomalous_incursions_scenario, is_nsfw_scenario
 
@@ -422,6 +422,36 @@ def get_available_merchant_types_for_location(location_str: str, scen_key: str =
         return stores
 
     return [{"type": "general_merchant", **MERCHANT_ARCHETYPES["general_merchant"]}]
+
+
+def _with_optional_festival_stall(
+    stores: list[dict],
+    location_str: str,
+    include_festival_stall: bool,
+) -> list[dict]:
+    result = list(stores)
+    if not include_festival_stall:
+        return result
+    from mechanics.economy.merchant import MERCHANT_ARCHETYPES, is_private_merchant_location
+
+    if (
+        not is_private_merchant_location(location_str)
+        and "festival_stall" in MERCHANT_ARCHETYPES
+        and not any(isinstance(s, dict) and s.get("type") == "festival_stall" for s in result)
+    ):
+        result.append({"type": "festival_stall", **MERCHANT_ARCHETYPES["festival_stall"]})
+    return result
+
+
+def get_available_merchant_types_for_location(
+    location_str: str,
+    scen_key: str = None,
+    *,
+    include_festival_stall: bool = False,
+) -> list[dict]:
+    """Return available specialist merchant stores (optionally including pop-up `festival_stall`)."""
+    stores = _collect_base_merchant_types_for_location(location_str, scen_key=scen_key)
+    return _with_optional_festival_stall(stores, location_str, include_festival_stall)
 
 
 def location_has_merchant_shop(location_str: str, scen_key: str = None) -> bool:

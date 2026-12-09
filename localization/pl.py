@@ -305,3 +305,28 @@ PHONE_DEVICE_NAMES = {
     "telegraph_pad": "Panel telegraficzny",
     "arcane_slate": "Tabliczka Arkanów",
 }
+
+SEASONAL_UI_LABELS = {
+    "intensity_cozy": "Przytulny",
+    "intensity_balanced": "Zbalansowany",
+    "intensity_harsh": "Surowy",
+    "comfort_sheltered": "Pod dachem",
+    "comfort_cozy": "Przytulnie",
+    "comfort_crisp": "Rześko",
+    "comfort_mild": "Łagodnie",
+    "comfort_soaked": "Przemoczony",
+    "comfort_chilled": "Wychłodzony",
+    "comfort_overheated": "Przegrzany",
+    "comfort_exposed": "Narażony",
+    "festival_stall": "Stoisko sezonowe i festiwalowe",
+    "festival_limited": "Edycja festiwalowa",
+    "seasonal_essential": "Sezonowe",
+    "spirit_bazaar": "Bazar Duchów",
+    "festival_attire": "Strój festiwalowy",
+    "apex_contract_active": "Aktywny sezonowy Kontrakt Alfa",
+    "folklore_surge": "Przypływ anomalii folkloru",
+    "omikuji_blessing": "Błogosławieństwo Omikuji",
+    "omikuji_misfortune": "Pech Omikuji",
+    "festival_stall_keeper": "Sprzedawca sezonowy",
+    "festival_stall_open_msg": "Sezonowe stoiska festiwalowe są otwarte na placu.",
+}

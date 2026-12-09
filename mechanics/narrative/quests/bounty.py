@@ -15,6 +15,7 @@ from . import bounty_catalog as _bounty_catalog_mod
 from . import bounty_factions as _bounty_factions_mod
 from . import bounty_lifecycle as _bounty_lifecycle_mod
 from . import bounty_scoping as _bounty_scoping_mod
+from . import festival_bounties as _festival_bounties_mod
 from .bounty_board import (
     _build_school_club_fallback_bounties,
     generate_bounty_board,
@@ -34,6 +35,7 @@ from .bounty_catalog import (
     get_quest_type_icon,
     get_scenario_archetype_prompt_note,
     log,
+    resolve_bounty_archetype_key,
     resolve_or_seed_bounty_client,
 )
 from .bounty_factions import (
@@ -70,6 +72,14 @@ from .bounty_scoping import (
     cleanup_stale_adult_school_bounties,
     is_school_bounty_quest,
 )
+from .festival_bounties import (
+    extract_apex_quest_metadata,
+    is_festival_bounty_quest,
+    is_seasonal_apex_contract,
+    record_seasonal_apex_completion_and_grant_trophy,
+    sync_festival_bounties_for_session,
+    sync_seasonal_apex_contract_for_session,
+)
 from content.module_proxy import install_submodule_proxy as _install_submodule_proxy
 
 _SUBMODULES = (
@@ -78,6 +88,7 @@ _SUBMODULES = (
     _bounty_board_mod,
     _bounty_factions_mod,
     _bounty_lifecycle_mod,
+    _festival_bounties_mod,
 )
 _SUBMODULE_NAMES = frozenset(
     {
@@ -86,6 +97,7 @@ _SUBMODULE_NAMES = frozenset(
         "bounty_board",
         "bounty_factions",
         "bounty_lifecycle",
+        "festival_bounties",
     }
 )
 
@@ -130,6 +142,7 @@ __all__ = [
     "db",
     "dispatch_anomalous_mandatory_daily_bounty",
     "evaluate_anomalous_bounty_eligibility",
+    "extract_apex_quest_metadata",
     "generate_bounty_board",
     "generate_faction_bounty_board",
     "get_archetypes_for_scenario",
@@ -137,13 +150,19 @@ __all__ = [
     "get_faction_rep_reward_from_quest",
     "get_quest_type_icon",
     "get_scenario_archetype_prompt_note",
+    "is_festival_bounty_quest",
     "is_safe_sanctuary_location",
     "is_school_bounty_quest",
+    "is_seasonal_apex_contract",
     "log",
     "parse_anomalous_quest_board_source",
+    "record_seasonal_apex_completion_and_grant_trophy",
     "replenish_daily_bounties_deterministic",
+    "resolve_bounty_archetype_key",
     "resolve_or_seed_bounty_client",
     "scenario_data",
     "seed_contact_commission_if_eligible",
     "should_confiscate_anomalous_combat_loot",
+    "sync_festival_bounties_for_session",
+    "sync_seasonal_apex_contract_for_session",
 ]

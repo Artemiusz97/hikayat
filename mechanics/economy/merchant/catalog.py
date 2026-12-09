@@ -4,7 +4,9 @@ Belongs here: archetype definitions, Lantern-Tide helpers, store keys, and catal
 """
 from __future__ import annotations
 
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
+
+import localization
 
 
 def merchant_prompt_note(triggered: bool = False, scen_key: str = None) -> str:
@@ -173,6 +175,14 @@ MERCHANT_ARCHETYPES: dict[str, dict] = {
         "instruction": "Generate vibrant night market street food (yakitori skewers, takoyaki, taiyaki, candied strawberries, ramune) alongside artisanal bazaar charms, hairpins, and trinkets.",
         "allowed_types": ["Food", "Consumable", "Gift", "Accessory"],
         "tier_focus": [3, 2, 2, 1],
+    },
+    "festival_stall": {
+        "title": "Seasonal & Festival Stall",
+        "emoji": "🏮",
+        "intro_template": "Lanterns sway above wooden crates of seasonal essentials, warm street treats, lucky charms, and limited festival keepsakes!",
+        "instruction": "Stock seasonal essentials, festival keepsakes, festive attire, lucky slips, and seasonal confections.",
+        "allowed_types": ["Consumable", "Food", "Gift", "Clothing", "Accessory", "Item"],
+        "tier_focus": [3, 2, 2],
     },
     "nightclub_merchant": {
         "title": "Neon Pulse VIP Lounge Bar",
@@ -392,12 +402,21 @@ def get_store_key(
     return f"{location or 'local'}:{merchant_type}:{name}"
 
 
-def should_restock_merchant(catalogue: dict | None, current_day: int, current_minute: int) -> bool:
+def should_restock_merchant(
+    catalogue: dict | None,
+    current_day: int,
+    current_minute: int,
+    *,
+    festival_shop_sig: str = "",
+) -> bool:
     """Determine if a merchant's inventory should be restocked/regenerated.
-    Restocks at the start of a new in-game day (current_day > restock_day)
-    or when 24 in-game hours (1440 minutes) have passed since the last restock.
+    Restocks on missing/empty stock, signature mismatch (festival/season change or cache bust),
+    new in-game day (`current_day > restock_day`), 24h elapsed, or clock rollback.
     """
     if not catalogue or "stock" not in catalogue or not catalogue.get("stock"):
+        return True
+
+    if festival_shop_sig and str(catalogue.get("festival_shop_sig") or "") != str(festival_shop_sig):
         return True
 
     last_day = int(catalogue.get("restock_day", 0))
@@ -427,7 +446,9 @@ def get_or_create_merchant_catalogue(
     merchant: dict,
     store_key: str,
     current_day: int,
-    current_minute: int
+    current_minute: int,
+    *,
+    festival_shop_sig: str = "",
 ) -> tuple[dict | None, bool]:
     """Retrieve existing catalogue if still valid, or return (None, True) if it needs restocking."""
     catalogues = merchant.setdefault("catalogues", {})
@@ -436,7 +457,12 @@ def get_or_create_merchant_catalogue(
         merchant["catalogues"] = catalogues
 
     existing = catalogues.get(store_key)
-    if existing and not should_restock_merchant(existing, current_day, current_minute):
+    if existing and not should_restock_merchant(
+        existing,
+        current_day,
+        current_minute,
+        festival_shop_sig=festival_shop_sig,
+    ):
         return existing, False
     return None, True
 
@@ -446,7 +472,9 @@ def update_merchant_catalogue(
     store_key: str,
     shop_data: dict,
     current_day: int,
-    current_minute: int
+    current_minute: int,
+    *,
+    festival_shop_sig: str = "",
 ) -> dict:
     """Store fresh shop stock and reset daily haggle/discount counters."""
     catalogues = merchant.setdefault("catalogues", {})
@@ -454,15 +482,69 @@ def update_merchant_catalogue(
         catalogues = {}
         merchant["catalogues"] = catalogues
 
+    eff_sig = str(festival_shop_sig or shop_data.get("festival_shop_sig") or "")
     cat_entry = {
         "store_key": store_key,
         "restock_day": current_day,
         "restock_minute": current_minute,
+        "festival_shop_sig": eff_sig,
         "intro_narrative": shop_data.get("intro_narrative", ""),
         "stock": shop_data.get("stock", []),
         "rumors": shop_data.get("rumors", []),
         "haggle_attempts": 0,
         "discount_pct": shop_data.get("faction_discount_pct", shop_data.get("discount_pct", 0)),
+        "is_festival_discounted_shop": bool(shop_data.get("is_festival_discounted_shop")),
+        "festival_discount_multiplier": float(shop_data.get("festival_discount_multiplier") or 1.0),
+        "is_friend_discounted_shop": bool(shop_data.get("is_friend_discounted_shop")),
+        "friend_clerk_multiplier": float(shop_data.get("friend_clerk_multiplier") or 1.0),
+        "unbaked_pricing": bool(shop_data.get("unbaked_pricing")),
     }
     catalogues[store_key] = cat_entry
     return cat_entry
+
+
+PRIVATE_MERCHANT_LOCATION_KEYWORDS: tuple[str, ...] = (
+    "bedroom",
+    "bathroom",
+    "residence",
+    "home",
+    "dorm",
+    "classroom",
+)
+
+
+def is_private_merchant_location(location_str: str) -> bool:
+    """Return True when a location denotes a private interior where pop-up festival stalls cannot operate."""
+    loc_low = str(location_str or "").lower()
+    return any(k in loc_low for k in PRIVATE_MERCHANT_LOCATION_KEYWORDS)
+
+
+def evaluate_festival_stall_availability(
+    location_str: str,
+    lang: str = "en",
+    *,
+    facility_node_id: str = "",
+) -> dict[str, Any] | None:
+    """Return canonical festival_stall availability metadata for non-private locations, else None."""
+    if is_private_merchant_location(location_str):
+        return None
+    return {
+        "available": True,
+        "reason": "festival_stall",
+        "reason_message": localization.get_seasonal_ui_label("festival_stall_open_msg", lang),
+        "staff_npc": {"name": localization.get_seasonal_ui_label("festival_stall_keeper", lang)},
+        "facility_node_id": str(facility_node_id or ""),
+    }
+
+
+def build_festival_stall_store_entry(location_str: str) -> dict[str, Any] | None:
+    """Return canonical merchant-tab entry for `festival_stall` in non-private locations."""
+    if is_private_merchant_location(location_str) or "festival_stall" not in MERCHANT_ARCHETYPES:
+        return None
+    fs_arch = MERCHANT_ARCHETYPES["festival_stall"]
+    return {
+        "type": "festival_stall",
+        "title": fs_arch.get("title", "Seasonal & Festival Stall"),
+        "emoji": fs_arch.get("emoji", "🏮"),
+        "description": fs_arch.get("intro_template", ""),
+    }

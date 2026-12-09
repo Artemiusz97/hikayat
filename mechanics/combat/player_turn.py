@@ -14,7 +14,8 @@ from typing import Any, Dict, Tuple
 import db
 from mechanics.combat.awakened_resonance import (
     apply_stability_and_break, compute_stability_shred,
-    ensure_autonomous_construct, get_starting_encounter_pips, update_encounter_pips,
+    ensure_autonomous_construct, get_seasonal_weather_shred_mult,
+    get_starting_encounter_pips, update_encounter_pips,
 )
 from mechanics.combat.enemies import get_enemy_armor_profile, get_enemy_weapon_profile
 from mechanics.items.equipment import parse_equipment_metadata
@@ -28,7 +29,7 @@ from mechanics.stealth import is_actor_combat_vanished, is_actor_hidden, set_act
 from mechanics.system.skill_check import resolve_check
 
 from .ally_turn import resolve_extra_player_actions
-from .formulas import calculate_tactical_damage, try_inflict_status
+from .formulas import calculate_tactical_damage, is_combat_target_wet, try_inflict_status
 from .player_spells import apply_status_with_boss_surge, resolve_player_spell_action
 from .reconcile import _enemy_has_unsealed_tether
 from .status_effects import apply_status_effect, get_status_stat_modifiers, normalize_status_effect
@@ -118,6 +119,7 @@ def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:
                 player_attrs["elemental_amp"] = dict(anom_passives["elemental_amp"])
         except Exception:
             anom_passives = {}
+    seasonal_cmods = ctx.get("seasonal_combat_modifiers") or {}
     if is_anom_combat and isinstance(session, dict):
         try:
             from mechanics.world.anomalies.sites.domain_rules import (
@@ -134,11 +136,21 @@ def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:
                     is_retry=True,
                 )
             if isinstance(domain_res_p, dict) and domain_res_p.get("active"):
-                apply_domain_modifiers_to_combat_attrs(player_attrs, domain_res_p)
+                apply_domain_modifiers_to_combat_attrs(
+                    player_attrs,
+                    domain_res_p,
+                    include_ambient_element_amp=not bool(seasonal_cmods.get("absorbs_site_ambient_amps")),
+                )
         except Exception:
             pass
 
     action = actions[0] if actions else {"choice_type": "MELEE_ATTACK", "label": "Attack"}
+    ranged_per_delta = int(seasonal_cmods.get("ranged_per_delta") or 0) if isinstance(seasonal_cmods, dict) else 0
+    if ranged_per_delta < 0 and (
+        str(action.get("attack_type") or "").lower() == "ranged"
+        or "ranged" in [str(x).lower() for x in (player_weapon.get("attack_types") or ())]
+    ):
+        player_attrs["acc"] = max(10, int(player_attrs.get("acc", 66)) + ranged_per_delta * 4)
     is_hidden_now = bool(is_actor_hidden(session, acting_user_id) or action.get("is_stealth") or action.get("stance") == "stealth")
     is_vanished = bool(
         is_actor_combat_vanished(session, acting_user_id)
@@ -206,7 +218,20 @@ def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:
             return 0, "physical"
         norm_atk_a = normalize_anomalous_attribute(atk_attr, fallback=p_attr)
         cat_bonus = 0.25 if any("harmony" in normalize_status_effect(s)["name"].lower() for s in acting_char_data.get("status_effects", [])) else 0.0
-        shred_val = compute_stability_shred(base_shred, norm_atk_a, p_arch, p_attr, m_obj, catalyst_bonus=cat_bonus)
+        w_shred_mult = get_seasonal_weather_shred_mult(
+            norm_atk_a,
+            seasonal_cmods,
+            target_is_wet=is_combat_target_wet(m_obj, ctx),
+        )
+        shred_val = compute_stability_shred(
+            base_shred,
+            norm_atk_a,
+            p_arch,
+            p_attr,
+            m_obj,
+            catalyst_bonus=cat_bonus,
+            weather_shred_mult=w_shred_mult,
+        )
         if not m_obj.get("is_breached") and int(m_obj.get("max_stability", 0) or 0) > 0:
             if int(m_obj.get("stability", 100)) - shred_val <= 0:
                 m_obj["_will_breach_this_hit"] = True
@@ -753,6 +778,8 @@ def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:
                     tier="success",
                     attacker_level=acting_char_data.get("level", 1),
                     defender_max_hp=target_enemy.get("max_hp", 100),
+                    seasonal_combat_mods=seasonal_cmods,
+                    target_is_wet=is_combat_target_wet(target_enemy, ctx),
                 )
                 mult = 1.60 if tier == "crit_success" else 1.15
                 cs_dmg = max(6, int(round(tactical_res["damage"] * mult)))
@@ -790,6 +817,8 @@ def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:
                 defender_max_hp=target_enemy.get("max_hp", 100),
                 attack_type=attack_type,
                 stance=action_stance,
+                seasonal_combat_mods=seasonal_cmods,
+                target_is_wet=is_combat_target_wet(target_enemy, ctx),
             )
             m_dmg = tactical_res["damage"]
             if tactical_res["blocked"]:

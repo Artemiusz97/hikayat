@@ -31,6 +31,12 @@ _CONCEALING_GARMENT_TOKENS: tuple[str, ...] = (
     "domino",
     "face_scarf",
     "bandana_mask",
+    "kitsune mask",
+    "masquerade mask",
+    "festival mask",
+    "oni mask",
+    "fox mask",
+    "carnival mask",
 )
 _REMOVED_GARMENT_PREFIXES: tuple[str, ...] = ("removed", "none (", "stripped")
 _CONCEALABLE_EQUIP_SLOTS: frozenset[str] = frozenset({
@@ -546,6 +552,45 @@ def tick_epistemic_boundary_propagation(
             else:
                 db.upsert_epistemic_fact(sid, fkey, decay_day_last_ticked=cur_day, turn=t_num, conn=conn)
 
+    # Resolve calendar crowd/storm hop cap outside temporal stasis
+    hop_cap = 4
+    try:
+        from mechanics.system.calendar_context import _detect_session_stasis, resolve_session_festival_context
+        from mechanics.world.calendar import SPIRIT_REALM_ID, normalize_season_length, resolve_current_weather
+        from mechanics.world.locations.realms import get_node_realm_id, get_realm_time_scale
+
+        ep_sess = dict(session) if isinstance(session, Mapping) else {}
+        ep_nid = str(ep_sess.get("current_node_id") or "").strip()
+        ep_stasis = bool(_detect_session_stasis(ep_sess))
+        if not ep_stasis and ep_nid:
+            if float(get_realm_time_scale(sid, ep_nid)) <= 0.0 or str(get_node_realm_id(sid, ep_nid) or "") == SPIRIT_REALM_ID:
+                ep_stasis = True
+        if not ep_stasis:
+            ep_fctx = resolve_session_festival_context(sid, ep_sess, current_day=cur_day, include_birthdays=False)
+            if not ep_fctx.get("is_temporal_stasis"):
+                has_fest_crowd = any(
+                    isinstance(ev, Mapping) and not ev.get("is_masked_omen")
+                    for ev in ((ep_fctx.get("festival_bundle") or {}).get("landmarks") or ())
+                )
+                ep_min = int(480 if ep_sess.get("current_minute") is None else ep_sess.get("current_minute")) % 1440
+                ep_w = resolve_current_weather(
+                    sid,
+                    cur_day,
+                    ep_min,
+                    season_length=normalize_season_length(ep_sess.get("season_length")),
+                    calendar_state=ep_sess.get("calendar_state") or ep_sess.get("calendar_state_json"),
+                    scenario_key=str(ep_sess.get("scenario") or "fantasy"),
+                )
+                ep_arch = str(((ep_w.get("active") if isinstance(ep_w.get("active"), Mapping) else {}) or {}).get("archetype") or "clear").lower()
+                if has_fest_crowd:
+                    hop_cap = 5
+                elif ep_arch in ("blizzard", "thunderstorm", "heavy_rain", "heavy_snow"):
+                    hop_cap = 3
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        hop_cap = 4
+
     # 2. B4 Propagation, Corroboration, B16 Kin Alert, B5 Alibi Bust & B11 Escalation
     for fkey, fact in facts_by_key.items():
         if fact.get("status") != "active":
@@ -594,7 +639,7 @@ def tick_epistemic_boundary_propagation(
         # B4: 1-hop gossip propagation (player_aware=0) & multi-source corroboration
         new_hops_this_fact = 0
         for src_k, src_row in sorted(active_holders):
-            if new_hops_this_fact >= 4:
+            if new_hops_this_fact >= hop_cap:
                 break
             src_hop = int(src_row.get("hop_count") or 0)
             src_conf = str(src_row.get("confidence") or "rumor")

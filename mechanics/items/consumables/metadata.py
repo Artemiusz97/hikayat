@@ -585,6 +585,38 @@ def classify_consumable_usage_mode(item: Dict[str, Any]) -> str:
     ):
         return "throwable"
 
+    meta_tags = {
+        str(t).strip().lower()
+        for t in (list(meta.get("tags") or ()) + list(item.get("tags") or ()))
+        if str(t).strip()
+    }
+    mystery_kind = str(meta.get("mystery_kind") or item.get("mystery_kind") or "").strip().lower()
+    probe_text = f"{name_low} {eff_low}"
+    is_omikuji_slip = "omikuji" in probe_text or "omikuji" in meta_tags
+    is_mystery_festival = (
+        mystery_kind in {"angpao", "painted_renewal_egg"}
+        or "angpao" in name_low
+        or "renewal egg" in name_low
+    )
+    clears_weather_flag = (
+        bool(meta.get("clears_wet") or meta.get("clears_thermal") or item.get("clears_wet") or item.get("clears_thermal"))
+        or bool({"clears_wet", "clears_thermal"} & meta_tags)
+        or any(
+            kw in probe_text
+            for kw in (
+                "kakigori",
+                "mulled wine",
+                "onsen milk",
+                "hand-warmer",
+                "hand warmer",
+                "hearth cocoa",
+                "cooling mint",
+                "scent-suppressant",
+                "scent suppressant",
+            )
+        )
+    )
+
     buffs = parsed.get("buffs") if isinstance(parsed.get("buffs"), dict) else {}
     mech_buff_keys = {"atk_pct", "dr", "dt", "eva", "atk", "def", "mdef", "matk", "str", "agi", "end", "per", "int", "luk"}
     has_mech = bool(
@@ -592,6 +624,9 @@ def classify_consumable_usage_mode(item: Dict[str, Any]) -> str:
         or int(parsed.get("mp_restore", 0) or 0) > 0
         or bool(parsed.get("cure_status"))
         or any(k in buffs for k in mech_buff_keys)
+        or is_mystery_festival
+        or is_omikuji_slip
+        or clears_weather_flag
     )
     if not has_mech and eff_raw and not eff_raw.startswith("["):
         if re.search(r"(?:heal|restor(?:e|es)|\+|cure)\w*\s*\d*\s*(?:hp|mp|health|mana|poison|bleed|burn)", eff_low):

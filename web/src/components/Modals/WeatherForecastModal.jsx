@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   CalendarDays,
+  Gauge,
   Home,
   Hourglass,
   Sliders,
@@ -13,13 +14,16 @@ import {
   formatFeelBandLabel,
   formatForecastTempRange,
   formatSeasonDate,
+  formatSeasonalIntensityLabel,
   formatWeatherLabel,
   formatWeatherPeriodLabel,
   formatWeatherTemp,
   getCalendarWeekdayLabel,
+  getConditionChipMeta,
   getSeasonMeta,
   getWeatherIconMeta,
   normalizeTodayPeriods,
+  resolveActiveConditionsState,
   resolveClientCalendarDate,
 } from '../../utils/calendarFormat';
 
@@ -51,6 +55,65 @@ const WeatherForecastModal = ({
   const pausedWeather = weather?.mortal_world_paused || null;
   const pausedMeta = pausedWeather ? getWeatherIconMeta(pausedWeather) : null;
   const PausedIcon = pausedMeta?.Icon || null;
+
+  const activeConditions = useMemo(() => resolveActiveConditionsState(session), [session]);
+  const intensityLabel = formatSeasonalIntensityLabel(activeConditions.intensity, t);
+  const suppressedReason = useMemo(() => {
+    if (isStasis || activeConditions.suppressedReason === 'stasis') return 'stasis';
+    if (activeConditions.suppressedReason === 'sealed_domain') return 'sealed_domain';
+    if (isIndoor || activeConditions.suppressedReason === 'indoor') return 'indoor';
+    if (activeConditions.suppressedReason === 'cozy' || activeConditions.intensity === 'cozy') {
+      return 'cozy';
+    }
+    return '';
+  }, [activeConditions.suppressedReason, activeConditions.intensity, isIndoor, isStasis]);
+
+  const visibleConditionChips = useMemo(() => {
+    if (suppressedReason === 'stasis') return [];
+    if (suppressedReason === 'indoor' || suppressedReason === 'sealed_domain') {
+      return activeConditions.chips.filter(
+        (c) =>
+          c?.category === 'comfort' ||
+          c?.category === 'shelter' ||
+          c?.id === 'sheltered_indoor'
+      );
+    }
+    if (suppressedReason === 'cozy') {
+      return activeConditions.chips.filter(
+        (c) => c?.category !== 'combat' && c?.category !== 'elemental' && c?.category !== 'hazard'
+      );
+    }
+    return activeConditions.chips;
+  }, [activeConditions.chips, suppressedReason]);
+
+  const intensityBadgeClass =
+    activeConditions.intensity === 'cozy'
+      ? 'bg-emerald-500/15 text-emerald-200 border border-emerald-400/35'
+      : activeConditions.intensity === 'harsh'
+        ? 'bg-rose-500/15 text-rose-200 border border-rose-400/35'
+        : 'bg-sky-500/15 text-sky-200 border border-sky-400/35';
+
+  const suppressedNoticeText = suppressedReason
+    ? suppressedReason === 'stasis'
+      ? t(
+          'weather.suppressed_stasis',
+          'Temporal Stasis suspends all outdoor seasonal weather modifiers here.'
+        )
+      : suppressedReason === 'indoor'
+        ? t(
+            'weather.suppressed_indoor',
+            'Sheltered indoors — outdoor elemental shifts, rain soak, and wind acoustics are muted.'
+          )
+        : suppressedReason === 'sealed_domain'
+          ? t(
+              'weather.suppressed_sealed_domain',
+              'Sealed Anomaly Domain overrides outdoor weather modifiers.'
+            )
+          : t(
+              'weather.suppressed_cozy',
+              'Cozy Mode active — combat and exposure weather penalties are disabled.'
+            )
+    : '';
 
   const todayPeriods = useMemo(() => normalizeTodayPeriods(weather?.today_periods), [weather?.today_periods]);
   const forecastList = useMemo(
@@ -173,6 +236,61 @@ const WeatherForecastModal = ({
               )}
             </div>
           )}
+
+          {/* Active Conditions Strip */}
+          <div className="pt-2.5 border-t border-fantasy-border/25 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-gray-300">
+                {t('weather.active_conditions_title', 'Active Conditions')}
+              </span>
+              <span
+                data-testid="weather-intensity-badge"
+                className={`px-2 py-0.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 leading-snug ${intensityBadgeClass}`}
+              >
+                <Gauge size={11} aria-hidden="true" />
+                <span>{intensityLabel}</span>
+              </span>
+            </div>
+
+            {suppressedNoticeText && (
+              <p
+                data-testid="weather-conditions-suppressed"
+                className="text-xs text-gray-300/90 leading-relaxed bg-black/20 border border-fantasy-border/30 rounded-xl px-3 py-1.5"
+              >
+                {suppressedNoticeText}
+              </p>
+            )}
+
+            <div
+              data-testid="weather-active-conditions"
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              {visibleConditionChips.length > 0 ? (
+                visibleConditionChips.map((chip, idx) => {
+                  const chipMeta = getConditionChipMeta(chip, t);
+                  const ChipIcon = chipMeta.Icon;
+                  return (
+                    <span
+                      key={`${chipMeta.id}-${idx}`}
+                      data-testid={`weather-condition-chip-${chipMeta.id}`}
+                      title={chipMeta.detail || chipMeta.label}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 leading-snug ${chipMeta.pillClass}`}
+                    >
+                      <ChipIcon size={12} className={chipMeta.colorClass} aria-hidden="true" />
+                      <span>{chipMeta.label}</span>
+                    </span>
+                  );
+                })
+              ) : !suppressedNoticeText ? (
+                <span className="text-xs text-gray-400 leading-snug">
+                  {t(
+                    'weather.active_conditions_calm',
+                    'Skies are calm with no active weather modifiers.'
+                  )}
+                </span>
+              ) : null}
+            </div>
+          </div>
         </section>
 
         {/* Mortal World (Paused) Card during Temporal Stasis */}

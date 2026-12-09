@@ -47,6 +47,9 @@ _ACTIVITY_LOCALES: dict[str, dict[str, str]] = {
     "packing_up": {"en": "Packing Up", "pl": "Pakuje rzeczy", "ms": "Mengemas Barang", "de": "Packt ein", "zh": "收拾物品"},
     "waiting_for_you": {"en": "Waiting for You", "pl": "Czeka na ciebie", "ms": "Menunggu Anda", "de": "Wartet auf dich", "zh": "在等你"},
     "checking_time": {"en": "Checking Time", "pl": "Sprawdza czas", "ms": "Melihat Masa", "de": "Schaut auf die Uhr", "zh": "查看时间"},
+    "festival_celebration": {"en": "Enjoying Festival", "pl": "Świętuje festiwal", "ms": "Menyertai Perayaan", "de": "Feiert das Fest", "zh": "欢度节庆"},
+    "storm_sheltering": {"en": "Sheltering from Storm", "pl": "Chroni się przed burzą", "ms": "Berteduh daripada Ribut", "de": "Sucht Schutz vor Sturm", "zh": "避雨躲避暴风"},
+    "birthday_celebration": {"en": "Celebrating Birthday", "pl": "Obchodzi urodziny", "ms": "Meraikan Hari Jadi", "de": "Feiert Geburtstag", "zh": "庆祝生日"},
     "telltale_unblinking": {"en": "Unblinking Watch", "pl": "Patrzy bez mrugnięcia", "ms": "Renungan Kaku", "de": "Starrt reglos", "zh": "一动不动地凝视"},
     "telltale_earpiece": {"en": "Checking Earpiece", "pl": "Poprawia słuchawkę", "ms": "Memeriksa Alat Telinga", "de": "Prüft Ohrhörer", "zh": "轻触隐蔽耳麦"},
     "telltale_shadow": {"en": "Shadow Out of Step", "pl": "Nieswój cień", "ms": "Bayang Ganjil", "de": "Seltsamer Schatten", "zh": "影子微微错位"},
@@ -98,6 +101,9 @@ _ACTIVITY_SPECS: dict[str, tuple[str, int, tuple[str, ...]]] = {
     "packing_up": ("AGI", 5, ("gathering bag", "putting away items")),
     "waiting_for_you": ("CHA", 5, ("looking toward entrance", "expectant smile")),
     "checking_time": ("PER", 6, ("glancing at watch", "tapping foot")),
+    "festival_celebration": ("CHA", 5, ("festive atmosphere", "smiling brightly")),
+    "storm_sheltering": ("CHA", 5, ("resting indoors", "cozy shelter")),
+    "birthday_celebration": ("CHA", 5, ("happy smile", "warm celebration")),
     "telltale_unblinking": ("PER", 8, ("unnaturally still posture", "intense stare")),
     "telltale_earpiece": ("PER", 8, ("hand near ear", "scanning room calmly")),
     "telltale_shadow": ("PER", 8, ("dim lighting", "subtle uncanny stillness")),
@@ -402,6 +408,9 @@ def resolve_actor_activity_bundle(
     session_id: int = 0,
     day: int = 1,
     actor_physical_state: Mapping[str, Any] | None = None,
+    is_birthday: bool = False,
+    is_festival: bool = False,
+    is_storm_sheltering: bool = False,
 ) -> dict[str, Any]:
     """Computes server-evaluated actor activity tag, focus DC modifier, SDXL poses, and F1 telltale gating."""
     if is_combat or is_erotic:
@@ -444,6 +453,65 @@ def resolve_actor_activity_bundle(
     is_school_hours = genre == "campus" and venue != "residence" and str(time_block or "").lower() in ("morning", "lunch", "afternoon")
     if is_school_hours and int(minutes_to_bell) < 15 and not is_dialogue_partner and not rv:
         base_key = "packing_up"
+
+    # Calendar seasonal overlay: birthday / landmark festival / indoor storm sheltering when not deep-focused or waiting
+    if not rv and base_key not in _DEEP_FOCUS_KEYS and base_key != "packing_up":
+        eff_bday = bool(is_birthday)
+        eff_fest = bool(is_festival)
+        eff_storm = bool(is_storm_sheltering)
+        if session_id and not (eff_bday or eff_fest or eff_storm):
+            try:
+                from mechanics.system.calendar_context import resolve_session_festival_context
+                from mechanics.world.calendar import (
+                    is_scene_sheltered_or_indoor,
+                    normalize_season_length,
+                    resolve_current_weather,
+                )
+
+                f_ctx = resolve_session_festival_context(
+                    int(session_id),
+                    current_day=int(day or 1),
+                    include_birthdays=True,
+                )
+                if not f_ctx.get("is_temporal_stasis"):
+                    npc_nm_l = str(npc.get("name") or npc.get("npc_key") or "").strip().lower()
+                    for bd in f_ctx.get("active_birthdays") or ():
+                        if isinstance(bd, Mapping) and npc_nm_l and npc_nm_l in (
+                            str(bd.get("name") or "").strip().lower(),
+                            str(bd.get("npc_key") or "").strip().lower(),
+                            str(bd.get("canon_npc_key") or "").strip().lower(),
+                        ):
+                            eff_bday = True
+                            break
+                    if not eff_bday and any(
+                        isinstance(ev, Mapping) and not ev.get("is_masked_omen")
+                        for ev in ((f_ctx.get("festival_bundle") or {}).get("landmarks") or ())
+                    ):
+                        eff_fest = True
+                    if not eff_bday and not eff_fest and location and is_scene_sheltered_or_indoor(None, location=location):
+                        import db as _at_db
+                        _s_meta = _at_db.get_session_meta(int(session_id)) or {}
+                        _w_res = resolve_current_weather(
+                            int(session_id),
+                            int(day or 1),
+                            int(480 if _s_meta.get("current_minute") is None else _s_meta.get("current_minute")),
+                            season_length=normalize_season_length(_s_meta.get("season_length")),
+                            calendar_state=_s_meta.get("calendar_state") or _s_meta.get("calendar_state_json"),
+                            scenario_key=scen_key,
+                        )
+                        _w_arch = str(((_w_res.get("active") if isinstance(_w_res.get("active"), dict) else {}) or {}).get("archetype") or "").lower()
+                        if _w_arch in ("blizzard", "thunderstorm"):
+                            eff_storm = True
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception:
+                pass
+        if eff_bday:
+            base_key = "birthday_celebration"
+        elif eff_fest:
+            base_key = "festival_celebration"
+        elif eff_storm:
+            base_key = "storm_sheltering"
 
     # F1: Strict server-side PER telltale check (NEVER leak telltale_tag / cover_tag keys).
     telltale_key = _detect_disguised_telltale_key(

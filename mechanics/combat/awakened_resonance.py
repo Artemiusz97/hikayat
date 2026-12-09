@@ -12,7 +12,7 @@ Provides deterministic state transitions for:
 """
 
 import hashlib
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from mechanics.magic.spells.awakened_kits import (
     ABILITY_MEDIUMS,
@@ -199,6 +199,34 @@ def resolve_medium_scaling_stat(
     return best_code, eff, 0
 
 
+def get_seasonal_weather_shred_mult(
+    attack_attr: str,
+    seasonal_combat_mods: Optional[Mapping[str, Any]],
+    *,
+    target_is_wet: bool = False,
+) -> float:
+    """Resolve symmetric weather Stability shred multiplier plus wet-electric resonance bonus."""
+    if not isinstance(seasonal_combat_mods, Mapping) or not bool(seasonal_combat_mods.get("is_active")):
+        return 1.0
+    norm_a = normalize_anomalous_attribute(attack_attr)
+    shred_mults = seasonal_combat_mods.get("stability_shred_mults")
+    mult = 1.0
+    if isinstance(shred_mults, Mapping):
+        try:
+            mult = float(shred_mults.get(norm_a, 1.0) or 1.0)
+        except (TypeError, ValueError):
+            mult = 1.0
+    if norm_a == "electric" and target_is_wet:
+        wet_s = seasonal_combat_mods.get("wet_electric_shred_mult_if_wet")
+        if wet_s is None or float(wet_s or 1.0) <= 1.0:
+            wet_s = seasonal_combat_mods.get("wet_electric_shred_mult", 1.0)
+        try:
+            mult *= max(1.0, float(wet_s or 1.0))
+        except (TypeError, ValueError):
+            pass
+    return round(max(0.5, min(2.0, mult)), 4)
+
+
 def compute_stability_shred(
     base_shred: int,
     attack_attr: str,
@@ -206,6 +234,7 @@ def compute_stability_shred(
     attacker_attr: str = "",
     target: Optional[Dict[str, Any]] = None,
     catalyst_bonus: float = 0.0,
+    weather_shred_mult: float = 1.0,
 ) -> int:
     """Computes integer Stability shred against an anomaly or Rival Special Agent."""
     if not target or int(target.get("max_stability", 0) or 0) <= 0 or target.get("is_breached"):
@@ -237,7 +266,7 @@ def compute_stability_shred(
     if atk_a == "earth" and _is_shielded_or_armored(target):
         mult *= 1.25
 
-    total = base_shred * mult * (1.0 + max(0.0, float(catalyst_bonus or 0.0)))
+    total = base_shred * mult * (1.0 + max(0.0, float(catalyst_bonus or 0.0))) * max(0.5, float(weather_shred_mult or 1.0))
     return max(1, int(round(total)))
 
 

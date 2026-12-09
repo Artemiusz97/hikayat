@@ -5,7 +5,7 @@ Belongs here: dual-axis balanced pricing, charisma/haggle/faction discounts, res
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Mapping, Optional, Tuple
 
 import db
 from content import scenario_data
@@ -24,13 +24,14 @@ def stamp_discounted_purchase_metadata(
     """Embeds purchase_price_paid and faction grant markers into item metadata/effect to block resale arbitrage."""
     eff_str = str(item_eff or "")
     paid_int = max(0, int(price_paid))
-    for prefix in ("[ITEM_JSON]", "[GEAR_JSON]", "[CONSUMABLE_JSON]"):
+    for prefix in ("[ITEM_JSON]", "[GEAR_JSON]", "[CONSUMABLE_JSON]", "[SPELLBOOK_JSON]"):
         if eff_str.startswith(prefix):
             try:
                 meta_obj = json.loads(eff_str[len(prefix):])
                 if isinstance(meta_obj, dict):
                     if shrine_sacred_grant:
                         meta_obj["shrine_sacred_grant"] = True
+                        meta_obj["purchase_price_paid"] = 0
                     else:
                         meta_obj["purchase_price_paid"] = paid_int
                     if public_requisition_item:
@@ -42,6 +43,7 @@ def stamp_discounted_purchase_metadata(
     payload: Dict[str, Any] = {"description": eff_str}
     if shrine_sacred_grant:
         payload["shrine_sacred_grant"] = True
+        payload["purchase_price_paid"] = 0
     else:
         payload["purchase_price_paid"] = paid_int
     if public_requisition_item:
@@ -643,6 +645,22 @@ def discounted_price(base_price: int, discount_pct: int) -> int:
     return max(1, round(base_price * (1 - discount_pct / 100)))
 
 
+def compute_combined_shop_multiplier(shop_ctx: Optional[Mapping[str, Any]] = None) -> float:
+    """Combine Faction x World-Event x Festival x Clerk multipliers, strictly clamped to [0.50, 2.00]."""
+    ctx = shop_ctx or {}
+    raw_base = float(ctx.get("unclamped_price_multiplier", ctx.get("price_multiplier", 1.0)) or 1.0)
+    fest_mult = float(ctx.get("festival_discount_multiplier", 1.0) or 1.0)
+    clerk_mult = float(ctx.get("friend_clerk_multiplier", 1.0) or 1.0)
+    if raw_base <= 0.0:
+        raw_base = 1.0
+    if fest_mult <= 0.0:
+        fest_mult = 1.0
+    if clerk_mult <= 0.0:
+        clerk_mult = 1.0
+    combined = raw_base * fest_mult * clerk_mult
+    return round(max(0.50, min(2.00, combined)), 4)
+
+
 def compute_effective_shop_item_price(
     item: Dict[str, Any],
     shop_ctx: Optional[Dict[str, Any]] = None,
@@ -650,11 +668,32 @@ def compute_effective_shop_item_price(
 ) -> int:
     """Single source of truth for effective shop item purchase price in the Web API."""
     ctx = shop_ctx or {}
-    base_price = int(item.get("price", 15) or 15) if isinstance(item, dict) else 15
+    base_price = max(1, int(item.get("price", 15) or 15)) if isinstance(item, dict) else 15
+    safe_disc = max(0, min(100, int(discount_pct or 0)))
+
+    is_perm = False
+    is_fest_limited = False
+    is_seasonal_ess = False
     if isinstance(item, dict):
         from mechanics.world.locations.spirit_realm.folklore_veil import is_folklore_permission_token_name
-        if item.get("is_permission_token") or is_folklore_permission_token_name(str(item.get("name") or "")):
-            return discounted_price(base_price, int(discount_pct or 0))
+
+        meta = item.get("metadata") if isinstance(item.get("metadata"), Mapping) else {}
+        is_perm = bool(
+            item.get("is_permission_token")
+            or meta.get("is_permission_token")
+            or is_folklore_permission_token_name(str(item.get("name") or ""))
+        )
+        is_fest_limited = bool(item.get("festival_limited") or meta.get("festival_limited"))
+        is_seasonal_ess = bool((item.get("seasonal_tag") or meta.get("seasonal_tag")) and not is_fest_limited)
+
+    # Protected catalog classes never receive shop-level multipliers or monastic 0G free grants.
+    if is_fest_limited:
+        return base_price
+    if is_perm or is_seasonal_ess:
+        after_disc = discounted_price(base_price, safe_disc)
+        hard_floor = max(1, int(round(base_price * 0.35)))
+        return max(hard_floor, after_disc)
+
     if ctx.get("is_monastic_free_shop"):
         return 0
     if isinstance(item, dict) and item.get("is_vault_requisition"):
@@ -666,11 +705,12 @@ def compute_effective_shop_item_price(
         return max(1, int(round(base_price * 0.50)))
     if ctx.get("is_cult_discounted_shop"):
         return max(1, int(round(base_price * 0.85)))
-    mult = float(ctx.get("price_multiplier", 1.0) or 1.0)
-    if mult != 1.0:
-        marked_up = int(round(base_price * mult))
-        return discounted_price(marked_up, int(discount_pct or 0))
-    return discounted_price(base_price, int(discount_pct or 0))
+
+    shop_mult = compute_combined_shop_multiplier(ctx)
+    after_shop = max(1, int(round(base_price * shop_mult)))
+    after_disc = discounted_price(after_shop, safe_disc)
+    hard_floor = max(1, int(round(base_price * 0.35)))
+    return max(hard_floor, after_disc)
 
 
 def sell_bonus_price(base_price: int, discount_pct: int) -> int:

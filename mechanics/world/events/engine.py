@@ -212,6 +212,43 @@ def _spawn_from_catalog(
         for e in db.get_world_events(session_id, entity_type=entity_type, include_hidden=True, statuses=("active", "resolved_aftermath"))
     }
     pool = [t for t in templates if str(t.get("template_key") or "") not in existing_keys] or templates
+
+    # Weather gating: Anomalous Fog Cordon cannot spawn during clear scorching/heatwave conditions.
+    if any(str(t.get("template_key") or "") == "urban_reality_quarantine" for t in pool):
+        try:
+            from mechanics.world.calendar import (
+                normalize_season_length,
+                parse_calendar_state,
+                resolve_current_weather,
+            )
+
+            sess_w_meta = db.get_session_meta(session_id) or {}
+            slen_ev = normalize_season_length(sess_w_meta.get("season_length"))
+            cal_st_ev = parse_calendar_state(sess_w_meta.get("calendar_state"))
+            w_res = resolve_current_weather(
+                session_id,
+                max(1, int(current_day or 1)),
+                int(current_minute or 480) % 1440,
+                season_length=slen_ev,
+                calendar_state=cal_st_ev,
+                scenario_key=scen_key,
+                realm_id=eff_realm,
+            )
+            active_w = w_res.get("active") if isinstance(w_res.get("active"), dict) else {}
+            w_arch = str(active_w.get("archetype") or "clear").strip().lower()
+            w_feel = str(active_w.get("feel_band") or "").strip().lower()
+            if w_arch == "heatwave" or (w_arch == "clear" and w_feel in ("hot", "scorching")):
+                pool = [
+                    t for t in pool
+                    if str(t.get("template_key") or "") != "urban_reality_quarantine"
+                ]
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            pass
+    if not pool:
+        return None
+
     if preferred_subtype:
         sub_pool = [t for t in pool if t.get("event_subtype") == preferred_subtype]
         if sub_pool:
@@ -220,6 +257,8 @@ def _spawn_from_catalog(
         fam_pool = [t for t in pool if preferred_family in (t.get("genre_families") or [])]
         if fam_pool:
             pool = fam_pool
+    if not pool:
+        return None
 
     chosen = rng.choice(pool)
     ctx = _gather_world_slots(session_id, rng, template=chosen)
@@ -647,9 +686,6 @@ def on_quest_or_bounty_completed(
         matches_link = str(ev.get("linked_quest_id") or "") == str(quest_id)
         matches_scar_note = bool(scar_ev_target and str(ev.get("event_key") or "") == scar_ev_target)
         if not (matches_link or matches_scar_note):
-            continue
-        if ev["entity_type"] == "macro_event" and ev.get("event_subtype") == "festival":
-            # Festivals run their full 4-7 day schedule even after completing festival bounties
             continue
         if db.resolve_world_event(
             session_id=session_id,

@@ -4,6 +4,7 @@ import { formatScenarioCurrency } from '../../utils/currency';
 
 const FALLBACK_CATEGORY_LABELS = {
   all: { label: 'All', emoji: '🛒' },
+  seasonal: { label: 'Seasonal', emoji: '🎉' },
   food: { label: 'Food', emoji: '🍱' },
   drinks: { label: 'Drinks', emoji: '🥤' },
   meds: { label: 'Meds', emoji: '💊' },
@@ -83,18 +84,41 @@ const PhoneShopApp = ({
   }, [shopData?.categories, inventory, t]);
 
   useEffect(() => {
+    if (!shopData || loadingShop) return;
     if (selectedCategory !== 'all' && !categories.some((c) => c.id === selectedCategory)) {
       setSelectedCategory('all');
     }
-  }, [categories, selectedCategory]);
+  }, [shopData, loadingShop, categories, selectedCategory]);
 
   const filteredInventory = useMemo(() => {
     if (selectedCategory === 'all') return inventory;
+    if (selectedCategory === 'seasonal') {
+      return inventory.filter((item) => {
+        const cat = String(item?.store_category || item?.category || '').toLowerCase();
+        const meta = item?.metadata && typeof item.metadata === 'object' ? item.metadata : {};
+        return (
+          cat === 'seasonal' ||
+          Boolean(
+            item?.festival_limited ||
+              item?.seasonal_tag ||
+              item?.pinned_section ||
+              meta.festival_limited ||
+              meta.seasonal_tag
+          )
+        );
+      });
+    }
     return inventory.filter(
       (item) =>
         String(item?.store_category || item?.category || '').toLowerCase() === selectedCategory
     );
   }, [inventory, selectedCategory]);
+
+  const rawFestMult = Number(shopData?.festival_discount_multiplier);
+  const festivalDiscountPct =
+    Number.isFinite(rawFestMult) && rawFestMult > 0 && rawFestMult < 1
+      ? Math.round((1 - rawFestMult) * 100)
+      : 0;
 
   const selectCategory = (catId, moveFocus = false) => {
     setSelectedCategory(catId);
@@ -137,7 +161,15 @@ const PhoneShopApp = ({
           <span className="truncate">{shopData?.flavor_name || defaultStoreTitle}</span>
         </h4>
         {shopData && (
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            {festivalDiscountPct > 0 && (
+              <span className="text-[10px] font-semibold text-amber-200 bg-amber-950/60 px-1.5 py-0.5 rounded-full border border-amber-500/45 leading-snug">
+                {t('merchant.festival_discount_badge', {
+                  pct: festivalDiscountPct,
+                  defaultValue: `Festival Fair -${festivalDiscountPct}%`,
+                })}
+              </span>
+            )}
             {shopData.discount_pct > 0 && (
               <span className="text-[10px] font-mono tabular-nums text-emerald-300 bg-emerald-950/50 px-1.5 py-0.5 rounded-full border border-emerald-700/50 font-bold">
                 {isSchoolMart
@@ -206,7 +238,7 @@ const PhoneShopApp = ({
         <div
           role="tablist"
           aria-label={t('phone.shop.categories_aria', 'Store categories')}
-          className="hk-tabs-scroller shrink-0"
+          className="flex flex-wrap items-center gap-1 pb-1.5 border-b border-neutral-800/80 shrink-0"
         >
           {categories.map((cat, idx) => {
             const isSelected = selectedCategory === cat.id;
@@ -219,12 +251,19 @@ const PhoneShopApp = ({
                 type="button"
                 role="tab"
                 id={`phone-shop-tab-${cat.id}`}
+                data-testid={`phone-shop-tab-${cat.id}`}
                 aria-selected={isSelected}
                 aria-controls="phone-shop-tabpanel"
                 tabIndex={isSelected ? 0 : -1}
                 onClick={() => selectCategory(cat.id, false)}
                 onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                className="hk-shop-tab"
+                className={`px-2 py-1 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 border leading-snug transition-colors ${
+                  isSelected
+                    ? cat.id === 'seasonal'
+                      ? 'bg-amber-500/20 text-amber-200 border-amber-400/55'
+                      : 'bg-fantasy-accent/20 text-fantasy-accent border-fantasy-accent/55'
+                    : 'bg-neutral-900/60 text-gray-300 border-neutral-800 hover:text-white hover:border-neutral-600'
+                }`}
               >
                 <span>{cat.emoji}</span>
                 <span>{cat.label}</span>
@@ -255,14 +294,25 @@ const PhoneShopApp = ({
           className="space-y-1.5 overflow-y-auto pr-0.5 flex-1 custom-scrollbar min-h-0"
         >
           {filteredInventory.map((item, idx) => {
+            const meta = item.metadata && typeof item.metadata === 'object' ? item.metadata : {};
             const finalPrice = item.final_price ?? item.price ?? 0;
             const basePrice = item.base_price ?? item.price ?? finalPrice;
             const canAfford = (shopData.gold ?? 0) >= finalPrice;
             const orderDisabled = commsOffline || combatLocked || !canAfford || Boolean(buyingItem);
-            const badges = Array.isArray(item.badges) ? item.badges : [];
+            const rawBadges = Array.isArray(item.badges) ? item.badges : [];
+            const seasonalBadges = [];
+            if (item.festival_limited || meta.festival_limited) {
+              seasonalBadges.push(t('phone.shop.festival_limited_badge', 'Festival Limited'));
+            } else if (item.seasonal_tag || meta.seasonal_tag) {
+              seasonalBadges.push(t('phone.shop.seasonal_badge', 'Seasonal'));
+            }
+            if (item.festival_gift || meta.festival_gift) {
+              seasonalBadges.push(t('phone.shop.festival_gift_badge', 'Festival Gift'));
+            }
+            const badges = [...new Set([...seasonalBadges, ...rawBadges])].slice(0, 3);
             return (
               <div
-                key={item.name || idx}
+                key={`${item.name || 'item'}-${idx}`}
                 className="flex items-center justify-between gap-2 p-2 bg-neutral-900/80 hover:bg-neutral-900 border border-neutral-800 rounded-xl transition-all"
               >
                 <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -296,7 +346,11 @@ const PhoneShopApp = ({
                         {badges.slice(0, 3).map((bText, bIdx) => (
                           <span
                             key={`${item.name}-b-${bIdx}`}
-                            className="text-[9px] px-1.5 py-0.5 rounded bg-cyan-950/60 text-cyan-300 border border-cyan-800/50 font-mono"
+                            className={`text-[9px] px-1.5 py-0.5 rounded font-mono ${
+                              seasonalBadges.includes(bText)
+                                ? 'bg-amber-950/70 text-amber-200 border border-amber-500/45 font-semibold'
+                                : 'bg-cyan-950/60 text-cyan-300 border border-cyan-800/50'
+                            }`}
                           >
                             {bText}
                           </span>

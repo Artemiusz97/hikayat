@@ -1,11 +1,16 @@
-import { Calendar, MapPin } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { Cake, Calendar, MapPin } from 'lucide-react';
 import { formatCleanLocation } from '../../utils/locationFormat';
 import { formatClockTime } from '../../utils/timeFormat';
 import {
   formatSeasonDate,
   getCalendarWeekdayLabel,
+  getFestivalBadgeMeta,
+  getFestivalScheduleFlags,
   offsetCalendarDate,
   resolveClientCalendarDate,
+  resolveLocalizedFestivalTitle,
+  resolveTodayCalendarHighlights,
 } from '../../utils/calendarFormat';
 
 const PhonePlannerApp = ({
@@ -20,6 +25,15 @@ const PhonePlannerApp = ({
   clockFormat = '12h',
   t,
 }) => {
+  const { i18n } = useTranslation();
+  const uiLang =
+    i18n?.resolvedLanguage || i18n?.language || session?.ui_language || session?.language || 'en';
+  const {
+    activeFestivals: todayFestivals,
+    activeBirthdays: todayBirthdays,
+    hasHighlight: hasCalendarBanner,
+  } = resolveTodayCalendarHighlights(session, { lang: uiLang, t });
+
   return (
     <div className="flex-1 flex flex-col min-h-0 text-neutral-100 overflow-hidden">
       {/* App Subheader */}
@@ -49,6 +63,74 @@ const PhonePlannerApp = ({
 
       {/* Unified Commitments & Rendezvous List */}
       <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
+        {hasCalendarBanner && (
+          <div
+            data-testid="phone-planner-calendar-banner"
+            className="rounded-2xl border border-amber-400/35 bg-amber-500/10 p-3 space-y-2"
+          >
+            {todayFestivals.map((ev, idx) => {
+              const meta = getFestivalBadgeMeta(ev);
+              const FIcon = meta.Icon;
+              const title = resolveLocalizedFestivalTitle(ev, uiLang, t);
+              const schedFlags = getFestivalScheduleFlags(ev);
+              const hasExtHours = schedFlags.hasExtendedHours;
+              const hasVisitorCampus = schedFlags.hasVisitorCampus;
+              const hasNoClasses = schedFlags.hasNoClasses;
+              const extTimeStr =
+                schedFlags.extendedUntilMinute !== null
+                  ? formatClockTime(schedFlags.extendedUntilMinute, clockFormat)
+                  : '';
+
+              return (
+                <div key={`pcal-${ev.id || idx}`} className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className={`w-6 h-6 rounded-lg grid place-items-center shrink-0 ${meta.badgeClass}`}>
+                      <FIcon size={13} className={meta.colorClass} aria-hidden="true" />
+                    </span>
+                    <span className="text-xs font-bold text-gray-100 leading-snug">{title}</span>
+                  </div>
+                  {(hasNoClasses || hasVisitorCampus || hasExtHours) && (
+                    <div className="flex flex-wrap items-center gap-1 pl-8">
+                      {hasNoClasses && (
+                        <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-200 border border-sky-400/35 text-[10px] font-medium">
+                          {t('calendar.override_no_classes', 'No School Classes')}
+                        </span>
+                      )}
+                      {hasVisitorCampus && (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-200 border border-amber-400/35 text-[10px] font-medium">
+                          {t('calendar.override_visitor_campus', 'Campus Open to Visitors')}
+                        </span>
+                      )}
+                      {hasExtHours && (
+                        <span className="px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-200 border border-indigo-400/35 text-[10px] font-medium">
+                          {t('calendar.override_open_late', {
+                            time: extTimeStr,
+                            defaultValue: `Open Until ${extTimeStr}`,
+                          })}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+
+            {todayBirthdays.length > 0 && (
+              <div className="flex items-center gap-2 text-xs text-pink-200">
+                <span className="w-6 h-6 rounded-lg grid place-items-center shrink-0 bg-pink-500/20 border border-pink-400/40">
+                  <Cake size={13} className="text-pink-300" aria-hidden="true" />
+                </span>
+                <span className="leading-snug">
+                  <span className="font-semibold">
+                    {t('calendar.birthdays_heading', "Today's Birthdays")}:
+                  </span>{' '}
+                  {todayBirthdays.map((b) => b.name || b.npc_key).join(', ')}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+
         {plannerItems.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-52 text-center text-neutral-500 space-y-2">
             <div className="w-12 h-12 rounded-full bg-neutral-900 border border-neutral-800 flex items-center justify-center text-neutral-600">

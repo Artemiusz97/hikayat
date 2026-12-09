@@ -17,7 +17,12 @@ from mechanics.magic.spells.awakened_kits import get_awakened_basic_strike
 from mechanics.combat.attributes import calculate_combat_attributes
 from mechanics.stealth import set_actor_combat_vanished
 
-from .formulas import get_elemental_multiplier, try_inflict_status
+from .formulas import (
+    get_elemental_multiplier,
+    get_seasonal_weather_damage_mult,
+    is_combat_target_wet,
+    try_inflict_status,
+)
 from .status_effects import HARD_CC_NAMES, apply_status_effect, normalize_status_effect
 from .targeting import apply_boss_cc_stagger_surge, update_threat_on_action
 
@@ -167,6 +172,7 @@ def resolve_player_spell_action(
         if str(m.get("physicality") or "").lower() == "non_corporeal" and sp_dmg_t in ("physical", "ballistic", "slash", "blunt", "thrust"):
             return 0, m_armor, m_attrs
         elem_mult = get_elemental_multiplier({sp_dmg_t: 1.0}, m_armor, m_attrs)
+        seasonal_cmods = ctx.get("seasonal_combat_modifiers") or {}
         if is_anom_combat and isinstance(session, dict):
             try:
                 from mechanics.world.anomalies.sites.domain_rules import (
@@ -179,12 +185,21 @@ def resolve_player_spell_action(
                         int(session.get("id") or 0), session, [(acting_char_data, [])], persist_db=False, is_retry=True
                     )
                 if isinstance(dom_sp, dict) and dom_sp.get("active"):
-                    apply_domain_modifiers_to_combat_attrs(player_attrs, dom_sp)
+                    apply_domain_modifiers_to_combat_attrs(
+                        player_attrs,
+                        dom_sp,
+                        include_ambient_element_amp=not bool(seasonal_cmods.get("absorbs_site_ambient_amps")),
+                    )
             except Exception:
                 pass
         amp_map = player_attrs.get("elemental_amp") or {}
         if isinstance(amp_map, dict) and sp_dmg_t in amp_map:
             elem_mult *= (1.0 + min(0.60, max(0.0, float(amp_map[sp_dmg_t]))))
+        elem_mult *= get_seasonal_weather_damage_mult(
+            sp_dmg_t,
+            seasonal_cmods,
+            target_is_wet=is_combat_target_wet(m, ctx),
+        )
         base_dmg = calculate_spell_damage(
             player_attrs.get("matk", 20),
             eff_spell,
@@ -286,7 +301,12 @@ def resolve_player_spell_action(
                 elem_mult = get_elemental_multiplier({sp_dmg_st: 1.0}, enemy_armor, enemy_attrs)
                 amp_map_st = player_attrs.get("elemental_amp") or {}
                 if isinstance(amp_map_st, dict) and sp_dmg_st in amp_map_st:
-                    elem_mult *= (1.0 + max(0.0, float(amp_map_st[sp_dmg_st])))
+                    elem_mult *= (1.0 + min(0.60, max(0.0, float(amp_map_st[sp_dmg_st]))))
+                elem_mult *= get_seasonal_weather_damage_mult(
+                    sp_dmg_st,
+                    ctx.get("seasonal_combat_modifiers") or {},
+                    target_is_wet=is_combat_target_wet(target_enemy, ctx),
+                )
                 if spell.get("strips_shields") and int(target_enemy.get("temp_hp", 0) or 0) > 0:
                     target_enemy["temp_hp"] = 0
                 m_dmg = calculate_spell_damage(

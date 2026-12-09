@@ -711,6 +711,7 @@ def is_purely_time_locked_stage(stage_label: str, objective: str = "") -> bool:
 def evaluate_waypoint_time_window(
     current_minute: int,
     valid_time_phases: list[str] | None,
+    season: str = "spring",
 ) -> dict:
     """
     Evaluates whether current_minute falls within valid_time_phases.
@@ -726,7 +727,7 @@ def evaluate_waypoint_time_window(
     """
     from mechanics.system.time_engine import get_time_of_day_phase, format_clock
     safe_min = int(current_minute or 0) % 1440
-    curr_phase, _, _ = get_time_of_day_phase(safe_min)
+    curr_phase, _, _ = get_time_of_day_phase(safe_min, season=season or "spring")
 
     phases = [str(p).strip() for p in (valid_time_phases or []) if str(p).strip()]
     if not phases:

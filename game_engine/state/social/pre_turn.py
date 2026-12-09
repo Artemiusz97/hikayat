@@ -41,8 +41,11 @@ def _resolve_partner_affinity_and_disclosures(
     disclosed_appearances: list[dict[str, Any]],
     calculate_social_affinity_delta: Any,
     is_romantic_confession_intent: Any,
+    staged_calendar_gift_claims: dict[str, Any] | None = None,
 ) -> None:
     """Compute per-partner deterministic affinity deltas, D6 gates, and canonical disclosures."""
+    _cached_social_seasonal_ctx: dict[str, Any] | None = None
+    _loaded_social_seasonal_ctx = False
     for npc_name in sess_dps:
         scen_str_soc = str(session.get("scenario") or "fantasy")
         try:
@@ -139,7 +142,30 @@ def _resolve_partner_affinity_and_disclosures(
         _npc_eval_act = dict(npc_action)
         if _pre_prof.get("is_private_meetup"):
             _npc_eval_act["is_private_meetup"] = True
-        _imp_b, _imp_r = _resolve_player_social_impression_bonus(session, party)
+        if not _loaded_social_seasonal_ctx:
+            _loaded_social_seasonal_ctx = True
+            if session_id and isinstance(session, dict):
+                try:
+                    from mechanics.system.calendar_context import resolve_session_seasonal_mechanics_context
+
+                    _cached_social_seasonal_ctx = resolve_session_seasonal_mechanics_context(
+                        int(session_id),
+                        session,
+                        present_npcs=session.get("current_npcs"),
+                        party=party,
+                    )
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception:
+                    _cached_social_seasonal_ctx = {}
+            else:
+                _cached_social_seasonal_ctx = {}
+        _imp_b, _imp_r = _resolve_player_social_impression_bonus(
+            session,
+            party,
+            target_npc_name=npc_name,
+            seasonal_ctx=_cached_social_seasonal_ctx or {},
+        )
         delta, reasons, breakdown = calculate_social_affinity_delta(
             action=_npc_eval_act,
             npc_name=npc_name,
@@ -196,6 +222,64 @@ def _resolve_partner_affinity_and_disclosures(
             directives.append(
                 f"[STAGE DIRECTION — CONFESSION TOO EARLY]: {npc_name} is genuinely flattered by {player_name}'s romantic feelings (+2 platonic affinity), gently explains they aren't ready to start dating yet, and remains on the platonic track."
             )
+
+        try:
+            from mechanics.narrative.scene.intent import (
+                IntentCategory as _GiftIntentCategory,
+                classify_action_intent as _classify_gift_action_intent,
+            )
+            _is_gift_dialogue = bool(
+                _pre_intent_low == "gift_offer"
+                or npc_sub == "gift_offer"
+                or (npc_act_label and _classify_gift_action_intent(npc_act_label).category == _GiftIntentCategory.GIFT_OFFER)
+            )
+            _staged_inv_targets = {
+                str(x).strip().lower()
+                for x in ((session or {}).get("_staged_inventory_gift_targets") or ())
+                if str(x).strip()
+            }
+            _c_npc_id_pre = str((contact or {}).get("npc_id") or "").strip().lower()
+            _c_slug_pre = re.sub(r"[\s_]+", "_", n_low) if n_low else ""
+            _already_staged_gift = bool(
+                n_low in _staged_inv_targets
+                or (_c_slug_pre and _c_slug_pre in _staged_inv_targets)
+                or (_c_npc_id_pre and (_c_npc_id_pre in _staged_inv_targets or _c_npc_id_pre.replace("_", " ") in _staged_inv_targets))
+            )
+            if (
+                session_id
+                and is_target
+                and _is_gift_dialogue
+                and not breakdown.get("hit_disliked_gift")
+                and not _already_staged_gift
+            ):
+                from mechanics.system.calendar_context import claim_calendar_gift_bonus_for_session
+
+                _cal_gift = claim_calendar_gift_bonus_for_session(
+                    int(session_id),
+                    session,
+                    npc_name,
+                    is_disliked=False,
+                    persist_db=persist_db,
+                    staged_claims=staged_calendar_gift_claims,
+                )
+                _cal_b = int(_cal_gift.get("bonus") or 0)
+                if _cal_b > 0:
+                    delta += _cal_b
+                    if _cal_gift.get("reason") == "birthday":
+                        reasons.append(f"Birthday Gift Bonus (+{_cal_b})")
+                        directives.append(
+                            f"[STAGE DIRECTION — BIRTHDAY GIFT]: Today is {npc_name}'s birthday; weave their genuine surprise and warm gratitude into the scene naturally."
+                        )
+                    else:
+                        _hol_name = str(_cal_gift.get("holiday_title") or "Festival").strip()
+                        reasons.append(f"{_hol_name} Gift Bonus (+{_cal_b})")
+                        directives.append(
+                            f"[STAGE DIRECTION — FESTIVAL GIFT]: Your gift fits the spirit of {_hol_name}; let {npc_name} respond with heightened seasonal warmth and appreciation."
+                        )
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception as _cg_err:
+            log.debug("Calendar gift bonus evaluation skipped in pre-turn for %s: %s", npc_name, _cg_err)
 
         affinity_deltas[npc_name] = delta
 
@@ -712,6 +796,7 @@ def resolve_pre_turn_social_and_disclosures(
     revealed_attributes: list[str] = []
     disclosed_appearances: list[dict[str, Any]] = []
     staged_commitment_ops: list[dict[str, Any]] = []
+    staged_calendar_gift_claims: dict[str, Any] = {}
 
     # Check whether any co-op action explicitly addresses or targets specific NPC(s) (D15)
     explicit_action_targets = set()
@@ -744,6 +829,7 @@ def resolve_pre_turn_social_and_disclosures(
         disclosed_appearances=disclosed_appearances,
         calculate_social_affinity_delta=calculate_social_affinity_delta,
         is_romantic_confession_intent=is_romantic_confession_intent,
+        staged_calendar_gift_claims=staged_calendar_gift_claims,
     )
 
     fulfilled_commitments, broken_commitments, created_commitments = _resolve_pre_turn_commitments(
@@ -822,6 +908,7 @@ def resolve_pre_turn_social_and_disclosures(
         "forced_dialogue_exit_npcs": factions_res.forced_dialogue_exit_npcs,
         "etiquette_breach_turn": factions_res.etiquette_breach_turn,
         "etiquette_affinity_deltas": factions_res.etiquette_affinity_deltas,
+        "staged_calendar_gift_claims": staged_calendar_gift_claims,
     }
     session["_pre_turn_social_res"] = res
     return res

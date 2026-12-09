@@ -26,7 +26,7 @@ High School NPC Schedule:
     * 20:00–07:00 (1200..1439 & 0..419): All students and teachers return home.
 """
 from __future__ import annotations
-from typing import Dict, Any, List, Tuple, Optional
+from typing import Dict, Any, List, Mapping, Tuple, Optional
 import hashlib
 import json
 import re
@@ -45,7 +45,36 @@ from .schedule_blocks import (
     get_detailed_npc_time_phase,
     get_time_block_key,
 )
-from .world_schedule import is_weekend, is_high_school_setting, is_campus_node_or_location
+from .world_schedule import (
+    is_weekend,
+    is_high_school_setting,
+    is_campus_node_or_location,
+    resolve_calendar_schedule_overrides,
+)
+
+
+def _is_school_break_day(
+    scen_key: str,
+    current_day: int = 1,
+    current_minute: Optional[int] = None,
+    session_id: Optional[int] = None,
+) -> bool:
+    """Return True if today is a weekday where calendar holidays suspend school classes."""
+    if not is_high_school_setting(scen_key) or is_weekend(current_day):
+        return False
+    try:
+        ovr = resolve_calendar_schedule_overrides(
+            scen_key=scen_key,
+            current_day=int(current_day or 1),
+            current_minute=int(480 if current_minute is None else current_minute),
+            session_id=int(session_id or 0),
+            is_adult_ahs_override=False,
+        )
+        return bool(ovr.get("suspend_school_classes"))
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        return False
 
 
 def is_schedule_transition_imminent(
@@ -953,7 +982,9 @@ def get_npc_schedule_node_ids(
     )
     if is_anom_hs and is_spec_agent and not is_teen_npc:
         is_school = False
-    weekend = is_weekend(current_day)
+    weekend = is_weekend(current_day) or (
+        is_school and _is_school_break_day(scen_key_low, current_day, current_minute, session_id)
+    )
     name_slug = re.sub(r'[^a-z0-9]+', '_', name.lower()).strip('_')
 
     schedule_nodes: Dict[str, str] = {}
@@ -1426,6 +1457,519 @@ def get_npc_schedule_node_ids(
     return schedule_nodes
 
 
+def _is_extreme_weather_shelter_active(
+    session_id: int,
+    scen_key: str,
+    current_day: int,
+    current_minute: int,
+    *,
+    session: Optional[Mapping[str, Any]] = None,
+) -> Tuple[bool, str]:
+    """Return `(is_extreme_storm, weather_archetype)` for active mortal outdoor weather."""
+    try:
+        from content.data_paths import load_seasonal_mechanics_catalog
+        from mechanics.system.calendar_context import _detect_session_stasis
+        from mechanics.world.calendar import (
+            SPIRIT_REALM_ID,
+            normalize_season_length,
+            resolve_current_weather,
+            resolve_overlay_profile,
+        )
+        from mechanics.world.locations.realms.hierarchy import get_node_realm, get_realm_rules
+
+        sess = dict(session) if isinstance(session, Mapping) else (db.get_session_meta(int(session_id)) or {})
+        if _detect_session_stasis(sess):
+            return False, "clear"
+        curr_nid = str(sess.get("current_node_id") or "").strip()
+        if curr_nid:
+            rh = sess.get("realm_hud")
+            if isinstance(rh, dict) and (rh.get("realm_id") is not None or rh.get("time_scale") is not None):
+                rh_ts = rh.get("time_scale", 1.0)
+                if str(rh.get("realm_id") or "").strip() == SPIRIT_REALM_ID or (rh_ts is not None and float(rh_ts) <= 0.0):
+                    return False, "clear"
+            else:
+                r_node = get_node_realm(int(session_id), curr_nid)
+                if isinstance(r_node, dict):
+                    r_ts = get_realm_rules(r_node).get("time_scale", 1.0)
+                    if str(r_node.get("node_id") or "").strip() == SPIRIT_REALM_ID or (r_ts is not None and float(r_ts) <= 0.0):
+                        return False, "clear"
+
+        w_res = resolve_current_weather(
+            int(session_id),
+            max(1, int(current_day or 1)),
+            int(480 if current_minute is None else current_minute) % 1440,
+            season_length=normalize_season_length(sess.get("season_length")),
+            calendar_state=sess.get("calendar_state") or sess.get("calendar_state_json"),
+            scenario_key=str(sess.get("scenario") or scen_key or "fantasy"),
+        )
+        active = w_res.get("active") if isinstance(w_res.get("active"), dict) else {}
+        arch = str(active.get("archetype") or "clear").strip().lower()
+        if arch in ("blizzard", "thunderstorm"):
+            return True, arch
+        ov = resolve_overlay_profile(str(sess.get("scenario") or scen_key or "fantasy"))
+        hz_map = ((load_seasonal_mechanics_catalog().get("combat_weather_modifiers") or {}).get("genre_overlay_hazards") or {})
+        if isinstance((hz_map.get(ov) or {}).get(arch), dict):
+            return True, arch
+        return False, arch
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        return False, "clear"
+
+
+def _resolve_severe_weather_shelter_node(
+    session_id: int,
+    npc: Dict[str, Any],
+    scen_key: str,
+    current_day: int,
+    current_minute: Optional[int],
+    base_sched_nid: str,
+    *,
+    active_events: Optional[List[Dict[str, Any]]] = None,
+    sanctuary_nid: str = "",
+    session: Optional[Mapping[str, Any]] = None,
+) -> str:
+    """Move non-essential outdoor NPCs to nearby unlocked indoor shelter during extreme storms."""
+    if not session_id or not isinstance(npc, dict):
+        return ""
+    try:
+        from mechanics.world.calendar import is_scene_sheltered_or_indoor
+        from mechanics.world.events.modifiers import _is_essential_staff_role, is_node_locked_by_event
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        return ""
+
+    if _is_essential_staff_role(npc):
+        return ""
+
+    safe_min = int(720 if current_minute is None else current_minute) % 1440
+    is_storm, _ = _is_extreme_weather_shelter_active(
+        int(session_id), scen_key, int(current_day or 1), safe_min, session=session
+    )
+    if not is_storm:
+        return ""
+
+    all_nodes = db.get_session_world_nodes(int(session_id)) or []
+    if not all_nodes:
+        return ""
+    nodes_by_id = {str(n["node_id"]): n for n in all_nodes if isinstance(n, dict) and n.get("node_id")}
+    base_node = nodes_by_id.get(str(base_sched_nid or ""))
+    if base_node and is_scene_sheltered_or_indoor(
+        None,
+        current_node=base_node,
+        location=str(base_node.get("name") or base_sched_nid),
+    ):
+        return ""
+    if not base_node and base_sched_nid and is_scene_sheltered_or_indoor(None, location=str(base_sched_nid)):
+        return ""
+
+    def _root_zone_id_sh(nid_str: str) -> str:
+        cur = nid_str
+        for _ in range(5):
+            obj = nodes_by_id.get(cur)
+            if not obj:
+                break
+            if str(obj.get("node_type") or "").upper() == "ZONE":
+                return str(obj["node_id"])
+            cur = str(obj.get("parent_id") or "")
+            if not cur:
+                break
+        return ""
+
+    def _is_unlocked_indoor(nid_str: str) -> bool:
+        n_obj = nodes_by_id.get(nid_str)
+        if not n_obj:
+            return False
+        if not is_scene_sheltered_or_indoor(None, current_node=n_obj, location=str(n_obj.get("name") or nid_str)):
+            return False
+        if str(n_obj.get("access_tier") or "open").lower() != "open":
+            return False
+        if active_events and is_node_locked_by_event(active_events, nid_str, safe_sanctuary_node_id=sanctuary_nid):
+            return False
+        return True
+
+    home_nid = str(npc.get("home_node_id") or "").strip()
+    if home_nid and _is_unlocked_indoor(home_nid):
+        return home_nid
+
+    base_zone = _root_zone_id_sh(str(base_sched_nid or ""))
+    _SHELTER_KW = ("cafe", "tavern", "inn", "lounge", "library", "common", "lobby", "sanctuary", "hall", "shop")
+    same_zone_cands: List[str] = []
+    any_zone_cands: List[str] = []
+    for nid_cand, n_cand in nodes_by_id.items():
+        ntype = str(n_cand.get("node_type") or "").upper()
+        if ntype not in ("FACILITY", "ROOM"):
+            continue
+        if str(n_cand.get("privacy_level") or "").lower() == "private":
+            continue
+        if not _is_unlocked_indoor(nid_cand):
+            continue
+        nm_low = str(n_cand.get("name") or nid_cand).lower()
+        is_pub_shelter = any(k in nm_low for k in _SHELTER_KW)
+        if base_zone and _root_zone_id_sh(nid_cand) == base_zone and is_pub_shelter:
+            same_zone_cands.append(nid_cand)
+        elif is_pub_shelter:
+            any_zone_cands.append(nid_cand)
+
+    pool = sorted(same_zone_cands) or sorted(any_zone_cands)
+    if pool:
+        npc_ident = str(npc.get("npc_key") or npc.get("npc_id") or npc.get("name") or "")
+        idx = int.from_bytes(
+            hashlib.blake2b(f"storm_shelter:{session_id}:{current_day}:{npc_ident}".encode("utf-8"), digest_size=8).digest(),
+            "big",
+        ) % len(pool)
+        return pool[idx]
+    if sanctuary_nid and _is_unlocked_indoor(sanctuary_nid):
+        return sanctuary_nid
+    return ""
+
+
+def _is_outdoor_hub_during_storm(
+    session_id: int,
+    scen_key: str,
+    current_day: int,
+    current_minute: Optional[int],
+    hub_nid: str,
+) -> bool:
+    """True when an extreme storm is active and ``hub_nid`` is an exposed outdoor node."""
+    if not session_id or not hub_nid:
+        return False
+    try:
+        from mechanics.world.calendar import is_scene_sheltered_or_indoor
+
+        safe_min = int(720 if current_minute is None else current_minute) % 1440
+        is_storm, _ = _is_extreme_weather_shelter_active(int(session_id), scen_key, int(current_day or 1), safe_min)
+        if not is_storm:
+            return False
+        hub_node = db.get_world_node(int(session_id), str(hub_nid))
+        return not is_scene_sheltered_or_indoor(
+            None,
+            current_node=hub_node if isinstance(hub_node, dict) else None,
+            location=str((hub_node or {}).get("name") or hub_nid) if isinstance(hub_node, dict) else str(hub_nid),
+        )
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        return False
+
+
+def resolve_storm_shelter_for_location(
+    session_id: int,
+    target_node_id: str,
+    *,
+    scen_key: str = "",
+    current_day: int = 1,
+    current_minute: Optional[int] = None,
+    same_zone_only: bool = True,
+    seed_key: str = "",
+) -> Tuple[str, str]:
+    """Return ``(shelter_node_id, shelter_name)`` for an outdoor target during an extreme storm.
+
+    Picks a deterministic unlocked, non-private indoor public shelter in the same zone as
+    ``target_node_id``. Returns ``("", "")`` when no storm is active, the target is already
+    sheltered, or (with ``same_zone_only``) no shelter exists in that zone (pure wilderness).
+    """
+    if not session_id or not target_node_id:
+        return "", ""
+    try:
+        from mechanics.world.calendar import is_scene_sheltered_or_indoor
+        from mechanics.world.events.modifiers import is_node_locked_by_event
+
+        sess = db.get_session_meta(int(session_id)) or {}
+        eff_scen = str(scen_key or sess.get("scenario") or "fantasy")
+        safe_min = int(720 if current_minute is None else current_minute) % 1440
+        is_storm, _ = _is_extreme_weather_shelter_active(
+            int(session_id), eff_scen, int(current_day or 1), safe_min, session=sess
+        )
+        if not is_storm:
+            return "", ""
+        all_nodes = db.get_session_world_nodes(int(session_id)) or []
+        nodes_by_id = {str(n["node_id"]): n for n in all_nodes if isinstance(n, dict) and n.get("node_id")}
+        tgt = nodes_by_id.get(str(target_node_id))
+        if tgt is None or is_scene_sheltered_or_indoor(None, current_node=tgt, location=str(tgt.get("name") or target_node_id)):
+            return "", ""
+        ev_list = db.get_world_events(int(session_id), entity_type="macro_event") or []
+
+        def _root_zone(nid_str: str) -> str:
+            cur = nid_str
+            for _ in range(5):
+                obj = nodes_by_id.get(cur)
+                if not obj:
+                    break
+                if str(obj.get("node_type") or "").upper() == "ZONE":
+                    return str(obj["node_id"])
+                cur = str(obj.get("parent_id") or "")
+                if not cur:
+                    break
+            return ""
+
+        tgt_zone = _root_zone(str(target_node_id))
+        _SHELTER_KW = ("cafe", "tavern", "inn", "lounge", "library", "common", "lobby", "sanctuary", "hall", "shop")
+        cands: List[str] = []
+        for nid_c, n_c in nodes_by_id.items():
+            if str(n_c.get("node_type") or "").upper() not in ("FACILITY", "ROOM"):
+                continue
+            if str(n_c.get("privacy_level") or "").lower() == "private":
+                continue
+            if str(n_c.get("access_tier") or "open").lower() != "open":
+                continue
+            nm_low = str(n_c.get("name") or nid_c).lower()
+            if not any(k in nm_low for k in _SHELTER_KW):
+                continue
+            if not is_scene_sheltered_or_indoor(None, current_node=n_c, location=str(n_c.get("name") or nid_c)):
+                continue
+            if ev_list and is_node_locked_by_event(ev_list, nid_c):
+                continue
+            if same_zone_only and (not tgt_zone or _root_zone(nid_c) != tgt_zone):
+                continue
+            cands.append(nid_c)
+        if not cands:
+            return "", ""
+        cands.sort()
+        idx = int.from_bytes(
+            hashlib.blake2b(
+                f"storm_rv_shelter:{session_id}:{current_day}:{target_node_id}:{seed_key}".encode("utf-8"),
+                digest_size=8,
+            ).digest(),
+            "big",
+        ) % len(cands)
+        pick = cands[idx]
+        return pick, str((nodes_by_id.get(pick) or {}).get("name") or pick)
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        return "", ""
+
+
+def _resolve_calendar_festival_hub_node(
+    session_id: int,
+    npc: Dict[str, Any],
+    scen_key: str,
+    current_day: int,
+    current_minute: Optional[int],
+    base_sched_nid: str,
+    *,
+    active_events: Optional[List[Dict[str, Any]]] = None,
+    sanctuary_nid: str = "",
+    session: Optional[Mapping[str, Any]] = None,
+) -> str:
+    """Deterministically pull eligible non-essential NPCs toward matching festival hub nodes."""
+    if not session_id or not isinstance(npc, dict):
+        return ""
+    try:
+        from mechanics.characters.rosters.roster_tags import npc_is_folklore_villager
+        from mechanics.system.calendar_context import resolve_session_festival_context
+        from mechanics.world.calendar import (
+            normalize_season_length,
+            parse_calendar_state,
+            resolve_calendar_date,
+            resolve_festivals_for_date,
+        )
+        from mechanics.world.events.modifiers import _is_essential_staff_role, is_node_locked_by_event
+        from mechanics.world.events.spirit_realm_events import infer_spirit_zone_for_node
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        return ""
+
+    if _is_essential_staff_role(npc):
+        return ""
+
+    sess_obj = dict(session) if isinstance(session, Mapping) else (db.get_session_meta(int(session_id)) or {})
+    safe_min = int(720 if current_minute is None else current_minute) % 1440
+    if not (360 <= safe_min < 1320):
+        cal_ovr = resolve_calendar_schedule_overrides(
+            scen_key=scen_key,
+            current_day=int(current_day or 1),
+            current_minute=safe_min,
+            session=sess_obj or None,
+            session_id=int(session_id),
+        )
+        if not bool(cal_ovr.get("extended_hours_active_now")):
+            return ""
+
+    # Fast pure-Python pre-check: avoid world_nodes veil DB scan when no hub-pull festival exists on this date.
+    slen = normalize_season_length(sess_obj.get("season_length"))
+    cal_state = parse_calendar_state(
+        sess_obj.get("calendar_state")
+        if isinstance(sess_obj.get("calendar_state"), Mapping)
+        else sess_obj.get("calendar_state_json")
+    )
+    fast_date = resolve_calendar_date(max(1, int(current_day or 1)), season_length=slen, calendar_state=cal_state)
+    fast_bundle = resolve_festivals_for_date(fast_date, scen_key, debug_reveal_all=True)
+    if not any(
+        isinstance(ev, dict)
+        and ev.get("kind") in ("landmark", "occult")
+        and int(ev.get("crowd_pull_pct") or 0) > 0
+        and (ev.get("hub_zone_hints") or [])
+        for ev in (fast_bundle.get("all_events") or ())
+    ):
+        return ""
+
+    f_ctx = resolve_session_festival_context(
+        int(session_id),
+        session=sess_obj or None,
+        current_day=int(current_day or 1),
+        include_birthdays=False,
+    )
+    if f_ctx.get("is_temporal_stasis"):
+        return ""
+
+    bundle = f_ctx.get("festival_bundle") or {}
+    cand_fests = [
+        ev
+        for ev in list(bundle.get("landmarks") or []) + list(bundle.get("occult_events") or [])
+        if isinstance(ev, dict)
+        and not ev.get("is_masked_omen")
+        and int(ev.get("crowd_pull_pct") or 0) > 0
+        and (ev.get("hub_zone_hints") or [])
+    ]
+    if not cand_fests:
+        return ""
+    cand_fests.sort(key=lambda item: (-int(item.get("crowd_pull_pct") or 0), str(item.get("id") or "")))
+
+    is_spirit_npc = bool(
+        npc_is_folklore_villager(npc)
+        or str(npc.get("folklore_village") or "").strip().lower() in ("kitsune", "bunian", "ghoul", "crossroads")
+        or infer_spirit_zone_for_node(str(npc.get("home_node_id") or ""))
+        or infer_spirit_zone_for_node(str(base_sched_nid or ""))
+    )
+
+    npc_ident = str(npc.get("npc_key") or npc.get("npc_id") or npc.get("name") or "").strip().lower()
+    if not npc_ident:
+        return ""
+
+    all_nodes = db.get_session_world_nodes(int(session_id)) or []
+    if not all_nodes:
+        return ""
+    nodes_by_id = {str(n["node_id"]): n for n in all_nodes if isinstance(n, dict) and n.get("node_id")}
+
+    def _root_zone_id(nid_str: str) -> str:
+        cur = nid_str
+        for _ in range(5):
+            obj = nodes_by_id.get(cur)
+            if not obj:
+                break
+            if str(obj.get("node_type") or "").upper() == "ZONE":
+                return str(obj["node_id"])
+            cur = str(obj.get("parent_id") or "")
+            if not cur:
+                break
+        return ""
+
+    _HS_ZONE_ALIASES = {
+        "zone_school_main": ("zone_school_main", "zone_school_campus", "bld_school_commons", "zone_school_commons", "zone_school_athletics", "zone_school_arts"),
+        "zone_school_campus": ("zone_school_campus", "zone_school_main", "bld_school_commons", "zone_school_commons", "zone_school_athletics", "zone_school_arts"),
+        "zone_seaside_beach": ("zone_seaside_beach", "zone_seaside_bay", "zone_sol_harbor_pier", "zone_downtown"),
+        "zone_eastern_sanctuary": ("zone_eastern_sanctuary", "zone_recreational_park", "zone_downtown", "zone_sol_nightlife"),
+        "zone_sol_harbor_pier": ("zone_sol_harbor_pier", "zone_seaside_bay", "zone_seaside_beach", "zone_downtown"),
+        "zone_city_center": ("zone_city_center", "zone_downtown", "zone_sol_shopping_arcade"),
+        "zone_sol_shopping_arcade": ("zone_sol_shopping_arcade", "zone_downtown", "zone_city_center"),
+        "zone_sol_nightlife": ("zone_sol_nightlife", "zone_downtown"),
+        "zone_downtown": ("zone_downtown", "zone_city_center", "zone_sol_shopping_arcade", "zone_sol_nightlife"),
+        "zone_woods_reserve": ("zone_woods_reserve", "zone_recreational_park"),
+        "zone_capital_city": ("zone_capital_city", "zone_capital_city_isekai", "zone_central_plains"),
+        "zone_capital_city_isekai": ("zone_capital_city_isekai", "zone_capital_city"),
+    }
+    _RESIDENTIAL_PREFIXES = (
+        "loc_player_house",
+        "sub_player_bedroom",
+        "fac_agency_residence",
+        "fac_npc_res_",
+        "sub_npc_res_",
+        "sub_npc_ent_",
+        "sub_npc_bed_",
+        "loc_nsfw_",
+        "loc_abandoned_",
+    )
+
+    for fest in cand_fests:
+        hints = [str(z).strip().lower() for z in (fest.get("hub_zone_hints") or []) if str(z).strip()]
+        rev_vk = str(fest.get("reveal_village_key") or "").strip().lower()
+        is_spirit_fest = bool(
+            rev_vk in ("kitsune", "bunian", "ghoul", "spirit_realm")
+            or any(h.startswith("zone_spirit_") or "spirit_realm" in h for h in hints)
+        )
+        # Skip Spirit Realm villagers on mortal holidays and mortal NPCs on Spirit Realm holidays.
+        if is_spirit_npc and not any(h.startswith("zone_spirit_") for h in hints) and not is_spirit_fest:
+            continue
+        if (not is_spirit_npc) and is_spirit_fest:
+            continue
+
+        pull_pct = int(fest.get("crowd_pull_pct") or 0)
+        digest = hashlib.blake2b(
+            f"fest_hub:{int(session_id)}:{int(current_day or 1)}:{fest.get('id')}:{npc_ident}".encode(
+                "utf-8", errors="replace"
+            ),
+            digest_size=8,
+        ).digest()
+        bucket = int.from_bytes(digest, "big") % 100
+        if bucket >= pull_pct:
+            continue
+
+        expanded_hints: List[str] = []
+        for h in hints:
+            for al in _HS_ZONE_ALIASES.get(h, (h,)):
+                if al not in expanded_hints:
+                    expanded_hints.append(al)
+
+        cand_nodes: List[str] = []
+        for h in expanded_hints:
+            is_h_spirit = h.startswith("zone_spirit_") or bool(infer_spirit_zone_for_node(h))
+            if is_spirit_npc != is_h_spirit:
+                continue
+            for n in all_nodes:
+                nid = str(n.get("node_id") or "")
+                low_nid = nid.lower()
+                ntype = str(n.get("node_type") or "").upper()
+                if not nid or ntype not in ("FACILITY", "ROOM"):
+                    continue
+                if low_nid.startswith(_RESIDENTIAL_PREFIXES):
+                    continue
+                if str(n.get("access_tier") or "open").lower() != "open":
+                    continue
+                if str(n.get("privacy_level") or "").lower() == "private":
+                    continue
+                z_id = _root_zone_id(nid).lower()
+                p_id = str(n.get("parent_id") or "").lower()
+                if z_id == h or p_id == h or low_nid == h:
+                    if active_events and is_node_locked_by_event(
+                        active_events, nid, safe_sanctuary_node_id=sanctuary_nid
+                    ):
+                        continue
+                    cand_nodes.append(nid)
+            if cand_nodes:
+                break
+
+        if cand_nodes:
+            is_storm_fest, _ = _is_extreme_weather_shelter_active(
+                int(session_id), scen_key, int(current_day or 1), safe_min
+            )
+            eff_cands = cand_nodes
+            if is_storm_fest:
+                from mechanics.world.calendar import is_scene_sheltered_or_indoor
+
+                indoor_cands = [
+                    nid_c
+                    for nid_c in cand_nodes
+                    if is_scene_sheltered_or_indoor(
+                        None,
+                        current_node=nodes_by_id.get(nid_c),
+                        location=str((nodes_by_id.get(nid_c) or {}).get("name") or nid_c),
+                    )
+                ]
+                if indoor_cands:
+                    eff_cands = indoor_cands
+            pick_idx = int.from_bytes(
+                hashlib.blake2b(f"fest_hub_pick:{fest.get('id')}:{npc_ident}".encode("utf-8"), digest_size=8).digest(),
+                "big",
+            ) % len(eff_cands)
+            return eff_cands[pick_idx]
+
+    return ""
+
+
 def get_npc_scheduled_node_id(
     npc: Dict[str, Any],
     current_minute: int = 480,
@@ -1499,8 +2043,15 @@ def get_npc_scheduled_node_id(
     )
     base_sched_nid = node_sched.get(block_key, node_sched.get(get_time_block_key(current_minute), node_sched.get("morning", "loc_homeroom")))
 
-    in_mandatory_class = is_high_school_setting(scen_key) and (not is_weekend(current_day)) and block_key in ("morning", "class_afternoon")
+    in_mandatory_class = (
+        is_high_school_setting(scen_key)
+        and (not is_weekend(current_day))
+        and (not _is_school_break_day(scen_key, current_day, current_minute, session_id))
+        and block_key in ("morning", "class_afternoon")
+    )
     if session_id:
+        ev_list: Optional[List[Dict[str, Any]]] = None
+        sanctuary_nid = ""
         try:
             from mechanics.world.events.modifiers import is_node_locked_by_event, resolve_npc_stationing_with_events
             from mechanics.world.locations.access_gate import get_designated_hub_sanctuary_node_id
@@ -1516,17 +2067,73 @@ def get_npc_scheduled_node_id(
                         story_node_id=story_nid,
                         safe_sanctuary_node_id=sanctuary_nid,
                     )
-                if 360 <= int(current_minute or 480) < 1320 and block_key != "night" and not in_mandatory_class:
-                    return resolve_npc_stationing_with_events(
-                        ev_list,
-                        npc,
-                        scheduled_node_id=base_sched_nid,
-                        date_node_id=date_nid,
-                        story_node_id=story_nid,
-                        safe_sanctuary_node_id=sanctuary_nid,
-                    )
         except Exception:
-            pass
+            ev_list = None
+
+        # Tier 5 precedence: Crisis Lockdown (above) > Implicated World-Event NPC > Severe Weather Shelter
+        # (when the festival hub is outdoor) > Calendar Festival Hub > Generic World-Event Crowd Pull > Base.
+        if (
+            ev_list
+            and not in_mandatory_class
+            and 360 <= int(480 if current_minute is None else current_minute) % 1440 < 1320
+            and block_key != "night"
+        ):
+            try:
+                from mechanics.world.events.modifiers import find_implicated_event_node
+
+                implicated_nid = find_implicated_event_node(ev_list, npc, safe_sanctuary_node_id=sanctuary_nid)
+                if implicated_nid:
+                    return implicated_nid
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception:
+                pass
+
+        if not in_mandatory_class:
+            _cal_sess_meta = db.get_session_meta(int(session_id)) or {}
+            fest_hub_nid = _resolve_calendar_festival_hub_node(
+                int(session_id),
+                npc,
+                scen_key,
+                current_day,
+                current_minute,
+                base_sched_nid,
+                active_events=ev_list,
+                sanctuary_nid=sanctuary_nid,
+                session=_cal_sess_meta,
+            )
+            if fest_hub_nid:
+                if not _is_outdoor_hub_during_storm(int(session_id), scen_key, current_day, current_minute, fest_hub_nid):
+                    return fest_hub_nid
+                fest_hub_nid = ""
+
+            shelter_nid = _resolve_severe_weather_shelter_node(
+                int(session_id),
+                npc,
+                scen_key,
+                current_day,
+                current_minute,
+                base_sched_nid,
+                active_events=ev_list,
+                sanctuary_nid=sanctuary_nid,
+                session=_cal_sess_meta,
+            )
+            if shelter_nid:
+                return shelter_nid
+
+        if ev_list and 360 <= int(current_minute or 480) < 1320 and block_key != "night" and not in_mandatory_class:
+            try:
+                from mechanics.world.events.modifiers import resolve_npc_stationing_with_events
+                return resolve_npc_stationing_with_events(
+                    ev_list,
+                    npc,
+                    scheduled_node_id=base_sched_nid,
+                    date_node_id=date_nid,
+                    story_node_id=story_nid,
+                    safe_sanctuary_node_id=sanctuary_nid,
+                )
+            except Exception:
+                pass
 
     return base_sched_nid
 
@@ -1583,7 +2190,9 @@ def get_npc_schedule(
     )
     if is_anom_hs_s and is_spec_s and not is_teen_s:
         is_school = False
-    weekend = is_weekend(current_day)
+    weekend = is_weekend(current_day) or (
+        is_school and _is_school_break_day(scen_key, current_day, current_minute, session_id)
+    )
 
     node_sched = get_npc_schedule_node_ids(
         hydrated_npc, scen_key=scen_key, current_day=current_day, current_minute=current_minute, session_id=session_id

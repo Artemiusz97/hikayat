@@ -63,7 +63,7 @@ def preload_prepare_action_bundle(
     include_world_events: bool = True,
     include_inventory: bool = True,
 ) -> Dict[str, Any]:
-    """Hydrates session, character, settings, world_events_snapshot, and inventory in one ReadUnitOfWork."""
+    """Hydrates session, character, settings, world_events_snapshot, inventory, factions, and world_nodes in one ReadUnitOfWork."""
     db_mod = __import__("db")
     with ReadUnitOfWork():
         eff_sess = session
@@ -99,6 +99,11 @@ def preload_prepare_action_bundle(
             if isinstance(eff_sess, dict) and eff_sess.get("id")
             else None
         )
+        world_nodes = (
+            db_mod.get_session_world_nodes(int(eff_sess["id"]))
+            if isinstance(eff_sess, dict) and eff_sess.get("id")
+            else None
+        )
     return {
         "session": eff_sess,
         "char": eff_char,
@@ -106,6 +111,7 @@ def preload_prepare_action_bundle(
         "inventory": inv,
         "world_events_snapshot": we_snap,
         "factions": factions,
+        "world_nodes": world_nodes,
     }
 
 def preload_turn_party_bundle(
@@ -121,6 +127,11 @@ def preload_turn_party_bundle(
         if not members:
             return session, []
         party_chars = list(db_mod.get_session_characters(session_id) or [])
+        _host_uid = int(session.get("host_user_id") or 0)
+        if _host_uid > 0 and not session.get("seasonal_mechanics_intensity"):
+            _u_cfg = db_mod.get_settings(_host_uid)
+            if isinstance(_u_cfg, dict) and _u_cfg.get("seasonal_mechanics_intensity"):
+                session["seasonal_mechanics_intensity"] = _u_cfg["seasonal_mechanics_intensity"]
         char_by_uid: Dict[int, Dict[str, Any]] = {}
         for pc in party_chars:
             if isinstance(pc, dict) and pc.get("user_id") is not None:

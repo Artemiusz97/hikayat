@@ -1072,10 +1072,12 @@ def evaluate_shop_staff_availability(
     current_minute: int | None = None,
     turn_number: int = 0,
     session: Mapping[str, Any] | None = None,
+    *,
+    lang: str | None = None,
 ) -> dict[str, Any]:
     """
     Evaluate closed-world shop availability using staff shift schedules, casualties, roamers,
-    automated kiosks, phone delivery, and active festival world events.
+    automated kiosks, phone delivery, festival stalls, and active festival world events.
     """
     sid = int(session_id or 0)
     if is_phone_shop:
@@ -1084,6 +1086,53 @@ def evaluate_shop_staff_availability(
     eff_session, eff_scen, eff_loc, eff_day, eff_min, resolved_node_id, node = _resolve_shop_context(
         sid, location_str, facility_node_id, scen_key, current_day, current_minute, session=session
     )
+    result = _evaluate_shop_staff_availability_core(
+        sid=sid,
+        eff_session=eff_session,
+        eff_scen=eff_scen,
+        eff_loc=eff_loc,
+        eff_day=eff_day,
+        eff_min=eff_min,
+        resolved_node_id=resolved_node_id,
+        node=node,
+        merchant_type=merchant_type,
+        turn_number=turn_number,
+    )
+    if str(merchant_type or "").strip() == "festival_stall" and not result.get("available"):
+        from mechanics.economy.merchant import evaluate_festival_stall_availability
+
+        eff_lang = str(lang or (eff_session or {}).get("ui_language") or (eff_session or {}).get("language") or "en")
+        eff_loc_check = eff_loc or str((node or {}).get("name") or "")
+        fs = evaluate_festival_stall_availability(
+            eff_loc_check,
+            eff_lang,
+            facility_node_id=str(result.get("facility_node_id") or resolved_node_id or ""),
+        )
+        if fs is not None:
+            return _availability_result(
+                available=True,
+                reason=fs["reason"],
+                reason_message=fs["reason_message"],
+                staff_npc=fs["staff_npc"],
+                facility_node_id=fs["facility_node_id"],
+            )
+    return result
+
+
+def _evaluate_shop_staff_availability_core(
+    *,
+    sid: int,
+    eff_session: dict[str, Any] | None,
+    eff_scen: str,
+    eff_loc: str,
+    eff_day: int,
+    eff_min: int,
+    resolved_node_id: str,
+    node: dict[str, Any] | None,
+    merchant_type: str = "",
+    turn_number: int = 0,
+) -> dict[str, Any]:
+    """Evaluate closed-world venue, club, and roamer staff availability before optional festival-stall fallback."""
     if sid > 0:
         heal_stale_civic_hq_staff(sid, scen_key=eff_scen)
     is_room_node = isinstance(node, Mapping) and str(node.get("node_type") or "").strip().upper() == "ROOM"

@@ -14,6 +14,7 @@ from .bounty_catalog import (
     ANOMALOUS_BOUNTY_ARCHETYPES,
     ANOMALOUS_FACTION_BOARD_ARCHETYPE_WEIGHTS,
     _resolve_session_location,
+    resolve_bounty_archetype_key,
     resolve_or_seed_bounty_client,
 )
 from .bounty_factions import (
@@ -29,7 +30,11 @@ from .bounty_scoping import (
 
 
 def replenish_daily_bounties_deterministic(
-    session_id: int, session: dict = None, force: bool = False
+    session_id: int,
+    session: dict = None,
+    force: bool = False,
+    *,
+    sync_festivals: bool = True,
 ) -> list[dict]:
     """
     Deterministically replenishes the session's Available bounty board postings up to 3:
@@ -47,6 +52,19 @@ def replenish_daily_bounties_deterministic(
     curr_day = int(session.get("current_day") or 1)
     curr_min = int(session.get("current_minute") or 480)
     cur_loc = _resolve_session_location(session_id, session, scen_key)
+
+    if sync_festivals:
+        from mechanics.narrative.quests.festival_bounties import (
+            sync_festival_bounties_for_session,
+            sync_seasonal_apex_contract_for_session,
+        )
+        try:
+            sync_festival_bounties_for_session(session_id, session=session, current_day=curr_day)
+            sync_seasonal_apex_contract_for_session(session_id, session=session, current_day=curr_day)
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            pass
 
     avail = _filter_general_bounties(db.get_session_quests(session_id, status="Available") or [])
     if len(avail) >= 3 and not force:
@@ -152,6 +170,37 @@ def replenish_daily_bounties_deterministic(
         ]
 
     from mechanics.world.waypoints import ensure_multi_stage_waypoints
+
+    try:
+        from mechanics.system.calendar_context import resolve_session_festival_context
+        from mechanics.world.calendar import (
+            compute_bounty_seasonal_weight,
+            normalize_season_length,
+            resolve_current_weather,
+        )
+
+        _f_ctx_r = resolve_session_festival_context(session_id, session=session, current_day=curr_day, include_birthdays=False)
+        if not _f_ctx_r.get("is_temporal_stasis"):
+            _r_season = str((_f_ctx_r.get("calendar_date") or {}).get("season") or "spring")
+            _r_weather_res = resolve_current_weather(
+                session_id,
+                curr_day,
+                curr_min,
+                season_length=normalize_season_length(session.get("season_length")),
+                calendar_state=session.get("calendar_state") or session.get("calendar_state_json"),
+                scenario_key=str(scen_key or "fantasy"),
+            )
+            _r_warch = str(((_r_weather_res.get("active") if isinstance(_r_weather_res.get("active"), dict) else {}) or {}).get("archetype") or "clear")
+            fallback_templates.sort(
+                key=lambda tmpl_v: compute_bounty_seasonal_weight(
+                    resolve_bounty_archetype_key(str(tmpl_v.get("quest_type") or "")),
+                    season=_r_season,
+                    weather_archetype=_r_warch,
+                ),
+                reverse=True,
+            )
+    except Exception:
+        pass
 
     t_idx = 0
     while len(avail) < 3 and t_idx < len(fallback_templates):
@@ -582,15 +631,15 @@ def evaluate_anomalous_bounty_eligibility(
         }
 
     allowed_map: dict[str, set[str]] = {
-        "public_agency": {"public_agency", "freelance_app", "story_quest"},
-        "private_agency_1": {"private_agency_1", "public_agency", "freelance_app", "story_quest"},
-        "private_agency_2": {"private_agency_2", "public_agency", "freelance_app", "story_quest"},
-        "monastic_order": {"monastic_order", "public_agency", "freelance_app", "story_quest"},
-        "cult_faction": {"cult_faction", "freelance_app", "story_quest"},
-        "clandestine_faction": {"clandestine_faction", "freelance_app", "story_quest"},
-        "freelancer": {"public_agency", "freelance_app", "story_quest"},
+        "public_agency": {"public_agency", "freelance_app", "story_quest", "seasonal_apex"},
+        "private_agency_1": {"private_agency_1", "public_agency", "freelance_app", "story_quest", "seasonal_apex"},
+        "private_agency_2": {"private_agency_2", "public_agency", "freelance_app", "story_quest", "seasonal_apex"},
+        "monastic_order": {"monastic_order", "public_agency", "freelance_app", "story_quest", "seasonal_apex"},
+        "cult_faction": {"cult_faction", "freelance_app", "story_quest", "seasonal_apex"},
+        "clandestine_faction": {"clandestine_faction", "freelance_app", "story_quest", "seasonal_apex"},
+        "freelancer": {"public_agency", "freelance_app", "story_quest", "seasonal_apex"},
     }
-    allowed_set = allowed_map.get(player_arch, {"public_agency", "freelance_app", "story_quest"})
+    allowed_set = allowed_map.get(player_arch, {"public_agency", "freelance_app", "story_quest", "seasonal_apex"})
     is_allowed = board_src in allowed_set
     is_contract = is_allowed and board_src == "public_agency" and player_arch != "public_agency"
 

@@ -218,6 +218,7 @@ const GameLeftDrawerContent = ({
                   }
                 : character
             }
+            session={session}
             scenario={session?.scenario || character?.scenario}
             playerProfile={session?.player_profile || null}
             onAllocateStat={allocateStatPoint}

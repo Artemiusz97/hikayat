@@ -10,7 +10,7 @@ player store mode (`online_general` vs `school_mart`).
 
 import json
 import re
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 from content import scenario_data
 from mechanics.items.consumables.metadata import serialize_consumable_metadata
@@ -23,6 +23,7 @@ SCHOOL_MART_STUDENT_DISCOUNT_PCT = 20
 
 _GENERAL_CATEGORIES: tuple[tuple[str, str], ...] = (
     ("all", "All"),
+    ("seasonal", "Seasonal / Festival"),
     ("food", "Food"),
     ("drinks", "Drinks"),
     ("meds", "Meds"),
@@ -38,6 +39,7 @@ _COMBAT_CATEGORIES: tuple[tuple[str, str], ...] = (
 
 _SCHOOL_MART_CATEGORIES: tuple[tuple[str, str], ...] = (
     ("all", "All"),
+    ("seasonal", "Seasonal / Festival"),
     ("food", "Snacks & Food"),
     ("drinks", "Drinks"),
     ("stationery", "Study & Stationery"),
@@ -48,6 +50,7 @@ _SCHOOL_MART_CATEGORIES: tuple[tuple[str, str], ...] = (
 
 _CATEGORY_LABELS: dict[str, str] = {
     "all": "All",
+    "seasonal": "Seasonal / Festival",
     "food": "Food",
     "drinks": "Drinks",
     "meds": "Meds",
@@ -726,12 +729,21 @@ def build_phone_store_catalog(
     is_nsfw: bool | None = None,
     player_level: int = 1,
     currency: str = "Credits",
+    season: str | None = None,
+    active_festival_ids: Sequence[str] | None = None,
+    is_furry: bool | None = None,
+    lang: str = "en",
+    shop_cache_bust_token: str = "",
+    season_length: int | None = None,
+    calendar_state: Any = None,
 ) -> dict[str, Any]:
     """Build deterministic categorized online store stock (`online_general` or `school_mart`)."""
-    del player_level, currency  # Reserved for future scaling hooks
+    del currency  # Reserved for future scaling hooks
     nsfw_on = scenario_data.is_nsfw_scenario(scen_key) if is_nsfw is None else bool(is_nsfw)
+    furry_on = bool(scenario_data.has_tag(scen_key, "furry")) if is_furry is None else bool(is_furry)
     mode = STORE_MODE_SCHOOL_MART if store_mode == STORE_MODE_SCHOOL_MART else STORE_MODE_ONLINE_GENERAL
-    categories = get_eligible_phone_store_categories(scen_key, store_mode=mode, is_nsfw=nsfw_on)
+    eff_nsfw = False if mode == STORE_MODE_SCHOOL_MART else nsfw_on
+    categories = get_eligible_phone_store_categories(scen_key, store_mode=mode, is_nsfw=eff_nsfw)
 
     if mode == STORE_MODE_SCHOOL_MART:
         pools = _build_school_mart_pools(day=int(day or 1))
@@ -745,13 +757,57 @@ def build_phone_store_catalog(
             day=int(day or 1),
             has_combat=_has_combat_gear_tab(scen_key),
             has_arcane=is_magic_combat_scenario(scen_key),
-            is_nsfw=nsfw_on,
+            is_nsfw=eff_nsfw,
         )
         intro = "Order food, drinks, meds, gifts, apparel, and tactical supplies for fast doorstep delivery."
         merchant_type = "online_merchant"
 
+    from mechanics.world.calendar import (
+        build_seasonal_and_festival_shop_items,
+        normalize_season_length,
+        parse_calendar_state,
+        resolve_calendar_date,
+    )
+
+    eff_day = max(1, int(day or 1))
+    eff_slen = normalize_season_length(season_length)
+    eff_cal_st = parse_calendar_state(calendar_state)
+    eff_season = str(
+        season or resolve_calendar_date(eff_day, season_length=eff_slen, calendar_state=eff_cal_st).get("season") or "spring"
+    ).strip().lower()
+    eff_fests = [str(f).strip() for f in (active_festival_ids or ()) if str(f).strip()]
+    seasonal_bundle = build_seasonal_and_festival_shop_items(
+        season=eff_season,
+        active_festival_ids=eff_fests,
+        scenario_key=scen_key,
+        party_level=max(1, int(player_level or 1)),
+        store_kind=mode,
+        is_combat_enabled=bool(scenario_data.is_combat_enabled(scen_key)),
+        is_nsfw=eff_nsfw,
+        is_furry=furry_on,
+        include_spirit_bazaar=False,
+        lang=lang or "en",
+        day=eff_day,
+    )
+    disc_mult = float(seasonal_bundle.get("discount_multiplier") or 1.0)
+    seasonal_items = list(seasonal_bundle.get("items") or ())
+
+    mapped_seasonal: list[dict[str, Any]] = []
+    for s_it in seasonal_items:
+        s_copy = dict(s_it)
+        raw_cat = str(s_copy.get("store_category") or s_copy.get("category") or "seasonal").strip().lower()
+        if mode == STORE_MODE_SCHOOL_MART and raw_cat == "clothing":
+            s_copy["store_category"] = "apparel"
+        s_copy["pinned_section"] = "festival_limited" if s_copy.get("festival_limited") else "seasonal_essential"
+        mapped_seasonal.append(s_copy)
+    pools["seasonal"] = mapped_seasonal
+
+    base_sig = str(seasonal_bundle.get("signature") or "")
+    fest_shop_sig = f"{base_sig}|bust:{shop_cache_bust_token}" if shop_cache_bust_token else base_sig
+
     stock: list[dict[str, Any]] = []
     seen_names: set[str] = set()
+    seen_ids: set[str] = set()
     for cat_entry in categories:
         cat_key = cat_entry["key"]
         if cat_key == "all":
@@ -764,9 +820,13 @@ def build_phone_store_catalog(
             if not item_copy.get("badges"):
                 item_copy["badges"] = compute_phone_item_badges(item_copy)
             low_n = str(item_copy.get("name") or "").strip().lower()
-            if low_n and low_n not in seen_names:
-                seen_names.add(low_n)
-                stock.append(item_copy)
+            low_id = str(item_copy.get("id") or "").strip().lower()
+            if (low_id and low_id in seen_ids) or not low_n or low_n in seen_names:
+                continue
+            seen_names.add(low_n)
+            if low_id:
+                seen_ids.add(low_id)
+            stock.append(item_copy)
 
     # Guarantee test/UX signature items never collide with non-empty stock
     _ = re  # Keep module pattern consistent
@@ -780,4 +840,9 @@ def build_phone_store_catalog(
         "in_person_only": False,
         "shop_faction_archetype": None,
         "is_cult_discounted_shop": False,
+        "festival_shop_sig": fest_shop_sig,
+        "festival_discount_multiplier": disc_mult,
+        "is_festival_discounted_shop": disc_mult < 1.0,
+        "unbaked_pricing": True,
+        "pinned_seasonal_items": [dict(x) for x in stock if x.get("festival_limited") or x.get("seasonal_tag")],
     }

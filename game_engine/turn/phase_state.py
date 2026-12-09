@@ -59,9 +59,12 @@ class PreTurnState:
     last_turn_summary: Optional[str] = None
     precomputed_departure_bundle: Any = None
     calendar_transition_cue: str = ""
+    seasonal_turn_cue: str = ""
     weather_epoch_key: str = ""
     _pending_calendar_last_observed: Any = None
     _pending_season_arrival_toast: Any = None
+    _pending_discovered_omens: list[str] = field(default_factory=list)
+    _is_silent_phase2_seed: bool = False
 
     def get(self, key: str, default: Any = None) -> Any:
         """Read a phase-state field by name with fallback default for dict-compatible callers."""

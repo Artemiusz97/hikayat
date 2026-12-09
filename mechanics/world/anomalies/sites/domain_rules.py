@@ -430,6 +430,8 @@ def evaluate_turn_domain_effects(
 def apply_domain_modifiers_to_combat_attrs(
     player_attrs: dict[str, Any],
     domain_res: Mapping[str, Any] | None,
+    *,
+    include_ambient_element_amp: bool = True,
 ) -> dict[str, Any]:
     """
     Merge persistent Domain ambient effects (+15% element Amp/Res, crit bonus) and
@@ -442,11 +444,12 @@ def apply_domain_modifiers_to_combat_attrs(
     player_attrs["_domain_mods_applied"] = True
 
     amb = domain_res.get("ambient_modifiers") if isinstance(domain_res.get("ambient_modifiers"), Mapping) else {}
-    amp_cur = dict(player_attrs.get("elemental_amp") or {})
-    for el, val in (amb.get("elemental_amp") or {}).items():
-        el_l = str(el).lower()
-        amp_cur[el_l] = min(0.60, round(float(amp_cur.get(el_l, 0.0) or 0.0) + float(val or 0.0), 3))
-    player_attrs["elemental_amp"] = amp_cur
+    if include_ambient_element_amp:
+        amp_cur = dict(player_attrs.get("elemental_amp") or {})
+        for el, val in (amb.get("elemental_amp") or {}).items():
+            el_l = str(el).lower()
+            amp_cur[el_l] = min(0.60, round(float(amp_cur.get(el_l, 0.0) or 0.0) + float(val or 0.0), 3))
+        player_attrs["elemental_amp"] = amp_cur
 
     gear_dr = dict(player_attrs.get("gear_dr") or {})
     for el, pct in (amb.get("elemental_res_pct") or {}).items():

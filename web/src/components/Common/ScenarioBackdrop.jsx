@@ -65,7 +65,7 @@ const ScenarioBackdrop = ({ session = null, isMenu = false }) => {
     : resolveTimeOfDayPhase(
         session?.formatted_time,
         session?.current_minute,
-        session?.calendar?.season
+        session?.calendar || session?.calendar?.season
       );
   const timeGrade = TIME_OF_DAY_GRADES[timePhase];
 

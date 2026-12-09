@@ -355,9 +355,13 @@ def _sync_post_equipment_mutation(
 def _extract_char_id(char: dict | None) -> int | None:
     if not char:
         return None
-    if isinstance(char, dict):
-        return char.get("id")
-    return char["id"] if hasattr(char, "keys") and "id" in char.keys() else None
+    raw = char.get("id") if isinstance(char, dict) else (char["id"] if hasattr(char, "keys") and "id" in char.keys() else None)
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
 
 
 def _resolve_target_char(
@@ -1042,12 +1046,21 @@ def get_equipment(
         char_id = _extract_char_id(resolved)
     if char_id is None:
         return {slot: None for slot in cd.EQUIPMENT_SLOTS}
+    cache_key = ("equipment", int(user_id or 0), int(char_id))
+    hit, cached = uow_cache_get(cache_key)
+    if hit and isinstance(cached, dict):
+        return uow_fast_copy(cached)
     with get_conn() as conn:
+        hit_c, cached_c = uow_cache_get(cache_key, conn=conn)
+        if hit_c and isinstance(cached_c, dict):
+            return uow_fast_copy(cached_c)
         rows = conn.execute(
             "SELECT * FROM inventory WHERE (character_id=? OR (character_id IS NULL AND user_id=?)) AND equipped=1 AND slot IS NOT NULL",
             (char_id, user_id)).fetchall()
-    by_slot = {r["slot"]: dict(r) for r in rows}
-    return {slot: by_slot.get(slot) for slot in cd.EQUIPMENT_SLOTS}
+        by_slot = {r["slot"]: dict(r) for r in rows}
+        res = {slot: by_slot.get(slot) for slot in cd.EQUIPMENT_SLOTS}
+        uow_cache_set(cache_key, uow_fast_copy(res), conn=conn)
+        return res
 
 def used_slots(
     user_id: int,

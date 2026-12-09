@@ -130,6 +130,27 @@ def compute_event_dc_modifier(
     return max(DC_MODIFIER_MIN, min(DC_MODIFIER_MAX, total))
 
 
+FOG_CORDON_TEMPLATE_KEYS: frozenset[str] = frozenset({"urban_reality_quarantine"})
+
+
+def is_fog_cordon_active_at(events_or_snapshot: Any, location_node_id: str = "") -> bool:
+    """True when an active anomalous fog cordon macro event covers ``location_node_id``.
+
+    Used to bridge the cordon's PER penalty with Calendar ``fog`` weather so the
+    same visibility loss is never double-counted.
+    """
+    for ev in _extract_macro_events(events_or_snapshot):
+        if ev.get("status") != "active":
+            continue
+        tkey = str(ev.get("template_key") or "").strip().lower()
+        ekey = str(ev.get("event_key") or "").strip().lower()
+        if tkey not in FOG_CORDON_TEMPLATE_KEYS and not any(ekey.startswith(k) for k in FOG_CORDON_TEMPLATE_KEYS):
+            continue
+        if _node_matches(ev, location_node_id):
+            return True
+    return False
+
+
 def compute_rumor_defensive_dc(
     events_or_snapshot: Any,
     target: Any = None,
@@ -332,6 +353,34 @@ def _is_npc_implicated_in_event(npc: Any, ev: dict[str, Any]) -> bool:
     return False
 
 
+def find_implicated_event_node(
+    events_or_snapshot: Any,
+    npc: Any,
+    *,
+    safe_sanctuary_node_id: str = "",
+) -> str:
+    """Return an unlocked active macro-event location where ``npc`` is directly implicated, if any."""
+    if not isinstance(npc, dict):
+        return ""
+    for ev in _extract_macro_events(events_or_snapshot):
+        if ev.get("status") != "active":
+            continue
+        ev_node = str(ev.get("location_node_id") or "").strip()
+        if not ev_node:
+            continue
+        if not _is_npc_implicated_in_event(npc, ev):
+            continue
+        lock_info = is_node_locked_by_event(
+            events_or_snapshot,
+            ev_node,
+            safe_sanctuary_node_id=safe_sanctuary_node_id,
+        )
+        if lock_info and lock_info.get("is_locked"):
+            continue
+        return ev_node
+    return ""
+
+
 def resolve_npc_stationing_with_events(
     events_or_snapshot: Any,
     npc: Any,
@@ -360,7 +409,7 @@ def resolve_npc_stationing_with_events(
             or bool(infer_spirit_zone_for_node(ev_node))
         )
         mods = _extract_event_modifiers(ev)
-        if ev.get("event_subtype") == "festival" or str(mods.get("crowd_density") or "").lower() == "high":
+        if ev.get("event_subtype") in ("gathering", "convergence", "festival") or str(mods.get("crowd_density") or "").lower() == "high":
             if is_spirit_event:
                 if not isinstance(npc, dict):
                     continue
