@@ -6,7 +6,7 @@ Computes opposed stealth ratings (Player Agility/Luck vs Sentry Perception),
 armor noise penalties, companion interference, environmental lighting concealment,
 and sensory separation for optical invisibility.
 """
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 import json
 import random
 import re
@@ -73,7 +73,11 @@ def _extract_item_flat_tags(item: Dict[str, Any]) -> Tuple[List[str], str, str]:
     return flat_tags, slot, item_type
 
 
-def calculate_armor_noise(equipped_items: Optional[List[Dict[str, Any]]] = None) -> Tuple[int, int]:
+def calculate_armor_noise(
+    equipped_items: Optional[List[Dict[str, Any]]] = None,
+    *,
+    weather_modifiers: Optional[Mapping[str, Any]] = None,
+) -> Tuple[int, int]:
     """
     Computes acoustic noise penalty and stealth bonus from equipped items.
     Unequipped backpack items (equipped=0/False) are ignored.
@@ -120,11 +124,18 @@ def calculate_armor_noise(equipped_items: Optional[List[Dict[str, Any]]] = None)
     # Cap noise penalty and bonus to prevent runaway extreme outliers
     noise_penalty = min(50, noise_penalty)
     stealth_bonus = min(35, stealth_bonus)
+    if isinstance(weather_modifiers, Mapping) and noise_penalty > 0:
+        ac_mult = min(1.0, max(0.5, float(weather_modifiers.get("acoustic_noise_mult", 1.0) or 1.0)))
+        noise_penalty = int(round(noise_penalty * ac_mult))
 
     return noise_penalty, stealth_bonus
 
 
-def calculate_companion_noise_penalty(party: Optional[List[Any]] = None) -> int:
+def calculate_companion_noise_penalty(
+    party: Optional[List[Any]] = None,
+    *,
+    weather_modifiers: Optional[Mapping[str, Any]] = None,
+) -> int:
     """
     Computes party noise interference when moving in a group.
     Player acts as lead scout; noisy companions add a flat -10 to -15 penalty.
@@ -138,7 +149,7 @@ def calculate_companion_noise_penalty(party: Optional[List[Any]] = None) -> int:
         if not isinstance(comp_char, dict):
             continue
 
-        # Check companion's equipped gear or tags
+        # Check companion's equipped gear or tags (keep unattenuated for heavy-armor classification)
         c_inv = comp[1] if isinstance(comp, (list, tuple)) and len(comp) > 1 and isinstance(comp[1], list) else []
         c_penalty, _ = calculate_armor_noise(c_inv)
         if c_penalty >= 20:
@@ -157,37 +168,62 @@ def calculate_companion_noise_penalty(party: Optional[List[Any]] = None) -> int:
             has_heavy_companion = True
             break
 
-    return 15 if has_heavy_companion else 5
+    base_pen = 15 if has_heavy_companion else 5
+    if isinstance(weather_modifiers, Mapping):
+        ac_mult = min(1.0, max(0.5, float(weather_modifiers.get("acoustic_noise_mult", 1.0) or 1.0)))
+        return int(round(base_pen * ac_mult))
+    return base_pen
 
 
-def calculate_lighting_modifier(current_minute: Optional[int] = None, environment: str = "") -> int:
+def calculate_lighting_modifier(
+    current_minute: Optional[int] = None,
+    environment: str = "",
+    *,
+    season: Optional[str] = None,
+    weather_modifiers: Optional[Mapping[str, Any]] = None,
+) -> int:
     """
     Calculates concealment from ambient light, shadows, and time-of-day.
     Positive value adds to Stealth Rating (makes hiding easier).
     Negative value subtracts from Stealth Rating (bright visibility).
     """
     env_lower = str(environment or "").lower()
-    if any(k in env_lower for k in ("pitch black", "deep darkness", "dark cave", "fog", "heavy fog", "smoke")):
-        return 25
+    dark_tokens = (
+        ("pitch black", "deep darkness", "dark cave", "smoke")
+        if isinstance(weather_modifiers, Mapping)
+        else ("pitch black", "deep darkness", "dark cave", "fog", "heavy fog", "smoke")
+    )
+    if any(k in env_lower for k in dark_tokens):
+        base_light = 25
+    elif current_minute is None:
+        base_light = 0
+    else:
+        try:
+            from mechanics.system.time_engine import get_time_of_day_phase
+            phase_tuple = (
+                get_time_of_day_phase(current_minute, season=season)
+                if season
+                else get_time_of_day_phase(current_minute)
+            )
+            phase_name = phase_tuple[0] if isinstance(phase_tuple, (tuple, list)) and phase_tuple else ""
+        except Exception:
+            phase_name = "Afternoon"
 
-    if current_minute is None:
-        return 0
+        if phase_name in ("Midnight", "Night"):
+            base_light = 20
+        elif phase_name in ("Evening", "Early Morning"):
+            base_light = 10
+        elif phase_name in ("Morning", "Afternoon"):
+            base_light = -15
+        else:
+            base_light = 0
 
-    try:
-        from mechanics.system.time_engine import get_time_of_day_phase
-        phase_tuple = get_time_of_day_phase(current_minute)
-        phase_name = phase_tuple[0] if isinstance(phase_tuple, (tuple, list)) and phase_tuple else ""
-    except Exception:
-        phase_name = "Afternoon"
-
-    # Concealment table by time phase
-    if phase_name in ("Midnight", "Night"):
-        return 20
-    if phase_name in ("Evening", "Early Morning"):
-        return 10
-    if phase_name in ("Morning", "Afternoon"):
-        return -15
-    return 0
+    vis_delta = (
+        int(weather_modifiers.get("visibility_stealth_delta") or 0)
+        if isinstance(weather_modifiers, Mapping)
+        else 0
+    )
+    return base_light + vis_delta
 
 
 _NOISE_50_RE = re.compile(
@@ -214,22 +250,32 @@ _NOISE_0_DISTRACT_RE = re.compile(
 )
 
 
-def calculate_action_noise(action_type: str = "creep", custom_text: str = "") -> int:
+def calculate_action_noise(
+    action_type: str = "creep",
+    custom_text: str = "",
+    *,
+    weather_modifiers: Optional[Mapping[str, Any]] = None,
+) -> int:
     """
     Returns acoustic sound footprint for the action being attempted.
     Higher noise alerts sentries more rapidly on failure.
     """
     act_type_low = str(action_type or "").strip().lower()
     act = (act_type_low + " " + str(custom_text or "")).lower()
+    base_noise = 0
     if _NOISE_50_RE.search(act):
-        return 50
-    if act_type_low in ("magic", "spell") or _NOISE_25_RE.search(act) or _NOISE_25_MAGIC_RE.search(act):
-        return 25
-    if _NOISE_10_RE.search(act):
-        return 10
-    if _NOISE_0_DISTRACT_RE.search(act):
-        return 0  # Sound thrown away from player
-    return 0
+        base_noise = 50
+    elif act_type_low in ("magic", "spell") or _NOISE_25_RE.search(act) or _NOISE_25_MAGIC_RE.search(act):
+        base_noise = 25
+    elif _NOISE_10_RE.search(act):
+        base_noise = 10
+    elif _NOISE_0_DISTRACT_RE.search(act):
+        base_noise = 0  # Sound thrown away from player
+
+    if base_noise > 0 and isinstance(weather_modifiers, Mapping):
+        ac_mult = min(1.0, max(0.5, float(weather_modifiers.get("acoustic_noise_mult", 1.0) or 1.0)))
+        return int(round(base_noise * ac_mult))
+    return base_noise
 
 
 def _extract_actor_stat(actor_stats: Dict[str, Any], upper_key: str, lower_key: str, db_col: str, default: int) -> int:
@@ -246,6 +292,9 @@ def _extract_actor_stat(actor_stats: Dict[str, Any], upper_key: str, lower_key: 
     return default
 
 
+STEALTH_ENV_SWING_CAP = 20
+
+
 def calculate_opposed_stealth_odds(
     actor_stats: Dict[str, Any],
     target_per: int = 3,
@@ -260,6 +309,9 @@ def calculate_opposed_stealth_odds(
     crowd_density: str = "",
     action_is_overt: bool = False,
     cover_bonus: int = 0,
+    *,
+    weather_modifiers: Optional[Mapping[str, Any]] = None,
+    season: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Computes deterministic success chance for an opposed stealth contest.
@@ -271,9 +323,14 @@ def calculate_opposed_stealth_odds(
     luk = _extract_actor_stat(actor_stats, "LUK", "luk", "luk", cd.BASE_STAT_VALUE)
     sentry_per = max(1, int(target_per or 3))
 
-    armor_noise, gear_stealth_bonus = calculate_armor_noise(equipped_items)
-    companion_penalty = calculate_companion_noise_penalty(party)
-    lighting_mod = calculate_lighting_modifier(current_minute, environment=environment)
+    armor_noise, gear_stealth_bonus = calculate_armor_noise(equipped_items, weather_modifiers=weather_modifiers)
+    companion_penalty = calculate_companion_noise_penalty(party, weather_modifiers=weather_modifiers)
+    lighting_mod = calculate_lighting_modifier(
+        current_minute,
+        environment=environment,
+        season=season,
+        weather_modifiers=weather_modifiers,
+    )
 
     # Invisibility / Optical Camo grants 100% visual concealment:
     # Negates daylight visibility penalties and adds massive optical cover (+40),
@@ -292,6 +349,11 @@ def calculate_opposed_stealth_odds(
     elif alert_stage == ALERT_DETECTED:
         alert_vigilance = 50
 
+    snow_tracks_active = bool(isinstance(weather_modifiers, Mapping) and weather_modifiers.get("snow_tracks_active"))
+    tracking_dc_delta = int(weather_modifiers.get("tracking_dc_delta") or 0) if snow_tracks_active else 0
+    if snow_tracks_active and tracking_dc_delta < 0 and alert_stage in (ALERT_SUSPICIOUS, ALERT_SEARCHING, ALERT_DETECTED):
+        alert_vigilance += abs(tracking_dc_delta) * 3
+
     dc_mod_penalty = int(dc_modifier or 0) * 5
     norm_density = str(crowd_density or "").strip().lower()
     crowd_mod = 0
@@ -299,9 +361,26 @@ def calculate_opposed_stealth_odds(
         crowd_mod = -4 if action_is_overt else 4
     elif norm_density == "packed":
         crowd_mod = -6 if action_is_overt else 6
+    weather_crowd_blend = (
+        int(weather_modifiers.get("crowd_blend_bonus") or 0)
+        if (isinstance(weather_modifiers, Mapping) and not action_is_overt)
+        else 0
+    )
+    crowd_mod += weather_crowd_blend
 
     safe_cover_bonus = max(0, int(cover_bonus or 0))
     cover_rating = safe_cover_bonus * 4
+
+    # Cross-engine environmental cap: dynamic weather visibility + crowd - event/festival DC swing stays in
+    # [-20, +20]. Base time-of-day lighting and invisibility's optical bonus are kept separate (never clamped).
+    weather_vis_delta = (
+        int(weather_modifiers.get("visibility_stealth_delta") or 0)
+        if isinstance(weather_modifiers, Mapping)
+        else 0
+    )
+    env_raw = weather_vis_delta + crowd_mod - dc_mod_penalty
+    env_capped = max(-STEALTH_ENV_SWING_CAP, min(STEALTH_ENV_SWING_CAP, env_raw))
+    env_cap_adjust = env_capped - env_raw
 
     # Net ratings
     stealth_rating = (
@@ -315,6 +394,7 @@ def calculate_opposed_stealth_odds(
         - companion_penalty
         - action_noise
         - dc_mod_penalty
+        + env_cap_adjust
     )
     perception_rating = (sentry_per * 10) + alert_vigilance
 
@@ -340,10 +420,16 @@ def calculate_opposed_stealth_odds(
         "lighting_mod": lighting_mod,
         "crowd_density": norm_density,
         "crowd_modifier": crowd_mod,
+        "weather_crowd_blend": weather_crowd_blend,
+        "snow_tracks_active": snow_tracks_active,
+        "tracking_dc_delta": tracking_dc_delta,
+        "weather_stealth_modifiers": dict(weather_modifiers) if isinstance(weather_modifiers, Mapping) else None,
         "is_invisible": is_invisible,
         "optical_concealment": optical_concealment,
         "alert_vigilance": alert_vigilance,
         "dc_modifier": int(dc_modifier or 0),
+        "environment_swing": env_capped,
+        "environment_cap_adjust": env_cap_adjust,
         "diff": diff,
     }
 
@@ -364,6 +450,9 @@ def resolve_opposed_stealth_check(
     crowd_density: str = "",
     action_is_overt: bool = False,
     cover_bonus: int = 0,
+    *,
+    weather_modifiers: Optional[Mapping[str, Any]] = None,
+    season: Optional[str] = None,
 ) -> Tuple[CheckResult, Dict[str, Any]]:
     """
     Executes an opposed stealth roll and returns the canonical (CheckResult, odds_meta).
@@ -382,6 +471,8 @@ def resolve_opposed_stealth_check(
         crowd_density=crowd_density,
         action_is_overt=action_is_overt,
         cover_bonus=cover_bonus,
+        weather_modifiers=weather_modifiers,
+        season=season,
     )
 
     chance = odds["success_chance"]

@@ -54,5 +54,6 @@ from .resolver import (
     execute_pact_ritual_action,
     get_available_patrons_for_context,
     has_companion_vault_sponsorship,
+    resolve_pact_occult_calendar_resonance,
     spawn_manifestation_exorcism_boss,
 )

@@ -1,4 +1,7 @@
 import {
+  AlertTriangle,
+  BookOpen,
+  Cake,
   Cloud,
   CloudDrizzle,
   CloudFog,
@@ -6,18 +9,119 @@ import {
   CloudRain,
   CloudSnow,
   CloudSun,
+  Coffee,
+  Compass,
+  Droplets,
+  EyeOff,
   Flame,
   Flower2,
+  Gift,
+  Heart,
+  HelpCircle,
+  Home,
   Leaf,
+  Moon,
+  PartyPopper,
+  Radiation,
+  Shield,
+  Skull,
   Snowflake,
   Sparkles,
+  Sprout,
+  Store,
   Sun,
+  Sunrise,
+  Thermometer,
+  Trophy,
+  Umbrella,
+  Waves,
+  Wheat,
   Wind,
+  Zap,
 } from 'lucide-react';
 import { getDayOfWeekLabel, normalizeMinute, SEASONAL_SUN_MINUTES } from './timeFormat';
 
+export const FESTIVAL_ICON_MAP = Object.freeze({
+  book: BookOpen,
+  compass: Compass,
+  flame: Flame,
+  flower2: Flower2,
+  heart: Heart,
+  'help-circle': HelpCircle,
+  leaf: Leaf,
+  moon: Moon,
+  snowflake: Snowflake,
+  sparkles: Sparkles,
+  sprout: Sprout,
+  sun: Sun,
+  sunrise: Sunrise,
+  trophy: Trophy,
+  wheat: Wheat,
+  cake: Cake,
+  gift: Gift,
+  party: PartyPopper,
+});
+
+const WINDOW_ACCENT_STYLES = Object.freeze({
+  pink: Object.freeze({
+    tintClass: 'bg-pink-500/12 border-pink-400/30',
+    stripClass: 'bg-pink-400/70',
+    colorClass: 'text-pink-300',
+    badgeClass: 'bg-pink-500/20 text-pink-200 border border-pink-400/35',
+    pillClass: 'bg-pink-500/15 text-pink-200 border border-pink-400/30',
+    dotClass: 'bg-pink-400',
+    cardClass: 'border-pink-400/30 bg-pink-500/10',
+  }),
+  amber: Object.freeze({
+    tintClass: 'bg-amber-500/10 border-amber-400/30',
+    stripClass: 'bg-amber-400/70',
+    colorClass: 'text-amber-300',
+    badgeClass: 'bg-amber-500/20 text-amber-200 border border-amber-400/35',
+    pillClass: 'bg-amber-500/15 text-amber-200 border border-amber-400/30',
+    dotClass: 'bg-amber-400',
+    cardClass: 'border-amber-400/30 bg-amber-500/10',
+  }),
+  orange: Object.freeze({
+    tintClass: 'bg-orange-500/10 border-orange-400/30',
+    stripClass: 'bg-orange-400/70',
+    colorClass: 'text-orange-300',
+    badgeClass: 'bg-orange-500/20 text-orange-200 border border-orange-400/35',
+    pillClass: 'bg-orange-500/15 text-orange-200 border border-orange-400/30',
+    dotClass: 'bg-orange-400',
+    cardClass: 'border-orange-400/30 bg-orange-500/10',
+  }),
+  sky: Object.freeze({
+    tintClass: 'bg-sky-500/10 border-sky-400/30',
+    stripClass: 'bg-sky-400/70',
+    colorClass: 'text-sky-300',
+    badgeClass: 'bg-sky-500/20 text-sky-200 border border-sky-400/35',
+    pillClass: 'bg-sky-500/15 text-sky-200 border border-sky-400/30',
+    dotClass: 'bg-sky-400',
+    cardClass: 'border-sky-400/30 bg-sky-500/10',
+  }),
+  emerald: Object.freeze({
+    tintClass: 'bg-emerald-500/10 border-emerald-400/30',
+    stripClass: 'bg-emerald-400/70',
+    colorClass: 'text-emerald-300',
+    badgeClass: 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/35',
+    pillClass: 'bg-emerald-500/15 text-emerald-200 border border-emerald-400/30',
+    dotClass: 'bg-emerald-400',
+    cardClass: 'border-emerald-400/30 bg-emerald-500/10',
+  }),
+  violet: Object.freeze({
+    tintClass: 'bg-violet-500/10 border-violet-400/30',
+    stripClass: 'bg-violet-400/70',
+    colorClass: 'text-violet-300',
+    badgeClass: 'bg-violet-500/20 text-violet-200 border border-violet-400/35',
+    pillClass: 'bg-violet-500/15 text-violet-200 border border-violet-400/30',
+    dotClass: 'bg-violet-400',
+    cardClass: 'border-violet-400/30 bg-violet-500/10',
+  }),
+});
+
 export const SEASONS_ORDER = Object.freeze(['spring', 'summer', 'autumn', 'winter']);
 export const VALID_SEASON_LENGTHS = Object.freeze([14, 21, 28]);
+export const VALID_SEASONAL_INTENSITIES = Object.freeze(['cozy', 'balanced', 'harsh']);
 export const WEATHER_PERIODS = Object.freeze(['morning', 'afternoon', 'evening', 'night']);
 export const WEATHER_ARCHETYPES = Object.freeze([
   'clear',
@@ -479,6 +583,58 @@ export const buildFallbackYearOverview = (session, yearOverride = null, t = null
     }
   }
 
+  const stasisNow = isSessionTemporalStasis(session);
+  const activeFests = !stasisNow && Array.isArray(session?.calendar?.active_festivals)
+    ? session.calendar.active_festivals
+    : [];
+  const activeWins = !stasisNow && Array.isArray(session?.calendar?.active_windows)
+    ? session.calendar.active_windows
+    : [];
+  const activeBdays = !stasisNow && Array.isArray(session?.calendar?.active_birthdays)
+    ? session.calendar.active_birthdays
+    : [];
+
+  const festivalsByDay = {};
+  const windowsByDay = {};
+  const birthdaysByDay = {};
+
+  if (activeFests.length > 0 || activeWins.length > 0) {
+    const seenTodayIds = new Set();
+    const todayCombined = [];
+    for (const item of [...activeFests, ...activeWins]) {
+      if (!item || typeof item !== 'object') continue;
+      const iid = String(item.id || item.title || '');
+      if (iid && seenTodayIds.has(iid)) continue;
+      if (iid) seenTodayIds.add(iid);
+      todayCombined.push(item);
+    }
+    if (todayCombined.length > 0) {
+      festivalsByDay[String(today.total_day)] = todayCombined;
+    }
+  }
+  if (activeWins.length > 0) {
+    windowsByDay[String(today.total_day)] = activeWins;
+  }
+  if (activeBdays.length > 0) {
+    birthdaysByDay[String(today.total_day)] = activeBdays;
+  }
+
+  const upcomingMarkers = !stasisNow && Array.isArray(session?.calendar?.upcoming_7d_markers)
+    ? session.calendar.upcoming_7d_markers
+    : [];
+  for (const mk of upcomingMarkers) {
+    if (!mk || typeof mk !== 'object') continue;
+    const mkDay = mk.total_day != null ? Number(mk.total_day) : today.total_day + Number(mk.offset || 0);
+    if (!Number.isFinite(mkDay) || mkDay < 1) continue;
+    const mkKey = String(Math.floor(mkDay));
+    if (Array.isArray(mk.festivals) && mk.festivals.length > 0 && !festivalsByDay[mkKey]) {
+      festivalsByDay[mkKey] = mk.festivals;
+    }
+    if (Array.isArray(mk.birthdays) && mk.birthdays.length > 0 && !birthdaysByDay[mkKey]) {
+      birthdaysByDay[mkKey] = mk.birthdays;
+    }
+  }
+
   return {
     session_id: session?.id ?? session?.session_id ?? null,
     year: targetYear,
@@ -488,10 +644,30 @@ export const buildFallbackYearOverview = (session, yearOverride = null, t = null
     seasons,
     calendar: today,
     weather: session?.weather || null,
+    active_conditions: session?.weather?.active_conditions || session?.active_conditions || null,
+    weather_comfort: session?.weather_comfort || session?.weather?.weather_comfort || null,
+    seasonal_mechanics_intensity:
+      session?.seasonal_mechanics_intensity ??
+      session?.calendar?.seasonal_mechanics_intensity ??
+      session?.weather_comfort?.intensity ??
+      null,
     weather_by_day: weatherByDay,
     commitments_by_day: {},
     events_by_day: {},
-    is_temporal_stasis: isSessionTemporalStasis(session),
+    festivals_by_day: festivalsByDay,
+    windows_by_day: windowsByDay,
+    birthdays_by_day: birthdaysByDay,
+    active_festivals: activeFests,
+    active_today: activeFests,
+    active_windows: activeWins,
+    active_birthdays: activeBdays,
+    next_festival: !stasisNow ? (session?.calendar?.next_festival || null) : null,
+    upcoming_7d_markers: upcomingMarkers,
+    has_occult_layer:
+      typeof session?.calendar?.has_occult_layer === 'boolean'
+        ? session.calendar.has_occult_layer
+        : undefined,
+    is_temporal_stasis: stasisNow,
     realm_name: today.realm_name || session?.realm_hud?.realm_name || '',
   };
 };
@@ -682,12 +858,956 @@ export const resolveWeatherParticleKind = (session, uiPrefs = null) => {
 
   const arch = String(active.archetype || '').trim().toLowerCase();
   const season = normalizeSeasonKey(session?.calendar?.season);
-  if (season === 'spring' && (arch === 'breeze' || arch === 'partly_cloudy')) {
+  if (season === 'spring' && arch === 'breeze') {
     return 'sakura';
   }
-  if (season === 'autumn' && (arch === 'breeze' || arch === 'overcast')) {
+  if (season === 'autumn' && arch === 'breeze') {
     return 'leaves';
   }
   const meta = getWeatherIconMeta(active);
   return meta.particleKind || 'none';
+};
+
+export const getFestivalBadgeMeta = (event) => {
+  const iconKey = String(event?.icon_key || '').trim().toLowerCase();
+  const accent = String(event?.accent_token || '').trim().toLowerCase();
+  const kind = String(event?.kind || '').trim().toLowerCase();
+
+  if (kind === 'birthday' || Boolean(event?._isBirthday)) {
+    return {
+      category: 'birthday',
+      Icon: Cake,
+      emoji: '🎂',
+      colorClass: 'text-pink-300',
+      badgeClass: 'bg-pink-500/20 text-pink-200 border border-pink-400/45',
+      pillClass: 'bg-pink-500/15 text-pink-200 border border-pink-400/35',
+      dotClass: 'bg-pink-400',
+      cardClass: 'border-pink-400/35 bg-pink-500/10',
+      tintClass: '',
+      stripClass: '',
+    };
+  }
+
+  if (event?.is_masked_omen) {
+    return {
+      category: 'masked_omen',
+      Icon: HelpCircle,
+      emoji: '❔',
+      colorClass: 'text-violet-300',
+      badgeClass: 'bg-violet-500/20 text-violet-200 border border-violet-400/45',
+      pillClass: 'bg-violet-500/15 text-violet-200 border border-violet-400/40',
+      dotClass: 'bg-violet-400',
+      cardClass: 'border-violet-400/40 bg-violet-950/35',
+      tintClass: '',
+      stripClass: '',
+    };
+  }
+
+  if (kind === 'occult' || Boolean(event?.is_occult) || event?.layer === 'anomalous_incursions') {
+    return {
+      category: 'occult',
+      Icon: FESTIVAL_ICON_MAP[iconKey] || Moon,
+      emoji: event?.emoji || '🌙',
+      colorClass: 'text-violet-300',
+      badgeClass: 'bg-violet-500/20 text-violet-200 border border-violet-400/45',
+      pillClass: 'bg-violet-500/15 text-violet-200 border border-violet-400/35',
+      dotClass: 'bg-violet-400',
+      cardClass: 'border-violet-400/35 bg-violet-500/10',
+      tintClass: '',
+      stripClass: '',
+    };
+  }
+
+  if (
+    Boolean(event?.is_nsfw_event || event?.requires_nsfw) ||
+    accent === 'rose' ||
+    String(event?.id || '').toLowerCase().includes('nsfw')
+  ) {
+    return {
+      category: 'nsfw',
+      Icon: FESTIVAL_ICON_MAP[iconKey] || Heart,
+      emoji: event?.emoji || '🌹',
+      colorClass: 'text-rose-300',
+      badgeClass: 'bg-rose-500/20 text-rose-200 border border-rose-400/45',
+      pillClass: 'bg-rose-500/15 text-rose-200 border border-rose-400/35',
+      dotClass: 'bg-rose-400',
+      cardClass: 'border-rose-400/35 bg-rose-500/10',
+      tintClass: '',
+      stripClass: '',
+    };
+  }
+
+  if (kind === 'window') {
+    const winPalette = WINDOW_ACCENT_STYLES[accent] || WINDOW_ACCENT_STYLES.emerald;
+    return {
+      category: 'window',
+      Icon: FESTIVAL_ICON_MAP[iconKey] || Sparkles,
+      emoji: event?.emoji || '✨',
+      ...winPalette,
+    };
+  }
+
+  return {
+    category: 'landmark',
+    Icon: FESTIVAL_ICON_MAP[iconKey] || PartyPopper,
+    emoji: event?.emoji || '🎉',
+    colorClass: 'text-amber-300',
+    badgeClass: 'bg-amber-500/20 text-amber-200 border border-amber-400/45',
+    pillClass: 'bg-amber-500/15 text-amber-200 border border-amber-400/35',
+    dotClass: 'bg-amber-400',
+    cardClass: 'border-amber-400/35 bg-amber-500/10',
+    tintClass: '',
+    stripClass: '',
+  };
+};
+
+const normalizeUiLangCode = (lang) =>
+  String(lang || 'en').trim().toLowerCase().split(/[-_]/)[0] || 'en';
+
+export const resolveLocalizedFestivalTitle = (event, lang = 'en', t = null) => {
+  if (!event || typeof event !== 'object') return '';
+  if (event.is_masked_omen) {
+    return tr(t, 'calendar.masked_omen_title', '??? — Uncharted Omen');
+  }
+  const code = normalizeUiLangCode(lang);
+  return String(
+    event.titles?.[code] ||
+      event.festival_titles?.[code] ||
+      event.titles?.en ||
+      event.festival_titles?.en ||
+      event.title ||
+      event.festival_title ||
+      event.id ||
+      ''
+  ).trim();
+};
+
+export const resolveLocalizedFestivalSummary = (event, lang = 'en', t = null) => {
+  if (!event || typeof event !== 'object') return '';
+  if (event.is_masked_omen) {
+    return tr(
+      t,
+      'calendar.masked_omen_summary',
+      'Whispers point to a hidden date veiled beyond mortal awareness.'
+    );
+  }
+  const code = normalizeUiLangCode(lang);
+  return String(
+    event.short_summaries?.[code] ||
+      event.festival_summaries?.[code] ||
+      event.short_summaries?.en ||
+      event.festival_summaries?.en ||
+      event.short_summary ||
+      event.festival_summary ||
+      event.summary ||
+      ''
+  ).trim();
+};
+
+export const computeCalendarCellDisplay = (
+  _dayObj,
+  {
+    festivals = [],
+    windows = [],
+    birthdays = [],
+    commitments = [],
+    worldEvents = [],
+    filter = 'all',
+  } = {}
+) => {
+  const safeFilter = ['all', 'festivals', 'occult', 'birthdays'].includes(filter)
+    ? filter
+    : 'all';
+  const rawFests = Array.isArray(festivals) ? festivals.filter((x) => x && typeof x === 'object') : [];
+  const rawWins = Array.isArray(windows) ? windows.filter((x) => x && typeof x === 'object') : [];
+  const safeBirthdays = Array.isArray(birthdays)
+    ? birthdays.filter((x) => x && typeof x === 'object')
+    : [];
+  const safeCommitments = Array.isArray(commitments) ? commitments.filter(Boolean) : [];
+  const safeWorldEvents = Array.isArray(worldEvents) ? worldEvents.filter(Boolean) : [];
+
+  const nonWindowFestivals = [];
+  const allWindows = [];
+  const seenWinKeys = new Set();
+
+  for (const w of rawWins) {
+    const wk = String(w.id || w.title || '');
+    if (wk && seenWinKeys.has(wk)) continue;
+    if (wk) seenWinKeys.add(wk);
+    allWindows.push(w);
+  }
+  for (const ev of rawFests) {
+    if (ev.kind === 'window') {
+      const wk = String(ev.id || ev.title || '');
+      if (wk && seenWinKeys.has(wk)) continue;
+      if (wk) seenWinKeys.add(wk);
+      allWindows.push(ev);
+    } else {
+      nonWindowFestivals.push(ev);
+    }
+  }
+
+  const occultItems = [];
+  const landmarkItems = [];
+  for (const ev of nonWindowFestivals) {
+    const isOccultItem =
+      ev.kind === 'occult' || Boolean(ev.is_occult) || Boolean(ev.is_masked_omen);
+    if (isOccultItem) {
+      occultItems.push(ev);
+    } else {
+      landmarkItems.push(ev);
+    }
+  }
+
+  const toEventBadge = (ev, idx) => ({
+    id: String(ev.id || `fest-${idx}`),
+    kind: ev.kind === 'occult' || ev.is_occult || ev.is_masked_omen ? 'occult' : 'festival',
+    event: ev,
+    meta: getFestivalBadgeMeta(ev),
+    count: 1,
+  });
+
+  const birthdayBadge =
+    safeBirthdays.length > 0
+      ? {
+          id: 'birthdays',
+          kind: 'birthday',
+          event: null,
+          birthdays: safeBirthdays,
+          meta: getFestivalBadgeMeta({ kind: 'birthday' }),
+          count: safeBirthdays.length,
+        }
+      : null;
+
+  let badgeItems = [];
+  if (safeFilter === 'all') {
+    // Prioritize Landmark + Occult (e.g. Anomalous High crossover) + grouped Birthday before +N overflow
+    if (landmarkItems.length > 0) {
+      badgeItems.push(toEventBadge(landmarkItems[0], 0));
+    }
+    if (occultItems.length > 0) {
+      badgeItems.push(toEventBadge(occultItems[0], 1));
+    }
+    if (birthdayBadge) {
+      badgeItems.push(birthdayBadge);
+    }
+    for (let i = 1; i < landmarkItems.length; i += 1) {
+      badgeItems.push(toEventBadge(landmarkItems[i], i + 10));
+    }
+    for (let i = 1; i < occultItems.length; i += 1) {
+      badgeItems.push(toEventBadge(occultItems[i], i + 30));
+    }
+  } else if (safeFilter === 'festivals') {
+    badgeItems = [
+      ...landmarkItems.map((ev, i) => toEventBadge(ev, i)),
+      ...occultItems.map((ev, i) => toEventBadge(ev, i + 20)),
+    ];
+  } else if (safeFilter === 'occult') {
+    badgeItems = occultItems.map((ev, i) => toEventBadge(ev, i));
+  } else if (safeFilter === 'birthdays') {
+    badgeItems = birthdayBadge ? [birthdayBadge] : [];
+  }
+
+  const visibleBadges = badgeItems.slice(0, 2);
+  const overflowCount = Math.max(0, badgeItems.length - 2);
+  const showWindows =
+    (safeFilter === 'all' || safeFilter === 'festivals') && allWindows.length > 0;
+  const activeWindow = showWindows ? allWindows[0] : null;
+  const windowMeta = activeWindow ? getFestivalBadgeMeta(activeWindow) : null;
+  const matchesFilter =
+    safeFilter === 'all' || visibleBadges.length > 0 || showWindows;
+
+  return {
+    visibleBadges,
+    overflowCount,
+    totalBadgeCount: badgeItems.length,
+    hasWindowTint: Boolean(activeWindow),
+    activeWindow,
+    windowMeta,
+    windows: allWindows,
+    festivals: nonWindowFestivals,
+    birthdays: safeBirthdays,
+    commitmentsCount: safeCommitments.length,
+    worldEventsCount: safeWorldEvents.length,
+    showCommitmentDot: safeFilter === 'all' && safeCommitments.length > 0,
+    showWorldEventDot: safeFilter === 'all' && safeWorldEvents.length > 0,
+    matchesFilter,
+  };
+};
+
+export const getFestivalScheduleFlags = (ev) => {
+  if (!ev || typeof ev !== 'object' || ev.is_masked_omen) {
+    return {
+      hasExtendedHours: false,
+      extendedUntilMinute: null,
+      hasVisitorCampus: false,
+      hasNoClasses: false,
+    };
+  }
+  const ovr =
+    ev.schedule_overrides && typeof ev.schedule_overrides === 'object'
+      ? ev.schedule_overrides
+      : {};
+  let extendedUntilMinute = null;
+  if (
+    ovr.extended_hours_until_minute != null &&
+    Number.isFinite(Number(ovr.extended_hours_until_minute))
+  ) {
+    extendedUntilMinute =
+      ((Math.trunc(Number(ovr.extended_hours_until_minute)) % 1440) + 1440) % 1440;
+  } else if (Number(ovr.commercial_close_minute) >= 1440) {
+    extendedUntilMinute = Math.trunc(Number(ovr.commercial_close_minute)) % 1440;
+  } else if (Number(ovr.curfew_minute) >= 1440) {
+    extendedUntilMinute = Math.trunc(Number(ovr.curfew_minute)) % 1440;
+  }
+  return {
+    hasExtendedHours: extendedUntilMinute !== null,
+    extendedUntilMinute,
+    hasVisitorCampus: Boolean(ovr.unlock_campus_weekend || ev.public_visitor_campus),
+    hasNoClasses: Boolean(ovr.suspend_school_classes),
+  };
+};
+
+export const resolveTodayCalendarHighlights = (
+  source,
+  { lang = 'en', t = null, fallbackSession = null, fallbackTodayFestivals = null } = {}
+) => {
+  const isStasis = Boolean(
+    source?.is_temporal_stasis ||
+      isSessionTemporalStasis(source) ||
+      (fallbackSession && isSessionTemporalStasis(fallbackSession))
+  );
+  const rawFestivals = Array.isArray(source?.active_festivals)
+    ? source.active_festivals
+    : Array.isArray(source?.active_today)
+      ? source.active_today
+      : Array.isArray(source?.calendar?.active_festivals)
+        ? source.calendar.active_festivals
+        : Array.isArray(fallbackSession?.calendar?.active_festivals)
+          ? fallbackSession.calendar.active_festivals
+          : Array.isArray(fallbackTodayFestivals)
+            ? fallbackTodayFestivals
+            : [];
+  const activeFestivals = !isStasis
+    ? rawFestivals.filter(
+        (ev) => ev && typeof ev === 'object' && ev.kind !== 'window' && !ev.is_masked_omen
+      )
+    : [];
+
+  const rawBirthdays = Array.isArray(source?.active_birthdays)
+    ? source.active_birthdays
+    : Array.isArray(source?.calendar?.active_birthdays)
+      ? source.calendar.active_birthdays
+      : Array.isArray(fallbackSession?.calendar?.active_birthdays)
+        ? fallbackSession.calendar.active_birthdays
+        : [];
+  const activeBirthdays = !isStasis
+    ? rawBirthdays.filter((b) => b && typeof b === 'object' && (b.name || b.npc_key))
+    : [];
+
+  const hasActiveFestival =
+    !isStasis &&
+    Boolean(
+      source?.has_active_landmark_festival ||
+        source?.calendar?.has_active_landmark_festival ||
+        fallbackSession?.calendar?.has_active_landmark_festival ||
+        activeFestivals.length > 0
+    );
+  const hasActiveOccult = activeFestivals.some(
+    (ev) => ev.is_occult || ev.kind === 'occult'
+  );
+  const festivalTitles = activeFestivals
+    .map((ev) => resolveLocalizedFestivalTitle(ev, lang, t))
+    .filter(Boolean);
+  const festivalTitleJoined = festivalTitles.join(' & ');
+  const birthdayNamesJoined = activeBirthdays
+    .map((b) => b.name || b.npc_key)
+    .filter(Boolean)
+    .join(', ');
+  const nextFestival = !isStasis
+    ? source?.next_festival ||
+      source?.calendar?.next_festival ||
+      fallbackSession?.calendar?.next_festival ||
+      null
+    : null;
+
+  return {
+    isStasis,
+    activeFestivals,
+    activeBirthdays,
+    hasActiveFestival,
+    hasActiveOccult,
+    hasHighlight: activeFestivals.length > 0 || activeBirthdays.length > 0,
+    festivalTitles,
+    festivalTitleJoined,
+    birthdayNamesJoined,
+    nextFestival,
+  };
+};
+
+export const computeSeasonArrivalToastUpdate = (seenSet, prevMeta, session) => {
+  const sid = session?.id ?? session?.session_id ?? null;
+  const turnNum = Number(session?.turn_count ?? 0);
+  const currDay = Number(session?.current_day ?? session?.day ?? 1);
+  const prevSid = prevMeta?.sid ?? null;
+  const sessionSwitched =
+    prevSid !== null && sid !== null && String(prevSid) !== String(sid);
+  if (
+    prevMeta &&
+    (String(prevSid ?? '') !== String(sid ?? '') ||
+      turnNum < Number(prevMeta.turn ?? -1) ||
+      currDay < Number(prevMeta.day ?? -1))
+  ) {
+    seenSet.clear();
+  }
+  const nextMeta = { sid, turn: turnNum, day: currDay };
+  const inStasis = Boolean(session && isSessionTemporalStasis(session));
+  if (!sid || inStasis) {
+    return { nextMeta, clearToast: true, toast: undefined };
+  }
+  const rawToast = session?.calendar?.arrival_toast || session?.season_arrival_toast;
+  if (!rawToast) {
+    return { nextMeta, clearToast: sessionSwitched, toast: undefined };
+  }
+
+  const isObj = typeof rawToast === 'object';
+  const seasonKey =
+    (isObj ? rawToast.season : null) ||
+    session?.calendar?.season ||
+    'spring';
+  const yearNum =
+    (isObj ? rawToast.year : null) ||
+    session?.calendar?.year ||
+    1;
+  const seasonDay =
+    (isObj ? rawToast.season_day ?? rawToast.day_of_season : null) ||
+    session?.calendar?.day_of_season ||
+    1;
+
+  const unfilteredActiveFests = Array.isArray(session?.calendar?.active_festivals)
+    ? session.calendar.active_festivals
+    : [];
+  const activeFests = unfilteredActiveFests.filter(
+    (ev) => ev && typeof ev === 'object' && ev.kind !== 'window' && !ev.is_masked_omen
+  );
+  const findActiveFest = (fid) =>
+    activeFests.find((ev) => ev && String(ev.id || '') === String(fid || '')) || null;
+  const isMaskedOrWindowActive = (fid) =>
+    Boolean(
+      fid &&
+        unfilteredActiveFests.some(
+          (ev) =>
+            ev &&
+            String(ev.id || '') === String(fid) &&
+            (ev.kind === 'window' || ev.is_masked_omen)
+        )
+    );
+
+  const rawFestId = isObj ? String(rawToast.festival_id || '').trim() : '';
+  const toastPrimaryBlocked = Boolean(
+    isObj &&
+      (rawToast.is_masked_omen ||
+        rawToast.festival_kind === 'window' ||
+        isMaskedOrWindowActive(rawFestId))
+  );
+  const festivalId = toastPrimaryBlocked ? '' : rawFestId;
+  const rawKind = isObj ? String(rawToast.kind || '').trim().toLowerCase() : '';
+  let kind = 'season';
+  if (rawKind === 'festival' || rawKind === 'season_and_festival') {
+    kind = rawKind;
+  } else if (festivalId || (isObj && rawToast.festival_title && !toastPrimaryBlocked)) {
+    kind = 'festival';
+  }
+
+  const rawFestList =
+    isObj && Array.isArray(rawToast.festivals)
+      ? rawToast.festivals.filter(
+          (ev) => ev && typeof ev === 'object' && ev.kind !== 'window' && !ev.is_masked_omen
+        )
+      : [];
+  const enrichedFests = rawFestList.map((f) => {
+    const match = findActiveFest(f.id);
+    return {
+      ...match,
+      ...f,
+      short_summary: f.short_summary || match?.short_summary || '',
+      titles: f.titles || match?.titles || undefined,
+      short_summaries: f.short_summaries || match?.short_summaries || undefined,
+    };
+  });
+
+  const isFestivalToast = kind === 'festival' || kind === 'season_and_festival';
+  const rawPrimaryActive = isFestivalToast
+    ? (festivalId ? findActiveFest(festivalId) : null) ||
+      enrichedFests[0] ||
+      activeFests[0] ||
+      null
+    : null;
+  const hasVisibleFestPayload = Boolean(
+    rawPrimaryActive ||
+      enrichedFests.length > 0 ||
+      (!toastPrimaryBlocked && isObj && rawToast.festival_title)
+  );
+  if (kind === 'festival' && !hasVisibleFestPayload) {
+    return { nextMeta, clearToast: sessionSwitched, toast: undefined };
+  }
+  if (kind === 'season_and_festival' && !hasVisibleFestPayload) {
+    kind = 'season';
+  }
+
+  const showFest = kind === 'festival' || kind === 'season_and_festival';
+  const safeFestTitleInput =
+    showFest && !toastPrimaryBlocked && isObj ? rawToast.festival_title : '';
+  const safeFestSummaryInput =
+    showFest && !toastPrimaryBlocked && isObj ? rawToast.festival_summary : '';
+  const festivalTitle = showFest
+    ? String(safeFestTitleInput || rawPrimaryActive?.title || festivalId || '').trim()
+    : '';
+  const festivalSummary = showFest
+    ? String(
+        safeFestSummaryInput ||
+          rawPrimaryActive?.short_summary ||
+          enrichedFests[0]?.short_summary ||
+          ''
+      ).trim()
+    : '';
+  const festivalTitles = showFest
+    ? (!toastPrimaryBlocked && isObj && rawToast.festival_titles) ||
+      rawPrimaryActive?.titles ||
+      enrichedFests[0]?.titles ||
+      undefined
+    : undefined;
+  const festivalSummaries = showFest
+    ? (!toastPrimaryBlocked && isObj && rawToast.festival_summaries) ||
+      rawPrimaryActive?.short_summaries ||
+      enrichedFests[0]?.short_summaries ||
+      undefined
+    : undefined;
+
+  const toastIdentity =
+    (isObj && rawToast.id && !toastPrimaryBlocked ? rawToast.id : null) ||
+    (showFest ? festivalId : '') ||
+    `${yearNum}-${seasonKey}-${seasonDay}`;
+  const toastKey = `${sid}:${turnNum}:${kind}:${yearNum}:${seasonKey}:${toastIdentity}`;
+  if (seenSet.has(toastKey)) {
+    return { nextMeta, clearToast: false, toast: undefined };
+  }
+  seenSet.add(toastKey);
+
+  return {
+    nextMeta,
+    clearToast: false,
+    toast: {
+      id: toastKey,
+      backendId: isObj && rawToast.id ? String(rawToast.id) : null,
+      kind,
+      season: seasonKey,
+      year: yearNum,
+      season_day: seasonDay,
+      is_new_year: Boolean(isObj && rawToast.is_new_year),
+      festival_id: showFest ? festivalId || null : null,
+      festival_title: festivalTitle,
+      festival_summary: festivalSummary,
+      festival_titles: festivalTitles,
+      festival_summaries: festivalSummaries,
+      festival_emoji: showFest
+        ? (!toastPrimaryBlocked && isObj && rawToast.festival_emoji) ||
+          rawPrimaryActive?.emoji ||
+          '🎉'
+        : '🎉',
+      festival_kind: showFest
+        ? (!toastPrimaryBlocked && isObj && rawToast.festival_kind) ||
+          rawPrimaryActive?.kind ||
+          'landmark'
+        : 'landmark',
+      is_occult: showFest
+        ? Boolean(
+            (!toastPrimaryBlocked && isObj && rawToast.is_occult) ||
+              rawPrimaryActive?.is_occult
+          )
+        : false,
+      festivals: showFest ? enrichedFests : [],
+    },
+  };
+};
+
+export const resolveTimeSkipCalendarAlerts = (session, currentDay = 1, targetDayOffset = 0) => {
+  if (!session || isSessionTemporalStasis(session)) return [];
+  const offsetInt = Math.max(0, Math.floor(Number(targetDayOffset) || 0));
+  if (offsetInt <= 0) return [];
+  const baseDay = Math.max(
+    1,
+    Math.floor(Number(currentDay ?? session?.current_day ?? session?.calendar?.total_day ?? 1) || 1)
+  );
+  const targetDay = baseDay + offsetInt;
+  const markers = Array.isArray(session?.calendar?.upcoming_7d_markers)
+    ? session.calendar.upcoming_7d_markers
+    : [];
+
+  const alerts = [];
+  for (const marker of markers) {
+    if (!marker || typeof marker !== 'object') continue;
+    const mDay =
+      marker.total_day != null
+        ? Number(marker.total_day)
+        : baseDay + Number(marker.offset || 0);
+    if (!Number.isFinite(mDay) || mDay <= baseDay || mDay > targetDay) continue;
+    const dayOffset = mDay - baseDay;
+    const relation = mDay === targetDay ? 'arrival' : 'crossed';
+
+    const fests = Array.isArray(marker.festivals) ? marker.festivals : [];
+    for (const ev of fests) {
+      if (!ev || typeof ev !== 'object' || ev.is_masked_omen) continue;
+      const isOccult = Boolean(ev.is_occult) || ev.kind === 'occult';
+      alerts.push({
+        key: `fest-${mDay}-${ev.id || ev.title}`,
+        type: isOccult ? 'occult' : 'festival',
+        relation,
+        dayOffset,
+        totalDay: mDay,
+        season: marker.season,
+        dayOfSeason: marker.day_of_season,
+        title: ev.title || ev.id || '',
+        event: { ...ev, kind: ev.kind || (isOccult ? 'occult' : 'landmark') },
+        meta: getFestivalBadgeMeta(ev),
+      });
+    }
+
+    const bdays = Array.isArray(marker.birthdays) ? marker.birthdays : [];
+    for (const b of bdays) {
+      if (!b || typeof b !== 'object') continue;
+      const npcName = String(b.name || b.npc_key || '').trim();
+      if (!npcName) continue;
+      alerts.push({
+        key: `bday-${mDay}-${b.npc_key || npcName}`,
+        type: 'birthday',
+        relation,
+        dayOffset,
+        totalDay: mDay,
+        season: marker.season,
+        dayOfSeason: marker.day_of_season,
+        name: npcName,
+        birthday: b,
+        meta: getFestivalBadgeMeta({ kind: 'birthday' }),
+      });
+    }
+  }
+
+  return alerts.sort((a, b) => a.dayOffset - b.dayOffset);
+};
+
+export const normalizeSeasonalIntensity = (value) => {
+  const clean = String(value || 'balanced').trim().toLowerCase();
+  return VALID_SEASONAL_INTENSITIES.includes(clean) ? clean : 'balanced';
+};
+
+export const formatSeasonalIntensityLabel = (intensity, t = null) => {
+  const norm = normalizeSeasonalIntensity(intensity);
+  const defaults = {
+    cozy: 'Cozy',
+    balanced: 'Balanced',
+    harsh: 'Harsh',
+  };
+  return tr(t, `settings.seasonal_intensity_${norm}_label`, defaults[norm] || 'Balanced');
+};
+
+export const COMFORT_BADGE_META = Object.freeze({
+  sheltered: Object.freeze({
+    key: 'sheltered',
+    Icon: Home,
+    labelKey: 'weather.comfort_sheltered',
+    defaultLabel: 'Sheltered',
+    colorClass: 'text-emerald-300',
+    badgeClass: 'bg-emerald-500/15 text-emerald-200 border border-emerald-400/35',
+    dotClass: 'bg-emerald-400',
+    isExposureWarning: false,
+  }),
+  cozy: Object.freeze({
+    key: 'cozy',
+    Icon: Coffee,
+    labelKey: 'weather.comfort_cozy',
+    defaultLabel: 'Cozy',
+    colorClass: 'text-amber-300',
+    badgeClass: 'bg-amber-500/15 text-amber-200 border border-amber-400/35',
+    dotClass: 'bg-amber-400',
+    isExposureWarning: false,
+  }),
+  crisp: Object.freeze({
+    key: 'crisp',
+    Icon: Wind,
+    labelKey: 'weather.comfort_crisp',
+    defaultLabel: 'Crisp',
+    colorClass: 'text-teal-300',
+    badgeClass: 'bg-teal-500/15 text-teal-200 border border-teal-400/35',
+    dotClass: 'bg-teal-400',
+    isExposureWarning: false,
+  }),
+  mild: Object.freeze({
+    key: 'mild',
+    Icon: Sun,
+    labelKey: 'weather.comfort_mild',
+    defaultLabel: 'Mild',
+    colorClass: 'text-slate-300',
+    badgeClass: 'bg-slate-500/15 text-slate-200 border border-slate-400/35',
+    dotClass: 'bg-slate-400',
+    isExposureWarning: false,
+  }),
+  soaked: Object.freeze({
+    key: 'soaked',
+    Icon: Droplets,
+    labelKey: 'weather.comfort_soaked',
+    defaultLabel: 'Soaked',
+    colorClass: 'text-sky-300',
+    badgeClass: 'bg-sky-500/20 text-sky-200 border border-sky-400/45',
+    dotClass: 'bg-sky-400',
+    isExposureWarning: true,
+  }),
+  chilled: Object.freeze({
+    key: 'chilled',
+    Icon: Snowflake,
+    labelKey: 'weather.comfort_chilled',
+    defaultLabel: 'Chilled',
+    colorClass: 'text-cyan-300',
+    badgeClass: 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/45',
+    dotClass: 'bg-cyan-400',
+    isExposureWarning: true,
+  }),
+  overheated: Object.freeze({
+    key: 'overheated',
+    Icon: Flame,
+    labelKey: 'weather.comfort_overheated',
+    defaultLabel: 'Overheated',
+    colorClass: 'text-orange-300',
+    badgeClass: 'bg-orange-500/20 text-orange-200 border border-orange-400/45',
+    dotClass: 'bg-orange-400',
+    isExposureWarning: true,
+  }),
+  exposed: Object.freeze({
+    key: 'exposed',
+    Icon: AlertTriangle,
+    labelKey: 'weather.comfort_exposed',
+    defaultLabel: 'Exposed',
+    colorClass: 'text-rose-300',
+    badgeClass: 'bg-amber-500/20 text-rose-200 border border-rose-400/45',
+    dotClass: 'bg-amber-400',
+    isExposureWarning: true,
+  }),
+});
+
+export const getComfortBadgeMeta = (comfortState, t = null) => {
+  const key = String(comfortState || 'mild').trim().toLowerCase();
+  const base = COMFORT_BADGE_META[key] || COMFORT_BADGE_META.mild;
+  return {
+    ...base,
+    label: tr(t, base.labelKey, base.defaultLabel),
+  };
+};
+
+const CONDITION_ICON_MAP = Object.freeze({
+  sun: Sun,
+  cloud_sun: CloudSun,
+  cloud: Cloud,
+  wind: Wind,
+  cloud_fog: CloudFog,
+  cloud_drizzle: CloudDrizzle,
+  cloud_rain: CloudRain,
+  cloud_lightning: CloudLightning,
+  thermometer_sun: Flame,
+  cloud_snow: CloudSnow,
+  snowflake: Snowflake,
+  moon: Moon,
+  flame: Flame,
+  zap: Zap,
+  waves: Waves,
+  radiation: Radiation,
+  droplets: Droplets,
+  eye_off: EyeOff,
+  home: Home,
+  sparkles: Sparkles,
+  alert_triangle: AlertTriangle,
+  store: Store,
+  skull: Skull,
+  shield: Shield,
+  umbrella: Umbrella,
+  coffee: Coffee,
+  thermometer: Thermometer,
+});
+
+const CONDITION_TONE_STYLES = Object.freeze({
+  sky: {
+    colorClass: 'text-sky-300',
+    pillClass: 'bg-sky-500/15 text-sky-200 border border-sky-400/35',
+  },
+  amber: {
+    colorClass: 'text-amber-300',
+    pillClass: 'bg-amber-500/15 text-amber-200 border border-amber-400/35',
+  },
+  orange: {
+    colorClass: 'text-orange-300',
+    pillClass: 'bg-orange-500/15 text-orange-200 border border-orange-400/35',
+  },
+  rose: {
+    colorClass: 'text-rose-300',
+    pillClass: 'bg-rose-500/15 text-rose-200 border border-rose-400/35',
+  },
+  violet: {
+    colorClass: 'text-violet-300',
+    pillClass: 'bg-violet-500/15 text-violet-200 border border-violet-400/35',
+  },
+  indigo: {
+    colorClass: 'text-indigo-300',
+    pillClass: 'bg-indigo-500/15 text-indigo-200 border border-indigo-400/35',
+  },
+  emerald: {
+    colorClass: 'text-emerald-300',
+    pillClass: 'bg-emerald-500/15 text-emerald-200 border border-emerald-400/35',
+  },
+  cyan: {
+    colorClass: 'text-cyan-300',
+    pillClass: 'bg-cyan-500/15 text-cyan-200 border border-cyan-400/35',
+  },
+  teal: {
+    colorClass: 'text-teal-300',
+    pillClass: 'bg-teal-500/15 text-teal-200 border border-teal-400/35',
+  },
+  lime: {
+    colorClass: 'text-lime-300',
+    pillClass: 'bg-lime-500/15 text-lime-200 border border-lime-400/35',
+  },
+  slate: {
+    colorClass: 'text-slate-300',
+    pillClass: 'bg-slate-500/15 text-slate-200 border border-slate-400/35',
+  },
+});
+
+const CONDITION_CATEGORY_DEFAULTS = Object.freeze({
+  elemental: { icon: Zap, tone: 'sky', key: 'weather.active_conditions_cat_elemental', def: 'Elemental Shift' },
+  combat: { icon: Zap, tone: 'sky', key: 'weather.active_conditions_cat_combat', def: 'Combat Weather' },
+  hazard: { icon: AlertTriangle, tone: 'amber', key: 'weather.active_conditions_cat_hazard', def: 'Weather Hazard' },
+  stealth: { icon: EyeOff, tone: 'indigo', key: 'weather.active_conditions_cat_stealth', def: 'Stealth Masking' },
+  comfort: { icon: Coffee, tone: 'emerald', key: 'weather.active_conditions_cat_comfort', def: 'Thermal Comfort' },
+  shelter: { icon: Home, tone: 'emerald', key: 'weather.active_conditions_cat_shelter', def: 'Indoor Shelter' },
+  festival: { icon: Sparkles, tone: 'amber', key: 'weather.active_conditions_cat_festival', def: 'Festival Tide' },
+  festival_shop: { icon: Store, tone: 'amber', key: 'weather.active_conditions_cat_festival_shop', def: 'Festival Stalls' },
+  folklore: { icon: Moon, tone: 'violet', key: 'weather.active_conditions_cat_folklore', def: 'Folklore Surge' },
+  apex: { icon: Skull, tone: 'rose', key: 'weather.active_conditions_cat_apex', def: 'Apex Contract' },
+});
+
+export const getConditionChipMeta = (chip, t = null) => {
+  const safeChip = chip && typeof chip === 'object' ? chip : {};
+  const category = String(safeChip.category || 'elemental').trim().toLowerCase();
+  const catDef = CONDITION_CATEGORY_DEFAULTS[category] || CONDITION_CATEGORY_DEFAULTS.elemental;
+  const iconKey = String(safeChip.icon_key || '').trim().toLowerCase();
+  const toneKey = String(safeChip.tone || catDef.tone).trim().toLowerCase();
+  const toneStyle = CONDITION_TONE_STYLES[toneKey] || CONDITION_TONE_STYLES[catDef.tone] || CONDITION_TONE_STYLES.slate;
+  const Icon = CONDITION_ICON_MAP[iconKey] || catDef.icon || Sparkles;
+  const label = String(safeChip.label || '').trim() || tr(t, catDef.key, catDef.def);
+  const detail = String(safeChip.detail || safeChip.description || '').trim();
+  const id = String(safeChip.id || category || label).trim();
+
+  return {
+    id,
+    category,
+    Icon,
+    tone: toneKey,
+    colorClass: toneStyle.colorClass,
+    pillClass: toneStyle.pillClass,
+    label,
+    detail,
+  };
+};
+
+export const resolveActiveConditionsState = (session) => {
+  const raw = session?.weather?.active_conditions || session?.active_conditions || null;
+  const intensity = normalizeSeasonalIntensity(
+    raw?.intensity ?? session?.seasonal_mechanics_intensity ?? session?.weather_comfort?.intensity
+  );
+  const isIndoor = Boolean(
+    raw?.is_indoor ?? session?.weather?.is_indoor ?? session?.weather?.active?.is_indoor
+  );
+  const isTemporalStasis = Boolean(
+    raw?.is_temporal_stasis ?? isSessionTemporalStasis(session)
+  );
+  let suppressedReason = String(raw?.suppressed_reason || '').trim().toLowerCase();
+  if (!suppressedReason) {
+    if (isTemporalStasis) suppressedReason = 'stasis';
+    else if (isIndoor) suppressedReason = 'indoor';
+    else if (intensity === 'cozy') suppressedReason = 'cozy';
+  }
+  const chips = Array.isArray(raw?.chips)
+    ? raw.chips.filter((c) => c && typeof c === 'object')
+    : [];
+  const llmAtmosphereCues = Array.isArray(raw?.llm_atmosphere_cues)
+    ? raw.llm_atmosphere_cues.filter(Boolean)
+    : [];
+
+  return {
+    hasData: Boolean(raw && typeof raw === 'object'),
+    intensity,
+    chips,
+    isIndoor,
+    isTemporalStasis,
+    suppressedReason,
+    llmAtmosphereCues,
+  };
+};
+
+export const resolveWeatherComfortState = (session, character = null) => {
+  const raw =
+    session?.weather_comfort ||
+    character?.weather_comfort ||
+    session?.weather?.weather_comfort ||
+    null;
+  if (!raw || typeof raw !== 'object') {
+    return null;
+  }
+
+  const rawState = String(raw.comfort_state || raw.state || 'mild').trim().toLowerCase();
+  const comfortState = COMFORT_BADGE_META[rawState] ? rawState : 'mild';
+  const exposureWarning =
+    raw.exposure_warning != null
+      ? Boolean(raw.exposure_warning)
+      : ['soaked', 'chilled', 'overheated', 'exposed'].includes(comfortState);
+  const festivalAttireActive =
+    raw.festival_attire_active != null
+      ? Boolean(raw.festival_attire_active)
+      : Number(raw.festival_cha_bonus || 0) > 0;
+  const umbrellaSharedWith = String(
+    raw.umbrella_shared_with ||
+      (raw.duo_umbrella?.shared
+        ? raw.duo_umbrella.sheltered_npc_name || raw.duo_umbrella.sheltered_npc_key || ''
+        : '')
+  ).trim();
+  const protectionSources = Array.isArray(raw.protection_sources)
+    ? raw.protection_sources.filter(Boolean).map((s) => String(s))
+    : Array.isArray(raw.readiness?.active_sources)
+      ? raw.readiness.active_sources.filter(Boolean).map((s) => String(s))
+      : [];
+  const hasWeatherProtection =
+    raw.has_weather_protection != null
+      ? Boolean(raw.has_weather_protection)
+      : comfortState === 'sheltered' ||
+        comfortState === 'cozy' ||
+        comfortState === 'crisp' ||
+        protectionSources.length > 0;
+  const cozyRecoveryBonus = Number(raw.cozy_indoor_recovery_bonus || 0);
+  const proseSummary = String(
+    raw.prose_summary ||
+      (Array.isArray(raw.prose_cues) ? raw.prose_cues.filter(Boolean).join(' ') : '')
+  ).trim();
+
+  return {
+    ...raw,
+    comfort_state: comfortState,
+    exposure_warning: exposureWarning,
+    festival_attire_active: festivalAttireActive,
+    umbrella_shared_with: umbrellaSharedWith,
+    protection_sources: protectionSources,
+    has_weather_protection: hasWeatherProtection,
+    cozy_indoor_recovery_bonus: Number.isFinite(cozyRecoveryBonus) ? cozyRecoveryBonus : 0,
+    prose_summary: proseSummary,
+    intensity: normalizeSeasonalIntensity(raw.intensity ?? session?.seasonal_mechanics_intensity),
+    is_wet: Boolean(raw.is_wet || raw.should_be_wet || raw.is_wet_db),
+    hp_drain: 0,
+  };
 };

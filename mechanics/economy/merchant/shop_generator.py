@@ -33,6 +33,118 @@ from .pricing_factions import (
 from .rumors_encounters import generate_grounded_merchant_rumors
 
 
+def _resolve_shop_calendar_context(
+    session: Optional[dict],
+    scen_key: str,
+    party: list,
+    *,
+    store_kind: str = "merchant",
+) -> Dict[str, Any]:
+    """Resolve season, active visible festivals, Dusk Confluence Bazaar flag, and cache sig for shops."""
+    sess = session if isinstance(session, dict) else {}
+    sid = int(sess.get("id") or 0)
+    cur_day = max(1, int(sess.get("current_day") or sess.get("in_game_day") or 1))
+    cur_min = int(480 if sess.get("current_minute") is None else sess.get("current_minute")) % 1440
+    lang = str(sess.get("narration_language") or sess.get("language") or "en")
+
+    p_lvl = 1
+    if party:
+        first_p = party[0][0] if isinstance(party[0], (tuple, list)) and party[0] else party[0]
+        if isinstance(first_p, dict):
+            p_lvl = max(1, int(first_p.get("level") or 1))
+
+    from mechanics.world.calendar import (
+        compute_festival_shop_signature,
+        get_festival_discount_multiplier,
+        normalize_season_length,
+        parse_calendar_state,
+        resolve_calendar_date,
+        resolve_festivals_for_date,
+    )
+
+    cal_state = parse_calendar_state(sess.get("calendar_state") or sess.get("calendar_state_json"))
+    bust_token = str(cal_state.get("shop_cache_bust_token") or "")
+    fest_ids: List[str] = []
+    season = "spring"
+    is_stasis = False
+
+    if sid:
+        try:
+            from mechanics.system.calendar_context import resolve_session_festival_context
+
+            f_ctx = resolve_session_festival_context(
+                sid,
+                session=sess,
+                current_day=cur_day,
+                lang=lang,
+                include_birthdays=False,
+                calendar_state=cal_state,
+            )
+            is_stasis = bool(f_ctx.get("is_temporal_stasis"))
+            season = str((f_ctx.get("calendar_date") or {}).get("season") or "spring")
+            bundle = f_ctx.get("festival_bundle") or {}
+            fest_ids = [
+                str(ev["id"]).strip()
+                for ev in (bundle.get("all_events") or ())
+                if isinstance(ev, dict) and ev.get("id") and not ev.get("is_masked_omen")
+            ]
+        except Exception:
+            fest_ids = []
+    if not sid:
+        slen = normalize_season_length(sess.get("season_length"))
+        cdate = resolve_calendar_date(cur_day, season_length=slen, calendar_state=cal_state)
+        season = str(cdate.get("season") or "spring")
+        f_b = resolve_festivals_for_date(cdate, scen_key)
+        fest_ids = [
+            str(ev["id"]).strip()
+            for ev in (f_b.get("all_events") or ())
+            if isinstance(ev, dict) and ev.get("id") and not ev.get("is_masked_omen")
+        ]
+
+    if isinstance(sess.get("active_festivals"), list) and not fest_ids:
+        fest_ids = [
+            str(ev.get("id") if isinstance(ev, dict) else ev).strip()
+            for ev in sess["active_festivals"]
+            if (ev.get("id") if isinstance(ev, dict) else ev)
+        ]
+
+    clean_store = str(store_kind or "merchant").strip().lower() or "merchant"
+    is_nsfw = False if clean_store == "school_mart" else bool(scenario_data.is_nsfw_scenario(scen_key))
+    is_furry = bool(scenario_data.has_tag(scen_key, "furry"))
+    eff_combat = False if clean_store == "school_mart" else bool(scenario_data.is_combat_enabled(scen_key))
+    include_bazaar = bool("anomalous_dusk_confluence_bazaar" in fest_ids and not is_stasis and clean_store == "merchant")
+    base_sig = compute_festival_shop_signature(
+        season=season,
+        day=cur_day,
+        active_festival_ids=fest_ids,
+        scenario_key=scen_key,
+        is_nsfw=is_nsfw,
+        is_furry=is_furry,
+        store_kind=clean_store,
+        is_combat_enabled=eff_combat,
+        include_spirit_bazaar=include_bazaar,
+        party_level=p_lvl,
+        lang=lang,
+    )
+    full_sig = f"{base_sig}|bust:{bust_token}" if bust_token else base_sig
+    fest_disc_mult = get_festival_discount_multiplier(fest_ids, is_stasis=is_stasis)
+    return {
+        "season": season,
+        "day": cur_day,
+        "minute": cur_min,
+        "lang": lang,
+        "party_level": p_lvl,
+        "active_festival_ids": fest_ids,
+        "is_stasis": is_stasis,
+        "is_nsfw": is_nsfw,
+        "is_furry": is_furry,
+        "include_spirit_bazaar": include_bazaar,
+        "shop_cache_bust_token": bust_token,
+        "festival_shop_sig": full_sig,
+        "festival_discount_multiplier": fest_disc_mult,
+    }
+
+
 def _generate_biased_equipment(
     scen_key: str,
     slot: str,
@@ -298,13 +410,35 @@ async def generate_merchant_shop(
             cur_day = int((session or {}).get("current_day") or (session or {}).get("in_game_day") or 1)
             p_lvl = int(lead_char.get("level", 1) or 1)
             cur_meta = scenario_data.get_scenario_currency(scen_key)
+            cal_shop_ctx = _resolve_shop_calendar_context(
+                session,
+                scen_key,
+                party,
+                store_kind=effective_store_mode,
+            )
+            _cal_st_online = None
+            _slen_online = None
+            if isinstance(session, dict):
+                _slen_online = session.get("season_length")
+                _cal_st_online = (
+                    session.get("calendar_state")
+                    if isinstance(session.get("calendar_state"), dict)
+                    else session.get("calendar_state_json")
+                )
             return build_phone_store_catalog(
                 scen_key,
                 store_mode=effective_store_mode,
                 day=cur_day,
-                is_nsfw=scenario_data.is_nsfw_scenario(scen_key),
+                is_nsfw=cal_shop_ctx["is_nsfw"],
                 player_level=p_lvl,
                 currency=cur_meta.get("name", "Credits"),
+                season=cal_shop_ctx["season"],
+                active_festival_ids=cal_shop_ctx["active_festival_ids"],
+                is_furry=cal_shop_ctx["is_furry"],
+                lang=cal_shop_ctx["lang"],
+                shop_cache_bust_token=cal_shop_ctx["shop_cache_bust_token"],
+                season_length=_slen_online,
+                calendar_state=_cal_st_online,
             )
 
     archetype = MERCHANT_ARCHETYPES.get(merchant_type, MERCHANT_ARCHETYPES["general_merchant"])
@@ -606,6 +740,11 @@ async def generate_merchant_shop(
                     "tier": 2,
                 },
             ])
+        elif merchant_type == "festival_stall":
+            procedural_stock.extend([
+                generate_procedural_food(tier=3, taste_tags=["sweet", "savory"], genre=scen_key),
+                generate_procedural_drink(tier=3, genre=scen_key),
+            ])
         elif merchant_type in FOLKLORE_CATALOG_MERCHANT_TYPES:
             cat_items, cat_clerk, _ = _build_folklore_catalog_shop_stock(session, merchant_type, scen_key)
             if cat_clerk and (not merchant_name or merchant_name.strip().lower() in ("merchant", "clerk", "shopkeeper", "vendor", arch_title.lower())):
@@ -797,6 +936,52 @@ async def generate_merchant_shop(
         is_quartermaster=False,
     )
 
+    cal_shop_ctx = _resolve_shop_calendar_context(session if isinstance(session, dict) else None, scen_key, party)
+    pinned_seasonal_items: List[Dict[str, Any]] = []
+    fest_discount_mult = 1.0
+    if not cal_shop_ctx["is_stasis"]:
+        from mechanics.world.calendar import build_seasonal_and_festival_shop_items
+
+        s_res = build_seasonal_and_festival_shop_items(
+            season=cal_shop_ctx["season"],
+            active_festival_ids=cal_shop_ctx["active_festival_ids"],
+            scenario_key=scen_key,
+            party_level=cal_shop_ctx["party_level"],
+            store_kind="merchant",
+            is_combat_enabled=bool(scenario_data.is_combat_enabled(scen_key)),
+            is_nsfw=cal_shop_ctx["is_nsfw"],
+            is_furry=cal_shop_ctx["is_furry"],
+            include_spirit_bazaar=cal_shop_ctx["include_spirit_bazaar"],
+            lang=cal_shop_ctx["lang"],
+            day=cal_shop_ctx["day"],
+        )
+        fest_discount_mult = float(s_res.get("discount_multiplier") or 1.0)
+        if fest_discount_mult < 1.0 and not shop_ctx.get("is_monastic_free_shop"):
+            shop_ctx["is_festival_discounted_shop"] = True
+        existing_low = {str(x.get("name") or "").strip().lower() for x in stock if isinstance(x, dict) and x.get("name")}
+        existing_ids = {
+            str(x.get("id") or "").strip().lower()
+            for x in stock
+            if isinstance(x, dict) and str(x.get("id") or "").strip()
+        }
+        injected_seasonal: List[Dict[str, Any]] = []
+        for s_it in s_res.get("items") or ():
+            if not isinstance(s_it, dict) or not s_it.get("name"):
+                continue
+            s_copy = dict(s_it)
+            s_copy["pinned_section"] = "festival_limited" if s_copy.get("festival_limited") else "seasonal_essential"
+            nm_low = str(s_copy["name"]).strip().lower()
+            id_low = str(s_copy.get("id") or "").strip().lower()
+            if (id_low and id_low in existing_ids) or nm_low in existing_low:
+                continue
+            injected_seasonal.append(s_copy)
+            pinned_seasonal_items.append(s_copy)
+            existing_low.add(nm_low)
+            if id_low:
+                existing_ids.add(id_low)
+        if injected_seasonal:
+            stock = injected_seasonal + stock
+
     llm_rumors = [str(r)[:300] for r in (result.get("rumors") or []) if str(r).strip()]
     if is_phone_shop or merchant_type == "online_merchant":
         rumor_entries = []
@@ -810,11 +995,13 @@ async def generate_merchant_shop(
     default_intro = f"{merchant_name or arch_title} welcomes you into the shop."
     intro_text = str(result.get("intro_narrative", "")) or default_intro
 
+    is_friend_discounted = False
+    friend_clerk_mult = 1.0
     if active_hs_clerk:
         mult = float(active_hs_clerk.get("price_multiplier") or 1.0)
         if mult < 1.0:
-            for s_it in stock:
-                s_it["price"] = max(1, round(int(s_it.get("price") or 1) * mult))
+            is_friend_discounted = True
+            friend_clerk_mult = mult
         if active_hs_clerk.get("pricing_badge"):
             hookup_note = (
                 f"{merchant_name} spots you from behind the counter with a warm grin and quietly rings you up with a friend hookup."
@@ -832,6 +1019,13 @@ async def generate_merchant_shop(
         "in_person_only": bool((MERCHANT_ARCHETYPES.get(merchant_type) or {}).get("in_person_only")),
         "shop_faction_archetype": shop_ctx.get("shop_faction_archetype"),
         "is_cult_discounted_shop": bool(shop_ctx.get("is_cult_discounted_shop")),
+        "festival_shop_sig": cal_shop_ctx["festival_shop_sig"],
+        "festival_discount_multiplier": fest_discount_mult,
+        "is_festival_discounted_shop": bool(shop_ctx.get("is_festival_discounted_shop")),
+        "friend_clerk_multiplier": friend_clerk_mult,
+        "is_friend_discounted_shop": is_friend_discounted,
+        "unbaked_pricing": True,
+        "pinned_seasonal_items": pinned_seasonal_items,
     }
     if is_phone_like:
         out_shop["store_mode"] = effective_store_mode

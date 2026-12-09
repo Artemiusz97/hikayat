@@ -39,6 +39,7 @@ from .generators import (
 from .usage import (
     evaluate_gift_reaction,
     apply_item_to_target,
+    draw_session_omikuji,
 )
 
 __all__ = [
@@ -74,4 +75,5 @@ __all__ = [
     "classify_and_enrich_ad_hoc_item",
     "evaluate_gift_reaction",
     "apply_item_to_target",
+    "draw_session_omikuji",
 ]

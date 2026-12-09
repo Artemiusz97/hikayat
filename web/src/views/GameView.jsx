@@ -80,7 +80,14 @@ import { saveOfflineChronicle } from '../utils/offlineChronicleStore';
 import { sendBackgroundNotification } from '../utils/webNotifications';
 import { isAnomalousScenarioKey, isCoopSession, isValidSessionId } from '../utils/session';
 import { resolveSceneNpcProfile } from '../utils/npcProfile';
-import { formatSeasonLabel, getSeasonMeta } from '../utils/calendarFormat';
+import {
+  computeSeasonArrivalToastUpdate,
+  formatSeasonLabel,
+  getFestivalBadgeMeta,
+  getSeasonMeta,
+  resolveLocalizedFestivalSummary,
+  resolveLocalizedFestivalTitle,
+} from '../utils/calendarFormat';
 import GameTopLeftControls from './GameTopLeftControls';
 import GameLeftDrawerContent from './GameLeftDrawerContent';
 import GameHeaderBar from './GameHeaderBar';
@@ -88,40 +95,7 @@ import GameViewModals from './GameViewModals';
 
 const DockedPhoneModal = lazy(() => import('../components/Phone/PhoneModal'));
 
-export const computeSeasonArrivalToastUpdate = (seenSet, prevMeta, session) => {
-  const sid = session?.id ?? session?.session_id ?? null;
-  const turnNum = Number(session?.turn_count ?? 0);
-  const currDay = Number(session?.current_day ?? session?.day ?? 1);
-  if (
-    prevMeta &&
-    (prevMeta.sid !== sid || turnNum < Number(prevMeta.turn ?? -1) || currDay < Number(prevMeta.day ?? -1))
-  ) {
-    seenSet.clear();
-  }
-  const nextMeta = { sid, turn: turnNum, day: currDay };
-  const rawToast = session?.calendar?.arrival_toast || session?.season_arrival_toast;
-  if (!sid || !rawToast) {
-    return { nextMeta, clearToast: !sid, toast: undefined };
-  }
-  const seasonKey =
-    (typeof rawToast === 'object' ? rawToast.season : null) ||
-    session?.calendar?.season ||
-    'spring';
-  const yearNum =
-    (typeof rawToast === 'object' ? rawToast.year : null) ||
-    session?.calendar?.year ||
-    1;
-  const toastKey = `${sid}:${turnNum}:${yearNum}:${seasonKey}`;
-  if (seenSet.has(toastKey)) {
-    return { nextMeta, clearToast: false, toast: undefined };
-  }
-  seenSet.add(toastKey);
-  return {
-    nextMeta,
-    clearToast: false,
-    toast: { id: toastKey, season: seasonKey, year: yearNum },
-  };
-};
+export { computeSeasonArrivalToastUpdate };
 
 const GameView = ({
   user,
@@ -563,6 +537,11 @@ const GameView = ({
   const toastSessArrival = session?.season_arrival_toast;
   const toastCalSeason = session?.calendar?.season;
   const toastCalYear = session?.calendar?.year;
+  const toastCalDayOfSeason = session?.calendar?.day_of_season;
+  const toastCalIsStasis = session?.calendar?.is_temporal_stasis;
+  const toastRealmHud = session?.realm_hud;
+  const toastActiveRealmId = session?.active_realm_id;
+  const toastCalActiveFestivals = session?.calendar?.active_festivals;
 
   useEffect(() => {
     const res = computeSeasonArrivalToastUpdate(
@@ -572,10 +551,15 @@ const GameView = ({
         id: toastSid,
         turn_count: toastTurn,
         current_day: toastDay,
+        active_realm_id: toastActiveRealmId,
+        realm_hud: toastRealmHud,
         calendar: {
           season: toastCalSeason,
           year: toastCalYear,
+          day_of_season: toastCalDayOfSeason,
+          is_temporal_stasis: toastCalIsStasis,
           arrival_toast: toastCalArrival,
+          active_festivals: toastCalActiveFestivals,
         },
         season_arrival_toast: toastSessArrival,
       }
@@ -599,6 +583,11 @@ const GameView = ({
     toastSessArrival,
     toastCalSeason,
     toastCalYear,
+    toastCalDayOfSeason,
+    toastCalIsStasis,
+    toastRealmHud,
+    toastActiveRealmId,
+    toastCalActiveFestivals,
   ]);
 
   const rawHandleCheckpointLoaded = turnActions.handleCheckpointLoaded;
@@ -1911,17 +1900,64 @@ const GameView = ({
             const meta = getSeasonMeta(seasonArrivalToast.season);
             const ToastSeasonIcon = meta.Icon;
             const seasonName = formatSeasonLabel(seasonArrivalToast.season, t);
+            const toastKind = seasonArrivalToast.kind || 'season';
+            const uiLangCode = i18n?.language || 'en';
+            const primaryFestObj = {
+              id: seasonArrivalToast.festival_id,
+              title: seasonArrivalToast.festival_title,
+              short_summary: seasonArrivalToast.festival_summary,
+              titles: seasonArrivalToast.festival_titles,
+              short_summaries: seasonArrivalToast.festival_summaries,
+              emoji: seasonArrivalToast.festival_emoji,
+              kind: seasonArrivalToast.festival_kind || 'landmark',
+              is_occult: Boolean(seasonArrivalToast.is_occult),
+            };
+            const toastFests =
+              Array.isArray(seasonArrivalToast.festivals) &&
+              seasonArrivalToast.festivals.length > 0
+                ? seasonArrivalToast.festivals
+                : seasonArrivalToast.festival_title || seasonArrivalToast.festival_id
+                  ? [primaryFestObj]
+                  : [];
+            const joinedFestTitles = toastFests
+              .map((f) => resolveLocalizedFestivalTitle(f, uiLangCode, t))
+              .filter(Boolean)
+              .join(' & ');
+            const festSummaryText =
+              resolveLocalizedFestivalSummary(toastFests[0] || primaryFestObj, uiLangCode, t) ||
+              t('calendar.arrival_festival_body', {
+                title: joinedFestTitles || seasonName,
+                defaultValue: 'Special festivities and local events are underway today.',
+              });
+            const isFestToast =
+              (toastKind === 'festival' || toastKind === 'season_and_festival') &&
+              toastFests.length > 0;
+            const festMeta = isFestToast ? getFestivalBadgeMeta(toastFests[0]) : null;
+            const ToastIcon =
+              toastKind === 'festival' && festMeta ? festMeta.Icon : ToastSeasonIcon;
+            const iconBoxClass =
+              toastKind === 'festival' && festMeta ? festMeta.badgeClass : meta.badgeClass;
+            const iconColorClass =
+              toastKind === 'festival' && festMeta ? festMeta.colorClass : meta.colorClass;
+            const cardBorderClass =
+              isFestToast && festMeta
+                ? festMeta.category === 'occult'
+                  ? 'border-violet-400/45'
+                  : 'border-amber-400/45'
+                : meta.borderClass;
+
             return (
               <motion.div
                 key={seasonArrivalToast.id}
                 data-testid="season-arrival-toast"
+                data-toast-kind={toastKind}
                 role="status"
                 aria-live="polite"
                 initial={reducedMotion ? { opacity: 1 } : { opacity: 0, y: 16, scale: 0.97 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.97 }}
                 transition={SPRING_PANEL}
-                className={`fixed bottom-5 right-4 sm:right-6 z-40 max-w-xs rounded-2xl border shadow-2xl px-3.5 py-3 flex items-start gap-2.5 bg-fantasy-panel/95 backdrop-blur-md ${meta.borderClass}`}
+                className={`fixed bottom-5 right-4 sm:right-6 z-40 max-w-xs rounded-2xl border shadow-2xl px-3.5 py-3 flex items-start gap-2.5 bg-fantasy-panel/95 backdrop-blur-md ${cardBorderClass}`}
               >
                 <button
                   type="button"
@@ -1931,23 +1967,55 @@ const GameView = ({
                   }}
                   className="flex items-start gap-2.5 text-left min-w-0 flex-1"
                 >
-                  <span className={`w-8 h-8 rounded-xl grid place-items-center shrink-0 ${meta.badgeClass}`}>
-                    <ToastSeasonIcon size={16} className={meta.colorClass} aria-hidden="true" />
+                  <span className={`w-8 h-8 rounded-xl grid place-items-center shrink-0 ${iconBoxClass}`}>
+                    <ToastIcon size={16} className={iconColorClass} aria-hidden="true" />
                   </span>
                   <span className="min-w-0 space-y-0.5 block">
-                    <span className="block text-xs font-rpg font-bold text-gray-100">
-                      {t('calendar.arrival_toast_title', {
-                        season: seasonName,
-                        defaultValue: `${seasonName} Arrives`,
-                      })}
-                    </span>
-                    <span className="block text-[11px] text-gray-300 leading-snug">
-                      {t('calendar.arrival_toast_body', {
-                        season: seasonName,
-                        year: seasonArrivalToast.year,
-                        defaultValue: `The season turns to ${seasonName} (Year ${seasonArrivalToast.year}).`,
-                      })}
-                    </span>
+                    {toastKind === 'festival' && isFestToast ? (
+                      <>
+                        <span className="block text-xs font-rpg font-bold text-gray-100 leading-snug">
+                          {joinedFestTitles ||
+                            t('calendar.arrival_festival_title', 'Festival Arrives')}
+                        </span>
+                        <span className="block text-[11px] text-gray-300 leading-snug">
+                          {festSummaryText}
+                        </span>
+                      </>
+                    ) : toastKind === 'season_and_festival' && isFestToast ? (
+                      <>
+                        <span className="block text-xs font-rpg font-bold text-gray-100 leading-snug">
+                          {t('calendar.arrival_season_festival_title', {
+                            season: seasonName,
+                            year: seasonArrivalToast.year,
+                            defaultValue: `${seasonName} Arrives (Year ${seasonArrivalToast.year})`,
+                          })}
+                        </span>
+                        {joinedFestTitles && (
+                          <span className="block text-[11px] font-semibold text-amber-200 leading-snug">
+                            {joinedFestTitles}
+                          </span>
+                        )}
+                        <span className="block text-[11px] text-gray-300 leading-snug">
+                          {festSummaryText}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="block text-xs font-rpg font-bold text-gray-100 leading-snug">
+                          {t('calendar.arrival_toast_title', {
+                            season: seasonName,
+                            defaultValue: `${seasonName} Arrives`,
+                          })}
+                        </span>
+                        <span className="block text-[11px] text-gray-300 leading-snug">
+                          {t('calendar.arrival_toast_body', {
+                            season: seasonName,
+                            year: seasonArrivalToast.year,
+                            defaultValue: `The season turns to ${seasonName} (Year ${seasonArrivalToast.year}).`,
+                          })}
+                        </span>
+                      </>
+                    )}
                   </span>
                 </button>
                 <button

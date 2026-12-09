@@ -46,12 +46,28 @@ async def generate_bounty_board(
     from game_engine import _scenario_block
     from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
     from .bounty_factions import build_consequence_followup_bounty
+    from .festival_bounties import (
+        sync_festival_bounties_for_session,
+        sync_seasonal_apex_contract_for_session,
+    )
 
     if isinstance(session, (int, str)):
         session_id = int(session)
         session = await db.adb(db.get_session, session_id) or {"id": session_id}
     else:
         session_id = session["id"]
+
+    def _sync_calendar_bounties_and_apex() -> None:
+        with db.UnitOfWork():
+            sync_festival_bounties_for_session(session_id, session)
+            sync_seasonal_apex_contract_for_session(session_id, session)
+
+    try:
+        await db.adb(_sync_calendar_bounties_and_apex)
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception as _fest_sync_err:
+        log.debug("Festival/Apex bounty board sync skipped for session %s: %s", session_id, _fest_sync_err)
 
     scen_key = session.get("scenario")
     is_student = bool(resolve_player_age_profile(session).get("is_student"))
@@ -110,7 +126,28 @@ async def generate_bounty_board(
         preserve_fields=("quest_type", "client_npc", "client_location", "waypoints[].target_location", "waypoints[].target_npc", "waypoints[].completion_trigger"),
         style="narrative",
     )
-    system_prompt = build_bounty_system_prompt(scen_key)
+    b_season_val = None
+    b_weather_val = None
+    try:
+        from mechanics.system.calendar_context import resolve_session_festival_context
+        from mechanics.world.calendar import normalize_season_length, resolve_current_weather
+
+        _f_ctx_b = await db.adb(resolve_session_festival_context, session_id, session, include_birthdays=False)
+        if isinstance(_f_ctx_b, dict) and not _f_ctx_b.get("is_temporal_stasis"):
+            b_season_val = str((_f_ctx_b.get("calendar_date") or {}).get("season") or "spring")
+            _w_res_b = resolve_current_weather(
+                session_id,
+                int(session.get("current_day") or 1),
+                int(480 if session.get("current_minute") is None else session.get("current_minute")),
+                season_length=normalize_season_length(session.get("season_length")),
+                calendar_state=session.get("calendar_state") or session.get("calendar_state_json"),
+                scenario_key=str(scen_key or "fantasy"),
+            )
+            b_weather_val = str(((_w_res_b.get("active") if isinstance(_w_res_b.get("active"), dict) else {}) or {}).get("archetype") or "clear")
+    except Exception:
+        b_season_val = None
+        b_weather_val = None
+    system_prompt = build_bounty_system_prompt(scen_key, season=b_season_val, weather_archetype=b_weather_val)
     if bounty_lang_dir:
         system_prompt = f"{system_prompt}\n\n{bounty_lang_dir}"
 

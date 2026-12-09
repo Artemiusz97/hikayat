@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { X, ShoppingBag, Tag, MessageCircle, Package, Handshake, Ear, CheckCircle2 } from 'lucide-react';
+import { X, ShoppingBag, Tag, MessageCircle, Package, Handshake, Ear, CheckCircle2, Sparkles } from 'lucide-react';
 import { apiCall, createIdempotencyKey } from '../../api/client';
 import CurrencyBadge from '../Common/CurrencyBadge';
 import { formatScenarioCurrency } from '../../utils/currency';
@@ -21,8 +21,16 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
   selectedStoreTypeRef.current = selectedStoreType;
 
   const scenarioKey = session?.scenario || shop?.scenario || 'fantasy';
+  const seasonalRefreshKey = `${session?.current_day ?? ''}:${session?.calendar?.day_of_season ?? ''}:${session?.calendar?.season ?? ''}:${(
+    Array.isArray(session?.calendar?.active_festivals) ? session.calendar.active_festivals : []
+  )
+    .map((f) => f?.id || '')
+    .join(',')}:${session?.merchant?.festival_shop_sig || ''}:${session?.merchant?.shop_refresh_nonce ?? ''}`;
+  const prevSeasonalRefreshRef = useRef(seasonalRefreshKey);
+  const prevLocForSeasonalRef = useRef(session?.current_location);
+  const prevOpenForSeasonalRef = useRef(isOpen);
 
-  const loadShop = useCallback(async (overrideType = undefined) => {
+  const loadShop = useCallback(async (overrideType = undefined, { clearOnError = false } = {}) => {
     if (!session?.id || !user?.user_id) return;
     const seq = ++loadSeqRef.current;
     loadAbortRef.current?.abort();
@@ -43,6 +51,9 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
       }
     } catch (err) {
       if (err?.name === 'AbortError' || err?.isUserAbort || seq !== loadSeqRef.current) return;
+      if (clearOnError) {
+        setShop(null);
+      }
       setFeedback({ type: 'error', text: err.message || t('merchant.load_wares_failed', 'Failed to load merchant wares') });
     } finally {
       if (seq === loadSeqRef.current) {
@@ -54,7 +65,7 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
   useEffect(() => {
     setSelectedStoreType(null);
     setShop(null);
-  }, [session?.current_location]);
+  }, [session?.id, session?.current_location]);
 
   useEffect(() => {
     if (isOpen) {
@@ -69,6 +80,23 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
       loadAbortRef.current?.abort();
     };
   }, [isOpen, session?.current_location, loadShop]);
+
+  useEffect(() => {
+    const wasOpen = prevOpenForSeasonalRef.current;
+    const prevKey = prevSeasonalRefreshRef.current;
+    const prevLoc = prevLocForSeasonalRef.current;
+    prevOpenForSeasonalRef.current = isOpen;
+    prevSeasonalRefreshRef.current = seasonalRefreshKey;
+    prevLocForSeasonalRef.current = session?.current_location;
+    if (
+      wasOpen &&
+      isOpen &&
+      prevLoc === session?.current_location &&
+      prevKey !== seasonalRefreshKey
+    ) {
+      loadShop(selectedStoreTypeRef.current || '', { clearOnError: true });
+    }
+  }, [isOpen, seasonalRefreshKey, session?.current_location, loadShop]);
 
   const handleSwitchStore = async (storeType) => {
     setSelectedStoreType(storeType);
@@ -107,6 +135,13 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
               gold: res.gold ?? prev.gold,
               stock: Array.isArray(res.stock) ? res.stock : prev.stock,
               inventory: Array.isArray(res.stock) ? res.stock : prev.inventory,
+              pinned_seasonal_items: Array.isArray(res.stock)
+                ? res.stock.filter(
+                    (it) =>
+                      it &&
+                      (it.festival_limited || it.seasonal_tag || it.pinned_section)
+                  )
+                : prev.pinned_seasonal_items,
             }
           : prev
       );
@@ -117,6 +152,9 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
       }
       if (onTransactionComplete) onTransactionComplete();
     } catch (err) {
+      if (err?.status === 409) {
+        await loadShop(selectedStoreTypeRef.current || '', { clearOnError: true });
+      }
       setFeedback({ type: 'error', text: err.message || t('merchant.purchase_failed', 'Purchase failed') });
     } finally {
       setBusyKey(null);
@@ -191,6 +229,13 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
               discount_pct: res.discount_pct ?? prev.discount_pct,
               stock: Array.isArray(res.stock) ? res.stock : prev.stock,
               inventory: Array.isArray(res.stock) ? res.stock : prev.inventory,
+              pinned_seasonal_items: Array.isArray(res.stock)
+                ? res.stock.filter(
+                    (it) =>
+                      it &&
+                      (it.festival_limited || it.seasonal_tag || it.pinned_section)
+                  )
+                : prev.pinned_seasonal_items,
             }
           : prev
       );
@@ -238,6 +283,113 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
   };
 
   const haggleLeft = shop?.haggle_attempts_left ?? Math.max(0, 3 - (shop?.haggle_attempts || 0));
+  const rawFestMult = Number(shop?.festival_discount_multiplier);
+  const festivalDiscountPct =
+    Number.isFinite(rawFestMult) && rawFestMult > 0 && rawFestMult < 1
+      ? Math.round((1 - rawFestMult) * 100)
+      : 0;
+
+  const { pinnedSeasonalItems, regularStockItems } = useMemo(() => {
+    const rawStock = Array.isArray(shop?.stock) ? shop.stock : [];
+    const extraPinned = Array.isArray(shop?.pinned_seasonal_items)
+      ? shop.pinned_seasonal_items
+      : [];
+    const seenNames = new Set(
+      rawStock
+        .filter((it) => it && it.name)
+        .map((it) => String(it.name).trim().toLowerCase())
+    );
+    const merged = [...rawStock];
+    for (const p of extraPinned) {
+      if (!p || !p.name) continue;
+      const key = String(p.name).trim().toLowerCase();
+      if (!seenNames.has(key)) {
+        seenNames.add(key);
+        merged.unshift(p);
+      }
+    }
+    const pinned = [];
+    const regular = [];
+    for (const item of merged) {
+      if (!item || typeof item !== 'object') continue;
+      const meta = item.metadata && typeof item.metadata === 'object' ? item.metadata : {};
+      const isSeasonal = Boolean(
+        item.festival_limited ||
+          item.seasonal_tag ||
+          item.pinned_section ||
+          item.requires_spirit_bazaar ||
+          meta.festival_limited ||
+          meta.seasonal_tag ||
+          meta.requires_spirit_bazaar
+      );
+      if (isSeasonal) pinned.push(item);
+      else regular.push(item);
+    }
+    return { pinnedSeasonalItems: pinned, regularStockItems: regular };
+  }, [shop?.stock, shop?.pinned_seasonal_items]);
+
+  const renderBuyItemRow = (item, idx, keyPrefix = 'reg') => {
+    const meta = item.metadata && typeof item.metadata === 'object' ? item.metadata : {};
+    const isFestivalLimited = Boolean(item.festival_limited || meta.festival_limited);
+    const hasSeasonalTag = Boolean(item.seasonal_tag || meta.seasonal_tag);
+    const isSpiritBazaar = Boolean(item.requires_spirit_bazaar || meta.requires_spirit_bazaar);
+    const price = item.final_price ?? item.price ?? 15;
+    const basePrice = item.base_price ?? item.price ?? price;
+    const canAfford = (shop?.gold ?? 0) >= price;
+    const isBuying = busyKey === `buy:${item.name}`;
+
+    return (
+      <div
+        key={`${keyPrefix}-${item.name}-${idx}`}
+        className="py-3 flex items-center justify-between gap-3"
+      >
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center flex-wrap gap-1.5">
+            <span className="font-semibold text-sm text-gray-100 leading-snug">{item.name}</span>
+            <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-gray-500/15 text-gray-300 border border-fantasy-border/40 font-mono">
+              {item.item_type || 'Item'}
+            </span>
+            {isFestivalLimited && (
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-200 border border-amber-400/45 font-semibold leading-snug">
+                {t('merchant.festival_limited_badge', 'Festival Limited')}
+              </span>
+            )}
+            {!isFestivalLimited && hasSeasonalTag && (
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-200 border border-sky-400/35 font-semibold leading-snug">
+                {t('merchant.seasonal_essentials_badge', 'Seasonal')}
+              </span>
+            )}
+            {isSpiritBazaar && (
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-200 border border-violet-400/40 font-semibold leading-snug">
+                {t('merchant.spirit_bazaar_badge', 'Spirit Bazaar')}
+              </span>
+            )}
+            {item.quantity > 1 && (
+              <span className="text-[10px] font-mono text-amber-400">x{item.quantity}</span>
+            )}
+          </div>
+          {item.description && (
+            <p className="text-xs text-gray-400 mt-1 leading-snug">{item.description}</p>
+          )}
+        </div>
+
+        <MotionButton
+          onClick={() => handleBuy(item.name)}
+          disabled={!canAfford || isBuying}
+          className="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/50 text-xs font-bold font-mono tabular-nums flex items-center gap-1.5 shrink-0 disabled:opacity-40 transition-colors"
+        >
+          <span className="flex items-center gap-1">
+            {basePrice > price && (
+              <span className="text-[10px] opacity-60 line-through">
+                {formatScenarioCurrency(basePrice, scenarioKey)}
+              </span>
+            )}
+            <span>{isBuying ? '...' : formatScenarioCurrency(price, scenarioKey)}</span>
+          </span>
+        </MotionButton>
+      </div>
+    );
+  };
 
   return (
     <AcrylicModal
@@ -290,19 +442,28 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
             )}
             {(shop?.available_stores || []).map((st) => {
               const isSelected = (shop?.merchant_type || selectedStoreType) === st.type;
+              const isFestivalStall = st.type === 'festival_stall';
+              const storeLabel = isFestivalStall
+                ? t('merchant.festival_stall_label', st.title || 'Seasonal & Festival Stall')
+                : st.title;
               return (
                 <MotionButton
                   key={st.type}
+                  data-testid={`merchant-store-${st.type}`}
                   onClick={() => handleSwitchStore(st.type)}
                   disabled={loading}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 border transition-colors ${
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 border leading-snug transition-colors ${
                     isSelected
-                      ? 'bg-amber-500/20 border-amber-500/60 text-amber-300'
-                      : 'bg-gray-500/10 border-fantasy-border/40 text-gray-300 hover:text-gray-100 hover:border-fantasy-border'
+                      ? isFestivalStall
+                        ? 'bg-rose-500/20 border-rose-400/60 text-rose-200'
+                        : 'bg-amber-500/20 border-amber-500/60 text-amber-300'
+                      : isFestivalStall
+                        ? 'bg-amber-500/10 border-amber-400/40 text-amber-200 hover:bg-amber-500/20'
+                        : 'bg-gray-500/10 border-fantasy-border/40 text-gray-300 hover:text-gray-100 hover:border-fantasy-border'
                   }`}
                 >
                   <span>{st.emoji || '🛍️'}</span>
-                  <span>{st.title}</span>
+                  <span>{storeLabel}</span>
                 </MotionButton>
               );
             })}
@@ -337,7 +498,21 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
             ))}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {festivalDiscountPct > 0 && (
+              <span
+                data-testid="merchant-festival-discount-badge"
+                className="text-[10px] font-semibold px-2 py-0.5 rounded-lg bg-amber-500/15 text-amber-200 border border-amber-400/40 flex items-center gap-1 leading-snug"
+              >
+                <Sparkles size={10} aria-hidden="true" />
+                <span>
+                  {t('merchant.festival_discount_badge', {
+                    pct: festivalDiscountPct,
+                    defaultValue: `Festival Fair -${festivalDiscountPct}%`,
+                  })}
+                </span>
+              </span>
+            )}
             {shop?.discount_pct > 0 && (
               <span className="text-[10px] font-mono px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 flex items-center gap-1">
                 <Tag size={10} /> {t('merchant.off_discount', { pct: shop.discount_pct, defaultValue: `-${shop.discount_pct}% Off` })}
@@ -377,48 +552,42 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
               {t('merchant.appraising', 'Appraising merchant stock...')}
             </div>
           ) : activeTab === 'buy' ? (
-            (shop?.stock || []).length === 0 ? (
+            pinnedSeasonalItems.length === 0 && regularStockItems.length === 0 ? (
               <div className="text-center py-10 text-gray-400">
                 <Package size={24} className="mx-auto mb-1.5 opacity-40" />
                 <p className="text-xs">{t('merchant.sold_out', 'The merchant is currently sold out.')}</p>
               </div>
             ) : (
-              <div className="divide-y divide-fantasy-border/30">
-                {(shop?.stock || []).map((item, idx) => {
-                  const price = item.final_price ?? item.price ?? 15;
-                  const canAfford = (shop?.gold ?? 0) >= price;
-                  const isBuying = busyKey === `buy:${item.name}`;
-
-                  return (
-                    <div
-                      key={`${item.name}-${idx}`}
-                      className="py-3 flex items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center flex-wrap gap-2">
-                          <span className="font-semibold text-sm text-gray-100 truncate">{item.name}</span>
-                          <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-gray-500/15 text-gray-300 border border-fantasy-border/40 font-mono">
-                            {item.item_type || 'Item'}
-                          </span>
-                          {item.quantity > 1 && (
-                            <span className="text-[10px] font-mono text-amber-400">x{item.quantity}</span>
+              <div className="space-y-3 py-1">
+                {pinnedSeasonalItems.length > 0 && (
+                  <div
+                    data-testid="merchant-pinned-seasonal-section"
+                    className="rounded-xl border border-amber-400/35 bg-amber-500/10 px-3 py-2 space-y-1"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 pb-1 border-b border-amber-400/20">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-amber-200 flex items-center gap-1.5 leading-snug">
+                        <Sparkles size={12} className="text-amber-300 shrink-0" aria-hidden="true" />
+                        <span>
+                          {t(
+                            'merchant.festival_section_title',
+                            'Festival Limited & Seasonal Wares'
                           )}
-                        </div>
-                        {item.description && (
-                          <p className="text-xs text-gray-400 mt-1 leading-snug">{item.description}</p>
-                        )}
-                      </div>
-
-                      <MotionButton
-                        onClick={() => handleBuy(item.name)}
-                        disabled={!canAfford || isBuying}
-                        className="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/50 text-xs font-bold font-mono tabular-nums flex items-center gap-1.5 shrink-0 disabled:opacity-40 transition-colors"
-                      >
-                        <span>{isBuying ? '...' : formatScenarioCurrency(price, scenarioKey)}</span>
-                      </MotionButton>
+                        </span>
+                      </span>
                     </div>
-                  );
-                })}
+                    <div className="divide-y divide-amber-400/20">
+                      {pinnedSeasonalItems.map((item, idx) =>
+                        renderBuyItemRow(item, idx, 'pinned')
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {regularStockItems.length > 0 && (
+                  <div className="divide-y divide-fantasy-border/30">
+                    {regularStockItems.map((item, idx) => renderBuyItemRow(item, idx, 'reg'))}
+                  </div>
+                )}
               </div>
             )
           ) : activeTab === 'sell' ? (

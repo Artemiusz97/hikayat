@@ -668,11 +668,13 @@ def resolve_prompt_epoch(
     (vitals, live enemies, clock, poses, quest/board updates, newly arrived NPCs) into `Z3`
     user_prompt so `Z0 + Z1 + Z1b + Z2` stays byte-identical.
     """
+    time_block_z3 = f"{str(time_prompt_block).strip()}\n\n" if str(time_prompt_block or "").strip() else ""
     default_prefix = (
         f"{active_quests_str}"
         f"{quest_board_text}"
         f"{rumors_z3}"
         f"RECENT HISTORY:\n{trimmed_history}{active_recall_text}\n\n"
+        f"{time_block_z3}"
     )
     if not isinstance(session, dict) or not session.get("id"):
         return fresh_zone_2, default_prefix, None

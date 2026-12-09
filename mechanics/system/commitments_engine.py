@@ -27,7 +27,7 @@ import logging
 import sqlite3
 import time
 import uuid
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 import db
 from db.core import get_conn
@@ -1137,9 +1137,29 @@ def inject_npc_schedule_overrides(
         lead_start = max(0, abs_start - 15)
         if lead_start <= abs_now <= abs_end:
             phase = "appointment_transit" if abs_now < abs_start else "appointment_waiting"
+            ov_nid = str(r.get("target_node_id") or "")
+            ov_loc = str(r.get("target_location") or "")
+            if ov_nid:
+                try:
+                    from mechanics.world.presence.npc_schedule import resolve_storm_shelter_for_location
+
+                    sh_nid, sh_nm = resolve_storm_shelter_for_location(
+                        int(session_id),
+                        ov_nid,
+                        current_day=int(current_day or 1),
+                        current_minute=int(current_minute or 0),
+                        same_zone_only=True,
+                        seed_key=str(r.get("id") or ""),
+                    )
+                    if sh_nid:
+                        ov_nid, ov_loc = sh_nid, sh_nm
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception:
+                    pass
             return {
-                "node_id": r.get("target_node_id") or "",
-                "location": r.get("target_location") or "",
+                "node_id": ov_nid,
+                "location": ov_loc,
                 "schedule_phase": phase,
                 "commitment_id": r.get("id"),
                 "is_confidential": bool(r.get("is_confidential")),
@@ -1177,6 +1197,203 @@ def check_double_booking(
             conflicts.append(r)
 
     return conflicts
+
+
+def _resolve_commitment_weather_and_calendar(
+    session_id: int,
+    day: int,
+    minute: int,
+    target_location: str = "",
+    target_node_id: str = "",
+) -> Dict[str, Any]:
+    """Resolve stasis, storm severity, outdoor venue flag, landmark festivals, and birthdays for a meetup."""
+    out: Dict[str, Any] = {
+        "is_temporal_stasis": False,
+        "weather_archetype": "clear",
+        "is_extreme_storm": False,
+        "is_outdoor_target": False,
+        "festival_titles": [],
+        "birthday_names": [],
+        "scen_key": "fantasy",
+    }
+    if not session_id:
+        return out
+    try:
+        from content.data_paths import load_seasonal_mechanics_catalog
+        from mechanics.system.calendar_context import _detect_session_stasis, resolve_session_festival_context
+        from mechanics.world.calendar import (
+            SPIRIT_REALM_ID,
+            is_scene_sheltered_or_indoor,
+            normalize_season_length,
+            resolve_current_weather,
+            resolve_overlay_profile,
+        )
+        from mechanics.world.locations.realms.hierarchy import get_node_realm, get_realm_rules
+
+        sess = db.get_session_meta(int(session_id)) or {}
+        scen_key = str(sess.get("scenario") or "fantasy")
+        out["scen_key"] = scen_key
+
+        curr_nid = str(sess.get("current_node_id") or "").strip()
+        is_stasis = bool(_detect_session_stasis(sess))
+        if not is_stasis and curr_nid:
+            rh = sess.get("realm_hud")
+            if isinstance(rh, Mapping) and (rh.get("realm_id") is not None or rh.get("time_scale") is not None):
+                rh_ts = rh.get("time_scale", 1.0)
+                if str(rh.get("realm_id") or "").strip() == SPIRIT_REALM_ID or (rh_ts is not None and float(rh_ts) <= 0.0):
+                    is_stasis = True
+            else:
+                r_node = get_node_realm(int(session_id), curr_nid)
+                if isinstance(r_node, Mapping):
+                    r_ts = get_realm_rules(r_node).get("time_scale", 1.0)
+                    if str(r_node.get("node_id") or "").strip() == SPIRIT_REALM_ID or (r_ts is not None and float(r_ts) <= 0.0):
+                        is_stasis = True
+        out["is_temporal_stasis"] = is_stasis
+
+        t_node = None
+        if target_node_id:
+            try:
+                t_node = db.get_world_node(int(session_id), str(target_node_id))
+            except Exception:
+                t_node = None
+        if target_location or t_node is not None:
+            is_in = is_scene_sheltered_or_indoor(
+                sess,
+                current_node=t_node if isinstance(t_node, dict) else None,
+                location=str(target_location or (t_node.get("name") if isinstance(t_node, dict) else "") or ""),
+            )
+            out["is_outdoor_target"] = not bool(is_in)
+
+        if is_stasis:
+            return out
+
+        safe_day = max(1, int(day or 1))
+        safe_min = int(480 if minute is None else minute) % 1440
+        w_res = resolve_current_weather(
+            int(session_id),
+            safe_day,
+            safe_min,
+            season_length=normalize_season_length(sess.get("season_length")),
+            calendar_state=sess.get("calendar_state") or sess.get("calendar_state_json"),
+            scenario_key=scen_key,
+        )
+        active_w = w_res.get("active") if isinstance(w_res.get("active"), dict) else {}
+        arch = str(active_w.get("archetype") or "clear").strip().lower()
+        out["weather_archetype"] = arch
+        ov = resolve_overlay_profile(scen_key)
+        hz_map = ((load_seasonal_mechanics_catalog().get("combat_weather_modifiers") or {}).get("genre_overlay_hazards") or {})
+        out["is_extreme_storm"] = bool(
+            arch in ("blizzard", "thunderstorm") or isinstance((hz_map.get(ov) or {}).get(arch), dict)
+        )
+
+        f_ctx = resolve_session_festival_context(int(session_id), session=sess, current_day=safe_day, include_birthdays=True)
+        if not f_ctx.get("is_temporal_stasis"):
+            bundle = f_ctx.get("festival_bundle") or {}
+            out["festival_titles"] = [
+                str(ev.get("title") or "").strip()
+                for ev in (bundle.get("landmarks") or ())
+                if isinstance(ev, dict) and not ev.get("is_masked_omen") and str(ev.get("title") or "").strip()
+            ]
+            out["birthday_names"] = [
+                str(b.get("name") or b.get("npc_key") or "").strip()
+                for b in (f_ctx.get("active_birthdays") or ())
+                if isinstance(b, dict) and str(b.get("name") or b.get("npc_key") or "").strip()
+            ]
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        pass
+    return out
+
+
+def format_commitment_calendar_cues(
+    session_id: int,
+    commitments: Sequence[Mapping[str, Any]],
+    current_day: int,
+    current_minute: int,
+) -> List[str]:
+    """Return concise stat-free calendar/weather/birthday cues for active rendezvous commitments."""
+    if not session_id or not commitments:
+        return []
+    has_active_rendezvous = any(
+        isinstance(c, Mapping)
+        and str(c.get("commitment_type") or "") == "rendezvous"
+        and str(c.get("status") or "") in ACTIVE_STATUSES
+        and (not int(c.get("scheduled_day") or 0) or int(c.get("scheduled_day") or 0) == int(current_day or 1))
+        for c in commitments
+    )
+    if not has_active_rendezvous:
+        return []
+    cal_info = _resolve_commitment_weather_and_calendar(int(session_id), int(current_day or 1), int(current_minute or 480))
+    if cal_info.get("is_temporal_stasis"):
+        return []
+
+    cues: List[str] = []
+    fest_titles = list(cal_info.get("festival_titles") or ())
+    bday_lows = {b.lower(): b for b in (cal_info.get("birthday_names") or ()) if b}
+    for c in commitments:
+        if not isinstance(c, Mapping):
+            continue
+        if str(c.get("commitment_type") or "") != "rendezvous":
+            continue
+        if str(c.get("status") or "") not in ACTIVE_STATUSES:
+            continue
+        sched_day = int(c.get("scheduled_day") or 0)
+        if sched_day and sched_day != int(current_day or 1):
+            continue
+        loc = str(c.get("target_location") or "").strip()
+        nid = str(c.get("target_node_id") or "").strip()
+        raw_target = str(c.get("target_entity") or "").strip()
+        target_name = (
+            raw_target.replace("_", " ").title()
+            if ("_" in raw_target and raw_target == raw_target.lower())
+            else raw_target.replace("_", " ")
+        ).strip() or "your companion"
+        loc_info = _resolve_commitment_weather_and_calendar(
+            int(session_id),
+            int(current_day or 1),
+            int(current_minute or 480),
+            target_location=loc,
+            target_node_id=nid,
+        )
+        short_loc = loc.split("➔")[-1].strip() if loc else "the meetup spot"
+        notes: List[str] = []
+        if loc_info.get("is_outdoor_target") and loc_info.get("is_extreme_storm"):
+            sh_name = ""
+            if nid:
+                try:
+                    from mechanics.world.presence.npc_schedule import resolve_storm_shelter_for_location
+
+                    _sh_nid, sh_name = resolve_storm_shelter_for_location(
+                        int(session_id),
+                        nid,
+                        current_day=int(current_day or 1),
+                        current_minute=int(current_minute or 480),
+                        same_zone_only=True,
+                        seed_key=str(c.get("id") or ""),
+                    )
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception:
+                    sh_name = ""
+            if sh_name:
+                notes.append(
+                    f"severe outdoor weather at {short_loc} moves the meetup indoors to {sh_name} "
+                    "(or a raincheck if they prefer)"
+                )
+            else:
+                notes.append(f"severe outdoor weather at {short_loc} may prompt shelter or a raincheck")
+        if fest_titles:
+            notes.append(f"coincides with {fest_titles[0]}")
+        matched_bday = bday_lows.get(target_name.lower()) or next(
+            (orig for low, orig in bday_lows.items() if low in target_name.lower() or target_name.lower() in low),
+            "",
+        )
+        if matched_bday:
+            notes.append(f"today is {matched_bday}'s birthday")
+        if notes:
+            cues.append(f"Meetup with {target_name}: " + "; ".join(notes) + ".")
+    return cues[:3]
 
 
 def audit_and_expire_commitments(
@@ -1274,6 +1491,87 @@ def audit_and_expire_commitments(
             time_expired = True
 
         if turn_expired or time_expired:
+            if c_type == "rendezvous" and c_status in ("pending", "approaching"):
+                sched_day = int(c.get("scheduled_day") or current_day)
+                sched_min = int(c.get("start_minute") if c.get("start_minute") is not None else current_minute)
+                t_loc = str(c.get("target_location") or "")
+                t_nid = str(c.get("target_node_id") or "")
+                w_appt = _resolve_commitment_weather_and_calendar(
+                    session_id,
+                    sched_day,
+                    sched_min,
+                    target_location=t_loc,
+                    target_node_id=t_nid,
+                )
+                w_now = _resolve_commitment_weather_and_calendar(
+                    session_id,
+                    current_day,
+                    current_minute,
+                    target_location=t_loc,
+                    target_node_id=t_nid,
+                )
+                is_raincheck = bool(
+                    not w_appt.get("is_temporal_stasis")
+                    and not w_now.get("is_temporal_stasis")
+                    and (w_appt.get("is_outdoor_target") or w_now.get("is_outdoor_target"))
+                    and (w_appt.get("is_extreme_storm") or w_now.get("is_extreme_storm"))
+                )
+                if is_raincheck:
+                    rain_arch = str(
+                        (w_appt.get("weather_archetype") if w_appt.get("is_extreme_storm") else w_now.get("weather_archetype"))
+                        or "thunderstorm"
+                    )
+                    meta["weather_raincheck"] = True
+                    meta["weather_archetype"] = rain_arch
+                    meta["cancel_reason"] = "extreme_weather_raincheck"
+                    with get_conn() as conn:
+                        conn.execute(
+                            "UPDATE commitments_ledger SET status = 'cancelled', metadata_json = ? WHERE id = ?",
+                            (json.dumps(meta), c["id"]),
+                        )
+                    npc_id = str(c.get("target_entity") or "")
+                    short_loc = (t_loc.split("➔")[-1].strip() if "➔" in t_loc else t_loc) or "our meetup spot"
+                    npc_disp = npc_id.replace("_", " ").strip() or "Your companion"
+                    scen_key_rc = str(w_now.get("scen_key") or w_appt.get("scen_key") or "fantasy")
+                    if npc_id and npc_id != "group" and hasattr(db, "save_phone_message"):
+                        try:
+                            from mechanics.phone.branding import scenario_has_smartphone as _ce_has_phone
+                            p_contacts, p_loaded = _ensure_preloaded_contacts()
+                            c_row = _resolve_contact_row(
+                                session_id,
+                                npc_id,
+                                preloaded_contacts=p_contacts,
+                                preloaded_contacts_loaded=p_loaded,
+                            )
+                            if c_row and c_row.get("name"):
+                                npc_disp = str(c_row["name"])
+                            if _ce_has_phone(scen_key_rc):
+                                msg_npc_id = (c_row.get("npc_id") if c_row else None) or npc_id
+                                db.save_phone_message(
+                                    session_id=session_id,
+                                    contact_npc_id=msg_npc_id,
+                                    sender="npc",
+                                    message=f"The storm outside near {short_loc} got brutal — let's take a raincheck and meet up when the weather clears!",
+                                    intent="weather_raincheck",
+                                )
+                        except (NameError, UnboundLocalError, ImportError):
+                            raise
+                        except Exception:
+                            pass
+                    flaked_events.append({
+                        "commitment_id": c["id"],
+                        "status": "cancelled",
+                        "weather_raincheck": True,
+                        "npc_name": npc_disp,
+                        "location": short_loc,
+                        "weather_archetype": rain_arch,
+                        "directive": (
+                            f"[WEATHER RAINCHECK]: Severe weather prevented an outdoor meetup at {short_loc}; "
+                            f"{npc_disp} understood completely and cancelled without hard feelings."
+                        ),
+                    })
+                    continue
+
             p_contacts, p_loaded = _ensure_preloaded_contacts()
             res = flake_commitment(
                 session_id,

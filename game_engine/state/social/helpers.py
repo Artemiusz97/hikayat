@@ -50,6 +50,8 @@ class _SocialPostTurnContext:
     v50_turn_num: int = 1
     deferred_tail_writes: list[Any] | None = None
     pending_passive_ops: list[tuple[str, Any]] = field(default_factory=list)
+    seasonal_context: dict[str, Any] | None = None
+    _seasonal_context_loaded: bool = False
 
 
 @dataclass
@@ -238,12 +240,20 @@ def _promote_roster_npc_to_contact(
     )
 
 
-def _resolve_player_social_impression_bonus(session: dict | None, party: list | None) -> tuple[int, str]:
+def _resolve_player_social_impression_bonus(
+    session: dict | None,
+    party: list | None,
+    target_npc_name: str = "",
+    *,
+    seasonal_ctx: dict[str, Any] | None = None,
+) -> tuple[int, str]:
     """
     Computes additive social/date affinity impression bonus from:
     1. Player's equipped Tier 2 (+2) or Tier 1 (+4) civilian fashion/accessories (`clothing.py`).
     2. Active Love Hotel suite ambiance (`Mirrored Velvet Suite` +1, `Rooftop Jacuzzi Suite` +3).
+    3. Active festival attire bonus and outdoor duo umbrella sharing.
     """
+    from mechanics.characters.physical_state import canonical_actor_key
     from mechanics.items.clothing import get_equipped_clothing_affinity_bonus
 
     total_bonus = 0
@@ -288,6 +298,45 @@ def _resolve_player_social_impression_bonus(session: dict | None, party: list | 
         elif "sub_love_hotel_mirrored" in loc_probe or "mirrored velvet suite" in loc_probe:
             total_bonus += 1
             reasons_parts.append("Mirrored Velvet Suite ambiance")
+
+        sid_imp = int(session.get("id") or 0)
+        if sid_imp > 0 or seasonal_ctx is not None:
+            try:
+                if seasonal_ctx is not None:
+                    s_ctx = seasonal_ctx
+                else:
+                    from mechanics.system.calendar_context import resolve_session_seasonal_mechanics_context
+
+                    s_ctx = resolve_session_seasonal_mechanics_context(
+                        sid_imp,
+                        session,
+                        present_npcs=session.get("current_npcs"),
+                        party=party,
+                        inventory_items=inv,
+                    )
+                fest_cha = int((s_ctx.get("player_comfort") or {}).get("festival_cha_bonus") or 0)
+                if fest_cha > 0:
+                    total_bonus += fest_cha
+                    reasons_parts.append("Festival attire charm")
+
+                duo = s_ctx.get("duo_umbrella") or {}
+                if duo.get("shared") and not s_ctx.get("is_indoor") and not s_ctx.get("is_temporal_stasis"):
+                    sh_name = str(duo.get("sheltered_npc_name") or "").strip()
+                    sh_key = str(duo.get("sheltered_npc_key") or "").strip()
+                    target_ck = canonical_actor_key(target_npc_name) if target_npc_name else ""
+                    matches_target = (
+                        not target_ck
+                        or target_ck in {canonical_actor_key(sh_name), canonical_actor_key(sh_key)}
+                    )
+                    if matches_target:
+                        duo_b = min(1, max(0, int(duo.get("social_mood_bonus") or 1)))
+                        if duo_b > 0:
+                            total_bonus += duo_b
+                            reasons_parts.append("Shared umbrella warmth")
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception:
+                pass
 
     return total_bonus, " + ".join(reasons_parts)
 

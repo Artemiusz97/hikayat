@@ -507,11 +507,68 @@ def tick_threat_clock(
     if delta <= 0:
         return {"ticked": False, "ticks_added": 0, "clock": clk, "directives": []}
 
-    total_acc = int(clk.get("pending_minutes") or 0) + delta
-    ticks = total_acc // THREAT_CLOCK_MINUTES_PER_TICK
-    rem = total_acc % THREAT_CLOCK_MINUTES_PER_TICK
     old_filled = int(clk["filled"])
-    new_filled = min(int(clk["max_segments"]), old_filled + ticks)
+    max_seg = int(clk["max_segments"])
+    pending_before = int(clk.get("pending_minutes") or 0)
+    base_total = pending_before + delta
+    base_ticks = base_total // THREAT_CLOCK_MINUTES_PER_TICK
+    base_rem = base_total % THREAT_CLOCK_MINUTES_PER_TICK
+    base_filled = min(max_seg, old_filled + base_ticks)
+
+    conv_mult = 1.0
+    conv_titles: List[str] = []
+    conv_applied = False
+    conv_capped = False
+    try:
+        from mechanics.system.calendar_context import _detect_session_stasis, resolve_session_festival_context
+        from mechanics.world.calendar import SPIRIT_REALM_ID, normalize_seasonal_intensity
+        from mechanics.world.locations.realms import get_node_realm_id, get_realm_time_scale
+
+        scen_key = str(sess.get("scenario") or "fantasy")
+        curr_nid = str(sess.get("current_node_id") or "").strip()
+        in_stasis = bool(_detect_session_stasis(sess))
+        if not in_stasis and curr_nid:
+            if float(get_realm_time_scale(session_id, curr_nid)) <= 0.0 or str(get_node_realm_id(session_id, curr_nid) or "") == SPIRIT_REALM_ID:
+                in_stasis = True
+        if (not in_stasis) and scenario_data.is_combat_enabled(scen_key):
+            intensity = normalize_seasonal_intensity(sess.get("seasonal_mechanics_intensity"))
+            if intensity != "cozy":
+                f_ctx = resolve_session_festival_context(
+                    session_id,
+                    sess,
+                    current_day=int(new_day or 1),
+                    include_birthdays=False,
+                )
+                if not f_ctx.get("is_temporal_stasis"):
+                    occult_evs = [
+                        ev
+                        for ev in ((f_ctx.get("festival_bundle") or {}).get("occult_events") or ())
+                        if isinstance(ev, dict) and not ev.get("is_masked_omen")
+                    ]
+                    if occult_evs:
+                        conv_mult = 1.5 if intensity == "harsh" else 1.25
+                        conv_titles = [
+                            str(ev.get("title") or "").strip()
+                            for ev in occult_evs
+                            if str(ev.get("title") or "").strip()
+                        ]
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        conv_mult = 1.0
+
+    if conv_mult > 1.0:
+        eff_delta = int(round(delta * conv_mult))
+        scaled_total = pending_before + eff_delta
+        scaled_ticks = scaled_total // THREAT_CLOCK_MINUTES_PER_TICK
+        rem = scaled_total % THREAT_CLOCK_MINUTES_PER_TICK
+        non_lethal_cap = max(base_filled, max_seg - 1)
+        new_filled = min(non_lethal_cap, old_filled + scaled_ticks)
+        conv_applied = new_filled > base_filled or (scaled_total > base_total)
+        conv_capped = (old_filled + scaled_ticks) >= max_seg and new_filled < max_seg
+    else:
+        rem = base_rem
+        new_filled = base_filled
 
     clk["last_tick_minute_abs"] = abs_now
     clk["pending_minutes"] = rem
@@ -531,13 +588,25 @@ def tick_threat_clock(
         conn=conn,
         prev_climax=prev_climax,
     )
+    out_directives = list(cons_res.get("directives") or [])
+    if conv_applied and (new_filled > old_filled or conv_capped):
+        conv_lbl = conv_titles[0] if conv_titles else "an occult convergence"
+        if conv_capped:
+            out_directives.append(
+                f"[CONVERGENCE WARNING]: The ominous pressure of {conv_lbl} drives the looming crisis to the very brink — move decisively before the final threshold breaks."
+            )
+        elif new_filled > base_filled:
+            out_directives.append(
+                f"[CONVERGENCE WARNING]: {conv_lbl} quickens unseen currents, tightening the pressure around this unfolding crisis."
+            )
     return {
         "ticked": new_filled > old_filled,
         "ticks_added": max(0, new_filled - old_filled),
         "filled": new_filled,
         "max_segments": clk["max_segments"],
+        "convergence_accelerated": conv_applied,
         "clock": cons_res.get("clock") or clk,
-        "directives": cons_res.get("directives") or [],
+        "directives": out_directives,
         "notes": cons_res.get("notes") or [],
     }
 

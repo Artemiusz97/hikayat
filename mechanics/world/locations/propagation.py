@@ -317,15 +317,82 @@ def collect_adjacent_room_npcs(
     return collected
 
 
-def _extract_action_noise(actions: list[Any] | None) -> int:
+def _resolve_propagation_weather_modifiers(
+    session: Any,
+    explicit: Optional[Mapping[str, Any]] = None,
+) -> Optional[Mapping[str, Any]]:
+    if isinstance(explicit, Mapping):
+        return explicit
+    if not isinstance(session, Mapping):
+        return None
+    direct = session.get("seasonal_stealth_modifiers")
+    if isinstance(direct, Mapping):
+        return direct
+    sctx = session.get("seasonal_mechanics_context")
+    if isinstance(sctx, Mapping) and isinstance(sctx.get("stealth_modifiers"), Mapping):
+        return sctx["stealth_modifiers"]
+    w_raw = session.get("weather")
+    if isinstance(w_raw, Mapping):
+        active = w_raw.get("active") if isinstance(w_raw.get("active"), Mapping) else w_raw
+        arch = str(active.get("archetype") or "").strip().lower()
+        if arch:
+            from mechanics.world.calendar import parse_calendar_state, resolve_stealth_weather_modifiers
+
+            raw_cal = (
+                session.get("calendar_state")
+                if isinstance(session.get("calendar_state"), Mapping)
+                else session.get("calendar_state_json")
+            )
+            cal_state = parse_calendar_state(raw_cal) if raw_cal else {}
+            intensity = str(
+                session.get("seasonal_mechanics_intensity")
+                or cal_state.get("seasonal_mechanics_intensity")
+                or "balanced"
+            )
+            is_stasis = bool(w_raw.get("is_temporal_stasis") or active.get("is_temporal_stasis"))
+            fest_ids: list[str] = []
+            raw_fids = session.get("active_festival_ids")
+            if isinstance(raw_fids, (list, tuple, set)):
+                fest_ids = [str(f).strip() for f in raw_fids if str(f).strip()]
+            elif isinstance(sctx, Mapping) and isinstance(sctx.get("crowd_festival_ids"), (list, tuple, set)):
+                fest_ids = [str(f).strip() for f in sctx["crowd_festival_ids"] if str(f).strip()]
+            elif isinstance(session.get("calendar"), Mapping):
+                for fev in session["calendar"].get("active_festivals") or ():
+                    if isinstance(fev, Mapping) and fev.get("id") and not fev.get("is_masked_omen"):
+                        fest_ids.append(str(fev["id"]).strip())
+            return resolve_stealth_weather_modifiers(
+                weather_archetype=arch,
+                intensity=intensity,
+                is_indoor=bool(active.get("is_indoor") or session.get("is_indoor")),
+                is_temporal_stasis=is_stasis,
+                active_festival_ids=fest_ids,
+            )
+    return None
+
+
+def _extract_action_noise(
+    actions: list[Any] | None,
+    *,
+    weather_modifiers: Optional[Mapping[str, Any]] = None,
+) -> int:
     from mechanics.stealth import calculate_action_noise
+
+    ac_mult = 1.0
+    if isinstance(weather_modifiers, Mapping):
+        try:
+            ac_mult = min(1.0, max(0.5, float(weather_modifiers.get("acoustic_noise_mult", 1.0) or 1.0)))
+        except (TypeError, ValueError):
+            ac_mult = 1.0
 
     max_noise = 0
     for act in (actions or ()):
         if isinstance(act, Mapping):
             if act.get("noise_level") is not None:
                 try:
-                    max_noise = max(max_noise, int(act["noise_level"]))
+                    raw_nl = max(0, int(act["noise_level"]))
+                    if raw_nl > 0 and isinstance(weather_modifiers, Mapping):
+                        raw_nl = int(round(raw_nl * ac_mult))
+                    max_noise = max(max_noise, raw_nl)
                 except (TypeError, ValueError):
                     pass
             act_type = str(act.get("action_type") or act.get("sub_intent") or act.get("intent") or "")
@@ -333,7 +400,10 @@ def _extract_action_noise(actions: list[Any] | None) -> int:
         else:
             act_type = ""
             label = str(act or "")
-        max_noise = max(max_noise, int(calculate_action_noise(act_type, label) or 0))
+        max_noise = max(
+            max_noise,
+            int(calculate_action_noise(act_type, label, weather_modifiers=weather_modifiers) or 0),
+        )
     return max_noise
 
 
@@ -506,6 +576,7 @@ def evaluate_one_hop_acoustic_propagation(
     current_day: int = 1,
     current_minute: int = 480,
     scen_key: str = "",
+    weather_modifiers: Optional[Mapping[str, Any]] = None,
 ) -> dict[str, Any]:
     """
     Evaluates 1-hop sound propagation when action noise >= 25.
@@ -513,7 +584,8 @@ def evaluate_one_hop_acoustic_propagation(
     - Security/patrols emit a 1-turn telegraph and schedule arrival for `curr_turn + 1`.
     - Civilians scatter/avoid danger rather than entering.
     """
-    action_noise = _extract_action_noise(actions)
+    eff_weather_mods = _resolve_propagation_weather_modifiers(session, weather_modifiers)
+    action_noise = _extract_action_noise(actions, weather_modifiers=eff_weather_mods)
     curr_nid = str(effective_node_id or "").strip()
     if action_noise < 25 or not curr_nid or not isinstance(session, dict):
         return {"triggered": False, "noise": action_noise, "directives": [], "scheduled": [], "scattered": []}

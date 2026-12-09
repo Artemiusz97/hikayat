@@ -31,7 +31,7 @@ from mechanics.world.locations.residence_fog import (
 )
 from mechanics.world.locations.residences import is_npc_active_spare_key_holder
 from mechanics.world.presence.npc_autonomy import resolve_autonomy_node_override
-from mechanics.world.presence.npc_schedule import get_npc_scheduled_node_id
+from mechanics.world.presence.npc_schedule import get_npc_scheduled_node_id, resolve_storm_shelter_for_location
 from mechanics.world.presence.presence_doorbell import (
     check_doorbell_etiquette,
     is_verified_household_cohabitant,
@@ -261,6 +261,20 @@ def _resolve_tier2_rendezvous(ctx: _PresenceContext) -> None:
 
         r_nid = str(rc.get("target_node_id") or "").strip()
         r_loc = str(rc.get("target_location") or "").strip()
+        if r_nid:
+            # Extreme storms relocate outdoor dates to the nearest same-zone indoor shelter (wilderness keeps original spot).
+            sh_nid, _sh_nm = resolve_storm_shelter_for_location(
+                ctx.sid,
+                r_nid,
+                scen_key=ctx.scen_key,
+                current_day=ctx.safe_day,
+                current_minute=ctx.safe_min,
+                same_zone_only=True,
+                seed_key=str(rc.get("id") or ""),
+            )
+            if sh_nid:
+                r_nid = sh_nid
+                r_loc = ""
         if not location_targets_node(r_nid, r_loc, ctx.eff_node_id, ctx.eff_loc, ctx.nodes_by_id, ctx.loc_cache):
             continue
 

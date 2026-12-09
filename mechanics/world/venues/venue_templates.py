@@ -81,7 +81,7 @@ ROAMER_EXCLUDE_KEYWORDS: tuple[str, ...] = (
 )
 
 FESTIVAL_EVENT_SUBTYPES: frozenset[str] = frozenset({
-    "festival", "market", "bazaar", "night_market", "street_fair", "fair", "carnival",
+    "gathering", "convergence", "festival", "market", "bazaar", "night_market", "street_fair", "fair", "carnival",
 })
 
 SCHOOL_SCENARIOS: frozenset[str] = frozenset({

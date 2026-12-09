@@ -11,7 +11,7 @@ import json
 import logging
 import random
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 import db
 from content import scenario_data
@@ -42,6 +42,238 @@ from .types import get_combatant_stat
 
 logger = logging.getLogger(__name__)
 _get_entity_stat = get_combatant_stat
+
+_HAZARD_STAT_COL_MAP: Dict[str, str] = {
+    "STR": "str_",
+    "PER": "per_",
+    "END": "end_",
+    "CHA": "cha",
+    "INT": "int_",
+    "AGI": "agi",
+    "LUK": "luk",
+}
+
+
+def resolve_combat_seasonal_context(
+    session: Any,
+    party: Optional[List[Any]] = None,
+    *,
+    acting_char: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Resolve seasonal combat modifiers for the active round with site/indoor/stasis awareness."""
+    if not isinstance(session, Mapping):
+        return {"combat_modifiers": {}, "weather_context": {}}
+    sess_id = int(session.get("id") or session.get("session_id") or 0)
+    from mechanics.system.calendar_context import resolve_session_seasonal_mechanics_context
+
+    explicit_weather = session.get("weather") if isinstance(session.get("weather"), Mapping) else None
+    sc_ctx = resolve_session_seasonal_mechanics_context(
+        sess_id,
+        session,
+        party=party,
+        actor_char=acting_char,
+        in_combat=True,
+        weather_payload=explicit_weather,
+    )
+    return {
+        "combat_modifiers": dict(sc_ctx.get("combat_modifiers") or {}),
+        "weather_context": sc_ctx,
+    }
+
+
+from .formulas import is_combat_target_wet  # static-check: ignore[unused-import]
+
+
+def _has_active_status_named(actor: Mapping[str, Any], status_name: str) -> bool:
+    target = str(status_name or "").strip().lower().replace("_", " ")
+    if not target:
+        return False
+    for raw in actor.get("status_effects") or ():
+        s_raw = str(raw.get("name") or "") if isinstance(raw, Mapping) else str(raw or "")
+        s_clean = re.sub(r"\s*\[.*?\]", "", s_raw).strip().lower().replace("_", " ")
+        if s_clean == target or target in s_clean:
+            return True
+    return False
+
+
+def _is_combatant_hazard_immune(actor: Mapping[str, Any], hazard_id: str, status_risk: str) -> bool:
+    """Exempt combatants already afflicted or naturally immune to the active weather hazard."""
+    if _has_active_status_named(actor, status_risk):
+        return True
+
+    h_low = str(hazard_id or "").strip().lower()
+    st_low = str(status_risk or "").strip().lower()
+    corpus_parts: List[str] = [
+        str(actor.get("name") or ""),
+        str(actor.get("archetype") or ""),
+        str(actor.get("race") or ""),
+        str(actor.get("species") or ""),
+        str(actor.get("role") or ""),
+        str(actor.get("primary_element") or ""),
+        str(actor.get("element") or ""),
+    ]
+    for list_k in ("tags", "resistances", "immunities", "affixes"):
+        val = actor.get(list_k)
+        if isinstance(val, (list, tuple, set)):
+            corpus_parts.extend(str(x) for x in val if x)
+        elif isinstance(val, str) and val:
+            corpus_parts.append(val)
+    corpus = " ".join(corpus_parts).lower()
+
+    if any(tok in corpus for tok in ("hazmat", "power armor", "powered armor", "vacuum_sealed", "rad_sealed", "sealed")):
+        if st_low in ("radiation_sickness", "corrosive_burn", "smog_irritation", "emp_static", "dread_chill"):
+            return True
+    if any(tok in corpus for tok in ("construct", "mech", "robot", "android", "synth", "automaton", "golem")):
+        if st_low in ("radiation_sickness", "smog_irritation", "corrosive_burn", "cryo_chill", "marrow_frost", "dread_chill"):
+            return True
+    if any(tok in corpus for tok in ("frost", "ice", "snow", "cryo", "winter", "blizzard", "yuki", "glacial")):
+        if st_low in ("cryo_chill", "deep_freeze", "marrow_frost") or "frost" in h_low or "blizzard" in h_low or "whiteout" in h_low:
+            return True
+    if any(tok in corpus for tok in ("fire", "flame", "solar", "ember", "inferno", "magma")):
+        if st_low == "radiation_glare" or "solar" in h_low:
+            return True
+    if any(tok in corpus for tok in ("rad", "mutant", "ghoul", "wasteland", "ooze", "slime", "irradiated")):
+        if st_low in ("radiation_sickness", "corrosive_burn") or "rad" in h_low or "acid" in h_low:
+            return True
+    if any(tok in corpus for tok in ("spirit", "ghost", "wraith", "specter", "undead", "void", "shadow", "dark", "anomalous", "kitsune", "bunian", "abyss")):
+        if st_low in ("dread_chill", "marrow_frost") or "blood_mist" in h_low:
+            return True
+    return False
+
+
+def _resolve_combatant_readiness_for_hazard(
+    actor: Mapping[str, Any],
+    ctx: Mapping[str, Any],
+    *,
+    is_acting_player: bool = False,
+) -> Dict[str, Any]:
+    w_ctx = ctx.get("seasonal_weather_context") if isinstance(ctx.get("seasonal_weather_context"), Mapping) else {}
+    if is_acting_player and isinstance(w_ctx.get("player_readiness"), Mapping) and w_ctx.get("player_readiness"):
+        return dict(w_ctx["player_readiness"])
+    if isinstance(actor.get("readiness"), Mapping):
+        return dict(actor["readiness"])
+
+    from mechanics.world.calendar import inspect_actor_weather_readiness
+
+    sess = ctx.get("session") if isinstance(ctx.get("session"), Mapping) else {}
+    uid = int(actor.get("user_id") or 0)
+    pre_eq = sess.get("_preloaded_equipment_by_uid") if isinstance(sess.get("_preloaded_equipment_by_uid"), Mapping) else {}
+    pre_inv = sess.get("_preloaded_inventory_by_uid") if isinstance(sess.get("_preloaded_inventory_by_uid"), Mapping) else {}
+    eq = actor.get("equipped") or actor.get("equipment") or (pre_eq.get(uid) if uid else None) or ()
+    inv = actor.get("inventory") or actor.get("inventory_items") or (pre_inv.get(uid) if uid else None) or ()
+    phys_state: Optional[Mapping[str, Any]] = actor.get("physical_state") if isinstance(actor.get("physical_state"), Mapping) else None
+    if phys_state is None:
+        raw_phys = w_ctx.get("physical_state") if isinstance(w_ctx.get("physical_state"), Mapping) else sess.get("physical_state")
+        actors_map = raw_phys.get("actors") if isinstance(raw_phys, Mapping) and isinstance(raw_phys.get("actors"), Mapping) else {}
+        nm_low = str(actor.get("name") or "").strip().lower()
+        for ak, av in actors_map.items():
+            if not isinstance(av, Mapping):
+                continue
+            if str(ak).strip().lower() == nm_low or str(av.get("name") or "").strip().lower() == nm_low:
+                phys_state = av
+                break
+    return inspect_actor_weather_readiness(eq, inv, phys_state)
+
+
+def _apply_combat_genre_overlay_hazard(
+    ctx: Dict[str, Any],
+    combat_log: List[str],
+    *,
+    living_allies: Optional[List[Dict[str, Any]]] = None,
+    surviving_enemies: Optional[List[Dict[str, Any]]] = None,
+) -> List[Dict[str, Any]]:
+    """Evaluate active outdoor genre-overlay weather hazard against all living unprotected outdoor combatants."""
+    mods = ctx.get("seasonal_combat_modifiers")
+    if not isinstance(mods, Mapping) or not mods.get("is_active"):
+        return []
+    hazard = mods.get("genre_hazard")
+    if not isinstance(hazard, Mapping):
+        return []
+
+    acting_char = ctx.get("acting_char_data") if isinstance(ctx.get("acting_char_data"), dict) else None
+    sess = ctx.get("session") if isinstance(ctx.get("session"), Mapping) else {}
+
+    combatants: List[Tuple[Dict[str, Any], bool]] = []
+    seen_ids: set[int] = set()
+
+    def _add_actor(actor_obj: Any, *, is_acting: bool = False) -> None:
+        if not isinstance(actor_obj, dict) or int(actor_obj.get("hp", 0) or 0) <= 0:
+            return
+        oid = id(actor_obj)
+        if oid in seen_ids:
+            return
+        seen_ids.add(oid)
+        combatants.append((actor_obj, is_acting))
+
+    if acting_char is not None:
+        _add_actor(acting_char, is_acting=True)
+    for p_entry in ctx.get("party") or ():
+        p_char = p_entry[0] if isinstance(p_entry, (list, tuple)) and p_entry else p_entry
+        if isinstance(p_char, dict):
+            _add_actor(p_char, is_acting=(p_char is acting_char))
+    for ally_c in (living_allies if living_allies is not None else (ctx.get("active_party_npcs") or ())):
+        _add_actor(ally_c, is_acting=False)
+    for enemy_c in (surviving_enemies if surviving_enemies is not None else (sess.get("nearby_enemies") or ())):
+        _add_actor(enemy_c, is_acting=False)
+
+    if not combatants:
+        return []
+
+    req_tag = str(hazard.get("required_protection_tag") or "").strip().lower()
+    alt_tags = [str(t).strip().lower() for t in (hazard.get("alt_protection_tags") or ()) if str(t).strip()]
+    stat_code = str(hazard.get("check_stat") or "END").strip().upper()
+    stat_col = _HAZARD_STAT_COL_MAP.get(stat_code, "end_")
+    intensity = str(mods.get("intensity") or "balanced").strip().lower()
+    req_dc = 9 if intensity == "harsh" else 7
+    status_risk = str(hazard.get("status_risk") or "Exposed").strip() or "Exposed"
+    hazard_id = str(hazard.get("id") or "")
+    hz_name = str(hazard.get("name") or hazard_id or "Weather Hazard").strip()
+
+    from mechanics.system import skill_check
+
+    victim_names: List[str] = []
+    events: List[Dict[str, Any]] = []
+    for actor, is_acting in combatants:
+        if _is_combatant_hazard_immune(actor, hazard_id, status_risk):
+            continue
+        a_rd = _resolve_combatant_readiness_for_hazard(actor, ctx, is_acting_player=is_acting)
+        prot_lookup = {
+            "rad_sealed": bool(a_rd.get("rad_sealed")),
+            "rainproof": bool(a_rd.get("rainproof") or a_rd.get("has_umbrella") or a_rd.get("rad_sealed")),
+            "winter_insulated": bool(a_rd.get("winter_insulated") or a_rd.get("has_hand_warmer") or a_rd.get("rad_sealed")),
+            "breathable": bool(a_rd.get("breathable") or a_rd.get("has_cooling_parasol")),
+        }
+        if any(prot_lookup.get(tag, False) for tag in (req_tag, *alt_tags) if tag):
+            continue
+
+        stat_val = int(actor.get(stat_col) or actor.get(stat_code.lower()) or actor.get(stat_code) or 5)
+        luk_val = int(actor.get("luk") or actor.get("LUK") or 5)
+        chk = skill_check.resolve_check(stat_val, req_dc, luk_val, is_combat=False)
+        if chk.tier in ("success", "crit_success"):
+            continue
+
+        act_name = str(
+            (ctx.get("acting_char_name") if is_acting else None)
+            or actor.get("name")
+            or "Combatant"
+        )
+        apply_status_effect(actor, f"{status_risk} [1 turn]", combat_log=None, source="weather_hazard")
+        if act_name not in victim_names:
+            victim_names.append(act_name)
+        events.append({
+            "actor_name": act_name,
+            "hazard_id": str(hazard_id or hz_name),
+            "hazard_name": hz_name,
+            "status_inflicted": status_risk,
+            "check_stat": stat_code,
+            "tier": chk.tier,
+        })
+
+    if victim_names:
+        combat_log.append(
+            f"⚠️ **{hz_name}** battered **{', '.join(victim_names)}** through unprotected gear ({stat_code} check failed) — suffered **{status_risk}**!"
+        )
+    return events
 
 COMBAT_SYSTEM_PROMPT = """You are the Game Master in COMBAT ENCOUNTER state.
 Active Hostile Enemies are attacking the party!
@@ -553,29 +785,61 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
                 )
         return actual_dmg
 
-    ctx: Dict[str, Any] = {
-        "session": session, "party": party, "actions": actions, "enemies": enemies,
-        "player_chars": player_chars, "acting_char_data": acting_char_data, "acting_char_name": acting_char_name,
-        "player_luk_val": player_luk_val, "is_anom_combat": is_anom_combat, "sess_id_cbt": sess_id_cbt, "scen_cbt": scen_cbt,
-        "friendly_npcs": friendly_npcs, "active_party_npcs": active_party_npcs, "current_npcs": current_npcs,
-        "living_allies": living_allies, "active_constructs": active_constructs, "slain_civilians": slain_civilians,
-        "combat_log": combat_log, "player_damage_by_name": player_damage_by_name,
-        "player_heal_by_name": player_heal_by_name, "player_mp_change_by_name": player_mp_change_by_name,
-        "companion_damage_by_name": companion_damage_by_name, "companion_actions": companion_actions,
-        "enemy_damage_by_name": enemy_damage_by_name, "total_enemy_damage": 0, "total_player_damage": 0,
-        "attackers_against_player": attackers_against_player, "dead_enemies": dead_enemies, "dead_enemy_dicts": dead_enemy_dicts,
-        "yielded_enemies": yielded_enemies, "fled_enemies": fled_enemies,
-        "surrendered_enemies": surrendered_enemies, "surrendered_enemy_dicts": surrendered_enemy_dicts,
-        "fled_battle": False, "items_consumed_this_turn": items_consumed_this_turn,
-        "is_non_lethal_active": is_non_lethal_active, "threat_ledger": threat_ledger, "threat_matrix": threat_matrix,
-        "sticky_taunts": sticky_taunts, "boss_telegraph_state": boss_telegraph_state,
-        "turn_count_cbt": turn_count_cbt, "apply_damage_to_enemy": _apply_damage_to_enemy, "register_kill": _register_kill,
-        "player_status_sync_by_name": {},
-    }
+    _added_eq_cache_key = False
+    if isinstance(session, dict):
+        if not isinstance(session.get("_preloaded_equipment_by_uid"), dict):
+            session["_preloaded_equipment_by_uid"] = {}
+            _added_eq_cache_key = True
+        _pre_eq_map = session["_preloaded_equipment_by_uid"]
+        for _pc in player_chars:
+            if not isinstance(_pc, dict) or not _pc.get("user_id"):
+                continue
+            try:
+                _pc_uid = int(_pc["user_id"])
+            except (TypeError, ValueError):
+                continue
+            if _pc_uid > 0 and _pc_uid not in _pre_eq_map:
+                _pre_eq_map[_pc_uid] = db.call_with_supported_kwargs(
+                    db.get_equipment,
+                    _pc_uid,
+                    char=_pc,
+                    session_id=sess_id_cbt,
+                )
 
-    resolve_player_combat_phase(ctx)
-    resolve_ally_combat_phase(ctx)
-    resolve_enemy_combat_phase(ctx)
+    try:
+        seasonal_bundle = resolve_combat_seasonal_context(session, party=party, acting_char=acting_char_data)
+        seasonal_combat_mods = seasonal_bundle["combat_modifiers"]
+        seasonal_weather_ctx = seasonal_bundle["weather_context"]
+
+        ctx: Dict[str, Any] = {
+            "session": session, "party": party, "actions": actions, "enemies": enemies,
+            "player_chars": player_chars, "acting_char_data": acting_char_data, "acting_char_name": acting_char_name,
+            "player_luk_val": player_luk_val, "is_anom_combat": is_anom_combat, "sess_id_cbt": sess_id_cbt, "scen_cbt": scen_cbt,
+            "friendly_npcs": friendly_npcs, "active_party_npcs": active_party_npcs, "current_npcs": current_npcs,
+            "living_allies": living_allies, "active_constructs": active_constructs, "slain_civilians": slain_civilians,
+            "combat_log": combat_log, "player_damage_by_name": player_damage_by_name,
+            "player_heal_by_name": player_heal_by_name, "player_mp_change_by_name": player_mp_change_by_name,
+            "companion_damage_by_name": companion_damage_by_name, "companion_actions": companion_actions,
+            "enemy_damage_by_name": enemy_damage_by_name, "total_enemy_damage": 0, "total_player_damage": 0,
+            "attackers_against_player": attackers_against_player, "dead_enemies": dead_enemies, "dead_enemy_dicts": dead_enemy_dicts,
+            "yielded_enemies": yielded_enemies, "fled_enemies": fled_enemies,
+            "surrendered_enemies": surrendered_enemies, "surrendered_enemy_dicts": surrendered_enemy_dicts,
+            "fled_battle": False, "items_consumed_this_turn": items_consumed_this_turn,
+            "is_non_lethal_active": is_non_lethal_active, "threat_ledger": threat_ledger, "threat_matrix": threat_matrix,
+            "sticky_taunts": sticky_taunts, "boss_telegraph_state": boss_telegraph_state,
+            "turn_count_cbt": turn_count_cbt, "apply_damage_to_enemy": _apply_damage_to_enemy, "register_kill": _register_kill,
+            "player_status_sync_by_name": {},
+            "seasonal_combat_modifiers": seasonal_combat_mods,
+            "seasonal_weather_context": seasonal_weather_ctx,
+            "seasonal_hazard_events": [],
+        }
+
+        resolve_player_combat_phase(ctx)
+        resolve_ally_combat_phase(ctx)
+        resolve_enemy_combat_phase(ctx)
+    finally:
+        if _added_eq_cache_key and isinstance(session, dict):
+            session.pop("_preloaded_equipment_by_uid", None)
 
     current_npcs = ctx["current_npcs"]
     fled_battle = bool(ctx.get("fled_battle"))
@@ -724,6 +988,15 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
                     combat_log.append(f"🩸 **Cursed Relic Drain:** Parasitic resonance drained **-{actual_drain} HP**.")
 
     combat_over = bool(not surviving_enemies or fled_battle)
+    if not combat_over:
+        hz_events = _apply_combat_genre_overlay_hazard(
+            ctx,
+            combat_log,
+            living_allies=living_allies,
+            surviving_enemies=surviving_enemies,
+        )
+        if hz_events:
+            ctx["seasonal_hazard_events"].extend(hz_events)
     session["nearby_enemies"] = surviving_enemies
     session["current_npcs"] = current_npcs
     if is_anom_combat and isinstance(session, dict):
@@ -833,4 +1106,6 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
         "current_npcs": current_npcs,
         "party_npcs": session.get("party_npcs", []) if isinstance(session, dict) else [],
         "player_resonance_pips": session.get("player_resonance_pips", {}) if isinstance(session, dict) else {},
+        "seasonal_combat_modifiers": seasonal_combat_mods,
+        "seasonal_hazard_events": ctx.get("seasonal_hazard_events", []),
     }

@@ -1,6 +1,6 @@
-# Hikayat (v4.2.0) — Living AI Tabletop RPG & Web Application
+# Hikayat (v4.3.0) — Living AI Tabletop RPG & Web Application
 
-[![Version](https://img.shields.io/badge/version-4.2.0-blue.svg)](releases/CHANGELOG-v4.2.0.md)
+[![Version](https://img.shields.io/badge/version-4.3.0-blue.svg)](releases/CHANGELOG-v4.3.0.md)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/)
 [![React 18](https://img.shields.io/badge/react-18.2-61dafb.svg)](web/)
 
@@ -66,9 +66,9 @@ Hikayat is a text-based role-playing game (RPG) where an AI language model gener
 * **What it looks like**: Full character sheets with 7 **SPECIAL** attributes, customizable age groups (including `teen`), demographics, stature, physique traits, 12 dedicated equipment slots (*Head, Armor, Top, Bottom, Weapon, Shield, Gloves, Shoes, 4 Accessories*), and a **Quick Belt**.
 * **How it plays**: Attributes mechanically shape carry weight, examine insight detail, XP scaling, evasion, crits, and haggling discounts. A 5-mode consumable classifier automatically separates instant out-of-combat quick-use healing/buffs from turn-consuming meals, drinks, gifts, and covert items.
 
-### 4. Living World Clock, 4-Season Calendar, Dynamic Weather & Circadian NPC Routines
-* **What it looks like**: Split top-left HUD pills displaying the season/date badge, `12h`/`24h` daylight clock, and active weather readout, paired with an interactive **Calendar Modal (`K`)**, **Weather & 7-Day Forecast Modal (`W`)**, draggable **24-Hour Analog Clock Dial** for skipping time, ambient backdrop weather particles, and progressive Contacts & Acquaintances cards.
-* **How it plays**: Time advances realistically as you travel, wait, or rest across a configurable `14`/`21`/`28`-day **4-Season Calendar** with seasonal sunrise/sunset daylight curves and 4-period daily weather forecasts (respecting indoor shelter and temporal-stasis/Spirit Realm bounds). Persistent NPCs follow weekly work shifts, hangout habits, and sleep schedules—shops close when staff are off duty, private homes stay gated until you are invited, and NPCs swap outfits naturally across contexts (including wearable gifts you give them).
+### 4. Living World Clock, 4-Season Calendar, Festivals, Dynamic Weather & Circadian NPC Routines
+* **What it looks like**: Split top-left HUD pills displaying the season/date badge, `12h`/`24h` daylight clock, active weather, and thermal comfort condition chips, paired with an interactive **Calendar Modal (`K`)** (with expandable Day Detail inspection for festivals, occult omens, and NPC birthdays), **Weather & 7-Day Forecast Modal (`W`)**, draggable **24-Hour Analog Clock Dial** for skipping time, seasonal Settings controls (`Cozy` / `Balanced` / `Harsh` intensity + `14`/`21`/`28`-day cycle), ambient backdrop weather particles, and progressive Contacts & Acquaintances cards.
+* **How it plays**: Time advances realistically across a configurable `14`/`21`/`28`-day **4-Season Calendar** with seasonal sunrise/sunset daylight curves and 4-period daily weather forecasts (respecting indoor shelter and temporal-stasis/Spirit Realm bounds). Multi-layer **Seasonal Festivals**, veiled **Occult Omens**, and deterministic **NPC Birthdays** reshape town life with seasonal merchant/SchoolMart stalls, Omikuji fortune draws, festive gift bonuses, festival bounties, **Seasonal Apex Contracts**, thermal comfort & duo umbrella sharing, weather-scaled combat/stealth stakes, and smartphone birthday/festival reactivity. Persistent NPCs follow weekly work shifts, hangout habits, and sleep schedules—shops close when staff are off duty, private homes stay gated until you are invited, and NPCs swap outfits naturally across seasons and contexts (including wearable gifts you give them).
 
 ### 5. Multi-Track Relationships, Social Hierarchy, Households & Docked Smartphone
 * **What it looks like**: Rich NPC dossiers tracking relationship tracks, family trees, discovered preferences, shared memories, cultural deference standing, and an **8-app In-Game Smartphone** (*Home, DMs, Feed, Photos, Planner, Shop, Bounties, Realty*) with cursor-paginated DM/gossip timelines that docks split-screen on desktop/ultrawide alongside live DM/gossip toasts.
@@ -91,7 +91,7 @@ Hikayat is a text-based role-playing game (RPG) where an AI language model gener
 * **How it plays**: Hear tactile Web Audio UI & check SFX or listen hands-free with sentence-chunked Web Speech narration (*"Play All from Here"*). Play solo or co-op via one-click `?join=<code>` invite links or Public Lobbies (including remote play via Cloudflare Tunnel or Tailscale), save across `50` manual slots + `10` rolling auto-checkpoints, export portable `.hikayat.json` campaigns or **Markdown / print-ready Illustrated HTML / EPUB3 storybooks**, browse saved chronicles offline in the installable **PWA**, rewind turns cleanly, and optionally generate SDXL scene illustrations grounded in present characters, attire, seasonal climate, and lighting.
 
 ### 10. Genre-Adaptive Worlds, Narrative Pacing & 5-Language Play
-* **What it looks like**: **21 playable scenario presets** paired with dedicated **Narrative Pacing** (*Concise, Balanced, Novelistic*), **Prose Style** (*Standard, Vivid, Noir, Witty, Shakespearean, Brainrot*), and instant language switching across all `2,519` synchronized UI keys.
+* **What it looks like**: **21 playable scenario presets** paired with dedicated **Narrative Pacing** (*Concise, Balanced, Novelistic*), **Prose Style** (*Standard, Vivid, Noir, Witty, Shakespearean, Brainrot*), and instant language switching across all `2,645` synchronized UI keys.
 * **How it plays**: Play across Fantasy, Dark Fantasy, Isekai, Sci-Fi, Cyberpunk, Steampunk, High School Drama, Slice of Life, Post-Apocalypse, and Urban Supernatural worlds—with native currencies, classes, and setting-appropriate systems adapting automatically—in **English, Polish, Malay, German, or Simplified Chinese**.
 
 ---
@@ -135,12 +135,12 @@ hikayat/
 │   ├── intimacy/               # Appearance/anatomy reaction engine & modular excitement package (intimate_excitement/)
 │   ├── items/                  # Weapons, Fallout-style Armor DT/DR, 5-mode consumables & gear generation
 │   ├── magic/                  # Spells (spells/, incl. Spirit Court perks & summons) and entity pacts (pacts/)
-│   ├── narrative/              # Quest engines, bounty & dossier engines, chapter plans, zero-turn examine snapshots & intent parser
-│   ├── phone/                  # In-game smartphone, PeerPulse gossip feed, DMs, grounding & media captions
+│   ├── narrative/              # Quest engines, bounty & dossier engines (incl. festival bounties & Seasonal Apex Contracts), chapter plans, zero-turn examine snapshots & intent parser
+│   ├── phone/                  # In-game smartphone, PeerPulse gossip feed, DMs, grounding, festival/birthday reactivity & media captions
 │   ├── social/                 # Relationships & affinity (relationships/), factions & cultural deference hierarchy (factions/ & factions/hierarchy/), epistemic witnesses/rumors (epistemic/), and conversation pacing (conversation/)
 │   ├── stealth/                # Mathematical alert state machine, noise formulas & toggle sync
-│   ├── system/                 # Skill checks, time engine, commitments, concurrency locks, input sanitizer, canonical text/slot bounds (text_bounds.py) & memory compaction (memory/)
-│   └── world/                  # 4-tier multi-realm graph (locations/realms/), custom 4-season calendar & multi-period weather (calendar/), Dijkstra pathfinding, 1-hop propagation, anomalous sites, waypoints, schedules, presence & realty
+│   ├── system/                 # Skill checks, time engine, commitments, calendar & seasonal context bridges, concurrency locks, input sanitizer, canonical text/slot bounds (text_bounds.py) & memory compaction (memory/)
+│   └── world/                  # 4-tier multi-realm graph (locations/realms/), custom 4-season calendar, festivals, birthdays, thermal comfort, seasonal modifiers & multi-period weather (calendar/), Dijkstra pathfinding, 1-hop propagation, anomalous sites, waypoints, schedules, presence & realty
 ├── media/                      # SDXL/Illustrious scene image client (image_client.py) & prompt composer (image_prompt_composer.py)
 ├── models/                     # Centralized Pydantic schemas & state models (llm_schemas.py, trackers.py, world_events.py)
 ├── releases/                   # Version changelogs & clean portable release archives
@@ -151,7 +151,7 @@ hikayat/
 │   ├── public/                 # Single-source-of-truth static media & PWA assets (12 .webp backdrops, 11 .webp phone wallpapers, manifest.webmanifest, sw.js, icons)
 │   ├── eslint.config.js        # Flat ESLint 9 configuration (React, Hooks & UI layout hygiene rules)
 │   ├── vite.config.js          # Vite build (copyPublicDir: false) & dev/preview proxy config
-│   └── src/                    # Modular views/, constants/ (inputBounds.js), context/StreamingContext.jsx, hooks/, components/{ActionPanel,Common,Modals/{embarkation,settings,worldMap},Phone,Sidebar/{character,codex,contacts,outcome,quests},StoryFeed}/, theme/ (15 OKLCH themes & viewportPatternSync.js), utils/ & 5-language locales/ (2,519 keys)
+│   └── src/                    # Modular views/, constants/ (inputBounds.js), context/StreamingContext.jsx, hooks/, components/{ActionPanel,Common,Modals/{embarkation,settings,worldMap},Phone,Sidebar/{character,codex,contacts,outcome,quests},StoryFeed}/, theme/ (15 OKLCH themes & viewportPatternSync.js), utils/ & 5-language locales/ (2,645 keys)
 ├── DIRECTORY_MAP.md            # Domain-to-module architecture navigation index
 ├── config.py                   # Central configuration, deferred secret validation & test-mode isolation
 ├── server.py                   # FastAPI Web, WebSocket, PWA & Offline Admin CLI server entry point

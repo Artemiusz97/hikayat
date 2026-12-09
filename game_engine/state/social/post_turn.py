@@ -145,6 +145,49 @@ def _commit_staged_pre_turn_social(ctx: _SocialPostTurnContext) -> None:
                 except Exception as _ead_err:
                     log.debug("Failed applying etiquette affinity delta for %s: %s", _etq_npc, _ead_err)
 
+        staged_cal_gifts = _pre_social.get("staged_calendar_gift_claims") or {}
+        if staged_cal_gifts and isinstance(staged_cal_gifts, dict):
+            try:
+                from mechanics.system.calendar_context import prune_claimed_gift_bonuses
+                from mechanics.world.calendar import (
+                    normalize_season_length,
+                    parse_calendar_state,
+                    resolve_calendar_date,
+                )
+
+                fresh_meta_cal = db.get_session_meta(session_id) or {}
+                fresh_cal_state = parse_calendar_state(fresh_meta_cal.get("calendar_state"))
+                cal_curr_day = max(
+                    1,
+                    int(
+                        fresh_meta_cal.get("current_day")
+                        or (session.get("current_day") if isinstance(session, dict) else 1)
+                        or 1
+                    ),
+                )
+                cal_slen = normalize_season_length(
+                    fresh_meta_cal.get("season_length")
+                    if "season_length" in fresh_meta_cal
+                    else (session.get("season_length") if isinstance(session, dict) else None)
+                )
+                cal_date_now = resolve_calendar_date(cal_curr_day, season_length=cal_slen, calendar_state=fresh_cal_state)
+                pruned_claims = prune_claimed_gift_bonuses(
+                    fresh_cal_state.get("claimed_gift_bonuses"),
+                    int(cal_date_now["year"]),
+                )
+                for _ck, _cv in staged_cal_gifts.items():
+                    if _ck and isinstance(_cv, dict):
+                        pruned_claims[str(_ck)] = dict(_cv)
+                fresh_cal_state["claimed_gift_bonuses"] = pruned_claims
+                db.update_session(session_id, calendar_state=fresh_cal_state)
+                if isinstance(session, dict):
+                    session["calendar_state"] = dict(fresh_cal_state)
+                    session.setdefault("_turn_claimed_gift_bonuses", {}).update(staged_cal_gifts)
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception as _cg_commit_err:
+                log.warning("Failed committing staged calendar gift claims: %s", _cg_commit_err)
+
 
 
 def _commit_epistemic_and_sandbox_actions(ctx: _SocialPostTurnContext) -> None:

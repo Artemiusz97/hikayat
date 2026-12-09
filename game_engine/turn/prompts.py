@@ -485,6 +485,7 @@ def _build_history_context_sync(
         current_location=q_loc,
         active_quest_ids=active_quest_ids,
         epistemic_matrix=getattr(ctx, "epistemic_matrix", None) if ctx else None,
+        session=session,
     )
 
 

@@ -13,13 +13,16 @@ export const useSettings = (userId) => {
     show_enemy_intent: 1,
     image_gen_enabled: 0,
     language: 'en',
-    season_length: 14
+    season_length: 14,
+    seasonal_mechanics_intensity: 'balanced'
   });
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   const fetchAbortRef = useRef(null);
   const fetchSeqRef = useRef(0);
   const updateSeqRef = useRef(0);
+  const activeUserIdRef = useRef(userId);
+  activeUserIdRef.current = userId;
   const savingCountRef = useRef(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -73,6 +76,9 @@ export const useSettings = (userId) => {
   }, [userId]);
 
   useEffect(() => {
+    updateSeqRef.current += 1;
+    savingCountRef.current = 0;
+    setSaving(false);
     fetchSettings();
     return () => {
       if (fetchAbortRef.current) {
@@ -85,7 +91,8 @@ export const useSettings = (userId) => {
   }, [fetchSettings]);
 
   const updateSettings = async (newFields) => {
-    if (!userId) return;
+    const reqUserId = userId;
+    if (!reqUserId) return;
     if (fetchAbortRef.current) {
       try {
         fetchAbortRef.current.abort();
@@ -98,7 +105,7 @@ export const useSettings = (userId) => {
     try {
       setSaving(true);
       setError(null);
-      const merged = { ...settingsRef.current, ...newFields, user_id: userId };
+      const merged = { ...settingsRef.current, ...newFields, user_id: reqUserId };
       if (
         newFields?.narrative_pacing &&
         ['concise', 'direct'].includes(String(merged.verbosity || '').toLowerCase())
@@ -108,7 +115,7 @@ export const useSettings = (userId) => {
       settingsRef.current = merged;
       // Optimistic update
       setSettings(prev => {
-        const next = { ...prev, ...newFields, user_id: userId };
+        const next = { ...prev, ...newFields, user_id: reqUserId };
         if (
           newFields?.narrative_pacing &&
           ['concise', 'direct'].includes(String(next.verbosity || '').toLowerCase())
@@ -118,27 +125,29 @@ export const useSettings = (userId) => {
         return next;
       });
 
-      const res = await apiCall(`/api/settings/${userId}`, {
+      const res = await apiCall(`/api/settings/${reqUserId}`, {
         method: 'POST',
         body: JSON.stringify(merged)
       });
-      if (res && res.settings && seq === updateSeqRef.current) {
+      if (res && res.settings && activeUserIdRef.current === reqUserId && seq === updateSeqRef.current) {
         settingsRef.current = res.settings;
         setSettings(res.settings);
       }
       return res;
     } catch (err) {
       console.error('Failed to save settings:', err);
-      if (seq === updateSeqRef.current) {
+      if (activeUserIdRef.current === reqUserId && seq === updateSeqRef.current) {
         setError(err.message || 'Could not save settings');
         // Re-fetch on error to revert
         fetchSettings();
       }
       throw err;
     } finally {
-      savingCountRef.current = Math.max(0, savingCountRef.current - 1);
-      if (savingCountRef.current === 0) {
-        setSaving(false);
+      if (activeUserIdRef.current === reqUserId) {
+        savingCountRef.current = Math.max(0, savingCountRef.current - 1);
+        if (savingCountRef.current === 0) {
+          setSaving(false);
+        }
       }
     }
   };

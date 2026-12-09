@@ -255,6 +255,94 @@ def get_masked_placeholder(category: str = "fact", lang: str = "en") -> str:
     return table.get(cat, "???")
 
 
+SEASONAL_SOCIAL_DECK_TEXT: dict[str, dict[str, dict[str, str]]] = {
+    "en": {
+        "birthday": {
+            "label": "Birthday Celebration",
+            "cue": "Wish {npc} a warm happy birthday and ask how they want to celebrate today",
+        },
+        "festival": {
+            "label": "Festival Atmosphere",
+            "cue": "Bring up {festival} and share thoughts on the festivities, stalls, or seasonal traditions with {npc}",
+        },
+        "weather": {
+            "label": "Severe Weather",
+            "cue": "Remark on the intense weather outside and see how {npc} is staying comfortable or sheltered",
+        },
+    },
+    "pl": {
+        "birthday": {
+            "label": "Urodziny",
+            "cue": "Złóż {npc} serdeczne życzenia urodzinowe i zapytaj, jak chce dzisiaj świętować",
+        },
+        "festival": {
+            "label": "Atmosfera festiwalu",
+            "cue": "Porozmawiaj z {npc} o {festival}, świątecznych straganach i lokalnych tradycjach",
+        },
+        "weather": {
+            "label": "Kapryśna pogoda",
+            "cue": "Skomentuj trudną pogodę na zewnątrz i zapytaj, jak {npc} sobie z nią radzi",
+        },
+    },
+    "ms": {
+        "birthday": {
+            "label": "Sambutan Hari Jadi",
+            "cue": "Ucapkan selamat hari jadi kepada {npc} dan tanya cara mereka mahu meraikannya hari ini",
+        },
+        "festival": {
+            "label": "Suasana Perayaan",
+            "cue": "Bualkan tentang {festival}, gerai meriah, dan tradisi bermusim bersama {npc}",
+        },
+        "weather": {
+            "label": "Cuaca Buruk",
+            "cue": "Tegur keadaan cuaca di luar dan tanya sama ada {npc} kekal selesa atau berteduh",
+        },
+    },
+    "de": {
+        "birthday": {
+            "label": "Geburtstagsgrüße",
+            "cue": "Gratuliere {npc} herzlich zum Geburtstag und frage, wie der Tag gefeiert werden soll",
+        },
+        "festival": {
+            "label": "Feststimmung",
+            "cue": "Sprich mit {npc} über {festival}, die Feststände und die besondere Stimmung heute",
+        },
+        "weather": {
+            "label": "Unwetterlage",
+            "cue": "Sprich das raue Wetter draußen an und frage, ob {npc} gut geschützt und warm bleibt",
+        },
+    },
+    "zh": {
+        "birthday": {
+            "label": "生日祝福",
+            "cue": "向{npc}送上真挚的生日祝福，并问问对方今天想怎么庆祝",
+        },
+        "festival": {
+            "label": "节日气氛",
+            "cue": "与{npc}聊聊{festival}的热闹摊位、节日氛围或应季习俗",
+        },
+        "weather": {
+            "label": "恶劣天气",
+            "cue": "聊起外面的恶劣天气，关心{npc}是否暖和或找到地方避风雨",
+        },
+    },
+}
+
+
+def get_seasonal_social_deck_cue(
+    kind: str,
+    npc_name: str,
+    *,
+    festival_title: str = "",
+    lang: str = "en",
+) -> str:
+    norm_lang = normalize_social_lang(lang)
+    table = SEASONAL_SOCIAL_DECK_TEXT.get(norm_lang, SEASONAL_SOCIAL_DECK_TEXT["en"])
+    entry = table.get(kind) or SEASONAL_SOCIAL_DECK_TEXT["en"].get(kind) or {}
+    tpl = str(entry.get("cue") or "")
+    return tpl.format(npc=str(npc_name or "them").strip(), festival=str(festival_title or "the festival").strip())
+
+
 def build_turn_feedback_pill_payload(
     pill_key: str,
     detail: str = "",

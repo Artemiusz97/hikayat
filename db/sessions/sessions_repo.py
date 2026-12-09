@@ -1,5 +1,6 @@
 from __future__ import annotations
 from contextlib import nullcontext
+import copy
 from typing import Callable, Optional, Any
 import db
 import json
@@ -16,7 +17,6 @@ from mechanics.system.text_bounds import (
     MAX_PARTY_SIZE,
     MAX_TEMP_COMPANIONS,
 )
-from mechanics.world.calendar import normalize_season_length
 from ..core import *
 from ..core import _delete_session_records, _to_str, _sanitize_npcs_list, _json_dataclass_default
 from ..core.registry import get_purge_specs, get_simple_rollback_specs
@@ -65,7 +65,13 @@ def create_session(host_user_id: int, mode: str, capacity: int, verbosity: str,
                     show_enemy_intent: int = 1,
                     is_public: int | bool = 0,
                     invite_code: Optional[str] = None,
-                    season_length: int = 14) -> int:
+                    season_length: int = 14,
+                    seasonal_mechanics_intensity: Optional[str] = None) -> int:
+    from mechanics.world.calendar import (
+        DEFAULT_SEASONAL_INTENSITY,
+        normalize_season_length,
+        normalize_seasonal_intensity,
+    )
     if slot is None:
         eff_slot = 1
     elif isinstance(slot, bool):
@@ -108,6 +114,31 @@ def create_session(host_user_id: int, mode: str, capacity: int, verbosity: str,
         else:
             eff_invite = ""
         eff_season_length = normalize_season_length(season_length)
+        eff_cal_state_json = "{}"
+        if seasonal_mechanics_intensity is not None:
+            eff_cal_state_json = json.dumps(
+                {
+                    "seasonal_mechanics_intensity": normalize_seasonal_intensity(
+                        seasonal_mechanics_intensity
+                    )
+                }
+            )
+        elif host_user_id:
+            try:
+                u_int_row = conn.execute(
+                    "SELECT seasonal_mechanics_intensity FROM user_settings WHERE user_id=?",
+                    (host_user_id,),
+                ).fetchone()
+                if u_int_row and u_int_row["seasonal_mechanics_intensity"] is not None:
+                    norm_host_int = normalize_seasonal_intensity(
+                        u_int_row["seasonal_mechanics_intensity"]
+                    )
+                    if norm_host_int != DEFAULT_SEASONAL_INTENSITY:
+                        eff_cal_state_json = json.dumps(
+                            {"seasonal_mechanics_intensity": norm_host_int}
+                        )
+            except sqlite3.OperationalError:
+                pass
         cur = conn.execute(
             """INSERT INTO sessions (mode, capacity, status, turn_order, current_turn_index,
                                       choices_json, history_json, pending_picks_json,
@@ -117,13 +148,13 @@ def create_session(host_user_id: int, mode: str, capacity: int, verbosity: str,
                                       show_percentages, show_enemy_hp, show_enemy_intent,
                                       language, narration_language, character_id, slot, schema_epoch,
                                       invite_code, is_public, season_length, calendar_state_json)
-               VALUES (?,?,?,?,0,'[]','[]','{}','','[]','[]',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'{}')""",
+               VALUES (?,?,?,?,0,'[]','[]','{}','','[]','[]',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (mode, capacity, status, json.dumps([host_user_id]), verbosity, eff_pacing,
              dialogue_mode, eff_img_gen,
              scenario, host_user_id, time.time(), time.time(),
              1 if show_percentages else 0, 1 if show_enemy_hp else 0, 1 if show_enemy_intent else 0,
              language or eff_narr_lang, eff_narr_lang, character_id, eff_slot, schema_epoch,
-             eff_invite, eff_public, eff_season_length),
+             eff_invite, eff_public, eff_season_length, eff_cal_state_json),
         )
         session_id = cur.lastrowid
         conn.execute("INSERT INTO session_members (session_id, user_id, joined_at) VALUES (?,?,?)",
@@ -163,6 +194,7 @@ def join_session(session_id: int, user_id: int) -> dict:
 
 def _hydrate_session_row(row: Any, conn: sqlite3.Connection, *, include_heavy_state: bool = True) -> dict:
     """Hydrates a raw SQLite `sessions` row into the canonical dictionary shape."""
+    from mechanics.world.calendar import normalize_season_length
     d = dict(row)
     sid = int(d["id"])
     d["turn_order"] = json.loads(d["turn_order"] or "[]")
@@ -406,6 +438,7 @@ def _parse_json_list_fast(raw: Any) -> list:
 
 def _hydrate_session_meta_row(row: Any, conn: sqlite3.Connection, *, include_world_node: bool = False) -> dict:
     """Hydrates lightweight scalar/metadata session columns without heavy JSON blobs or normalized materialization."""
+    from mechanics.world.calendar import normalize_season_length
     d = dict(row)
     sid = int(d["id"])
     d["turn_order"] = _parse_json_list_fast(d.get("turn_order"))
@@ -751,6 +784,7 @@ def update_session(session_id: int, **kwargs):
     """
     if not kwargs:
         return
+    from mechanics.world.calendar import normalize_season_length
 
     # Handle 'extra' dictionary and stealth_state if supplied
     st_val = kwargs.pop("stealth_state", None)
@@ -1048,6 +1082,7 @@ def set_turn_snapshot(
     merged_extra = upd_kwargs.pop("extra", None)
     upd_extra_json: str | None = None
     cleaned_snap_extra: dict[str, Any] | None = None
+    from mechanics.world.calendar import normalize_season_length, parse_calendar_state
     with UnitOfWork() as conn:
         if isinstance(snapshot, dict) and isinstance(snapshot.get("pre_turn"), dict):
             pre_t = snapshot["pre_turn"]
@@ -1108,8 +1143,13 @@ def set_turn_snapshot(
                         snap_entry["current_minute"] = int(pre_t["current_minute"])
                     if pre_t.get("season_length") is not None:
                         snap_entry["season_length"] = normalize_season_length(pre_t["season_length"])
-                    if isinstance(pre_t.get("calendar_state"), dict):
-                        snap_entry["calendar_state"] = dict(pre_t["calendar_state"])
+                    if pre_t.get("calendar_state") is not None:
+                        snap_entry["calendar_state"] = copy.deepcopy(parse_calendar_state(pre_t["calendar_state"]))
+                    if pre_t.get("pre_phone_msg_max_id") is not None:
+                        try:
+                            snap_entry["pre_phone_msg_max_id"] = max(0, int(pre_t["pre_phone_msg_max_id"]))
+                        except (TypeError, ValueError):
+                            pass
                     snap_map[t_key] = snap_entry
                     if len(snap_map) > 50:
                         sorted_keys = sorted(snap_map.keys(), key=lambda k: int(k) if str(k).lstrip("-").isdigit() else -1)
@@ -1705,9 +1745,10 @@ def reset_session_for_opening_retry(session_id: int, user_id: int = 0) -> None:
     if not session_id:
         return
     from ..core import _delete_session_child_records_only
+    from mechanics.world.calendar import normalize_seasonal_intensity, parse_calendar_state
     with UnitOfWork() as conn:
         sess_row = conn.execute(
-            "SELECT extra_json, host_user_id, character_id FROM sessions WHERE id=?",
+            "SELECT extra_json, host_user_id, character_id, calendar_state_json FROM sessions WHERE id=?",
             (session_id,),
         ).fetchone()
         eff_uid = int(user_id or (sess_row["host_user_id"] if sess_row and sess_row["host_user_id"] else 0))
@@ -1761,6 +1802,16 @@ def reset_session_for_opening_retry(session_id: int, user_id: int = 0) -> None:
                 if inv_row:
                     conn.execute("DELETE FROM inventory WHERE id=?", (inv_row["id"],))
 
+        reset_cal_state: dict[str, Any] = {}
+        if sess_row and sess_row["calendar_state_json"]:
+            prev_cal = parse_calendar_state(sess_row["calendar_state_json"])
+            if "seasonal_mechanics_intensity" in prev_cal:
+                reset_cal_state["seasonal_mechanics_intensity"] = normalize_seasonal_intensity(
+                    prev_cal.get("seasonal_mechanics_intensity")
+                )
+            if prev_cal.get("birthday_seed") is not None:
+                reset_cal_state["birthday_seed"] = prev_cal["birthday_seed"]
+
         _delete_session_child_records_only(conn, session_id, preserve_members=True)
         conn.execute(
             """UPDATE sessions
@@ -1772,7 +1823,7 @@ def reset_session_for_opening_retry(session_id: int, user_id: int = 0) -> None:
                    scene_title=NULL, scene_image_url=NULL,
                    temporary_companions_json='[]', phone_social_state_json='{}',
                    current_day=1, current_minute=480,
-                   calendar_state_json='{}',
+                   calendar_state_json=?,
                    event_pity_counter=0.0, rumor_pity_counter=0.0, minor_event_pity_counter=0.0,
                    player_scandal_cooldown_until_day=0,
                    recent_witness_catches_json='[]', npc_gossip_shared_today_json='{}',
@@ -1780,7 +1831,7 @@ def reset_session_for_opening_retry(session_id: int, user_id: int = 0) -> None:
                    chapter_digest_json='[]', turn_count=0, last_digested_turn=0,
                    extra_json=?, updated_at=?
                WHERE id=?""",
-            (json.dumps(extra_dict), time.time(), session_id),
+            (json.dumps(reset_cal_state), json.dumps(extra_dict), time.time(), session_id),
         )
 
 
@@ -1838,6 +1889,8 @@ def rollback_session_normalized_state_after_turn(
             "realms_rehidden": 0,
             "realms_unpacified": 0,
             "vessels_reverted": 0,
+            "festival_gossip_deleted": 0,
+            "festival_dms_deleted": 0,
         }
     import mechanics.social.relationships.relationship_graph as rg
     from mechanics.intimacy.ledger import delete_intimate_events_after_turn
@@ -1850,8 +1903,15 @@ def rollback_session_normalized_state_after_turn(
     from ..characters.contracts import rollback_entity_contracts_after_turn
     from ..social.roster import rollback_world_roster_after_turn
     from ..social.epistemic import rollback_epistemic_state_after_turn
+    from mechanics.world.calendar import (
+        normalize_season_length,
+        normalize_seasonal_intensity,
+        parse_calendar_state,
+    )
 
     t_num = int(turn_number)
+    festival_gossip_deleted = 0
+    festival_dms_deleted = 0
     restore_quarters_arch: str | None = None
     with UnitOfWork() as conn:
         we_res = rollback_world_events_after_turn(session_id, t_num, conn=conn)
@@ -2065,6 +2125,57 @@ def rollback_session_normalized_state_after_turn(
         except Exception:
             pass
 
+        # Prune festival/birthday phone gossip & DMs recorded on rolled-back turns (> t_num)
+        raw_fp_rows = cur_extra.get("_festival_phone_turn_rows")
+        if isinstance(raw_fp_rows, list) and raw_fp_rows:
+            kept_fp_rows: list[dict[str, Any]] = []
+            rb_gossip_ids: list[int] = []
+            rb_msg_ids: list[int] = []
+            for fp_entry in raw_fp_rows:
+                if not isinstance(fp_entry, dict):
+                    continue
+                try:
+                    fp_turn = int(fp_entry.get("turn") or 0)
+                except (TypeError, ValueError):
+                    fp_turn = 0
+                if fp_turn > t_num:
+                    for gid in fp_entry.get("gossip_ids") or ():
+                        try:
+                            gid_i = int(gid)
+                            if gid_i > 0:
+                                rb_gossip_ids.append(gid_i)
+                        except (TypeError, ValueError):
+                            continue
+                    for mid in fp_entry.get("message_ids") or ():
+                        try:
+                            mid_i = int(mid)
+                            if mid_i > 0:
+                                rb_msg_ids.append(mid_i)
+                        except (TypeError, ValueError):
+                            continue
+                else:
+                    kept_fp_rows.append(fp_entry)
+            if rb_gossip_ids:
+                g_ph = ",".join("?" for _ in rb_gossip_ids)
+                cur_g = conn.execute(
+                    f"DELETE FROM phone_gossip_feed WHERE session_id = ? AND id IN ({g_ph})",
+                    [session_id, *rb_gossip_ids],
+                )
+                festival_gossip_deleted += int(cur_g.rowcount or 0)
+            if rb_msg_ids:
+                m_ph = ",".join("?" for _ in rb_msg_ids)
+                cur_m = conn.execute(
+                    f"DELETE FROM phone_messages WHERE session_id = ? AND id IN ({m_ph})",
+                    [session_id, *rb_msg_ids],
+                )
+                festival_dms_deleted += int(cur_m.rowcount or 0)
+            if len(kept_fp_rows) != len(raw_fp_rows):
+                if kept_fp_rows:
+                    cur_extra["_festival_phone_turn_rows"] = kept_fp_rows
+                else:
+                    cur_extra.pop("_festival_phone_turn_rows", None)
+                extra_dirty = True
+
         if snap_row and snap_row["last_turn_snapshot_json"]:
             try:
                 snap_obj = json.loads(snap_row["last_turn_snapshot_json"] or "{}")
@@ -2224,6 +2335,68 @@ def rollback_session_normalized_state_after_turn(
                         cur_extra["_turn_location_snapshots"] = pruned_snaps
                         extra_dirty = True
 
+                cal_snap = (
+                    pre_t
+                    if (isinstance(pre_t, dict) and pre_tc == t_num)
+                    else (
+                        loc_snap
+                        if isinstance(loc_snap, dict)
+                        and any(k in loc_snap for k in ("current_day", "current_minute", "season_length", "calendar_state"))
+                        else None
+                    )
+                )
+                if isinstance(cal_snap, dict):
+                    cal_sets: list[str] = []
+                    cal_vals: list[Any] = []
+                    if cal_snap.get("current_day") is not None:
+                        cal_sets.append("current_day = ?")
+                        cal_vals.append(max(1, int(cal_snap["current_day"])))
+                    if cal_snap.get("current_minute") is not None:
+                        cal_sets.append("current_minute = ?")
+                        cal_vals.append(int(cal_snap["current_minute"]) % 1440)
+                    if cal_snap.get("season_length") is not None:
+                        cal_sets.append("season_length = ?")
+                        cal_vals.append(normalize_season_length(cal_snap["season_length"]))
+                    if "calendar_state" in cal_snap:
+                        raw_cs = cal_snap.get("calendar_state")
+                        cs_dict = parse_calendar_state(raw_cs) if raw_cs is not None else {}
+                        if "seasonal_mechanics_intensity" not in cs_dict:
+                            # Legacy pre-v69 snapshot without intensity: preserve live session intensity if configured.
+                            live_cal_row = conn.execute(
+                                "SELECT calendar_state_json FROM sessions WHERE id = ?",
+                                (session_id,),
+                            ).fetchone()
+                            if live_cal_row and live_cal_row["calendar_state_json"]:
+                                live_cal = parse_calendar_state(live_cal_row["calendar_state_json"])
+                                if "seasonal_mechanics_intensity" in live_cal:
+                                    cs_dict["seasonal_mechanics_intensity"] = normalize_seasonal_intensity(
+                                        live_cal.get("seasonal_mechanics_intensity")
+                                    )
+                        cal_sets.append("calendar_state_json = ?")
+                        cal_vals.append(json.dumps(cs_dict, default=str))
+                    if cal_sets:
+                        cal_sets.append("updated_at = ?")
+                        cal_vals.extend([time.time(), session_id])
+                        conn.execute(
+                            f"UPDATE sessions SET {', '.join(cal_sets)} WHERE id = ?",
+                            tuple(cal_vals),
+                        )
+                eff_max_pm_id = (
+                    pre_t.get("pre_phone_msg_max_id")
+                    if (isinstance(pre_t, dict) and pre_tc == t_num)
+                    else (loc_snap.get("pre_phone_msg_max_id") if isinstance(loc_snap, dict) else None)
+                )
+                if eff_max_pm_id is not None:
+                    try:
+                        max_pm_id = max(0, int(eff_max_pm_id))
+                        cur_pm_rb = conn.execute(
+                            "DELETE FROM phone_messages WHERE session_id = ? AND id > ? AND intent IN ('festival_greeting', 'birthday_nudge')",
+                            (session_id, max_pm_id),
+                        )
+                        festival_dms_deleted += int(cur_pm_rb.rowcount or 0)
+                    except (TypeError, ValueError):
+                        pass
+
                 if isinstance(pre_t, dict):
                     if any(k in pre_t for k in ("event_pity_counter", "rumor_pity_counter", "minor_event_pity_counter")):
                         conn.execute(
@@ -2276,40 +2449,6 @@ def rollback_session_normalized_state_after_turn(
                         else:
                             cur_extra.pop("etiquette_strikes", None)
                         extra_dirty = True
-                    cal_snap = (
-                        pre_t
-                        if pre_tc == t_num
-                        else (
-                            loc_snap
-                            if isinstance(loc_snap, dict)
-                            and any(k in loc_snap for k in ("current_day", "current_minute", "season_length", "calendar_state"))
-                            else None
-                        )
-                    )
-                    if isinstance(cal_snap, dict):
-                        cal_sets: list[str] = []
-                        cal_vals: list[Any] = []
-                        if cal_snap.get("current_day") is not None:
-                            cal_sets.append("current_day = ?")
-                            cal_vals.append(max(1, int(cal_snap["current_day"])))
-                        if cal_snap.get("current_minute") is not None:
-                            cal_sets.append("current_minute = ?")
-                            cal_vals.append(int(cal_snap["current_minute"]) % 1440)
-                        if cal_snap.get("season_length") is not None:
-                            cal_sets.append("season_length = ?")
-                            cal_vals.append(normalize_season_length(cal_snap["season_length"]))
-                        if "calendar_state" in cal_snap:
-                            raw_cs = cal_snap.get("calendar_state")
-                            cs_dict = dict(raw_cs) if isinstance(raw_cs, dict) else {}
-                            cal_sets.append("calendar_state_json = ?")
-                            cal_vals.append(json.dumps(cs_dict, default=str))
-                        if cal_sets:
-                            cal_sets.append("updated_at = ?")
-                            cal_vals.extend([time.time(), session_id])
-                            conn.execute(
-                                f"UPDATE sessions SET {', '.join(cal_sets)} WHERE id = ?",
-                                tuple(cal_vals),
-                            )
                     if (
                         "player_resonance_pips" in pre_t
                         or "telemetry_calibrations_used" in pre_t
@@ -2444,6 +2583,8 @@ def rollback_session_normalized_state_after_turn(
         "realms_rehidden": realm_rb.get("realms_rehidden", 0),
         "realms_unpacified": realm_rb.get("realms_unpacified", 0),
         "vessels_reverted": realm_rb.get("vessels_reverted", 0),
+        "festival_gossip_deleted": festival_gossip_deleted,
+        "festival_dms_deleted": festival_dms_deleted,
     }
 
 

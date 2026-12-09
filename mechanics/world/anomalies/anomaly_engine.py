@@ -15,7 +15,7 @@ import hashlib
 import json
 import random
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from mechanics.world.folklore.folklore_codex import (
     build_blueprint_from_codex_entry,
@@ -288,6 +288,9 @@ def generate_anomaly_blueprint(
     force_procedural: bool = False,
     folklore_spawn_chance: float = 0.40,
     sapient_weight_mult: Optional[float] = None,
+    season: Optional[str] = None,
+    weather_archetype: Optional[str] = None,
+    active_festival_ids: Optional[Sequence[str]] = None,
     **kwargs: Any,
 ) -> Dict[str, Any]:
     """
@@ -359,6 +362,9 @@ def generate_anomaly_blueprint(
         force_physicality=force_physicality,
         force_element=force_element,
         sapient_weight_mult=eff_sap_mult,
+        season=season,
+        weather_archetype=weather_archetype,
+        active_festival_ids=active_festival_ids,
     )
     if codex_entry is not None:
         bp_c = build_blueprint_from_codex_entry(

@@ -147,6 +147,7 @@ def enrich_session_for_client(
     preloaded_physical_state: dict | None = None,
     pre_agent_roster: list | None = None,
     pre_healed: bool = False,
+    debug_reveal_all: bool = False,
 ) -> dict:
     """Enriches session payload under a single ReadUnitOfWork (pure when read_only=True)."""
     if not session or not isinstance(session, dict):
@@ -173,6 +174,7 @@ def enrich_session_for_client(
             preloaded_inv=preloaded_inv,
             preloaded_pacts=preloaded_pacts,
             preloaded_physical_state=preloaded_physical_state,
+            debug_reveal_all=debug_reveal_all,
         )
 
     if not read_only and sid_val > 0 and pending_writes:
@@ -196,6 +198,7 @@ def _enrich_session_for_client_body(
     preloaded_inv: list | None = None,
     preloaded_pacts: list[dict] | None = None,
     preloaded_physical_state: dict | None = None,
+    debug_reveal_all: bool = False,
 ) -> dict:
     """Enriches session payload with odds, party vitals, combat state, formatted time, fallback flags, and categorized combat decks."""
     if not session or not isinstance(session, dict):
@@ -343,10 +346,10 @@ def _enrich_session_for_client_body(
     except (TypeError, ValueError):
         minute = 480
     try:
-        from mechanics.system.time_engine import get_day_of_week, get_time_of_day_phase
+        from mechanics.system.time_engine import get_day_of_week, get_time_of_day_phase, resolve_session_season_key
         from mechanics.world.presence.world_schedule import is_weekend
         day_name = get_day_of_week(day)
-        phase_name, _, _ = get_time_of_day_phase(minute)
+        phase_name, _, _ = get_time_of_day_phase(minute, season=resolve_session_season_key(session, day))
         weekend_flag = bool(is_weekend(day))
     except Exception:
         _days = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -693,6 +696,7 @@ def _enrich_session_for_client_body(
         session["combat_actions"] = None
 
     # Dynamic Clothing Status & Present NPC Enrichment
+    phys_st: dict | None = preloaded_physical_state if isinstance(preloaded_physical_state, dict) else None
     try:
         from mechanics.characters.physical_state import compute_clothing_summary_badge, match_actor_key, find_player_actor_key
         phys_st = (
@@ -1378,12 +1382,20 @@ def _enrich_session_for_client_body(
         except Exception as e_rh:
             logger.debug(f"Could not enrich realm_hud for session: {e_rh}")
 
-    # Calendar & Weather HUD (strictly read-only; reuses realm_hud without extra SQL)
+    # Calendar & Weather HUD (strictly read-only; skips contact/node reads in temporal stasis)
     try:
+        from mechanics.system.calendar_context import (
+            build_upcoming_7d_markers,
+            resolve_session_festival_context,
+            resolve_session_seasonal_mechanics_context,
+        )
         from mechanics.system.time_engine import get_time_of_day_phase as _get_tod_phase
         from mechanics.world.calendar import (
             build_calendar_hud_payload,
             build_weather_hud_payload,
+            get_festival_discount_multiplier,
+            get_festival_discounts_map,
+            get_upcoming_festival_summary,
             is_scene_sheltered_or_indoor,
             normalize_season_length,
             resolve_calendar_date,
@@ -1432,13 +1444,133 @@ def _enrich_session_for_client_body(
             is_temporal_stasis=_cal_is_stasis,
             is_indoor=_cal_indoor,
         )
+        _cal_contacts = db.get_contacts(sid_int, ensure_scene=False) if (sid_int and not _cal_is_stasis) else []
+        _cal_nodes = db.get_session_world_nodes(sid_int) if (sid_int and not _cal_is_stasis) else []
+        _ui_lg_cal = str(ui_lang or (user_settings or {}).get("ui_language") or session.get("language") or "en")
+        _cal_scen = str(session.get("scenario") or "fantasy")
+        _fest_ctx = resolve_session_festival_context(
+            sid_int,
+            session,
+            current_day=_cal_day,
+            lang=_ui_lg_cal,
+            nodes=_cal_nodes,
+            contacts=_cal_contacts,
+            debug_reveal_all=bool(debug_reveal_all),
+            is_temporal_stasis=_cal_is_stasis,
+            calendar_date=_cal_date,
+            calendar_state=_cal_state,
+        )
+        _year_plans_cache = (
+            {int(_cal_date["year"]): _fest_ctx["year_plan"]}
+            if isinstance(_fest_ctx.get("year_plan"), dict)
+            else {}
+        )
+        _upcoming = (
+            get_upcoming_festival_summary(
+                _cal_date,
+                _cal_scen,
+                is_adult_ahs=_fest_ctx["is_adult_ahs"],
+                discovered_omens=_fest_ctx["discovered_omens"],
+                discovered_villages=list(_fest_ctx["discovered_villages"]),
+                spirit_realm_discovered=_fest_ctx["spirit_realm_discovered"],
+                lang=_ui_lg_cal,
+                debug_reveal_all=bool(debug_reveal_all),
+                year_plan=_year_plans_cache.get(int(_cal_date["year"])),
+            )
+            if not _cal_is_stasis
+            else {}
+        )
+        _markers_7d = build_upcoming_7d_markers(
+            sid_int,
+            _cal_date,
+            _cal_slen,
+            _fest_ctx["calendar_state"],
+            _cal_scen,
+            is_adult_ahs=_fest_ctx["is_adult_ahs"],
+            discovered_omens=_fest_ctx["discovered_omens"],
+            discovered_villages=_fest_ctx["discovered_villages"],
+            spirit_realm_discovered=_fest_ctx["spirit_realm_discovered"],
+            contacts=_cal_contacts,
+            player_household_id=_fest_ctx["player_household_id"],
+            lang=_ui_lg_cal,
+            debug_reveal_all=bool(debug_reveal_all),
+            is_temporal_stasis=_cal_is_stasis,
+            year_plans=_year_plans_cache,
+        )
         session["calendar"] = build_calendar_hud_payload(
             _cal_date,
             is_temporal_stasis=_cal_is_stasis,
             realm_name=_cal_realm_name,
             arrival_toast=None,
+            active_festivals=_fest_ctx["festival_bundle"],
+            active_birthdays=_fest_ctx["active_birthdays"],
+            next_festival=_upcoming.get("next_festival"),
+            upcoming_7d_markers=_markers_7d,
+            has_occult_layer=bool((_fest_ctx["festival_bundle"] or {}).get("has_occult_layer")),
+        )
+        _disc_map_cal = get_festival_discounts_map()
+        _cal_active_fests = session["calendar"].get("active_festivals")
+        _active_disc_ids: list[str] = []
+        if isinstance(_cal_active_fests, list):
+            for _fev in _cal_active_fests:
+                if not isinstance(_fev, dict) or _fev.get("is_masked_omen"):
+                    continue
+                _fid_c = str(_fev.get("id") or "").strip()
+                if _fid_c:
+                    _active_disc_ids.append(_fid_c)
+                if _fid_c and _fid_c in _disc_map_cal and not _cal_is_stasis:
+                    _fmult = _disc_map_cal[_fid_c]
+                    _fev["festival_discount_multiplier"] = _fmult
+                    _fev["discount_pct"] = int(round((1.0 - _fmult) * 100))
+                    _fev["has_shop_discount"] = True
+        session["festival_discount_multiplier"] = get_festival_discount_multiplier(
+            _active_disc_ids,
+            is_stasis=_cal_is_stasis,
         )
         session["weather"] = build_weather_hud_payload(_cal_weather, _cal_date)
+        _eq_cal_enr = [
+            it
+            for it in (char_inv or ())
+            if isinstance(it, dict) and (it.get("equipped") or it.get("is_equipped"))
+        ]
+        _host_uid_s3 = int(session.get("host_user_id") or 0)
+        _cap_s3 = int(session.get("capacity") or 1)
+        _is_mp_s3 = _cap_s3 > 1 or str(session.get("mode") or "solo").strip().lower() != "solo"
+        _is_guest_mp = _is_mp_s3 and _host_uid_s3 > 0 and int(uid or 0) != _host_uid_s3
+        if _is_guest_mp or session.get("seasonal_mechanics_intensity"):
+            _sess_for_s3 = session
+        else:
+            _intens_hint = (
+                (user_settings or {}).get("seasonal_mechanics_intensity")
+                or "balanced"
+            )
+            _sess_for_s3 = {**session, "seasonal_mechanics_intensity": _intens_hint}
+        _s3_ctx = resolve_session_seasonal_mechanics_context(
+            sid_int,
+            _sess_for_s3,
+            user_id=uid,
+            present_npcs=session.get("current_npcs") or [],
+            is_indoor=_cal_indoor,
+            in_combat=in_combat,
+            lang=_ui_lg_cal,
+            current_day=_cal_day,
+            current_minute=_cal_min,
+            equipped_items=_eq_cal_enr,
+            inventory_items=char_inv,
+            physical_state=phys_st if isinstance(phys_st, dict) else {},
+            weather_payload=_cal_weather,
+            festival_ctx=_fest_ctx,
+            contacts=_cal_contacts,
+            nodes=_cal_nodes,
+            actor_char=char or {},
+        )
+        session["active_conditions"] = _s3_ctx["active_conditions"]
+        session["weather_comfort"] = {
+            **_s3_ctx["player_comfort"],
+            "intensity": _s3_ctx["intensity"],
+            "duo_umbrella": _s3_ctx["duo_umbrella"],
+        }
+        session["seasonal_mechanics_intensity"] = _s3_ctx["intensity"]
         _cal_wday_name = str(_cal_date.get("weekday_name") or session.get("day_name") or "Monday")
         _cal_wday_idx = int(_cal_date.get("weekday_index") or 0)
         session["day_name"] = _cal_wday_name

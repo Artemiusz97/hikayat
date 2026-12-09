@@ -564,6 +564,20 @@ async def resolve_debug_reveal_all(
     return await is_debug_operator(request)
 
 
+async def resolve_actor_debug_reveal_all(
+    request: Request | None,
+    user_id: int | None,
+    settings: Optional[Dict[str, Any]] = None,
+) -> bool:
+    """Return True only when the caller is a verified debug operator and `debug_reveal_all_info` is enabled."""
+    if not await is_debug_operator(request):
+        return False
+    eff_settings = settings
+    if eff_settings is None and user_id:
+        eff_settings = await adb(db.get_settings, int(user_id))
+    return bool(int((eff_settings or {}).get("debug_reveal_all_info") or 0))
+
+
 def _coerce_optional_int(value: Any) -> Optional[int]:
     if isinstance(value, bool) or value is None:
         return None

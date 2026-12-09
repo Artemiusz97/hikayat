@@ -500,6 +500,7 @@ def _history_text(
     current_location: str = "",
     active_quest_ids: list[str] | None = None,
     epistemic_matrix: dict | None = None,
+    session: dict | None = None,
 ) -> str:
     """Build the hierarchical RECENT HISTORY prompt block.
 
@@ -511,13 +512,14 @@ def _history_text(
     """
     from mechanics.system.memory.digest import RAW_HISTORY_LIMIT
     sections: list[str] = []
+    sess_row: dict | None = session if isinstance(session, dict) else None
 
     if session_id is not None and (present_npcs is None or not current_location):
-        sess_row = None
-        try:
-            sess_row = db.get_session_meta(int(session_id))
-        except Exception:
-            sess_row = None
+        if sess_row is None:
+            try:
+                sess_row = db.get_session_meta(int(session_id))
+            except Exception:
+                sess_row = None
         if isinstance(sess_row, dict):
             if present_npcs is None:
                 raw_curr = sess_row.get("current_npcs") or sess_row.get("npcs") or []
@@ -754,11 +756,30 @@ def _history_text(
                     desc = c.get("description", "")
                     tgt_str = f" → {tgt}" if tgt else ""
                     c_lines.append(f"• [{ctype}] {src}{tgt_str}: {desc}")
+                try:
+                    from mechanics.system.commitments_engine import format_commitment_calendar_cues
+
+                    _c_sess = (
+                        sess_row
+                        if isinstance(sess_row, dict)
+                        else (db.get_session_meta(int(session_id)) if session_id is not None else None)
+                    )
+                    _c_day = int((_c_sess or {}).get("current_day") or 1)
+                    _c_min = int(480 if (_c_sess or {}).get("current_minute") is None else (_c_sess or {}).get("current_minute"))
+                    _cal_cues = format_commitment_calendar_cues(int(session_id), active_commits, _c_day, _c_min)
+                    for _cc_line in _cal_cues:
+                        c_lines.append(f"• [CALENDAR NOTE]: {_cc_line}")
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception:
+                    pass
                 commits_body = "\n".join(c_lines)
                 if budget:
                     commits_body = budget.trim(commits_body, "commitments")
                 if commits_body:
                     sections.append("[ACTIVE COMMITMENTS & PROMISES]:\n" + commits_body)
+        except (NameError, UnboundLocalError, ImportError):
+            raise
         except Exception:
             pass
 

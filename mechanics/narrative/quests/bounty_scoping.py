@@ -12,6 +12,7 @@ from mechanics.narrative.scene.dossier_compiler import is_safe_sanctuary_locatio
 from .bounty_catalog import (
     ANOMALOUS_BOUNTY_ARCHETYPES,
     ANOMALOUS_FACTION_BOARD_ARCHETYPE_WEIGHTS,
+    resolve_bounty_archetype_key,
 )
 
 
@@ -321,9 +322,43 @@ def _build_anomalous_fallback_bounties(
         def_clean = default_loc.replace(" -> ", " ➔ ") if default_loc else ""
         cand_locs = [def_clean] if (def_clean and not is_safe_sanctuary_location(def_clean)) else ["Metropolitan Grid ➔ Civic Plaza"]
 
-    preferred_labels = ANOMALOUS_FACTION_BOARD_ARCHETYPE_WEIGHTS.get(
-        board_key, ANOMALOUS_FACTION_BOARD_ARCHETYPE_WEIGHTS["freelance_app"]
+    preferred_labels = list(
+        ANOMALOUS_FACTION_BOARD_ARCHETYPE_WEIGHTS.get(
+            board_key, ANOMALOUS_FACTION_BOARD_ARCHETYPE_WEIGHTS["freelance_app"]
+        )
     )
+    if session_id:
+        try:
+            from mechanics.system.calendar_context import resolve_session_festival_context
+            from mechanics.world.calendar import (
+                compute_bounty_seasonal_weight,
+                normalize_season_length,
+                resolve_current_weather,
+            )
+
+            sess_w_row = db.get_session_meta(int(session_id)) or db.get_session(int(session_id)) or {}
+            f_ctx_b = resolve_session_festival_context(int(session_id), session=sess_w_row, include_birthdays=False)
+            if not f_ctx_b.get("is_temporal_stasis"):
+                b_season = str((f_ctx_b.get("calendar_date") or {}).get("season") or "spring")
+                w_res_b = resolve_current_weather(
+                    int(session_id),
+                    int(sess_w_row.get("current_day") or 1),
+                    int(cur_min),
+                    season_length=normalize_season_length(sess_w_row.get("season_length")),
+                    calendar_state=sess_w_row.get("calendar_state") or sess_w_row.get("calendar_state_json"),
+                    scenario_key=scen_key,
+                )
+                b_weather = str(((w_res_b.get("active") if isinstance(w_res_b.get("active"), dict) else {}) or {}).get("archetype") or "clear")
+                preferred_labels.sort(
+                    key=lambda lbl_val: compute_bounty_seasonal_weight(
+                        resolve_bounty_archetype_key(lbl_val),
+                        season=b_season,
+                        weather_archetype=b_weather,
+                    ),
+                    reverse=True,
+                )
+        except Exception:
+            pass
     arch_by_label = {a["label"]: a for a in ANOMALOUS_BOUNTY_ARCHETYPES}
     wiretap_active = _should_wiretap_reveal_dossier(session_id, board_key)
 
@@ -422,11 +457,13 @@ def _build_anomalous_fallback_bounties(
 
 
 def _filter_general_bounties(rows: list[dict]) -> list[dict]:
-    """Excludes Faction HQ internal bounties from Freelance/General notice boards."""
+    """Excludes Faction HQ, Festival (`FEST-*`), and Seasonal Apex (`APEX-*`) bounties from the 3-slot general pool."""
     return [
         q for q in (rows or [])
-        if not str(q.get("quest_id") or "").startswith("FBNT-")
+        if not str(q.get("quest_id") or "").upper().startswith(("FBNT-", "FEST-", "APEX-"))
         and "faction:" not in str(q.get("quest_notes") or "")
+        and "festival_bounty:1" not in str(q.get("quest_notes") or "").lower()
+        and "apex_contract:1" not in str(q.get("quest_notes") or "").lower()
     ]
 
 

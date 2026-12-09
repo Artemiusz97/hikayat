@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 from content.data_paths import load_calendar_weather_catalog
 
 from .calendar_engine import resolve_calendar_date
+from .festival_engine import get_festival_weather_bias, has_active_landmark_festival
 from .constants import (
     DAYS_OF_WEEK,
     DAYS_OF_WEEK_SHORT,
@@ -22,6 +23,14 @@ from .constants import (
     normalize_season_length,
     parse_calendar_state,
 )
+
+_LANDMARK_EXTREME_DOWNGRADE: Dict[str, str] = {
+    "blizzard": "light_snow",
+    "heavy_snow": "light_snow",
+    "thunderstorm": "light_rain",
+    "heavy_rain": "light_rain",
+    "heatwave": "partly_cloudy",
+}
 
 _MULTIWORD_INDOOR_PHRASES: Tuple[str, ...] = (
     "ship bridge",
@@ -325,14 +334,28 @@ def _step_markov_archetype(
     season_priors: Mapping[str, Any],
     overlay_mults: Mapping[str, Any],
     transitions: Mapping[str, Any],
+    *,
+    period_bias: Optional[Mapping[str, Any]] = None,
 ) -> str:
     compat = transitions.get(prev_arch) or {}
+    pref_set = {
+        str(a).strip().lower()
+        for a in ((period_bias or {}).get("preferred") or ())
+        if str(a).strip()
+    }
+    bias_mult = float((period_bias or {}).get("weight_multiplier") or 1.0)
+    min_bias_w = float((period_bias or {}).get("min_base_weight") or 0.0)
+
     weights: List[float] = []
     for cand in WEATHER_ARCHETYPES:
         prior = float(season_priors.get(cand, 0.0) or 0.0)
         mult = float(overlay_mults.get(cand, 1.0) if cand in overlay_mults else 1.0)
         trans_w = float(compat.get(cand, 0.0) or 0.0)
-        weights.append(max(0.0, prior * mult * trans_w))
+        w = max(0.0, prior * mult * trans_w)
+        if cand in pref_set:
+            eff_prior = max(prior, 5.0)
+            w = max(w * bias_mult, min_bias_w * max(0.3, eff_prior / 10.0))
+        weights.append(w)
     if sum(weights) > 0.0:
         return _weighted_choice(rng, WEATHER_ARCHETYPES, weights)
     return _pick_initial_archetype(rng, season_priors, overlay_mults)
@@ -409,6 +432,7 @@ def generate_day_weather_periods(
     season: str,
     day_of_season: int,
     *,
+    season_length: int = DEFAULT_SEASON_LENGTH,
     scenario_key: str = "fantasy",
     realm_id: str = "",
 ) -> Dict[str, Dict[str, Any]]:
@@ -421,6 +445,7 @@ def generate_day_weather_periods(
     sid = int(session_id or 0)
     safe_year = max(1, int(year or 1))
     season_key = normalize_season_key(season)
+    slen = normalize_season_length(season_length)
     safe_dos = max(1, int(day_of_season or 1))
     overlay_profile = resolve_overlay_profile(scenario_key, realm_id=realm_id)
     show_temp_c = should_show_numeric_temp(scenario_key, realm_id=realm_id)
@@ -445,10 +470,36 @@ def generate_day_weather_periods(
     for d in range(start_d, safe_dos + 1):
         day_rng = random.Random(_blake2b_seed(sid, safe_year, season_key, d, overlay_profile))
         day_temp_jitter = day_rng.randint(-2, 2)
+        day_bias = (
+            {}
+            if overlay_profile == "spirit_realm"
+            else get_festival_weather_bias(safe_year, season_key, d, slen, scenario_key)
+        )
+        has_landmark = (
+            False
+            if overlay_profile == "spirit_realm"
+            else has_active_landmark_festival(safe_year, season_key, d, slen, scenario_key)
+        )
         prev_arch = prev_night
         chosen_by_period: Dict[str, str] = {}
         for period in WEATHER_PERIODS:
-            curr_arch = _step_markov_archetype(day_rng, prev_arch, season_priors, overlay_mults, transitions)
+            p_bias = day_bias.get(period)
+            curr_arch = _step_markov_archetype(
+                day_rng,
+                prev_arch,
+                season_priors,
+                overlay_mults,
+                transitions,
+                period_bias=p_bias,
+            )
+            if has_landmark and curr_arch in _LANDMARK_EXTREME_DOWNGRADE:
+                pref_arches = {
+                    str(a).strip().lower()
+                    for a in ((p_bias or {}).get("preferred") or ())
+                    if str(a).strip()
+                }
+                if curr_arch not in pref_arches and not (pref_arches & set(_LANDMARK_EXTREME_DOWNGRADE)):
+                    curr_arch = _LANDMARK_EXTREME_DOWNGRADE[curr_arch]
             chosen_by_period[period] = curr_arch
             prev_arch = curr_arch
         prev_night = chosen_by_period["night"]
@@ -539,6 +590,7 @@ def _build_forecast_7d(
             int(cdate["year"]),
             str(cdate["season"]),
             int(cdate["day_of_season"]),
+            season_length=season_length,
             scenario_key=scenario_key,
             realm_id=realm_id,
         )
@@ -599,6 +651,7 @@ def resolve_current_weather(
         int(cal_date["year"]),
         str(cal_date["season"]),
         int(cal_date["day_of_season"]),
+        season_length=slen,
         scenario_key=scenario_key,
         realm_id="",
     )
@@ -619,6 +672,7 @@ def resolve_current_weather(
             int(cal_date["year"]),
             str(cal_date["season"]),
             int(cal_date["day_of_season"]),
+            season_length=slen,
             scenario_key=scenario_key,
             realm_id=effective_realm,
         )
@@ -644,6 +698,7 @@ def resolve_current_weather(
                     int(cal_date["year"]),
                     str(cal_date["season"]),
                     int(cal_date["day_of_season"]),
+                    season_length=slen,
                     scenario_key=scenario_key,
                     realm_id=realm_id,
                 )
@@ -686,6 +741,7 @@ def resolve_current_weather(
             int(tmrw["year"]),
             str(tmrw["season"]),
             int(tmrw["day_of_season"]),
+            season_length=slen,
             scenario_key=scenario_key,
             realm_id=forecast_realm,
         )

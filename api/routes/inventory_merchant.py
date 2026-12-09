@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, HTTPException, Query, Request
 
 _PHONE_MERCHANT_TYPES = frozenset({"online_general", "online_delivery", "school_mart"})
@@ -11,6 +13,7 @@ from content import scenario_data
 from mechanics.combat import is_in_combat
 from mechanics.system.text_bounds import DISPLAY_TITLE_MAX_LEN, truncate_display_text
 from mechanics.economy.merchant import (
+    build_festival_stall_store_entry,
     generate_merchant_shop,
     generate_grounded_merchant_rumors,
     reveal_hidden_node_from_rumor,
@@ -25,6 +28,7 @@ from mechanics.economy.merchant import (
     stamp_discounted_purchase_metadata,
     validate_or_clear_faction_quartermaster,
 )
+from mechanics.economy.merchant.shop_generator import _resolve_shop_calendar_context
 from mechanics.economy.online_store import (
     SCHOOL_MART_STUDENT_DISCOUNT_PCT,
     STORE_MODE_ONLINE_GENERAL,
@@ -95,11 +99,34 @@ def _resolve_validated_request_merchant_type(
     req_clean = str(req_mtype or "").strip()
     if not req_clean or req_clean == fallback_mtype:
         return fallback_mtype
-    loc_stores = get_available_merchant_types_for_location(loc, scen_key=scen_key) or []
+    loc_stores = get_available_merchant_types_for_location(
+        loc,
+        scen_key=scen_key,
+        include_festival_stall=True,
+    ) or []
     allowed_loc_types = {str(s.get("type") or "").strip() for s in loc_stores if isinstance(s, dict) and s.get("type")}
     if req_clean in allowed_loc_types:
         return req_clean
     return fallback_mtype
+
+
+def _enforce_active_physical_merchant_type(
+    req_mtype: str | None,
+    merchant: dict,
+    loc: str,
+    scen_key: str,
+) -> str:
+    """Enforce that physical shop mutations match the currently loaded merchant stall."""
+    active_mtype = str(merchant.get("merchant_type") or "").strip()
+    if merchant.get("is_phone_shop") or active_mtype.lower() in _PHONE_MERCHANT_TYPES:
+        active_mtype = ""
+    req_clean = str(req_mtype or "").strip()
+    if req_clean and active_mtype and req_clean != active_mtype:
+        raise HTTPException(
+            status_code=409,
+            detail="Active merchant stall has changed. Please reload the shop.",
+        )
+    return _resolve_validated_request_merchant_type(req_mtype, merchant, loc, scen_key)
 
 
 def _validate_or_clear_faction_quartermaster(session_id: int, loc: str, merchant: dict) -> tuple[bool, dict]:
@@ -118,6 +145,39 @@ def _stock_item_qty(entry: dict) -> int:
         return int(raw_qty)
     except (TypeError, ValueError):
         return 0
+
+
+def _attach_shop_pricing_multipliers(
+    shop_ctx: dict[str, Any],
+    merchant: dict[str, Any] | None,
+    catalogue: dict[str, Any] | None = None,
+    *,
+    is_phone_shop: bool = False,
+) -> dict[str, Any]:
+    """Attach festival/clerk shop multipliers when prices are unbaked (v2 single-source-of-truth pricing)."""
+    cat_d = catalogue if isinstance(catalogue, dict) else {}
+    m_d = merchant if isinstance(merchant, dict) else {}
+    is_unbaked = bool(cat_d.get("unbaked_pricing")) if cat_d else bool(m_d.get("unbaked_pricing"))
+    if is_unbaked:
+        fest_raw = (
+            cat_d.get("festival_discount_multiplier")
+            if ("festival_discount_multiplier" in cat_d and cat_d.get("festival_discount_multiplier") is not None)
+            else m_d.get("festival_discount_multiplier")
+        )
+        fest_m = float(fest_raw if fest_raw is not None else 1.0)
+        clerk_raw = (
+            cat_d.get("friend_clerk_multiplier")
+            if ("friend_clerk_multiplier" in cat_d and cat_d.get("friend_clerk_multiplier") is not None)
+            else m_d.get("friend_clerk_multiplier")
+        )
+        clerk_m = 1.0 if is_phone_shop else float(clerk_raw if clerk_raw is not None else 1.0)
+        shop_ctx["festival_discount_multiplier"] = fest_m
+        shop_ctx["friend_clerk_multiplier"] = clerk_m
+        if fest_m < 1.0 and not shop_ctx.get("is_monastic_free_shop"):
+            shop_ctx["is_festival_discounted_shop"] = True
+        if clerk_m < 1.0 and not is_phone_shop:
+            shop_ctx["is_friend_discounted_shop"] = True
+    return shop_ctx
 
 
 def _annotate_stock_items(raw_stock: list[dict], shop_ctx: dict, discount_pct: int) -> list[dict]:
@@ -596,10 +656,12 @@ async def use_item(req: ItemUseRequest, request: Request = None):
         if eff_ttype == "player" and req.target_user_id is not None:
             if not lock_sid:
                 raise HTTPException(status_code=400, detail="Active session required to target another player.")
-            allowed_uids = set(await adb(db.get_session_participant_user_ids, lock_sid) or [])
-            if allowed_uids and int(req.target_user_id) not in allowed_uids:
-                raise HTTPException(status_code=403, detail="Target player is not in your session.")
-            eff_target_uid = int(req.target_user_id)
+            target_uid_int = int(req.target_user_id)
+            if target_uid_int != int(req.user_id):
+                allowed_uids = set(await adb(db.get_session_participant_user_ids, lock_sid) or [])
+                if not allowed_uids or target_uid_int not in allowed_uids:
+                    raise HTTPException(status_code=403, detail="Target player is not in your session.")
+            eff_target_uid = target_uid_int
 
         if (
             target_item.get("item_type") in ("Potion", "Food", "Drink", "Consumable")
@@ -643,7 +705,9 @@ async def _ensure_merchant_session_member(session_id: int, user_id: int, session
     if int(user_id) <= 0 or int(session_id) <= 0:
         raise HTTPException(status_code=400, detail="Invalid user_id or session_id.")
     allowed_uids = set(await adb(db.get_session_participant_user_ids, session_id) or [])
-    if allowed_uids and int(user_id) not in allowed_uids:
+    if not allowed_uids and isinstance(session, dict) and session.get("host_user_id"):
+        allowed_uids = {int(session["host_user_id"])}
+    if not allowed_uids or int(user_id) not in allowed_uids:
         raise HTTPException(status_code=403, detail="You are not an active participant of this session.")
 
 
@@ -706,6 +770,16 @@ async def get_merchant_shop(
     char = await _get_session_character(user_id, session_id)
     if not char:
         raise HTTPException(status_code=404, detail="Character not found")
+
+    m_set_uid = int(char.get("user_id") or user_id)
+    m_u_set = (await adb(db.get_settings, m_set_uid) or {}) if m_set_uid else {}
+    ui_lang = str(
+        (m_u_set or {}).get("ui_language")
+        or (m_u_set or {}).get("language")
+        or session.get("ui_language")
+        or session.get("language")
+        or "en"
+    )
 
     merchant = dict(session.get("merchant") or {})
     cur_day = int(session.get("current_day", 1) or 1)
@@ -791,6 +865,7 @@ async def get_merchant_shop(
             current_day=cur_day,
             current_minute=cur_min,
             turn_number=turn_no,
+            lang=ui_lang,
         )
         if not shop_avail.get("available") and not explicit_merchant_type:
             venue_avail = await adb(
@@ -803,6 +878,7 @@ async def get_merchant_shop(
                 current_day=cur_day,
                 current_minute=cur_min,
                 turn_number=turn_no,
+                lang=ui_lang,
             )
             if venue_avail.get("available"):
                 picked = await adb(
@@ -860,7 +936,22 @@ async def get_merchant_shop(
         and merchant.get("active_store_key")
         and store_key != merchant.get("active_store_key")
     )
-    catalogue, needs_restock = get_or_create_merchant_catalogue(merchant, store_key, cur_day, cur_min)
+    cal_sig_ctx = await adb(
+        _resolve_shop_calendar_context,
+        session,
+        scen_key,
+        [(dict(char), [])],
+        store_kind=(effective_store_mode if is_phone_shop else "merchant"),
+    )
+    fest_shop_sig = str((cal_sig_ctx or {}).get("festival_shop_sig") or "")
+    has_existing_catalogue = isinstance(merchant.get("catalogues"), dict) and store_key in merchant["catalogues"]
+    catalogue, needs_restock = get_or_create_merchant_catalogue(
+        merchant,
+        store_key,
+        cur_day,
+        cur_min,
+        festival_shop_sig=fest_shop_sig,
+    )
     if (
         is_phone_shop
         and effective_store_mode == STORE_MODE_ONLINE_GENERAL
@@ -872,7 +963,12 @@ async def get_merchant_shop(
         needs_restock = True
         merchant[stock_field] = []
 
-    if is_shop_open and needs_restock and (switched_store or moved_store or not merchant.get(stock_field)):
+    if is_shop_open and needs_restock and (
+        switched_store
+        or moved_store
+        or not merchant.get(stock_field)
+        or has_existing_catalogue
+    ):
         inv = await adb(db.get_inventory, user_id, char=char)
         party = [(dict(char), inv)]
         arch_meta = MERCHANT_ARCHETYPES.get(m_type, MERCHANT_ARCHETYPES.get("general_merchant", {}))
@@ -902,13 +998,25 @@ async def get_merchant_shop(
                 from mechanics.economy.online_store import build_phone_store_catalog
 
                 cur_meta_fb = scenario_data.get_scenario_currency(scen_key)
+                fb_nsfw = False if effective_store_mode == STORE_MODE_SCHOOL_MART else scenario_data.is_nsfw_scenario(scen_key)
                 shop_data = build_phone_store_catalog(
                     scen_key,
                     store_mode=effective_store_mode,
                     day=cur_day,
-                    is_nsfw=scenario_data.is_nsfw_scenario(scen_key),
+                    is_nsfw=fb_nsfw,
                     player_level=int(char.get("level", 1) or 1),
                     currency=cur_meta_fb.get("name", "Credits"),
+                    season=(cal_sig_ctx or {}).get("season"),
+                    active_festival_ids=(cal_sig_ctx or {}).get("active_festival_ids"),
+                    is_furry=(cal_sig_ctx or {}).get("is_furry"),
+                    lang=str((cal_sig_ctx or {}).get("lang") or "en"),
+                    shop_cache_bust_token=str((cal_sig_ctx or {}).get("shop_cache_bust_token") or ""),
+                    season_length=session.get("season_length"),
+                    calendar_state=(
+                        session.get("calendar_state")
+                        if isinstance(session.get("calendar_state"), dict)
+                        else session.get("calendar_state_json")
+                    ),
                 )
             else:
                 shop_data = {
@@ -919,8 +1027,16 @@ async def get_merchant_shop(
                     ],
                     "rumors": await adb(generate_grounded_merchant_rumors, session_id, scen_key),
                 }
-        catalogue = update_merchant_catalogue(merchant, store_key, shop_data, cur_day, cur_min)
+        catalogue = update_merchant_catalogue(
+            merchant,
+            store_key,
+            shop_data,
+            cur_day,
+            cur_min,
+            festival_shop_sig=fest_shop_sig,
+        )
         merchant[stock_field] = catalogue.get("stock", [])
+        merchant["festival_shop_sig"] = fest_shop_sig
         if not is_phone_shop:
             merchant["is_phone_shop"] = False
             merchant["merchant_type"] = m_type
@@ -930,27 +1046,47 @@ async def get_merchant_shop(
             merchant["rumors"] = catalogue.get("rumors", [])
             merchant["haggle_attempts"] = catalogue.get("haggle_attempts", 0)
             merchant["discount_pct"] = catalogue.get("discount_pct", 0)
+            merchant["is_festival_discounted_shop"] = bool(catalogue.get("is_festival_discounted_shop"))
+            merchant["festival_discount_multiplier"] = float(catalogue.get("festival_discount_multiplier") or 1.0)
+            merchant["is_friend_discounted_shop"] = bool(catalogue.get("is_friend_discounted_shop"))
+            merchant["friend_clerk_multiplier"] = float(catalogue.get("friend_clerk_multiplier") or 1.0)
+            merchant["unbaked_pricing"] = bool(catalogue.get("unbaked_pricing"))
             merchant["available"] = True
+            merchant["restock_day"] = cur_day
         await adb(db.save_merchant_state, session_id, merchant)
-    elif is_shop_open and catalogue and (
-        switched_store
-        or moved_store
-        or not merchant.get(stock_field)
-        or (not is_phone_shop and bool(merchant.get("is_phone_shop")))
-    ):
-        merchant[stock_field] = catalogue.get("stock", [])
-        if not is_phone_shop:
-            was_phone_flag = bool(merchant.get("is_phone_shop"))
-            merchant["is_phone_shop"] = False
-            merchant["merchant_type"] = m_type
-            merchant["in_person_only"] = bool((MERCHANT_ARCHETYPES.get(m_type) or {}).get("in_person_only"))
-            merchant["active_store_key"] = store_key
-            merchant["intro_narrative"] = catalogue.get("intro_narrative", "")
-            merchant["rumors"] = catalogue.get("rumors", [])
-            merchant["haggle_attempts"] = catalogue.get("haggle_attempts", merchant.get("haggle_attempts", 0))
-            merchant["discount_pct"] = catalogue.get("discount_pct", merchant.get("discount_pct", 0))
-            merchant["available"] = True
-            if switched_store or moved_store or was_phone_flag:
+    elif is_shop_open and catalogue:
+        needs_sync = (
+            switched_store
+            or moved_store
+            or not merchant.get(stock_field)
+            or (not is_phone_shop and bool(merchant.get("is_phone_shop")))
+        )
+        sig_dirty = str(merchant.get("festival_shop_sig") or "") != fest_shop_sig
+        was_phone_flag = False
+        if needs_sync:
+            merchant[stock_field] = catalogue.get("stock", [])
+            if not is_phone_shop:
+                was_phone_flag = bool(merchant.get("is_phone_shop"))
+                merchant["is_phone_shop"] = False
+                merchant["merchant_type"] = m_type
+                merchant["in_person_only"] = bool((MERCHANT_ARCHETYPES.get(m_type) or {}).get("in_person_only"))
+                merchant["active_store_key"] = store_key
+                merchant["intro_narrative"] = catalogue.get("intro_narrative", "")
+                merchant["rumors"] = catalogue.get("rumors", [])
+                merchant["haggle_attempts"] = catalogue.get("haggle_attempts", merchant.get("haggle_attempts", 0))
+                merchant["discount_pct"] = catalogue.get("discount_pct", merchant.get("discount_pct", 0))
+                merchant["is_festival_discounted_shop"] = bool(catalogue.get("is_festival_discounted_shop"))
+                merchant["festival_discount_multiplier"] = float(catalogue.get("festival_discount_multiplier") or 1.0)
+                merchant["is_friend_discounted_shop"] = bool(catalogue.get("is_friend_discounted_shop"))
+                merchant["friend_clerk_multiplier"] = float(catalogue.get("friend_clerk_multiplier") or 1.0)
+                merchant["unbaked_pricing"] = bool(catalogue.get("unbaked_pricing"))
+                merchant["available"] = True
+                merchant["restock_day"] = int(catalogue.get("restock_day") or cur_day)
+        if sig_dirty or needs_sync:
+            merchant["festival_shop_sig"] = fest_shop_sig
+            if not is_phone_shop and "restock_day" not in merchant:
+                merchant["restock_day"] = int(catalogue.get("restock_day") or cur_day)
+            if switched_store or moved_store or was_phone_flag or sig_dirty:
                 await adb(db.save_merchant_state, session_id, merchant)
 
     if is_phone_shop:
@@ -971,6 +1107,7 @@ async def get_merchant_shop(
         is_phone_shop,
         user_id,
     )
+    _attach_shop_pricing_multipliers(shop_ctx, merchant, catalogue, is_phone_shop=is_phone_shop)
     if not shop_ctx.get("allowed", True):
         raise HTTPException(status_code=403, detail=shop_ctx.get("access_denied_reason") or "Access denied to this faction store.")
     raw_stock = merchant.get(stock_field) or (catalogue.get("stock", []) if catalogue else [])
@@ -1052,6 +1189,10 @@ async def get_merchant_shop(
                     "emoji": arch.get("emoji", "🛍️"),
                     "description": arch.get("intro_template", "")
                 })
+        if "festival_stall" not in seen_types:
+            fs_entry = build_festival_stall_store_entry(loc)
+            if fs_entry is not None:
+                available_stores.append(fs_entry)
 
     raw_rumors = [] if is_phone_shop else (merchant.get("rumors") or [])
     normalized_rumors = []
@@ -1073,16 +1214,7 @@ async def get_merchant_shop(
     if is_phone_shop:
         from mechanics.phone import get_phone_branding
 
-        m_set_uid = int(char.get("user_id") or user_id)
-        m_u_set = (await adb(db.get_settings, m_set_uid) or {}) if m_set_uid else {}
-        m_ui_lang = str(
-            (m_u_set or {}).get("ui_language")
-            or (m_u_set or {}).get("language")
-            or session.get("ui_language")
-            or session.get("language")
-            or "en"
-        )
-        ph_brand = get_phone_branding(scen_key, session=session, is_student=is_student, language=m_ui_lang)
+        ph_brand = get_phone_branding(scen_key, session=session, is_student=is_student, language=ui_lang)
         if effective_store_mode == STORE_MODE_SCHOOL_MART:
             merchant_name = ph_brand.get("school_shop_app_name", "SchoolMart")
             merchant_desc = "Student co-op essentials with automatic -20% student discount."
@@ -1121,6 +1253,23 @@ async def get_merchant_shop(
     auction_active = "evt_spirit_midnight_curio_auction" in active_evt_keys
     lanterns_active = "evt_spirit_drifting_lanterns" in active_evt_keys
 
+    raw_cat_mult = (catalogue or {}).get("festival_discount_multiplier")
+    raw_ctx_mult = (cal_sig_ctx or {}).get("festival_discount_multiplier")
+    raw_merch_mult = None if is_phone_shop else merchant.get("festival_discount_multiplier")
+    eff_fest_disc_mult = 1.0
+    if not bool((cal_sig_ctx or {}).get("is_stasis")) and (is_phone_shop or is_shop_open):
+        cand_list = (raw_cat_mult, raw_ctx_mult)
+        if raw_cat_mult is None and raw_ctx_mult is None:
+            cand_list = (raw_merch_mult,)
+        for cand_m in cand_list:
+            try:
+                cand_val = float(cand_m if cand_m is not None else 1.0)
+            except (TypeError, ValueError):
+                cand_val = 1.0
+            if 0.0 < cand_val < 1.0:
+                eff_fest_disc_mult = cand_val
+                break
+
     return {
         "available": True if is_phone_shop else is_shop_open,
         "shop_closed_reason": "" if is_phone_shop else shop_closed_reason,
@@ -1148,6 +1297,9 @@ async def get_merchant_shop(
         "gold": char.get("gold", 0),
         "stock": stock,
         "inventory": stock,
+        "pinned_seasonal_items": [dict(x) for x in stock if isinstance(x, dict) and (x.get("festival_limited") or x.get("seasonal_tag"))],
+        "festival_shop_sig": fest_shop_sig,
+        "festival_discount_multiplier": eff_fest_disc_mult,
         "sellable_items": sellable,
         "rumors": normalized_rumors
     }
@@ -1190,7 +1342,7 @@ async def merchant_haggle(req: MerchantHaggleRequest, request: Request = None):
         if not is_phone and not is_qm_haggle:
             loc_str = session.get("current_location") or ""
             scen_str = session.get("scenario") or "fantasy"
-            val_mtype = _resolve_validated_request_merchant_type(req.merchant_type, merchant, loc_str, scen_str)
+            val_mtype = _enforce_active_physical_merchant_type(req.merchant_type, merchant, loc_str, scen_str)
             shop_avail = await adb(
                 evaluate_shop_staff_availability,
                 req.session_id,
@@ -1201,6 +1353,7 @@ async def merchant_haggle(req: MerchantHaggleRequest, request: Request = None):
                 current_day=session.get("current_day"),
                 current_minute=session.get("current_minute"),
                 turn_number=int(session.get("turn_count") or 0),
+                lang=str(session.get("ui_language") or session.get("language") or "en"),
             )
             if not shop_avail.get("available"):
                 raise HTTPException(
@@ -1243,6 +1396,12 @@ async def merchant_haggle(req: MerchantHaggleRequest, request: Request = None):
             bool(req.is_phone_shop),
             canonical_id,
         )
+        _haggle_cat = (
+            (merchant.get("catalogues") or {}).get(active_key)
+            if (not bool(req.is_phone_shop) and active_key and isinstance(merchant.get("catalogues"), dict))
+            else None
+        )
+        _attach_shop_pricing_multipliers(haggle_shop_ctx, merchant, _haggle_cat, is_phone_shop=bool(req.is_phone_shop))
         raw_haggle_stock = list(
             (merchant.get("phone_stock") if bool(req.is_phone_shop) else merchant.get("stock"))
             or (
@@ -1397,7 +1556,7 @@ async def _execute_merchant_buy_locked(req: MerchantBuyRequest, canonical_id: in
         if not bool(req.is_phone_shop) and not is_qm_buy:
             buy_loc = session.get("current_location") or ""
             buy_scen = session.get("scenario") or "fantasy"
-            val_buy_mtype = _resolve_validated_request_merchant_type(req.merchant_type, merchant, buy_loc, buy_scen)
+            val_buy_mtype = _enforce_active_physical_merchant_type(req.merchant_type, merchant, buy_loc, buy_scen)
             shop_avail = await adb(
                 evaluate_shop_staff_availability,
                 req.session_id,
@@ -1408,6 +1567,7 @@ async def _execute_merchant_buy_locked(req: MerchantBuyRequest, canonical_id: in
                 current_day=session.get("current_day"),
                 current_minute=session.get("current_minute"),
                 turn_number=int(session.get("turn_count") or 0),
+                lang=str(session.get("ui_language") or session.get("language") or "en"),
             )
             if not shop_avail.get("available"):
                 raise HTTPException(
@@ -1447,6 +1607,56 @@ async def _execute_merchant_buy_locked(req: MerchantBuyRequest, canonical_id: in
                 )
         else:
             stock_field = "stock"
+        buy_scen_key = str(session.get("scenario") or "fantasy")
+        catalogues_buy = merchant.get("catalogues")
+        buy_cat: dict | None = None
+        if isinstance(catalogues_buy, dict):
+            if req.is_phone_shop:
+                p_cat_key_buy = "phone_school_mart" if buy_store_mode == STORE_MODE_SCHOOL_MART else "phone_shop"
+                cand_cat = catalogues_buy.get(p_cat_key_buy)
+            else:
+                eff_cat_key_buy = merchant.get("active_store_key") or get_store_key(
+                    merchant,
+                    is_phone_shop=False,
+                    merchant_type=str(merchant.get("merchant_type") or ""),
+                    location=str(session.get("current_location") or ""),
+                )
+                cand_cat = catalogues_buy.get(eff_cat_key_buy) if eff_cat_key_buy else None
+            if isinstance(cand_cat, dict):
+                buy_cat = cand_cat
+
+        cal_sig_ctx = await adb(
+            _resolve_shop_calendar_context,
+            session,
+            buy_scen_key,
+            [(dict(char), [])],
+            store_kind=(buy_store_mode if req.is_phone_shop else "merchant"),
+        )
+        cur_fest_sig = str((cal_sig_ctx or {}).get("festival_shop_sig") or "")
+        if isinstance(buy_cat, dict) and int(buy_cat.get("restock_day", 1) or 0) <= 0:
+            raise HTTPException(
+                status_code=409,
+                detail="Shop inventory was refreshed. Please reload the shop before purchasing.",
+            )
+        if buy_cat is None and "restock_day" in merchant and int(merchant.get("restock_day") or 0) <= 0:
+            raise HTTPException(
+                status_code=409,
+                detail="Shop inventory was refreshed. Please reload the shop before purchasing.",
+            )
+        saved_sig = str(
+            (
+                buy_cat.get("festival_shop_sig")
+                if isinstance(buy_cat, dict)
+                else ("" if req.is_phone_shop else merchant.get("festival_shop_sig"))
+            )
+            or ""
+        )
+        if saved_sig and cur_fest_sig and saved_sig != cur_fest_sig:
+            raise HTTPException(
+                status_code=409,
+                detail="Seasonal shop inventory has expired. Please reload the shop before purchasing.",
+            )
+
         stock = list(merchant.get(stock_field) or [])
         target_idx = next(
             (
@@ -1462,9 +1672,41 @@ async def _execute_merchant_buy_locked(req: MerchantBuyRequest, canonical_id: in
             raise HTTPException(status_code=404, detail=f"Item '{req.item_name}' is not in stock")
 
         stock_item = dict(stock[target_idx])
+        stock_meta = stock_item.get("metadata") if isinstance(stock_item.get("metadata"), dict) else {}
+        if (stock_item.get("festival_limited") or stock_meta.get("festival_limited")) and (
+            (cal_sig_ctx or {}).get("is_stasis") or not (cal_sig_ctx or {}).get("active_festival_ids")
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="This festival-limited item is no longer available.",
+            )
+        eff_combat_buy = (
+            False
+            if (req.is_phone_shop and buy_store_mode == STORE_MODE_SCHOOL_MART)
+            else bool(scenario_data.is_combat_enabled(buy_scen_key))
+        )
+        eff_nsfw_buy = (
+            False
+            if (req.is_phone_shop and buy_store_mode == STORE_MODE_SCHOOL_MART)
+            else bool(scenario_data.is_nsfw_scenario(buy_scen_key))
+        )
+        eff_furry_buy = bool(scenario_data.has_tag(buy_scen_key, "furry"))
+        if (stock_item.get("combat_only") or stock_meta.get("combat_only")) and not eff_combat_buy:
+            raise HTTPException(status_code=403, detail="Combat gear is not available in this scenario or store.")
+        if (stock_item.get("requires_nsfw") or stock_meta.get("requires_nsfw")) and not eff_nsfw_buy:
+            raise HTTPException(status_code=403, detail="This item is not enabled for the current scenario or store.")
+        if (stock_item.get("requires_furry") or stock_meta.get("requires_furry")) and not eff_furry_buy:
+            raise HTTPException(status_code=403, detail="This item is not available for the current scenario.")
+        if (stock_item.get("requires_spirit_bazaar") or stock_meta.get("requires_spirit_bazaar")) and (
+            req.is_phone_shop or not (cal_sig_ctx or {}).get("include_spirit_bazaar")
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="Spirit Bazaar wares are only available in person during the Dusk Confluence Bazaar.",
+            )
         if req.is_phone_shop and (
-            (stock_item.get("metadata") or {}).get("in_person_only")
-            or (stock_item.get("metadata") or {}).get("folklore_village")
+            stock_meta.get("in_person_only")
+            or stock_meta.get("folklore_village")
         ):
             raise HTTPException(
                 status_code=403,
@@ -1484,6 +1726,7 @@ async def _execute_merchant_buy_locked(req: MerchantBuyRequest, canonical_id: in
             bool(req.is_phone_shop),
             canonical_id,
         )
+        _attach_shop_pricing_multipliers(shop_ctx, merchant, buy_cat, is_phone_shop=bool(req.is_phone_shop))
         if not shop_ctx.get("allowed", True):
             raise HTTPException(status_code=403, detail=shop_ctx.get("access_denied_reason") or "Access denied to this faction store.")
         if shop_ctx.get("shrine_daily_exhausted"):
@@ -1502,21 +1745,38 @@ async def _execute_merchant_buy_locked(req: MerchantBuyRequest, canonical_id: in
 
         slot_cost = int(stock_item.get("slot_cost", 1) or 1)
 
-        # Embed anti-exploit resale metadata (universal across anomalous shops + SchoolMart + all discount/grant shops)
+        # Embed anti-exploit resale metadata (universal across anomalous shops, SchoolMart, festival/seasonal & mystery items)
         item_eff = str(stock_item.get("effect") or stock_item.get("description", ""))
         is_anom_purchase = scenario_data.is_anomalous_incursions_scenario(session.get("scenario", ""))
+        stock_name_low = str(stock_item.get("name") or "").strip().lower()
+        is_seasonal_or_mystery = bool(
+            stock_item.get("festival_limited")
+            or stock_item.get("seasonal_tag")
+            or stock_item.get("mystery_kind")
+            or any(k in stock_name_low for k in ("angpao", "renewal egg"))
+        )
+
         if (
             is_anom_purchase
             or buy_store_mode == STORE_MODE_SCHOOL_MART
+            or int(discount_pct or 0) > 0
+            or is_seasonal_or_mystery
             or shop_ctx.get("is_monastic_free_shop")
             or shop_ctx.get("is_public_discounted_shop")
             or shop_ctx.get("is_event_discounted_shop")
             or shop_ctx.get("is_cult_discounted_shop")
+            or shop_ctx.get("is_festival_discounted_shop")
+            or bool(merchant.get("is_festival_discounted_shop"))
+            or float(merchant.get("festival_discount_multiplier") or 1.0) < 1.0
+            or bool(merchant.get("is_friend_discounted_shop"))
+            or bool((buy_cat or {}).get("is_festival_discounted_shop"))
+            or float((buy_cat or {}).get("festival_discount_multiplier") or 1.0) < 1.0
+            or bool((buy_cat or {}).get("is_friend_discounted_shop"))
         ):
             item_eff = stamp_discounted_purchase_metadata(
                 item_eff,
                 price,
-                shrine_sacred_grant=bool(shop_ctx.get("is_monastic_free_shop")),
+                shrine_sacred_grant=bool(shop_ctx.get("is_monastic_free_shop") and price == 0),
                 public_requisition_item=bool(shop_ctx.get("is_public_discounted_shop")),
             )
 
@@ -1655,7 +1915,7 @@ async def _execute_merchant_sell_locked(req: MerchantSellRequest, canonical_id: 
         if not is_phone and not is_qm_haggle:
             sell_loc = session.get("current_location") or ""
             sell_scen = session.get("scenario") or "fantasy"
-            val_sell_mtype = _resolve_validated_request_merchant_type(req.merchant_type, merchant, sell_loc, sell_scen)
+            val_sell_mtype = _enforce_active_physical_merchant_type(req.merchant_type, merchant, sell_loc, sell_scen)
             shop_avail = await adb(
                 evaluate_shop_staff_availability,
                 req.session_id,
@@ -1666,6 +1926,7 @@ async def _execute_merchant_sell_locked(req: MerchantSellRequest, canonical_id: 
                 current_day=session.get("current_day"),
                 current_minute=session.get("current_minute"),
                 turn_number=int(session.get("turn_count") or 0),
+                lang=str(session.get("ui_language") or session.get("language") or "en"),
             )
             if not shop_avail.get("available"):
                 raise HTTPException(

@@ -672,6 +672,87 @@ def deal_social_deck_seeds(
                     })
                     break
 
+    # 3d. Contextual SFW Calendar / Festival / Weather / Birthday Social Card (<= 1 card)
+    try:
+        from mechanics.system.calendar_context import resolve_session_festival_context
+        from mechanics.world.calendar import normalize_season_length, resolve_current_weather
+        from mechanics.social.conversation.locales import get_seasonal_social_deck_cue
+
+        _deck_lang = str(session.get("narration_language") or session.get("language") or "en")
+        _deck_fctx = resolve_session_festival_context(sid, session, current_day=cur_day, include_birthdays=True, lang=_deck_lang)
+        if not _deck_fctx.get("is_temporal_stasis"):
+            _cal_partner = clean_partners[rot_hash % len(clean_partners)]
+            _cal_p_canon = db.canon_social_npc_id(_cal_partner)
+            _cal_p_score = int((contacts_by_canon.get(_cal_p_canon) or {}).get("relationship_score") or 0)
+            _bday_hit = ""
+            for _bd in _deck_fctx.get("active_birthdays") or ():
+                if isinstance(_bd, dict):
+                    _bn = str(_bd.get("name") or _bd.get("npc_key") or "").strip()
+                    _bk = db.canon_social_npc_id(_bd.get("canon_npc_key") or _bd.get("npc_key") or _bn)
+                    if _bn and (_bk == _cal_p_canon or _bn.lower() == _cal_partner.lower()):
+                        _bday_hit = _bn
+                        break
+            _fest_titles = [
+                str(_ev.get("title") or "").strip()
+                for _ev in ((_deck_fctx.get("festival_bundle") or {}).get("landmarks") or ())
+                if isinstance(_ev, dict) and not _ev.get("is_masked_omen") and str(_ev.get("title") or "").strip()
+            ]
+            _deck_w = resolve_current_weather(
+                sid,
+                cur_day,
+                cur_min,
+                season_length=normalize_season_length(session.get("season_length")),
+                calendar_state=session.get("calendar_state") or session.get("calendar_state_json"),
+                scenario_key=scen_key,
+            )
+            _deck_arch = str(((_deck_w.get("active") if isinstance(_deck_w.get("active"), dict) else {}) or {}).get("archetype") or "clear").lower()
+            _cal_kind = ""
+            _cal_tid = ""
+            _cal_cue = ""
+            if _bday_hit:
+                _cal_kind = "birthday"
+                _cal_tid = f"friendly_situational:calendar_bday_{cur_day}"
+                _cal_cue = get_seasonal_social_deck_cue("birthday", _cal_partner, lang=_deck_lang)
+            elif _fest_titles:
+                _cal_kind = "festival"
+                _cal_tid = f"friendly_situational:calendar_fest_{cur_day}"
+                _cal_cue = get_seasonal_social_deck_cue("festival", _cal_partner, festival_title=_fest_titles[0], lang=_deck_lang)
+            elif _deck_arch in ("blizzard", "thunderstorm", "heavy_rain", "heavy_snow", "heatwave"):
+                _cal_kind = "weather"
+                _cal_tid = f"friendly_situational:calendar_weather_{_deck_arch}"
+                _cal_cue = get_seasonal_social_deck_cue("weather", _cal_partner, lang=_deck_lang)
+
+            if _cal_kind and (
+                not sid
+                or pacing.is_topic_available(
+                    sid,
+                    char_id,
+                    _cal_partner,
+                    _cal_tid,
+                    category="friendly_situational",
+                    current_day=cur_day,
+                    current_minute=cur_min,
+                    venue_leaf=venue_leaf,
+                    relationship_score=_cal_p_score,
+                    preloaded_states=topics_by_canon.get(_cal_p_canon),
+                )
+            ):
+                _cal_dc_mod = _compute_npc_dc_modifiers(contacts_by_canon.get(_cal_p_canon), composure_by_canon.get(_cal_p_canon), "friendly_situational")
+                seed_pool.append({
+                    "topic_id": _cal_tid,
+                    "category": "friendly_situational",
+                    "subkind": f"calendar_{_cal_kind}",
+                    "stat": "CHA",
+                    "dc": _clamp_dc(4 + _cal_dc_mod),
+                    "target_npc": _cal_partner,
+                    "is_direct_reply": False,
+                    "prompt_cue": _cal_cue,
+                })
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        pass
+
     # 4. Build candidates across the 6 Sims-style categories, round-robin across present partners
     for cat_idx, cat_def in enumerate(CATEGORY_TEMPLATES):
         cat_name = str(cat_def["category"])

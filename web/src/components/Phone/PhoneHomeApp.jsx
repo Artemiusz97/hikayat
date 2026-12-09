@@ -1,8 +1,11 @@
+import { useTranslation } from 'react-i18next';
 import { Camera, MessageSquare, ShieldAlert, Sparkles } from 'lucide-react';
 import {
   formatSeasonDate,
   formatWeatherLabel,
+  getFestivalBadgeMeta,
   getWeatherIconMeta,
+  resolveTodayCalendarHighlights,
 } from '../../utils/calendarFormat';
 
 const DOCK_APP_IDS = ['dms', 'photos', 'feed', 'settings'];
@@ -24,9 +27,41 @@ const PhoneHomeApp = ({
   uiStyle = 'classic',
   t,
 }) => {
+  const { i18n } = useTranslation();
   const isGlass = uiStyle === 'glass';
   const dockApps = DOCK_APP_IDS.map((id) => apps.find((a) => a.id === id)).filter(Boolean);
   const gridApps = apps.filter((a) => !DOCK_APP_IDS.includes(a.id));
+  const uiLang =
+    i18n?.resolvedLanguage || i18n?.language || session?.ui_language || session?.language || 'en';
+  const {
+    activeFestivals: todayFestivals,
+    activeBirthdays: todayBirthdays,
+    hasHighlight: hasCalendarHighlight,
+    festivalTitleJoined,
+    birthdayNamesJoined,
+  } = resolveTodayCalendarHighlights(session, { lang: uiLang, t });
+  const hasPlannerApp = apps.some((a) => a.id === 'planner');
+  const highlightMeta =
+    todayFestivals.length > 0
+      ? getFestivalBadgeMeta(todayFestivals[0])
+      : getFestivalBadgeMeta({ kind: 'birthday' });
+  const HighlightIcon = highlightMeta.Icon;
+  const highlightTitle =
+    todayFestivals.length > 0
+      ? festivalTitleJoined
+      : t('phone.home.birthday_highlight_title', {
+          names: birthdayNamesJoined,
+          defaultValue: `Birthday: ${birthdayNamesJoined}`,
+        });
+  const highlightSub =
+    todayFestivals.length > 0 && todayBirthdays.length > 0
+      ? t('phone.home.birthday_highlight_title', {
+          names: birthdayNamesJoined,
+          defaultValue: `Birthday: ${birthdayNamesJoined}`,
+        })
+      : todayFestivals.length > 0
+        ? t('phone.home.festival_active_sub', "Today's seasonal celebration")
+        : t('phone.home.birthday_highlight_sub', 'Warm wishes are fondly remembered today');
 
   // Build up to 2 compact notification cards so rendezvous, bounties, and new media don't hide each other
   const notifications = [];
@@ -133,6 +168,53 @@ const PhoneHomeApp = ({
         </span>
       </div>
 
+      {/* Today's Festival / NPC Birthday Highlight */}
+      {hasCalendarHighlight && (
+        <div
+          data-testid="phone-home-calendar-highlight"
+          className={`rounded-2xl px-2.5 py-2 flex items-center justify-between gap-2 shadow-lg border shrink-0 ${
+            isGlass
+              ? 'hk-phone-chrome'
+              : 'hk-phone-notif-classic backdrop-blur-md border'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <div
+              className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${highlightMeta.badgeClass}`}
+            >
+              <HighlightIcon size={13} className={highlightMeta.colorClass} aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <p
+                title={highlightTitle}
+                className={`text-[11px] font-bold leading-snug ${
+                  isGlass ? 'text-gray-100' : 'hk-phone-home-text'
+                }`}
+              >
+                {highlightTitle}
+              </p>
+              <p
+                title={highlightSub}
+                className={`text-[10px] leading-snug ${
+                  isGlass ? 'text-gray-400' : 'hk-phone-home-subtext'
+                }`}
+              >
+                {highlightSub}
+              </p>
+            </div>
+          </div>
+          {hasPlannerApp && (
+            <button
+              type="button"
+              onClick={() => onSelectApp('planner')}
+              className={`px-2.5 py-1 rounded-full text-[10px] font-bold shrink-0 transition-colors border cursor-pointer ${highlightMeta.pillClass}`}
+            >
+              {t('phone.home.open', 'Open')}
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Compact Notification Stack (max 2 cards) */}
       {visibleNotifications.length > 0 && (
         <div className="space-y-1.5 shrink-0">
@@ -205,9 +287,9 @@ const PhoneHomeApp = ({
                 className="flex flex-col items-center group cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/80 rounded-2xl transition-transform duration-150 active:scale-95"
               >
                 <div
-                  className={`w-14 h-14 rounded-2xl bg-gradient-to-br ${app.gradient} flex items-center justify-center shadow-lg shadow-black/50 group-hover:shadow-pink-500/25 group-hover:scale-105 transition-all relative border border-white/25`}
+                  className={`w-14 h-14 rounded-2xl bg-gradient-to-br ${app.gradient || 'from-slate-600 to-slate-700'} flex items-center justify-center shadow-lg shadow-black/50 group-hover:shadow-pink-500/25 group-hover:scale-105 transition-all relative border border-white/25`}
                 >
-                  <Icon size={25} className="drop-shadow-md hk-phone-icon-glyph" />
+                  {Icon && <Icon size={25} className="drop-shadow-md hk-phone-icon-glyph" />}
                   {hasVisibleBadge(app.badge) && (
                     <span
                       className={`absolute -top-1.5 -right-1.5 min-w-5 h-5 px-1 rounded-full ${app.badgeColor} hk-phone-icon-glyph text-[10px] font-bold tabular-nums flex items-center justify-center border-2 border-white/80 shadow-md`}
@@ -244,9 +326,9 @@ const PhoneHomeApp = ({
                   className="flex flex-col items-center group cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/80 rounded-2xl transition-transform duration-150 active:scale-95"
                 >
                   <div
-                    className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${app.gradient} flex items-center justify-center shadow-md shadow-black/45 group-hover:scale-105 transition-all relative border border-white/25`}
+                    className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${app.gradient || 'from-slate-600 to-slate-700'} flex items-center justify-center shadow-md shadow-black/45 group-hover:scale-105 transition-all relative border border-white/25`}
                   >
-                    <Icon size={22} className="drop-shadow-md hk-phone-icon-glyph" />
+                    {Icon && <Icon size={22} className="drop-shadow-md hk-phone-icon-glyph" />}
                     {hasVisibleBadge(app.badge) && (
                       <span
                         className={`absolute -top-1.5 -right-1.5 min-w-4 h-4 px-1 rounded-full ${app.badgeColor} hk-phone-icon-glyph text-[9px] font-bold tabular-nums flex items-center justify-center border border-white/80 shadow`}
@@ -256,7 +338,7 @@ const PhoneHomeApp = ({
                     )}
                   </div>
                   <span
-                    className={`text-[9.5px] font-semibold mt-1 text-center truncate max-w-[68px] ${
+                    className={`text-[9.5px] font-semibold mt-1 text-center leading-tight break-words max-w-[72px] ${
                       isGlass ? 'text-gray-100' : 'hk-phone-home-text'
                     }`}
                   >

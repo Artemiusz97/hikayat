@@ -19,6 +19,7 @@ LLM_MODEL — no special setup required.
 import asyncio
 import logging
 import re
+from typing import Any, Mapping, Optional
 
 log = logging.getLogger("hikayat.memory.digest")
 
@@ -294,6 +295,89 @@ def format_digest_bullets_and_commitments(result: dict) -> tuple[list[str], list
     return bullets, commitments
 
 
+def _resolve_digest_calendar_meta(
+    session_id: int,
+    session: Optional[Mapping[str, Any]] = None,
+) -> dict[str, Any]:
+    """Resolve realm-aware date tag (`[Y1 Spring D7]`, `[Timeless Realm]`, `[Spirit Realm]`) and calendar milestones."""
+    out: dict[str, Any] = {"date_tag": "", "milestones": [], "is_stasis": False, "is_spirit": False}
+    try:
+        from mechanics.system.calendar_context import _detect_session_stasis, resolve_session_festival_context
+        from mechanics.world.calendar import SPIRIT_REALM_ID
+        from mechanics.world.locations.realms import get_node_realm_id, get_realm_time_scale
+
+        sess = dict(session or {})
+        curr_nid = str(sess.get("current_node_id") or "").strip()
+        active_rid = str(sess.get("active_realm_id") or "").strip()
+        rh_rid = str((sess.get("realm_hud") or {}).get("realm_id") or "").strip() if isinstance(sess.get("realm_hud"), Mapping) else ""
+        realm_scale = 1.0
+        node_rid = ""
+        if session_id and curr_nid:
+            try:
+                realm_scale = float(get_realm_time_scale(int(session_id), curr_nid))
+                node_rid = str(get_node_realm_id(int(session_id), curr_nid) or "").strip()
+            except Exception:
+                realm_scale = 1.0
+                node_rid = ""
+
+        is_spirit = bool(
+            SPIRIT_REALM_ID in (active_rid, rh_rid, node_rid)
+            or (0.0 < realm_scale < 1.0)
+        )
+        is_stasis = bool(
+            (not is_spirit)
+            and (_detect_session_stasis(sess) or realm_scale <= 0.0)
+        )
+        if is_stasis:
+            out["date_tag"] = "[Timeless Realm]"
+            out["is_stasis"] = True
+            return out
+        if is_spirit:
+            out["date_tag"] = "[Spirit Realm]"
+            out["is_spirit"] = True
+            return out
+
+        f_ctx = resolve_session_festival_context(
+            int(session_id or 0),
+            sess,
+            include_birthdays=True,
+        )
+        if f_ctx.get("is_temporal_stasis"):
+            out["date_tag"] = "[Timeless Realm]"
+            out["is_stasis"] = True
+            return out
+
+        cal_date = f_ctx.get("calendar_date") or {}
+        year_n = max(1, int(cal_date.get("year") or 1))
+        season_s = str(cal_date.get("season") or "spring").strip().lower()
+        dos_n = max(1, int(cal_date.get("day_of_season") or 1))
+        date_tag = f"[Y{year_n} {season_s.title()} D{dos_n}]"
+        out["date_tag"] = date_tag
+
+        milestones: list[str] = []
+        if dos_n == 1:
+            milestones.append(f"{season_s.title()} began")
+        bundle = f_ctx.get("festival_bundle") or {}
+        for ev in bundle.get("landmarks") or ():
+            if isinstance(ev, Mapping) and not ev.get("is_masked_omen") and ev.get("title"):
+                t = str(ev["title"]).strip()
+                if t and t not in milestones:
+                    milestones.append(t)
+        for bday in f_ctx.get("active_birthdays") or ():
+            if isinstance(bday, Mapping):
+                bn = str(bday.get("name") or bday.get("npc_key") or "").strip()
+                if bn:
+                    b_note = f"{bn}'s birthday"
+                    if b_note not in milestones:
+                        milestones.append(b_note)
+        out["milestones"] = milestones
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        pass
+    return out
+
+
 async def generate_arc_digest(
     session_id: int,
     raw_turns: list,
@@ -309,10 +393,17 @@ async def generate_arc_digest(
     if not raw_turns:
         return [], []
 
+    import db as _db
+    sess_row: dict = {}
+    if session_id:
+        try:
+            sess_row = await _db.adb(_db.get_session, session_id) or {}
+        except Exception:
+            sess_row = {}
+
     if use_deterministic:
         result = build_deterministic_arc_digest(raw_turns)
     else:
-        import db as _db_dig
         import llm_client  # lazy import to avoid circular deps at module load time
         from game_engine.prompts.prompt_layout import build_side_channel_language_directive
 
@@ -322,7 +413,6 @@ async def generate_arc_digest(
             f"Extract key_events, commitments, mechanical_summary, and active_hooks as JSON."
         )
         try:
-            sess_row = await _db_dig.adb(_db_dig.get_session, session_id) or {}
             _dig_dir = build_side_channel_language_directive(
                 sess_row,
                 text_fields=("key_events", "commitments[].description", "mechanical_summary", "active_hooks"),
@@ -358,7 +448,21 @@ async def generate_arc_digest(
 
     bullets, commitments = format_digest_bullets_and_commitments(result)
 
-    import db as _db
+    cal_meta = _resolve_digest_calendar_meta(int(session_id or 0), sess_row)
+    date_tag = str(cal_meta.get("date_tag") or "").strip()
+    if bullets and date_tag:
+        stamped_bullets: list[str] = []
+        for b in bullets:
+            if b.startswith(("[RESOURCE]", "[HOOK]", "[CALENDAR]", "[Y", "[Timeless Realm]", "[Spirit Realm]")):
+                stamped_bullets.append(b)
+            else:
+                stamped_bullets.append(f"{date_tag} {b}")
+        bullets = stamped_bullets
+    cal_milestones = list(cal_meta.get("milestones") or ())
+    if cal_milestones and date_tag and not cal_meta.get("is_stasis") and not cal_meta.get("is_spirit"):
+        milestone_bullet = f"[CALENDAR] {date_tag} {'; '.join(cal_milestones[:2])}"
+        if milestone_bullet not in bullets:
+            bullets.append(milestone_bullet)
 
     if bullets:
         try:

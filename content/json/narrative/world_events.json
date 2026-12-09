@@ -34,40 +34,6 @@
     }
   },
   {
-    "template_key": "fantasy_harvest_jubilee",
-    "genre_families": ["fantasy", "isekai"],
-    "entity_type": "macro_event",
-    "event_subtype": "festival",
-    "is_nsfw": 0,
-    "escalation_chance": 0.0,
-    "default_duration_minutes": 7200,
-    "modifiers": {"dc_modifiers": {"CHA": -1}, "price_multiplier": 0.8, "arousal_multiplier": 1.15, "crowd_density": "high"},
-    "locales": {
-      "en": {"title": "Suncrest Harvest Jubilee", "description": "Garlands of golden wheat drape {zone} as traveling bards and {faction} brewers pour spiced cider around {venue}.", "bounty_title": "Jubilee Peacekeeping", "bounty_objective": "Keep cutpurses and rowdy duelists from spoiling the festivities at {venue}."},
-      "pl": {"title": "Święto Złotych Żniw w {zone}", "description": "Girlandy pszenicy zdobią {zone}, a wędrowni bardowie i piwowarzy {faction} rozlewają cydr wokół {venue}.", "bounty_title": "Straż Festiwalowa", "bounty_objective": "Powstrzymaj kieszonkowców i zawadiaków podczas zabawy w {venue}."},
-      "ms": {"title": "Jubli Menuai Suria di {zone}", "description": "Kalungan gandum keemasan menghiasi {zone} ketika penyair jalanan dan pembuat minuman {faction} memeriahkan {venue}.", "bounty_title": "Kawal Keamanan Jubli", "bounty_objective": "Halang penyeluk saku daripada mengganggu keramaian di {venue}."},
-      "zh": {"title": "{zone}金穗丰收庆典", "description": "金色麦穗花环装点着{zone}，游吟诗人与{faction}酿酒师在{venue}外畅饮欢歌。", "bounty_title": "庆典治安巡护", "bounty_objective": "防范扒手与闹事决斗者搅乱{venue}的庆典。"},
-      "de": {"title": "Sonnenkamm-Erntefest in {zone}", "description": "Goldene Weizengirlanden schmücken {zone}, während Barden und Brauer von {faction} rund um {venue} Würzwein ausschenken.", "bounty_title": "Festtagswache", "bounty_objective": "Halte Taschendiebe und Raufbolde von den Feierlichkeiten in {venue} fern."}
-    }
-  },
-  {
-    "template_key": "fantasy_lantern_vigil",
-    "genre_families": ["fantasy", "dark_fantasy", "isekai"],
-    "entity_type": "macro_event",
-    "event_subtype": "festival",
-    "is_nsfw": 0,
-    "escalation_chance": 0.0,
-    "default_duration_minutes": 5760,
-    "modifiers": {"dc_modifiers": {"AGI": -1}, "price_multiplier": 0.85, "crowd_density": "high"},
-    "locales": {
-      "en": {"title": "Night of a Thousand Lanterns", "description": "Floating paper flames drift above {zone} in remembrance of fallen heroes while {faction} hosts open banquets near {venue}.", "bounty_title": "Escort the Relic Procession", "bounty_objective": "Guard the ceremonial lantern shrine on its march through {zone}."},
-      "pl": {"title": "Noc Tysiąca Lampionów", "description": "Latające lampiony unoszą się nad {zone} ku pamięci poległych, a {faction} wydaje ucztę przy {venue}.", "bounty_title": "Eskorta Procesji", "bounty_objective": "Chroń ceremonialny relikwiarz podczas przemarszu przez {zone}."},
-      "ms": {"title": "Malam Seribu Lentera", "description": "Ribuan lentera terapung di langit {zone} memperingati wira gugur sementara {faction} membuka jamuan di {venue}.", "bounty_title": "Iringi Perarakan Relik", "bounty_objective": "Kawal keselamatan perarakan suci merentasi {zone}."},
-      "zh": {"title": "{zone}千灯祈愿夜", "description": "万千纸灯升入{zone}夜空缅怀先烈，{faction}在{venue}旁设下流水席。", "bounty_title": "护卫圣物巡游", "bounty_objective": "守护祭典灯龛安全穿行{zone}街道。"},
-      "de": {"title": "Nacht der Tausend Laternen", "description": "Schwebende Papierlaternen erhellen {zone} zum Gedenken an gefallene Helden, während {faction} nahe {venue} Tafeln aufstellt.", "bounty_title": "Reliquienprozession schützen", "bounty_objective": "Bewache den zeremoniellen Laternenschrein auf seinem Zug durch {zone}."}
-    }
-  },
-  {
     "template_key": "fantasy_smuggled_grimoire",
     "genre_families": ["fantasy", "dark_fantasy", "isekai"],
     "entity_type": "rumor",
@@ -170,31 +136,14 @@
     }
   },
   {
-    "template_key": "modern_cultural_fair",
-    "genre_families": ["modern_school", "slice_of_life"],
-    "entity_type": "macro_event",
-    "event_subtype": "festival",
-    "is_nsfw": 0,
-    "escalation_chance": 0.0,
-    "default_duration_minutes": 7200,
-    "modifiers": {"dc_modifiers": {"CHA": -2}, "price_multiplier": 0.85, "arousal_multiplier": 1.15, "crowd_density": "high"},
-    "locales": {
-      "en": {"title": "Autumn Lantern & Culture Fair", "description": "Food stalls, acoustic stages, and {faction} showcase booths transform {zone} and {venue} into a bustling celebration.", "bounty_title": "Save the Headliner Stage", "bounty_objective": "Track down the missing soundboard cable for the showcase at {venue}."},
-      "pl": {"title": "Jesienny Festiwal Kultury w {zone}", "description": "Stoiska z jedzeniem, sceny muzyczne i pokazy {faction} zmieniają {zone} oraz {venue} w tętniące życiem święto.", "bounty_title": "Uratuj Scenę Główną", "bounty_objective": "Odnajdź zaginiony sprzęt nagłośnieniowy przed występem w {venue}."},
-      "ms": {"title": "Karnival Budaya Musim Luruh", "description": "Gerai makanan, pentas akustik dan pameran {faction} mengubah {zone} serta {venue} menjadi pesta meriah.", "bounty_title": "Selamatkan Pentas Utama", "bounty_objective": "Cari kabel audio yang hilang untuk persembahan di {venue}."},
-      "zh": {"title": "{zone}秋日文化游园祭", "description": "小吃摊、露天舞台与{faction}展位将{zone}和{venue}装点得热闹非凡。", "bounty_title": "抢修压轴舞台音响", "bounty_objective": "在{venue}演出开场前找回遗失的调音台线材。"},
-      "de": {"title": "Herbstliches Kulturfest in {zone}", "description": "Essensstände, Musikbühnen und Pavillons von {faction} verwandeln {zone} und {venue} in ein lebhaftes Fest.", "bounty_title": "Hauptbühne retten", "bounty_objective": "Finde das fehlende Mischpultkabel für den Auftritt in {venue}."}
-    }
-  },
-  {
     "template_key": "modern_flea_market_weekend",
     "genre_families": ["modern_school", "slice_of_life"],
     "entity_type": "macro_event",
-    "event_subtype": "festival",
+    "event_subtype": "gathering",
     "is_nsfw": 0,
     "escalation_chance": 0.0,
     "default_duration_minutes": 5760,
-    "modifiers": {"price_multiplier": 0.75, "crowd_density": "high"},
+    "modifiers": {"price_multiplier": 0.75, "crowd_density": "high", "open_market": true},
     "locales": {
       "en": {"title": "Neighborhood Vintage Bazaar", "description": "Collectors, bakers, and {faction} volunteers line the walkways of {zone} outside {venue} with rare bargains.", "bounty_title": "Recover the Misplaced Keepsake", "bounty_objective": "Locate the heirloom music box accidentally sold at a booth near {venue}."},
       "pl": {"title": "Weekendowy Targ Staroci w {zone}", "description": "Kolekcjonerzy, piekarze i wolontariusze {faction} wypełniają alejki {zone} przed {venue} rzadkimi okazjami.", "bounty_title": "Odzyskaj Pamiątkę", "bounty_objective": "Odnajdź rodzinną pozytywkę przypadkowo sprzedaną przy {venue}."},
@@ -306,40 +255,6 @@
     }
   },
   {
-    "template_key": "urban_twilight_night_market",
-    "genre_families": ["urban_fantasy"],
-    "entity_type": "macro_event",
-    "event_subtype": "festival",
-    "is_nsfw": 0,
-    "escalation_chance": 0.0,
-    "default_duration_minutes": 7200,
-    "modifiers": {"price_multiplier": 0.8, "dc_modifiers": {"CHA": -1}, "crowd_density": "high"},
-    "locales": {
-      "en": {"title": "Solstice Curio Night Market", "description": "Neon awnings and occult curio vendors gather along {zone} under a truce brokered by {faction} outside {venue}.", "bounty_title": "Verify Curio Authenticity", "bounty_objective": "Appraise suspect talismans being peddled along {venue}."},
-      "pl": {"title": "Nocny Targ Osobliwości w {zone}", "description": "Sprzedawcy okultystycznych antyków zjeżdżają do {zone} pod rozejmem zawartym przez {faction} przed {venue}.", "bounty_title": "Weryfikacja Talizmanów", "bounty_objective": "Oceń podejrzane artefakty sprzedawane przy {venue}."},
-      "ms": {"title": "Pasar Malam Antik Ghaib {zone}", "description": "Peniaga barangan mistik berkumpul di {zone} di bawah gencatan senjata {faction} di luar {venue}.", "bounty_title": "Sahkan Keaslian Azimat", "bounty_objective": "Periksa azimat mencurigakan yang dijual sepanjang {venue}."},
-      "zh": {"title": "{zone}至日奇物夜市", "description": "在{faction}斡旋的临时休战下，神秘古玩商贩云集于{zone}与{venue}街口。", "bounty_title": "甄别古玩真伪", "bounty_objective": "鉴定{venue}夜市摊位上流通的可疑护符。"},
-      "de": {"title": "Sonnenwend-Kuriositätenmarkt in {zone}", "description": "Händler okkulter Raritäten versammeln sich in {zone} unter einem von {faction} vermittelten Waffenstillstand vor {venue}.", "bounty_title": "Talismane prüfen", "bounty_objective": "Begutachte verdächtige Kuriositäten entlang von {venue}."}
-    }
-  },
-  {
-    "template_key": "urban_eclipse_vigil",
-    "genre_families": ["urban_fantasy"],
-    "entity_type": "macro_event",
-    "event_subtype": "festival",
-    "is_nsfw": 0,
-    "escalation_chance": 0.0,
-    "default_duration_minutes": 5760,
-    "modifiers": {"arousal_multiplier": 1.2, "price_multiplier": 0.9, "crowd_density": "high"},
-    "locales": {
-      "en": {"title": "Crimson Moon Rooftop Gala", "description": "Skywatchers and secret societies toast the lunar eclipse across {zone}, turning {venue} into neutral social ground watched by {faction}.", "bounty_title": "Monitor Truce Guests", "bounty_objective": "Ensure rival envoys at {venue} honor the eclipse ceasefire."},
-      "pl": {"title": "Gala Krwawego Księżyca w {zone}", "description": "Obserwatorzy nieba i tajne bractwa wznoszą toasty zaćmieniowe w {venue} pod czujnym okiem {faction}.", "bounty_title": "Nadzór Rozejmu", "bounty_objective": "Dopilnuj, by rywalizujący wysłannicy w {venue} dotrzymali zawieszenia broni."},
-      "ms": {"title": "Gala Gerhana Bulan Merah", "description": "Pemerhati langit dan pertubuhan rahsia meraikan gerhana di {zone}, menjadikan {venue} kawasan berkecuali di bawah pengawasan {faction}.", "bounty_title": "Pantau Tetamu Gencatan", "bounty_objective": "Pastikan utusan bersaing di {venue} mematuhi gencatan gerhana."},
-      "zh": {"title": "{zone}赤月食天台盛会", "description": "观星者与隐秘结社齐聚{zone}举杯共赏月食，{venue}在{faction}监督下化为中立社交场。", "bounty_title": "监督停火宾客", "bounty_objective": "确保齐聚{venue}的对立密使遵守月食停战协定。"},
-      "de": {"title": "Blutmond-Dachgala in {zone}", "description": "Himmelsbeobachter und Geheimbünde feiern die Mondfinsternis in {zone} und machen {venue} unter Aufsicht von {faction} zu neutralem Boden.", "bounty_title": "Waffenruhe überwachen", "bounty_objective": "Sorge dafür, dass rivalisierende Gesandte in {venue} den Frieden wahren."}
-    }
-  },
-  {
     "template_key": "urban_unregistered_relic",
     "genre_families": ["urban_fantasy"],
     "entity_type": "rumor",
@@ -442,40 +357,6 @@
     }
   },
   {
-    "template_key": "tech_trade_expo_jubilee",
-    "genre_families": ["cyberpunk", "sci_fi", "steampunk", "post_apocalypse"],
-    "entity_type": "macro_event",
-    "event_subtype": "festival",
-    "is_nsfw": 0,
-    "escalation_chance": 0.0,
-    "default_duration_minutes": 7200,
-    "modifiers": {"price_multiplier": 0.8, "dc_modifiers": {"CHA": -1}, "crowd_density": "high"},
-    "locales": {
-      "en": {"title": "Grand Fleet & Tinkerers' Expo", "description": "Traders, engineers, and {faction} quartermasters flood {zone} around {venue} with discounted gear, music, and street food.", "bounty_title": "Guard the Prototype Booth", "bounty_objective": "Prevent saboteurs from tampering with the showcase rig at {venue}."},
-      "pl": {"title": "Wielkie Targi Konstruktorów w {zone}", "description": "Handlarze, inżynierowie i kwatermistrzowie {faction} zalewają {zone} wokół {venue} tańszym sprzętem i muzyką.", "bounty_title": "Ochrona Prototypu", "bounty_objective": "Powstrzymaj sabotażystów przed uszkodzeniem maszyny w {venue}."},
-      "ms": {"title": "Ekspo Armada & Pereka {zone}", "description": "Pedagang, jurutera dan kuartermaster {faction} membanjiri {zone} sekitar {venue} dengan jualan murah dan muzik.", "bounty_title": "Kawal Gerai Prototaip", "bounty_objective": "Halang pensabotaj daripada mengusik pameran utama di {venue}."},
-      "zh": {"title": "{zone}远航与工匠博览会", "description": "行商、技师与{faction}军需官齐聚{zone}，{venue}外摆满了折扣装备与街头美食。", "bounty_title": "看护原型展台", "bounty_objective": "防止破坏分子在{venue}展台上动手脚。"},
-      "de": {"title": "Große Tüftler- und Flottenmesse in {zone}", "description": "Händler, Ingenieure und Quartiermeister von {faction} füllen {zone} rund um {venue} mit günstiger Ausrüstung und Musik.", "bounty_title": "Prototypenstand sichern", "bounty_objective": "Verhindere Sabotage am Ausstellungsstück in {venue}."}
-    }
-  },
-  {
-    "template_key": "tech_neon_carnival",
-    "genre_families": ["cyberpunk", "sci_fi", "steampunk", "post_apocalypse"],
-    "entity_type": "macro_event",
-    "event_subtype": "festival",
-    "is_nsfw": 0,
-    "escalation_chance": 0.0,
-    "default_duration_minutes": 5760,
-    "modifiers": {"price_multiplier": 0.85, "arousal_multiplier": 1.15, "crowd_density": "high"},
-    "locales": {
-      "en": {"title": "All-Night Concourse Revelry", "description": "Searchlights and music rigs light up {zone} as crews celebrate survival and {faction} declares an open-port holiday around {venue}.", "bounty_title": "Settle the Crew Wager", "bounty_objective": "Referee the high-spirited skills contest outside {venue}."},
-      "pl": {"title": "Całonocna Zabawa w {zone}", "description": "Szperacze i głośniki rozświetlają {zone}, gdy załogi świętują, a {faction} ogłasza wolny port wokół {venue}.", "bounty_title": "Rozstrzygnij Zakład Załóg", "bounty_objective": "Sędziuj zawody zręcznościowe przed {venue}."},
-      "ms": {"title": "Pesta Semalaman Pangkalan {zone}", "description": "Lampu sorot dan muzik menerangi {zone} apabila kru meraikan cuti pelabuhan terbuka {faction} di {venue}.", "bounty_title": "Adili Pertaruhan Kru", "bounty_objective": "Jadi pengadil pertandingan kemahiran di luar {venue}."},
-      "zh": {"title": "{zone}不夜港狂欢节", "description": "探照灯与音浪点亮{zone}，{faction}宣布开放港休假日，各路船队在{venue}彻夜欢庆。", "bounty_title": "主持船队竞技赌局", "bounty_objective": "在{venue}外担任技艺比拼的公正裁判。"},
-      "de": {"title": "Nächtliches Promenadenfest in {zone}", "description": "Suchscheinwerfer und Musik erfüllen {zone}, während Mannschaften feiern und {faction} rund um {venue} Freihafen ausruft.", "bounty_title": "Mannschaftswette schlichten", "bounty_objective": "Leite den ausgelassenen Geschicklichkeitswettkampf vor {venue}."}
-    }
-  },
-  {
     "template_key": "tech_encrypted_datacore_theft",
     "genre_families": ["cyberpunk", "sci_fi", "steampunk", "post_apocalypse"],
     "entity_type": "rumor",
@@ -541,53 +422,6 @@
       "ms": {"title": "Ejen Dua Muka di {zone}", "description": "Isyarat pintasan membayangkan {npc} menyembunyikan pembelot kanan {faction} di tingkat atas {venue}.", "bounty_title": "Sahkan Petunjuk Rumah Selamat", "bounty_objective": "Hubungi saksi secara sulit di {venue} dan tentukan nasib pembelot itu."},
       "zh": {"title": "{zone}双面密探藏匿传闻", "description": "截获的暗语显示{npc}正将一名{faction}高层叛逃者藏在{venue}楼上暗室。", "bounty_title": "查证安全屋线索", "bounty_objective": "秘密潜访{venue}并定夺叛逃者的去留。"},
       "de": {"title": "Doppelagent in {zone}", "description": "Abgefangene Funksprüche deuten darauf hin, dass {npc} einen hochrangigen Überläufer von {faction} über {venue} versteckt.", "bounty_title": "Versteck überprüfen", "bounty_objective": "Nimm in {venue} diskret Kontakt auf und entscheide über das Schicksal des Überläufers."}
-    }
-  },
-  {
-    "template_key": "nsfw_velvet_masquerade",
-    "genre_families": ["fantasy", "dark_fantasy", "isekai", "modern_school", "slice_of_life", "urban_fantasy", "cyberpunk", "sci_fi", "steampunk", "post_apocalypse"],
-    "entity_type": "macro_event",
-    "event_subtype": "festival",
-    "is_nsfw": 1,
-    "escalation_chance": 0.0,
-    "default_duration_minutes": 5760,
-    "modifiers": {"dc_modifiers": {"CHA": -2}, "arousal_multiplier": 1.5, "price_multiplier": 0.9, "crowd_density": "high"},
-    "locales": {
-      "en": {
-        "title": "Midnight Velvet Masquerade at {venue}",
-        "description": "Silk masks, dim candlelight, and consensual late-night revelry sweep {zone} as {faction} hosts an indulgent adults-only masquerade inside {venue}.",
-        "sfw_fallback": "Silk masks and late-night music fill {zone} as {faction} hosts an exclusive velvet masquerade gala inside {venue}.",
-        "bounty_title": "Retrieve the Lost Signet",
-        "bounty_objective": "Recover a VIP guest's signet ring dropped in the private lounges of {venue}."
-      },
-      "pl": {
-        "title": "Aksamitna Maskarada Północy w {venue}",
-        "description": "Jedwabne maski, blask świec i zmysłowa nocna zabawa wypełniają {zone}, gdy {faction} organizuje ekskluzywną maskaradę dla dorosłych w {venue}.",
-        "sfw_fallback": "Jedwabne maski i nocna muzyka wypełniają {zone} podczas uroczystej gali maskowej {faction} w {venue}.",
-        "bounty_title": "Odzyskaj Zgubiony Sygnet",
-        "bounty_objective": "Odnajdź sygnet gościa VIP upuszczony w prywatnych salonach {venue}."
-      },
-      "ms": {
-        "title": "Maskarad Baldu Tengah Malam di {venue}",
-        "description": "Topeng sutera, cahaya lilin malap dan keraian dewasa yang menggoda memenuhi {zone} apabila {faction} menganjurkan malam eksklusif di {venue}.",
-        "sfw_fallback": "Topeng sutera dan muzik malam memenuhi {zone} sempena majlis gala eksklusif {faction} di {venue}.",
-        "bounty_title": "Cari Cincin Mohor VIP",
-        "bounty_objective": "Dapatkan semula cincin tetamu kehormat yang tercicir di ruang istirahat {venue}."
-      },
-      "zh": {
-        "title": "{venue}午夜丝绒假面盛宴",
-        "description": "丝绸面具、微醺烛火与暧昧迷人的成人欢宴席卷{zone}，{faction}正在{venue}举办私密假面夜会。",
-        "sfw_fallback": "丝绸面具与悠扬夜曲萦绕{zone}，{faction}正在{venue}举办盛大的假面晚宴。",
-        "bounty_title": "寻回贵宾遗落纹戒",
-        "bounty_objective": "在{venue}私密包厢内找回贵宾遗失的印章戒指。"
-      },
-      "de": {
-        "title": "Mitternächtliche Samtmaskerade in {venue}",
-        "description": "Seidenmasken, Kerzenschein und sinnliche Ausgelassenheit erfüllen {zone}, während {faction} in {venue} einen exklusiven Maskenball für Erwachsene feiert.",
-        "sfw_fallback": "Seidenmasken und nächtliche Musik erfüllen {zone}, während {faction} in {venue} eine exklusive Maskengala ausrichtet.",
-        "bounty_title": "Verlorenen Siegelring finden",
-        "bounty_objective": "Finde den Siegelring eines Ehrengastes in den Salons von {venue}."
-      }
     }
   },
   {
@@ -1594,7 +1428,7 @@
     "template_key": "evt_kitsune_hundred_foxfires",
     "genre_families": ["urban_fantasy"],
     "entity_type": "macro_event",
-    "event_subtype": "festival",
+    "event_subtype": "convergence",
     "is_cross_realm": true,
     "is_nsfw": 0,
     "escalation_chance": 0.0,
@@ -1637,7 +1471,7 @@
     "template_key": "evt_bunian_malam_cempaka",
     "genre_families": ["urban_fantasy"],
     "entity_type": "macro_event",
-    "event_subtype": "festival",
+    "event_subtype": "convergence",
     "is_cross_realm": true,
     "is_nsfw": 0,
     "escalation_chance": 0.0,
@@ -1684,12 +1518,12 @@
     "default_node_id": "sub_crossroads_bazaar_walk",
     "default_venue_name": "Lantern Bazaar Walk",
     "entity_type": "macro_event",
-    "event_subtype": "festival",
+    "event_subtype": "gathering",
     "is_cross_realm": false,
     "is_nsfw": 0,
     "escalation_chance": 0.0,
     "default_duration_minutes": 4320,
-    "modifiers": {"price_multiplier": 0.85, "crowd_density": "high", "bazaar_bonus_high_tier_roll": true},
+    "modifiers": {"price_multiplier": 0.85, "crowd_density": "high", "bazaar_bonus_high_tier_roll": true, "open_market": true},
     "locales": {
       "en": {
         "title": "Grand Twin-Moon Night Fair at {venue}",
@@ -1731,12 +1565,12 @@
     "default_node_id": "sub_crossroads_curio_arcade",
     "default_venue_name": "Shadow-Glass Curio & Ossuary Stalls",
     "entity_type": "macro_event",
-    "event_subtype": "festival",
+    "event_subtype": "gathering",
     "is_cross_realm": false,
     "is_nsfw": 0,
     "escalation_chance": 0.0,
     "default_duration_minutes": 2880,
-    "modifiers": {"dc_modifiers": {"PER": -1, "CHA": -1}, "guarantee_curio_tier12": true},
+    "modifiers": {"dc_modifiers": {"PER": -1, "CHA": -1}, "guarantee_curio_tier12": true, "open_market": true},
     "locales": {
       "en": {
         "title": "Midnight Shadow-Curio Auction at {venue}",
@@ -1778,7 +1612,7 @@
     "default_node_id": "sub_crossroads_mist_wharf",
     "default_venue_name": "Paper-Lantern Mist Wharf",
     "entity_type": "macro_event",
-    "event_subtype": "festival",
+    "event_subtype": "gathering",
     "is_cross_realm": false,
     "is_nsfw": 0,
     "escalation_chance": 0.0,
@@ -1826,7 +1660,7 @@
     "default_node_id": "sub_kitsune_inner_plaza",
     "default_venue_name": "Starlit Fox-Fire Lantern Plaza",
     "entity_type": "macro_event",
-    "event_subtype": "festival",
+    "event_subtype": "gathering",
     "is_cross_realm": false,
     "is_nsfw": 0,
     "escalation_chance": 0.0,
@@ -1874,7 +1708,7 @@
     "default_node_id": "sub_bunian_inner_plaza",
     "default_venue_name": "Luminous Banyan Dewan Square",
     "entity_type": "macro_event",
-    "event_subtype": "festival",
+    "event_subtype": "gathering",
     "is_cross_realm": false,
     "is_nsfw": 0,
     "escalation_chance": 0.0,
@@ -1922,7 +1756,7 @@
     "default_node_id": "sub_ghoul_inner_plaza",
     "default_venue_name": "Ashen Cypress Funeral Square",
     "entity_type": "macro_event",
-    "event_subtype": "festival",
+    "event_subtype": "gathering",
     "is_cross_realm": false,
     "is_nsfw": 0,
     "escalation_chance": 0.0,

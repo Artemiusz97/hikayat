@@ -13,6 +13,8 @@ import ScenarioBackdrop from './components/Common/ScenarioBackdrop';
 import ThemeParticlesOverlay from './components/Common/ThemeParticlesOverlay';
 import { EASE_OUT, LazyMount, MotionButton } from './components/Common/MotionPrimitives';
 import { useScenarioTheme, useTheme } from './theme/ThemeProvider';
+import { useUiPreferences } from './theme/UiPreferencesProvider';
+import { resolveWeatherParticleKind } from './utils/calendarFormat';
 import { capturePendingJoinFromUrl, clearPendingJoinCode } from './utils/pendingJoin';
 import {
   clearOfflineChroniclesForUser,
@@ -220,8 +222,12 @@ function App() {
   // Auto theme follows whichever scenario is in focus (active or paused session).
   useScenarioTheme(session);
   const { activeTheme } = useTheme();
+  const { illustratedBackdrops, weatherAmbientParticles } = useUiPreferences();
 
   const inGame = Boolean(user && !authLoading && session && !pausedOnDashboard && !sessionLoading);
+  const hasActiveInGameWeatherParticles =
+    Boolean(inGame && session && illustratedBackdrops && weatherAmbientParticles) &&
+    resolveWeatherParticleKind(session, { weatherAmbientParticles }) !== 'none';
 
   let viewKey = 'game';
   let view = null;
@@ -376,7 +382,7 @@ function App() {
           />
         </LazyMount>
       )}
-      {PARTICLE_THEME_VARIANTS[activeTheme] && (
+      {PARTICLE_THEME_VARIANTS[activeTheme] && !hasActiveInGameWeatherParticles && (
         <ThemeParticlesOverlay variant={PARTICLE_THEME_VARIANTS[activeTheme]} />
       )}
     </div>

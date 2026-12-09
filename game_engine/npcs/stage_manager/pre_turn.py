@@ -393,6 +393,11 @@ def _sync_stage_micro_blocking_and_acoustics(sctx: _PreTurnStageContext) -> None
                 current_day=int(sctx.session.get("current_day", 1) or 1),
                 current_minute=curr_min,
                 scen_key=sctx.scen_key,
+                weather_modifiers=(
+                    sctx.session.get("seasonal_stealth_modifiers")
+                    if isinstance(sctx.session, dict)
+                    else None
+                ),
             )
             for ac_dir in (ac_res.get("directives") or []):
                 if ac_dir and ac_dir not in sctx.stage_directives:

@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional
 from mechanics.combat.awakened_resonance import (
     apply_stability_and_break,
     compute_stability_shred,
+    get_seasonal_weather_shred_mult,
     update_encounter_pips,
 )
 from mechanics.combat.enemies import get_enemy_armor_profile, get_enemy_weapon_profile
@@ -20,7 +21,12 @@ from mechanics.magic.spells import calculate_spell_damage, get_spell
 from mechanics.magic.spells.awakened_kits import normalize_anomalous_attribute
 from mechanics.combat.attributes import calculate_combat_attributes
 
-from .formulas import calculate_tactical_damage, get_elemental_multiplier
+from .formulas import (
+    calculate_tactical_damage,
+    get_elemental_multiplier,
+    get_seasonal_weather_damage_mult,
+    is_combat_target_wet,
+)
 from .loadouts import compute_companion_vitals, ensure_combatant_loadout, tick_combatant_cooldowns
 from .status_effects import HARD_CC_NAMES, apply_status_effect, get_status_stat_modifiers, normalize_status_effect
 from .targeting import apply_boss_cc_stagger_surge, update_threat_on_action
@@ -97,7 +103,20 @@ def resolve_extra_player_actions(ctx: Dict[str, Any]) -> None:
             ex_attr = normalize_anomalous_attribute(ex_char.get("attribute") or p_attr, fallback=p_attr)
             ex_arch = str(ex_char.get("combat_archetype") or p_arch).strip().lower()
             ex_cat_bonus = 0.25 if any("harmony" in normalize_status_effect(s)["name"].lower() for s in ex_char.get("status_effects", [])) else 0.0
-            _sh_ex = compute_stability_shred(12, ex_attr, ex_arch, ex_attr, ex_foe, catalyst_bonus=ex_cat_bonus)
+            ex_shred_mult = get_seasonal_weather_shred_mult(
+                ex_attr,
+                ctx.get("seasonal_combat_modifiers"),
+                target_is_wet=is_combat_target_wet(ex_foe, ctx),
+            )
+            _sh_ex = compute_stability_shred(
+                12,
+                ex_attr,
+                ex_arch,
+                ex_attr,
+                ex_foe,
+                catalyst_bonus=ex_cat_bonus,
+                weather_shred_mult=ex_shred_mult,
+            )
             if not ex_foe.get("is_breached") and int(ex_foe.get("max_stability", 0) or 0) > 0:
                 if int(ex_foe.get("stability", 100)) - _sh_ex <= 0:
                     ex_foe["_will_breach_this_hit"] = True
@@ -296,6 +315,11 @@ def _execute_companion_tactical_attack(
                 combat_log.append(f"🎯 **{comp_name}** cast **{skill['name']}** on **{target_m['name']}**, but the spell missed.")
                 return 0
             elem_mult = get_elemental_multiplier({calc_dtype: 1.0}, t_armor, t_attrs)
+            elem_mult *= get_seasonal_weather_damage_mult(
+                calc_dtype,
+                ctx.get("seasonal_combat_modifiers"),
+                target_is_wet=is_combat_target_wet(target_m, ctx),
+            )
             sp_dmg = calculate_spell_damage(
                 comp_attrs.get("matk", 18),
                 sp_obj,
@@ -325,6 +349,8 @@ def _execute_companion_tactical_attack(
         tier=tier,
         attacker_level=comp_lvl,
         defender_max_hp=int(target_m.get("max_hp", 100) or 100),
+        seasonal_combat_mods=ctx.get("seasonal_combat_modifiers"),
+        target_is_wet=is_combat_target_wet(target_m, ctx),
     )
     dmg = int(tres.get("damage", 0) or 0)
     if tier in ("crit_success", "success") and dmg > 0:
@@ -391,8 +417,14 @@ def resolve_ally_combat_phase(ctx: Dict[str, Any]) -> None:
                 apply_damage_to_enemy(t_foe, w_dmg, attacker=c_unit)
                 ctx["total_enemy_damage"] += w_dmg
                 if t_foe.get("hp", 0) > 0 and int(t_foe.get("max_stability", 0) or 0) > 0:
-                    c_shred = compute_stability_shred(15, str(windup.get("attr") or "aether"), "vanguard", str(windup.get("attr") or "aether"), t_foe)
-                    c_br = apply_stability_and_break(t_foe, c_shred, str(windup.get("attr") or "aether"), w_dmg, combat_log)
+                    c_attr = str(windup.get("attr") or "aether")
+                    c_w_mult = get_seasonal_weather_shred_mult(
+                        c_attr,
+                        ctx.get("seasonal_combat_modifiers"),
+                        target_is_wet=is_combat_target_wet(t_foe, ctx),
+                    )
+                    c_shred = compute_stability_shred(15, c_attr, "vanguard", c_attr, t_foe, weather_shred_mult=c_w_mult)
+                    c_br = apply_stability_and_break(t_foe, c_shred, c_attr, w_dmg, combat_log)
                     if c_br.get("triggered_break"):
                         t_foe["_breached_this_round"] = True
                     elif c_br.get("super_break_damage", 0) > 0:

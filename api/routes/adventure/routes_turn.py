@@ -17,7 +17,7 @@ from db import adb
 from services.examine_service import invalidate_examine_cache
 from services.task_supervisor import task_supervisor
 from services.turn_service import TurnPhaseTimer, TurnService, active_turn_timer
-from ...security import check_llm_rate_limit, verify_session_participant
+from ...security import check_llm_rate_limit, resolve_actor_debug_reveal_all, verify_session_participant
 from ...deps import (
     ActionRequest,
     CancelTurnRequest,
@@ -53,6 +53,12 @@ from .enrichment import (
 router = APIRouter()
 
 
+def _is_multiplayer_session(sess: dict[str, Any] | None) -> bool:
+    if not isinstance(sess, dict):
+        return False
+    return int(sess.get("capacity") or 1) > 1 or str(sess.get("mode") or "solo").strip().lower() != "solo"
+
+
 async def _execute_action_locked(
     req: ActionRequest,
     request: Request | None,
@@ -60,6 +66,7 @@ async def _execute_action_locked(
     in_flight_entry: dict[str, Any] | None = None,
     broadcast_error: bool = False,
     pre_locked: bool = False,
+    debug_reveal_all: bool = False,
 ) -> dict | None:
     lock_ctx = nullcontext() if pre_locked else distributed_session_lock(req.session_id)
     _turn_id = (in_flight_entry or {}).get("turn_id")
@@ -73,6 +80,7 @@ async def _execute_action_locked(
                 in_flight_entry=in_flight_entry,
                 broadcast_error=broadcast_error,
                 pre_locked=pre_locked,
+                **({"debug_reveal_all": True} if debug_reveal_all else {}),
             )
 
 
@@ -84,6 +92,7 @@ async def _execute_action_locked_impl(
     in_flight_entry: dict[str, Any] | None = None,
     broadcast_error: bool = False,
     pre_locked: bool = False,
+    debug_reveal_all: bool = False,
 ) -> dict | None:
     _turn_id = (in_flight_entry or {}).get("turn_id")
     if not check_in_flight_guard(req.session_id, in_flight_entry, pre_locked=pre_locked):
@@ -322,19 +331,26 @@ async def _execute_action_locked_impl(
 
     _LAST_TURN_ERRORS.pop(int(req.session_id), None)
     with phase_timer.measure("enrich_ms"):
-        fresh_session = await adb(db.get_session, req.session_id)
-        if isinstance(fresh_session, dict):
-            fresh_session = dict(fresh_session)
-            pre_roster = await adb(heal_session_before_projection, fresh_session, req.session_id)
+        raw_fresh_session = await adb(db.get_session, req.session_id)
+        pre_roster = None
+        if isinstance(raw_fresh_session, dict):
+            raw_fresh_copy = dict(raw_fresh_session)
+            pre_roster = await adb(heal_session_before_projection, raw_fresh_copy, req.session_id)
             fresh_session = await adb(
                 enrich_session_for_client,
-                fresh_session,
+                raw_fresh_copy,
                 eff_uid,
                 pre_agent_roster=pre_roster,
                 pre_healed=True,
+                **({"debug_reveal_all": True} if debug_reveal_all else {}),
             )
         else:
-            fresh_session = await adb(enrich_session_for_client, fresh_session, eff_uid)
+            fresh_session = await adb(
+                enrich_session_for_client,
+                raw_fresh_session,
+                eff_uid,
+                **({"debug_reveal_all": True} if debug_reveal_all else {}),
+            )
         if isinstance(fresh_session, dict):
             fresh_session["in_flight_turn"] = None
 
@@ -346,11 +362,26 @@ async def _execute_action_locked_impl(
     if arrival_toast and isinstance(fresh_session, dict) and isinstance(fresh_session.get("calendar"), dict):
         fresh_session["calendar"] = {**fresh_session["calendar"], "arrival_toast": dict(arrival_toast)}
 
+    ws_session = fresh_session
+    if debug_reveal_all and isinstance(raw_fresh_session, dict) and _is_multiplayer_session(raw_fresh_session):
+        ws_session = await adb(
+            enrich_session_for_client,
+            dict(raw_fresh_session),
+            eff_uid,
+            read_only=True,
+            pre_agent_roster=pre_roster,
+            pre_healed=True,
+        )
+        if isinstance(ws_session, dict):
+            ws_session["in_flight_turn"] = None
+            if arrival_toast and isinstance(ws_session.get("calendar"), dict):
+                ws_session["calendar"] = {**ws_session["calendar"], "arrival_toast": dict(arrival_toast)}
+
     msg_type = "STREAM_END" if is_started_fn() else "NEW_SCENE"
     with phase_timer.measure("ws_broadcast_ms"):
         await manager.broadcast(req.session_id, {
             "type": msg_type,
-            "session": fresh_session,
+            "session": ws_session,
             "last_action": safe_action,
             "xp_gained": turn_response.xp_gained,
             "levels_gained": turn_response.levels_gained,
@@ -392,6 +423,7 @@ async def execute_action(req: ActionRequest, request: Request = None):
     )
     eff_actor_uid = int(verified_uid or req.user_id or (sess_row or {}).get("host_user_id") or 0)
     canonical_uid = int(db.resolve_canonical_user_id(eff_actor_uid) or eff_actor_uid)
+    is_dbg_reveal = await resolve_actor_debug_reveal_all(request, eff_actor_uid)
 
     async def _exec(idem_handle=None):
         check_llm_rate_limit(
@@ -402,7 +434,12 @@ async def execute_action(req: ActionRequest, request: Request = None):
             refill_per_sec=0.2,
         )
         if not bool(getattr(req, "async_ws", False)):
-            return await _execute_action_locked(req, request, broadcast_error=False)
+            return await _execute_action_locked(
+                req,
+                request,
+                broadcast_error=False,
+                **({"debug_reveal_all": True} if is_dbg_reveal else {}),
+            )
 
         async with distributed_session_lock(req.session_id):
             if _get_active_in_flight_turn(req.session_id) is not None:
@@ -439,7 +476,11 @@ async def execute_action(req: ActionRequest, request: Request = None):
                 combined_keys = {str(k) for k in picks.keys()} | {str(eff_uid)}
                 if len(members) > 1 and len(combined_keys) < len(members):
                     return await _execute_action_locked(
-                        req, request, broadcast_error=False, pre_locked=True
+                        req,
+                        request,
+                        broadcast_error=False,
+                        pre_locked=True,
+                        **({"debug_reveal_all": True} if is_dbg_reveal else {}),
                     )
 
             turn_id = f"turn_{req.session_id}_{int(time.time() * 1000)}"
@@ -471,6 +512,7 @@ async def execute_action(req: ActionRequest, request: Request = None):
                 request,
                 in_flight_entry=entry,
                 broadcast_error=True,
+                **({"debug_reveal_all": True} if is_dbg_reveal else {}),
             )
 
         return launch_in_flight_ws_task(
@@ -519,6 +561,7 @@ async def examine_adventure_scene(
 async def toggle_adventure_stealth(req: ToggleStealthRequest, request: Request = None):
     """Toggles persistent stealth stance ON/OFF for an active adventure session."""
     await verify_session_participant(request, req.session_id, req.user_id)
+    is_dbg_reveal = await resolve_actor_debug_reveal_all(request, req.user_id)
     async with distributed_session_lock(req.session_id):
         session_row = await adb(db.get_session, req.session_id)
         if not session_row:
@@ -544,8 +587,18 @@ async def toggle_adventure_stealth(req: ToggleStealthRequest, request: Request =
             invalidate_examine_cache(req.session_id)
         except Exception:
             pass
-        fresh = await adb(db.get_session, req.session_id)
-        fresh = await adb(enrich_session_for_client, dict(fresh), req.user_id)
+        raw_fresh = await adb(db.get_session, req.session_id)
+        fresh = await adb(
+            enrich_session_for_client,
+            dict(raw_fresh),
+            req.user_id,
+            **({"debug_reveal_all": True} if is_dbg_reveal else {}),
+        )
+        ws_fresh = (
+            await adb(enrich_session_for_client, dict(raw_fresh), req.user_id, read_only=True)
+            if (is_dbg_reveal and _is_multiplayer_session(raw_fresh))
+            else fresh
+        )
 
         projected_st = project_stealth_state_for_user(session, req.user_id)
         badge_data = get_alert_badge_data(
@@ -558,8 +611,8 @@ async def toggle_adventure_stealth(req: ToggleStealthRequest, request: Request =
             "user_id": req.user_id,
             "stealth_state": projected_st,
             "stealth_badge": badge_data,
-            "choices": fresh.get("choices", []),
-            "session": fresh,
+            "choices": ws_fresh.get("choices", []),
+            "session": ws_fresh,
         })
 
         return {
@@ -575,6 +628,7 @@ async def toggle_adventure_stealth(req: ToggleStealthRequest, request: Request =
 async def toggle_adventure_non_lethal(req: ToggleNonLethalRequest, request: Request = None):
     """Toggles persistent non-lethal combat mode ON/OFF for an active adventure session."""
     await verify_session_participant(request, req.session_id, req.user_id)
+    is_dbg_reveal = await resolve_actor_debug_reveal_all(request, req.user_id)
     async with distributed_session_lock(req.session_id):
         session_row = await adb(db.get_session, req.session_id)
         if not session_row:
@@ -587,12 +641,22 @@ async def toggle_adventure_non_lethal(req: ToggleNonLethalRequest, request: Requ
         cur_val = bool(session.get("non_lethal_mode", False))
         new_val = req.active if req.active is not None else not cur_val
         await adb(db.update_session, req.session_id, extra={"non_lethal_mode": new_val})
-        fresh = await adb(db.get_session, req.session_id)
-        fresh = await adb(enrich_session_for_client, dict(fresh), req.user_id)
+        raw_fresh = await adb(db.get_session, req.session_id)
+        fresh = await adb(
+            enrich_session_for_client,
+            dict(raw_fresh),
+            req.user_id,
+            **({"debug_reveal_all": True} if is_dbg_reveal else {}),
+        )
+        ws_fresh = (
+            await adb(enrich_session_for_client, dict(raw_fresh), req.user_id, read_only=True)
+            if (is_dbg_reveal and _is_multiplayer_session(raw_fresh))
+            else fresh
+        )
 
         await manager.broadcast(req.session_id, {
             "type": "SESSION_UPDATED",
-            "session": fresh,
+            "session": ws_fresh,
             "non_lethal_mode": new_val,
         })
 
@@ -612,6 +676,7 @@ async def _execute_retry_narration_locked(
     broadcast_error: bool = False,
     pre_locked: bool = False,
     session_row: dict[str, Any] | None = None,
+    debug_reveal_all: bool = False,
 ) -> dict | None:
     lock_ctx = nullcontext() if pre_locked else distributed_session_lock(req.session_id)
     _turn_id = (in_flight_entry or {}).get("turn_id")
@@ -732,14 +797,25 @@ async def _execute_retry_narration_locked(
 
         _LAST_TURN_ERRORS.pop(int(req.session_id), None)
         updated_session = await adb(db.get_session, req.session_id)
-        enriched_session = await adb(enrich_session_for_client, updated_session, eff_uid)
+        enriched_session = await adb(
+            enrich_session_for_client,
+            updated_session,
+            eff_uid,
+            **({"debug_reveal_all": True} if debug_reveal_all else {}),
+        )
         if isinstance(enriched_session, dict):
             enriched_session["in_flight_turn"] = None
+
+        ws_session = enriched_session
+        if debug_reveal_all and _is_multiplayer_session(updated_session):
+            ws_session = await adb(enrich_session_for_client, updated_session, eff_uid, read_only=True)
+            if isinstance(ws_session, dict):
+                ws_session["in_flight_turn"] = None
 
         msg_type = "STREAM_END" if is_started_fn() else "NEW_SCENE"
         await manager.broadcast(req.session_id, {
             "type": msg_type,
-            "session": enriched_session,
+            "session": ws_session,
             "sync_timestamp": time.time(),
             **({"turn_id": _turn_id} if _turn_id else {}),
         })
@@ -770,6 +846,7 @@ async def _execute_opening_retry_locked(
     in_flight_entry: dict[str, Any] | None = None,
     broadcast_error: bool = False,
     pre_locked: bool = False,
+    debug_reveal_all: bool = False,
 ) -> dict | None:
     lock_ctx = nullcontext() if pre_locked else distributed_session_lock(req.session_id)
     _turn_id = (in_flight_entry or {}).get("turn_id")
@@ -895,13 +972,24 @@ async def _execute_opening_retry_locked(
 
         _LAST_TURN_ERRORS.pop(int(req.session_id), None)
         updated_session = await adb(db.get_session, req.session_id)
-        enriched_session = await adb(enrich_session_for_client, updated_session, eff_uid)
+        enriched_session = await adb(
+            enrich_session_for_client,
+            updated_session,
+            eff_uid,
+            **({"debug_reveal_all": True} if debug_reveal_all else {}),
+        )
         if isinstance(enriched_session, dict):
             enriched_session["in_flight_turn"] = None
 
+        ws_session = enriched_session
+        if debug_reveal_all and _is_multiplayer_session(updated_session):
+            ws_session = await adb(enrich_session_for_client, updated_session, eff_uid, read_only=True)
+            if isinstance(ws_session, dict):
+                ws_session["in_flight_turn"] = None
+
         await manager.broadcast(req.session_id, {
             "type": "NEW_SCENE",
-            "session": enriched_session,
+            "session": ws_session,
             "sync_timestamp": time.time(),
             **({"turn_id": _turn_id} if _turn_id else {}),
         })
@@ -914,6 +1002,7 @@ async def _execute_retry_dispatch_locked(
     *,
     in_flight_entry: dict[str, Any] | None = None,
     broadcast_error: bool = False,
+    debug_reveal_all: bool = False,
 ) -> dict | None:
     _turn_id = (in_flight_entry or {}).get("turn_id")
     async with distributed_session_lock(req.session_id):
@@ -936,6 +1025,7 @@ async def _execute_retry_dispatch_locked(
                 in_flight_entry=in_flight_entry,
                 broadcast_error=broadcast_error,
                 pre_locked=True,
+                **({"debug_reveal_all": True} if debug_reveal_all else {}),
             )
         return await _execute_retry_narration_locked(
             req,
@@ -944,6 +1034,7 @@ async def _execute_retry_dispatch_locked(
             broadcast_error=broadcast_error,
             pre_locked=True,
             session_row=session_row,
+            **({"debug_reveal_all": True} if debug_reveal_all else {}),
         )
 
 
@@ -953,6 +1044,7 @@ async def retry_adventure_scene(req: RetryAdventureRequest, request: Request = N
     session_pre, verified_uid_pre = await verify_session_participant(request, req.session_id, req.user_id)
     eff_actor_uid = int((verified_uid_pre or req.user_id) or (session_pre or {}).get("host_user_id") or 0)
     canonical_uid = int(db.resolve_canonical_user_id(eff_actor_uid) or eff_actor_uid)
+    is_dbg_reveal = await resolve_actor_debug_reveal_all(request, eff_actor_uid)
 
     async def _exec(idem_handle=None):
         check_llm_rate_limit(
@@ -964,7 +1056,12 @@ async def retry_adventure_scene(req: RetryAdventureRequest, request: Request = N
         )
         if not bool(getattr(req, "async_ws", False)):
             eff_uid = verified_uid_pre or req.user_id
-            return await _execute_retry_dispatch_locked(req, eff_uid, broadcast_error=False)
+            return await _execute_retry_dispatch_locked(
+                req,
+                eff_uid,
+                broadcast_error=False,
+                **({"debug_reveal_all": True} if is_dbg_reveal else {}),
+            )
 
         async with distributed_session_lock(req.session_id):
             if _get_active_in_flight_turn(req.session_id) is not None:
@@ -995,6 +1092,7 @@ async def retry_adventure_scene(req: RetryAdventureRequest, request: Request = N
                 eff_uid,
                 in_flight_entry=entry,
                 broadcast_error=True,
+                **({"debug_reveal_all": True} if is_dbg_reveal else {}),
             )
 
         return launch_in_flight_ws_task(
@@ -1021,6 +1119,7 @@ async def cancel_in_flight_turn(req: CancelTurnRequest, request: Request = None)
     """Cancels an in-flight asynchronous turn task, awaits rollback, and broadcasts TURN_CANCELLED."""
     _, verified_uid = await verify_session_participant(request, req.session_id, req.user_id)
     eff_uid = verified_uid or req.user_id or 0
+    is_dbg_reveal = await resolve_actor_debug_reveal_all(request, eff_uid)
     pre_sess = await adb(db.get_session, req.session_id)
     pre_turn_count = int((pre_sess or {}).get("turn_count") or 0)
     active_entry = _get_active_in_flight_turn(req.session_id)
@@ -1036,7 +1135,12 @@ async def cancel_in_flight_turn(req: CancelTurnRequest, request: Request = None)
     async with distributed_session_lock(req.session_id):
         fresh_session = await adb(db.get_session, req.session_id)
         enriched_session = (
-            await adb(enrich_session_for_client, fresh_session, eff_uid)
+            await adb(
+                enrich_session_for_client,
+                fresh_session,
+                eff_uid,
+                **({"debug_reveal_all": True} if is_dbg_reveal else {}),
+            )
             if fresh_session
             else None
         )
@@ -1046,10 +1150,16 @@ async def cancel_in_flight_turn(req: CancelTurnRequest, request: Request = None)
         post_turn_count = int((fresh_session or {}).get("turn_count") or 0)
         already_committed = bool(had_active and fresh_session and post_turn_count > pre_turn_count)
 
+    ws_session = enriched_session
+    if is_dbg_reveal and fresh_session and _is_multiplayer_session(fresh_session):
+        ws_session = await adb(enrich_session_for_client, fresh_session, eff_uid, read_only=True)
+        if isinstance(ws_session, dict):
+            ws_session["in_flight_turn"] = None
+
     if already_committed:
         await manager.broadcast(req.session_id, {
             "type": "NEW_SCENE",
-            "session": enriched_session,
+            "session": ws_session,
             "sync_timestamp": time.time(),
             **({"turn_id": cancelled_turn_id} if cancelled_turn_id else {}),
         })
@@ -1063,7 +1173,7 @@ async def cancel_in_flight_turn(req: CancelTurnRequest, request: Request = None)
     await manager.broadcast(req.session_id, {
         "type": "TURN_CANCELLED",
         "session_id": req.session_id,
-        "session": enriched_session,
+        "session": ws_session,
         "sync_timestamp": time.time(),
         **({"turn_id": cancelled_turn_id} if cancelled_turn_id else {}),
     })

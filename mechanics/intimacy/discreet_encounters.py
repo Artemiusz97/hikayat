@@ -201,6 +201,31 @@ def _is_bold_or_uninhibited_npc(npc_or_contact: Dict[str, Any]) -> bool:
 # 1. Active-Lecture Grade-Exclusive Classroom Interruptions
 # ---------------------------------------------------------------------------
 
+def _is_school_holiday_suspended(
+    scen_key: str,
+    current_day: int,
+    current_minute: int,
+    session_id: int = 0,
+    session: Optional[Dict[str, Any]] = None,
+) -> bool:
+    """Return True when calendar holidays or temporal stasis suspend campus lectures/nurse schedule."""
+    try:
+        from mechanics.world.presence.world_schedule import resolve_calendar_schedule_overrides
+
+        ovr = resolve_calendar_schedule_overrides(
+            scen_key=scen_key,
+            current_day=int(current_day or 1),
+            current_minute=int(0 if current_minute is None else current_minute) % 1440,
+            session=session,
+            session_id=int(session_id or 0),
+        )
+        return bool(ovr.get("suspend_school_classes") or ovr.get("is_temporal_stasis"))
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        return False
+
+
 def evaluate_classroom_lecture_intrusion(
     session_id: int,
     scen_key: str,
@@ -214,6 +239,8 @@ def evaluate_classroom_lecture_intrusion(
     triggers an active-lecture teacher confrontation.
     """
     if not is_school_scenario(scen_key) or is_weekend(current_day):
+        return None
+    if _is_school_holiday_suspended(scen_key, current_day, current_minute, session_id=session_id):
         return None
     fid = str(fac_id or "").lower()
     if fid not in GRADE_CLASSROOM_MAP:
@@ -316,6 +343,9 @@ def evaluate_infirmary_nurse_interaction(
     curtained bed rest plus a [CHA] check for an official Sick / Early-Dismissal Pass.
     """
     if not is_school_scenario(scen_key) or is_weekend(current_day):
+        return None
+    sess_id_inf = int(session.get("id") or 0) if isinstance(session, dict) else 0
+    if _is_school_holiday_suspended(scen_key, current_day, current_minute, session_id=sess_id_inf, session=session):
         return None
     if str(fac_id or "").lower() != "loc_school_infirmary":
         return None
@@ -802,7 +832,41 @@ def evaluate_discreet_couple_encounter(
         return None
 
     roll = rng_roll_override if rng_roll_override is not None else _det_float(f"discreet_couple:{sess_id}:{cache_key}")
-    if roll >= 0.15:
+    couple_threshold = 0.15
+    if rng_roll_override is None:
+        try:
+            from mechanics.system.calendar_context import resolve_session_festival_context
+            from mechanics.world.calendar import (
+                is_scene_sheltered_or_indoor,
+                normalize_season_length,
+                resolve_current_weather,
+            )
+
+            if not is_scene_sheltered_or_indoor(session, location=location_str):
+                _disc_fctx = resolve_session_festival_context(sess_id, session, current_day=current_day, include_birthdays=False)
+                if not _disc_fctx.get("is_temporal_stasis"):
+                    _disc_w = resolve_current_weather(
+                        sess_id,
+                        current_day,
+                        safe_min,
+                        season_length=normalize_season_length(session.get("season_length")),
+                        calendar_state=session.get("calendar_state") or session.get("calendar_state_json"),
+                        scenario_key=scen_key,
+                    )
+                    _disc_arch = str(((_disc_w.get("active") if isinstance(_disc_w.get("active"), dict) else {}) or {}).get("archetype") or "clear").lower()
+                    _disc_landmarks = [
+                        ev for ev in ((_disc_fctx.get("festival_bundle") or {}).get("landmarks") or ())
+                        if isinstance(ev, dict) and not ev.get("is_masked_omen")
+                    ]
+                    if _disc_arch in ("fog", "heavy_rain", "heavy_snow", "blizzard", "thunderstorm"):
+                        couple_threshold = 0.20
+                    elif _disc_landmarks:
+                        couple_threshold = 0.12
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            couple_threshold = 0.15
+    if roll >= couple_threshold:
         cache[cache_key] = False
         _persist_social_state(session)
         return None
@@ -1241,6 +1305,40 @@ def resolve_public_bystander_witness(
     """
     if not isinstance(session, dict):
         return None
+    sess_id = int(session.get("id") or 0)
+    try:
+        from mechanics.system.calendar_context import resolve_session_festival_context
+        from mechanics.world.calendar import (
+            is_scene_sheltered_or_indoor,
+            normalize_season_length,
+            resolve_current_weather,
+        )
+
+        if not is_scene_sheltered_or_indoor(session, location=str(session.get("current_location") or "")):
+            c_day = int(session.get("current_day") or 1)
+            c_min = int(480 if session.get("current_minute") is None else session.get("current_minute")) % 1440
+            f_ctx_w = resolve_session_festival_context(sess_id, session, current_day=c_day, include_birthdays=False)
+            if not f_ctx_w.get("is_temporal_stasis"):
+                w_w = resolve_current_weather(
+                    sess_id,
+                    c_day,
+                    c_min,
+                    season_length=normalize_season_length(session.get("season_length")),
+                    calendar_state=session.get("calendar_state") or session.get("calendar_state_json"),
+                    scenario_key=str(session.get("scenario") or "fantasy"),
+                )
+                w_arch = str(((w_w.get("active") if isinstance(w_w.get("active"), dict) else {}) or {}).get("archetype") or "clear").lower()
+                has_landmark = any(
+                    isinstance(ev, dict) and not ev.get("is_masked_omen")
+                    for ev in ((f_ctx_w.get("festival_bundle") or {}).get("landmarks") or ())
+                )
+                if w_arch in ("fog", "heavy_rain", "heavy_snow", "blizzard", "thunderstorm") and not has_landmark:
+                    if not (session.get("current_npcs") or session.get("pre_turn_stage_npcs")):
+                        return None
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        pass
     g_low = str(gender_filter or "").strip().lower()
     for n in (session.get("current_npcs") or session.get("pre_turn_stage_npcs") or []):
         if not isinstance(n, dict) or not n.get("name"):

@@ -3,7 +3,7 @@ from __future__ import annotations
 import copy
 import re
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 import db
 from mechanics.system import skill_check
@@ -564,6 +564,21 @@ def acquire_quest_macguffin(
     return t_item
 
 
+def _try_record_apex_completion(
+    session_id: int,
+    quest: Mapping[str, Any],
+    party_user_ids: List[int],
+) -> Optional[Dict[str, Any]]:
+    try:
+        from mechanics.narrative.quests.bounty import record_seasonal_apex_completion_and_grant_trophy
+
+        return record_seasonal_apex_completion_and_grant_trophy(session_id, quest, party_user_ids)
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        return None
+
+
 def resolve_quest_turn_in_or_betrayal(
     session_id: int,
     quest_id: str,
@@ -692,7 +707,8 @@ def resolve_quest_turn_in_or_betrayal(
         if not q.get("is_story_quest"):
             evaluate_skipped_threatened_optionals(session_id, quest_id, dossier=saved_del, turn_number=eff_turn)
         ch_res = resolve_chapter_transition(session_id, q, status="Completed", party_user_ids=uids) if q.get("is_story_quest") else None
-        return {
+        apex_res = _try_record_apex_completion(session_id, q, uids)
+        deliver_out: dict[str, Any] = {
             "success": True,
             "disposition": "deliver",
             "quest_status": "Completed",
@@ -702,6 +718,9 @@ def resolve_quest_turn_in_or_betrayal(
             "lifted_world_scars": lifted_scars,
             "chapter_transition": ch_res,
         }
+        if isinstance(apex_res, dict) and apex_res.get("trophy_item"):
+            deliver_out["trophy_item"] = apex_res["trophy_item"]
+        return deliver_out
 
     if disp == "side_switch":
         if not (twist.get("has_twist") and twist.get("is_discovered") and twist.get("side_switch_available")):
@@ -756,7 +775,8 @@ def resolve_quest_turn_in_or_betrayal(
         else:
             update_campaign_ending_axes(session_id, turn_number=eff_turn, faction_pillar="reform", truth_stance="exposed")
             ch_res_sw = resolve_chapter_transition(session_id, q, status="Completed", party_user_ids=uids)
-        return {
+        apex_res_sw = _try_record_apex_completion(session_id, q, uids)
+        sw_out: dict[str, Any] = {
             "success": True,
             "disposition": "side_switch",
             "quest_status": "Completed",
@@ -765,6 +785,9 @@ def resolve_quest_turn_in_or_betrayal(
             "xp_awarded": xp_out,
             "chapter_transition": ch_res_sw,
         }
+        if isinstance(apex_res_sw, dict) and apex_res_sw.get("trophy_item"):
+            sw_out["trophy_item"] = apex_res_sw["trophy_item"]
+        return sw_out
 
     if disp == "blackmail_client":
         if not (twist.get("has_twist") and twist.get("is_discovered") and twist.get("blackmail_available")):
@@ -801,7 +824,8 @@ def resolve_quest_turn_in_or_betrayal(
             else:
                 update_campaign_ending_axes(session_id, turn_number=eff_turn, faction_pillar="shadow", truth_stance="buried", lock_golden=True)
                 ch_res_bm = resolve_chapter_transition(session_id, q, status="Completed", party_user_ids=uids)
-            return {
+            apex_res_bm = _try_record_apex_completion(session_id, q, uids)
+            bm_out: dict[str, Any] = {
                 "success": True,
                 "disposition": "blackmail_client",
                 "blackmail_succeeded": True,
@@ -811,6 +835,9 @@ def resolve_quest_turn_in_or_betrayal(
                 "xp_awarded": base_xp,
                 "chapter_transition": ch_res_bm,
             }
+            if isinstance(apex_res_bm, dict) and apex_res_bm.get("trophy_item"):
+                bm_out["trophy_item"] = apex_res_bm["trophy_item"]
+            return bm_out
         db.update_session(
             session_id,
             extra={
@@ -865,7 +892,8 @@ def resolve_quest_turn_in_or_betrayal(
             db.append_dossier_state_event(session_id, quest_id, eff_turn, "quest_status", prev_status, "Completed")
             db.append_dossier_state_event(session_id, quest_id, eff_turn, "outcome_tier", prev_tier, "twist_resolution")
             db.upsert_quest_dossier(session_id, quest_id, tangible_item=t_item, outcome_tier="twist_resolution")
-            return {
+            apex_res_dest = _try_record_apex_completion(session_id, q, uids)
+            dest_out: dict[str, Any] = {
                 "success": True,
                 "disposition": "destroy",
                 "quest_status": "Completed",
@@ -873,6 +901,9 @@ def resolve_quest_turn_in_or_betrayal(
                 "gold_awarded": 0,
                 "xp_awarded": base_xp,
             }
+            if isinstance(apex_res_dest, dict) and apex_res_dest.get("trophy_item"):
+                dest_out["trophy_item"] = apex_res_dest["trophy_item"]
+            return dest_out
 
         apply_quest_failure_consequences(session_id, q, uids, reason=f"macguffin_{disp}", session=sess)
         if client_npc:

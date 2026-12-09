@@ -15,7 +15,7 @@ from .prompts.context import _load_known_world, _world_canon_text, _scene_contex
 from .npcs import *
 from .npcs import _sanitize_outcome_person_names, _distribute_fallback_locations
 from .quests.quest_engine import *
-from .quests.quest_engine import _is_valid_investigation_note, _is_similar_clue, can_accept_side_bounty, can_accept_rumor_investigation, can_accept_minor_bounty
+from .quests.quest_engine import _is_valid_investigation_note, _is_similar_clue, can_accept_festival_bounty, can_accept_side_bounty, can_accept_rumor_investigation, can_accept_minor_bounty
 from .quests.quest_lifecycle import (
     sanitize_dossier_prose,
     compile_campaign_spine_at_turn_zero,

@@ -39,6 +39,8 @@ from .modifiers import (
     compute_merchant_event_multiplier,
     compute_rumor_defensive_dc,
     compute_virtual_faction_rep_delta,
+    find_implicated_event_node,
+    is_fog_cordon_active_at,
     is_node_locked_by_event,
     resolve_npc_stationing_with_events,
 )
@@ -91,6 +93,8 @@ __all__ = [
     "compute_event_dc_modifier",
     "compute_rumor_defensive_dc",
     "compute_virtual_faction_rep_delta",
+    "find_implicated_event_node",
+    "is_fog_cordon_active_at",
     "compute_merchant_event_multiplier",
     "compute_arousal_event_multiplier",
     "is_node_locked_by_event",

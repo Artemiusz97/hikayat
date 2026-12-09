@@ -456,6 +456,19 @@ def get_phone_device_name(device_key: str, language: str = "en") -> str:
     return getattr(en, "PHONE_DEVICE_NAMES", {}).get(norm, norm.replace("_", " ").title())
 
 
+def get_seasonal_ui_label(key: str, language: str = "en") -> str:
+    """Return a localized Phase 3 seasonal mechanics UI label across all 5 languages."""
+    norm = str(key or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if not norm:
+        return ""
+    lang = (language or "en").lower().strip()[:2]
+    mod = LOCALES.get(lang, en)
+    labels = getattr(mod, "SEASONAL_UI_LABELS", {}) or {}
+    if norm in labels:
+        return labels[norm]
+    return getattr(en, "SEASONAL_UI_LABELS", {}).get(norm, norm.replace("_", " ").title())
+
+
 __all__ = [
     "SUPPORTED_LOCALES",
     "LOCALES",
@@ -494,6 +507,7 @@ __all__ = [
     "format_talking_with_label",
     "is_dialogue_focal_label",
     "get_phone_device_name",
+    "get_seasonal_ui_label",
     "en",
     "pl",
     "ms",

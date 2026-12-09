@@ -17,6 +17,12 @@ from .encounter_narrative import _get_enemy_base_name, _infer_incursion_action_f
 from .generation import log
 from .phase_state import PreTurnState
 from .prompts import _build_history_context_sync, _build_player_actions_text, _build_quest_and_bounty_directives
+from mechanics.world.calendar import (
+    detect_calendar_and_weather_transitions,
+    is_scene_sheltered_or_indoor,
+    normalize_season_length,
+    resolve_current_weather,
+)
 from mechanics.narrative.scene.intent import is_movement_intent
 from mechanics.world.locations import extract_movement_destination, get_clean_leaf_location, get_primary_location_name, get_zone_location_name, is_hub_location, parse_tiered_location
 
@@ -131,6 +137,8 @@ def _run_pre_turn_phase_impl(
 
     prev_day = int(session.get("current_day", 1) or 1) if isinstance(session, dict) else 1
     prev_min = int(480 if session.get("current_minute") is None else session.get("current_minute")) if isinstance(session, dict) else 480
+    _orig_loc_before_stage = str(session.get("current_location") or "") if isinstance(session, dict) else ""
+    _orig_nid_before_stage = str(session.get("current_node_id") or "").strip() if isinstance(session, dict) else ""
     party_uids: list = []
     if not is_retry:
         if session_id_val:
@@ -435,7 +443,7 @@ def _run_pre_turn_phase_impl(
             else:
                 is_dialogue_active = bool(get_session_dialogue_partners(session))
                 is_combat_active = bool(is_in_combat(session))
-                old_loc_val = session.get("current_location", "")
+                old_loc_val = _orig_loc_before_stage or session.get("current_location", "")
                 if blocked_invalid_exit:
                     time_delta = 0
                 elif is_movement and travel_minutes is not None:
@@ -454,7 +462,56 @@ def _run_pre_turn_phase_impl(
                     time_delta = _scale_realm_minutes(time_delta, realm_time_scale)
                 new_day = prev_day + ((prev_min + time_delta) // 1440)
                 new_min = (prev_min + time_delta) % 1440
-                _staged_time_op = {"op": "advance", "delta_minutes": time_delta, "party_uids": party_uids}
+                _dest_node_clk = None
+                _orig_node_clk = None
+                if session_id_val:
+                    try:
+                        _rows_trv = db.get_session_world_nodes(session_id_val) or []
+                        _nmap_trv = {str(r["node_id"]): dict(r) for r in _rows_trv if r.get("node_id")}
+                        _dest_nid_trv = str(session.get("current_node_id") or "").strip()
+                        _orig_nid_trv = str(session.get("previous_node_id") or _orig_nid_before_stage or "").strip()
+                        _dest_node_clk = _nmap_trv.get(_dest_nid_trv)
+                        _orig_node_clk = _nmap_trv.get(_orig_nid_trv)
+                    except Exception:
+                        _dest_node_clk = None
+                        _orig_node_clk = None
+                _dest_indoor_travel = is_scene_sheltered_or_indoor(
+                    session,
+                    current_node=_dest_node_clk,
+                    location=str(curr_loc_str or old_loc_val or ""),
+                )
+                _old_indoor_travel = (
+                    is_scene_sheltered_or_indoor(
+                        session,
+                        current_node=_orig_node_clk,
+                        location=str(old_loc_val),
+                    )
+                    if (old_loc_val or _orig_node_clk)
+                    else _dest_indoor_travel
+                )
+                _crossed_buildings = False
+                if is_movement and _old_indoor_travel and _dest_indoor_travel and time_delta >= 15:
+                    def _facility_key(loc_text: str, node_row: Optional[dict[str, Any]]) -> str:
+                        segs = [s.strip().lower() for s in re.split(r"➔|->|\|", str(loc_text or "")) if s.strip()]
+                        if len(segs) >= 2:
+                            return "|".join(segs[:2])
+                        if isinstance(node_row, dict):
+                            return str(node_row.get("parent_id") or node_row.get("node_id") or "").strip().lower()
+                        return segs[0] if segs else ""
+
+                    _old_fac = _facility_key(str(old_loc_val), _orig_node_clk)
+                    _dest_fac = _facility_key(str(curr_loc_str), _dest_node_clk)
+                    if _old_fac and _dest_fac and _old_fac != _dest_fac:
+                        _crossed_buildings = True
+                _is_outdoor_travel = bool(
+                    is_movement and ((not _dest_indoor_travel) or (not _old_indoor_travel) or _crossed_buildings)
+                )
+                _staged_time_op = {
+                    "op": "advance",
+                    "delta_minutes": time_delta,
+                    "party_uids": party_uids,
+                    "is_outdoor_travel": _is_outdoor_travel,
+                }
                 _pre_turn_time_info = {
                     "session_id": session_id_val,
                     "old_day": prev_day,
@@ -919,12 +976,16 @@ def _run_pre_turn_phase_impl(
                     session["_preloaded_equipment_by_uid"] = eq_by_uid
                 return eq_by_uid, precompute_combat_turn(session, party, actions, persist_db=False)
 
+        _prev_preloaded_eq = session.get("_preloaded_equipment_by_uid") if isinstance(session, dict) else None
         try:
             _, precomputed = _load_combat_precomputed_bundle()
         finally:
             ctx.combat.preloaded_equipment_by_uid = {}
             if isinstance(session, dict):
-                session.pop("_preloaded_equipment_by_uid", None)
+                if _prev_preloaded_eq is not None:
+                    session["_preloaded_equipment_by_uid"] = _prev_preloaded_eq
+                else:
+                    session.pop("_preloaded_equipment_by_uid", None)
 
     from mechanics.system.memory.budget import DynamicTokenBudget
     budget = DynamicTokenBudget.from_session(session, party, actions)
@@ -982,6 +1043,27 @@ def _run_pre_turn_phase_impl(
             _vitals = resolve_pre_turn_vitals_and_resources(
                 session, party, actions, persist_db=False
             )
+            if isinstance(session, dict):
+                _staged_inv_gift_set = {
+                    str(g.get("target_name") or "").strip().lower()
+                    for g in (_vitals.get("staged_npc_gifts") or [])
+                    if isinstance(g, dict) and str(g.get("target_name") or "").strip()
+                }
+                if _staged_inv_gift_set and session.get("id"):
+                    from mechanics.system.calendar_context import _resolve_canonical_gift_npc_key
+
+                    _extra_canon_targets: set[str] = set()
+                    for _tg_raw in _staged_inv_gift_set:
+                        _tg_canon = _resolve_canonical_gift_npc_key(_tg_raw, session_id=int(session["id"]))
+                        if _tg_canon:
+                            _extra_canon_targets.add(_tg_canon)
+                            _extra_canon_targets.add(_tg_canon.replace("_", " "))
+                    _staged_inv_gift_set.update(_extra_canon_targets)
+                session["_staged_inventory_gift_targets"] = _staged_inv_gift_set
+                session["_has_child_romance_block"] = any(
+                    isinstance(a, dict) and a.get("_child_romance_blocked")
+                    for a in (actions or [])
+                )
             _social = resolve_pre_turn_social_and_disclosures(
                 session, party, actions, new_dialogue_partners=new_partners, persist_db=False
             )
@@ -1893,7 +1975,20 @@ def _run_pre_turn_phase_impl(
                         c_realm_cal = ""
                         c_stasis_cal = False
 
-            return dlg_blk, c_day, c_min, w_bundle, r_scene_ctx, wp_blk, cb_blk, fow_blk, recall_hits, we_snap_res, c_node_cal, c_realm_cal, c_stasis_cal
+            c_contacts_cal: list[dict] = []
+            c_nodes_cal: list[dict] = []
+            if sid_val:
+                try:
+                    c_contacts_cal = db.get_contacts(int(sid_val), ensure_scene=False) or []
+                    if not c_stasis_cal:
+                        c_nodes_cal = db.get_session_world_nodes(int(sid_val)) or []
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception:
+                    c_contacts_cal = []
+                    c_nodes_cal = []
+
+            return dlg_blk, c_day, c_min, w_bundle, r_scene_ctx, wp_blk, cb_blk, fow_blk, recall_hits, we_snap_res, c_node_cal, c_realm_cal, c_stasis_cal, c_contacts_cal, c_nodes_cal
 
     (
         dialogue_prompt_block,
@@ -1909,6 +2004,8 @@ def _run_pre_turn_phase_impl(
         _curr_node_cal,
         _curr_realm_cal,
         _curr_stasis_cal,
+        _cal_contacts,
+        _cal_nodes,
     ) = _pre_prompt_read_bundle()
 
     _staged_clk = (
@@ -1926,20 +2023,20 @@ def _run_pre_turn_phase_impl(
         if (_staged_clk and _staged_clk.get("new_minute") is not None)
         else int(480 if curr_min is None else curr_min)
     )
-    from mechanics.world.calendar import (
-        detect_calendar_and_weather_transitions,
-        is_scene_sheltered_or_indoor,
-        normalize_season_length,
-        resolve_calendar_date,
-        resolve_current_weather,
+    from mechanics.system.calendar_context import (
+        build_seasonal_turn_prose_cue,
+        has_child_npc_in_scene,
+        resolve_session_festival_context,
+        resolve_session_seasonal_mechanics_context,
+        sync_scene_outdoor_wetness,
     )
+    from mechanics.world.calendar.seasonal_modifiers import sanitize_seasonal_prose
     _cal_slen = normalize_season_length(session.get("season_length"))
     _cal_state = (
         session.get("calendar_state")
         if isinstance(session.get("calendar_state"), dict)
         else session.get("calendar_state_json")
     )
-    _eff_cal_date = resolve_calendar_date(eff_cal_day, season_length=_cal_slen, calendar_state=_cal_state)
     _eff_cal_indoor = is_scene_sheltered_or_indoor(
         session,
         current_node=_curr_node_cal if isinstance(_curr_node_cal, dict) else session.get("current_world_node"),
@@ -1957,20 +2054,142 @@ def _run_pre_turn_phase_impl(
         is_temporal_stasis=_curr_stasis_cal,
         is_indoor=_eff_cal_indoor,
     )
-    _cal_trans = detect_calendar_and_weather_transitions(_eff_cal_date, _eff_cal_weather, _cal_state)
+    _has_child_block_cal = any(
+        isinstance(a, dict) and a.get("_child_romance_blocked")
+        for a in (actions or [])
+    )
+    _scene_npcs_cal = (
+        list(cast_plan.present_npcs)
+        if (cast_plan is not None and getattr(cast_plan, "present_npcs", None))
+        else list(session.get("current_npcs") or [])
+    )
+    _strip_nsfw_cal = _has_child_block_cal or has_child_npc_in_scene(
+        _scene_npcs_cal,
+        contacts=_cal_contacts,
+        scen_key=scen_key,
+    )
+    _cal_lang = str(session.get("narration_language") or session.get("language") or "en")
+    _fest_ctx = resolve_session_festival_context(
+        int(session_id_val or 0),
+        session,
+        current_day=eff_cal_day,
+        lang=_cal_lang,
+        nodes=_cal_nodes,
+        contacts=_cal_contacts,
+        strip_nsfw=_strip_nsfw_cal,
+        include_birthdays=True,
+        is_temporal_stasis=_curr_stasis_cal,
+        calendar_state=_cal_state,
+    )
+    _eff_cal_date = _fest_ctx["calendar_date"]
+    _fest_bundle = _fest_ctx.get("festival_bundle") or {}
+    _active_bdays = _fest_ctx.get("active_birthdays") or []
+    _cal_trans = detect_calendar_and_weather_transitions(
+        _eff_cal_date,
+        _eff_cal_weather,
+        _cal_state,
+        active_festivals=_fest_bundle,
+        active_birthdays=_active_bdays,
+    )
     _cal_transition_cue = str(_cal_trans.get("llm_transition_cue") or "").strip()
     _pending_cal_last_obs = _cal_trans.get("next_last_observed")
     _pending_season_toast = _cal_trans.get("arrival_toast")
+    _pending_disc_omens = list(_cal_trans.get("newly_discovered_omens") or [])
+    _is_silent_p2_seed = bool(_cal_trans.get("is_silent_phase2_seed"))
+    _visible_fest_ids = sorted(
+        str(ev["id"])
+        for ev in (_fest_bundle.get("all_events") or ())
+        if isinstance(ev, dict)
+        and ev.get("kind") in ("landmark", "occult")
+        and not ev.get("is_masked_omen")
+        and str(ev.get("id") or "").strip()
+    )
     _active_w_dict = _eff_cal_weather.get("active") if isinstance(_eff_cal_weather, dict) else {}
+    _bday_epoch_ids = sorted(
+        {
+            str(b.get("npc_key") or b.get("name") or "").strip().lower()
+            for b in (_active_bdays or ())
+            if isinstance(b, dict) and str(b.get("npc_key") or b.get("name") or "").strip()
+        }
+    )
     _weather_epoch_key = (
         f"{_eff_cal_date.get('season', 'spring')}|"
         f"{(_active_w_dict or {}).get('archetype', 'clear')}|"
-        f"{1 if _curr_stasis_cal else 0}"
+        f"{1 if _curr_stasis_cal else 0}|"
+        f"{','.join(_visible_fest_ids)}|"
+        f"{int(eff_cal_day or 1)}|"
+        f"{','.join(_bday_epoch_ids)}"
     )
     _sess_for_time = dict(session) if isinstance(session, dict) else {}
     _sess_for_time["current_location"] = scene_loc
+    _sess_for_time["current_day"] = eff_cal_day
+    _sess_for_time["current_minute"] = eff_cal_min
     if isinstance(_curr_node_cal, dict):
         _sess_for_time["current_world_node"] = _curr_node_cal
+        if _curr_node_cal.get("node_id"):
+            _sess_for_time["current_node_id"] = _curr_node_cal["node_id"]
+    if _curr_realm_cal:
+        _sess_for_time["active_realm_id"] = _curr_realm_cal
+    _pre_wet_phys: dict[str, Any] | None = None
+    _seasonal_cue_parts: list[str] = []
+    _seen_seasonal_low: set[str] = set()
+    with (db.ReadUnitOfWork() if session_id_val else nullcontext()):
+        if session_id_val:
+            try:
+                _wet_res = sync_scene_outdoor_wetness(
+                    int(session_id_val),
+                    _sess_for_time,
+                    party=party,
+                    present_npcs=_scene_npcs_cal,
+                    weather_payload=_eff_cal_weather,
+                    is_indoor=_eff_cal_indoor,
+                    in_combat=is_in_combat(session),
+                    persist_db=False,
+                    nodes=_cal_nodes,
+                )
+                if isinstance(_wet_res, dict) and isinstance(_wet_res.get("physical_state"), dict):
+                    _pre_wet_phys = _wet_res["physical_state"]
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception as _wet_err:
+                log.debug("Pre-turn outdoor wetness sync skipped: %s", _wet_err)
+
+        try:
+            _sc_pre = resolve_session_seasonal_mechanics_context(
+                int(session_id_val or 0),
+                _sess_for_time,
+                party=party,
+                present_npcs=_scene_npcs_cal,
+                weather_payload=_eff_cal_weather,
+                festival_ctx=_fest_ctx,
+                is_indoor=_eff_cal_indoor,
+                in_combat=is_in_combat(session),
+                physical_state=_pre_wet_phys,
+                contacts=_cal_contacts,
+                nodes=_cal_nodes,
+                lang=_cal_lang,
+            )
+            _phys_pre_src = (
+                _pre_wet_phys
+                if isinstance(_pre_wet_phys, dict)
+                else (_sc_pre.get("physical_state") if isinstance(_sc_pre.get("physical_state"), dict) else None)
+            )
+            if not (isinstance(_phys_pre_src, dict) and isinstance(_phys_pre_src.get("actors"), dict)) and session_id_val:
+                _phys_pre_src = db.get_session_physical_state(int(session_id_val)) or {}
+            _shared_cue = build_seasonal_turn_prose_cue(
+                _sc_pre,
+                scene_npcs=list(_scene_npcs_cal or ()),
+                physical_state=_phys_pre_src if isinstance(_phys_pre_src, dict) else None,
+            )
+            if _shared_cue:
+                _seasonal_cue_parts.append(_shared_cue)
+                _seen_seasonal_low.add(_shared_cue.lower())
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception as _sc_err:
+            log.debug("Pre-turn seasonal context skipped: %s", _sc_err)
+    _seasonal_turn_cue = sanitize_seasonal_prose(" ".join(_seasonal_cue_parts)) if _seasonal_cue_parts else ""
+
     time_prompt_block = format_llm_time_context(
         eff_cal_day,
         eff_cal_min,
@@ -1980,6 +2199,9 @@ def _run_pre_turn_phase_impl(
         weather_state=_eff_cal_weather,
         is_indoor=_eff_cal_indoor,
         transition_cue="",
+        active_festivals=_fest_bundle,
+        active_birthdays=_active_bdays,
+        has_child_romance_block=_strip_nsfw_cal,
     )
 
     _hist_tail_pre = list(session.get("history") or [])[-1:] if isinstance(session, dict) else []
@@ -2113,7 +2335,10 @@ def _run_pre_turn_phase_impl(
         last_turn_summary=_last_turn_summary,
         precomputed_departure_bundle=_precomputed_dep_bundle,
         calendar_transition_cue=_cal_transition_cue,
+        seasonal_turn_cue=_seasonal_turn_cue,
         weather_epoch_key=_weather_epoch_key,
         _pending_calendar_last_observed=_pending_cal_last_obs,
         _pending_season_arrival_toast=_pending_season_toast,
+        _pending_discovered_omens=_pending_disc_omens,
+        _is_silent_phase2_seed=_is_silent_p2_seed,
     )

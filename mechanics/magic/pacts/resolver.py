@@ -17,7 +17,7 @@ import json
 import logging
 import random
 import time
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 import db
 from content import scenario_data
@@ -184,6 +184,58 @@ def _extract_location_corpus(session: Optional[Dict[str, Any]]) -> str:
 # 1. Field Passives, Travel Compression & Kin Authority
 # ---------------------------------------------------------------------------
 
+def resolve_pact_occult_calendar_resonance(session: Mapping[str, Any] | None) -> Dict[str, Any]:
+    """Resolve occult convergence festival resonance (`-1` DC delta outside stasis) for entity pacts."""
+    out: Dict[str, Any] = {
+        "is_temporal_stasis": False,
+        "is_occult_convergence": False,
+        "ritual_dc_delta": 0,
+        "festival_titles": [],
+    }
+    if not isinstance(session, Mapping):
+        return out
+    try:
+        from mechanics.system.calendar_context import _detect_session_stasis, resolve_session_festival_context
+        from mechanics.world.calendar import SPIRIT_REALM_ID
+        from mechanics.world.locations.realms import get_node_realm_id, get_realm_time_scale
+
+        sid = int(session.get("id") or session.get("session_id") or 0)
+        curr_nid = str(session.get("current_node_id") or "").strip()
+        if _detect_session_stasis(session) or (
+            sid
+            and curr_nid
+            and (
+                float(get_realm_time_scale(sid, curr_nid)) <= 0.0
+                or str(get_node_realm_id(sid, curr_nid) or "") == SPIRIT_REALM_ID
+            )
+        ):
+            out["is_temporal_stasis"] = True
+            return out
+        f_ctx = resolve_session_festival_context(sid, session, include_birthdays=False)
+        if f_ctx.get("is_temporal_stasis"):
+            out["is_temporal_stasis"] = True
+            return out
+        bundle = f_ctx.get("festival_bundle") or {}
+        occult_events = [
+            ev
+            for ev in (bundle.get("occult_events") or ())
+            if isinstance(ev, Mapping) and not ev.get("is_masked_omen")
+        ]
+        if occult_events:
+            out["is_occult_convergence"] = True
+            out["ritual_dc_delta"] = -1
+            out["festival_titles"] = [
+                str(ev.get("title") or "").strip()
+                for ev in occult_events
+                if str(ev.get("title") or "").strip()
+            ]
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        pass
+    return out
+
+
 def compute_pact_field_dc_modifier(
     pacts: Optional[Iterable[Dict[str, Any]]],
     stat: str,
@@ -191,6 +243,7 @@ def compute_pact_field_dc_modifier(
     action_category: str = "",
     label_text: str = "",
     scenario_or_key: Any = None,
+    session: Optional[Mapping[str, Any]] = None,
 ) -> int:
     """
     Pure read-only calculation of cumulative non-combat skill-check DC reductions
@@ -203,6 +256,7 @@ def compute_pact_field_dc_modifier(
         return 0
 
     total_mod = 0
+    has_active_clean_pact = False
     for row in pacts:
         if not isinstance(row, dict):
             continue
@@ -213,6 +267,7 @@ def compute_pact_field_dc_modifier(
         patron = get_patron_by_id(str(row.get("patron_id") or ""), scenario_or_key=scenario_or_key)
         if not patron:
             continue
+        has_active_clean_pact = True
         f_util = patron.get("field_utility") or {}
         dc_mods = f_util.get("dc_modifiers") or {}
         if s_up in dc_mods:
@@ -220,6 +275,9 @@ def compute_pact_field_dc_modifier(
                 total_mod += int(dc_mods[s_up])
             except (TypeError, ValueError):
                 pass
+    if has_active_clean_pact and isinstance(session, Mapping):
+        occult_res = resolve_pact_occult_calendar_resonance(session)
+        total_mod += int(occult_res.get("ritual_dc_delta") or 0)
     return max(-3, min(0, total_mod))
 
 
@@ -1038,13 +1096,20 @@ def execute_pact_ritual_action(
             except Exception as exc:
                 log.debug("pact_tithe promise creation skipped: %s", exc)
 
+        occult_res = resolve_pact_occult_calendar_resonance(sess)
+        occ_note = (
+            f" [OCCULT CONVERGENCE]: {', '.join(occult_res['festival_titles'])} amplifies the covenant's lingering resonance."
+            if occult_res.get("is_occult_convergence") and occult_res.get("festival_titles")
+            else (" [OCCULT CONVERGENCE]: The thinned veil amplifies the covenant's lingering resonance." if occult_res.get("is_occult_convergence") else "")
+        )
         p_disp = str(patron.get("display_name") or patron.get("name") or pid)
+        st_sign = build_pact_turn_stage_direction(events)
         return {
             "ok": True,
             "action": "sign",
             "contract": signed,
             "message": f"Sealed Tier {signed['tier']} covenant with {p_disp}.",
-            "stage_direction": build_pact_turn_stage_direction(events),
+            "stage_direction": f"{st_sign}{occ_note}".strip(),
             "spawned_exorcism_boss": None,
             "boss_surrender": is_boss_surrender,
             "overview": build_contracts_overview_payload(sid, uid, lang=lang),
@@ -1059,12 +1124,18 @@ def execute_pact_ritual_action(
         upgraded = db.upgrade_entity_contract_tier(
             sid, uid, pid, patron, target_tier=tier if tier > 1 else None, turn_number=cur_turn
         )
+        occult_res_up = resolve_pact_occult_calendar_resonance(sess)
+        occ_note_up = (
+            f"[OCCULT CONVERGENCE]: {', '.join(occult_res_up['festival_titles'])} intensifies the deepened seal."
+            if occult_res_up.get("is_occult_convergence") and occult_res_up.get("festival_titles")
+            else ("[OCCULT CONVERGENCE]: The thinned veil intensifies the deepened seal." if occult_res_up.get("is_occult_convergence") else "")
+        )
         return {
             "ok": True,
             "action": "upgrade",
             "contract": upgraded,
             "message": f"Deepened covenant with {patron.get('display_name', pid)} to Tier {upgraded['tier']}.",
-            "stage_direction": "",
+            "stage_direction": occ_note_up,
             "spawned_exorcism_boss": None,
             "boss_surrender": False,
             "overview": build_contracts_overview_payload(sid, uid, lang=lang),
@@ -1126,12 +1197,18 @@ def execute_pact_ritual_action(
             turn_number=cur_turn,
         )
         _fulfill_patron_blood_debt_commitments(sid, pid, str(cur_row.get("entity_name") or pid))
+        occult_res_fd = resolve_pact_occult_calendar_resonance(sess)
+        occ_note_fd = (
+            f"[OCCULT CONVERGENCE]: {', '.join(occult_res_fd['festival_titles'])} makes the tribute resonate vividly."
+            if occult_res_fd.get("is_occult_convergence") and occult_res_fd.get("festival_titles")
+            else ("[OCCULT CONVERGENCE]: The thinned veil makes the tribute resonate vividly." if occult_res_fd.get("is_occult_convergence") else "")
+        )
         return {
             "ok": True,
             "action": "feed",
             "contract": updated,
             "message": f"Communed with {cur_row['entity_name']} ({payment_desc}); Resonance +1 and displeasure cleared.",
-            "stage_direction": "",
+            "stage_direction": occ_note_fd,
             "spawned_exorcism_boss": None,
             "boss_surrender": False,
             "overview": build_contracts_overview_payload(sid, uid, lang=lang),

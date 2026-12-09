@@ -18,6 +18,7 @@ export function usePhoneCommerceControllers({
   const [loadingShop, setLoadingShop] = useState(false);
   const [buyingItem, setBuyingItem] = useState(null);
   const [shopFeedback, setShopFeedback] = useState(null);
+  const [shopReloadNonce, setShopReloadNonce] = useState(0);
 
   // Requests / Bounties state
   const [bountySubTab, setBountySubTab] = useState('available'); // 'available' | 'active'
@@ -29,7 +30,15 @@ export function usePhoneCommerceControllers({
 
   const isShopApp = activeApp === 'shop' || activeApp === 'school_shop';
   const storeMode = activeApp === 'school_shop' ? 'school_mart' : 'online_general';
+  const storeModeRef = useRef(storeMode);
+  storeModeRef.current = storeMode;
+  const preserveFeedbackOnReloadRef = useRef(false);
   const boardMode = activeApp === 'school_bounties' ? 'school' : 'general';
+  const seasonalShopRefreshKey = `${session?.current_day ?? ''}:${session?.calendar?.day_of_season ?? ''}:${session?.calendar?.season ?? ''}:${(
+    Array.isArray(session?.calendar?.active_festivals) ? session.calendar.active_festivals : []
+  )
+    .map((f) => f?.id || '')
+    .join(',')}:${session?.merchant?.festival_shop_sig || ''}:${session?.merchant?.shop_refresh_nonce ?? ''}`;
 
   // Realty & Safehouses state
   const [realtyData, setRealtyData] = useState(null);
@@ -96,7 +105,11 @@ export function usePhoneCommerceControllers({
     shopAbortRef.current = controller;
     setLoadingShop(true);
     setShopData(null);
-    setShopFeedback(null);
+    if (preserveFeedbackOnReloadRef.current) {
+      preserveFeedbackOnReloadRef.current = false;
+    } else {
+      setShopFeedback(null);
+    }
     apiCall(
       `/api/merchant/${session.id}?user_id=${user.user_id}&is_phone_shop=true&store_mode=${encodeURIComponent(storeMode)}`,
       { signal: controller.signal }
@@ -126,10 +139,12 @@ export function usePhoneCommerceControllers({
         controller.abort();
       } catch {}
     };
-  }, [isOpen, isShopApp, commsOffline, storeMode, session?.id, user?.user_id]);
+  }, [isOpen, isShopApp, commsOffline, storeMode, session?.id, user?.user_id, seasonalShopRefreshKey, shopReloadNonce]);
 
   const handleBuyDeliveryItem = async (item) => {
     const reqSid = session?.id;
+    const reqStoreMode = storeMode;
+    const reqSeq = shopSeqRef.current;
     if (!reqSid || !user?.user_id || buyingItem) return;
     setBuyingItem(item.name);
     setShopFeedback(null);
@@ -142,26 +157,34 @@ export function usePhoneCommerceControllers({
           session_id: reqSid,
           item_name: item.name,
           is_phone_shop: true,
-          store_mode: storeMode,
+          store_mode: reqStoreMode,
         }),
       });
       if ((sessionRef.current?.id ?? null) !== reqSid) return;
-      setShopFeedback({ type: 'ok', text: data.message || `Ordered ${item.name}!` });
-      setShopData((prev) =>
-        prev
-          ? {
-              ...prev,
-              gold: data.gold ?? prev.gold,
-              inventory: Array.isArray(data.stock) ? data.stock : prev.inventory,
-              stock: Array.isArray(data.stock) ? data.stock : prev.stock,
-            }
-          : prev
-      );
+      if (storeModeRef.current === reqStoreMode && shopSeqRef.current === reqSeq) {
+        setShopFeedback({ type: 'ok', text: data.message || `Ordered ${item.name}!` });
+        setShopData((prev) =>
+          prev
+            ? {
+                ...prev,
+                gold: data.gold ?? prev.gold,
+                inventory: Array.isArray(data.stock) ? data.stock : prev.inventory,
+                stock: Array.isArray(data.stock) ? data.stock : prev.stock,
+              }
+            : prev
+        );
+      }
       if (onRefreshInventory) onRefreshInventory();
       if (onRefreshCharacter) onRefreshCharacter();
     } catch (err) {
       if ((sessionRef.current?.id ?? null) !== reqSid) return;
-      setShopFeedback({ type: 'error', text: err.message || 'Order failed.' });
+      if (storeModeRef.current === reqStoreMode && shopSeqRef.current === reqSeq) {
+        setShopFeedback({ type: 'error', text: err.message || 'Order failed.' });
+        if (err?.status === 409) {
+          preserveFeedbackOnReloadRef.current = true;
+          setShopReloadNonce((n) => n + 1);
+        }
+      }
     } finally {
       if ((sessionRef.current?.id ?? null) === reqSid) {
         setBuyingItem(null);

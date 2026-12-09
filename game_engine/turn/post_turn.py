@@ -42,6 +42,8 @@ async def run_post_turn_phase(
     _pending_calendar_last_observed = getattr(pre_state, "_pending_calendar_last_observed", None)
     _pending_season_arrival_toast = getattr(pre_state, "_pending_season_arrival_toast", None)
     _calendar_transition_cue = str(getattr(pre_state, "calendar_transition_cue", "") or "").strip()
+    _pending_discovered_omens = list(getattr(pre_state, "_pending_discovered_omens", None) or [])
+    _is_silent_phase2_seed = bool(getattr(pre_state, "_is_silent_phase2_seed", False))
     from game_engine.npcs.cast_planner import apply_cast_events
     from mechanics.combat import reconcile_combat_results
     from mechanics.system.time_engine import advance_time, apply_sleep_rest
@@ -144,6 +146,40 @@ async def run_post_turn_phase(
         # --- HYBRID STATUS EFFECT TIMER TICK ---
 
         from mechanics.combat import tick_status_timers
+        from mechanics.combat.formulas import is_combat_target_wet
+        from mechanics.system.calendar_context import resolve_session_seasonal_mechanics_context
+
+        hostiles = session.get("nearby_enemies") or []
+        _has_any_status_effects = any(
+            isinstance((entry[0] if isinstance(entry, (tuple, list)) else entry), dict)
+            and bool((entry[0] if isinstance(entry, (tuple, list)) else entry).get("status_effects"))
+            for entry in (party or ())
+        ) or any(
+            isinstance(monster, dict) and bool(monster.get("status_effects"))
+            for monster in (hostiles or ())
+        )
+        if _has_any_status_effects:
+            _dot_s_ctx = (
+                resolve_session_seasonal_mechanics_context(
+                    int(session.get("id") or 0),
+                    session,
+                    party=party,
+                    in_combat=True,
+                    weather_payload=session.get("weather") if isinstance(session.get("weather"), dict) else None,
+                    nodes=session.get("_world_nodes") if isinstance(session.get("_world_nodes"), list) else None,
+                )
+                if isinstance(session, dict)
+                else {}
+            )
+            _dot_weather_arch = (
+                ""
+                if (_dot_s_ctx.get("is_indoor") or _dot_s_ctx.get("is_temporal_stasis"))
+                else str(_dot_s_ctx.get("weather_archetype") or "")
+            )
+            _dot_c_ctx = {"session": session, "seasonal_combat_modifiers": _dot_s_ctx.get("combat_modifiers") or {}, "seasonal_weather_context": _dot_s_ctx}
+        else:
+            _dot_weather_arch = ""
+            _dot_c_ctx = {"session": session, "seasonal_combat_modifiers": {}, "seasonal_weather_context": {}}
 
         for entry in party:
 
@@ -151,11 +187,13 @@ async def run_post_turn_phase(
 
             if isinstance(char, dict) and char.get("status_effects"):
 
-                tick_status_timers(char)
+                tick_status_timers(
+                    char,
+                    is_wet=is_combat_target_wet(char, _dot_c_ctx),
+                    weather_archetype=_dot_weather_arch,
+                )
 
 
-
-        hostiles = session.get("nearby_enemies") or []
 
         surviving_hostiles = []
 
@@ -176,7 +214,12 @@ async def run_post_turn_phase(
                         isinstance(session, dict)
                         and (session.get("non_lethal_combat") or session.get("non_lethal_mode"))
                     )
-                    tick_status_timers(monster, non_lethal_mode=_is_non_lethal_dot)
+                    tick_status_timers(
+                        monster,
+                        non_lethal_mode=_is_non_lethal_dot,
+                        is_wet=is_combat_target_wet(monster, _dot_c_ctx),
+                        weather_archetype=_dot_weather_arch,
+                    )
 
                 if monster.get("hp", 1) <= 0:
                     # DoT kills must honour the 2-Stage Vessel Tether exactly like direct damage:
@@ -1309,6 +1352,10 @@ async def run_post_turn_phase(
                 cur_res["_pending_season_arrival_toast"] = dict(_pending_season_arrival_toast)
             if isinstance(cur_res, dict) and _calendar_transition_cue:
                 cur_res["_calendar_transition_cue"] = _calendar_transition_cue
+            if isinstance(cur_res, dict) and _pending_discovered_omens:
+                cur_res["_pending_discovered_omens"] = list(_pending_discovered_omens)
+            if isinstance(cur_res, dict):
+                cur_res["_is_silent_phase2_seed"] = _is_silent_phase2_seed
         if not is_retry:
             if isinstance(cur_res, dict) and _staged_time_op is not None:
                 cur_res["_staged_time_op"] = _staged_time_op

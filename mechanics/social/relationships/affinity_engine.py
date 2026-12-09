@@ -431,6 +431,7 @@ def calculate_social_affinity_delta(
                     break
 
     breakdown["preferences_delta"] = prefs_delta
+    breakdown["hit_disliked_gift"] = bool(hit_disliked_gift)
 
     # -------------------------------------------------------------------------
     # 4. CRITERION C: INTIMATE DEMEANOR & DYNAMICS ALIGNMENT

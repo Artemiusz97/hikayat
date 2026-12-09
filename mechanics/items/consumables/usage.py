@@ -1,5 +1,10 @@
 from __future__ import annotations
-from typing import Dict, Any, Tuple, Optional
+
+import json
+import math
+import zlib
+from contextlib import nullcontext
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 import db
 from mechanics.system.skill_check import resolve_check
 
@@ -33,6 +38,223 @@ def _remove_inventory_item_entry(
     if it_name:
         return bool(db.remove_item_by_name(user_id, it_name, force=force, char=char))
     return False
+
+
+def _extract_raw_item_meta(item: Dict[str, Any]) -> Dict[str, Any]:
+    """Extract raw JSON metadata embedded in consumable/gear/item effect strings without stripping custom keys."""
+    if not isinstance(item, dict):
+        return {}
+    cons_meta = parse_consumable_metadata(item)
+    if isinstance(cons_meta, dict) and cons_meta is not item:
+        return dict(cons_meta)
+    direct_meta = item.get("metadata")
+    if isinstance(direct_meta, dict):
+        return dict(direct_meta)
+    eff = str(item.get("effect") or "")
+    for prefix in ("[CONSUMABLE_JSON]", "[ITEM_JSON]", "[GEAR_JSON]"):
+        if eff.startswith(prefix):
+            try:
+                loaded = json.loads(eff[len(prefix):])
+                if isinstance(loaded, dict):
+                    return loaded
+            except Exception:
+                return {}
+    return {}
+
+
+def _is_omikuji_status_entry(entry: Any) -> bool:
+    label = (
+        str((entry.get("metadata") or {}).get("raw_tag") or entry.get("name") or "")
+        if isinstance(entry, dict)
+        else str(entry or "")
+    ).strip().lower()
+    return any(tok in label for tok in ("omikuji", "misfortune", "kyō", "kyo"))
+
+
+def _merge_authoritative_omikuji_session(
+    caller_sess: Optional[Mapping[str, Any]],
+    db_meta: Optional[Mapping[str, Any]],
+) -> Dict[str, Any]:
+    merged: Dict[str, Any] = dict(caller_sess) if isinstance(caller_sess, Mapping) else {}
+    if isinstance(db_meta, Mapping) and db_meta:
+        for auth_key in (
+            "current_day",
+            "calendar_state",
+            "time_scale",
+            "active_realm_id",
+            "realm_hud",
+            "is_temporal_stasis",
+            "calendar",
+            "narration_language",
+            "language",
+        ):
+            if auth_key in db_meta and db_meta[auth_key] is not None:
+                merged[auth_key] = db_meta[auth_key]
+        merged.pop("calendar_state_json", None)
+    return merged
+
+
+def _is_session_in_temporal_stasis(sess: Mapping[str, Any]) -> bool:
+    from mechanics.system.calendar_context import _detect_session_stasis
+
+    if _detect_session_stasis(sess) or bool(sess.get("is_temporal_stasis")):
+        return True
+    raw_ts = sess.get("time_scale")
+    if raw_ts is not None:
+        try:
+            if float(raw_ts) <= 0.0:
+                return True
+        except (TypeError, ValueError):
+            pass
+    return False
+
+
+def draw_session_omikuji(
+    session_id: int,
+    user_id: int,
+    *,
+    session: Optional[Dict[str, Any]] = None,
+    at_shrine_redraw: bool = False,
+    lang: str = "en",
+    character_id: Optional[int] = None,
+    persist_db: bool = True,
+    consume_item: Optional[Dict[str, Any]] = None,
+    consume_char: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Draw a deterministic daily Omikuji fortune with 1/day cap and single shrine misfortune redraw."""
+    from mechanics.world.calendar import roll_omikuji_fortune
+
+    sid = int(session_id or 0)
+    uid = int(user_id or 0)
+    actual_hp = 0
+    actual_mp = 0
+    applied_effects: List[str] = []
+
+    with (db.UnitOfWork() if (persist_db and sid) else nullcontext()):
+        db_meta = (db.get_session_meta(sid) or {}) if (persist_db and sid) else {}
+        sess = _merge_authoritative_omikuji_session(session, db_meta) if (persist_db and sid) else (
+            dict(session) if isinstance(session, dict) else (db.get_session_meta(sid) or {} if sid else {})
+        )
+
+        if _is_session_in_temporal_stasis(sess):
+            return {
+                "allowed": False,
+                "ok": False,
+                "reason": "temporal_stasis",
+                "is_redraw": False,
+                "applied_hp": 0,
+                "applied_mp": 0,
+                "formatted_message": "⏳ Time stands still here — Omikuji fortunes cannot be drawn in temporal stasis.",
+            }
+
+        char = (
+            consume_char
+            or (db.get_character_by_id(character_id) if (character_id and (sid or persist_db)) else None)
+            or (db.get_character(uid, session_id=sid) if sid else None)
+            or (db.get_character(uid) if (uid and (sid or persist_db)) else None)
+        )
+        eff_cid = int(character_id or (char.get("id") if isinstance(char, dict) else 0) or 0) or None
+
+        eff_day = max(1, int(sess.get("current_day") or 1))
+        cal_state = (
+            sess.get("calendar_state")
+            if isinstance(sess.get("calendar_state"), dict)
+            else sess.get("calendar_state_json")
+        )
+        eff_lang = str(lang or sess.get("narration_language") or sess.get("language") or "en")
+
+        res = roll_omikuji_fortune(
+            session_id=sid,
+            user_id=uid,
+            current_day=eff_day,
+            calendar_state=cal_state,
+            at_shrine_redraw=bool(at_shrine_redraw),
+            lang=eff_lang,
+            character_id=eff_cid,
+        )
+        if not res.get("allowed"):
+            reason = str(res.get("reason") or "already_drawn")
+            if reason == "already_redrawn":
+                msg = "⛩️ You already cleansed your misfortune at the shrine today. Return tomorrow for a fresh Omikuji."
+            elif reason == "already_drawn":
+                prev_tier = str(res.get("previous_tier") or "")
+                if prev_tier == "minor_misfortune":
+                    msg = "⛩️ You already drew **Minor Misfortune** today. Visit a shrine or sanctuary rack to redraw."
+                else:
+                    msg = "🏮 You have already drawn your Omikuji fortune for today."
+            else:
+                msg = "🏮 Shrine redraws are only permitted after drawing **Minor Misfortune**."
+            return {**res, "ok": False, "applied_hp": 0, "applied_mp": 0, "formatted_message": msg}
+
+        if persist_db and consume_item is not None:
+            if not _remove_inventory_item_entry(uid, consume_item, char=consume_char or char):
+                return {
+                    **res,
+                    "allowed": False,
+                    "ok": False,
+                    "reason": "item_missing",
+                    "applied_hp": 0,
+                    "applied_mp": 0,
+                    "formatted_message": "❌ That Omikuji slip is no longer in your inventory.",
+                }
+
+        if persist_db and sid:
+            db.update_session(sid, calendar_state=res["next_calendar_state"])
+            if isinstance(session, dict):
+                session["calendar_state"] = res["next_calendar_state"]
+
+            if isinstance(char, dict):
+                cid = char.get("id")
+                if res.get("cleared_misfortune"):
+                    cur_effs = db.get_status_effects(uid, character_id=cid, session_id=sid) or []
+                    filtered_effs = [e for e in cur_effs if not _is_omikuji_status_entry(e)]
+                    db.set_status_effects(uid, filtered_effs, character_id=cid, session_id=sid)
+
+                hp_req = int(res.get("hp_restore") or 0)
+                mp_req = int(res.get("mp_restore") or 0)
+                max_hp = int(char.get("max_hp") or char.get("hp") or 0)
+                cur_hp = int(char.get("hp") or 0)
+                max_mp = int(char.get("max_mp") or char.get("mp") or 0)
+                cur_mp = int(char.get("mp") or 0)
+                actual_hp = min(hp_req, max(0, max_hp - cur_hp)) if hp_req > 0 else 0
+                actual_mp = min(mp_req, max(0, max_mp - cur_mp)) if mp_req > 0 else 0
+                if actual_hp > 0 or actual_mp > 0:
+                    db.apply_hp_mp_delta(
+                        uid,
+                        hp_delta=actual_hp,
+                        mp_delta=actual_mp,
+                        character_id=cid,
+                        session_id=sid,
+                    )
+
+                stat_mods = res.get("stat_modifiers") or {}
+                for stat_k, stat_v in stat_mods.items():
+                    iv = int(stat_v or 0)
+                    if iv == 0:
+                        continue
+                    tag_prefix = "Omikuji-Misfortune" if res.get("is_misfortune") else "Omikuji-Blessing"
+                    eff_label = f"{tag_prefix} [{iv:+d} {str(stat_k).upper()}]"
+                    db.add_status_effect(uid, eff_label, character_id=cid, session_id=sid)
+                    applied_effects.append(eff_label)
+
+    if res.get("cleared_misfortune"):
+        formatted_msg = (
+            f"⛩️ **Shrine Redraw — {res.get('label', 'Omikuji')}!**\n"
+            f"{res.get('message', '')}"
+        ).strip()
+    else:
+        formatted_msg = (
+            f"🎋 **Omikuji Fortune — {res.get('label', 'Omikuji')}**\n"
+            f"{res.get('message', '')}"
+        ).strip()
+    return {
+        **res,
+        "ok": True,
+        "applied_hp": actual_hp,
+        "applied_mp": actual_mp,
+        "applied_effects": applied_effects,
+        "formatted_message": formatted_msg,
+    }
 
 
 def _record_npc_gift_possession(
@@ -271,6 +493,41 @@ def evaluate_gift_reaction(
 
     worn_note = ""
     if session_id:
+        from mechanics.system.calendar_context import claim_calendar_gift_bonus_for_session
+
+        cal_gift = claim_calendar_gift_bonus_for_session(
+            int(session_id),
+            session,
+            target_name,
+            is_disliked=False,
+            persist_db=True,
+        )
+        cal_gift_bonus = int(cal_gift.get("bonus") or 0)
+        if cal_gift_bonus > 0:
+            score_delta += cal_gift_bonus
+            if cal_gift.get("reason") == "birthday":
+                reaction_text += f" 🎂 (+{cal_gift_bonus} Birthday gift bonus)"
+            else:
+                _hol_title = str(cal_gift.get("holiday_title") or "Festival").strip()
+                reaction_text += f" 🏮 (+{cal_gift_bonus} {_hol_title} gift bonus)"
+
+        raw_meta_gift = _extract_raw_item_meta(item)
+        gift_tags = {
+            str(t).strip().lower()
+            for t in (list(item.get("tags") or ()) + list(raw_meta_gift.get("tags") or ()))
+            if str(t).strip()
+        }
+        fest_gift_bonus = int(item.get("social_affinity_bonus") or raw_meta_gift.get("social_affinity_bonus") or 0)
+        if fest_gift_bonus <= 0 and (
+            "festival_gift" in gift_tags
+            or bool(item.get("festival_gift") or raw_meta_gift.get("festival_gift"))
+        ):
+            fest_gift_bonus = 2
+        fest_gift_bonus = min(4, max(0, fest_gift_bonus))
+        if fest_gift_bonus > 0:
+            score_delta += fest_gift_bonus
+            reaction_text += f" 🎁 (+{fest_gift_bonus} Seasonal festival keepsake bonus)"
+
         gift_info = _record_npc_gift_possession(session_id, target_name, char, contact, item_name, turn_idx)
         db.upsert_contact(
             session_id,
@@ -434,24 +691,236 @@ def apply_item_to_target(
         if not char:
             return False, "❌ Character not found."
 
-        hp_restore = parsed["hp_restore"]
-        mp_restore = parsed["mp_restore"]
+        raw_meta_self = _extract_raw_item_meta(item)
+        self_tags = {
+            str(t).strip().lower()
+            for t in (list(raw_meta_self.get("tags") or ()) + list(item.get("tags") or ()))
+            if str(t).strip()
+        }
+        item_name_low = str(item_name or "").strip().lower()
+        eff_lang_use = str((session or {}).get("narration_language") or (session or {}).get("language") or "en")
 
-        actual_hp = min(hp_restore, char["max_hp"] - char["hp"]) if hp_restore > 0 else 0
-        actual_mp = min(mp_restore, char["max_mp"] - char["mp"]) if mp_restore > 0 else 0
+        # 1a. Omikuji Fortune Slip (daily 1/day cap; single shrine redraw after Minor Misfortune)
+        if "omikuji" in item_name_low or "omikuji" in self_tags:
+            loc_low_use = str((session or {}).get("current_location") or "").lower()
+            at_shrine_use = any(tok in loc_low_use for tok in ("shrine", "temple", "torii", "sanctuary"))
+            omi_res = draw_session_omikuji(
+                int(eff_sid_use or 0),
+                user_id,
+                session=session,
+                at_shrine_redraw=at_shrine_use,
+                lang=eff_lang_use,
+                character_id=char.get("id"),
+                consume_item=item,
+                consume_char=char,
+            )
+            if not omi_res.get("allowed"):
+                return False, str(omi_res.get("formatted_message") or "🏮 Already drew Omikuji today.")
+            return True, str(omi_res.get("formatted_message") or f"🎋 Used **{item_name}**.")
 
-        db.apply_hp_mp_delta(user_id, hp_delta=actual_hp, mp_delta=actual_mp, character_id=char.get("id"))
+        # 1b. Festival Mystery Items (Angpao & Painted Renewal Egg) with strict anti-arbitrage payout cap
+        mystery_kind = str(raw_meta_self.get("mystery_kind") or item.get("mystery_kind") or "").strip().lower()
+        if not mystery_kind:
+            if "angpao" in item_name_low:
+                mystery_kind = "angpao"
+            elif "renewal egg" in item_name_low:
+                mystery_kind = "painted_renewal_egg"
 
-        if parsed["cure_status"]:
-            status_list = db.get_status_effects(user_id, character_id=char.get("id"), session_id=eff_sid_use)
-            cured = [s for s in status_list if s in parsed["cure_status"] or "all" in parsed["cure_status"]]
-            if cured:
-                for c in cured:
-                    db.remove_status_effect(user_id, c, character_id=char.get("id"), session_id=eff_sid_use)
+        if mystery_kind in ("angpao", "painted_renewal_egg"):
+            from mechanics.world.calendar import resolve_mystery_festival_item_outcome
+
+            paid_raw = (
+                raw_meta_self.get("purchase_price_paid")
+                if raw_meta_self.get("purchase_price_paid") is not None
+                else item.get("purchase_price_paid")
+            )
+            is_shrine_grant = bool(
+                raw_meta_self.get("shrine_sacred_grant")
+                or item.get("shrine_sacred_grant")
+            )
+            if is_shrine_grant:
+                was_shop_bought = True
+                purchase_price_paid = 0
+            else:
+                was_shop_bought = bool(
+                    raw_meta_self.get("was_shop_bought")
+                    or item.get("was_shop_bought")
+                    or paid_raw is not None
+                )
+                purchase_price_paid = 0
+                if paid_raw is not None:
+                    try:
+                        parsed_paid = float(paid_raw)
+                        if math.isfinite(parsed_paid):
+                            purchase_price_paid = max(0, int(parsed_paid))
+                    except (TypeError, ValueError):
+                        purchase_price_paid = 0
+            eff_day_use = max(1, int((session or {}).get("current_day") or 1))
+            party_lvl_use = max(1, int(char.get("level") or 1))
+            raw_item_id = item.get("id")
+            if raw_item_id is not None and str(raw_item_id).strip() != "":
+                try:
+                    draw_idx_use = max(0, int(raw_item_id))
+                except (TypeError, ValueError):
+                    draw_idx_use = zlib.crc32(f"{item_name}|{item.get('effect', '')}".encode("utf-8", errors="replace"))
+            else:
+                draw_idx_use = zlib.crc32(f"{item_name}|{item.get('effect', '')}".encode("utf-8", errors="replace"))
+
+            myst_res = resolve_mystery_festival_item_outcome(
+                item_kind=mystery_kind,
+                session_id=int(eff_sid_use or 0),
+                user_id=user_id,
+                current_day=eff_day_use,
+                draw_index=draw_idx_use,
+                party_level=party_lvl_use,
+                was_shop_bought=was_shop_bought,
+                purchase_price_paid=purchase_price_paid,
+                lang=eff_lang_use,
+            )
+            gold_aw = max(0, int(myst_res.get("gold_awarded") or 0))
+            m_hp_req = max(0, int(myst_res.get("hp_restore") or 0))
+            m_mp_req = max(0, int(myst_res.get("mp_restore") or 0))
+            m_actual_hp = min(m_hp_req, max(0, int(char.get("max_hp") or 0) - int(char.get("hp") or 0))) if m_hp_req > 0 else 0
+            m_actual_mp = min(m_mp_req, max(0, int(char.get("max_mp") or 0) - int(char.get("mp") or 0))) if m_mp_req > 0 else 0
+            m_feedback: List[str] = []
+
+            with db.UnitOfWork():
+                if m_actual_hp > 0 or m_actual_mp > 0 or gold_aw > 0:
+                    db.apply_hp_mp_delta(
+                        user_id,
+                        hp_delta=m_actual_hp,
+                        mp_delta=m_actual_mp,
+                        gold_delta=gold_aw,
+                        character_id=char.get("id"),
+                        session_id=eff_sid_use,
+                    )
+                if gold_aw > 0:
+                    m_feedback.append(f"+{gold_aw} gold")
+                if m_actual_hp > 0:
+                    m_feedback.append(f"+{m_actual_hp} ❤️")
+                if m_actual_mp > 0:
+                    m_feedback.append(f"+{m_actual_mp} 💙")
+                m_buffs = myst_res.get("buffs") if isinstance(myst_res.get("buffs"), dict) else {}
+                for bk, bv in m_buffs.items():
+                    iv = int(bv or 0)
+                    if iv == 0:
+                        continue
+                    b_lbl = f"{iv:+d} {str(bk).upper()}"
+                    m_feedback.append(b_lbl)
+                    db.add_status_effect(
+                        user_id,
+                        f"[{b_lbl}] [10 turns]",
+                        character_id=char.get("id"),
+                        session_id=eff_sid_use,
+                    )
+                _remove_inventory_item_entry(user_id, item, char=char)
+
+            new_char = (db.get_character_by_id(char["id"]) if char.get("id") else None) or db.get_character(user_id)
+            m_title = str(myst_res.get("title") or item_name)
+            m_note = str(myst_res.get("message") or "").strip()
+            m_desc = f" ({', '.join(m_feedback)})" if m_feedback else ""
+            note_line = f"\n{m_note}" if m_note else ""
+            return True, (
+                f"🧧 **{m_title}**!{m_desc}{note_line}\n"
+                f"❤️ **{new_char['hp']}/{new_char['max_hp']}** | 💙 **{new_char['mp']}/{new_char['max_mp']}**"
+            )
+
+        # 1c. Standard Self Consumables + Cozy Indoor Bonus + Wetness / Thermal Recovery
+        hp_restore = int(parsed["hp_restore"] or 0)
+        mp_restore = int(parsed["mp_restore"] or 0)
+        feedback: List[str] = []
+
+        if eff_sid_use and (hp_restore > 0 or mp_restore > 0):
+            try:
+                from mechanics.system.calendar_context import resolve_session_seasonal_mechanics_context
+
+                s_ctx_use = resolve_session_seasonal_mechanics_context(
+                    eff_sid_use,
+                    session,
+                    user_id=user_id,
+                    actor_char=char,
+                )
+                cozy_bonus = float((s_ctx_use.get("player_comfort") or {}).get("cozy_indoor_recovery_bonus") or 0.0)
+                if cozy_bonus > 0.0:
+                    if hp_restore > 0:
+                        hp_restore = int(math.ceil(hp_restore * (1.0 + cozy_bonus)))
+                    if mp_restore > 0:
+                        mp_restore = int(math.ceil(mp_restore * (1.0 + cozy_bonus)))
+                    feedback.append("Cozy shelter bonus")
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception:
+                pass
+
+        actual_hp = min(hp_restore, max(0, int(char["max_hp"]) - int(char["hp"]))) if hp_restore > 0 else 0
+        actual_mp = min(mp_restore, max(0, int(char["max_mp"]) - int(char["mp"]))) if mp_restore > 0 else 0
+
+        db.apply_hp_mp_delta(
+            user_id,
+            hp_delta=actual_hp,
+            mp_delta=actual_mp,
+            character_id=char.get("id"),
+            session_id=eff_sid_use,
+        )
+
+        clears_wet = bool(
+            raw_meta_self.get("clears_wet")
+            or item.get("clears_wet")
+            or "clears_wet" in self_tags
+            or any(kw in item_name_low for kw in ("towel", "hand-warmer", "hand warmer", "mulled wine", "onsen milk", "hearth cocoa"))
+        )
+        clears_thermal = bool(
+            clears_wet
+            or raw_meta_self.get("clears_thermal")
+            or item.get("clears_thermal")
+            or "clears_thermal" in self_tags
+            or any(kw in item_name_low for kw in ("kakigori", "cooling mint"))
+        )
+
+        if parsed["cure_status"] or clears_wet or clears_thermal:
+            status_list = db.get_status_effects(user_id, character_id=char.get("id"), session_id=eff_sid_use) or []
+            cure_low = {str(c).strip().lower() for c in (parsed["cure_status"] or ())}
+            cure_all = "all" in cure_low
+            thermal_tokens = ("soaked", "drenched", "wet", "chilled", "overheated", "frostbitten")
+            for st_entry in status_list:
+                st_name = (
+                    str((st_entry.get("metadata") or {}).get("raw_tag") or st_entry.get("name") or "").strip()
+                    if isinstance(st_entry, dict)
+                    else str(st_entry or "").strip()
+                )
+                if not st_name:
+                    continue
+                st_low = st_name.lower()
+                should_remove = (
+                    (parsed["cure_status"] and (cure_all or st_low in cure_low or any(c in st_low for c in cure_low)))
+                    or (clears_thermal and any(tok in st_low for tok in thermal_tokens))
+                )
+                if should_remove:
+                    db.remove_status_effect(user_id, st_name, character_id=char.get("id"), session_id=eff_sid_use)
+
+        if clears_wet and eff_sid_use:
+            try:
+                from mechanics.characters.physical_state import canonical_actor_key, find_player_actor_key
+
+                phys_st = db.get_session_physical_state(eff_sid_use)
+                if isinstance(phys_st, dict) and isinstance(phys_st.get("actors"), dict):
+                    actors_map = phys_st["actors"]
+                    p_key = (
+                        find_player_actor_key(actors_map, party=[char], session_id=eff_sid_use)
+                        or canonical_actor_key(str(char.get("name") or "Player"))
+                    )
+                    actor_phys = actors_map.get(p_key)
+                    if isinstance(actor_phys, dict) and actor_phys.get("is_wet"):
+                        actor_phys["is_wet"] = 0
+                        db.update_session_physical_state(eff_sid_use, phys_st)
+                        feedback.append("dried off")
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception:
+                pass
 
         _remove_inventory_item_entry(user_id, item, char=char)
 
-        feedback = []
         if actual_hp > 0:
             feedback.append(f"+{actual_hp} ❤️")
         if actual_mp > 0:

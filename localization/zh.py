@@ -297,3 +297,28 @@ PHONE_DEVICE_NAMES = {
     "telegraph_pad": "以太电报板",
     "arcane_slate": "奥术石板",
 }
+
+SEASONAL_UI_LABELS = {
+    "intensity_cozy": "悠闲舒适",
+    "intensity_balanced": "平衡模式",
+    "intensity_harsh": "严苛模式",
+    "comfort_sheltered": "室内避风",
+    "comfort_cozy": "暖意融融",
+    "comfort_crisp": "清冽舒爽",
+    "comfort_mild": "温和舒适",
+    "comfort_soaked": "衣衫湿透",
+    "comfort_chilled": "寒意袭人",
+    "comfort_overheated": "闷热难耐",
+    "comfort_exposed": "恶劣暴露",
+    "festival_stall": "季节与节日特设摊位",
+    "festival_limited": "节日限定",
+    "seasonal_essential": "当季好物",
+    "spirit_bazaar": "灵界夜市",
+    "festival_attire": "节日盛装",
+    "apex_contract_active": "当季巅峰契约进行中",
+    "folklore_surge": "民俗异变高涨",
+    "omikuji_blessing": "御神签吉运",
+    "omikuji_misfortune": "御神签凶兆",
+    "festival_stall_keeper": "当季摊主",
+    "festival_stall_open_msg": "广场上的当季庆典摊位已开放。",
+}

@@ -791,10 +791,17 @@ def accept_bounty_contract(
             if not sc_ok:
                 return {"success": False, "status_code": 400, "reason": sc_reason}
         elif not can_accept_side_bounty(session_id, quest):
+            from mechanics.narrative.quests.festival_bounties import is_festival_bounty_quest
+
+            max_msg = (
+                "Maximum 2 active festival bounties reached! Complete or abandon one first."
+                if is_festival_bounty_quest(quest)
+                else "Maximum 3 active side bounties reached! Complete or abandon one first."
+            )
             return {
                 "success": False,
                 "status_code": 400,
-                "reason": "Maximum 3 active side bounties reached! Complete or abandon one first.",
+                "reason": max_msg,
             }
 
     was_pitch = str(quest.get("dossier_stage") or "") == "pitch"

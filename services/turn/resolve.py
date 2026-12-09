@@ -7,7 +7,7 @@ import os
 import random
 import tempfile
 import time
-from content.character_data import MAX_LEVEL, XP_PER_LEVEL, XP_REWARDS, xp_multiplier
+from content.character_data import EQUIPMENT_SLOTS, MAX_LEVEL, XP_PER_LEVEL, XP_REWARDS, xp_multiplier
 import db
 from db import adb
 import game_engine
@@ -129,6 +129,10 @@ def _resolve_session_realm_id_safe(
         explicit = str(outcome.get("active_realm_id") or "").strip()
     if not explicit and isinstance(sess_obj, dict) and sess_obj.get("active_realm_id"):
         explicit = str(sess_obj.get("active_realm_id") or "").strip()
+    if not explicit and isinstance(sess_obj, dict):
+        rh = sess_obj.get("realm_hud")
+        if isinstance(rh, dict) and rh.get("realm_id"):
+            explicit = str(rh.get("realm_id") or "").strip()
     if explicit:
         return explicit
     node_id = ""
@@ -752,11 +756,23 @@ async def _resolve_action_inner(
             _p_char = _p_entry[0] if isinstance(_p_entry, (tuple, list)) and _p_entry else _p_entry
             if isinstance(_p_char, dict) and _p_char.get("user_id"):
                 try:
-                    pt_char_se[int(_p_char["user_id"])] = copy.deepcopy(
-                        list(_p_char.get("status_effects") or [])
-                    )
+                    _raw_se_pt = _p_char.get("status_effects")
+                    if isinstance(_raw_se_pt, str):
+                        _parsed_se_pt = json.loads(_raw_se_pt) if _raw_se_pt.strip() else []
+                        _norm_se_pt = (
+                            _parsed_se_pt
+                            if isinstance(_parsed_se_pt, list)
+                            else ([_parsed_se_pt] if _parsed_se_pt else [])
+                        )
+                    elif isinstance(_raw_se_pt, (list, tuple)):
+                        _norm_se_pt = list(_raw_se_pt)
+                    else:
+                        _norm_se_pt = []
+                    pt_char_se[int(_p_char["user_id"])] = copy.deepcopy(_norm_se_pt)
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
                 except Exception:
-                    pass
+                    pt_char_se[int(_p_char["user_id"])] = []
         pt_in_boss_pre, _ = _has_boss_or_climax_enemy(sess_obj.get("nearby_enemies"), sess_obj)
         snap_obj = {
             "turn_id": t_id,
@@ -860,6 +876,21 @@ async def _resolve_action_inner(
             log.warning("Pre-turn physical/social snapshot failed (non-fatal): %s", _ps_pre_err)
         if isinstance(snap_obj.get("pre_turn"), dict) and not snap_obj["pre_turn"].get("active_realm_id"):
             snap_obj["pre_turn"]["active_realm_id"] = _resolve_session_realm_id_safe(session_id, sess_obj)
+        if isinstance(snap_obj.get("pre_turn"), dict) and session_id:
+            try:
+                from mechanics.phone import scenario_has_smartphone as _snap_has_phone
+
+                if _snap_has_phone(str(sess_obj.get("scenario") or "")):
+                    with db.get_conn() as _pm_conn:
+                        _pm_row = _pm_conn.execute(
+                            "SELECT COALESCE(MAX(id), 0) AS max_id FROM phone_messages WHERE session_id = ?",
+                            (int(session_id),),
+                        ).fetchone()
+                        snap_obj["pre_turn"]["pre_phone_msg_max_id"] = int(_pm_row["max_id"] or 0) if _pm_row else 0
+                else:
+                    snap_obj["pre_turn"]["pre_phone_msg_max_id"] = 0
+            except Exception:
+                pass
         db.set_turn_snapshot(session_id, snap_obj)
         return we_snap_res
 
@@ -973,6 +1004,26 @@ async def _resolve_action_inner(
                 pre_turn_err_local: Optional[BaseException] = None
                 if _can_merge_pre_turn:
                     from game_engine.turn.pre_turn import _run_pre_turn_phase_impl
+                    pre_eq_by_uid: dict[int, dict[str, Any]] = {}
+                    for _pe_entry in (party_local or ()):
+                        if isinstance(_pe_entry, (tuple, list)) and len(_pe_entry) >= 2:
+                            _pe_char, _pe_inv = _pe_entry[0], _pe_entry[1]
+                            if (
+                                isinstance(_pe_char, dict)
+                                and _pe_char.get("user_id") is not None
+                                and isinstance(_pe_inv, list)
+                            ):
+                                _by_slot = {
+                                    str(_it["slot"]): dict(_it)
+                                    for _it in _pe_inv
+                                    if isinstance(_it, dict) and _it.get("equipped") and _it.get("slot")
+                                }
+                                pre_eq_by_uid[int(_pe_char["user_id"])] = {
+                                    _slot: _by_slot.get(_slot) for _slot in EQUIPMENT_SLOTS
+                                }
+                    _prev_preloaded_eq_local = sess_local.get("_preloaded_equipment_by_uid")
+                    if pre_eq_by_uid:
+                        sess_local["_preloaded_equipment_by_uid"] = pre_eq_by_uid
                     _t_pt_mech = time.perf_counter()
                     try:
                         with db.savepoint(uow_conn, "sp_merged_pre_turn"):
@@ -989,6 +1040,10 @@ async def _resolve_action_inner(
                         pre_turn_err_local = _pt_exc
                         sess_local.pop("_ctx", None)
                     finally:
+                        if _prev_preloaded_eq_local is not None:
+                            sess_local["_preloaded_equipment_by_uid"] = _prev_preloaded_eq_local
+                        else:
+                            sess_local.pop("_preloaded_equipment_by_uid", None)
                         _pt_mech_ms += (time.perf_counter() - _t_pt_mech) * 1000.0
 
                 try:
@@ -1012,6 +1067,17 @@ async def _resolve_action_inner(
                     log.warning("Pre-turn physical/social snapshot failed (non-fatal): %s", _ps_pre_err)
                 if isinstance(snap_obj_local.get("pre_turn"), dict) and not snap_obj_local["pre_turn"].get("active_realm_id"):
                     snap_obj_local["pre_turn"]["active_realm_id"] = _resolve_session_realm_id_safe(session_id, sess_local)
+                if isinstance(snap_obj_local.get("pre_turn"), dict) and session_id:
+                    try:
+                        _pm_row_l = uow_conn.execute(
+                            "SELECT COALESCE(MAX(id), 0) AS max_id FROM phone_messages WHERE session_id = ?",
+                            (int(session_id),),
+                        ).fetchone()
+                        snap_obj_local["pre_turn"]["pre_phone_msg_max_id"] = (
+                            int(_pm_row_l["max_id"] or 0) if _pm_row_l else 0
+                        )
+                    except Exception:
+                        pass
                 db.set_turn_snapshot(session_id, snap_obj_local)
 
                 _total_pt_sync_ms = (time.perf_counter() - _t_pt_preload) * 1000.0
@@ -1241,7 +1307,7 @@ async def _resolve_action_inner(
                 if has_party_npcs_rb:
                     db.set_session_party_npcs(session_id, snapshot["pre_turn"]["party_npcs"])
                 for _rb_uid, _rb_effs in pre_turn_char_status_effects.items():
-                    db.set_status_effects(int(_rb_uid), copy.deepcopy(_rb_effs))
+                    db.set_status_effects(int(_rb_uid), copy.deepcopy(_rb_effs), session_id=session_id)
                 db.update_session(session_id, **rollback_kwargs)
                 db.set_turn_snapshot(session_id, snapshot)
 
@@ -2024,6 +2090,8 @@ async def _resolve_action_inner(
         _epoch_to_save = outcome.pop("_prompt_epoch", None) if isinstance(outcome, dict) else None
         _pending_cal_obs = outcome.pop("_pending_calendar_last_observed", None) if isinstance(outcome, dict) else None
         _pending_toast_raw = outcome.pop("_pending_season_arrival_toast", None) if isinstance(outcome, dict) else None
+        _pending_disc_omens = outcome.pop("_pending_discovered_omens", None) if isinstance(outcome, dict) else None
+        _is_silent_p2 = bool(outcome.pop("_is_silent_phase2_seed", False)) if isinstance(outcome, dict) else False
         _cal_transition_cue_snap = (
             str(outcome.pop("_calendar_transition_cue", "") or "").strip()
             if isinstance(outcome, dict)
@@ -2097,20 +2165,97 @@ async def _resolve_action_inner(
         final_sess_fields: Dict[str, Any] = dict(_merged_sess_kwargs)
         final_sess_fields["history_json"] = json.dumps(built_hist, default=str)
         final_sess_fields["turn_count"] = target_turn
+
+        from mechanics.phone import scenario_has_smartphone as _cal_has_phone
+
+        _has_phone_cal = _cal_has_phone(str((f_sess or session or {}).get("scenario") or ""))
+        db_meta_cal = (
+            (db.get_session_meta(session_id) or {})
+            if (_has_phone_cal or bool(_pending_cal_obs) or bool(_pending_disc_omens))
+            else {}
+        )
+        if isinstance(db_meta_cal.get("calendar_state"), dict):
+            base_cal_state = dict(db_meta_cal["calendar_state"])
+        elif isinstance(f_sess, dict) and isinstance(f_sess.get("calendar_state"), dict):
+            base_cal_state = dict(f_sess["calendar_state"])
+        elif isinstance(session, dict) and isinstance(session.get("calendar_state"), dict):
+            base_cal_state = dict(session["calendar_state"])
+        else:
+            base_cal_state = {}
+
+        cal_state_changed = False
+        pre_append_omens = [
+            str(x).strip()
+            for x in (base_cal_state.get("discovered_omens") or ())
+            if str(x).strip()
+        ]
         if isinstance(_pending_cal_obs, dict) and _pending_cal_obs:
-            base_cal_state = (
-                dict(f_sess.get("calendar_state") or {})
-                if isinstance(f_sess, dict) and isinstance(f_sess.get("calendar_state"), dict)
-                else (
-                    dict(session.get("calendar_state") or {})
-                    if isinstance(session, dict) and isinstance(session.get("calendar_state"), dict)
-                    else {}
-                )
-            )
             base_cal_state["last_observed"] = dict(_pending_cal_obs)
+            cal_state_changed = True
+        if _pending_disc_omens:
+            existing_omens = list(pre_append_omens)
+            seen_omens = set(existing_omens)
+            for omen_id in _pending_disc_omens:
+                clean_oid = str(omen_id or "").strip()
+                if clean_oid and clean_oid not in seen_omens:
+                    existing_omens.append(clean_oid)
+                    seen_omens.add(clean_oid)
+                    cal_state_changed = True
+            base_cal_state["discovered_omens"] = existing_omens
+
+        if _has_phone_cal:
+            try:
+                from mechanics.phone.festival_reactivity import dispatch_festival_phone_reactivity
+
+                sess_for_phone = dict(db_meta_cal) if isinstance(db_meta_cal, dict) else {}
+                if isinstance(session, dict):
+                    for _pk, _pv in session.items():
+                        if _pk != "calendar_state":
+                            sess_for_phone[_pk] = _pv
+                if isinstance(f_sess, dict):
+                    for _pk, _pv in f_sess.items():
+                        if _pk != "calendar_state":
+                            sess_for_phone[_pk] = _pv
+                sess_for_phone["id"] = session_id
+                phone_cal_state = dict(base_cal_state)
+                if _pending_disc_omens:
+                    phone_cal_state["discovered_omens"] = list(pre_append_omens)
+                sess_for_phone["calendar_state"] = dict(phone_cal_state)
+                phone_res = dispatch_festival_phone_reactivity(
+                    session_id,
+                    sess_for_phone,
+                    cal_state=phone_cal_state,
+                    is_silent_seed=_is_silent_p2,
+                    persist_calendar_state=False,
+                    turn_number=target_turn,
+                )
+                if phone_res.get("sent_festival_phone"):
+                    base_cal_state["sent_festival_phone"] = dict(phone_res["sent_festival_phone"])
+                if phone_res.get("feed_posted") or phone_res.get("dm_sent"):
+                    cal_state_changed = True
+                    _fp_gids = [int(x) for x in (phone_res.get("gossip_row_ids") or ()) if int(x or 0) > 0]
+                    _fp_mids = [int(x) for x in (phone_res.get("message_row_ids") or ()) if int(x or 0) > 0]
+                    if _fp_gids or _fp_mids:
+                        _prev_fp_rows = (
+                            _merged_sess_extra.get("_festival_phone_turn_rows")
+                            or (_pre_extra_dict.get("_festival_phone_turn_rows") if isinstance(_pre_extra_dict, dict) else None)
+                            or (db_meta_cal.get("_festival_phone_turn_rows") if isinstance(db_meta_cal, dict) else None)
+                            or []
+                        )
+                        _fp_rows = [dict(r) for r in _prev_fp_rows if isinstance(r, dict)]
+                        _fp_rows.append({"turn": int(target_turn), "gossip_ids": _fp_gids, "message_ids": _fp_mids})
+                        final_extra["_festival_phone_turn_rows"] = _fp_rows[-30:]
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception as _fph_err:
+                log.debug("Festival phone reactivity skipped in finalize_core: %s", _fph_err)
+
+        if cal_state_changed:
             final_sess_fields["calendar_state"] = base_cal_state
             if isinstance(f_sess, dict):
-                f_sess["calendar_state"] = base_cal_state
+                f_sess["calendar_state"] = dict(base_cal_state)
+            if isinstance(session, dict):
+                session["calendar_state"] = dict(base_cal_state)
         combined_final_extra = {**_merged_sess_extra, **final_extra}
         if combined_final_extra:
             final_sess_fields["extra"] = combined_final_extra

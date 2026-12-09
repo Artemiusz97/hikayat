@@ -3,9 +3,15 @@ from __future__ import annotations
 Wearable Gift Routing & Persona-Gated Outfit Request Evaluation (Specs #6, #11, #13).
 """
 
+import json
 import re
 from typing import Any, Mapping
 
+from mechanics.characters.rosters.roster_tags import (
+    is_child_record,
+    is_youth_age_group,
+    resolve_record_age_group,
+)
 from mechanics.world.presence.world_schedule import is_weekend
 
 from .catalog import build_npc_wardrobe_presets
@@ -86,6 +92,47 @@ _OUTFIT_REQUEST_RE = re.compile(
 )
 
 
+def _parse_gift_item_meta(d_item: Mapping[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(d_item, Mapping):
+        return {}
+    merged: dict[str, Any] = {}
+    eff = str(d_item.get("effect") or "").strip()
+    for prefix in ("[ITEM_JSON]", "[GEAR_JSON]", "[CONSUMABLE_JSON]"):
+        if eff.startswith(prefix):
+            try:
+                loaded = json.loads(eff[len(prefix):])
+                if isinstance(loaded, Mapping):
+                    merged.update(loaded)
+            except (ValueError, TypeError):
+                pass
+            break
+    raw_meta = d_item.get("metadata")
+    if isinstance(raw_meta, Mapping):
+        merged.update(raw_meta)
+    return merged
+
+
+def _collect_gift_tags(d_item: Mapping[str, Any], parsed_meta: Mapping[str, Any]) -> set[str]:
+    tags: set[str] = set()
+    for src in (d_item.get("tags"), parsed_meta.get("tags")):
+        if isinstance(src, str) and src.strip().startswith(("{", "[")):
+            try:
+                src = json.loads(src)
+            except (ValueError, TypeError):
+                pass
+        if isinstance(src, Mapping):
+            for val in src.values():
+                if isinstance(val, (list, tuple, set)):
+                    tags.update(str(v).strip().lower() for v in val if str(v).strip())
+                elif isinstance(val, str) and val.strip():
+                    tags.add(val.strip().lower())
+        elif isinstance(src, (list, tuple, set)):
+            tags.update(str(v).strip().lower() for v in src if str(v).strip())
+        elif isinstance(src, str) and src.strip():
+            tags.add(src.strip().lower())
+    return tags
+
+
 def classify_wearable_gift_target(
     item_dict: Mapping[str, Any] | None,
     item_name: str,
@@ -97,9 +144,15 @@ def classify_wearable_gift_target(
     """
     name = str(item_name or "").strip()
     d = item_dict if isinstance(item_dict, Mapping) else {}
+    parsed_meta = _parse_gift_item_meta(d)
     low_name = name.lower()
-    raw_type = str(d.get("item_type") or d.get("type") or d.get("category") or "").strip().lower()
-    raw_slot = str(d.get("slot") or d.get("equip_slot") or "").strip().lower()
+    raw_type = str(
+        d.get("item_type") or d.get("type") or d.get("category")
+        or parsed_meta.get("item_type") or parsed_meta.get("type") or parsed_meta.get("category") or ""
+    ).strip().lower()
+    raw_slot = str(
+        d.get("slot") or d.get("equip_slot") or parsed_meta.get("slot") or parsed_meta.get("equip_slot") or ""
+    ).strip().lower()
     probe = f"{low_name} {raw_type} {raw_slot}".strip()
 
     if any(t in probe for t in _LINGERIE_TOKENS) or "lingerie" in raw_slot or "underwear" in raw_slot:
@@ -130,6 +183,38 @@ def classify_wearable_gift_target(
     if raw_type in ("apparel", "clothing", "garment", "outfit"):
         return PRESET_CASUAL, "Top"
     return "", ""
+
+
+def _is_child_safety_npc(npc: Mapping[str, Any] | None, *, scen_key: str = "") -> bool:
+    if not isinstance(npc, Mapping) or not npc:
+        return False
+    return bool(is_child_record(npc, scen_key=scen_key))
+
+
+def _is_youth_safety_npc(npc: Mapping[str, Any] | None, *, scen_key: str = "") -> bool:
+    if not isinstance(npc, Mapping) or not npc:
+        return False
+    if is_child_record(npc, scen_key=scen_key):
+        return True
+    return bool(is_youth_age_group(resolve_record_age_group(npc, scen_key=scen_key)))
+
+
+def _has_explicit_minor_or_youth_marker(npc: Mapping[str, Any] | None) -> bool:
+    if not isinstance(npc, Mapping) or not npc:
+        return False
+    if bool(npc.get("is_child") or npc.get("is_youth") or npc.get("is_minor")):
+        return True
+    raw_ag = str(npc.get("age_group") or npc.get("demographic") or "").strip().lower()
+    if raw_ag in ("child", "youth", "minor", "kid"):
+        return True
+    raw_age = npc.get("age")
+    if raw_age is not None and not isinstance(raw_age, bool) and str(raw_age).strip() != "":
+        try:
+            if float(raw_age) < 18:
+                return True
+        except (TypeError, ValueError):
+            pass
+    return False
 
 
 def route_wearable_gift_to_preset(
@@ -163,12 +248,72 @@ def route_wearable_gift_to_preset(
             "basic_info": basic,
         }
 
+    d_item = item_dict if isinstance(item_dict, Mapping) else {}
+    parsed_meta = _parse_gift_item_meta(d_item)
+    item_tags_low = _collect_gift_tags(d_item, parsed_meta)
+    gift_desc = str(d_item.get("description") or parsed_meta.get("description") or "").strip()
+    probe_nsfw = f"{item_name} {gift_desc}".lower()
+    item_is_spicy = bool(
+        target_bucket == "lingerie"
+        or d_item.get("requires_nsfw")
+        or d_item.get("is_nsfw")
+        or parsed_meta.get("requires_nsfw")
+        or parsed_meta.get("is_nsfw")
+        or ("nsfw" in item_tags_low)
+        or ("lingerie" in item_tags_low)
+        or any(tok in probe_nsfw for tok in ("lingerie", "babydoll", "thong", "g-string", "sheer", "provocative"))
+    )
+    if _is_youth_safety_npc(npc, scen_key=scen_key) and item_is_spicy:
+        return {
+            "routed": False,
+            "target_preset": "",
+            "slot_category": "",
+            "should_equip_now": False,
+            "defer_note": "blocked_child_safety",
+            "basic_info": basic,
+        }
+
     label = str(item_name or "").strip()
     by_preset = safe_json_dict(basic.get("gifted_wardrobe_by_preset"))
     bucket_map = safe_json_dict(by_preset.get(target_bucket))
     bucket_map[slot_cat] = label
     by_preset[target_bucket] = bucket_map
     basic["gifted_wardrobe_by_preset"] = by_preset
+
+    raw_fests = d_item.get("festivals") if isinstance(d_item.get("festivals"), (list, tuple)) else parsed_meta.get("festivals")
+    # Record structured gift metadata so seasonal/festival resolvers recognize player-gifted attire
+    gift_rec: dict[str, Any] = {
+        "name": label,
+        "preset": target_bucket,
+        "slot": slot_cat,
+        "tags": sorted(item_tags_low),
+        "description": gift_desc,
+        "seasonal_tag": str(d_item.get("seasonal_tag") or parsed_meta.get("seasonal_tag") or "").strip(),
+        "festival_id": str(d_item.get("festival_id") or parsed_meta.get("festival_id") or "").strip(),
+        "sdxl_tags": str(d_item.get("sdxl_tags") or parsed_meta.get("sdxl_tags") or "").strip(),
+        "requires_nsfw": bool(
+            d_item.get("requires_nsfw")
+            or d_item.get("is_nsfw")
+            or parsed_meta.get("requires_nsfw")
+            or parsed_meta.get("is_nsfw")
+        ),
+        "requires_furry": bool(
+            d_item.get("requires_furry")
+            or parsed_meta.get("requires_furry")
+            or ({"furry", "anthro", "kemonomimi"} & item_tags_low)
+        ),
+    }
+    if gift_rec["festival_id"]:
+        gift_rec["festivals"] = [gift_rec["festival_id"]]
+    elif isinstance(raw_fests, (list, tuple)):
+        gift_rec["festivals"] = [str(f).strip() for f in raw_fests if str(f).strip()]
+    prev_recs = [
+        dict(r)
+        for r in (basic.get("gifted_wardrobe_items") or ())
+        if isinstance(r, Mapping) and str(r.get("name") or "").strip().lower() != label.lower()
+    ]
+    prev_recs.insert(0, gift_rec)
+    basic["gifted_wardrobe_items"] = prev_recs[:20]
 
     # Mirror into legacy flat gifted_wardrobe dict for backwards compat with older callers
     legacy = safe_json_dict(basic.get("gifted_wardrobe"))
@@ -328,8 +473,11 @@ def evaluate_outfit_request_compliance(
     if not isinstance(request_intent, Mapping) or not request_intent.get("detected"):
         return {"status": "none", "directive_text": "", "dress_code_violation": False}
 
-    bundle = build_npc_wardrobe_presets(npc, scen_key=scen_key or str((session or {}).get("scenario_key") or "fantasy"))
+    eff_scen = scen_key or str((session or {}).get("scenario_key") or "fantasy")
+    bundle = build_npc_wardrobe_presets(npc, scen_key=eff_scen)
     meta = bundle["meta"]
+    is_child_npc = _is_child_safety_npc(npc, scen_key=eff_scen)
+    is_minor_or_child_req = bool(is_child_npc or _has_explicit_minor_or_youth_marker(npc))
     rel = relationship if isinstance(relationship, Mapping) else {}
     aff = 0
     try:
@@ -338,10 +486,20 @@ def evaluate_outfit_request_compliance(
         aff = 0
     track = str(rel.get("track") or npc.get("relationship_track") or "").strip().lower()
     is_romantic = track == "romantic" or aff >= 100
-    nsfw = is_nsfw_context(session, scen_key)
+    nsfw = False if is_minor_or_child_req else is_nsfw_context(session, eff_scen)
 
     req_preset = str(request_intent.get("requested_preset") or PRESET_CASUAL).strip().lower()
     req_phrase = str(request_intent.get("requested_item_phrase") or req_preset).strip()
+    if is_minor_or_child_req and req_preset in ("bra_less", "commando", "lingerie"):
+        return {
+            "status": "refused",
+            "dress_code_violation": False,
+            "pending_request_payload": None,
+            "directive_text": (
+                f"[PRE-TURN OUTFIT REQUEST — REFUSAL]\n"
+                f"{meta['name']} refuses the inappropriate outfit request."
+            ),
+        }
     is_date_req = bool(request_intent.get("is_date_request")) or is_dm
 
     safe_min = int(current_minute if current_minute is not None else 480) % 1440
@@ -371,7 +529,7 @@ def evaluate_outfit_request_compliance(
         node_id,
         npc_home_node_id=str(npc.get("home_node_id") or basic_meta.get("home_node_id") or ""),
     )
-    can_violate = bool(
+    can_violate = False if is_child_npc else bool(
         meta.get("is_shameless")
         or meta.get("is_rebellious")
         or (meta.get("is_bold_or_shameless") and aff >= 60)

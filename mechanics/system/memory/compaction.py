@@ -13,6 +13,7 @@ SAGA_CHRONICLE_SCHEMA = """{
 SAGA_SYSTEM_PROMPT = """You are the Grand Chronicler of a long-running tabletop RPG campaign.
 Your task is to take a raw list of episodic chapter bullets and distill them into a single high-level Tier 3 Saga Chronicle.
 Focus only on major plot points, key character relationships, and lasting consequences. Discard minor combat encounters or trivial loot.
+Always preserve `[CALENDAR]` year/season/festival/birthday milestone anchors and timeline stamps in `summary_narrative` and `key_consequences`.
 
 Return ONLY valid JSON matching this schema:
 """ + SAGA_CHRONICLE_SCHEMA
@@ -22,11 +23,13 @@ _active_compactions: set[int] = set()
 
 def build_deterministic_chronicle(bullets_to_compact: list[str], chapter_number: int = 1) -> dict:
     """Deterministic Tier 3 Saga Chronicle builder (0 LLM calls)."""
-    events = [b for b in bullets_to_compact if not b.startswith(("[RESOURCE]", "[HOOK]"))]
+    events = [b for b in bullets_to_compact if not b.startswith(("[RESOURCE]", "[HOOK]", "[CALENDAR]"))]
     resources = [b.replace("[RESOURCE]", "").strip() for b in bullets_to_compact if b.startswith("[RESOURCE]")]
+    cal_milestones = [b.replace("[CALENDAR]", "").strip() for b in bullets_to_compact if b.startswith("[CALENDAR]")]
     summary_parts = events[:3] if events else [b[:150] for b in bullets_to_compact[:3]]
     summary_narrative = " ".join(summary_parts)
-    key_consequences = resources[:2] if resources else (events[-2:] if len(events) >= 2 else events[:1])
+    base_consequences = resources[:2] if resources else (events[-2:] if len(events) >= 2 else events[:1])
+    key_consequences = list(dict.fromkeys([*cal_milestones[:2], *base_consequences]))[:3]
     return {
         "act_title": f"Chronicle of Chapter {chapter_number}",
         "summary_narrative": summary_narrative,

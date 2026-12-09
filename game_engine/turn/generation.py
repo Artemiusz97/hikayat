@@ -473,8 +473,11 @@ async def generate_opening_scene(session: dict, party: list) -> OpeningScene:
 
 
 
-    from mechanics.system.time_engine import get_time_of_day_phase, format_clock
-    phase_name, emoji, lighting_desc = get_time_of_day_phase(curr_min)
+    from mechanics.system.time_engine import get_time_of_day_phase, format_clock, resolve_session_season_key
+    phase_name, emoji, lighting_desc = get_time_of_day_phase(
+        curr_min,
+        season=resolve_session_season_key(session if isinstance(session, dict) else None, curr_day),
+    )
     clock_str = format_clock(curr_min)
     temporal_mandate = (
         f"STRICT TEMPORAL CONSISTENCY MANDATE:\n"

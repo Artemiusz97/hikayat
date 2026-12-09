@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 import db
+from content.data_paths import load_calendar_weather_catalog, load_seasonal_mechanics_catalog
 from mechanics.intimacy import (
     classify_asset_size_tier,
     classify_rear_size_tier,
@@ -34,12 +35,22 @@ from mechanics.characters.rosters.roster_tags import (
     normalize_age_group,
     resolve_record_age_group,
 )
+from mechanics.characters.physical_state import (
+    canonical_actor_key,
+    find_player_actor_key,
+    match_actor_key,
+)
 from mechanics.world.calendar import (
+    SPIRIT_REALM_ID,
+    evaluate_duo_umbrella_sharing,
     format_sdxl_calendar_weather_tags,
+    inspect_actor_weather_readiness,
     is_scene_sheltered_or_indoor,
+    normalize_season_key,
     normalize_season_length,
     resolve_calendar_date,
     resolve_current_weather,
+    resolve_festivals_for_date,
 )
 
 logger = logging.getLogger("hikayat.image_composer")
@@ -325,7 +336,7 @@ _CHILD_SFW_STRIP_RE = re.compile(
     r"cleavage|sideboob|underboob|breasts?|boobs?|bust|busty|flat\s+chest|"
     r"penis|phallus|cock|bulge|crotch|genitals?|vagina|pussy|vulva|"
     r"ass|butt|buttocks|wide\s+hips|thick\s+thighs|voluptuous|curvy|"
-    r"provocative|revealing|disheveled\s+clothes|messy\s+outfit|"
+    r"provocative|revealing|disheveled\s+clothes|messy\s+outfit|wet\s+clothes|"
     r"bath\s+towel\s+wrapped\s+around\s+body|swimwear|bikini"
     r")\b",
     re.IGNORECASE,
@@ -582,6 +593,26 @@ def format_npc_appearance_tags(npc_data: Dict[str, Any], intimate_context: bool 
         else:
             tags.append("school uniform, collared shirt, pleated skirt" if "school" in str(npc_data.get("role", "")).lower() else "casual clothes")
 
+    is_stasis_npc = bool(npc_data.get("_is_temporal_stasis"))
+    if not is_stasis_npc:
+        wmeta = npc_data.get("_wardrobe_meta") if isinstance(npc_data.get("_wardrobe_meta"), Mapping) else {}
+        s_sdxl = str(npc_data.get("_seasonal_sdxl_tags") or (wmeta.get("seasonal_sdxl_tags") if wmeta else "") or "").strip()
+        _is_nude_npc = (not is_child_npc) and top_state in ("off", "removed") and bot_state in ("off", "removed")
+        _is_partially_undressed_npc = (not is_child_npc) and (
+            top_state in ("off", "removed") or bot_state in ("off", "removed")
+        )
+        if s_sdxl and not intimate_context and not _is_partially_undressed_npc:
+            s_sdxl_clean = _strip_child_nsfw_tags(s_sdxl) if is_child_npc else s_sdxl
+            for chunk in s_sdxl_clean.split(","):
+                ct = _clean_tag(chunk)
+                if ct and ct not in tags:
+                    tags.append(ct)
+        if bool(npc_data.get("_is_wet")) and not is_folklore_beast:
+            wet_tokens = ("damp hair",) if (_is_nude_npc or is_child_npc) else ("wet clothes", "damp hair")
+            for w_tok in wet_tokens:
+                if w_tok not in tags:
+                    tags.append(w_tok)
+
     if npc_data.get("pact_id"):
         try:
             from mechanics.magic.pacts import collect_pact_sdxl_tags
@@ -701,6 +732,18 @@ def format_pose_tags(pose_dict: Dict[str, Any], location: str = "", focal_point:
     return _join_tags(tags) or "standing, facing viewer"
 
 
+def _seasonal_sun_minutes(season: str) -> Tuple[int, int]:
+    """Return canonical ``(sunrise_minute, sunset_minute)`` for ``season``."""
+    try:
+        seasons = load_calendar_weather_catalog().get("seasons") or {}
+        entry = seasons.get(normalize_season_key(season)) or seasons.get("spring") or {}
+        sunrise = int(entry.get("sunrise_minute") or 360)
+        sunset = int(entry.get("sunset_minute") or 1110)
+        return sunrise, sunset
+    except Exception:
+        return 360, 1110
+
+
 def format_time_lighting_tags(
     minute: Optional[int] = None,
     is_indoor: bool = True,
@@ -724,18 +767,19 @@ def format_time_lighting_tags(
             safe_min = 600
     elif time_desc:
         td_low = str(time_desc).lower()
+        sunrise_m, sunset_m = _seasonal_sun_minutes(season)
         if any(k in td_low for k in ("dawn", "early morning")):
-            safe_min = 360
+            safe_min = sunrise_m
         elif "morning" in td_low:
             safe_min = 600
         elif "afternoon" in td_low:
             safe_min = 840
         elif any(k in td_low for k in ("evening", "sunset", "dusk", "twilight", "golden hour")):
-            safe_min = 1080
+            safe_min = max(720, sunset_m - 30)
         elif "midnight" in td_low:
             safe_min = 60
         elif "night" in td_low:
-            safe_min = 1260
+            safe_min = min(1439, sunset_m + 120)
 
     phase_name = "Morning"
     if get_time_of_day_phase:
@@ -1040,6 +1084,112 @@ def format_props_tags(
     return _join_tags(tags)
 
 
+def _resolve_sdxl_festivals(
+    sess_dict: Mapping[str, Any],
+    eff_day_f: int,
+    cal_date_f: Mapping[str, Any],
+    *,
+    scen_key: str,
+    strip_nsfw: bool = False,
+    is_stasis: bool = False,
+) -> Any:
+    """Resolve active Calendar Festival bundle for SDXL scenery/phone prompts respecting veil & stasis."""
+    if is_stasis:
+        return None
+    try:
+        if sess_dict.get("id"):
+            from mechanics.system.calendar_context import resolve_session_festival_context
+
+            return (
+                resolve_session_festival_context(
+                    int(sess_dict["id"]),
+                    sess_dict,
+                    current_day=eff_day_f,
+                    strip_nsfw=strip_nsfw,
+                    include_birthdays=False,
+                    is_temporal_stasis=is_stasis,
+                ).get("festival_bundle")
+            )
+        return resolve_festivals_for_date(
+            cal_date_f,
+            scen_key,
+            strip_nsfw=strip_nsfw,
+        )
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        return None
+
+
+def _is_frozen_or_protected_npc_outfit(actor_entry: Mapping[str, Any] | None) -> bool:
+    """Block injecting ``festival outfit`` over frozen screenwear, explicit requests, or protected kits."""
+    if not isinstance(actor_entry, Mapping):
+        return False
+    preset = str(actor_entry.get("active_outfit_preset") or "").strip().lower()
+    w_meta = actor_entry.get("wardrobe_meta") if isinstance(actor_entry.get("wardrobe_meta"), Mapping) else {}
+    try:
+        protected_kits = {
+            str(k).strip().lower()
+            for k in ((load_seasonal_mechanics_catalog().get("comfort_and_wardrobe_rules") or {}).get("protected_kits") or ())
+            if str(k).strip()
+        }
+    except Exception:
+        protected_kits = {"swim", "bath", "activity:swim", "activity:bath", "gym", "lingerie", "sleep"}
+    if preset in protected_kits:
+        return True
+    if bool(w_meta.get("explicit_outfit_request")):
+        return True
+    has_active_kit_or_clothes = bool(preset or actor_entry.get("clothing"))
+    allows_festival_kit = bool(
+        w_meta.get("seasonal_override_applied")
+        or w_meta.get("wearing_festival_attire")
+        or str(w_meta.get("seasonal_source") or "").strip().lower() == "festival"
+    )
+    return bool(has_active_kit_or_clothes and not allows_festival_kit)
+
+
+_PHONE_OUTDOOR_RE = re.compile(
+    r"\b(?:beach|park|street|plaza|market|garden|rooftop|balcony|forest|pier|courtyard|"
+    r"festival|shrine\s+grounds|outside|outdoors?|walk(?:ing)?)\b"
+)
+_PHONE_INDOOR_RE = re.compile(
+    r"\b(?:bedroom|bed|room|dorm|cafe|library|bathroom|mirror|kitchen|apartment|home|"
+    r"indoors?|lounge|classroom|office|tavern|inn|gym|studio|shower)\b"
+)
+
+
+def _infer_phone_media_is_indoor(
+    caption: str,
+    contact_dict: Mapping[str, Any],
+    sess_dict: Mapping[str, Any],
+    *,
+    intimate_context: bool,
+    curr_min: Any,
+) -> bool:
+    """Infer indoor vs. outdoor context for phone selfies/videos without leaking turn scenery."""
+    if intimate_context:
+        return True
+    cap_low = str(caption or "").lower()
+    if _PHONE_OUTDOOR_RE.search(cap_low):
+        return False
+    if _PHONE_INDOOR_RE.search(cap_low):
+        return True
+    contact_loc = str(contact_dict.get("current_location") or contact_dict.get("location") or "").lower()
+    if _PHONE_OUTDOOR_RE.search(contact_loc):
+        return False
+    if _PHONE_INDOOR_RE.search(contact_loc):
+        return True
+    raw_min = curr_min if curr_min is not None else sess_dict.get("current_minute")
+    if raw_min is not None:
+        try:
+            safe_min = int(raw_min) % 1440
+            if safe_min >= 1320 or safe_min < 360:
+                return True
+        except (TypeError, ValueError):
+            pass
+    return False
+
+
 def format_weather_and_atmosphere_tags(
     session: Dict[str, Any],
     outcome: Dict[str, Any],
@@ -1079,6 +1229,22 @@ def format_weather_and_atmosphere_tags(
         except Exception:
             pass
 
+    _scen_sdxl = str(sess_dict.get("scenario") or "fantasy")
+    _child_guard_sdxl = bool(out_dict.get("_has_child_romance_block") or sess_dict.get("_has_child_romance_block"))
+    if not _child_guard_sdxl:
+        from mechanics.system.calendar_context import has_child_npc_in_scene
+
+        _npcs_sdxl = (
+            out_dict.get("npcs_present")
+            if isinstance(out_dict.get("npcs_present"), list)
+            else sess_dict.get("current_npcs")
+        )
+        _child_guard_sdxl = has_child_npc_in_scene(
+            _npcs_sdxl,
+            session_id=int(sess_dict.get("id") or 0),
+            scen_key=_scen_sdxl,
+        )
+
     if isinstance(sess_dict.get("weather"), dict) and isinstance(sess_dict["weather"].get("active"), dict):
         eff_day_a = int(out_dict.get("current_day") or sess_dict.get("current_day") or 1)
         cal_date_a = (
@@ -1086,7 +1252,21 @@ def format_weather_and_atmosphere_tags(
             if isinstance(sess_dict.get("calendar"), dict)
             else resolve_calendar_date(eff_day_a, season_length=cal_slen, calendar_state=cal_state)
         )
-        sdxl_tags_a = format_sdxl_calendar_weather_tags(cal_date_a, sess_dict["weather"], is_indoor=is_indoor)
+        fest_bundle_a = _resolve_sdxl_festivals(
+            sess_dict,
+            eff_day_a,
+            cal_date_a,
+            scen_key=_scen_sdxl,
+            strip_nsfw=_child_guard_sdxl,
+            is_stasis=is_stasis,
+        )
+        sdxl_tags_a = format_sdxl_calendar_weather_tags(
+            cal_date_a,
+            sess_dict["weather"],
+            is_indoor=is_indoor,
+            active_festivals=fest_bundle_a,
+            has_child_romance_block=_child_guard_sdxl,
+        )
         if sdxl_tags_a:
             return sdxl_tags_a
 
@@ -1120,17 +1300,37 @@ def format_weather_and_atmosphere_tags(
             eff_min_b,
             season_length=cal_slen,
             calendar_state=cal_state,
-            scenario_key=str(sess_dict.get("scenario") or "fantasy"),
+            scenario_key=_scen_sdxl,
             realm_id=realm_id,
             is_temporal_stasis=is_stasis,
             is_indoor=is_indoor,
         )
-        sdxl_tags_b = format_sdxl_calendar_weather_tags(cal_date_b, weather_state_b, is_indoor=is_indoor)
+        fest_bundle_b = _resolve_sdxl_festivals(
+            sess_dict,
+            eff_day_b,
+            cal_date_b,
+            scen_key=_scen_sdxl,
+            strip_nsfw=_child_guard_sdxl,
+            is_stasis=is_stasis,
+        )
+        sdxl_tags_b = format_sdxl_calendar_weather_tags(
+            cal_date_b,
+            weather_state_b,
+            is_indoor=is_indoor,
+            active_festivals=fest_bundle_b,
+            has_child_romance_block=_child_guard_sdxl,
+        )
         if sdxl_tags_b:
             return sdxl_tags_b
 
     tags: List[str] = []
-    text_corpus = f"{out_dict.get('scene_title', '')} {out_dict.get('narrative', '')} {sess_dict.get('weather', '')} {sess_dict.get('season', '')}".lower()
+    raw_w_fb = sess_dict.get("weather")
+    if isinstance(raw_w_fb, Mapping):
+        act_w_fb = raw_w_fb.get("active") if isinstance(raw_w_fb.get("active"), Mapping) else raw_w_fb
+        weather_str_fb = str(act_w_fb.get("archetype") or "")
+    else:
+        weather_str_fb = str(raw_w_fb or "")
+    text_corpus = f"{out_dict.get('scene_title', '')} {out_dict.get('narrative', '')} {weather_str_fb} {sess_dict.get('season', '')}".lower()
 
     if "rain" in text_corpus:
         if is_indoor:
@@ -1383,7 +1583,7 @@ def compose_turn_image_prompt(
             raw_props = None
     props_tags = format_props_tags(props_data=raw_props, focal_point=focal_point, max_props=3)
 
-    # 4. Weather, Seasonal Particles & Atmospheric Dust
+    # 4. Weather, Seasonal Particles & Atmospheric Dust (single resolve_current_weather lookup)
     sess_for_weather = dict(session)
     if isinstance(curr_node_img, dict) and not isinstance(sess_for_weather.get("current_world_node"), dict):
         sess_for_weather["current_world_node"] = curr_node_img
@@ -1391,6 +1591,52 @@ def compose_turn_image_prompt(
         sess_for_weather["realm_hud"] = realm_hud_img
     if realm_id_img and not sess_for_weather.get("active_realm_id"):
         sess_for_weather["active_realm_id"] = realm_id_img
+    _ts_stasis_img = False
+    _raw_ts_img = realm_hud_img.get("time_scale")
+    if _raw_ts_img is not None:
+        try:
+            _ts_stasis_img = float(_raw_ts_img) <= 0.0
+        except (TypeError, ValueError):
+            _ts_stasis_img = False
+    is_stasis_img = bool(
+        _ts_stasis_img
+        or (isinstance(session.get("calendar"), dict) and session["calendar"].get("is_temporal_stasis"))
+        or realm_id_img == SPIRIT_REALM_ID
+    )
+    img_cal_state = (
+        sess_for_weather.get("calendar_state")
+        if isinstance(sess_for_weather.get("calendar_state"), dict)
+        else sess_for_weather.get("calendar_state_json")
+    )
+    eff_day_img_s = int(outcome.get("current_day") or sess_for_weather.get("current_day") or 1)
+    eff_min_img_s = int(480 if curr_min is None else curr_min)
+    has_auth_clock_img = (
+        sess_for_weather.get("current_day") is not None
+        or outcome.get("current_day") is not None
+        or isinstance(sess_for_weather.get("calendar"), dict)
+        or bool(img_cal_state)
+    )
+    _w_raw_img = sess_for_weather.get("weather")
+    if has_auth_clock_img and not (isinstance(_w_raw_img, dict) and isinstance(_w_raw_img.get("active"), dict)):
+        _w_raw_img = resolve_current_weather(
+            int(session_id or 0),
+            eff_day_img_s,
+            eff_min_img_s,
+            season_length=normalize_season_length(sess_for_weather.get("season_length")),
+            calendar_state=img_cal_state,
+            scenario_key=scen_key,
+            realm_id=realm_id_img,
+            is_temporal_stasis=is_stasis_img,
+            is_indoor=is_indoor,
+        )
+        if isinstance(_w_raw_img, dict) and isinstance(_w_raw_img.get("active"), dict):
+            sess_for_weather["weather"] = _w_raw_img
+    _w_active_img = (
+        _w_raw_img.get("active")
+        if isinstance(_w_raw_img, dict) and isinstance(_w_raw_img.get("active"), dict)
+        else (_w_raw_img if isinstance(_w_raw_img, dict) else {})
+    )
+    img_weather_arch = str((_w_active_img or {}).get("archetype") or (_w_raw_img if isinstance(_w_raw_img, str) else "clear") or "clear").strip().lower()
     weather_tags = format_weather_and_atmosphere_tags(
         session=sess_for_weather,
         outcome=outcome,
@@ -1414,17 +1660,95 @@ def compose_turn_image_prompt(
         is_combat=bool(nearby_enemies)
     )
 
-    # 6. Authored Starting Hook Visual Cues
+    # 6. Authored Starting Hook Visual Cues & Scoped Duo Seasonal Art Tags
     opening_cues = str(outcome.get("visual_cues") or session.get("opening_visual_cues") or "").strip()
 
-    # Full Combined Environmental Block
+    _raw_fests_img = (
+        outcome.get("active_festival_ids")
+        or session.get("active_festival_ids")
+        or (
+            session.get("seasonal_mechanics_context", {}).get("active_festival_ids")
+            if isinstance(session.get("seasonal_mechanics_context"), Mapping)
+            else None
+        )
+        or (
+            session.get("calendar", {}).get("active_festival_ids")
+            if isinstance(session.get("calendar"), Mapping)
+            else None
+        )
+        or ()
+    )
+    _active_fest_ids_img = (
+        tuple(str(x).strip() for x in _raw_fests_img if str(x or "").strip())
+        if isinstance(_raw_fests_img, (list, tuple, set))
+        else ()
+    )
+
+    # Evaluate outdoor duo umbrella sharing & per-NPC festival readiness without leaking player garments into scene tags
+    duo_umbrella_tags = ""
+    duo_sheltered_canon = ""
+    npc_festival_attire_canons: set[str] = set()
+    if not is_stasis_img:
+        phys_actors_img = (
+            outcome.get("_physical_state", {}).get("actors")
+            if isinstance(outcome.get("_physical_state"), dict) and isinstance(outcome.get("_physical_state", {}).get("actors"), dict)
+            else (session.get("physical_state", {}).get("actors") if isinstance(session.get("physical_state"), dict) and isinstance(session.get("physical_state", {}).get("actors"), dict) else {})
+        )
+        p_char_img = action.get("char") or action.get("character") or (session.get("character") if isinstance(session.get("character"), dict) else {})
+        p_inv_img = session.get("inventory") or (p_char_img.get("inventory") if isinstance(p_char_img, dict) else None) or ()
+        p_key_img = find_player_actor_key(dict(phys_actors_img), party=[p_char_img] if p_char_img else (), session_id=int(session_id or 0)) if phys_actors_img else ""
+        p_phys_img = phys_actors_img.get(p_key_img, {}) if p_key_img and isinstance(phys_actors_img, dict) else {}
+        p_rd_img = inspect_actor_weather_readiness(
+            (p_char_img.get("equipped") if isinstance(p_char_img, dict) else None) or (),
+            p_inv_img,
+            p_phys_img if isinstance(p_phys_img, dict) else None,
+            active_festival_ids=_active_fest_ids_img,
+            season=img_season,
+        )
+        coloc_cands_img: List[Dict[str, Any]] = []
+        for raw_n_img in (outcome.get("npcs_present") or session.get("current_npcs") or ()):
+            nm_i = str(raw_n_img.get("name") if isinstance(raw_n_img, dict) else raw_n_img).strip()
+            if not nm_i:
+                continue
+            mk_i = match_actor_key(nm_i, phys_actors_img) if phys_actors_img else ""
+            a_i = phys_actors_img.get(mk_i, {}) if mk_i and isinstance(phys_actors_img, dict) else {}
+            eq_i = raw_n_img.get("equipped") if isinstance(raw_n_img, dict) else ()
+            inv_i = raw_n_img.get("inventory") if isinstance(raw_n_img, dict) else ()
+            rd_i = inspect_actor_weather_readiness(
+                eq_i or (),
+                inv_i or (),
+                a_i if isinstance(a_i, dict) else None,
+                active_festival_ids=_active_fest_ids_img,
+                season=img_season,
+            )
+            if rd_i.get("has_raw_festival_attire") or rd_i.get("has_festival_attire"):
+                npc_festival_attire_canons.add(canonical_actor_key(nm_i))
+            coloc_cands_img.append({
+                "name": nm_i,
+                "readiness": rd_i,
+            })
+        if (not is_indoor) and not (outcome.get("nearby_enemies") or session.get("nearby_enemies")) and coloc_cands_img:
+            duo_img = evaluate_duo_umbrella_sharing(
+                weather_archetype=img_weather_arch,
+                is_indoor=is_indoor or is_stasis_img,
+                in_combat=False,
+                player_readiness=p_rd_img,
+                colocated_companions=coloc_cands_img,
+            )
+            if duo_img.get("shared"):
+                duo_umbrella_tags = "sharing umbrella, holding umbrella"
+                duo_sheltered_canon = canonical_actor_key(
+                    str(duo_img.get("sheltered_npc_key") or duo_img.get("sheltered_npc_name") or "")
+                )
+
+    # Full Combined Environmental Block (strictly environmental; no player garment/wetness tags)
     environment_tags = _join_tags(
         scenery_archetype_tags,
         props_tags,
         time_lighting_tags,
         weather_tags,
         mood_tags,
-        opening_cues
+        opening_cues,
     )
 
     # 7. Check tier & Action Context
@@ -1516,9 +1840,42 @@ def compose_turn_image_prompt(
     if len(valid_npcs) == 1:
         focal_name = valid_npcs[0]
         profile = _get_npc_profile(session_id, focal_name, session)
-        _f_actor = actor_clothes.get(focal_name, {})
+        _fk = match_actor_key(focal_name, actor_clothes) if actor_clothes else ""
+        _f_actor = actor_clothes.get(_fk or focal_name, {}) if isinstance(actor_clothes, dict) else {}
         profile["_clothing_state"] = _f_actor.get("clothing", {})
         profile["_active_outfit_preset"] = _f_actor.get("active_outfit_preset", "")
+        profile["_wardrobe_meta"] = _f_actor.get("wardrobe_meta", {})
+        profile["_is_wet"] = bool(_f_actor.get("is_wet"))
+        profile["_is_temporal_stasis"] = is_stasis_img
+        if not is_stasis_img and not (isinstance(profile["_wardrobe_meta"], dict) and profile["_wardrobe_meta"].get("seasonal_sdxl_tags")):
+            try:
+                from mechanics.characters.wardrobe import resolve_npc_wardrobe
+
+                _w_sdxl_1 = resolve_npc_wardrobe(
+                    profile,
+                    session=sess_for_weather,
+                    scen_key=scen_key,
+                    location_str=location,
+                    node_id=curr_nid_img,
+                    current_day=eff_day_img_s,
+                    current_minute=eff_min_img_s,
+                    is_on_screen_frozen=bool(_f_actor.get("active_outfit_preset") or _f_actor.get("clothing")),
+                    is_indoor=is_indoor,
+                    weather_archetype=img_weather_arch,
+                    season=img_season,
+                    active_festival_ids=_active_fest_ids_img or None,
+                )
+                profile["_seasonal_sdxl_tags"] = str(_w_sdxl_1.get("seasonal_sdxl_tags") or "")
+            except Exception:
+                pass
+        if (
+            not is_stasis_img
+            and canonical_actor_key(focal_name) in npc_festival_attire_canons
+            and not _is_frozen_or_protected_npc_outfit(_f_actor)
+        ):
+            _cur_s_sdxl_1 = str(profile.get("_seasonal_sdxl_tags") or "").strip()
+            if "festival outfit" not in _cur_s_sdxl_1.lower():
+                profile["_seasonal_sdxl_tags"] = _join_tags(_cur_s_sdxl_1, "festival outfit")
 
         has_child_focal = is_child_age_group(_resolve_profile_age_group(profile))
         eff_intimate = False if has_child_focal else is_intimate
@@ -1550,6 +1907,14 @@ def compose_turn_image_prompt(
         expr_tags = format_expression_tags(check_tier, action.get("label", ""), intimate_context=eff_intimate)
         pose_tags = format_pose_tags(actor_poses.get(focal_name, {}), location=location, focal_point=focal_point)
         camera_tags = "medium shot, upper body, facing viewer, eye level, looking at viewer, shallow depth of field, blurry background, bokeh, cinematic lighting, key visual"
+        _solo_umbrella = (
+            duo_umbrella_tags
+            if (
+                duo_umbrella_tags
+                and (not duo_sheltered_canon or canonical_actor_key(focal_name) == duo_sheltered_canon)
+            )
+            else ""
+        )
 
         solo_prompt = _join_tags(
             BASE_QUALITY_TOKENS,
@@ -1560,6 +1925,7 @@ def compose_turn_image_prompt(
             pose_tags,
             camera_tags,
             eff_env,
+            _solo_umbrella,
         )
         eff_neg = DEFAULT_NEGATIVE_PROMPT
         if has_child_focal:
@@ -1578,12 +1944,52 @@ def compose_turn_image_prompt(
     npc1_name, npc2_name = valid_npcs[0], valid_npcs[1]
     p1 = _get_npc_profile(session_id, npc1_name, session)
     p2 = _get_npc_profile(session_id, npc2_name, session)
-    _a1 = actor_clothes.get(npc1_name, {})
-    _a2 = actor_clothes.get(npc2_name, {})
+    _ak1 = match_actor_key(npc1_name, actor_clothes) if actor_clothes else ""
+    _ak2 = match_actor_key(npc2_name, actor_clothes) if actor_clothes else ""
+    _a1 = actor_clothes.get(_ak1 or npc1_name, {}) if isinstance(actor_clothes, dict) else {}
+    _a2 = actor_clothes.get(_ak2 or npc2_name, {}) if isinstance(actor_clothes, dict) else {}
     p1["_clothing_state"] = _a1.get("clothing", {})
     p2["_clothing_state"] = _a2.get("clothing", {})
     p1["_active_outfit_preset"] = _a1.get("active_outfit_preset", "")
     p2["_active_outfit_preset"] = _a2.get("active_outfit_preset", "")
+    p1["_wardrobe_meta"] = _a1.get("wardrobe_meta", {})
+    p2["_wardrobe_meta"] = _a2.get("wardrobe_meta", {})
+    p1["_is_wet"] = bool(_a1.get("is_wet"))
+    p2["_is_wet"] = bool(_a2.get("is_wet"))
+    p1["_is_temporal_stasis"] = is_stasis_img
+    p2["_is_temporal_stasis"] = is_stasis_img
+    if not is_stasis_img:
+        try:
+            from mechanics.characters.wardrobe import resolve_npc_wardrobe
+
+            for _p_pair, _act_pair in ((p1, _a1), (p2, _a2)):
+                _wm_p = _p_pair.get("_wardrobe_meta")
+                if not (isinstance(_wm_p, dict) and _wm_p.get("seasonal_sdxl_tags")):
+                    _w_sdxl_p = resolve_npc_wardrobe(
+                        _p_pair,
+                        session=sess_for_weather,
+                        scen_key=scen_key,
+                        location_str=location,
+                        node_id=curr_nid_img,
+                        current_day=eff_day_img_s,
+                        current_minute=eff_min_img_s,
+                        is_on_screen_frozen=bool(_act_pair.get("active_outfit_preset") or _act_pair.get("clothing")),
+                        is_indoor=is_indoor,
+                        weather_archetype=img_weather_arch,
+                        season=img_season,
+                        active_festival_ids=_active_fest_ids_img or None,
+                    )
+                    _p_pair["_seasonal_sdxl_tags"] = str(_w_sdxl_p.get("seasonal_sdxl_tags") or "")
+        except Exception:
+            pass
+        for _p_pair, _act_pair, _nm_pair in ((p1, _a1, npc1_name), (p2, _a2, npc2_name)):
+            if (
+                canonical_actor_key(_nm_pair) in npc_festival_attire_canons
+                and not _is_frozen_or_protected_npc_outfit(_act_pair)
+            ):
+                _cur_s_sdxl_p = str(_p_pair.get("_seasonal_sdxl_tags") or "").strip()
+                if "festival outfit" not in _cur_s_sdxl_p.lower():
+                    _p_pair["_seasonal_sdxl_tags"] = _join_tags(_cur_s_sdxl_p, "festival outfit")
 
     has_child_focal = (
         is_child_age_group(_resolve_profile_age_group(p1))
@@ -1661,12 +2067,26 @@ def compose_turn_image_prompt(
     if height_diff_tag:
         count_tag = _join_tags(count_tag, height_diff_tag)
 
+    _pair_umbrella = (
+        duo_umbrella_tags
+        if (
+            duo_umbrella_tags
+            and (
+                not duo_sheltered_canon
+                or canonical_actor_key(npc1_name) == duo_sheltered_canon
+                or canonical_actor_key(npc2_name) == duo_sheltered_canon
+            )
+        )
+        else ""
+    )
+
     header_tags = _join_tags(
         BASE_QUALITY_TOKENS,
         style_tags,
         count_tag,
         camera_tags,
         eff_env,
+        _pair_umbrella,
         extra_ambient
     )
     multi_prompt = (
@@ -1795,12 +2215,72 @@ def compose_phone_media_prompt(
         )
     else:
         phone_season = str(sess_dict.get("season") or "spring")
+    phone_is_indoor = _infer_phone_media_is_indoor(
+        caption,
+        contact_dict,
+        sess_dict,
+        intimate_context=intimate_context,
+        curr_min=curr_min,
+    )
     time_lighting_tags, _ = format_time_lighting_tags(
         minute=curr_min,
-        is_indoor=False,
+        is_indoor=phone_is_indoor,
         time_desc=time_desc,
         season=phone_season,
     )
+    phone_stasis = bool(
+        (isinstance(sess_dict.get("calendar"), Mapping) and sess_dict["calendar"].get("is_temporal_stasis"))
+        or (
+            isinstance(sess_dict.get("realm_hud"), Mapping)
+            and float(
+                1.0
+                if sess_dict["realm_hud"].get("time_scale") is None
+                else sess_dict["realm_hud"].get("time_scale")
+            ) <= 0.0
+        )
+        or str(sess_dict.get("active_realm_id") or "") == SPIRIT_REALM_ID
+        or str((sess_dict.get("realm_hud") or {}).get("realm_id") or "") == SPIRIT_REALM_ID
+    )
+    phone_cal_tags = ""
+    if not phone_stasis:
+        try:
+            phone_day = max(1, int(sess_dict.get("current_day") or 1))
+            phone_min = int(480 if curr_min is None else curr_min) % 1440
+            phone_slen = normalize_season_length(sess_dict.get("season_length"))
+            phone_cal_st = (
+                sess_dict.get("calendar_state")
+                if isinstance(sess_dict.get("calendar_state"), Mapping)
+                else sess_dict.get("calendar_state_json")
+            )
+            phone_cal_date = resolve_calendar_date(phone_day, season_length=phone_slen, calendar_state=phone_cal_st)
+            phone_w_state = resolve_current_weather(
+                session_id,
+                phone_day,
+                phone_min,
+                season_length=phone_slen,
+                calendar_state=phone_cal_st,
+                scenario_key=scen_key,
+                is_indoor=phone_is_indoor,
+            )
+            phone_fests = _resolve_sdxl_festivals(
+                sess_dict,
+                phone_day,
+                phone_cal_date,
+                scen_key=scen_key,
+                strip_nsfw=(is_child_contact or not intimate_context),
+                is_stasis=phone_stasis,
+            )
+            phone_cal_tags = format_sdxl_calendar_weather_tags(
+                phone_cal_date,
+                phone_w_state,
+                is_indoor=phone_is_indoor,
+                active_festivals=phone_fests,
+                has_child_romance_block=is_child_contact,
+            )
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            phone_cal_tags = ""
     caption_cues = _sanitize_phone_caption_cues(caption)
     if is_child_contact:
         caption_cues = _strip_child_nsfw_tags(caption_cues)
@@ -1813,6 +2293,7 @@ def compose_phone_media_prompt(
         framing_tags,
         mood_tags,
         time_lighting_tags,
+        phone_cal_tags,
         caption_cues,
     )
     if is_child_contact:

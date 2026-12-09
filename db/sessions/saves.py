@@ -9,15 +9,6 @@ import time
 import re
 import sqlite3
 from mechanics.system.text_bounds import DISPLAY_DESC_MAX_LEN, truncate_display_text
-from mechanics.world.calendar import (
-    DEFAULT_SEASON_LENGTH,
-    SEASONS,
-    WEATHER_ARCHETYPES,
-    WEATHER_PERIODS,
-    normalize_season_length,
-    parse_calendar_state,
-    resolve_calendar_date,
-)
 from ..core import *
 from ..core import _json_dataclass_default
 from ..core.registry import SessionTableSpec, get_load_specs, get_save_specs
@@ -1186,6 +1177,7 @@ def save_auto_checkpoint(
 
 def load_adventure_slot(user_id: int, slot_name: str) -> dict:
     """Restores an adventure save slot into a fresh active session for the character."""
+    from mechanics.world.calendar import normalize_season_length
     with UnitOfWork() as conn:
         char = db.get_character(user_id)
         if not char:
@@ -1333,7 +1325,20 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
             if sess_data.get("calendar_state_json") is not None
             else sess_data.pop("calendar_state", None)
         )
-        sess_data["calendar_state_json"] = _sanitize_calendar_state_json(raw_cal_load)
+        raw_cal_load = _stamp_birthday_seed_if_missing(raw_cal_load, sess_dict.get("id"))
+        sanitized_cal_load = _sanitize_calendar_state_json(raw_cal_load)
+        sess_data["calendar_state_json"] = _remap_calendar_state_actor_keys(
+            sanitized_cal_load,
+            old_char_id=sess_dict.get("character_id"),
+            new_char_id=char_id,
+            old_user_id=sess_dict.get("host_user_id"),
+            new_user_id=user_id,
+            is_imported=is_imported_bundle,
+            is_solo=(
+                int(sess_data.get("capacity") or 1) <= 1
+                and str(sess_data.get("mode") or "solo").strip().lower() == "solo"
+            ),
+        )
         sess_data["is_public"] = 0
         is_coop_save = (
             int(sess_data.get("capacity") or 1) > 1
@@ -1794,8 +1799,28 @@ def _bounded_cal_int(val: Any, lo: int, hi: int) -> int | None:
     return max(lo, min(hi, parsed))
 
 
+def _stamp_birthday_seed_if_missing(raw_val: Any, fallback_session_id: Any) -> Any:
+    """Persist original session ID as immutable `birthday_seed` across save/load/export/import."""
+    from mechanics.world.calendar import parse_calendar_state
+    parsed = parse_calendar_state(raw_val)
+    if _bounded_cal_int(parsed.get("birthday_seed"), 1, 2_147_483_647) is not None:
+        return parsed if isinstance(raw_val, dict) else raw_val
+    seed_val = _bounded_cal_int(fallback_session_id, 1, 2_147_483_647)
+    if seed_val is None:
+        return raw_val
+    parsed["birthday_seed"] = seed_val
+    return parsed
+
+
 def _sanitize_calendar_state_json(raw_val: Any) -> str:
     """Normalize untrusted or legacy calendar state data into a validated JSON dict string."""
+    from mechanics.world.calendar import (
+        SEASONS,
+        WEATHER_ARCHETYPES,
+        WEATHER_PERIODS,
+        normalize_seasonal_intensity,
+        parse_calendar_state,
+    )
     parsed = parse_calendar_state(raw_val)
     clean: dict[str, Any] = {}
     anchor = parsed.get("anchor")
@@ -1811,6 +1836,9 @@ def _sanitize_calendar_state_json(raw_val: Any) -> str:
                 "season_index": a_sidx,
                 "day_of_season": a_dos,
             }
+    bday_seed = _bounded_cal_int(parsed.get("birthday_seed"), 1, 2_147_483_647)
+    if bday_seed is not None:
+        clean["birthday_seed"] = bday_seed
     w_ov = parsed.get("weather_override")
     if isinstance(w_ov, str):
         w_type = w_ov.strip().lower()
@@ -1849,9 +1877,277 @@ def _sanitize_calendar_state_json(raw_val: Any) -> str:
         obs_arch = str(last_obs.get("archetype") or "").strip().lower()
         if obs_arch in WEATHER_ARCHETYPES:
             clean_obs["archetype"] = obs_arch
+        if last_obs.get("observed_festival_day") is not None:
+            obs_fday = _bounded_cal_int(last_obs.get("observed_festival_day"), 1, _MAX_IMPORT_DAYS)
+            if obs_fday is not None:
+                clean_obs["observed_festival_day"] = obs_fday
+        if isinstance(last_obs.get("observed_festival_ids"), list):
+            clean_fids: list[str] = []
+            seen_fids: set[str] = set()
+            for raw_fid in last_obs["observed_festival_ids"]:
+                if not isinstance(raw_fid, str):
+                    continue
+                clean_fid = raw_fid.strip()[:80]
+                if clean_fid and clean_fid not in seen_fids:
+                    seen_fids.add(clean_fid)
+                    clean_fids.append(clean_fid)
+                    if len(clean_fids) >= 64:
+                        break
+            clean_obs["observed_festival_ids"] = clean_fids
         if clean_obs.get("year") is not None and clean_obs.get("season"):
             clean["last_observed"] = clean_obs
+
+    raw_omens = parsed.get("discovered_omens")
+    if isinstance(raw_omens, list):
+        clean_omens: list[str] = []
+        seen_omens: set[str] = set()
+        for raw_oid in raw_omens:
+            if not isinstance(raw_oid, str):
+                continue
+            clean_oid = raw_oid.strip()[:80]
+            if clean_oid and clean_oid not in seen_omens:
+                seen_omens.add(clean_oid)
+                clean_omens.append(clean_oid)
+                if len(clean_omens) >= 128:
+                    break
+        if clean_omens:
+            clean["discovered_omens"] = clean_omens
+
+    raw_claims = parsed.get("claimed_gift_bonuses")
+    if isinstance(raw_claims, dict):
+        clean_claims: dict[str, Any] = {}
+        for k_raw, v_raw in raw_claims.items():
+            if len(clean_claims) >= 256:
+                break
+            c_key = str(k_raw or "").strip()[:120]
+            if not c_key:
+                continue
+            if isinstance(v_raw, dict):
+                entry: dict[str, Any] = {}
+                c_day = _bounded_cal_int(v_raw.get("day"), 1, _MAX_IMPORT_DAYS)
+                c_yr = _bounded_cal_int(v_raw.get("year"), 1, 9999)
+                c_bonus = _bounded_cal_int(v_raw.get("bonus"), 0, 100)
+                if c_day is not None:
+                    entry["day"] = c_day
+                if c_yr is not None:
+                    entry["year"] = c_yr
+                if c_bonus is not None:
+                    entry["bonus"] = c_bonus
+                if v_raw.get("reason") is not None:
+                    entry["reason"] = str(v_raw.get("reason") or "").strip()[:80]
+                clean_claims[c_key] = entry
+            elif isinstance(v_raw, bool):
+                if v_raw:
+                    clean_claims[c_key] = True
+            else:
+                c_val = _bounded_cal_int(v_raw, 1, _MAX_IMPORT_DAYS)
+                if c_val is not None:
+                    clean_claims[c_key] = c_val
+        if clean_claims:
+            clean["claimed_gift_bonuses"] = clean_claims
+
+    raw_sent = parsed.get("sent_festival_phone")
+    if isinstance(raw_sent, dict):
+        clean_sent: dict[str, Any] = {}
+        for k_raw, v_raw in raw_sent.items():
+            if len(clean_sent) >= 256:
+                break
+            s_key = str(k_raw or "").strip()[:120]
+            if not s_key:
+                continue
+            if v_raw is True:
+                clean_sent[s_key] = 1
+            else:
+                s_day = _bounded_cal_int(v_raw, 1, _MAX_IMPORT_DAYS)
+                if s_day is not None:
+                    clean_sent[s_key] = s_day
+        if clean_sent:
+            clean["sent_festival_phone"] = clean_sent
+
+    if "seasonal_mechanics_intensity" in parsed:
+        clean["seasonal_mechanics_intensity"] = normalize_seasonal_intensity(
+            parsed.get("seasonal_mechanics_intensity")
+        )
+
+    raw_omikuji = parsed.get("omikuji_draws")
+    if isinstance(raw_omikuji, dict):
+        clean_omikuji: dict[str, Any] = {}
+        for k_raw, v_raw in raw_omikuji.items():
+            if len(clean_omikuji) >= 256:
+                break
+            o_key = str(k_raw or "").strip()[:80]
+            if not o_key or not isinstance(v_raw, dict):
+                continue
+            o_entry: dict[str, Any] = {}
+            tier_val = str(v_raw.get("tier") or v_raw.get("last_tier") or "").strip()[:48]
+            if tier_val:
+                o_entry["tier"] = tier_val
+            last_tier_val = str(v_raw.get("last_tier") or "").strip()[:48]
+            if last_tier_val:
+                o_entry["last_tier"] = last_tier_val
+            draw_cnt = _bounded_cal_int(v_raw.get("draw_count"), 0, 10)
+            if draw_cnt is not None:
+                o_entry["draw_count"] = draw_cnt
+            o_day = _bounded_cal_int(v_raw.get("day"), 1, _MAX_IMPORT_DAYS)
+            if o_day is not None:
+                o_entry["day"] = o_day
+            if "redrawn" in v_raw:
+                o_entry["redrawn"] = bool(v_raw.get("redrawn"))
+            if "shrine_cleared" in v_raw:
+                o_entry["shrine_cleared"] = bool(v_raw.get("shrine_cleared"))
+            if o_entry:
+                clean_omikuji[o_key] = o_entry
+        if clean_omikuji:
+            clean["omikuji_draws"] = clean_omikuji
+
+    for apex_field in ("seasonal_apex_completed_years", "completed_apex_contracts"):
+        raw_apex = parsed.get(apex_field)
+        if isinstance(raw_apex, dict):
+            clean_apex_dict: dict[str, Any] = {}
+            for k_raw, v_raw in raw_apex.items():
+                if len(clean_apex_dict) >= 128:
+                    break
+                a_key = str(k_raw or "").strip()[:48]
+                if not a_key:
+                    continue
+                if isinstance(v_raw, bool):
+                    if v_raw:
+                        clean_apex_dict[a_key] = True
+                elif isinstance(v_raw, list):
+                    clean_list = [
+                        str(s).strip().lower()[:24]
+                        for s in v_raw[:8]
+                        if str(s).strip().lower() in SEASONS
+                    ]
+                    if clean_list:
+                        clean_apex_dict[a_key] = clean_list
+                elif isinstance(v_raw, dict):
+                    sub_map: dict[str, Any] = {}
+                    for sk, sv in v_raw.items():
+                        s_clean = str(sk or "").strip().lower()[:32]
+                        if not s_clean:
+                            continue
+                        if s_clean in SEASONS or s_clean in (
+                            "quest_id",
+                            "completed_day",
+                            "year",
+                            "season",
+                            "variant",
+                            "completed",
+                        ):
+                            if isinstance(sv, bool):
+                                if sv:
+                                    sub_map[s_clean] = True
+                            elif isinstance(sv, (int, float)):
+                                sub_map[s_clean] = int(sv)
+                            elif isinstance(sv, str) and sv.strip():
+                                sub_map[s_clean] = sv.strip()[:64]
+                    if sub_map:
+                        clean_apex_dict[a_key] = sub_map
+                elif isinstance(v_raw, (int, float)) and not isinstance(v_raw, bool):
+                    clean_apex_dict[a_key] = int(v_raw)
+            if clean_apex_dict:
+                clean[apex_field] = clean_apex_dict
+        elif isinstance(raw_apex, list):
+            clean_apex_list: list[str] = []
+            seen_apex: set[str] = set()
+            for item_raw in raw_apex:
+                item_s = str(item_raw or "").strip()[:48]
+                if item_s and item_s not in seen_apex:
+                    seen_apex.add(item_s)
+                    clean_apex_list.append(item_s)
+                    if len(clean_apex_list) >= 128:
+                        break
+            if clean_apex_list:
+                clean[apex_field] = clean_apex_list
+
+    bust_tok = parsed.get("shop_cache_bust_token")
+    if isinstance(bust_tok, str) and bust_tok.strip():
+        clean["shop_cache_bust_token"] = bust_tok.strip()[:64]
+
     return json.dumps(clean, default=str)
+
+
+def _merge_omikuji_entry(existing: dict[str, Any] | None, candidate: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(existing, dict):
+        return dict(candidate)
+    ex_score = (1 if existing.get("redrawn") else 0, int(existing.get("draw_count") or 0))
+    cand_score = (1 if candidate.get("redrawn") else 0, int(candidate.get("draw_count") or 0))
+    return dict(candidate if cand_score >= ex_score else existing)
+
+
+def _remap_calendar_state_actor_keys(
+    raw_cal_json: str,
+    *,
+    old_char_id: Any,
+    new_char_id: int,
+    old_user_id: Any = None,
+    new_user_id: int | None = None,
+    is_imported: bool = False,
+    is_solo: bool = True,
+) -> str:
+    """Remaps `omikuji_draws` actor prefixes when loading/importing onto a new character without ID bleed."""
+    try:
+        parsed = json.loads(raw_cal_json) if isinstance(raw_cal_json, str) else dict(raw_cal_json or {})
+    except (json.JSONDecodeError, TypeError, ValueError):
+        return raw_cal_json
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("omikuji_draws"), dict):
+        return raw_cal_json
+
+    try:
+        old_cid = int(old_char_id) if old_char_id is not None and int(old_char_id or 0) > 0 else None
+    except (TypeError, ValueError):
+        old_cid = None
+    try:
+        new_cid = int(new_char_id) if new_char_id is not None and int(new_char_id or 0) > 0 else None
+    except (TypeError, ValueError):
+        new_cid = None
+    try:
+        old_uid = int(old_user_id) if old_user_id is not None and int(old_user_id or 0) > 0 else None
+    except (TypeError, ValueError):
+        old_uid = None
+    try:
+        new_uid = int(new_user_id) if new_user_id is not None and int(new_user_id or 0) > 0 else None
+    except (TypeError, ValueError):
+        new_uid = None
+
+    if not new_cid:
+        return raw_cal_json
+
+    raw_draws = parsed["omikuji_draws"]
+    remapped: dict[str, Any] = {}
+    same_actor = (old_cid is None or old_cid == new_cid) and (old_uid is None or new_uid is None or old_uid == new_uid) and not is_imported
+    for k_raw, v_raw in raw_draws.items():
+        if not isinstance(v_raw, dict):
+            continue
+        k = str(k_raw or "").strip()
+        if ":" not in k:
+            continue
+        prefix, day_part = k.split(":", 1)
+        target_key = k
+
+        if prefix.startswith("char_"):
+            try:
+                key_cid = int(prefix[5:])
+            except (TypeError, ValueError):
+                key_cid = None
+            if old_cid is not None and key_cid == old_cid and old_cid != new_cid:
+                target_key = f"char_{new_cid}:{day_part}"
+            elif is_imported and is_solo and key_cid != new_cid:
+                # Exported solo bundle may carry another character's ID; bind cleanly to target character.
+                target_key = f"char_{new_cid}:{day_part}"
+        elif prefix.isdigit():
+            key_uid = int(prefix)
+            if not same_actor:
+                if (old_uid is not None and key_uid == old_uid) or (old_cid is not None and old_cid != new_cid):
+                    target_key = f"char_{new_cid}:{day_part}"
+                elif is_imported and is_solo:
+                    target_key = f"char_{new_cid}:{day_part}"
+
+        remapped[target_key] = _merge_omikuji_entry(remapped.get(target_key), v_raw)
+
+    parsed["omikuji_draws"] = remapped
+    return json.dumps(parsed, default=str)
 
 
 def _enrich_save_row_summary(
@@ -1860,6 +2156,12 @@ def _enrich_save_row_summary(
     conn: Any = None,
 ) -> dict[str, Any]:
     """Populates lightweight summary metadata on a save listing entry without exposing `snapshot_data`."""
+    from mechanics.world.calendar import (
+        DEFAULT_SEASON_LENGTH,
+        normalize_season_length,
+        parse_calendar_state,
+        resolve_calendar_date,
+    )
     snap_turn = row_dict.pop("_snap_turn_count", None)
     snap_day = row_dict.pop("_snap_current_day", None)
     snap_min = row_dict.pop("_snap_current_minute", None)
@@ -2101,6 +2403,7 @@ def _validate_nested_image_urls(obj: Any) -> None:
 
 def _scrub_snapshot_for_export(snapshot: dict[str, Any]) -> dict[str, Any]:
     """Produces a portable, scrubbed snapshot copy with user IDs removed and only relative image URLs kept."""
+    from mechanics.world.calendar import normalize_season_length
     clean_snap = json.loads(json.dumps(snapshot, default=_json_dataclass_default))
     sess = clean_snap.get("session")
     if isinstance(sess, dict):
@@ -2116,6 +2419,7 @@ def _scrub_snapshot_for_export(snapshot: dict[str, Any]) -> dict[str, Any]:
             if sess.get("calendar_state_json") is not None
             else sess.pop("calendar_state", None)
         )
+        raw_cal_export = _stamp_birthday_seed_if_missing(raw_cal_export, sess.get("id"))
         sess["calendar_state_json"] = _sanitize_calendar_state_json(raw_cal_export)
         sess["scene_image_url"] = _validate_or_sanitize_image_url(sess.get("scene_image_url"), strict_reject=False)
         _scrub_session_extra_origin_ids(sess, mark_imported=False)
@@ -2310,6 +2614,7 @@ def import_adventure_save_bundle(
     create_new_character: bool = False,
 ) -> dict:
     """Validates an untrusted `.hikayat.json` save bundle and imports it under the active or newly created character inside a single UnitOfWork."""
+    from mechanics.world.calendar import normalize_season_length
     if not isinstance(bundle, dict):
         raise ValueError("Invalid save bundle: expected a JSON object.")
     if bundle.get("format") != "hikayat_save":
@@ -2398,6 +2703,8 @@ def import_adventure_save_bundle(
     # Deep copy snapshot safely for normalized storage
     snapshot_copy = json.loads(json.dumps(raw_snapshot, default=_json_dataclass_default))
     sess_copy = snapshot_copy.setdefault("session", {})
+    orig_import_uid = sess_copy.get("host_user_id")
+    orig_import_cid = sess_copy.get("character_id")
     sess_copy["host_user_id"] = int(user_id)
     sess_copy["turn_order"] = json.dumps([int(user_id)])
     sess_copy["invite_code"] = ""
@@ -2408,6 +2715,7 @@ def import_adventure_save_bundle(
         if sess_copy.get("calendar_state_json") is not None
         else sess_copy.pop("calendar_state", None)
     )
+    raw_cal_import = _stamp_birthday_seed_if_missing(raw_cal_import, sess_copy.get("id"))
     sess_copy["calendar_state_json"] = _sanitize_calendar_state_json(raw_cal_import)
     _scrub_session_extra_origin_ids(sess_copy, mark_imported=True)
 
@@ -2545,6 +2853,19 @@ def import_adventure_save_bundle(
             target_char = db.get_character_by_id(new_cid) or created_char
 
         target_char_id = int(target_char["id"])
+        sess_copy["character_id"] = target_char_id
+        sess_copy["calendar_state_json"] = _remap_calendar_state_actor_keys(
+            sess_copy.get("calendar_state_json") or "{}",
+            old_char_id=orig_import_cid,
+            new_char_id=target_char_id,
+            old_user_id=orig_import_uid,
+            new_user_id=user_id,
+            is_imported=True,
+            is_solo=(
+                int(sess_copy.get("capacity") or 1) <= 1
+                and str(sess_copy.get("mode") or "solo").strip().lower() == "solo"
+            ),
+        )
         total_manual = conn.execute(
             "SELECT COUNT(*) as cnt FROM adventure_saves WHERE character_id = ? AND LOWER(slot_name) NOT LIKE 'autosave:%'",
             (target_char_id,),

@@ -28,6 +28,30 @@ from .helpers import (
 log = logging.getLogger(__name__)
 
 
+def _get_or_load_social_seasonal_ctx(ctx: _SocialPostTurnContext) -> dict[str, Any]:
+    if not ctx._seasonal_context_loaded:
+        ctx._seasonal_context_loaded = True
+        sid_val = int(ctx.session_id or 0)
+        if sid_val > 0 and isinstance(ctx.session, dict):
+            try:
+                from mechanics.system.calendar_context import resolve_session_seasonal_mechanics_context
+
+                ctx.seasonal_context = resolve_session_seasonal_mechanics_context(
+                    sid_val,
+                    ctx.session,
+                    present_npcs=ctx.all_scene_npcs or ctx.session.get("current_npcs"),
+                    party=ctx.party,
+                    in_combat=bool(ctx.session.get("in_combat")),
+                )
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception:
+                ctx.seasonal_context = {}
+        else:
+            ctx.seasonal_context = {}
+    return ctx.seasonal_context or {}
+
+
 def track_scene_npcs_and_fallback_affinity(ctx: _SocialPostTurnContext) -> None:
     """Track present scene NPCs in `world_roster` and append fallback social affinity deltas."""
     session_id = ctx.session_id
@@ -499,6 +523,7 @@ def track_scene_npcs_and_fallback_affinity(ctx: _SocialPostTurnContext) -> None:
                 if not target_npcs:
                     target_npcs.extend([ap for ap in active_partners if relationships.is_contact_eligible(name=ap, scenario=scen_key, session_id=session_id)])
 
+            ctx.all_scene_npcs = all_scene_npcs
             for t_npc in target_npcs:
                 t_low = t_npc.lower().strip()
                 if namegen.is_collective_entity_name(t_npc):
@@ -507,7 +532,12 @@ def track_scene_npcs_and_fallback_affinity(ctx: _SocialPostTurnContext) -> None:
                     t_contact = db.get_contact(session_id, t_npc, first_char_id) if (session_id and first_char_id) else None
                     t_scene_npc = next((n for n in (all_scene_npcs or []) if isinstance(n, dict) and str(n.get("name", "")).strip().lower() == t_low), None)
                     from mechanics.social.relationships.affinity_engine import calculate_social_affinity_delta
-                    _imp_b, _imp_r = _resolve_player_social_impression_bonus(session, party)
+                    _imp_b, _imp_r = _resolve_player_social_impression_bonus(
+                        session,
+                        party,
+                        target_npc_name=t_npc,
+                        seasonal_ctx=_get_or_load_social_seasonal_ctx(ctx),
+                    )
                     fb_delta, fb_reasons, _ = calculate_social_affinity_delta(
                         action=a,
                         npc_name=t_npc,
@@ -704,7 +734,12 @@ def prepare_npc_relationship_update(
         _post_bstate = get_partner_conversation_budget_state(session, _post_prof)
         if _post_prof.get("is_private_meetup"):
             eval_action["is_private_meetup"] = True
-        _imp_b, _imp_r = _resolve_player_social_impression_bonus(session, party)
+        _imp_b, _imp_r = _resolve_player_social_impression_bonus(
+            session,
+            party,
+            target_npc_name=npc_name,
+            seasonal_ctx=_get_or_load_social_seasonal_ctx(ctx),
+        )
         delta, aff_reasons, aff_breakdown = calculate_social_affinity_delta(
             action=eval_action,
             npc_name=npc_name,
@@ -730,6 +765,51 @@ def prepare_npc_relationship_update(
         ):
             delta = 0
             aff_reasons.append("Daily small-talk budget exhausted (0)")
+        if session_id and is_target_npc and not aff_breakdown.get("hit_disliked_gift"):
+            try:
+                from mechanics.narrative.scene.intent import is_gift_offer_action as _post_is_gift_offer
+
+                _act_sub_post = str(eval_action.get("sub_intent") or "").lower().strip()
+                _act_lbl_post = str(eval_action.get("label") or eval_action.get("action") or "")
+                _is_gift_post = bool(
+                    _eval_int == "gift_offer"
+                    or _act_sub_post == "gift_offer"
+                    or (_act_lbl_post and _post_is_gift_offer(_act_lbl_post))
+                )
+                _inv_targets_post = {
+                    str(x).strip().lower()
+                    for x in ((session or {}).get("_staged_inventory_gift_targets") or ())
+                    if str(x).strip()
+                }
+                _c_npc_id_post = str((contact or {}).get("npc_id") or "").strip().lower()
+                _c_slug_post = re.sub(r"[\s_]+", "_", n_low) if n_low else ""
+                _already_staged_post = bool(
+                    n_low in _inv_targets_post
+                    or (_c_slug_post and _c_slug_post in _inv_targets_post)
+                    or (_c_npc_id_post and (_c_npc_id_post in _inv_targets_post or _c_npc_id_post.replace("_", " ") in _inv_targets_post))
+                )
+                if _is_gift_post and not _already_staged_post:
+                    from mechanics.system.calendar_context import claim_calendar_gift_bonus_for_session
+
+                    _post_cal_gift = claim_calendar_gift_bonus_for_session(
+                        int(session_id),
+                        session,
+                        npc_name,
+                        is_disliked=False,
+                        persist_db=True,
+                    )
+                    _post_cg_b = int(_post_cal_gift.get("bonus") or 0)
+                    if _post_cg_b > 0:
+                        delta += _post_cg_b
+                        aff_reasons.append(
+                            f"Birthday Gift Bonus (+{_post_cg_b})"
+                            if _post_cal_gift.get("reason") == "birthday"
+                            else f"{_post_cal_gift.get('holiday_title') or 'Festival'} Gift Bonus (+{_post_cg_b})"
+                        )
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception as _post_cg_err:
+                log.debug("Post-turn calendar gift bonus skipped for %s: %s", npc_name, _post_cg_err)
     if session_id and delta > 0 and is_target_npc:
         try:
             from mechanics.world.events.spirit_realm_events import get_drifting_lanterns_affinity_bonus
@@ -774,6 +854,41 @@ def prepare_npc_relationship_update(
                 _v50_latest_mood = _v50_res["mood_payload"]
         except Exception as _v50_err:
             log.warning("v50 social turn metering failed for %s: %s", npc_name, _v50_err)
+
+    if session_id and is_target_npc and isinstance(session, dict):
+        try:
+            from mechanics.characters.physical_state import canonical_actor_key
+            from mechanics.social.conversation.pacing import apply_composure_delta
+
+            _s_comp = _get_or_load_social_seasonal_ctx(ctx)
+            _duo_comp = _s_comp.get("duo_umbrella") or {}
+            if (
+                _duo_comp.get("shared")
+                and not _s_comp.get("is_indoor")
+                and not _s_comp.get("is_temporal_stasis")
+            ):
+                _npc_ck = canonical_actor_key(npc_name)
+                _sh_names = {
+                    canonical_actor_key(str(_duo_comp.get("sheltered_npc_name") or "")),
+                    canonical_actor_key(str(_duo_comp.get("sheltered_npc_key") or "")),
+                }
+                if _npc_ck and _npc_ck in _sh_names:
+                    _comp_day = max(1, int((session or {}).get("current_day") or 1))
+                    _raw_cm = (session or {}).get("current_minute")
+                    _comp_min = int(480 if _raw_cm is None else _raw_cm)
+                    apply_composure_delta(
+                        int(session_id),
+                        npc_name,
+                        delta=1,
+                        current_day=_comp_day,
+                        current_minute=_comp_min,
+                        scenario=scen_key,
+                        turn_updated=int(_v50_turn_num or 0),
+                    )
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception as _duo_comp_err:
+            log.debug("Duo umbrella composure nudge skipped for %s: %s", npc_name, _duo_comp_err)
 
     is_child_target = _is_child_npc_for_social(
         contact=contact,

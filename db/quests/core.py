@@ -1018,20 +1018,26 @@ def update_quest_status(session_id: int, quest_id: str, status: str):
     with get_conn() as conn:
         if status == "Active":
             row = conn.execute(
-                "SELECT deadline_day, is_story_quest FROM quests WHERE session_id=? AND quest_id=?",
+                "SELECT deadline_day, is_story_quest, quest_notes FROM quests WHERE session_id=? AND quest_id=?",
                 (session_id, quest_id),
             ).fetchone()
             if row and row["deadline_day"] is not None and not row["is_story_quest"]:
-                s_row = conn.execute(
-                    "SELECT current_day FROM sessions WHERE id=?", (session_id,)
-                ).fetchone()
-                curr_day = int(s_row["current_day"] or 1) if s_row else 1
-                min_deadline = curr_day + 5
-                if int(row["deadline_day"]) < min_deadline:
-                    conn.execute(
-                        "UPDATE quests SET deadline_day=? WHERE session_id=? AND quest_id=?",
-                        (min_deadline, session_id, quest_id),
-                    )
+                q_notes_str = str(row["quest_notes"] or "").lower()
+                is_festival_q = (
+                    str(quest_id or "").strip().upper().startswith("FEST-")
+                    or "festival_bounty:1" in q_notes_str
+                )
+                if not is_festival_q:
+                    s_row = conn.execute(
+                        "SELECT current_day FROM sessions WHERE id=?", (session_id,)
+                    ).fetchone()
+                    curr_day = int(s_row["current_day"] or 1) if s_row else 1
+                    min_deadline = curr_day + 5
+                    if int(row["deadline_day"]) < min_deadline:
+                        conn.execute(
+                            "UPDATE quests SET deadline_day=? WHERE session_id=? AND quest_id=?",
+                            (min_deadline, session_id, quest_id),
+                        )
         conn.execute(
             "UPDATE quests SET status=?, updated_at=? WHERE session_id=? AND quest_id=?",
             (status, now, session_id, quest_id),

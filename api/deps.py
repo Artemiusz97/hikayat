@@ -1519,6 +1519,7 @@ class SettingsUpdateRequest(BaseModel):
     show_enemy_intent: Optional[int] = None
     image_model: Optional[str] = None
     season_length: Optional[int] = None
+    seasonal_mechanics_intensity: Optional[str] = None
 
     @field_validator("season_length", mode="before")
     @classmethod
@@ -1536,6 +1537,18 @@ class SettingsUpdateRequest(BaseModel):
             raise ValueError("season_length must be 14, 21, or 28")
         return int(value)
 
+    @field_validator("seasonal_mechanics_intensity", mode="before")
+    @classmethod
+    def _validate_seasonal_mechanics_intensity(cls, value: Any) -> Optional[str]:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError("seasonal_mechanics_intensity must be 'cozy', 'balanced', or 'harsh'")
+        clean = value.strip().lower()
+        if clean not in ("cozy", "balanced", "harsh"):
+            raise ValueError("seasonal_mechanics_intensity must be 'cozy', 'balanced', or 'harsh'")
+        return clean
+
 
 class DebugUpdateRequest(BaseModel):
     debug_stat_mode: Optional[str] = None
@@ -1547,6 +1560,7 @@ class DebugUpdateRequest(BaseModel):
     target_season: Optional[str] = None
     target_day_of_season: Optional[int] = Field(None, ge=1, le=28)
     weather_override: Optional[str] = None
+    festival_id: Optional[str] = None
 
     @field_validator("target_year", "target_day_of_season", mode="before")
     @classmethod

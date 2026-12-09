@@ -305,3 +305,28 @@ PHONE_DEVICE_NAMES = {
     "telegraph_pad": "Pad Telegraf",
     "arcane_slate": "Batu Arkana",
 }
+
+SEASONAL_UI_LABELS = {
+    "intensity_cozy": "Santai",
+    "intensity_balanced": "Seimbang",
+    "intensity_harsh": "Keras",
+    "comfort_sheltered": "Berteduh",
+    "comfort_cozy": "Nyaman",
+    "comfort_crisp": "Segar Dingin",
+    "comfort_mild": "Sederhana",
+    "comfort_soaked": "Basah Lencun",
+    "comfort_chilled": "Kesejukan",
+    "comfort_overheated": "Kepanasan",
+    "comfort_exposed": "Terdedah",
+    "festival_stall": "Gerai Bermusim & Perayaan",
+    "festival_limited": "Terhad Perayaan",
+    "seasonal_essential": "Bermusim",
+    "spirit_bazaar": "Bazar Roh",
+    "festival_attire": "Busana Perayaan",
+    "apex_contract_active": "Kontrak Apeks Bermusim Aktif",
+    "folklore_surge": "Lonjakan Anomali Folklor",
+    "omikuji_blessing": "Restu Omikuji",
+    "omikuji_misfortune": "Nasib Malang Omikuji",
+    "festival_stall_keeper": "Peniaga Gerai Bermusim",
+    "festival_stall_open_msg": "Gerai perayaan bermusim dibuka di dataran.",
+}

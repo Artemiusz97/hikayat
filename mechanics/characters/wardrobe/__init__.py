@@ -57,6 +57,8 @@ from .resolver import (
     evaluate_turn_wardrobe_transitions,
     is_nsfw_context,
     resolve_actor_wardrobe_state,
+    resolve_npc_wardrobe,
+    resolve_scene_npc_wardrobes,
     resolve_viewer_sleepwear_modesty,
     sync_player_cosmetic_slice_of_life_attire,
 )
@@ -107,6 +109,8 @@ __all__ = [
     "record_witnessed_wardrobe_preset",
     "resolve_actor_wardrobe_state",
     "resolve_athletic_kit_for_venue",
+    "resolve_npc_wardrobe",
+    "resolve_scene_npc_wardrobes",
     "resolve_viewer_sleepwear_modesty",
     "resolve_wardrobe_genre_family",
     "route_wearable_gift_to_preset",

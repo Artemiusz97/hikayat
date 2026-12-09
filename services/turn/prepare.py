@@ -1177,6 +1177,7 @@ async def prepare_and_roll_action(
     check_mode = user_settings.get("debug_check_mode", "off")
     preloaded_inventory: Optional[List[Dict[str, Any]]] = _pre_bundle.get("inventory")
     preloaded_factions: Optional[List[Dict[str, Any]]] = _pre_bundle.get("factions")
+    preloaded_world_nodes: Optional[List[Dict[str, Any]]] = _pre_bundle.get("world_nodes")
 
     chosen: Dict[str, Any] = {}
     classification: Dict[str, Any] = {}
@@ -2294,6 +2295,9 @@ async def prepare_and_roll_action(
             log.debug("Social custom metering skipped: %s", _soc_m_err)
 
     _domain_stat_bonus = 0
+    _combined_dc_mod = 0
+    _fog_cordon_active = False
+    _shared_fest_dc_ctx: Dict[str, Any] | None = None
     if isinstance(session, dict) and session.get("id") and stat not in ("NONE", "FREE", "ITEM") and req_val > 0:
         try:
             from mechanics.world.events.modifiers import (
@@ -2301,14 +2305,57 @@ async def prepare_and_roll_action(
                 compute_rumor_defensive_dc,
             )
             _we_snap_dc = session.get("_world_events_snapshot")
-            req_val += compute_event_dc_modifier(
-                _we_snap_dc,
-                stat=stat,
-                location_node_id=str(session.get("current_node_id") or ""),
-                is_stealth=is_stealth_req,
+            _event_dc_mod = int(
+                compute_event_dc_modifier(
+                    _we_snap_dc,
+                    stat=stat,
+                    location_node_id=str(session.get("current_node_id") or ""),
+                    is_stealth=is_stealth_req,
+                )
             )
+            _fest_dc_mod = 0
+            try:
+                from mechanics.system.calendar_context import resolve_session_festival_context
+
+                def _load_fest_dc_ctx() -> Dict[str, Any]:
+                    with db.ReadUnitOfWork():
+                        return resolve_session_festival_context(
+                            int(session["id"]),
+                            session,
+                            nodes=preloaded_world_nodes,
+                            strip_nsfw=bool(session.get("_has_child_romance_block")),
+                            include_birthdays=False,
+                        )
+
+                _shared_fest_dc_ctx = await adb(_load_fest_dc_ctx)
+                if not _shared_fest_dc_ctx["is_temporal_stasis"]:
+                    _dc_map = (_shared_fest_dc_ctx["festival_bundle"] or {}).get("dc_modifiers") or {}
+                    if isinstance(_dc_map, dict):
+                        _stat_key = str(stat or "").strip().upper()
+                        _fest_dc_mod += int(_dc_map.get(_stat_key) or 0)
+                        if is_stealth_req and "STEALTH" in _dc_map and _stat_key != "STEALTH":
+                            _fest_dc_mod += int(_dc_map.get("STEALTH") or 0)
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception as _fest_dc_err:
+                log.debug("Calendar festival DC modifier skipped: %s", _fest_dc_err)
+
+            _combined_dc_mod = max(-4, min(4, _event_dc_mod + _fest_dc_mod))
+            req_val = max(1, req_val + _combined_dc_mod)
+            try:
+                from mechanics.world.events.modifiers import is_fog_cordon_active_at
+
+                _fog_cordon_active = bool(
+                    is_fog_cordon_active_at(_we_snap_dc, str(session.get("current_node_id") or ""))
+                )
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception:
+                _fog_cordon_active = False
             if stat == "CHA" and target_candidates:
                 req_val += compute_rumor_defensive_dc(_we_snap_dc, target=target_candidates)
+        except (NameError, UnboundLocalError, ImportError):
+            raise
         except Exception as _we_dc_err:
             log.debug("World event DC modifier skipped: %s", _we_dc_err)
         try:
@@ -2329,6 +2376,7 @@ async def prepare_and_roll_action(
                         action_category=act_cat,
                         label_text=label_text,
                         scenario_or_key=session.get("scenario"),
+                        session=session,
                     )
         except Exception as _pact_dc_err:
             log.debug("Pact field DC modifier skipped: %s", _pact_dc_err)
@@ -2584,6 +2632,11 @@ async def prepare_and_roll_action(
         _bd_has_check = False
     else:
         _sc_stat_bonus = 0
+        _seasonal_stat_bonus = 0
+        _seasonal_exposure_penalty = 0
+        _seasonal_fest_cha_bonus = 0
+        _seasonal_ranged_per_delta = 0
+        _env_cap_adjust = 0
         if isinstance(session, dict) and session.get("id"):
             try:
                 from mechanics.magic.spells.spirit_court_perks import get_spirit_court_stat_bonuses
@@ -2594,7 +2647,86 @@ async def prepare_and_roll_action(
                 _sc_stat_bonus = int(_sc_bonuses_chk.get(stat, 0) or 0)
             except Exception:
                 _sc_stat_bonus = 0
-        stat_val = max(1, int(char.get(stat_col, 5) or 5) + _domain_stat_bonus + _sc_stat_bonus)
+            try:
+                from mechanics.system.calendar_context import (
+                    resolve_session_festival_context,
+                    resolve_session_seasonal_mechanics_context,
+                )
+
+                def _load_seasonal_check_state() -> Dict[str, Any]:
+                    _sess_chk_view = dict(session)
+                    _pre_cfg = _pre_bundle.get("settings") if isinstance(_pre_bundle, dict) else None
+                    if (
+                        isinstance(_pre_cfg, dict)
+                        and _pre_cfg.get("seasonal_mechanics_intensity")
+                        and not _sess_chk_view.get("seasonal_mechanics_intensity")
+                    ):
+                        _sess_chk_view["seasonal_mechanics_intensity"] = _pre_cfg["seasonal_mechanics_intensity"]
+                    _phys_pre = (
+                        session.get("physical_state")
+                        if ("physical_state" in session and isinstance(session.get("physical_state"), dict))
+                        else None
+                    )
+                    _chk_scen = str(_sess_chk_view.get("scenario") or "")
+                    _has_child_block = bool(_sess_chk_view.get("_has_child_romance_block"))
+                    _chk_kwargs: Dict[str, Any] = {
+                        "user_id": user_id,
+                        "actor_char": char,
+                        "inventory_items": inventory,
+                        "physical_state": _phys_pre,
+                        "nodes": preloaded_world_nodes,
+                        "festival_ctx": _shared_fest_dc_ctx,
+                    }
+                    if preloaded_inventory is not None and inventory is preloaded_inventory:
+                        _chk_kwargs["equipped_items"] = [
+                            i for i in inventory if isinstance(i, dict) and bool(i.get("equipped"))
+                        ]
+                    with db.ReadUnitOfWork():
+                        if _shared_fest_dc_ctx is not None:
+                            _chk_kwargs["present_npcs"] = ()
+                            _chk_kwargs["contacts"] = ()
+                        elif _has_child_block or not scenario_data.is_nsfw_scenario(_chk_scen):
+                            _chk_kwargs["festival_ctx"] = resolve_session_festival_context(
+                                int(session["id"]),
+                                _sess_chk_view,
+                                nodes=preloaded_world_nodes,
+                                strip_nsfw=_has_child_block,
+                                include_birthdays=False,
+                            )
+                            _chk_kwargs["present_npcs"] = ()
+                            _chk_kwargs["contacts"] = ()
+                        return resolve_session_seasonal_mechanics_context(
+                            int(session["id"]),
+                            _sess_chk_view,
+                            **_chk_kwargs,
+                        )
+
+                _seasonal_chk_ctx = await adb(_load_seasonal_check_state)
+                _p_comf_chk = _seasonal_chk_ctx.get("player_comfort") or {}
+                _seasonal_exposure_penalty = int((_p_comf_chk.get("check_modifiers") or {}).get(stat, 0) or 0)
+                if stat == "CHA":
+                    _seasonal_fest_cha_bonus = int(_p_comf_chk.get("festival_cha_bonus") or 0)
+                if stat == "PER" and (
+                    session.get("nearby_enemies")
+                    or (isinstance(chosen, dict) and str(chosen.get("attack_type") or "").lower() == "ranged")
+                ):
+                    _cmods_chk = _seasonal_chk_ctx.get("combat_modifiers") or {}
+                    _chk_arch = str(_seasonal_chk_ctx.get("weather_archetype") or "").strip().lower()
+                    if _cmods_chk.get("is_active") and not (_fog_cordon_active and _chk_arch == "fog"):
+                        _seasonal_ranged_per_delta = int(_cmods_chk.get("ranged_per_delta") or 0)
+                _seasonal_stat_bonus = _seasonal_exposure_penalty + _seasonal_fest_cha_bonus + _seasonal_ranged_per_delta
+                # Cross-engine cap: net environmental swing (stat bonus vs. event/festival DC) stays within [-4, +4].
+                _env_net = _seasonal_stat_bonus - int(_combined_dc_mod or 0)
+                _env_net_capped = max(-4, min(4, _env_net))
+                if _env_net_capped != _env_net:
+                    _env_cap_adjust = _env_net_capped - _env_net
+                    _seasonal_stat_bonus += _env_cap_adjust
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception:
+                _seasonal_stat_bonus = 0
+                _env_cap_adjust = 0
+        stat_val = max(1, int(char.get(stat_col, 5) or 5) + _domain_stat_bonus + _sc_stat_bonus + _seasonal_stat_bonus)
         luk_val = char.get("luk", 3)
         rate = skill_check.success_chance(stat_val, req_val, check_mode=check_mode)
         res = skill_check.resolve_check(stat_val, req_val, luk_val, check_mode=check_mode)
@@ -2607,6 +2739,14 @@ async def prepare_and_roll_action(
             _bd_bonuses.append({"source": "domain", "delta": int(_domain_stat_bonus)})
         if _sc_stat_bonus != 0:
             _bd_bonuses.append({"source": "spirit_court", "delta": int(_sc_stat_bonus)})
+        if _seasonal_exposure_penalty != 0:
+            _bd_bonuses.append({"source": "weather_exposure", "delta": int(_seasonal_exposure_penalty)})
+        if _seasonal_fest_cha_bonus != 0:
+            _bd_bonuses.append({"source": "festival_attire", "delta": int(_seasonal_fest_cha_bonus)})
+        if _seasonal_ranged_per_delta != 0:
+            _bd_bonuses.append({"source": "weather_visibility", "delta": int(_seasonal_ranged_per_delta)})
+        if _env_cap_adjust != 0:
+            _bd_bonuses.append({"source": "environment_cap", "delta": int(_env_cap_adjust)})
         _bd_crit_succ, _bd_crit_fail = skill_check.compute_effective_crit_slivers(
             res.chance, _bd_luck, check_mode=check_mode
         )

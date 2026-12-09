@@ -414,8 +414,10 @@ def _apply_world_event_shop_multiplier(ctx: dict, session: dict | None, is_phone
         loc_nid = str(session.get("current_node_id") or session.get("current_location_id") or "")
         ev_mult = compute_merchant_event_multiplier(snap, location_node_id=loc_nid)
         if ev_mult != 1.0 and not ctx.get("is_monastic_free_shop"):
-            base_m = float(ctx.get("price_multiplier", 1.0) or 1.0)
-            ctx["price_multiplier"] = round(max(0.5, min(2.0, base_m * ev_mult)), 3)
+            raw_base = float(ctx.get("unclamped_price_multiplier", ctx.get("price_multiplier", 1.0)) or 1.0)
+            combined_raw = raw_base * float(ev_mult)
+            ctx["unclamped_price_multiplier"] = round(combined_raw, 4)
+            ctx["price_multiplier"] = round(max(0.5, min(2.0, combined_raw)), 3)
             if ev_mult < 1.0:
                 ctx["is_event_discounted_shop"] = True
     except Exception:
