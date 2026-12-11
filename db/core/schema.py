@@ -1104,6 +1104,23 @@ CREATE TABLE IF NOT EXISTS epistemic_knowledge (
 CREATE INDEX IF NOT EXISTS idx_ep_know_session_holder ON epistemic_knowledge(session_id, holder_actor_key);
 CREATE INDEX IF NOT EXISTS idx_ep_know_session_fact ON epistemic_knowledge(session_id, fact_key);
 
+CREATE TABLE IF NOT EXISTS session_turn_outcomes (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id      INTEGER NOT NULL,
+    turn_number     INTEGER NOT NULL,
+    character_name  TEXT DEFAULT '',
+    action_label    TEXT DEFAULT '',
+    tier            TEXT DEFAULT '',
+    tier_label      TEXT DEFAULT '',
+    stat            TEXT DEFAULT '',
+    has_combat      INTEGER NOT NULL DEFAULT 0,
+    payload_json    TEXT NOT NULL DEFAULT '{}',
+    created_at      REAL NOT NULL DEFAULT 0,
+    UNIQUE(session_id, turn_number)
+);
+CREATE INDEX IF NOT EXISTS idx_turn_outcomes_sess_turn
+    ON session_turn_outcomes(session_id, turn_number);
+
 CREATE TABLE IF NOT EXISTS schema_migrations (
     version             INTEGER PRIMARY KEY,
     name                TEXT NOT NULL,

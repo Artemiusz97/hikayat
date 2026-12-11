@@ -125,6 +125,9 @@ export const getConsumableUsageMode = (item) => {
   if (!item || typeof item !== 'object') return 'non_consumable';
   const serverMode = item?.inspect_data?.usage_mode;
   if (serverMode) return serverMode;
+  if (item?.can_dry_wet || item?.inspect_data?.can_dry_wet) {
+    return 'mechanical';
+  }
 
   if (isKeyQuestItem(item)) return 'non_consumable';
   const type = String(item.type || item.item_type || '').trim().toLowerCase();

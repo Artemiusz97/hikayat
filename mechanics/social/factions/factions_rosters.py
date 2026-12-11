@@ -563,8 +563,10 @@ def _seed_faction_roster_lorebook(session_id: int, faction_name: str, roster: li
     import db
     from mechanics.characters.races import normalize_race
     from mechanics.characters.persona import infer_contact_gender
+    from mechanics.characters.rosters.population_seeder import collect_session_species_coat_counts
     from mechanics.intimacy.appearance import normalize_appearance
 
+    used_coat_counts = collect_session_species_coat_counts(session_id) if session_id else {}
     for member in roster:
         if member.get("is_vacant") or not member.get("name"):
             continue
@@ -579,7 +581,15 @@ def _seed_faction_roster_lorebook(session_id: int, faction_name: str, roster: li
             member_race = fallback_race if fallback_race != "human" else ""
 
         member_gender = member.get("gender") or infer_contact_gender({"name": member_name}) or "female"
-        member_app = normalize_appearance({}, gender=member_gender, race=member_race, scen_key=scen_key, desc=description)
+        member_app = normalize_appearance(
+            {},
+            gender=member_gender,
+            race=member_race,
+            scen_key=scen_key,
+            desc=description,
+            name=member_name,
+            used_coat_counts=used_coat_counts,
+        )
 
         try:
             db.upsert_lorebook_entity(

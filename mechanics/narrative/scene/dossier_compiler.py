@@ -884,6 +884,55 @@ def compile_bounty_pitch_stub(
     return saved or stub_payload
 
 
+def _is_anomalous_quest_target(
+    existing_q: Optional[Dict[str, Any]],
+    quest_id: str = "",
+    tag_or_archetype: str = "",
+    target_name: str = "",
+    scen_key: str = "",
+) -> bool:
+    """Returns True when the quest target represents an anomalous entity rather than a mundane NPC."""
+    notes_str = str((existing_q or {}).get("quest_notes") or "")
+    notes_low = notes_str.lower()
+    if any(
+        marker in notes_low
+        for marker in (
+            "anomaly_bp:",
+            "anomaly_blueprint:",
+            "non_hostile_temperament:",
+            "anomaly_blueprint_json",
+        )
+    ):
+        return True
+    if isinstance(existing_q, dict) and existing_q.get("anomaly_bp"):
+        return True
+    if isinstance(existing_q, dict):
+        from mechanics.world.anomalies.anomaly_engine import parse_blueprint_from_notes
+
+        bp = parse_blueprint_from_notes(existing_q)
+        if isinstance(bp, dict) and bp:
+            return True
+
+    qid_up = str(quest_id or (existing_q or {}).get("quest_id") or "").strip().upper()
+    eff_scen = str(scen_key or "").strip()
+    if qid_up.startswith("MAND-") and eff_scen and scenario_data.is_anomalous_incursions_scenario(eff_scen):
+        return True
+
+    arch_low = str(tag_or_archetype or (existing_q or {}).get("quest_type") or "").strip().lower()
+    if any(
+        kw in arch_low
+        for kw in (
+            "anomalous entity",
+            "hunted entity",
+            "live specimen",
+            "anomalous phenomenon",
+        )
+    ):
+        return True
+
+    return False
+
+
 def hydrate_boss_sheet_from_quest_blueprint(boss_sheet: Dict[str, Any], quest_row: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """
     Re-binds a quest climax boss to the quest's persisted hostile AnomalyBlueprint (`anomaly_bp:` in quest_notes),
@@ -914,8 +963,18 @@ def hydrate_boss_sheet_from_quest_blueprint(boss_sheet: Dict[str, Any], quest_ro
             base_enemy=dict(boss_sheet),
         )
         if isinstance(hydrated, dict):
-            # Keep the dossier's party-scaled / Chapter-10 scar-buffed / rushed vitals
-            for keep_k in ("max_hp", "hp", "dt", "rushed_un_nerfed", "world_scar_buffs"):
+            # Keep the dossier's party-scaled / Chapter-10 scar-buffed / rushed vitals without clamping hydrated anomaly HP downward
+            hyd_max = int(hydrated.get("max_hp") or 0)
+            bs_max = int(boss_sheet.get("max_hp") or 0)
+            eff_max = max(hyd_max, bs_max)
+            if eff_max > 0:
+                bs_hp = int(boss_sheet.get("hp") if boss_sheet.get("hp") is not None else bs_max)
+                hydrated["max_hp"] = eff_max
+                if bs_max > 0 and 0 <= bs_hp < bs_max:
+                    hydrated["hp"] = max(1 if bs_hp > 0 else 0, int(round(eff_max * (bs_hp / float(bs_max)))))
+                else:
+                    hydrated["hp"] = eff_max
+            for keep_k in ("dt", "rushed_un_nerfed", "world_scar_buffs"):
                 if keep_k in boss_sheet:
                     hydrated[keep_k] = boss_sheet[keep_k]
             return hydrated
@@ -1120,6 +1179,7 @@ def populate_stage_clue_sources(
         build_chapter_plan_candidates,
         build_clue_source_prose,
     )
+    import db
 
     st = dict(stage)
     if st.get("is_climax_stage"):
@@ -1266,25 +1326,50 @@ def populate_stage_clue_sources(
         return st
 
     raw_t_npc = str(st.get("target_npc") or "").strip()
-    t_npc = raw_t_npc if (raw_t_npc and (used_witness_npcs is None or raw_t_npc.lower() not in used_witness_npcs)) else ""
+    _clue_existing_q = db.get_quest_by_id(session_id, quest_id) if (session_id and raw_t_npc) else None
+    _is_anom_st_target = bool(
+        raw_t_npc
+        and _is_anomalous_quest_target(
+            _clue_existing_q,
+            quest_id,
+            str(st.get("archetype") or ""),
+            raw_t_npc,
+            scen_key,
+        )
+    )
+    t_npc = (
+        raw_t_npc
+        if (
+            raw_t_npc
+            and not _is_anom_st_target
+            and (used_witness_npcs is None or raw_t_npc.lower() not in used_witness_npcs)
+        )
+        else ""
+    )
     witness_npc = t_npc
     witness_gender = ""
     witness_cid: Optional[int] = None
     if not witness_npc:
         for c_npc in (cands.get("npcs") or []):
             c_clean = str(c_npc or "").strip()
-            if c_clean and (used_witness_npcs is None or c_clean.lower() not in used_witness_npcs):
+            if (
+                c_clean
+                and not (_is_anom_st_target and c_clean.lower() == raw_t_npc.lower())
+                and (used_witness_npcs is None or c_clean.lower() not in used_witness_npcs)
+            ):
                 witness_npc = c_clean
                 break
     if not witness_npc:
+        _witness_avoid = set(used_witness_npcs or ())
+        if _is_anom_st_target and raw_t_npc:
+            _witness_avoid.add(raw_t_npc.lower())
         witness_npc, witness_gender, witness_cid = _pick_safe_npc_name(
             session_id,
             scen_key or "modern_urban",
             f"clue_witness:{quest_id}:{st_idx}",
-            avoid_low=set(used_witness_npcs or ()),
+            avoid_low=_witness_avoid,
         )
     if session_id and witness_npc:
-        import db
         _sess_cs = db.get_session(session_id) or {}
         _turn_cs = int(db.infer_session_turn(_sess_cs))
         _resolve_and_register_quest_cast_npc(
@@ -1299,7 +1384,7 @@ def populate_stage_clue_sources(
         )
     if witness_npc and used_witness_npcs is not None:
         used_witness_npcs.add(witness_npc.lower())
-    if raw_t_npc and not t_npc:
+    if raw_t_npc and not t_npc and not _is_anom_st_target:
         st["target_npc"] = witness_npc
 
     plan_slots = (
@@ -1872,20 +1957,39 @@ def compile_quest_dossier(
         existing_roster_by_low=cast_roster_map,
         existing_contacts_by_low=cast_contacts_map,
     )
-    target_meta = _resolve_and_register_quest_cast_npc(
-        session_id,
-        eff_scen,
+    is_anom_target = _is_anomalous_quest_target(
+        existing_q,
         quest_id,
-        "target",
+        raw_arch,
         eff_target,
-        gender_hint=target_gender,
-        contact_id=target_cid,
-        turn_number=eff_turn,
-        anchor_node_id=climax_node_id,
-        existing_roster_by_low=cast_roster_map,
-        existing_contacts_by_low=cast_contacts_map,
+        eff_scen,
     )
-    target_gender = str(target_meta.get("gender") or target_gender or "female")
+    if is_anom_target:
+        target_meta = {
+            "name": eff_target,
+            "contact_id": None,
+            "gender": "neutral",
+            "race": "anomaly",
+            "role": "Anomalous Entity",
+            "is_anomalous_entity": True,
+            "npc_type": "anomaly",
+        }
+        target_gender = "neutral"
+    else:
+        target_meta = _resolve_and_register_quest_cast_npc(
+            session_id,
+            eff_scen,
+            quest_id,
+            "target",
+            eff_target,
+            gender_hint=target_gender,
+            contact_id=target_cid,
+            turn_number=eff_turn,
+            anchor_node_id=climax_node_id,
+            existing_roster_by_low=cast_roster_map,
+            existing_contacts_by_low=cast_contacts_map,
+        )
+        target_gender = str(target_meta.get("gender") or target_gender or "female")
     informant_meta = _resolve_and_register_quest_cast_npc(
         session_id,
         eff_scen,
@@ -1931,6 +2035,8 @@ def compile_quest_dossier(
             "role": target_meta["role"],
             "status": "alive",
             "plot_armor": False,
+            "is_anomalous_entity": bool(target_meta.get("is_anomalous_entity")),
+            "npc_type": str(target_meta.get("npc_type") or "npc"),
         },
         "informant": {
             "name": eff_informant,

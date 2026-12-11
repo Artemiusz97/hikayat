@@ -18,6 +18,7 @@ from .migrations_backfills import (
     _migrate_world_edges_propagation_v65,
     _migrate_web_only_v4_cleanup_v66,
     _migrate_drop_result_display_v67,
+    _migrate_upgrade_legacy_arrival_triggers_v70,
     _migrate_dynamic_social_overhaul_v50,
     _migrate_main_quest_bounty_overhaul_v51,
     _migrate_combat_evolution_v53,
@@ -1064,6 +1065,30 @@ SCHEMA_MIGRATIONS.append(
     )
 )
 
+SCHEMA_MIGRATIONS.append(
+    (
+        70,
+        "add_session_turn_outcomes_and_upgrade_arrival_v70",
+        [
+            """CREATE TABLE IF NOT EXISTS session_turn_outcomes (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id      INTEGER NOT NULL,
+    turn_number     INTEGER NOT NULL,
+    character_name  TEXT DEFAULT '',
+    action_label    TEXT DEFAULT '',
+    tier            TEXT DEFAULT '',
+    tier_label      TEXT DEFAULT '',
+    stat            TEXT DEFAULT '',
+    has_combat      INTEGER NOT NULL DEFAULT 0,
+    payload_json    TEXT NOT NULL DEFAULT '{}',
+    created_at      REAL NOT NULL DEFAULT 0,
+    UNIQUE(session_id, turn_number)
+)""",
+            "CREATE INDEX IF NOT EXISTS idx_turn_outcomes_sess_turn ON session_turn_outcomes(session_id, turn_number)",
+        ],
+    )
+)
+
 CURRENT_SCHEMA_VERSION: int = SCHEMA_MIGRATIONS[-1][0]
 
 
@@ -1127,6 +1152,8 @@ def run_schema_migrations(conn: sqlite3.Connection) -> list[int]:
             _migrate_web_only_v4_cleanup_v66(conn)
         if version == 67:
             _migrate_drop_result_display_v67(conn)
+        if version == 70:
+            _migrate_upgrade_legacy_arrival_triggers_v70(conn)
         conn.execute(
             "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
             (version, name, time.time()),

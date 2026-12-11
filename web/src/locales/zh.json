@@ -87,7 +87,15 @@
     "add": "添加",
     "combat_tactical_stats": "战斗与战术属性",
     "status_effect": "状态效果",
-    "status_none": "无"
+    "status_none": "无",
+    "modifier_source": {
+      "equipment": "装备",
+      "status_effect": "状态效果",
+      "weather_exposure": "天气与体感",
+      "festival_attire": "节庆服饰",
+      "spirit_court": "灵廷加成",
+      "domain": "领域"
+    }
   },
   "combat": {
     "attack": "攻击",
@@ -171,7 +179,20 @@
     "inspect_tooltip": "检查物品详情与属性对比",
     "confirm_drop": "确认丢弃",
     "cancel_drop": "取消",
-    "drop_item": "丢弃物品"
+    "drop_item": "丢弃物品",
+    "seasonal_badge": {
+      "passive_pack": "背包内生效",
+      "rainproof": "防雨",
+      "winter_insulated": "冬季保暖",
+      "breathable": "透气清凉",
+      "rad_sealed": "防护密封",
+      "dries_wet": "擦干湿身",
+      "festival_limited": "节庆限定",
+      "spirit_bazaar": "灵市专供",
+      "festival_attire": "节庆服饰",
+      "festival_gift": "节庆赠礼",
+      "mystery_item": "神秘物品"
+    }
   },
   "quests": {
     "journal": "任务日志",
@@ -424,7 +445,7 @@
     "cancel_commitment": "取消",
     "cancelled_commitment": "已取消“{{title}}”。",
     "profile_locked": "个人档案已锁定",
-    "profile_locked_desc": "达到朋友关系（100+ 好感）或将其招募入队即可查看完整档案。",
+    "profile_locked_desc": "在对话中直接询问其经历或加深彼此羁绊，以解锁个人档案。",
     "special_agent": "特勤干员",
     "civilian": "平民",
     "anomaly_entity": "异常体",
@@ -671,7 +692,9 @@
     "anchor_template_cover": "躲到 {{prop}} 后方掩护",
     "anchor_template_step_out": "从 {{prop}} 走出",
     "anchor_template_prefill": "在 {{prop}} 处，",
-    "threshold_barrier_badge": "门锁阻隔"
+    "threshold_barrier_badge": "门锁阻隔",
+    "prev_turn": "上一回合",
+    "next_turn": "下一回合"
   },
   "conditions": {
     "aroused": "动情",
@@ -1272,7 +1295,13 @@
     "filter_checks": "技能检定",
     "filter_crits": "大成功/大失败",
     "filter_failures": "失败",
-    "no_filter_matches": "没有回合匹配当前的搜索或筛选条件。"
+    "no_filter_matches": "没有回合匹配当前的搜索或筛选条件。",
+    "tab_outcomes": "结果日志",
+    "tab_narration": "叙事记录",
+    "filter_combat": "战斗",
+    "no_outcomes": "暂无已记录的历史结果日志。",
+    "loading_outcomes": "正在加载战役结果日志...",
+    "showing_turn_x_of_y": "第 #{{current}} / {{total}} 回合"
   },
   "auth": {
     "title": "Hikayat",
@@ -1435,7 +1464,7 @@
     "count": "已保存 {{count}}",
     "search_placeholder": "搜索联系人...",
     "no_contacts": "尚未解锁任何个人联系人。",
-    "unlock_hint": "在对话中索要号码、在 PeerPulse 添加好友，或好感度达到朋友 (100+) 即可解锁。",
+    "unlock_hint": "在对话中主动请求添加联系方式或通过 PeerPulse 建立连接；初始家庭成员会自动显示在这里。",
     "message_btn": "发消息",
     "blocked_badge": "已拉黑",
     "loading": "正在加载通讯录...",
@@ -1453,7 +1482,7 @@
     "secret_affair": "秘密私情",
     "past_ex_partners": "往昔恋人",
     "no_ex_partners": "无（此前没有恋爱伴侣）",
-    "locked_info_level": "🔒 已锁定（需要情报等级 2+）",
+    "locked_info_level": "🔒 尚未在对话中透露",
     "no_friends": "暂无密友记录。",
     "no_rivals": "暂无已知宿敌记录。",
     "tactile_feature": "触感特征",
@@ -1473,17 +1502,8 @@
     "aversions_dislikes": "排斥反感",
     "virgin_history": "• 处子之身（在与你相识前没有任何亲密经历）",
     "romantic_milestones": "共同情爱里程碑",
-    "tab_contacts": "联系人",
-    "tab_acquaintances": "点头之交",
-    "acquaintances_count": "已结识 {{count}} 位",
-    "no_acquaintances": "尚未结识任何点头之交。",
-    "acquaintances_hint": "你曾短暂照面或交谈的角色会显示在这里，待羁绊加深后即可升入已保存联系人。",
-    "acquaintance_badge": "初识",
-    "promotion_hint": "通过达成 +15 好感、-10 敌对、当面交换联系方式、建立任务关联或邀请入队，即可升入已保存联系人。",
     "dm_locked_badge": "私信未解锁",
     "dm_locked_tooltip": "私信功能尚未解锁。请先当面索取联系方式或通过 PeerPulse 建立连接；仅靠好感度无法解锁私信。",
-    "search_acquaintances": "搜索初识人物...",
-    "no_acquaintances_match": "未找到匹配的初识人物。",
     "background_notes": "📖 背景与备注",
     "known_traits": "已知特质",
     "info_level_badge": "情报等级：{{level}}/3",
@@ -1529,7 +1549,7 @@
     "desires_turnoffs_header": "🔥 隐秘渴望与雷区",
     "act_preferences_header": "❤️ 亲密方式与体位偏好",
     "past_intimate_history": "过往亲密经历",
-    "locked_intimate_history": "🔒 已锁定 — 需达到知己 / 灵魂伴侣关系（情报等级 3/3）方可解锁。",
+    "locked_intimate_history": "🔒 已锁定 — 需通过私密交谈或直接询问自然获知。",
     "no_romantic_milestones": "尚未与这位角色共同达成任何情爱里程碑。",
     "disclosure_footer_intimate": "情报披露等级：{{level}}/3 • 私密档案",
     "chemistry_synergy_header": "契合度与互动指南",
@@ -1551,7 +1571,12 @@
     "comfortTrustingPrivate": "私下深信不疑",
     "comfortDeeplyBonded": "深厚羁绊",
     "contrastHiddenFire": "深藏炽焰",
-    "contrastAllTalkTease": "嘴硬心软"
+    "contrastAllTalkTease": "嘴硬心软",
+    "partner_context_ex": "前任伴侣",
+    "partner_context_current": "现任伴侣",
+    "partner_context_fwb": "亲密炮友",
+    "partner_context_hookup": "露水情缘",
+    "partner_context_affair": "秘密私情"
   },
   "phone": {
     "load_older_messages": "加载更早的消息",

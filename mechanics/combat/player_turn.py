@@ -824,7 +824,23 @@ def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:
             if tactical_res["blocked"]:
                 combat_log.append(f"🛡️ **{target_enemy['name']}** raised their guard, mitigating 60% damage!")
 
-            if not target_enemy.get("requires_non_lethal_subdue") and tier == "crit_success" and (target_enemy.get("hp", 100) / max(1, target_enemy.get("max_hp", 100))) <= 0.60:
+            _target_tier_rank = int(target_enemy.get("tier_rank") or 0)
+            _target_tier_str = str(target_enemy.get("tier") or "").strip().lower()
+            _is_boss_or_elite_target = (
+                _target_tier_rank >= 3
+                or _target_tier_str in ("elite", "miniboss", "boss")
+                or bool(
+                    target_enemy.get("is_boss")
+                    or target_enemy.get("is_climax_boss")
+                    or target_enemy.get("is_site_locus_boss")
+                )
+            )
+            if (
+                not _is_boss_or_elite_target
+                and not target_enemy.get("requires_non_lethal_subdue")
+                and tier == "crit_success"
+                and (target_enemy.get("hp", 100) / max(1, target_enemy.get("max_hp", 100))) <= 0.60
+            ):
                 if random.random() < 0.30:
                     m_dmg = target_enemy.get("hp", 100)
 

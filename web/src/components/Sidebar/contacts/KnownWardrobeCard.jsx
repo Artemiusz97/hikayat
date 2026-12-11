@@ -1,6 +1,6 @@
 /**
  * Fog-of-War masked Known Wardrobe dossier card rendered below Combat Dossier and above Schedule & Routine
- * across Scene Side Card, Saved Contacts, Acquaintances, and Codex Known Characters.
+ * across Scene Side Card, Saved Contacts, and Codex Known Characters.
  * Displays co-located "Currently Wearing" pill strictly when present in scene alongside NPC,
  * plus discovered Main/Duty, Casual, Sleepwear, and contextual activity kits.
  */

@@ -144,7 +144,11 @@ const CodexPanel = ({
       });
       setCompanionFeedback({ type: 'ok', text: data.message || 'Party updated.' });
       if (onSessionUpdated && Array.isArray(data.party_npcs)) {
-        onSessionUpdated({ ...session, party_npcs: data.party_npcs });
+        onSessionUpdated({
+          ...session,
+          party_npcs: data.party_npcs,
+          ...(Array.isArray(data.choices) ? { choices: data.choices } : {}),
+        });
       }
     } catch (err) {
       setCompanionFeedback({ type: 'error', text: err.message || 'Could not update party.' });

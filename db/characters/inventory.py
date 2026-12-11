@@ -769,8 +769,20 @@ def equip_item(
 
             # 0. Slot-Type Compatibility Validation
             from mechanics.items.equipment import parse_equipment_metadata
+            from mechanics.items.seasonal_badges import is_passive_pack_item
+
             item_meta = parse_equipment_metadata(item_dict) or {}
-            item_type = str(item_dict.get("item_type") or item_meta.get("item_type") or "").strip().title()
+            raw_col_type = str(item_dict.get("item_type") or "").strip().title()
+            meta_type = str(item_meta.get("item_type") or "").strip().title()
+            item_type = (
+                meta_type
+                if (raw_col_type == "Lingerie" and meta_type == "Accessory")
+                else (raw_col_type or meta_type)
+            )
+            if is_passive_pack_item(item_dict, eq_meta=item_meta) and not bool(item_dict.get("equipped")):
+                raise ValueError("This item works passively from your backpack and does not need to be equipped.")
+            if item_type == "Misc" and not str(item_meta.get("archetype") or "").strip():
+                raise ValueError("This item works passively from your backpack and does not need to be equipped.")
             archetype = str(item_meta.get("archetype") or "").strip().lower()
 
             from mechanics.items.clothing import CLOTHING_TOPS, CLOTHING_BOTTOMS
@@ -780,14 +792,16 @@ def equip_item(
             from mechanics.items.accessories import ACCESSORY_ARCHETYPES
 
             # Check combat body armor vs civilian clothing vs headwear vs weapon vs shield
-            is_civilian_clothing = (item_type == "Clothing") or (archetype in CLOTHING_TOPS or archetype in CLOTHING_BOTTOMS)
+            is_civilian_clothing = (item_type in ("Clothing", "Lingerie")) or (
+                archetype in CLOTHING_TOPS or archetype in CLOTHING_BOTTOMS
+            )
             is_headwear = (item_type in ("Headwear", "Helmet", "Head")) or (archetype in HEADWEAR_ARCHETYPES)
             is_shield = (item_type == "Shield") or (archetype in ("buckler", "heater_shield", "tower_shield", "riot_shield", "energy_shield"))
             is_accessory = (item_type == "Accessory") or (archetype in ACCESSORY_ARCHETYPES or archetype in ("ring", "amulet", "belt", "necklace", "charm", "cloak", "bracelet", "earring", "talisman"))
             is_gloves = (item_type in ("Gloves", "Handwear")) or (archetype in GLOVE_ARCHETYPES or "glove" in archetype or "gauntlet" in archetype or "mitt" in archetype)
             is_shoes = (item_type in ("Shoes", "Footwear", "Boots")) or (archetype in SHOE_ARCHETYPES or "shoe" in archetype or "boot" in archetype or "greave" in archetype)
 
-            non_armor_types = ("Clothing", "Headwear", "Helmet", "Head", "Gloves", "Handwear", "Shoes", "Footwear", "Boots", "Accessory", "Shield", "Weapon")
+            non_armor_types = ("Clothing", "Lingerie", "Headwear", "Helmet", "Head", "Gloves", "Handwear", "Shoes", "Footwear", "Boots", "Accessory", "Shield", "Weapon")
             non_armor_slots = ("Top", "Bottom", "Head", "Gloves", "Shoes", "Shield", "Weapon", "Accessory 1", "Accessory 2", "Accessory 3", "Accessory 4")
 
             is_combat_armor = (
@@ -942,6 +956,57 @@ def unequip_slot(
         return dict(row)
 
 
+_OUTERWEAR_TOP_KEYWORDS = (
+    "raincoat",
+    "rain coat",
+    "rain jacket",
+    "parka",
+    "poncho",
+    "coat",
+    "jacket",
+    "cloak",
+    "trench",
+    "cape",
+    "duster",
+    "overcoat",
+    "windbreaker",
+    "slicker",
+    "greatcoat",
+)
+
+
+def _extract_flat_item_tags(meta: dict | None, item: dict | None = None) -> list[str]:
+    tags: list[str] = []
+    seen: set[str] = set()
+    for src in ((item or {}).get("tags"), (meta or {}).get("tags")):
+        if isinstance(src, dict):
+            vals = [v for bucket in src.values() for v in (bucket if isinstance(bucket, (list, tuple, set)) else [bucket])]
+        elif isinstance(src, (list, tuple, set)):
+            vals = list(src)
+        else:
+            vals = []
+        for raw_v in vals:
+            clean_v = str(raw_v or "").strip().lower()
+            if clean_v and clean_v not in seen:
+                seen.add(clean_v)
+                tags.append(clean_v)
+    return tags
+
+
+def _is_outerwear_top(item: dict | None, meta: dict | None) -> bool:
+    if not isinstance(item, dict):
+        return False
+    m = meta if isinstance(meta, dict) else {}
+    tags = set(_extract_flat_item_tags(m, item))
+    if "outerwear" in tags:
+        return True
+    style = str(m.get("style") or "").strip().lower()
+    if style == "outerwear":
+        return True
+    probe = f"{item.get('name') or ''} {m.get('name') or ''} {m.get('archetype') or ''}".lower()
+    return any(kw in probe for kw in _OUTERWEAR_TOP_KEYWORDS)
+
+
 def _sync_equipment_to_physical_state(
     user_id: int,
     changed_slot: str | None = None,
@@ -968,16 +1033,24 @@ def _sync_equipment_to_physical_state(
                 conn.execute("UPDATE characters SET active_session_id=NULL WHERE id=?", (char["id"],))
         if not active_sid:
             return
-        equipment = get_equipment(user_id, char=char)
+        equipment = get_equipment(user_id, char=char, session_id=active_sid)
         import mechanics.characters.physical_state as ps
+        from mechanics.items.equipment import parse_equipment_metadata
 
-        player_name = char.get("name", "Hero")
+        player_name = str(char.get("name") or "Hero").strip() or "Hero"
         existing_actor = None
         with get_conn() as conn:
             row = conn.execute(
-                "SELECT actor_name FROM actor_physical_states WHERE session_id=? AND (actor_type='player' OR canonical_key='player' OR LOWER(actor_name)=LOWER(?)) LIMIT 1",
+                "SELECT actor_name FROM actor_physical_states WHERE session_id=? AND LOWER(actor_name)=LOWER(?) LIMIT 1",
                 (active_sid, player_name),
             ).fetchone()
+            if not row:
+                player_rows = conn.execute(
+                    "SELECT actor_name FROM actor_physical_states WHERE session_id=? AND (actor_type='player' OR canonical_key='player') LIMIT 2",
+                    (active_sid,),
+                ).fetchall()
+                if len(player_rows) == 1 and player_rows[0]["actor_name"]:
+                    row = player_rows[0]
             if row and row["actor_name"]:
                 player_name = row["actor_name"]
             existing_actor = ps.get_actor_physical_state(active_sid, player_name, conn=conn)
@@ -1000,27 +1073,82 @@ def _sync_equipment_to_physical_state(
         top = equipment.get("Top")
         bot = equipment.get("Bottom")
         shoes = equipment.get("Shoes")
+        head = equipment.get("Head")
+
+        arm_meta = parse_equipment_metadata(arm) if isinstance(arm, dict) else {}
+        top_meta = parse_equipment_metadata(top) if isinstance(top, dict) else {}
+        bot_meta = parse_equipment_metadata(bot) if isinstance(bot, dict) else {}
+        shoes_meta = parse_equipment_metadata(shoes) if isinstance(shoes, dict) else {}
+        head_meta = parse_equipment_metadata(head) if isinstance(head, dict) else {}
 
         garments: dict = {}
+        eq_garment_tags: dict[str, list[str]] = {}
+        if isinstance(existing_actor, dict):
+            raw_wm = existing_actor.get("wardrobe_meta_json") or existing_actor.get("wardrobe_meta")
+            if isinstance(raw_wm, str) and raw_wm.strip().startswith("{"):
+                try:
+                    raw_wm = json.loads(raw_wm)
+                except Exception:
+                    raw_wm = {}
+            existing_wmeta = dict(raw_wm) if isinstance(raw_wm, dict) else {}
+        else:
+            existing_wmeta = {}
+        prev_tag_map = existing_wmeta.get("equipped_garment_tags")
+        if isinstance(prev_tag_map, dict):
+            for gk, gv in prev_tag_map.items():
+                if isinstance(gv, list):
+                    eq_garment_tags[str(gk)] = list(gv)
+
+        top_is_outer = bool(top and _is_outerwear_top(top, top_meta))
+
         if arm:
             garments["outerwear"] = {"state": "worn", "item_name": arm.get("name", "")}
-        elif changed_slot in ("Armor", None) or not existing_actor:
-            garments["outerwear"] = {"state": "none", "item_name": ""}
-
-        if top:
-            garments["top"] = {"state": "worn", "item_name": top.get("name", "")}
-        elif changed_slot in ("Top", None) or not existing_actor:
+            eq_garment_tags["outerwear"] = _extract_flat_item_tags(arm_meta, arm)
+            if top:
+                garments["top"] = {"state": "worn", "item_name": top.get("name", "")}
+                eq_garment_tags["top"] = _extract_flat_item_tags(top_meta, top)
+            elif changed_slot in ("Top", None) or not existing_actor:
+                garments["top"] = {"state": "worn", "item_name": "Clothed"}
+                eq_garment_tags.pop("top", None)
+        elif top and top_is_outer:
+            garments["outerwear"] = {"state": "worn", "item_name": top.get("name", "")}
+            eq_garment_tags["outerwear"] = _extract_flat_item_tags(top_meta, top)
             garments["top"] = {"state": "worn", "item_name": "Clothed"}
+            eq_garment_tags.pop("top", None)
+        else:
+            if changed_slot in ("Armor", "Top", None) or not existing_actor:
+                garments["outerwear"] = {"state": "none", "item_name": ""}
+                eq_garment_tags.pop("outerwear", None)
+            if top:
+                garments["top"] = {"state": "worn", "item_name": top.get("name", "")}
+                eq_garment_tags["top"] = _extract_flat_item_tags(top_meta, top)
+            elif changed_slot in ("Top", None) or not existing_actor:
+                garments["top"] = {"state": "worn", "item_name": "Clothed"}
+                eq_garment_tags.pop("top", None)
 
         if bot:
             garments["bottom"] = {"state": "worn", "item_name": bot.get("name", "")}
+            eq_garment_tags["bottom"] = _extract_flat_item_tags(bot_meta, bot)
         elif changed_slot in ("Bottom", None) or not existing_actor:
             garments["bottom"] = {"state": "worn", "item_name": "Clothed"}
+            eq_garment_tags.pop("bottom", None)
 
         if shoes:
             garments["footwear"] = {"state": "worn", "item_name": shoes.get("name", "")}
+            eq_garment_tags["footwear"] = _extract_flat_item_tags(shoes_meta, shoes)
         elif changed_slot in ("Shoes", None) or not existing_actor:
             garments["footwear"] = {"state": "worn", "item_name": "Worn"}
+            eq_garment_tags.pop("footwear", None)
+
+        if head:
+            garments["head"] = {"state": "worn", "item_name": head.get("name", "")}
+            eq_garment_tags["head"] = _extract_flat_item_tags(head_meta, head)
+        elif changed_slot in ("Head", None) or not existing_actor:
+            garments["head"] = {"state": "none", "item_name": ""}
+            eq_garment_tags.pop("head", None)
+
+        existing_wmeta["equipped_garment_tags"] = eq_garment_tags
+        state_patch["wardrobe_meta"] = existing_wmeta
 
         ps.upsert_actor_physical_state(
             active_sid,

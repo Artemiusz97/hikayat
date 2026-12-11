@@ -40,7 +40,10 @@ from mechanics.economy.online_store import (
     is_school_mart_requested,
     normalize_phone_store_mode,
 )
-from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
+from mechanics.characters.rosters.origin_mode import (
+    is_child_player_profile,
+    resolve_player_age_profile,
+)
 from mechanics.items import (
     apply_item_to_target,
     is_key_item,
@@ -49,6 +52,14 @@ from mechanics.items import (
     classify_and_enrich_ad_hoc_item,
     classify_consumable_usage_mode,
     is_hostile_or_covert_consumable,
+)
+from mechanics.items.envelope import extract_item_envelope
+from mechanics.items.seasonal_badges import (
+    can_item_dry_wet,
+    extract_seasonal_item_badges,
+    format_equipment_stat_badges,
+    is_passive_pack_item,
+    merge_normalized_stat_modifiers,
 )
 from mechanics.economy.merchant import MERCHANT_ARCHETYPES
 from ..security import verify_session_participant, verify_user_access
@@ -79,11 +90,24 @@ router = APIRouter()
 
 
 async def _get_session_character(user_id: int, session_id: int) -> dict | None:
-    """Resolve the session-bound character first, falling back to the user's active character."""
-    char = await adb(db.get_character, user_id, session_id=session_id)
-    if not char:
-        char = await adb(db.get_character, user_id)
-    return char
+    """Resolve the session-bound character without bleeding a character bound to another session."""
+    def _load() -> dict | None:
+        with db.ReadUnitOfWork():
+            sess = db.get_session_meta(session_id) if session_id else None
+            char = db.get_character(user_id, session_id=session_id)
+            if not char:
+                char = db.get_character(user_id)
+            if not char or not session_id:
+                return char
+            sess_cid = int((sess or {}).get("character_id") or 0)
+            if sess_cid and int(char.get("id") or 0) == sess_cid:
+                return char
+            bound_sid = int(char.get("active_session_id") or 0)
+            if bound_sid and bound_sid != int(session_id):
+                return None
+            return char
+
+    return await adb(_load)
 
 
 def _resolve_validated_request_merchant_type(
@@ -193,6 +217,17 @@ def _annotate_stock_items(raw_stock: list[dict], shop_ctx: dict, discount_pct: i
         entry["final_price"] = final_price
         if shop_ctx.get("pricing_badge"):
             entry["faction_pricing_badge"] = shop_ctx["pricing_badge"]
+        env_meta = extract_item_envelope(entry)
+        entry["seasonal_badges"] = extract_seasonal_item_badges(entry, eq_meta=env_meta)
+        itype_low = str(entry.get("item_type") or env_meta.get("item_type") or "").strip().lower()
+        if itype_low not in ("potion", "food", "drink", "consumable", "misc", "gift", "spellbook", "key item", "quest"):
+            stat_list = format_equipment_stat_badges(
+                env_meta,
+                is_weapon=(itype_low == "weapon" or str(entry.get("slot") or "").strip() == "Weapon"),
+                is_narrative=False,
+            )
+            if stat_list:
+                entry["stat_badges"] = stat_list
         annotated.append(entry)
     return annotated
 
@@ -215,14 +250,29 @@ def _resolve_valid_slots(item: dict, eq_meta: dict) -> list[str]:
         return []
     if is_key_item(item) or is_digital_item(item) or _is_spellbook(item):
         return []
-    it_type = str(item.get("item_type") or "").strip()
+    if is_passive_pack_item(item, eq_meta=eq_meta) and not bool(item.get("equipped")):
+        return []
+    raw_col_type = str(item.get("item_type") or "").strip()
+    meta_type = str((eq_meta or {}).get("item_type") or "").strip()
+    it_type = (
+        meta_type
+        if (raw_col_type.lower() == "lingerie" and meta_type.lower() == "accessory")
+        else (raw_col_type or meta_type)
+    )
     it_type_low = it_type.lower()
     if it_type_low in ("potion", "food", "drink", "consumable", "misc", "gift", "key item", "quest", "spellbook"):
         return []
 
-    raw_slot = str(item.get("slot") or eq_meta.get("slot") or cd.DEFAULT_EQUIP_SLOT_FOR_ITEM_TYPE.get(it_type, "") or "").strip()
+    raw_slot = str(item.get("slot") or (eq_meta or {}).get("slot") or cd.DEFAULT_EQUIP_SLOT_FOR_ITEM_TYPE.get(it_type, "") or "").strip()
     if it_type_low == "accessory" or raw_slot.startswith("Accessory"):
         return ["Accessory 1", "Accessory 2", "Accessory 3", "Accessory 4"]
+    if it_type_low == "clothing":
+        return ["Bottom"] if raw_slot == "Bottom" else ["Top"]
+    if it_type_low == "lingerie":
+        name_low = str(item.get("name") or (eq_meta or {}).get("name") or "").strip().lower()
+        if "choker" in name_low or raw_slot.startswith("Accessory"):
+            return ["Accessory 1", "Accessory 2", "Accessory 3", "Accessory 4"]
+        return ["Top"]
     if it_type_low == "weapon" or raw_slot == "Weapon":
         from mechanics.items.equipment import is_two_handed
         if is_two_handed(item) or str(eq_meta.get("handedness") or "").upper() == "2H":
@@ -343,43 +393,12 @@ def _enrich_inventory_item(item: dict, char: dict, equipment: dict) -> dict:
     elif valid_slots:
         if item_is_narrative:
             category_label = f"Narrative Gear ({target_slot})"
-            stats_badges.append("Narrative Item")
-            mods = dict(eq_meta.get("stat_modifiers") or {})
-            for sk, sv in (eq_meta.get("social_modifiers") or {}).items():
-                mods[sk] = mods.get(sk, 0) + sv
-            for mk, mv in mods.items():
-                if mv:
-                    stats_badges.append(f"{mv:+g} {mk.upper()}")
+            stats_badges.extend(format_equipment_stat_badges(eq_meta, is_weapon=("Weapon" in valid_slots), is_narrative=True))
             desc_from_meta = eq_meta.get("description") or ""
             clean_effect = desc_from_meta or "Cosmetic / narrative item for roleplay and social actions."
         else:
             category_label = f"Equipment ({target_slot})"
-            if "Weapon" in valid_slots:
-                mult = float(eq_meta.get("multiplier", 1.0) or 1.0)
-                crit = int(eq_meta.get("crit_bonus", 0) or 0)
-                hand = eq_meta.get("handedness", "1H")
-                stats_badges.append(f"{mult:.2f}x DMG")
-                if crit:
-                    stats_badges.append(f"+{crit}% Crit")
-                stats_badges.append(str(hand))
-            if eq_meta.get("base_dt"):
-                stats_badges.append(f"+{int(eq_meta['base_dt'])} DT")
-            if eq_meta.get("block_chance"):
-                stats_badges.append(f"+{int(eq_meta['block_chance'])}% Block")
-            if eq_meta.get("is_anomalous"):
-                stats_badges.append(f"⚡ Anomalous ({str(eq_meta.get('element') or 'Arcane').title()})")
-            granted_sp = eq_meta.get("granted_spell")
-            if isinstance(granted_sp, dict) and granted_sp.get("name"):
-                stats_badges.append(f"✨ Grants: {granted_sp['name']}")
-            mods = dict(eq_meta.get("stat_modifiers") or {})
-            for sk, sv in (eq_meta.get("social_modifiers") or {}).items():
-                mods[sk] = mods.get(sk, 0) + sv
-            for mk, mv in mods.items():
-                if mv:
-                    if mk.endswith("_pct"):
-                        stats_badges.append(f"{int(float(mv) * 100):+d}% {mk.replace('_pct', '').upper()}")
-                    else:
-                        stats_badges.append(f"{mv:+g} {mk.upper()}")
+            stats_badges.extend(format_equipment_stat_badges(eq_meta, is_weapon=("Weapon" in valid_slots), is_narrative=False))
             desc_from_meta = eq_meta.get("description") or ""
             if desc_from_meta:
                 clean_effect = f"{desc_from_meta} ({', '.join(stats_badges)})" if stats_badges else desc_from_meta
@@ -440,13 +459,8 @@ def _enrich_inventory_item(item: dict, char: dict, equipment: dict) -> dict:
                     "is_upgrade": d_blk > 0,
                 })
 
-        cur_mods = dict(cur_meta.get("stat_modifiers") or {})
-        for sk, sv in (cur_meta.get("social_modifiers") or {}).items():
-            cur_mods[sk] = cur_mods.get(sk, 0) + sv
-
-        new_mods = dict(eq_meta.get("stat_modifiers") or {})
-        for sk, sv in (eq_meta.get("social_modifiers") or {}).items():
-            new_mods[sk] = new_mods.get(sk, 0) + sv
+        cur_mods = merge_normalized_stat_modifiers(cur_meta)
+        new_mods = merge_normalized_stat_modifiers(eq_meta)
 
         for k in sorted(set(cur_mods.keys()) | set(new_mods.keys())):
             c_val = float(cur_mods.get(k, 0) or 0)
@@ -477,22 +491,38 @@ def _enrich_inventory_item(item: dict, char: dict, equipment: dict) -> dict:
     else:
         canonical_category = "Misc"
 
+    seasonal_badges = extract_seasonal_item_badges(it, eq_meta=eq_meta, cons_meta=cons_meta)
+    passive_pack_flag = is_passive_pack_item(it, eq_meta=eq_meta)
+    can_dry_flag = can_item_dry_wet(it, eq_meta=eq_meta, cons_meta=cons_meta)
+    for s_badge in seasonal_badges:
+        lbl = s_badge["label"]
+        if lbl and lbl not in stats_badges:
+            stats_badges.append(lbl)
+
     parsed_eff_check = parse_item_effect(it)
     item_is_usable = bool(
         canonical_category in ("Usables", "Digital", "Quest", "Misc")
         or parsed_eff_check.get("hp_restore")
         or parsed_eff_check.get("mp_restore")
+        or can_dry_flag
     )
+    eff_usage_mode = "mechanical" if can_dry_flag else classify_consumable_usage_mode(it)
 
     if pact_locked_flag and "[Pact-Bound]" not in stats_badges:
         stats_badges.insert(0, "[Pact-Bound]")
 
+    it["seasonal_badges"] = seasonal_badges
+    it["is_passive_pack"] = passive_pack_flag
+    it["can_dry_wet"] = can_dry_flag
     it["inspect_data"] = {
         "category": canonical_category,
         "category_label": category_label,
         "is_usable": item_is_usable,
         "is_equippable": bool(valid_slots),
-        "usage_mode": classify_consumable_usage_mode(it),
+        "is_passive_pack": passive_pack_flag,
+        "can_dry_wet": can_dry_flag,
+        "seasonal_badges": seasonal_badges,
+        "usage_mode": eff_usage_mode,
         "is_hostile_consumable": bool(is_hostile_or_covert_consumable(it)),
         "is_key_item": bool(key_flag),
         "stats_summary": " • ".join(stats_badges) if stats_badges else clean_effect,
@@ -502,6 +532,67 @@ def _enrich_inventory_item(item: dict, char: dict, equipment: dict) -> dict:
         "vs_equipped": vs_equipped,
     }
     return it
+
+
+async def _resolve_live_comfort_patch(user_id: int, session_id: int | None) -> dict[str, Any]:
+    """Compute fresh session weather_comfort and active_conditions after inventory/merchant mutations."""
+    if not session_id or int(session_id or 0) <= 0:
+        return {}
+
+    def _load() -> dict[str, Any]:
+        from mechanics.system.calendar_context import resolve_session_seasonal_mechanics_context
+
+        sid_int = int(session_id)
+        with db.ReadUnitOfWork():
+            sess_row = db.get_session(sid_int)
+            if not sess_row:
+                return {}
+            sess_view = dict(sess_row)
+            char_row = db.get_character(int(user_id), session_id=sid_int) or db.get_character(int(user_id))
+            u_cfg = db.get_user_settings(int(user_id)) or {}
+            if not sess_view.get("seasonal_mechanics_intensity"):
+                host_uid = int(sess_view.get("host_user_id") or 0)
+                cap = int(sess_view.get("capacity") or 1)
+                is_mp = cap > 1 or str(sess_view.get("mode") or "solo").strip().lower() != "solo"
+                if not (is_mp and host_uid > 0 and int(user_id) != host_uid):
+                    if u_cfg.get("seasonal_mechanics_intensity"):
+                        sess_view["seasonal_mechanics_intensity"] = u_cfg["seasonal_mechanics_intensity"]
+            inv_rows = db.get_inventory(int(user_id), char=char_row, session_id=sid_int) or []
+            eq_rows = [it for it in inv_rows if isinstance(it, dict) and bool(it.get("equipped"))]
+            phys_st = db.get_session_physical_state(sid_int) or {}
+            lang_val = str(
+                sess_view.get("narration_language")
+                or sess_view.get("language")
+                or u_cfg.get("ui_language")
+                or "en"
+            )
+            s3_ctx = resolve_session_seasonal_mechanics_context(
+                sid_int,
+                sess_view,
+                user_id=int(user_id),
+                present_npcs=sess_view.get("current_npcs") or (),
+                in_combat=bool(is_in_combat(sess_view)),
+                lang=lang_val,
+                equipped_items=eq_rows,
+                inventory_items=inv_rows,
+                physical_state=phys_st if isinstance(phys_st, dict) else {},
+                actor_char=char_row or {},
+            )
+            return {
+                "weather_comfort": {
+                    **s3_ctx["player_comfort"],
+                    "intensity": s3_ctx["intensity"],
+                    "duo_umbrella": s3_ctx["duo_umbrella"],
+                },
+                "active_conditions": s3_ctx["active_conditions"],
+            }
+
+    try:
+        return await adb(_load)
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        return {}
 
 
 @router.get("/api/inventory/{user_id}")
@@ -563,9 +654,10 @@ async def equip_item(req: EquipRequest, request: Request = None):
     async with distributed_adventure_lock(canonical_id, lock_sid):
         try:
             prev = await adb(db.equip_item, req.user_id, req.item_id, req.slot, session_id=lock_sid)
-            return {"success": True, "unequipped_previous": prev}
         except Exception as e:
             raise HTTPException(status_code=400, detail=str(e))
+        comfort_patch = await _resolve_live_comfort_patch(req.user_id, lock_sid)
+        return {"success": True, "unequipped_previous": prev, **comfort_patch}
 
 
 @router.post("/api/inventory/unequip")
@@ -581,7 +673,8 @@ async def unequip_slot(req: UnequipRequest, request: Request = None):
     lock_sid = req.session_id or await adb(db.get_active_session_id_for_user, req.user_id)
     async with distributed_adventure_lock(canonical_id, lock_sid):
         item = await adb(db.unequip_slot, req.user_id, req.slot, session_id=lock_sid)
-        return {"success": True, "unequipped_item": item}
+        comfort_patch = await _resolve_live_comfort_patch(req.user_id, lock_sid)
+        return {"success": True, "unequipped_item": item, **comfort_patch}
 
 
 @router.post("/api/inventory/drop")
@@ -613,7 +706,8 @@ async def drop_item(req: ItemDropRequest, request: Request = None):
                 invalidate_examine_cache(lock_sid)
             except Exception:
                 pass
-        return {"success": True}
+        comfort_patch = await _resolve_live_comfort_patch(req.user_id, lock_sid)
+        return {"success": True, **comfort_patch}
 
 
 @router.post("/api/inventory/use")
@@ -690,10 +784,12 @@ async def use_item(req: ItemUseRequest, request: Request = None):
             if lock_sid
             else await adb(db.get_character, req.user_id)
         )
+        comfort_patch = await _resolve_live_comfort_patch(req.user_id, lock_sid)
         return {
             "success": True,
             "message": message,
-            "character": dict(char) if char else None
+            "character": dict(char) if char else None,
+            **comfort_patch,
         }
 
 
@@ -998,7 +1094,8 @@ async def get_merchant_shop(
                 from mechanics.economy.online_store import build_phone_store_catalog
 
                 cur_meta_fb = scenario_data.get_scenario_currency(scen_key)
-                fb_nsfw = False if effective_store_mode == STORE_MODE_SCHOOL_MART else scenario_data.is_nsfw_scenario(scen_key)
+                fb_child = bool((cal_sig_ctx or {}).get("is_child_player"))
+                fb_nsfw = False if (effective_store_mode == STORE_MODE_SCHOOL_MART or fb_child) else scenario_data.is_nsfw_scenario(scen_key)
                 shop_data = build_phone_store_catalog(
                     scen_key,
                     store_mode=effective_store_mode,
@@ -1017,6 +1114,7 @@ async def get_merchant_shop(
                         if isinstance(session.get("calendar_state"), dict)
                         else session.get("calendar_state_json")
                     ),
+                    is_child_player=fb_child,
                 )
             else:
                 shop_data = {
@@ -1685,15 +1783,25 @@ async def _execute_merchant_buy_locked(req: MerchantBuyRequest, canonical_id: in
             if (req.is_phone_shop and buy_store_mode == STORE_MODE_SCHOOL_MART)
             else bool(scenario_data.is_combat_enabled(buy_scen_key))
         )
+        buy_is_child_player = is_child_player_profile(session, char)
         eff_nsfw_buy = (
             False
-            if (req.is_phone_shop and buy_store_mode == STORE_MODE_SCHOOL_MART)
+            if (
+                buy_is_child_player
+                or (req.is_phone_shop and buy_store_mode == STORE_MODE_SCHOOL_MART)
+            )
             else bool(scenario_data.is_nsfw_scenario(buy_scen_key))
         )
         eff_furry_buy = bool(scenario_data.has_tag(buy_scen_key, "furry"))
+        is_nsfw_stock_item = bool(
+            stock_item.get("requires_nsfw")
+            or stock_meta.get("requires_nsfw")
+            or str(stock_item.get("category") or stock_meta.get("category") or "").strip().lower() == "adult"
+            or str(stock_item.get("store_category") or stock_meta.get("store_category") or "").strip().lower() == "adult"
+        )
         if (stock_item.get("combat_only") or stock_meta.get("combat_only")) and not eff_combat_buy:
             raise HTTPException(status_code=403, detail="Combat gear is not available in this scenario or store.")
-        if (stock_item.get("requires_nsfw") or stock_meta.get("requires_nsfw")) and not eff_nsfw_buy:
+        if is_nsfw_stock_item and not eff_nsfw_buy:
             raise HTTPException(status_code=403, detail="This item is not enabled for the current scenario or store.")
         if (stock_item.get("requires_furry") or stock_meta.get("requires_furry")) and not eff_furry_buy:
             raise HTTPException(status_code=403, detail="This item is not available for the current scenario.")
@@ -1856,6 +1964,7 @@ async def _execute_merchant_buy_locked(req: MerchantBuyRequest, canonical_id: in
             req.user_id,
         )
         annotated_stock = _annotate_stock_items(stock, post_shop_ctx, discount_pct)
+        comfort_patch = await _resolve_live_comfort_patch(req.user_id, req.session_id)
 
         return {
             "success": True,
@@ -1865,6 +1974,7 @@ async def _execute_merchant_buy_locked(req: MerchantBuyRequest, canonical_id: in
             "gold": updated_char.get("gold", 0) if updated_char else 0,
             "stock": annotated_stock,
             "quest_updates": quest_updates or [],
+            **comfort_patch,
         }
 
 
@@ -1948,12 +2058,14 @@ async def _execute_merchant_sell_locked(req: MerchantSellRequest, canonical_id: 
             raise HTTPException(status_code=400, detail="Could not remove item from inventory")
 
         updated_char = await _get_session_character(req.user_id, req.session_id)
+        comfort_patch = await _resolve_live_comfort_patch(req.user_id, req.session_id)
 
         return {
             "success": True,
             "item_name": target_item.get("name"),
             "gold_earned": sell_price,
-            "gold": updated_char.get("gold", 0) if updated_char else 0
+            "gold": updated_char.get("gold", 0) if updated_char else 0,
+            **comfort_patch,
         }
 
 

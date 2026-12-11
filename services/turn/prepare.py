@@ -10,6 +10,7 @@ from db import adb
 import game_engine
 import localization
 from content import scenario_data
+from mechanics.characters.rosters.origin_mode import is_child_player_profile
 from mechanics.world.locations.seeds import get_detailed_node_props
 from models.llm_schemas import _coerce_prop_action, _coerce_target_prop_slug
 from typing import Any, Dict, List, Optional
@@ -649,17 +650,70 @@ async def _reconcile_client_direct_choice(
             return cleaned
         for _w_k in ("intent", "skip_minutes", "sleep_mode"):
             cleaned.pop(_w_k, None)
-    if not active_enemies and (raw_intent == "dialogue_init" or raw_dc.get("_npc_speak_choice")):
+    if not active_enemies and (
+        raw_intent == "dialogue_init"
+        or raw_dc.get("_npc_speak_choice")
+        or raw_dc.get("_companion_speak_choice")
+    ):
         t_npc = str(cleaned.get("target_npc") or "").strip().lower()
         curr_npcs = (session.get("current_npcs") if isinstance(session, dict) else None) or []
         npc_present = any(
             t_npc and t_npc == str(game_engine._get_npc_name(n) or "").strip().lower()
             for n in curr_npcs
         )
+        if not npc_present and t_npc and isinstance(session, dict):
+            raw_wait = (
+                session.get("waiting_outside_companions")
+                if "waiting_outside_companions" in session
+                else (session.get("extra") or {}).get("waiting_outside_companions")
+            )
+            waiting_low = {
+                str(w.get(k) if isinstance(w, dict) else w).strip().lower()
+                for w in (raw_wait or ())
+                for k in (("name", "npc_id") if isinstance(w, dict) else ("_",))
+                if (w.get(k) if isinstance(w, dict) else w)
+            }
+            realm_restricted = False
+            eff_nid = str(session.get("current_node_id") or "").strip()
+            if session_id and eff_nid:
+                def _is_companion_realm_restricted() -> bool:
+                    from mechanics.world.locations.realms import get_realm_rules_for_node, parse_node_state_json
+                    if (get_realm_rules_for_node(session_id, eff_nid) or {}).get("restrict_companions"):
+                        return True
+                    wn = db.get_world_node(session_id, eff_nid)
+                    if isinstance(wn, dict):
+                        wn_state = parse_node_state_json(wn.get("state_json"))
+                        return bool(wn.get("restrict_companions") or wn_state.get("restrict_companions"))
+                    return False
+
+                realm_restricted = await adb(_is_companion_realm_restricted)
+            if not realm_restricted and t_npc not in waiting_low:
+                party_list = session.get("party_npcs")
+                if party_list is None and session_id:
+                    party_list = await adb(db.get_session_party_npcs, session_id)
+                for c_obj in (party_list or ()):
+                    if isinstance(c_obj, dict):
+                        c_nm_low = str(c_obj.get("name") or "").strip().lower()
+                        c_id_low = str(c_obj.get("npc_id") or "").strip().lower()
+                        if (
+                            (c_nm_low == t_npc or c_id_low == t_npc)
+                            and not (c_obj.get("deceased") or c_obj.get("is_deceased"))
+                            and not (c_obj.get("is_anomalous_entity") or c_obj.get("non_hostile_anomaly"))
+                            and c_nm_low not in waiting_low
+                            and c_id_low not in waiting_low
+                        ):
+                            npc_present = True
+                            break
+                    elif isinstance(c_obj, str) and c_obj.strip().lower() == t_npc:
+                        npc_present = True
+                        break
         if npc_present:
             cleaned["stat"] = "NONE"
             cleaned["requirement"] = 0
             cleaned["mp_cost"] = 0
+            cleaned["intent"] = "dialogue_init"
+            if raw_dc.get("_companion_speak_choice"):
+                cleaned["_companion_speak_choice"] = True
             cleaned["label"] = raw_lbl or f"Speak with {cleaned.get('target_npc')}"
             return cleaned
     if (
@@ -2319,11 +2373,16 @@ async def prepare_and_roll_action(
 
                 def _load_fest_dc_ctx() -> Dict[str, Any]:
                     with db.ReadUnitOfWork():
+                        _strip_fest_nsfw = bool(
+                            session.get("_has_child_romance_block")
+                            or child_romance_blocked
+                            or is_child_player_profile(session, char)
+                        )
                         return resolve_session_festival_context(
                             int(session["id"]),
                             session,
                             nodes=preloaded_world_nodes,
-                            strip_nsfw=bool(session.get("_has_child_romance_block")),
+                            strip_nsfw=_strip_fest_nsfw,
                             include_birthdays=False,
                         )
 
@@ -2637,6 +2696,13 @@ async def prepare_and_roll_action(
         _seasonal_fest_cha_bonus = 0
         _seasonal_ranged_per_delta = 0
         _env_cap_adjust = 0
+        _gear_stat_bonus = 0
+        _status_stat_bonus = 0
+        _gear_luk_bonus = 0
+        _status_luk_bonus = 0
+        _chk_equipped_items: List[Dict[str, Any]] = [
+            i for i in (inventory or ()) if isinstance(i, dict) and bool(i.get("equipped"))
+        ]
         if isinstance(session, dict) and session.get("id"):
             try:
                 from mechanics.magic.spells.spirit_court_perks import get_spirit_court_stat_bonuses
@@ -2668,7 +2734,11 @@ async def prepare_and_roll_action(
                         else None
                     )
                     _chk_scen = str(_sess_chk_view.get("scenario") or "")
-                    _has_child_block = bool(_sess_chk_view.get("_has_child_romance_block"))
+                    _has_child_block = bool(
+                        _sess_chk_view.get("_has_child_romance_block")
+                        or child_romance_blocked
+                        or is_child_player_profile(_sess_chk_view, char)
+                    )
                     _chk_kwargs: Dict[str, Any] = {
                         "user_id": user_id,
                         "actor_char": char,
@@ -2677,11 +2747,15 @@ async def prepare_and_roll_action(
                         "nodes": preloaded_world_nodes,
                         "festival_ctx": _shared_fest_dc_ctx,
                     }
-                    if preloaded_inventory is not None and inventory is preloaded_inventory:
-                        _chk_kwargs["equipped_items"] = [
-                            i for i in inventory if isinstance(i, dict) and bool(i.get("equipped"))
-                        ]
                     with db.ReadUnitOfWork():
+                        if preloaded_inventory is not None and inventory is preloaded_inventory:
+                            _eq_chk_list = [
+                                i for i in inventory if isinstance(i, dict) and bool(i.get("equipped"))
+                            ]
+                        else:
+                            _eq_chk_dict = db.get_equipment(user_id, char=char, session_id=int(session["id"])) or {}
+                            _eq_chk_list = [v for v in _eq_chk_dict.values() if isinstance(v, dict)]
+                        _chk_kwargs["equipped_items"] = _eq_chk_list
                         if _shared_fest_dc_ctx is not None:
                             _chk_kwargs["present_npcs"] = ()
                             _chk_kwargs["contacts"] = ()
@@ -2695,13 +2769,17 @@ async def prepare_and_roll_action(
                             )
                             _chk_kwargs["present_npcs"] = ()
                             _chk_kwargs["contacts"] = ()
-                        return resolve_session_seasonal_mechanics_context(
+                        _ctx_res = resolve_session_seasonal_mechanics_context(
                             int(session["id"]),
                             _sess_chk_view,
                             **_chk_kwargs,
                         )
+                        _ctx_res["_equipped_items"] = _eq_chk_list
+                        return _ctx_res
 
                 _seasonal_chk_ctx = await adb(_load_seasonal_check_state)
+                if isinstance(_seasonal_chk_ctx.get("_equipped_items"), list):
+                    _chk_equipped_items = _seasonal_chk_ctx["_equipped_items"]
                 _p_comf_chk = _seasonal_chk_ctx.get("player_comfort") or {}
                 _seasonal_exposure_penalty = int((_p_comf_chk.get("check_modifiers") or {}).get(stat, 0) or 0)
                 if stat == "CHA":
@@ -2726,8 +2804,32 @@ async def prepare_and_roll_action(
             except Exception:
                 _seasonal_stat_bonus = 0
                 _env_cap_adjust = 0
-        stat_val = max(1, int(char.get(stat_col, 5) or 5) + _domain_stat_bonus + _sc_stat_bonus + _seasonal_stat_bonus)
-        luk_val = char.get("luk", 3)
+        try:
+            from mechanics.combat.attributes import compute_effective_special_modifiers
+
+            _spec_mods_chk = compute_effective_special_modifiers(char, _chk_equipped_items)
+            _gear_stat_bonus = int((_spec_mods_chk.get("gear_deltas") or {}).get(stat, 0) or 0)
+            _status_stat_bonus = int((_spec_mods_chk.get("status_deltas") or {}).get(stat, 0) or 0)
+            _gear_luk_bonus = int((_spec_mods_chk.get("gear_deltas") or {}).get("LUK", 0) or 0)
+            _status_luk_bonus = int((_spec_mods_chk.get("status_deltas") or {}).get("LUK", 0) or 0)
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            _gear_stat_bonus = 0
+            _status_stat_bonus = 0
+            _gear_luk_bonus = 0
+            _status_luk_bonus = 0
+        _raw_luk_base = int(char.get("luk", 3) if char.get("luk") is not None else 3)
+        stat_val = max(
+            1,
+            int(char.get(stat_col, 5) or 5)
+            + _domain_stat_bonus
+            + _sc_stat_bonus
+            + _seasonal_stat_bonus
+            + _gear_stat_bonus
+            + _status_stat_bonus,
+        )
+        luk_val = max(1, _raw_luk_base + _gear_luk_bonus + _status_luk_bonus)
         rate = skill_check.success_chance(stat_val, req_val, check_mode=check_mode)
         res = skill_check.resolve_check(stat_val, req_val, luk_val, check_mode=check_mode)
         _bd_has_check = True
@@ -2735,6 +2837,10 @@ async def prepare_and_roll_action(
         _bd_base_stat = _safe_int(char.get(stat_col, 5), 5)
         _bd_effective_stat = int(stat_val)
         _bd_luck = _safe_int(luk_val, 3)
+        if _gear_stat_bonus != 0:
+            _bd_bonuses.append({"source": "equipment", "delta": int(_gear_stat_bonus)})
+        if _status_stat_bonus != 0:
+            _bd_bonuses.append({"source": "status_effect", "delta": int(_status_stat_bonus)})
         if _domain_stat_bonus != 0:
             _bd_bonuses.append({"source": "domain", "delta": int(_domain_stat_bonus)})
         if _sc_stat_bonus != 0:
@@ -3186,7 +3292,7 @@ async def prepare_and_roll_action(
         "stealth_state": session.get("stealth_state") if isinstance(session, dict) else None,
         "_prev_stealth_state": prev_stealth_state,
         "stealth_outcome": stealth_outcome,
-        "skip_minutes": max(0, _safe_int(raw_skip, 0)),
+        "skip_minutes": min(1440, max(0, _safe_int(raw_skip, 0))),
         "sleep_mode": str(req_sleep_mode or chosen.get("sleep_mode") or ""),
         "property_id": str(chosen.get("property_id") or ""),
         "price": max(0, _safe_int(chosen.get("price"), 0)),

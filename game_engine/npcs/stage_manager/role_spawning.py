@@ -62,9 +62,12 @@ def _spawn_canonical_role_npc_pre_turn(
     from content import namegen
     from mechanics.characters.persona import (
         infer_contact_gender,
+        is_beast_race,
+        is_half_beast_race,
         split_traits_and_preferences,
     )
     from mechanics.intimacy import normalize_appearance
+    from mechanics.characters.rosters.population_seeder import collect_session_species_coat_counts
     from mechanics.characters.rosters.roster_tags import (
         AGE_GROUP_YOUNG_ADULT,
         derive_age_group,
@@ -110,9 +113,15 @@ def _spawn_canonical_role_npc_pre_turn(
         )
         r_app = dict(row.get("appearance") or {})
         if not r_app:
+            _coat_counts_r = (
+                collect_session_species_coat_counts(int(sess_id))
+                if sess_id and is_beast_race(r_race) and not is_half_beast_race(r_race)
+                else {}
+            )
             r_app = normalize_appearance(
                 {}, gender=r_gender, race=r_race, desc=f"{r_name} ({r_role})",
-                scen_key=scen_key, traits=r_traits, role=r_role, age_group=r_age,
+                scen_key=scen_key, traits=r_traits, role=r_role, name=r_name, age_group=r_age,
+                used_coat_counts=_coat_counts_r,
             )
         r_basic.setdefault("role", r_role)
         r_basic.setdefault("grade", r_grade)
@@ -150,10 +159,32 @@ def _spawn_canonical_role_npc_pre_turn(
         sess_nid = session.get("current_node_id") if isinstance(session, dict) else None
         fac_nid, fac_node, _ = _resolve_facility_node_for_stage(sess_id, sess_nid, effective_location)
 
+    from mechanics.world.venues.venue_templates import (
+        PRIVATE_RESIDENCE_KEYWORDS,
+        is_node_staffable,
+        parse_node_state,
+    )
+    _fac_state = parse_node_state(fac_node) if isinstance(fac_node, dict) else {}
+    _fac_name_low = str((fac_node or {}).get("name") or "").strip().lower()
+    _eff_loc_low = str(effective_location or "").strip().lower()
+    _is_private_residence = bool(
+        _fac_state.get("is_player_residence")
+        or str((fac_node or {}).get("category") or "").strip().lower() == "residential"
+        or any(kw in _fac_name_low for kw in PRIVATE_RESIDENCE_KEYWORDS)
+        or any(kw in _eff_loc_low for kw in PRIVATE_RESIDENCE_KEYWORDS)
+    )
+    _family_role_tokens = (
+        "family", "parent", "mother", "father", "mom", "dad",
+        "sister", "brother", "sibling", "twin", "spouse", "wife", "husband",
+        "housemate", "roommate",
+    )
+    _is_household_role = any(ftok in clean_role.lower() for ftok in _family_role_tokens)
+    if _is_private_residence and not _is_household_role:
+        return {}
+
     if sess_id and fac_nid:
         try:
             from mechanics.world import ensure_venue_staff_seeded, slot_fill_custom_action_role
-            from mechanics.world.venues.venue_templates import is_node_staffable
 
             ctx_mgr = db.UnitOfWork() if not persist_db else nullcontext(None)
             with ctx_mgr as uow_conn:
@@ -247,7 +278,14 @@ def _spawn_canonical_role_npc_pre_turn(
                 role_toks = set(re.findall(r'[a-z]{3,}', clean_role.lower())) - {"the", "and", "for"}
                 is_match = clean_role.lower() in c_role or (c_role and c_role in clean_role.lower())
                 if not is_match and role_toks:
-                    if any(re.search(rf"\b{re.escape(t)}\b", c_role) or re.search(rf"\b{re.escape(t)}\b", c_club) for t in role_toks if t not in ("rep", "club", "student", "member", "representative")):
+                    if any(
+                        re.search(rf"\b{re.escape(t)}\b", c_role) or re.search(rf"\b{re.escape(t)}\b", c_club)
+                        for t in role_toks
+                        if t not in (
+                            "rep", "club", "student", "member", "representative",
+                            "commuter", "resident", "local", "worker", "person", "citizen", "guest", "visitor",
+                        )
+                    ):
                         is_match = True
                 if is_match:
                     from mechanics.characters.rosters.employment_policy import is_prohibited_teen_civilian_assignment
@@ -365,6 +403,11 @@ def _spawn_canonical_role_npc_pre_turn(
     else:
         char_age_group = derived_role_age
 
+    _coat_counts_sp = (
+        collect_session_species_coat_counts(int(sess_id))
+        if sess_id and is_beast_race(race_val) and not is_half_beast_race(race_val)
+        else {}
+    )
     app_dict = normalize_appearance(
         {},
         gender=gender,
@@ -373,7 +416,9 @@ def _spawn_canonical_role_npc_pre_turn(
         scen_key=scen_key,
         traits=traits,
         role=clean_role,
+        name=npc_name,
         age_group=char_age_group,
+        used_coat_counts=_coat_counts_sp,
     )
     demeanor = str(app_dict.get("intimate_demeanor") or "attentive")
     slug_id = re.sub(r"[^a-z0-9]+", "_", npc_name.lower()).strip("_")
@@ -386,7 +431,7 @@ def _spawn_canonical_role_npc_pre_turn(
         "age_group": char_age_group,
         "gender": gender,
         "race": race_val,
-        "origin": "role_slot_fill",
+        "origin": "household" if (_is_private_residence and _is_household_role) else "role_slot_fill",
         "tier_status": "acquaintance",
         "demeanor": demeanor,
         "traits": traits,
@@ -415,10 +460,11 @@ def _spawn_canonical_role_npc_pre_turn(
             "gender": gender,
             "race": race_val,
             "role": clean_role,
-            "origin": "role_slot_fill",
+            "origin": "household" if (_is_private_residence and _is_household_role) else "role_slot_fill",
             "tier_status": "acquaintance",
             "met_in_person": True,
-            "workplace_node_id": fac_nid or "",
+            "workplace_node_id": "" if _is_private_residence else (fac_nid or ""),
+            "home_node_id": (fac_nid or "") if (_is_private_residence and _is_household_role) else "",
             "shift_profile": "day",
             "staff_status": "active",
             "traits": traits,
@@ -468,7 +514,10 @@ def resolve_pre_turn_role_spawning_and_crowd_promotion(sctx: _PreTurnStageContex
     )
     resolved_node_id = sctx.resolved_node_id
     from game_engine.turn.generation import _SPAWN_ROLE_RE
-    from mechanics.characters.rosters.population_seeder import hydrate_roster_npc_on_scene
+    from mechanics.characters.rosters.population_seeder import (
+        collect_session_species_coat_counts,
+        hydrate_roster_npc_on_scene,
+    )
     _CROWD_APPROACH_RE = re.compile(
         r"\b(passerby|bystander|pedestrian|shopper|commuter|stranger|someone\s+in\s+the\s+crowd|random\s+citizen|local)\b",
         re.IGNORECASE,
@@ -483,7 +532,8 @@ def resolve_pre_turn_role_spawning_and_crowd_promotion(sctx: _PreTurnStageContex
             promoted_cand = dict(overflow_cands.pop(0))
             p_nm = str(promoted_cand.get("name") or "").strip()
             if p_nm and p_nm.lower() not in sctx.seen_stage_names:
-                patch = hydrate_roster_npc_on_scene(promoted_cand, sctx.scen_key)
+                _ov_coats = collect_session_species_coat_counts(int(sctx.sess_id)) if sctx.sess_id else {}
+                patch = hydrate_roster_npc_on_scene(promoted_cand, sctx.scen_key, used_coat_counts=_ov_coats)
                 if isinstance(patch, dict):
                     promoted_cand["appearance"] = dict(patch["appearance"])
                     promoted_cand["traits"] = list(patch["traits"])

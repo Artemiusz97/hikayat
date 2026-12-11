@@ -15,7 +15,7 @@ with additive modifiers derived from the 5 core character dimensions:
 import functools
 import re
 import logging
-from typing import Dict, Any, List, Tuple
+from typing import Dict, Any, List, Mapping, Optional, Sequence, Tuple
 
 from mechanics.narrative.scene.intent import (
     IntentCategory,
@@ -71,9 +71,89 @@ def _matches_pattern(trigger: str, text: str) -> bool:
     return bool(_compiled_word_pattern(tr_low).search(text))
 
 
-def _calculate_gift_affinity(item_name: str, p_clean: str) -> Tuple[int, str]:
+def resolve_owned_gift_item_metadata(
+    inventory_items: Optional[Sequence[Mapping[str, Any]]],
+    action: Optional[Mapping[str, Any]] = None,
+    *,
+    gift_name: str = "",
+) -> Optional[Dict[str, Any]]:
+    """Match an action's gift reference against the player's owned inventory (anti-spoofing)."""
+    if not inventory_items:
+        return None
+    from mechanics.items.envelope import extract_item_envelope
+
+    act_map = action if isinstance(action, Mapping) else {}
+    target_name = str(gift_name or act_map.get("item_name") or "").strip().lower()
+    act_label = str(act_map.get("label") or act_map.get("text") or act_map.get("action") or "").strip().lower()
+
+    best_score = -1
+    best_item: Optional[Mapping[str, Any]] = None
+    best_meta: Optional[Dict[str, Any]] = None
+    for inv_it in inventory_items:
+        if not isinstance(inv_it, Mapping):
+            continue
+        try:
+            qty = int(inv_it.get("quantity", 1) if inv_it.get("quantity") is not None else 1)
+        except (TypeError, ValueError):
+            qty = 1
+        if qty <= 0:
+            continue
+        it_name = str(inv_it.get("name") or "").strip()
+        it_low = it_name.lower()
+        if not it_low:
+            continue
+
+        score = -1
+        if target_name and it_low == target_name:
+            score = 1000 + len(it_low)
+        elif target_name and (it_low in target_name or (len(target_name) >= 4 and target_name in it_low)):
+            score = 500 + len(it_low)
+        elif act_label and len(it_low) >= 4 and it_low in act_label:
+            score = len(it_low)
+        if score > best_score:
+            best_score = score
+            best_item = inv_it
+            best_meta = extract_item_envelope(
+                inv_it,
+                prefixes=("[ITEM_JSON]", "[GEAR_JSON]", "[CONSUMABLE_JSON]", "[SPELLBOOK_JSON]"),
+                merge_effect_and_metadata=True,
+            )
+
+    if best_item is None or best_meta is None:
+        return None
+    out = dict(best_meta)
+    out.setdefault("name", best_item.get("name") or "")
+    if best_item.get("social_affinity_bonus") and not out.get("social_affinity_bonus"):
+        out["social_affinity_bonus"] = best_item.get("social_affinity_bonus")
+    if best_item.get("festival_gift") and not out.get("festival_gift"):
+        out["festival_gift"] = bool(best_item.get("festival_gift"))
+    if best_item.get("tags") and not out.get("tags"):
+        out["tags"] = best_item.get("tags")
+    return out
+
+
+def _calculate_gift_affinity(
+    item_name: str,
+    p_clean: str,
+    *,
+    gifted_item_meta: Optional[Mapping[str, Any]] = None,
+) -> Tuple[int, str]:
     """Calculate scaled gift affinity based on rarity/quality."""
     item_low = item_name.lower().strip()
+    if isinstance(gifted_item_meta, Mapping):
+        meta_name = str(gifted_item_meta.get("name") or "").strip().lower()
+        if meta_name and meta_name not in item_low:
+            item_low = f"{item_low} {meta_name}".strip()
+        meta_tags = " ".join(
+            str(t).strip().lower()
+            for t in (
+                list(gifted_item_meta.get("taste_tags") or ())
+                + list(gifted_item_meta.get("tags") or ())
+            )
+            if str(t).strip()
+        )
+        if meta_tags:
+            item_low = f"{item_low} {meta_tags}".strip()
     p_core = re.sub(
         r'^(likes|dislikes|prefers|loves|enjoys|hates|fears)\s+',
         '',
@@ -128,6 +208,7 @@ def calculate_social_affinity_delta(
     outcome_narrative: str = "",
     social_impression_bonus: int = 0,
     social_impression_reason: str = "",
+    gifted_item_meta: Mapping[str, Any] | None = None,
 ) -> Tuple[int, List[str], Dict[str, Any]]:
     """
     Deterministically calculates the social affinity delta for an action against an NPC.
@@ -387,7 +468,11 @@ def calculate_social_affinity_delta(
         # Physical Gift Evaluation
         if is_gift_item(p_clean) or action_cat == "gift_offer" or gift_name:
             target_gift = gift_name or act_label
-            g_delta, g_reason = _calculate_gift_affinity(target_gift, p_clean)
+            g_delta, g_reason = _calculate_gift_affinity(
+                target_gift,
+                p_clean,
+                gifted_item_meta=gifted_item_meta,
+            )
             if g_delta:
                 if g_delta < 0:
                     hit_disliked_gift = True
@@ -429,6 +514,27 @@ def calculate_social_affinity_delta(
                     prefs_delta += penalty
                     reasons.append(f"{s_data['label']} ({penalty})")
                     break
+
+    if (
+        isinstance(gifted_item_meta, Mapping)
+        and not hit_disliked_gift
+        and (action_cat == "gift_offer" or bool(gift_name))
+    ):
+        raw_tags = gifted_item_meta.get("tags") or ()
+        gift_tags_low = (
+            {str(t).strip().lower() for t in raw_tags if str(t).strip()}
+            if isinstance(raw_tags, (list, tuple, set))
+            else set()
+        )
+        fest_gift_b = int(gifted_item_meta.get("social_affinity_bonus") or 0)
+        if fest_gift_b <= 0 and (
+            "festival_gift" in gift_tags_low or bool(gifted_item_meta.get("festival_gift"))
+        ):
+            fest_gift_b = 2
+        fest_gift_b = min(5, max(0, fest_gift_b))
+        if fest_gift_b > 0:
+            prefs_delta += fest_gift_b
+            reasons.append(f"Seasonal festival keepsake bonus (+{fest_gift_b})")
 
     breakdown["preferences_delta"] = prefs_delta
     breakdown["hit_disliked_gift"] = bool(hit_disliked_gift)

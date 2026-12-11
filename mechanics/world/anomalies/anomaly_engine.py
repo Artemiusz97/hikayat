@@ -988,10 +988,10 @@ def instantiate_enemy_from_blueprint(
                 stats[sk] = max(1, int(round(stats[sk] * float(mult))))
 
     hp_scale = float(combat_prof.get("hp_scale", 1.0) or 1.0)
-    base_hp_by_rank = {1: 45, 2: 75, 3: 115, 4: 165, 5: 240}
-    max_hp = int(round((base_hp_by_rank.get(t_rank, 110) + (lvl - 1) * 12) * hp_scale))
+    base_hp_by_rank = {1: 42, 2: 80, 3: 155, 4: 220, 5: 300}
+    max_hp = int(round((base_hp_by_rank.get(t_rank, 130) + (lvl - 1) * 18) * hp_scale))
     if requires_non_lethal_subdue:
-        max_hp = max(40, min(110, int(max_hp * 0.65)))
+        max_hp = max(75, min(180, int(max_hp * 0.72)))
 
     immunities = list(blueprint.get("immunities") or [])
     if physicality == "non_corporeal":

@@ -142,7 +142,6 @@ const GameLeftDrawerContent = ({
             partyChatMessages={partyChatMessages}
             onSendPartyChat={sendPartyChat}
             onSessionUpdated={handleSessionLoaded}
-            onTriggerAction={handleAction}
             onRegenerateInvite={regenerateInviteCode}
             onKickMember={kickPartyMember}
             onLeaveCoop={leaveCoopSession}

@@ -1914,6 +1914,7 @@ def resolve_quest_combat_outcome(
     surrender_choice: str = "capture_alive",
     party_user_ids: Optional[List[int]] = None,
     turn_number: Optional[int] = None,
+    dead_enemies: Optional[List[Any]] = None,
 ) -> Dict[str, Any]:
     """
     Combat Defeat Split, Surrender & Nemesis Escape Resolver (Decisions 6, 8 & 11):
@@ -2154,6 +2155,33 @@ def resolve_quest_combat_outcome(
             "UPDATE quests SET status='Completed', reward_claimed=1, updated_at=? WHERE session_id=? AND quest_id=?",
             (time.time(), session_id, quest_id),
         )
+    _quest_dead_aliases: List[str] = []
+    for _ca in (
+        (dossier.get("cast_bindings") or {}).get("target", {}).get("name"),
+        climax.get("true_culprit"),
+        (boss_sheet or {}).get("name") if isinstance(boss_sheet, dict) else "",
+    ):
+        _cs = str(_ca or "").strip()
+        if _cs and _cs not in _quest_dead_aliases:
+            _quest_dead_aliases.append(_cs)
+    try:
+        from mechanics.world.anomalies.anomaly_engine import parse_blueprint_from_notes
+        from mechanics.world.events.anomalous import get_blueprint_alias_names
+        _q_bp = parse_blueprint_from_notes(q)
+        if isinstance(_q_bp, dict) and _q_bp:
+            for _ba in get_blueprint_alias_names(_q_bp):
+                if _ba and _ba not in _quest_dead_aliases:
+                    _quest_dead_aliases.append(_ba)
+    except Exception:
+        pass
+    if not (surrendered_enemies and surrender_choice == "capture_alive"):
+        retire_killed_combatants_in_session(
+            session_id,
+            dead_enemies,
+            current_day=int(sess.get("current_day", 1) or 1),
+            turn_number=eff_turn,
+            extra_aliases=_quest_dead_aliases,
+        )
     for uid in uids:
         db.apply_hp_mp_delta(int(uid), gold_delta=final_gold, session_id=session_id)
         db.add_xp(int(uid), final_xp, session_id=session_id)
@@ -2180,6 +2208,146 @@ def resolve_quest_combat_outcome(
         "xp_awarded": final_xp,
         "chapter_transition": ch_res,
     }
+
+
+def retire_killed_combatants_in_session(
+    session_id: int,
+    dead_entries: Optional[List[Any]] = None,
+    *,
+    current_day: int = 1,
+    turn_number: int = 1,
+    extra_aliases: Optional[List[str]] = None,
+) -> List[str]:
+    """
+    Synchronizes killed combatants / defeated bosses / slain quest targets into persistent DB tables:
+    - Marks matching `world_roster` rows `staff_status = 'dead'`
+    - Marks matching `contacts.basic_info_json` entries deceased (`deceased=True`, `is_deceased=True`, `status='deceased'`)
+    - Removes matching entries from `session_party_npcs`
+    - Updates any existing lorebook entity to `disposition='dead'`, `status='deceased'`
+    """
+    sid = int(session_id or 0)
+    if sid <= 0:
+        return []
+
+    from mechanics.world.events.anomalous import get_blueprint_alias_names
+
+    cand_names: List[str] = []
+    seen_low: set[str] = set()
+
+    def _push_alias(raw_val: Any) -> None:
+        s_clean = str(raw_val or "").strip()
+        s_low = s_clean.lower()
+        if s_clean and s_low not in seen_low:
+            seen_low.add(s_low)
+            cand_names.append(s_clean)
+
+    for entry in (dead_entries or []):
+        if isinstance(entry, dict):
+            bp_e = entry.get("anomaly_blueprint") if isinstance(entry.get("anomaly_blueprint"), dict) else None
+            for nm_e in (
+                entry.get("name"),
+                entry.get("entity_name"),
+                entry.get("public_name"),
+                entry.get("base_name"),
+                entry.get("canonical_name"),
+            ):
+                _push_alias(nm_e)
+            if bp_e:
+                for al_nm in get_blueprint_alias_names(bp_e):
+                    _push_alias(al_nm)
+        else:
+            _push_alias(entry)
+
+    for ex_a in (extra_aliases or []):
+        _push_alias(ex_a)
+
+    if not cand_names:
+        return []
+
+    contacts_all = db.get_contacts(sid) or []
+    contacts_by_low: Dict[str, List[Dict[str, Any]]] = {}
+    for c_row in contacts_all:
+        if not isinstance(c_row, dict):
+            continue
+        for c_key in (
+            str(c_row.get("name") or "").strip().lower(),
+            str(c_row.get("npc_id") or "").strip().lower(),
+        ):
+            if c_key:
+                contacts_by_low.setdefault(c_key, []).append(c_row)
+
+    retired: List[str] = []
+    seen_contact_keys: set[tuple[str, int]] = set()
+    for nm in cand_names:
+        nm_low = nm.lower()
+        try:
+            db.mark_world_roster_staff_status(
+                sid,
+                nm,
+                "dead",
+                day_changed=max(1, int(current_day or 1)),
+                turn_number=max(1, int(turn_number or 1)),
+            )
+        except Exception:
+            pass
+        try:
+            db.remove_session_party_npc(sid, nm)
+        except Exception:
+            pass
+
+        for c_row in contacts_by_low.get(nm_low, []):
+            c_nid = str(c_row.get("npc_id") or c_row.get("name") or nm)
+            c_cid = int(c_row.get("character_id") or 0)
+            c_sig = (c_nid.lower(), c_cid)
+            if c_sig in seen_contact_keys:
+                continue
+            seen_contact_keys.add(c_sig)
+            b_info = dict(c_row.get("basic_info") or {})
+            b_info["deceased"] = True
+            b_info["is_deceased"] = True
+            b_info["status"] = "deceased"
+            b_info["death_turn"] = max(1, int(turn_number or 1))
+            b_info["death_day"] = max(1, int(current_day or 1))
+            b_info["status_effects"] = ["Deceased"]
+            try:
+                db.upsert_contact(
+                    sid,
+                    c_nid,
+                    str(c_row.get("name") or nm),
+                    character_id=c_cid,
+                    basic_info=b_info,
+                )
+                db.update_contact_status_effects(
+                    sid,
+                    c_nid,
+                    character_id=c_cid,
+                    status_effects=["Deceased"],
+                )
+            except Exception:
+                pass
+
+        try:
+            existing_lb = db.get_lorebook_entity(sid, nm)
+            if isinstance(existing_lb, dict) and existing_lb:
+                db.upsert_lorebook_entity(
+                    sid,
+                    str(existing_lb.get("entity_type") or "Person"),
+                    str(existing_lb.get("name") or nm),
+                    description=str(existing_lb.get("description") or ""),
+                    disposition="dead",
+                    faction=str(existing_lb.get("faction") or ""),
+                    traits=existing_lb.get("traits"),
+                    motivation=str(existing_lb.get("motivation") or ""),
+                    mannerisms=str(existing_lb.get("mannerisms") or ""),
+                    race=str(existing_lb.get("race") or ""),
+                    appearance=existing_lb.get("appearance"),
+                    status="deceased",
+                    gender=str(existing_lb.get("gender") or ""),
+                )
+        except Exception:
+            pass
+        retired.append(nm)
+    return retired
 
 
 def evaluate_intimate_liaison_turn(
@@ -2630,9 +2798,22 @@ def resolve_post_turn_dossier_hooks(
         )
 
     # 2. Zero-Plot-Armor NPC Death & Turn-Pipeline Recruitment Fallout
-    for dead_item in list(out.get("dead_npcs") or []) + list(out.get("_dead_enemies") or []):
+    _combined_dead_entries: List[Any] = (
+        list(out.get("dead_npcs") or [])
+        + list(out.get("_dead_enemies") or [])
+        + list(out.get("dead_enemies") or [])
+    )
+    retire_killed_combatants_in_session(
+        session_id,
+        _combined_dead_entries,
+        current_day=int(sess.get("current_day", 1) or 1),
+        turn_number=eff_turn,
+    )
+    _seen_fallout_low: set[str] = set()
+    for dead_item in _combined_dead_entries:
         dn_str = str(dead_item.get("name") if isinstance(dead_item, dict) else dead_item).strip()
-        if dn_str:
+        if dn_str and dn_str.lower() not in _seen_fallout_low:
+            _seen_fallout_low.add(dn_str.lower())
             f_res = handle_npc_death_or_recruitment_fallout(
                 session_id,
                 dn_str,

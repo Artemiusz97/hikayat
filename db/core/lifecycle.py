@@ -71,6 +71,12 @@ def preload_prepare_action_bundle(
             sess_row = db_mod.get_session(session_id)
             eff_sess = dict(sess_row) if sess_row else None
         settings = db_mod.get_settings(user_id) or {}
+        if isinstance(eff_sess, dict) and not eff_sess.get("seasonal_mechanics_intensity"):
+            _host_uid = int(eff_sess.get("host_user_id") or 0)
+            if _host_uid > 0:
+                _u_cfg = settings if _host_uid == int(user_id or 0) else (db_mod.get_settings(_host_uid) or {})
+                if isinstance(_u_cfg, dict) and _u_cfg.get("seasonal_mechanics_intensity"):
+                    eff_sess["seasonal_mechanics_intensity"] = _u_cfg["seasonal_mechanics_intensity"]
         eff_char = char
         if eff_char is None:
             eff_sid = session_id or (eff_sess.get("id") if isinstance(eff_sess, dict) else None)
@@ -423,6 +429,18 @@ def _sanitize_npcs_list(session_id: int, npcs: list) -> list:
                         for r in r_list:
                             if r.get("title") and r.get("name"):
                                 fac_map[r["title"].lower()] = r["name"]
+                    try:
+                        wr_rows = conn.execute(
+                            "SELECT name, role FROM world_roster WHERE session_id=? ORDER BY met_in_person DESC, id ASC",
+                            (session_id,),
+                        ).fetchall()
+                        for wr in wr_rows:
+                            wr_nm = str(wr["name"] or "").strip()
+                            wr_rl = str(wr["role"] or "").strip().lower()
+                            if wr_nm and wr_rl and wr_rl not in fac_map:
+                                fac_map[wr_rl] = wr_nm
+                    except Exception:
+                        pass
         except Exception:
             pass
 
@@ -449,7 +467,10 @@ def _sanitize_npcs_list(session_id: int, npcs: list) -> list:
             elif namegen.is_generic_role_name(raw_name) or not namegen.is_valid_entity_name(raw_name):
                 _ensure_generic_lookup()
                 matched = fac_map.get(raw_name.lower())
-                proper_name = matched or namegen.generate_person_name(scen)
+                npc_g_hint = str(npc.get("gender") or "").strip().lower()
+                if npc_g_hint not in ("female", "male"):
+                    npc_g_hint = ""
+                proper_name = matched or namegen.generate_person_name(scen, gender=npc_g_hint)
                 role_val = str(npc.get("role") or raw_name)[:60]
             else:
                 proper_name = raw_name[:60]

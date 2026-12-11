@@ -70,7 +70,7 @@ const PillList = ({ items = [], pillClass = '', t, renderExtra = null }) => {
 const IntimateDossierPanel = ({
   npc,
   t,
-  infoLevel = 1,
+  infoLevel: _infoLevel = 1,
   isDebugRevealed = false,
   renderBulletPoints,
   isNsfw = true,
@@ -103,18 +103,18 @@ const IntimateDossierPanel = ({
   const pSize = appearance.penis_size || 'Average';
   const pTitle = pSize.charAt(0).toUpperCase() + pSize.slice(1);
   const sizeDisplay = isMaleNpc
-    ? ((infoLevel >= 3 || isDebugRevealed) ? pTitle : t('common.unknown', 'Unknown'))
+    ? ((isDebugRevealed || Boolean(appearance.penis_size && appearance.penis_size !== 'Unknown' && appearance.intimate_revealed)) ? pTitle : t('common.unknown', 'Unknown'))
     : (bTitle || t('common.unknown', 'Unknown'));
 
   const iExpDisp =
     appearance.experience && appearance.experience.toLowerCase() !== 'unknown'
       ? appearance.experience
-      : ((infoLevel >= 3 || isDebugRevealed)
+      : ((isDebugRevealed || Boolean(appearance.intercourse_revealed))
           ? (appearance.intercourse_experience === 'virgin' ? 'Virgin' : 'Non-Virgin')
           : t('common.unknown', 'Unknown'));
-  const oExpDisp = (infoLevel >= 3 || isDebugRevealed) ? (appearance.oral_experience || 'Inexperienced') : t('common.unknown', 'Unknown');
-  const mExpDisp = (infoLevel >= 3 || isDebugRevealed) ? (appearance.manual_experience || 'Inexperienced') : t('common.unknown', 'Unknown');
-  const aExpDisp = (infoLevel >= 3 || isDebugRevealed) ? (appearance.anal_experience || 'Inexperienced') : t('common.unknown', 'Unknown');
+  const oExpDisp = (isDebugRevealed || Boolean(appearance.oral_revealed)) ? (appearance.oral_experience || 'Inexperienced') : t('common.unknown', 'Unknown');
+  const mExpDisp = (isDebugRevealed || Boolean(appearance.manual_revealed)) ? (appearance.manual_experience || 'Inexperienced') : t('common.unknown', 'Unknown');
+  const aExpDisp = (isDebugRevealed || Boolean(appearance.anal_revealed)) ? (appearance.anal_experience || 'Inexperienced') : t('common.unknown', 'Unknown');
 
   const underObj = typeof appearance.undergarments === 'object' && appearance.undergarments !== null ? appearance.undergarments : {};
   const rawBra =
@@ -132,8 +132,8 @@ const IntimateDossierPanel = ({
   const braVal = rawBra ? rawBra.replace(/\bNude\s*\/\s*Beige\b/gi, 'Beige / Skin-Tone') : '';
   const undVal = rawUnd ? rawUnd.replace(/\bNude\s*\/\s*Beige\b/gi, 'Beige / Skin-Tone') : '';
 
-  const isIntimateRevealed = npc?.intimate_dossier_revealed !== false && (infoLevel >= 3 || isDebugRevealed);
-  const isHistoryUnlocked = isIntimateRevealed || Boolean(npc?.history_revealed) || isDebugRevealed;
+  const isIntimateRevealed = isDebugRevealed || (npc?.intimate_dossier_revealed === true && Boolean(appearance.intimate_revealed || npc?.intimate_revealed));
+  const isHistoryUnlocked = isDebugRevealed || Boolean(npc?.history_revealed || appearance.history_revealed || npc?.intimate_dossier_revealed === true);
   const hasHistoryEntries = Boolean(
     npc?.past_intimate_history || (npc?.past_intimate_entries && npc.past_intimate_entries.length > 0)
   );
@@ -153,10 +153,7 @@ const IntimateDossierPanel = ({
   const rawBodyDislikes = Array.isArray(appearance.body_dislikes) ? appearance.body_dislikes : [];
   const filterFallbackBodyPrefs = (list) => {
     if (feralRearExcluded) return [];
-    if (infoLevel >= 3 || isDebugRevealed) return list;
-    if (infoLevel >= 2) {
-      return list.filter((k) => ['taller_partner', 'shorter_partner'].includes(String(k || '').trim().toLowerCase()));
-    }
+    if (isDebugRevealed || Boolean(appearance.body_preferences_revealed || npc?.body_preferences_revealed)) return list;
     return [];
   };
   const bodyLikes = structured?.body_likes ?? filterFallbackBodyPrefs(rawBodyLikes);
@@ -242,12 +239,12 @@ const IntimateDossierPanel = ({
             {!feralRearExcluded && appearance.rear_size && (
               <div>
                 • <strong className="text-gray-100">{t('contacts.rear_size_plain', 'Rear')}</strong>:{' '}
-                {(infoLevel >= 3 || isDebugRevealed)
+                {(isDebugRevealed || isIntimateRevealed)
                   ? (formatFusedRear(appearance.rear_size, appearance.rear_texture, t).label || formatTitle(appearance.rear_size))
                   : (formatFusedRear(stripRearTextureFromSizeClient(appearance.rear_size), '', t).sizeOnly || stripRearTextureFromSizeClient(appearance.rear_size))}
               </div>
             )}
-            {!feralRearExcluded && appearance.rear_texture && (infoLevel >= 3 || isDebugRevealed) && (
+            {!feralRearExcluded && appearance.rear_texture && (isDebugRevealed || isIntimateRevealed) && (
               <div>
                 • <strong className="text-gray-100">{t('contacts.rear_texture_label', 'Rear Feature')}</strong>:{' '}
                 <span className="text-pink-300 font-medium">{formatFusedRear(appearance.rear_size, appearance.rear_texture, t).textureOnly}</span>
@@ -282,7 +279,7 @@ const IntimateDossierPanel = ({
           const opennessRevealed =
             isDebugRevealed ||
             Boolean(appearance.openness_revealed) ||
-            (structured?.openness ? structured.openness.masked === false : infoLevel >= 2);
+            Boolean(structured?.openness && structured.openness.masked === false);
           const rawOpennessDisplay =
             (structured?.openness && !structured.openness.masked && structured.openness.label) ||
             appearance.erotic_openness ||
@@ -326,13 +323,13 @@ const IntimateDossierPanel = ({
             <div className="space-y-1 text-gray-300 leading-relaxed">
               <div>
                 • <strong className="text-gray-100">{t('contacts.demeanor', 'Demeanor')}</strong>:{' '}
-                {(infoLevel >= 3 || isDebugRevealed) && appearance.intimate_demeanor
+                {(isDebugRevealed || Boolean(appearance.demeanor_revealed)) && appearance.intimate_demeanor
                   ? appearance.intimate_demeanor
                   : <span className="text-gray-500 italic">{t('common.unknown', 'Unknown')}</span>}
               </div>
               <div>
                 • <strong className="text-gray-100">{t('contacts.dynamic', 'Dynamic')}</strong>:{' '}
-                {(infoLevel >= 3 || isDebugRevealed) && appearance.intimate_dynamic
+                {(isDebugRevealed || Boolean(appearance.dynamic_revealed)) && appearance.intimate_dynamic
                   ? appearance.intimate_dynamic
                   : <span className="text-gray-500 italic">{t('common.unknown', 'Unknown')}</span>}
               </div>
@@ -370,14 +367,14 @@ const IntimateDossierPanel = ({
             {(showBreastFallback || Boolean(braVal)) && (
               <div>
                 • <strong className="text-gray-100">{t('contacts.bra', 'Bra')}</strong>:{' '}
-                {(infoLevel >= 3 || isDebugRevealed) && braVal
+                {(isDebugRevealed || Boolean(appearance.underwear_revealed)) && braVal
                   ? braVal
                   : <span className="text-gray-500 italic">{t('common.unknown', 'Unknown')}</span>}
               </div>
             )}
             <div>
               • <strong className="text-gray-100">{t('contacts.underwear', 'Underwear')}</strong>:{' '}
-              {(infoLevel >= 3 || isDebugRevealed) && undVal
+              {(isDebugRevealed || Boolean(appearance.underwear_revealed)) && undVal
                 ? undVal
                 : <span className="text-gray-500 italic">{t('common.unknown', 'Unknown')}</span>}
             </div>
@@ -403,7 +400,7 @@ const IntimateDossierPanel = ({
         ) : (
           <div className="text-xs text-gray-300 leading-relaxed">
             • <strong className="text-gray-100">{t('contacts.sensitive_spots', 'Sensitive Spots')}</strong>:{' '}
-            {(infoLevel >= 3 || isDebugRevealed) && appearance.sensitive_spots
+            {(isDebugRevealed || Boolean(appearance.sensitive_spots_revealed)) && appearance.sensitive_spots
               ? stripItemTags(appearance.sensitive_spots)
               : <span className="text-gray-500 italic">{t('common.unknown', 'Unknown')}</span>}
           </div>
@@ -451,7 +448,7 @@ const IntimateDossierPanel = ({
                 />
               </div>
             )}
-            {!structured.desires?.length && !structured.active_kink && !structured.turn_offs?.length && (infoLevel >= 3 || isDebugRevealed) && (
+            {!structured.desires?.length && !structured.active_kink && !structured.turn_offs?.length && (isDebugRevealed || Boolean(appearance.turn_ons_revealed)) && (
               <div className="space-y-1 text-gray-300 leading-relaxed text-xs">
                 <div>• <strong className="text-gray-100">{t('contacts.desires_label', 'Desires')}</strong>: <span className="text-gray-400">{t('common.none', 'None')}</span></div>
                 <div>• <strong className="text-red-300">{t('contacts.turn_offs', 'Turn-Offs')}</strong>: <span className="text-gray-400">{t('common.none', 'None')}</span></div>
@@ -467,7 +464,7 @@ const IntimateDossierPanel = ({
           <div className="space-y-1 text-gray-300 leading-relaxed text-xs">
             <div>
               • <strong className="text-gray-100">{t('contacts.desires_kinks', 'Desires & Kinks')}</strong>:{' '}
-              {(infoLevel >= 3 || isDebugRevealed) && (appearance.desires_and_kinks || appearance.turn_ons)
+              {(isDebugRevealed || Boolean(appearance.turn_ons_revealed)) && (appearance.desires_and_kinks || appearance.turn_ons)
                 ? stripItemTags(
                     Array.isArray(appearance.desires_and_kinks || appearance.turn_ons)
                       ? (appearance.desires_and_kinks || appearance.turn_ons).join(', ')
@@ -477,7 +474,7 @@ const IntimateDossierPanel = ({
             </div>
             <div>
               • <strong className="text-red-300">{t('contacts.turn_offs', 'Turn-Offs')}</strong>:{' '}
-              {(infoLevel >= 3 || isDebugRevealed) && appearance.turn_offs
+              {(isDebugRevealed || Boolean(appearance.turn_offs_revealed)) && appearance.turn_offs
                 ? (Array.isArray(appearance.turn_offs) ? appearance.turn_offs.join(', ') : appearance.turn_offs)
                 : <span className="text-gray-500 italic">{t('common.unknown', 'Unknown')}</span>}
             </div>
@@ -529,7 +526,7 @@ const IntimateDossierPanel = ({
                 />
               </div>
             )}
-            {!structured.act_likes?.length && !structured.act_dislikes?.length && (infoLevel >= 3 || isDebugRevealed) && (
+            {!structured.act_likes?.length && !structured.act_dislikes?.length && (isDebugRevealed || Boolean(appearance.act_preferences_revealed)) && (
               <div className="space-y-1 text-gray-300 leading-relaxed text-xs">
                 <div>• <strong className="text-gray-100">{t('contacts.preferred_likes', 'Preferred / Likes')}</strong>: <span className="text-gray-400">{t('common.none', 'None')}</span></div>
                 <div>• <strong className="text-gray-100">{t('contacts.aversions_dislikes', 'Aversions / Dislikes')}</strong>: <span className="text-gray-400">{t('common.none', 'None')}</span></div>
@@ -542,13 +539,13 @@ const IntimateDossierPanel = ({
           <div className="space-y-1 text-gray-300 leading-relaxed text-xs">
             <div>
               • <strong className="text-gray-100">{t('contacts.preferred_likes', 'Preferred / Likes')}</strong>:{' '}
-              {(infoLevel >= 3 || isDebugRevealed) && (appearance.favorite_acts || appearance.act_likes)
+              {(isDebugRevealed || Boolean(appearance.act_preferences_revealed)) && (appearance.favorite_acts || appearance.act_likes)
                 ? (Array.isArray(appearance.favorite_acts) ? appearance.favorite_acts.join(', ') : (appearance.act_likes || 'None'))
                 : <span className="text-gray-500 italic">{t('common.unknown', 'Unknown')}</span>}
             </div>
             <div>
               • <strong className="text-gray-100">{t('contacts.aversions_dislikes', 'Aversions / Dislikes')}</strong>:{' '}
-              {(infoLevel >= 3 || isDebugRevealed) && (appearance.disliked_acts || appearance.act_dislikes)
+              {(isDebugRevealed || Boolean(appearance.act_preferences_revealed)) && (appearance.disliked_acts || appearance.act_dislikes)
                 ? (Array.isArray(appearance.disliked_acts) ? appearance.disliked_acts.join(', ') : (appearance.act_dislikes || 'None'))
                 : <span className="text-gray-500 italic">{t('common.unknown', 'Unknown')}</span>}
             </div>
@@ -599,24 +596,43 @@ const IntimateDossierPanel = ({
         </span>
         {!compact && !isHistoryUnlocked ? (
           <p className="text-gray-500 italic text-xs leading-relaxed">
-            {t('contacts.locked_intimate_history', '🔒 Locked — Requires Confidant / Soulmate standing (Info Level 3/3) to uncover.')}
+            {t('contacts.locked_intimate_history', '🔒 Locked — Discover naturally through conversation or shared intimacy.')}
           </p>
         ) : hasHistoryEntries ? (
-          npc.past_intimate_entries && npc.past_intimate_entries.length > 0 ? (
-            <div className="space-y-1">
-              {npc.past_intimate_entries.map((h, i) => (
-                <p key={i} className="text-gray-300 italic text-xs leading-relaxed">• {h}</p>
-              ))}
-            </div>
-          ) : Array.isArray(npc.past_intimate_history) ? (
-            <div className="space-y-1">
-              {npc.past_intimate_history.map((h, i) => (
-                <p key={i} className="text-gray-300 italic text-xs leading-relaxed">• {h}</p>
-              ))}
-            </div>
-          ) : (
-            <p className="text-gray-300 italic text-xs leading-relaxed">• {npc.past_intimate_history}</p>
-          )
+          (() => {
+            const rawEntries = (npc.past_intimate_entries && npc.past_intimate_entries.length > 0)
+              ? npc.past_intimate_entries
+              : Array.isArray(npc.past_intimate_history)
+                ? npc.past_intimate_history
+                : [npc.past_intimate_history];
+            const renderHistoryLine = (entryText, idx) => {
+              const txt = String(entryText || '').trim();
+              const low = txt.toLowerCase();
+              let badgeMeta = null;
+              if (low.includes('secret affair') || low.includes("behind partner's back")) {
+                badgeMeta = { label: t('contacts.partner_context_affair', 'Secret Affair'), cls: 'bg-rose-950/60 text-rose-200 border-rose-700/50' };
+              } else if (low.includes('casual hookup')) {
+                badgeMeta = { label: t('contacts.partner_context_hookup', 'Casual Hookup'), cls: 'bg-amber-950/60 text-amber-200 border-amber-700/50' };
+              } else if (/\bfwb\b/i.test(low) || low.includes('friends with benefits') || low.includes('friends-with-benefits')) {
+                badgeMeta = { label: t('contacts.partner_context_fwb', 'FWB'), cls: 'bg-purple-950/60 text-purple-200 border-purple-700/50' };
+              } else if (low.includes('current partner')) {
+                badgeMeta = { label: t('contacts.partner_context_current', 'Current Partner'), cls: 'bg-emerald-950/60 text-emerald-200 border-emerald-700/50' };
+              } else if (low.includes('ex-partner') || low.includes('during a past relationship') || low.includes('during a relationship')) {
+                badgeMeta = { label: t('contacts.partner_context_ex', 'Ex-Partner'), cls: 'bg-pink-950/60 text-pink-200 border-pink-700/50' };
+              }
+              return (
+                <div key={idx} className="flex flex-wrap items-baseline gap-1.5 text-gray-300 italic text-xs leading-relaxed">
+                  <span>• {txt}</span>
+                  {badgeMeta && (
+                    <span className={`not-italic inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium border ${badgeMeta.cls}`}>
+                      {badgeMeta.label}
+                    </span>
+                  )}
+                </div>
+              );
+            };
+            return <div className="space-y-1">{rawEntries.map(renderHistoryLine)}</div>;
+          })()
         ) : (
           <p className="text-gray-400 italic text-xs leading-relaxed">
             {t('contacts.virgin_history', '• Virgin (No prior intimate history before meeting you)')}

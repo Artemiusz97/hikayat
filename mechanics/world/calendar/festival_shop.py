@@ -36,6 +36,7 @@ def compute_festival_shop_signature(
     include_spirit_bazaar: bool = False,
     party_level: int = 1,
     lang: str = "en",
+    is_child_player: bool = False,
 ) -> str:
     """Compute a deterministic cache-busting signature sensitive to season, day, festivals, scenario, and store/content gates."""
     canon_season = normalize_season_key(season)
@@ -48,7 +49,8 @@ def compute_festival_shop_signature(
     raw = (
         f"{canon_season}|{safe_day}|{','.join(fest_list)}|{scen_clean}|"
         f"{int(bool(is_nsfw))}|{int(bool(is_furry))}|{store_clean}|"
-        f"{int(bool(is_combat_enabled))}|{int(bool(include_spirit_bazaar))}|{eff_lvl}|{lang_code}"
+        f"{int(bool(is_combat_enabled))}|{int(bool(include_spirit_bazaar))}|{eff_lvl}|{lang_code}|"
+        f"{int(bool(is_child_player))}"
     )
     digest = hashlib.blake2b(raw.encode("utf-8"), digest_size=8).hexdigest()
     return f"sig_{canon_season}_{safe_day}_{digest}"
@@ -123,27 +125,22 @@ def _serialize_shop_entry(
             meta["social_affinity_bonus"] = int(spec["social_affinity_bonus"])
         effect_str = serialize_consumable_metadata(meta)
     else:
-        stat_mods = {str(k): int(v) for k, v in (spec.get("stat_modifiers") or {}).items()}
+        stat_mods = {
+            str(k): int(v)
+            for k, v in (spec.get("stat_modifiers") or {}).items()
+            if str(k).lower() != "dt"
+        }
         base_dt = int(spec.get("base_dt") or 0)
-        if base_dt > 0:
-            base_dt += (lvl - 1)
-            stat_mods["dt"] = base_dt
-        dmg_mult = spec.get("base_damage_mult")
-        scaled_dmg_mult = (
-            round(float(dmg_mult) + min(0.30, 0.03 * (lvl - 1)), 2)
-            if dmg_mult is not None
-            else None
-        )
-        if spec.get("combat_only") and "atk" in stat_mods:
-            stat_mods["atk"] = int(stat_mods["atk"]) + (lvl - 1) * 2
+        raw_mult = spec.get("multiplier") if spec.get("multiplier") is not None else spec.get("base_damage_mult")
         meta = {
             "name": name,
+            "description": desc,
             "item_type": item_type,
             "slot": slot,
             "tier": tier,
             "tags": tags,
             "stat_modifiers": stat_mods,
-            "social_modifiers": dict(stat_mods),
+            "social_modifiers": {},
             "base_dt": base_dt,
             "dt": base_dt,
             "type_dt": {},
@@ -156,8 +153,21 @@ def _serialize_shop_entry(
             "requires_furry": req_furry,
             "requires_nsfw": req_nsfw,
         }
-        if scaled_dmg_mult is not None:
-            meta["damage_mult"] = scaled_dmg_mult
+        if raw_mult is not None:
+            meta["multiplier"] = round(float(raw_mult), 2)
+        for opt_key in (
+            "handedness",
+            "archetype",
+            "crit_bonus",
+            "damage_types",
+            "elem_convert_pct",
+            "elem_convert_type",
+            "armor_class",
+            "style",
+            "social_flags",
+        ):
+            if spec.get(opt_key) is not None:
+                meta[opt_key] = spec[opt_key]
         if spec.get("social_affinity_bonus"):
             meta["social_affinity_bonus"] = int(spec["social_affinity_bonus"])
         effect_str = serialize_item(meta)
@@ -239,6 +249,7 @@ def build_seasonal_and_festival_shop_items(
     include_spirit_bazaar: bool = False,
     lang: str = "en",
     day: int = 1,
+    is_child_player: bool = False,
 ) -> Dict[str, Any]:
     """Build deterministic seasonal essentials and festival-limited stock with tag & combat gating."""
     canon_season = normalize_season_key(season)
@@ -251,7 +262,7 @@ def build_seasonal_and_festival_shop_items(
         eff_combat = eff_combat and bool(scenario_data.is_combat_enabled(scenario_key))
     if clean_store == "school_mart":
         eff_combat = False
-    eff_nsfw = False if clean_store == "school_mart" else bool(is_nsfw)
+    eff_nsfw = False if (clean_store == "school_mart" or bool(is_child_player)) else bool(is_nsfw)
 
     overlay = resolve_overlay_profile(scenario_key) if scenario_key else "standard"
     fests = [str(f).strip() for f in (active_festival_ids or ()) if str(f).strip()]
@@ -325,6 +336,7 @@ def build_seasonal_and_festival_shop_items(
         include_spirit_bazaar=bool(include_spirit_bazaar),
         party_level=lvl,
         lang=lang_code,
+        is_child_player=bool(is_child_player),
     )
     return {
         "items": items,
@@ -400,6 +412,8 @@ def roll_omikuji_fortune(
     tiers = [dict(t) for t in (omi_cfg.get("tiers") or ()) if isinstance(t, Mapping)]
     allow_shrine_redraw = bool(omi_cfg.get("allow_shrine_redraw_after_misfortune", True))
 
+    seed_actor: Any = f"char_{safe_cid}" if safe_cid is not None else safe_uid
+
     if prev is not None:
         prev_tier_key = str(prev.get("tier") or "")
         already_redrawn = bool(prev.get("redrawn"))
@@ -429,7 +443,7 @@ def roll_omikuji_fortune(
             }
 
         blessing_pool = [t for t in tiers if not bool(t.get("is_misfortune"))] or tiers
-        rng_redraw = random.Random(_blake2b_seed(safe_sid, safe_uid, safe_day, 1, "omikuji_redraw"))
+        rng_redraw = random.Random(_blake2b_seed(safe_sid, seed_actor, safe_day, 1, "omikuji_redraw"))
         chosen = _weighted_pick_tier(rng_redraw, blessing_pool)
         tier_key = str(chosen.get("key") or "small_blessing")
         omikuji_log[draw_key] = {"tier": tier_key, "draw_count": 2, "redrawn": True}
@@ -449,7 +463,7 @@ def roll_omikuji_fortune(
             "next_calendar_state": next_state,
         }
 
-    rng_first = random.Random(_blake2b_seed(safe_sid, safe_uid, safe_day, 0, "omikuji"))
+    rng_first = random.Random(_blake2b_seed(safe_sid, seed_actor, safe_day, 0, "omikuji"))
     chosen = _weighted_pick_tier(rng_first, tiers)
     tier_key = str(chosen.get("key") or "modest_fortune")
     omikuji_log[draw_key] = {"tier": tier_key, "draw_count": 1, "redrawn": False}

@@ -1412,7 +1412,48 @@ def heal_intimate_preferences_surgically(appr: Dict[str, Any], gender: str = "")
     return appr
 
 
-def normalize_appearance(raw_app: Dict[str, Any] | str = None, gender: str = "", race: str = "human", scen_key: str = "fantasy", desc: Any = "", traits: List[str] = None, role: str = "", name: str = "", age_group: str = "") -> Dict[str, Any]:
+def record_coat_usage(
+    used_coat_counts: Dict[str, Any] | None,
+    race: str,
+    appearance: Any,
+    *,
+    desc: str = "",
+) -> None:
+    """Increment `(species -> coat_color)` tracking dict when a beastfolk already carries a coat."""
+    if not isinstance(used_coat_counts, dict) or not isinstance(appearance, dict):
+        return
+    if is_half_beast_race(race) or not is_beast_race(race):
+        return
+    coat = str(
+        appearance.get("coat_color")
+        or appearance.get("fur_color")
+        or appearance.get("scale_color")
+        or appearance.get("feather_color")
+        or appearance.get("coat")
+        or ""
+    ).strip()
+    if not coat:
+        return
+    spec = get_species_key_from_race(race, desc=desc)
+    if not spec:
+        return
+    bucket = used_coat_counts.setdefault(spec, {})
+    if isinstance(bucket, dict):
+        bucket[coat] = int(bucket.get(coat, 0) or 0) + 1
+
+
+def normalize_appearance(
+    raw_app: Dict[str, Any] | str = None,
+    gender: str = "",
+    race: str = "human",
+    scen_key: str = "fantasy",
+    desc: Any = "",
+    traits: List[str] = None,
+    role: str = "",
+    name: str = "",
+    age_group: str = "",
+    used_coat_counts: Dict[str, Any] | None = None,
+) -> Dict[str, Any]:
     """Normalizes raw appearance data, applying smart stature defaults and gating NSFW fields."""
     if isinstance(raw_app, str):
         try:
@@ -1475,14 +1516,23 @@ def normalize_appearance(raw_app: Dict[str, Any] | str = None, gender: str = "",
 
     if is_full_beast:
         # Full Beastfolk (Anthro): Body covered with fur/scales/feathers; no human skin tone
+        spec = get_species_key_from_race(race, desc=desc_text)
         if not coat_color:
-            spec = get_species_key_from_race(race, desc=desc_text)
             if spec and spec in SPECIES_TEMPLATES:
                 coats = SPECIES_TEMPLATES[spec].get("coats") or SPECIES_TEMPLATES[spec].get("scales")
                 if coats:
-                    coat_color = coats[hash_val % len(coats)]
+                    spec_counts = None
+                    if isinstance(used_coat_counts, dict) and spec:
+                        if any(isinstance(v, int) for v in used_coat_counts.values()):
+                            spec_counts = used_coat_counts
+                        else:
+                            spec_counts = used_coat_counts.setdefault(spec, {})
+                    coat_color = select_weighted_beastfolk_coat(
+                        spec, coats, hash_val, used_coat_counts=spec_counts
+                    )
+                    if spec_counts is not None and coat_color:
+                        spec_counts[coat_color] = int(spec_counts.get(coat_color, 0) or 0) + 1
         if not skin_type:
-            spec = get_species_key_from_race(race, desc=desc_text)
             if spec:
                 if is_scaly_race(race) or spec in ("reptile", "dragon", "snake"):
                     skin_type = "scaly"

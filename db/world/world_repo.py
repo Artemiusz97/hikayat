@@ -63,7 +63,22 @@ def upsert_lorebook_entity(session_id: int, entity_type: str, name: str,
                         if matched_name: break
                     except Exception:
                         pass
-            sess = None
+                if not matched_name:
+                    try:
+                        wr_role_rows = conn.execute(
+                            "SELECT name, role, gender FROM world_roster WHERE session_id=? ORDER BY met_in_person DESC, id ASC",
+                            (session_id,),
+                        ).fetchall()
+                        rt_low = role_title.lower()
+                        for wr_r in wr_role_rows:
+                            wr_rl = str(wr_r["role"] or "").strip().lower()
+                            if wr_r["name"] and wr_rl and (wr_rl == rt_low or rt_low in wr_rl or wr_rl in rt_low):
+                                matched_name = str(wr_r["name"]).strip()
+                                if not gender and wr_r["gender"]:
+                                    gender = str(wr_r["gender"]).strip().lower()
+                                break
+                    except Exception:
+                        pass
             try:
                 with get_conn() as conn:
                     s_row = conn.execute("SELECT scenario FROM sessions WHERE id=?", (session_id,)).fetchone()
@@ -83,41 +98,67 @@ def upsert_lorebook_entity(session_id: int, entity_type: str, name: str,
             if role_title.lower() not in (description or "").lower():
                 description = f"{role_title} — {description or ''}".strip(" —")
 
-    with get_conn() as conn:
-        existing = conn.execute(
-            "SELECT id, race, appearance_json, status, gender FROM lorebook WHERE session_id=? AND lower(name)=lower(?)",
-            (session_id, name)).fetchone()
-        if existing:
-            existing_race = existing["race"]
-            canonical_gender = ""
-            canonical_race = ""
-            if entity_type.lower() == "person" and name:
-                name_low = str(name).strip().lower()
-                npc_slug = name_low.replace(" ", "_")
-                try:
-                    sd_row = conn.execute(
-                        "SELECT gender, race FROM school_directory WHERE session_id=? AND (lower(name)=? OR npc_id=?) LIMIT 1",
-                        (session_id, name_low, npc_slug)
-                    ).fetchone()
-                    if sd_row:
-                        if sd_row["gender"] and str(sd_row["gender"]).strip().lower() not in ("", "unknown", "none"):
-                            canonical_gender = str(sd_row["gender"]).strip().lower()
-                        if sd_row["race"] and str(sd_row["race"]).strip().lower() not in ("", "unknown", "none"):
-                            canonical_race = str(sd_row["race"]).strip()
-                except Exception:
-                    pass
-                if not canonical_gender or not canonical_race:
+    canonical_gender = ""
+    canonical_race = ""
+    canonical_app: dict[str, Any] = {}
+    canonical_traits: list[str] = []
+    if entity_type.lower() == "person" and name and session_id:
+        name_low = str(name).strip().lower()
+        npc_slug = name_low.replace(" ", "_")
+        with get_conn() as conn:
+            try:
+                sd_row = conn.execute(
+                    "SELECT gender, race FROM school_directory WHERE session_id=? AND (lower(name)=? OR npc_id=?) LIMIT 1",
+                    (session_id, name_low, npc_slug)
+                ).fetchone()
+                if sd_row:
+                    if sd_row["gender"] and str(sd_row["gender"]).strip().lower() not in ("", "unknown", "none"):
+                        canonical_gender = str(sd_row["gender"]).strip().lower()
+                    if sd_row["race"] and str(sd_row["race"]).strip().lower() not in ("", "unknown", "none"):
+                        canonical_race = str(sd_row["race"]).strip()
+            except Exception:
+                pass
+            try:
+                wr_row = conn.execute(
+                    "SELECT gender, race, appearance_json, traits_json FROM world_roster WHERE session_id=? AND (lower(name)=? OR lower(npc_id)=?) LIMIT 1",
+                    (session_id, name_low, npc_slug)
+                ).fetchone()
+                if wr_row:
+                    if not canonical_gender and wr_row["gender"] and str(wr_row["gender"]).strip().lower() not in ("", "unknown", "none"):
+                        canonical_gender = str(wr_row["gender"]).strip().lower()
+                    if not canonical_race and wr_row["race"] and str(wr_row["race"]).strip().lower() not in ("", "unknown", "none"):
+                        canonical_race = str(wr_row["race"]).strip()
                     try:
-                        ar_row = _find_anomalous_agent_entry(conn, session_id, name_low, npc_slug)
-                        if ar_row:
-                            if not canonical_gender and ar_row.get("gender") and str(ar_row.get("gender")).strip().lower() not in ("", "unknown", "none"):
-                                canonical_gender = str(ar_row.get("gender")).strip().lower()
-                            if not canonical_race and ar_row.get("race") and str(ar_row.get("race")).strip().lower() not in ("", "unknown", "none"):
-                                canonical_race = str(ar_row.get("race")).strip()
+                        _wr_app_d = json.loads(wr_row["appearance_json"] or "{}")
+                        if isinstance(_wr_app_d, dict) and _wr_app_d:
+                            canonical_app = _wr_app_d
                     except Exception:
                         pass
-            if canonical_race:
-                existing_race = canonical_race
+                    try:
+                        _wr_tr_l = json.loads(wr_row["traits_json"] or "[]")
+                        if isinstance(_wr_tr_l, list) and _wr_tr_l:
+                            canonical_traits = [str(x).strip() for x in _wr_tr_l if str(x or "").strip()]
+                    except Exception:
+                        pass
+            except Exception:
+                pass
+            if not canonical_gender or not canonical_race:
+                try:
+                    ar_row = _find_anomalous_agent_entry(conn, session_id, name_low, npc_slug)
+                    if ar_row:
+                        if not canonical_gender and ar_row.get("gender") and str(ar_row.get("gender")).strip().lower() not in ("", "unknown", "none"):
+                            canonical_gender = str(ar_row.get("gender")).strip().lower()
+                        if not canonical_race and ar_row.get("race") and str(ar_row.get("race")).strip().lower() not in ("", "unknown", "none"):
+                            canonical_race = str(ar_row.get("race")).strip()
+                except Exception:
+                    pass
+
+    with get_conn() as conn:
+        existing = conn.execute(
+            "SELECT id, race, appearance_json, status, gender, traits FROM lorebook WHERE session_id=? AND lower(name)=lower(?)",
+            (session_id, name)).fetchone()
+        if existing:
+            existing_race = canonical_race or existing["race"]
             existing_gender = str(existing["gender"] or "").strip()
             if canonical_gender:
                 gender = canonical_gender
@@ -135,8 +176,33 @@ def upsert_lorebook_entity(session_id: int, entity_type: str, name: str,
             import mechanics.intimacy as intimacy
             existing_app = json.loads(existing["appearance_json"] or "{}")
             incoming_app = appearance if isinstance(appearance, dict) else (json.loads(app_json) if app_json and app_json != "{}" else {})
-            merged_app = intimacy.merge_appearance_safely(existing_app, incoming_app)
+            merged_app = intimacy.merge_appearance_safely(existing_app or canonical_app, incoming_app or canonical_app)
+            if canonical_app:
+                merged_app = intimacy.merge_appearance_safely(merged_app, canonical_app)
             final_app_json = json.dumps(merged_app)
+
+            # Union traits preserving existing established traits
+            try:
+                _ex_traits_list = json.loads(existing["traits"] or "[]")
+                if not isinstance(_ex_traits_list, list):
+                    _ex_traits_list = []
+            except Exception:
+                _ex_traits_list = []
+            try:
+                _in_traits_list = json.loads(traits_json or "[]")
+                if not isinstance(_in_traits_list, list):
+                    _in_traits_list = []
+            except Exception:
+                _in_traits_list = []
+            _seen_t: set[str] = set()
+            _merged_traits: list[str] = []
+            for _tl in (_ex_traits_list, _in_traits_list, canonical_traits):
+                for _tv in _tl:
+                    _ts = str(_tv or "").strip()
+                    if _ts and _ts.lower() not in _seen_t:
+                        _seen_t.add(_ts.lower())
+                        _merged_traits.append(_ts)
+            final_traits_json = json.dumps(_merged_traits) if _merged_traits else (existing["traits"] or "[]")
 
             # If existing status is something terminal like 'deceased', usually it shouldn't be blindly overwritten
             # by a casual 'active' update unless explicitly meant. 
@@ -156,14 +222,26 @@ def upsert_lorebook_entity(session_id: int, entity_type: str, name: str,
                                         appearance_json=?,
                                         status=?,
                                         updated_at=? WHERE id=?""",
-                (description, disposition, faction, traits_json, traits_json, motivation, mannerisms, gender, final_race, final_app_json, final_status, time.time(), existing["id"]))
+                (description, disposition, faction, final_traits_json, final_traits_json, motivation, mannerisms, gender, final_race, final_app_json, final_status, time.time(), existing["id"]))
         else:
+            ins_gender = canonical_gender or gender
+            ins_race = canonical_race or race or ""
+            import mechanics.intimacy as intimacy
+            _in_app_ins = appearance if isinstance(appearance, dict) else (json.loads(app_json) if app_json and app_json != "{}" else {})
+            if canonical_app:
+                _ins_app_dict = intimacy.merge_appearance_safely(canonical_app, _in_app_ins)
+                ins_app_json = json.dumps(_ins_app_dict)
+            else:
+                ins_app_json = app_json
+            ins_traits_json = traits_json
+            if canonical_traits and (not ins_traits_json or ins_traits_json == "[]"):
+                ins_traits_json = json.dumps(canonical_traits)
             conn.execute(
                 """INSERT INTO lorebook (session_id, entity_type, name, description, disposition,
                                           faction, traits, motivation, mannerisms, gender, race, appearance_json, status, updated_at)
                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (session_id, entity_type, name, description, disposition or "neutral",
-                 faction, traits_json, motivation or "", mannerisms or "", gender, race or "", app_json, status, time.time()))
+                 faction, ins_traits_json, motivation or "", mannerisms or "", ins_gender, ins_race, ins_app_json, status, time.time()))
 
 def _load_raw_lorebook(session_id: int, conn: Any = None) -> list[dict[str, Any]]:
     """Canonical UoW-cached loader for all lorebook rows in `session_id` (ordered by updated_at)."""

@@ -605,6 +605,7 @@ def is_exempt_free_action(choice: dict, in_dialogue_mode: bool = False, context=
         (
             choice.get("_server_stamped")
             or choice.get("_npc_speak_choice")
+            or choice.get("_companion_speak_choice")
             or choice.get("_pinned_dialogue_exit")
         )
         and choice.get("stat") in ("NONE", "FREE")

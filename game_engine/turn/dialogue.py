@@ -671,8 +671,9 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
                     recruitment_prompt += f"  * Note: {partner} declined a team-up / recruitment invitation earlier and cannot be invited again today (on cooldown until next day/tomorrow). NEVER offer a recruitment choice for {partner}.\n"
 
         contact_exchange_prompt = ""
-        from mechanics.phone import scenario_has_smartphone
-        if scenario_has_smartphone(_scen_name) and not _in_active_erotic_dlg:
+        from localization import format_contact_exchange_label
+        from mechanics.phone import resolve_contact_exchange_mode, scenario_supports_contact_exchange
+        if scenario_supports_contact_exchange(_scen_name) and not _in_active_erotic_dlg:
             from mechanics.social.relationships.relationships_engine import can_player_dm_contact, is_contact_eligible, calculate_contact_exchange_dc
             from mechanics.characters.rosters.roster_tags import resolve_record_age_group as _dlg_resolve_rec_ag
             party_names_lower = {str(p.get("name", "")).strip().lower() for p in party_npcs}
@@ -705,7 +706,7 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
                 ):
                     continue
                 existing_c = db.get_contact(session["id"], partner) if session.get("id") else None
-                if can_player_dm_contact(existing_c, party_names_lower, scenario=_scen_name, preloaded_session=session) or partner.lower() in party_names_lower:
+                if can_player_dm_contact(existing_c, party_names_lower, scenario=_scen_name, preloaded_session=session):
                     continue
                 cd = db.get_contact_request_cooldown(session["id"], partner) if session.get("id") else 0
                 if cd == 0:
@@ -714,8 +715,19 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
                         if (not existing_c and session.get("id"))
                         else None
                     )
+                    partner_rec = existing_c or wr_ent or lore_ent or stage_ent
                     dc = calculate_contact_exchange_dc(existing_c or wr_ent or lore_ent, scenario=_scen_name)
-                    contact_exchange_prompt += f"  * 📱 [CHA] Smartphone Contact Request check (DC {dc}): 'Ask for {partner}\\'s Phone Number / Contact Info' (Difficult social check to exchange numbers and add them to your phone contacts bypassing friend affinity requirement).\n"
+                    ce_mode = resolve_contact_exchange_mode(_scen_name, partner_record=partner_rec, session=session)
+                    ce_label = format_contact_exchange_label(partner, mode=ce_mode, language=session_lang)
+                    ce_kind = (
+                        "Spirit Relay Contact Request"
+                        if ce_mode == "spirit_relay"
+                        else ("Correspondence Contact Request" if ce_mode == "correspondence" else "Smartphone Contact Request")
+                    )
+                    contact_exchange_prompt += (
+                        f"  * [CHA] {ce_kind} check (DC {dc}): '{ce_label}' "
+                        f"(Social check to exchange contact details and add {partner} to your Contacts).\n"
+                    )
                 elif cd > 0:
                     contact_exchange_prompt += f"  * Note: {partner} declined to share their contact info earlier and cannot be asked again today (on cooldown until tomorrow). NEVER offer a contact request choice for {partner}.\n"
 
@@ -1604,7 +1616,7 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
 
                 f"  * ROMANTIC INVOLVEMENT & CONFESSION DISABLER: If {partner_str} is ALREADY romantically involved / in a relationship with the player (e.g. In a Relationship, Dating, Lover, or Romantic Track), NEVER generate confession choices or relationship proposals (e.g. NEVER generate 'Confess your feelings...', 'Ask to be your girlfriend/boyfriend', or 'Ask to pursue a relationship'). They are already together! Generate romantic, affectionate, playful, or intimate choices fitting their established bond.\n"
 
-                f"  * ANATOMICAL & SPECIES ACCURACY: When generating physical actions, touch, or intimate choices, strictly respect the character's biological species anatomy and known turn-ons. For beastfolk / furry characters (foxes, cats, wolves, rabbits, etc.), they possess animal ears at the crown of their head, a tail, and fur — NEVER mention human earlobes! Focus on their actual species traits (e.g. soft fox ear base, sensitive tail, neck fur, or defined turn-ons).\n"
+                f"  * ANATOMICAL & SPECIES ACCURACY: When generating physical actions, touch, or intimate choices, strictly respect the character's biological species anatomy and known turn-ons. For beastfolk / furry characters (cats, wolves, foxes, rabbits, etc.), they possess animal ears at the crown of their head, a tail, and fur — NEVER mention human earlobes! Focus strictly on their canonical species traits as listed on their Actor Direction Card (e.g. their exact species ear base, sensitive tail, neck fur, or defined turn-ons) and NEVER substitute another animal species' ears or tail.\n"
 
                 f"{contact_info_block}"
                 f"{recent_phone_section}"

@@ -1387,3 +1387,23 @@ async def get_session_calendar(
     if payload is None:
         raise HTTPException(status_code=404, detail="Session not found")
     return payload
+
+
+@router.get("/api/adventure/{session_id}/outcomes")
+async def get_session_turn_outcomes_endpoint(
+    session_id: int,
+    user_id: Optional[int] = None,
+    limit: int = 200,
+    offset: int = 0,
+    request: Request = None,
+):
+    """Returns full-campaign paginated turn outcome logs for `session_id`."""
+    await verify_session_participant(request, session_id, user_id)
+    eff_limit = max(1, min(500, int(limit or 200)))
+    eff_offset = max(0, int(offset or 0))
+    return await adb(
+        db.get_session_turn_outcomes,
+        int(session_id),
+        limit=eff_limit,
+        offset=eff_offset,
+    )

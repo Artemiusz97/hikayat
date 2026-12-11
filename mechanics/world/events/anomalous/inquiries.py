@@ -1199,11 +1199,82 @@ def get_blueprint_alias_names(blueprint: Optional[Dict[str, Any]], entity_name: 
     names: List[str] = []
     bp = blueprint if isinstance(blueprint, dict) else {}
     ds = bp.get("disguise_state") if isinstance(bp.get("disguise_state"), dict) else {}
-    for cand in (entity_name, bp.get("entity_name"), bp.get("name"), bp.get("canonical_name"), ds.get("disguise_alias")):
+    for cand in (
+        entity_name,
+        bp.get("entity_name"),
+        bp.get("name"),
+        bp.get("public_name"),
+        bp.get("canonical_name"),
+        ds.get("disguise_alias"),
+    ):
         c_clean = str(cand or "").strip()
         if c_clean and c_clean not in names:
             names.append(c_clean)
     return names
+
+
+def is_quest_or_disguised_anomaly_name(
+    session_id: Optional[int],
+    name: str,
+    *,
+    session: Optional[Dict[str, Any]] = None,
+) -> bool:
+    """Returns True if `name` matches any active/completed quest anomaly, blueprint disguise alias, or anomalous scene enemy."""
+    clean_nm = str(name or "").strip()
+    if not clean_nm:
+        return False
+    nm_low = clean_nm.lower()
+    if is_anomalous_scene_entity(clean_nm, session=session):
+        return True
+
+    if isinstance(session, dict):
+        for enm in (session.get("nearby_enemies") or []):
+            if not isinstance(enm, dict):
+                continue
+            bp_enm = enm.get("anomaly_blueprint") if isinstance(enm.get("anomaly_blueprint"), dict) else None
+            if (
+                enm.get("is_anomalous_manifestation")
+                or enm.get("is_site_locus_boss")
+                or enm.get("is_anomalous_entity")
+                or str(enm.get("npc_type") or "").strip().lower() == "anomaly"
+                or bp_enm
+            ):
+                aliases = {
+                    a.lower()
+                    for a in get_blueprint_alias_names(
+                        bp_enm,
+                        str(enm.get("name") or enm.get("entity_name") or ""),
+                    )
+                }
+                if nm_low in aliases:
+                    return True
+
+    sid = int(session_id or (session.get("id") if isinstance(session, dict) else 0) or 0)
+    if sid <= 0:
+        return False
+
+    for q_row in (db.get_session_quests(sid, resolve_schedule=False) or []):
+        if not isinstance(q_row, dict):
+            continue
+        bp = parse_blueprint_from_notes(q_row)
+        if isinstance(bp, dict) and bp:
+            aliases = {a.lower() for a in get_blueprint_alias_names(bp)}
+            if nm_low in aliases:
+                return True
+
+    for dos_row in (db.get_session_quest_dossiers(sid) or []):
+        if not isinstance(dos_row, dict):
+            continue
+        cast_b = dos_row.get("cast_bindings") or {}
+        tgt_b = cast_b.get("target") if isinstance(cast_b, dict) else None
+        if isinstance(tgt_b, dict) and (
+            tgt_b.get("is_anomalous_entity")
+            or str(tgt_b.get("npc_type") or "").strip().lower() == "anomaly"
+        ):
+            tgt_nm = str(tgt_b.get("name") or "").strip().lower()
+            if tgt_nm and tgt_nm == nm_low:
+                return True
+    return False
 
 
 def prune_expired_incursion_anomalies_from_scene(
@@ -1267,15 +1338,20 @@ def sync_non_hostile_anomaly_scene_presence(
     cleaned_npcs: List[Any] = []
     pruned_anom_names: set[str] = set()
     for n in cur_npcs:
-        if isinstance(n, dict) and (
-            n.get("is_anomalous_entity")
-            or str(n.get("npc_type") or "").lower() == "anomaly"
-            or str(n.get("anomalous_npc_tag") or "").lower() == "anomaly_entity"
-        ):
-            n_nm_low = str(n.get("name") or "").strip().lower()
-            if n_nm_low:
-                pruned_anom_names.add(n_nm_low)
-            continue
+        if isinstance(n, dict):
+            n_nm_raw = str(n.get("name") or "").strip()
+            n_nm_low = n_nm_raw.lower()
+            is_flagged_anom = bool(
+                n.get("is_anomalous_entity")
+                or str(n.get("npc_type") or "").lower() == "anomaly"
+                or str(n.get("anomalous_npc_tag") or "").lower() == "anomaly_entity"
+            )
+            if is_flagged_anom or (
+                sid > 0 and n_nm_raw and is_quest_or_disguised_anomaly_name(sid, n_nm_raw, session=sess)
+            ):
+                if n_nm_low:
+                    pruned_anom_names.add(n_nm_low)
+                continue
         cleaned_npcs.append(n)
 
     active_focusable_anom_low = ""

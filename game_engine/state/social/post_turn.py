@@ -392,14 +392,18 @@ def _process_escorts_phone_and_recruitment(ctx: _SocialPostTurnContext) -> None:
                     if p.get("role") in ("Companion", "Friend", "Date", "Study Partner", "Classmate"):
                         db.remove_session_party_npc(session_id, p.get("name", ""))
 
-    # Smartphone Contact Request / Phone Number Exchange
+    # Contact Request / Explicit Addition (Phone, Correspondence, Spirit Relay)
+    from localization import get_contact_exchange_keywords
+    from mechanics.phone import resolve_contact_exchange_mode
+
+    ce_keywords = get_contact_exchange_keywords()
     for a in (actions or []):
         a_label = str(a.get("label", ""))
         a_parsed = resolve_action_intent(a)
         is_contact_req = (
             a_parsed.category == IntentCategory.PHONE_CONTACT_EXCHANGE
             or is_contact_exchange_action(a_label)
-            or (any(kw in a_label.lower() for kw in ("contact info", "phone number", "line id")) and any(kw in a_label.lower() for kw in ("ask", "exchange", "request", "add")))
+            or any(kw in a_label.lower() for kw in ce_keywords)
         )
         if is_contact_req:
             a_check = a.get("check")
@@ -424,7 +428,7 @@ def _process_escorts_phone_and_recruitment(ctx: _SocialPostTurnContext) -> None:
                 and str(_an.get("name") or "").strip().lower() == str(target_npc_name).strip().lower()
                 for _an in (session.get("current_npcs") or [])
             ):
-                # Anomalous entities never exchange phone numbers or join Smartphone Contacts
+                # Anomalous entities never exchange contact details or join Contacts
                 target_npc_name = None
 
             if target_npc_name:
@@ -432,7 +436,15 @@ def _process_escorts_phone_and_recruitment(ctx: _SocialPostTurnContext) -> None:
                 existing_c = db.get_contact(session_id, target_npc_name, first_char_id)
                 wr_c = db.get_world_roster_npc(session_id, target_npc_name, include_legacy_rosters=False)
                 if is_success:
-                    ex_mem = f"{target_npc_name} gave {first_char_name} their phone number and exchanged Line contact info."
+                    ce_mode = resolve_contact_exchange_mode(
+                        scen_key, partner_record=existing_c or wr_c, session=session
+                    )
+                    if ce_mode == "spirit_relay":
+                        ex_mem = f"{target_npc_name} attuned their Spirit Relay with {first_char_name}."
+                    elif ce_mode == "correspondence":
+                        ex_mem = f"{target_npc_name} shared correspondence details with {first_char_name} and joined their Contacts."
+                    else:
+                        ex_mem = f"{target_npc_name} gave {first_char_name} their phone number and exchanged Line contact info."
                     if wr_c:
                         db.record_world_roster_interaction(
                             session_id,
@@ -449,6 +461,7 @@ def _process_escorts_phone_and_recruitment(ctx: _SocialPostTurnContext) -> None:
                             has_contact_info=True,
                             turn_number=ex_turn_num,
                             narrative_text=get_combined_narrative(outcome),
+                            scenario=scen_key,
                         )
                         ref_c = db.get_contact(session_id, target_npc_name, first_char_id) or promoted_c or existing_c
                         b_info = dict((ref_c or {}).get("basic_info") or {})
@@ -457,6 +470,8 @@ def _process_escorts_phone_and_recruitment(ctx: _SocialPostTurnContext) -> None:
                         b_info["exchanged_contact"] = True
                         b_info["met_in_person"] = True
                         b_info["has_contact_info"] = True
+                        if ce_mode == "spirit_relay":
+                            b_info["spirit_relay_unlocked"] = True
                         b_info.pop("offscreen_ripple_only", None)
                         db.upsert_contact(
                             session_id=session_id,
@@ -475,6 +490,8 @@ def _process_escorts_phone_and_recruitment(ctx: _SocialPostTurnContext) -> None:
                         b_info["exchanged_contact"] = True
                         b_info["met_in_person"] = True
                         b_info["has_contact_info"] = True
+                        if ce_mode == "spirit_relay":
+                            b_info["spirit_relay_unlocked"] = True
                         b_info.pop("offscreen_ripple_only", None)
                         db.upsert_contact(
                             session_id=session_id,

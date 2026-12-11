@@ -96,7 +96,7 @@ export const findLinkedPersonInRoster = (
   itemOrName,
   contactsList = [],
   loreEntities = [],
-  { acquaintances = [], sceneNpcs = [] } = {}
+  { sceneNpcs = [] } = {}
 ) => {
   if (!itemOrName) return null;
   const rawName =
@@ -115,10 +115,6 @@ export const findLinkedPersonInRoster = (
   const inContacts = personal.find(matchEntry);
   if (inContacts) return { entry: inContacts, isSavedContact: true, kind: 'contact' };
 
-  const acqList = Array.isArray(acquaintances) ? acquaintances : [];
-  const inAcq = acqList.find(matchEntry);
-  if (inAcq) return { entry: inAcq, isSavedContact: false, isAcquaintance: true, kind: 'acquaintance' };
-
   const lorePersons = (Array.isArray(loreEntities) ? loreEntities : []).filter(
     (e) => e && e.entity_type === 'person' && e.is_discovered !== false
   );
@@ -136,7 +132,7 @@ export const findLinkedPersonInRoster = (
 
 /**
  * Resolves a scene NPC name against live session state, saved Contacts,
- * Acquaintances, and Codex person lorebook entities for unified dossier display.
+ * and Codex Known Characters for unified dossier display.
  */
 export function resolveSceneNpcProfile(npcName, session, codex) {
   const cleanTarget = normalizeActorName(npcName);
@@ -154,35 +150,17 @@ export function resolveSceneNpcProfile(npcName, session, codex) {
   const personalContacts = (Array.isArray(codex?.contacts) ? codex.contacts : []).filter(
     (c) => c && !c.is_dispatch_channel
   );
-  const acquaintances = Array.isArray(codex?.acquaintances) ? codex.acquaintances : [];
   const lorePersons = (Array.isArray(codex?.lorebook?.entities) ? codex.lorebook.entities : []).filter(
     (e) => e && e.entity_type === 'person'
   );
 
   const contactMatch = personalContacts.find((c) => matchesNpcIdentity(c, cleanTarget)) || null;
-  const acquaintanceMatch =
-    !contactMatch ? acquaintances.find((a) => matchesNpcIdentity(a, cleanTarget)) || null : null;
-  const loreMatch =
-    !contactMatch && !acquaintanceMatch
-      ? lorePersons.find((p) => matchesNpcIdentity(p, cleanTarget)) || null
-      : null;
+  const loreMatch = !contactMatch ? lorePersons.find((p) => matchesNpcIdentity(p, cleanTarget)) || null : null;
 
-  const sourceKind = contactMatch
-    ? 'contact'
-    : acquaintanceMatch
-      ? 'acquaintance'
-      : loreMatch
-        ? 'codex'
-        : 'scene';
+  const sourceKind = contactMatch ? 'contact' : loreMatch ? 'codex' : 'scene';
+  const rosterTarget = sourceKind === 'contact' ? 'contacts' : 'codex';
 
-  const rosterTarget =
-    sourceKind === 'contact'
-      ? 'contacts'
-      : sourceKind === 'acquaintance'
-        ? 'acquaintances'
-        : 'codex';
-
-  const unwrappedBase = unwrapDebugProfile(contactMatch || acquaintanceMatch || loreMatch || {});
+  const unwrappedBase = unwrapDebugProfile(contactMatch || loreMatch || {});
   const unwrappedScene = sceneNpc ? unwrapDebugProfile(sceneNpc) : null;
 
   const baseBasic = unwrappedBase.basic_info || {};

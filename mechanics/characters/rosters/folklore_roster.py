@@ -136,9 +136,6 @@ def _derive_folklore_age_group(
 
 def build_villager_basic_info_dict(spec: Dict[str, Any], is_befriended: bool = False) -> Dict[str, Any]:
     """Constructs the canonical `basic_info` payload shared by stage previews and DB hydration."""
-    v_key = str(spec.get("folklore_village") or "").strip().lower()
-    ghoul_met_relay = v_key == "ghoul"
-    relay_ok = bool(is_befriended or ghoul_met_relay)
     age_grp = _derive_folklore_age_group(spec, social_role_type="folklore_villager")
     return {
         "role": spec["role"],
@@ -171,11 +168,11 @@ def build_villager_basic_info_dict(spec: Dict[str, Any], is_befriended: bool = F
         "merchant_type": spec.get("merchant_type", ""),
         "description": spec.get("personality_summary", ""),
         "met_in_person": True,
-        "contact_added": relay_ok,
-        "is_contact": relay_ok,
-        "has_contact_info": relay_ok,
-        "unlocked_via_friendship": bool(is_befriended),
-        "spirit_relay_unlocked": relay_ok,
+        "contact_added": False,
+        "is_contact": False,
+        "has_contact_info": False,
+        "unlocked_via_friendship": False,
+        "spirit_relay_unlocked": False,
     }
 
 
@@ -1059,10 +1056,10 @@ def build_crossroads_basic_info_dict(spec: Dict[str, Any], is_befriended: bool =
         "merchant_type": spec.get("merchant_type", ""),
         "description": spec.get("personality_summary", ""),
         "met_in_person": True,
-        "contact_added": is_befriended,
-        "is_contact": is_befriended,
-        "unlocked_via_friendship": is_befriended,
-        "spirit_relay_unlocked": is_befriended,
+        "contact_added": False,
+        "is_contact": False,
+        "unlocked_via_friendship": False,
+        "spirit_relay_unlocked": False,
     }
 
 

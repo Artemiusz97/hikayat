@@ -6,6 +6,7 @@ import re
 from typing import Any, Dict, Iterable, List, Mapping, Sequence, Tuple
 
 from content.data_paths import load_seasonal_mechanics_catalog
+from mechanics.items.envelope import ENVELOPE_PREFIXES, extract_item_envelope
 
 from .constants import (
     DEFAULT_SEASONAL_INTENSITY,
@@ -15,23 +16,12 @@ from .constants import (
 )
 from .seasonal_modifiers import sanitize_seasonal_prose
 
-_ITEM_PREFIXES: Tuple[str, ...] = ("[ITEM_JSON]", "[GEAR_JSON]", "[CONSUMABLE_JSON]")
-
 
 def _parse_item_meta_safe(item: Mapping[str, Any]) -> Dict[str, Any]:
-    raw_meta = item.get("metadata")
-    if isinstance(raw_meta, Mapping):
-        return dict(raw_meta)
-    eff = str(item.get("effect") or "").strip()
-    for prefix in _ITEM_PREFIXES:
-        if eff.startswith(prefix):
-            try:
-                loaded = json.loads(eff[len(prefix) :])
-                if isinstance(loaded, dict):
-                    return loaded
-            except (ValueError, TypeError):
-                return {}
-    return {}
+    return extract_item_envelope(
+        item,
+        prefixes=("[ITEM_JSON]", "[GEAR_JSON]", "[CONSUMABLE_JSON]"),
+    )
 
 
 def _extract_tags_and_text(item: Mapping[str, Any]) -> Tuple[set[str], str]:
@@ -68,7 +58,7 @@ def _extract_tags_and_text(item: Mapping[str, Any]) -> Tuple[set[str], str]:
         tags.add("festival_accessory")
 
     eff_text = str(item.get("effect") or "")
-    for prefix in _ITEM_PREFIXES:
+    for prefix in ENVELOPE_PREFIXES:
         if eff_text.startswith(prefix):
             eff_text = ""
             break
@@ -76,6 +66,7 @@ def _extract_tags_and_text(item: Mapping[str, Any]) -> Tuple[set[str], str]:
         str(part or "")
         for part in (
             item.get("name"),
+            item.get("item_name"),
             item.get("description"),
             eff_text,
             meta.get("name"),
@@ -263,6 +254,39 @@ def _resolve_species_thermal_profile(species: str, *, is_furry: bool = False) ->
     return profile
 
 
+def _is_heavy_combat_armor(eq_item: Mapping[str, Any]) -> bool:
+    """Return True when an equipped Armor item represents heavy non-festival combat armor."""
+    meta = _parse_item_meta_safe(eq_item)
+    slot_low = str(eq_item.get("slot") or meta.get("slot") or "").strip().lower()
+    itype_low = str(eq_item.get("item_type") or meta.get("item_type") or "").strip().lower()
+    if slot_low != "armor" and itype_low != "armor":
+        return False
+    tags, _ = _extract_tags_and_text(eq_item)
+    if tags & {"festival_armor", "festival_outfit", "festival_attire"} or bool(
+        eq_item.get("festival_limited") or meta.get("festival_limited")
+    ):
+        return False
+    armor_cls = str(meta.get("armor_class") or eq_item.get("armor_class") or "").strip().lower()
+    if armor_cls == "heavy" or bool(tags & {"heavy", "power_armor"}):
+        return True
+    if armor_cls in ("light", "medium"):
+        return False
+    try:
+        base_dt = int(meta.get("base_dt") or meta.get("dt") or eq_item.get("base_dt") or 0)
+    except (TypeError, ValueError):
+        base_dt = 0
+    return base_dt >= 8
+
+
+def _is_top_or_bottom_clothing(eq_item: Mapping[str, Any]) -> bool:
+    meta = _parse_item_meta_safe(eq_item)
+    slot_low = str(eq_item.get("slot") or meta.get("slot") or "").strip().lower()
+    itype_low = str(eq_item.get("item_type") or meta.get("item_type") or "").strip().lower()
+    if slot_low == "armor" or itype_low == "armor":
+        return False
+    return slot_low in ("top", "bottom") or itype_low in ("clothing", "lingerie")
+
+
 def inspect_actor_weather_readiness(
     equipped_items: Any,
     inventory_items: Sequence[Any] | Iterable[Any] = (),
@@ -281,32 +305,80 @@ def inspect_actor_weather_readiness(
     equipped_pool = _normalize_item_entries(equipped_items)
     inv_pool = _normalize_item_entries(list(inventory_items or ()))
 
-    # Respect physical_state garment descriptions when still worn (not removed/none).
+    # Respect physical_state garment descriptions & synced wardrobe tags when worn (not removed/none).
     if isinstance(physical_state, Mapping):
+        wmeta = physical_state.get("wardrobe_meta") or physical_state.get("wardrobe_meta_json") or {}
+        if isinstance(wmeta, str) and wmeta.strip().startswith("{"):
+            try:
+                wmeta = json.loads(wmeta)
+            except (ValueError, TypeError):
+                wmeta = {}
+        eq_tag_map = (wmeta.get("equipped_garment_tags") or {}) if isinstance(wmeta, Mapping) else {}
+        if not isinstance(eq_tag_map, Mapping):
+            eq_tag_map = {}
+
         garments = physical_state.get("garments") or physical_state.get("layers")
+        added_garment_slots: set[str] = set()
         if isinstance(garments, Mapping):
             for slot_k, g_val in garments.items():
+                slot_s = str(slot_k).strip()
+                extra_t = list(eq_tag_map.get(slot_s.lower()) or ())
                 if isinstance(g_val, Mapping):
                     st = str(g_val.get("state") or "worn").strip().lower()
-                    if st not in ("removed", "none") and (g_val.get("name") or g_val.get("description")):
+                    g_name = str(g_val.get("name") or g_val.get("item_name") or "").strip()
+                    g_desc = str(g_val.get("description") or "").strip()
+                    if st not in ("removed", "none") and (g_name or g_desc):
+                        merged_tags = list(g_val.get("tags") or ()) + extra_t
                         equipped_pool.append({
-                            "slot": str(slot_k),
-                            "name": g_val.get("name") or "",
-                            "description": g_val.get("description") or "",
-                            "tags": g_val.get("tags") or [],
+                            "slot": slot_s,
+                            "name": g_name,
+                            "item_name": g_name,
+                            "description": g_desc,
+                            "tags": merged_tags,
                         })
+                        added_garment_slots.add(slot_s.lower())
                 elif isinstance(g_val, str) and g_val.strip():
-                    equipped_pool.append({"slot": str(slot_k), "name": g_val.strip()})
+                    equipped_pool.append({"slot": slot_s, "name": g_val.strip(), "tags": extra_t})
+                    added_garment_slots.add(slot_s.lower())
         elif isinstance(garments, Sequence) and not isinstance(garments, (str, bytes)):
             for g_val in garments:
                 if isinstance(g_val, Mapping):
                     st = str(g_val.get("state") or "worn").strip().lower()
-                    if st not in ("removed", "none"):
-                        equipped_pool.append(dict(g_val))
+                    g_name = str(g_val.get("name") or g_val.get("item_name") or "").strip()
+                    g_desc = str(g_val.get("description") or "").strip()
+                    slot_s = str(g_val.get("slot") or "").strip()
+                    if st not in ("removed", "none") and (g_name or g_desc or g_val.get("tags")):
+                        extra_t = list(eq_tag_map.get(slot_s.lower()) or ())
+                        entry = dict(g_val)
+                        if g_name and not entry.get("name"):
+                            entry["name"] = g_name
+                        if extra_t:
+                            entry["tags"] = list(entry.get("tags") or ()) + extra_t
+                        equipped_pool.append(entry)
+                        if slot_s:
+                            added_garment_slots.add(slot_s.lower())
+
+        clothing_map = physical_state.get("clothing")
+        if isinstance(clothing_map, Mapping):
+            for slot_k, c_val in clothing_map.items():
+                slot_low_k = str(slot_k).strip().lower()
+                if slot_low_k in added_garment_slots:
+                    continue
+                if isinstance(c_val, str) and c_val.strip():
+                    c_low = c_val.strip().lower()
+                    if c_low not in ("none", "removed", "n/a") and not c_low.startswith("removed"):
+                        extra_t = list(eq_tag_map.get(slot_low_k) or ())
+                        equipped_pool.append({"slot": str(slot_k), "name": c_val.strip(), "tags": extra_t})
 
     for inv_item in inv_pool:
         if bool(inv_item.get("equipped")):
             equipped_pool.append(inv_item)
+
+    wearing_heavy_armor = any(
+        _is_heavy_combat_armor(eq_item)
+        for eq_item in equipped_pool
+        if not ("equipped" in eq_item and not bool(eq_item.get("equipped")))
+    )
 
     flags: Dict[str, bool] = {
         "winter_insulated": False,
@@ -368,6 +440,8 @@ def inspect_actor_weather_readiness(
             ("festival_outfit", "raw_festival_outfit", "has_festival_outfit"),
             ("festival_accessory", "raw_festival_accessory", "has_festival_accessory"),
         ):
+            if wearing_heavy_armor and _is_top_or_bottom_clothing(eq_item):
+                continue
             if _matches_category(tags, text_blob, matchers.get(cat_key)):
                 flags[raw_key] = True
                 if (not has_scope_filter) or _item_matches_festival_scope(tags, text_blob, fests_list, eff_season):

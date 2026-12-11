@@ -322,7 +322,7 @@ async def generate_bounty_board(
                     "reward_gold": 30,
                     "reward_item": "Study Highlighter",
                     "waypoints": [
-                        {"stage_index": 1, "stage_label": "Pick up notes from homeroom desk", "target_location": loc, "completion_trigger": "arrival"}
+                        {"stage_index": 1, "stage_label": "Pick up notes from homeroom desk", "target_location": loc, "completion_trigger": "action"}
                     ]
                 },
                 {
@@ -333,7 +333,7 @@ async def generate_bounty_board(
                     "reward_gold": 25,
                     "reward_item": "Matcha Snack Box",
                     "waypoints": [
-                        {"stage_index": 1, "stage_label": "Secure order at the dining pavilion", "target_location": loc, "completion_trigger": "arrival"}
+                        {"stage_index": 1, "stage_label": "Secure order at the dining pavilion", "target_location": loc, "completion_trigger": "action"}
                     ]
                 },
                 {
@@ -365,7 +365,7 @@ async def generate_bounty_board(
                     "reward_gold": 35,
                     "reward_item": "Courier Canteen",
                     "waypoints": [
-                        {"stage_index": 1, "stage_label": "Deliver package safely", "target_location": loc, "completion_trigger": "arrival"}
+                        {"stage_index": 1, "stage_label": "Deliver package safely", "target_location": loc, "completion_trigger": "action"}
                     ]
                 },
                 {
@@ -387,7 +387,7 @@ async def generate_bounty_board(
                     "reward_gold": 45,
                     "reward_item": "",
                     "waypoints": [
-                        {"stage_index": 1, "stage_label": "Deposit slate into container", "target_location": loc, "completion_trigger": "arrival"}
+                        {"stage_index": 1, "stage_label": "Deposit slate into container", "target_location": loc, "completion_trigger": "action"}
                     ]
                 }
             ]
@@ -602,7 +602,7 @@ def _build_school_club_fallback_bounties(
                 "reward_gold": 40,
                 "reward_item": "Wrapped Knuckle Tape",
                 "faction_rep_reward": 12,
-                "waypoints": [{"stage_index": 1, "stage_label": f"Check turf boundary at {c_short}", "target_location": campus_tgt, "completion_trigger": "arrival"}],
+                "waypoints": [{"stage_index": 1, "stage_label": f"Check turf boundary at {c_short}", "target_location": campus_tgt, "completion_trigger": "action"}],
             },
             {
                 "quest_type": "Supply Stash Run",
@@ -614,7 +614,7 @@ def _build_school_club_fallback_bounties(
                 "reward_gold": 35,
                 "reward_item": "Black Coffee Pack",
                 "faction_rep_reward": 10,
-                "waypoints": [{"stage_index": 1, "stage_label": f"Pick up supplies near {t_short}", "target_location": town_tgt, "completion_trigger": "arrival"}],
+                "waypoints": [{"stage_index": 1, "stage_label": f"Pick up supplies near {t_short}", "target_location": town_tgt, "completion_trigger": "action"}],
             },
             {
                 "quest_type": "Rumor Watch",
@@ -641,7 +641,7 @@ def _build_school_club_fallback_bounties(
                 "reward_gold": 45,
                 "reward_item": "Velvet Silk Ribbon",
                 "faction_rep_reward": 12,
-                "waypoints": [{"stage_index": 1, "stage_label": f"Retrieve sealed parcel near {t_short}", "target_location": town_tgt, "completion_trigger": "arrival"}],
+                "waypoints": [{"stage_index": 1, "stage_label": f"Retrieve sealed parcel near {t_short}", "target_location": town_tgt, "completion_trigger": "action"}],
             },
             {
                 "quest_type": "Private Invitation",
@@ -653,7 +653,7 @@ def _build_school_club_fallback_bounties(
                 "reward_gold": 50,
                 "reward_item": "Wax Seal Stamp",
                 "faction_rep_reward": 14,
-                "waypoints": [{"stage_index": 1, "stage_label": f"Hand off invitation near {c_short}", "target_location": campus_tgt, "completion_trigger": "arrival"}],
+                "waypoints": [{"stage_index": 1, "stage_label": f"Hand off invitation near {c_short}", "target_location": campus_tgt, "completion_trigger": "action"}],
             },
             {
                 "quest_type": "Secret Favor",
@@ -680,7 +680,7 @@ def _build_school_club_fallback_bounties(
                 "reward_gold": 35,
                 "reward_item": "Stamped Council Seal",
                 "faction_rep_reward": 10,
-                "waypoints": [{"stage_index": 1, "stage_label": f"Collect forms near {c_short}", "target_location": campus_tgt, "completion_trigger": "arrival"}],
+                "waypoints": [{"stage_index": 1, "stage_label": f"Collect forms near {c_short}", "target_location": campus_tgt, "completion_trigger": "action"}],
             },
             {
                 "quest_type": "Campus Outreach",
@@ -692,7 +692,7 @@ def _build_school_club_fallback_bounties(
                 "reward_gold": 40,
                 "reward_item": "Archival Stationery Set",
                 "faction_rep_reward": 12,
-                "waypoints": [{"stage_index": 1, "stage_label": f"Pick up stationery at {t_short}", "target_location": town_tgt, "completion_trigger": "arrival"}],
+                "waypoints": [{"stage_index": 1, "stage_label": f"Pick up stationery at {t_short}", "target_location": town_tgt, "completion_trigger": "action"}],
             },
             {
                 "quest_type": "Disciplinary Mediation",
@@ -731,7 +731,7 @@ def _build_school_club_fallback_bounties(
                 "reward_gold": 35,
                 "reward_item": "Antique Brass Charm",
                 "faction_rep_reward": 10,
-                "waypoints": [{"stage_index": 1, "stage_label": f"Recover almanac near {t_short}", "target_location": town_tgt, "completion_trigger": "arrival"}],
+                "waypoints": [{"stage_index": 1, "stage_label": f"Recover almanac near {t_short}", "target_location": town_tgt, "completion_trigger": "action"}],
             },
         ]
         if is_anom:
@@ -775,7 +775,7 @@ def _build_school_club_fallback_bounties(
                 "reward_gold": 35,
                 "reward_item": "Club Activity Pass",
                 "faction_rep_reward": 10,
-                "waypoints": [{"stage_index": 1, "stage_label": f"Deliver schedules at {c_short}", "target_location": campus_tgt, "completion_trigger": "arrival"}],
+                "waypoints": [{"stage_index": 1, "stage_label": f"Deliver schedules at {c_short}", "target_location": campus_tgt, "completion_trigger": "action"}],
             },
             {
                 "quest_type": "Supply Courier",
@@ -787,7 +787,7 @@ def _build_school_club_fallback_bounties(
                 "reward_gold": 35,
                 "reward_item": "Club Supply Kit",
                 "faction_rep_reward": 12,
-                "waypoints": [{"stage_index": 1, "stage_label": f"Collect gear near {t_short}", "target_location": town_tgt, "completion_trigger": "arrival"}],
+                "waypoints": [{"stage_index": 1, "stage_label": f"Collect gear near {t_short}", "target_location": town_tgt, "completion_trigger": "action"}],
             },
             {
                 "quest_type": "Member Recruitment",

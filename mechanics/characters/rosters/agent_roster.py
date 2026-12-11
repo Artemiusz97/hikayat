@@ -1137,6 +1137,7 @@ def generate_anomalous_special_agents_roster(
         infer_anomalous_faction_archetype,
     )
     from mechanics.characters.races import normalize_race
+    from mechanics.characters.rosters.population_seeder import collect_session_species_coat_counts
     from mechanics.intimacy import normalize_appearance
     from content.scenario_data import should_skew_female_npcs
 
@@ -1173,6 +1174,7 @@ def generate_anomalous_special_agents_roster(
 
     seed_base = int(session_id or 101) * 97 + 31
     used_names: set[str] = set()
+    used_coat_counts = collect_session_species_coat_counts(session_id) if session_id else {}
     roster: List[Dict[str, Any]] = []
 
     # Pre-roll 4 shared family surnames for cross-faction sibling drama
@@ -1324,7 +1326,9 @@ def generate_anomalous_special_agents_roster(
                 race=char_race,
                 scen_key=scen_key,
                 desc=bp["summary"],
+                name=full_name,
                 age_group=agent_age_group,
+                used_coat_counts=used_coat_counts,
             )
 
             roster.append({
@@ -1423,6 +1427,7 @@ def generate_student_special_agents_roster(
     )
     from mechanics.magic.spells.awakened_kits import build_awakened_kit_ids
     from mechanics.characters.races import normalize_race
+    from mechanics.characters.rosters.population_seeder import collect_session_species_coat_counts
     from mechanics.intimacy import normalize_appearance
     from content.scenario_data import should_skew_female_npcs
 
@@ -1456,6 +1461,7 @@ def generate_student_special_agents_roster(
 
     seed_base = int(session_id or 101) * 131 + 709
     seen_names: set[str] = set(used_names) if used_names else set()
+    used_coat_counts = collect_session_species_coat_counts(session_id) if session_id else {}
     student_agents: List[Dict[str, Any]] = []
 
     grade_room_names = {
@@ -1552,7 +1558,9 @@ def generate_student_special_agents_roster(
             race=char_race,
             scen_key=scen_key,
             desc=bp["summary"],
+            name=full_name,
             age_group="teen",
+            used_coat_counts=used_coat_counts,
         )
 
         student_agents.append({

@@ -523,10 +523,17 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
         f"The player took the following action(s):\n{actions_text}\n\n"
         f"The engine already resolved the outcome and these are the unchangeable facts:\n{frozen_state_text}\n\n"
     )
+    anatomy_dir = str(snapshot.get("anatomy_correction_directive") or "").strip() if isinstance(snapshot, dict) else ""
+    anatomy_directive = (
+        f"\n\n[ANATOMY CORRECTION]: {anatomy_dir} Rewrite the narration keeping every character's exact canonical species ears and tail."
+        if anatomy_dir
+        else ""
+    )
+
     closing_tail = game_engine.build_closing_reminder(session)
     user_prompt = (
         f"Context & Lore:\n{context_str}\n\n{frozen_block}"
-        f"Please generate the narration and next choices now based strictly on the frozen mechanics.{departure_directive}{child_block_directive}\n\n"
+        f"Please generate the narration and next choices now based strictly on the frozen mechanics.{departure_directive}{child_block_directive}{anatomy_directive}\n\n"
         f"{closing_tail}"
     )
 

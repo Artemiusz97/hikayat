@@ -1669,6 +1669,12 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
         except Exception as exc:
             _log.warning("Post-load quest heal failed for session %s: %s", new_session_id, exc)
         try:
+            with savepoint(conn, "sp_load_upgrade_arrival"):
+                from ..core.migrations_backfills import _migrate_upgrade_legacy_arrival_triggers_v70
+                _migrate_upgrade_legacy_arrival_triggers_v70(conn, session_id=new_session_id)
+        except Exception as exc:
+            _log.warning("Post-load legacy arrival upgrade failed for session %s: %s", new_session_id, exc)
+        try:
             with savepoint(conn, "sp_load_realm_wrap"):
                 from mechanics.world.locations.realms import ensure_default_realm_wrapper
                 _loaded_scen = str((sess_dict or {}).get("scenario") or (dict(row).get("scenario") if row else "") or "fantasy")

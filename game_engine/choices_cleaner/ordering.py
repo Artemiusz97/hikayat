@@ -154,6 +154,7 @@ def _scale_open_exploration_choices(merged_choices: list[dict], eff_npcs: list) 
             or ch.get("_python_verified_quest")
             or ch.get("_quest_dialogue_handoff")
             or ch.get("_npc_speak_choice")
+            or ch.get("_companion_speak_choice")
         ):
             return True
         t_npc_low = str(ch.get("target_npc") or "").strip().lower()

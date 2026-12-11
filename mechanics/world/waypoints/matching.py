@@ -1136,9 +1136,23 @@ def get_matching_clue_sources_for_location(
     return result
 
 
+def normalize_waypoint_trigger(
+    trigger: Optional[str],
+    *,
+    target_npc: str = "",
+    is_final_stage: bool = False,
+) -> str:
+    """Normalizes empty or legacy 'arrival' waypoint triggers into interactive in-location triggers."""
+    trig = str(trigger or "").strip().lower()
+    if not trig or trig == "arrival":
+        if str(target_npc or "").strip() and (is_final_stage or True):
+            return "talk_to_npc"
+        return "action"
+    return trig
+
+
 def try_advance_on_arrival(session_id: int, quest_id: str, sub_obj_id: Optional[int], current_location: str) -> Optional[dict]:
-    """Called every turn. Advances 'arrival' trigger stages when player reaches target,
-    reaches the target NPC's live scheduled location, or encounters the NPC in the scene."""
+    """Engages Story Stage 1 Threat Clock on arrival; arrival alone never auto-completes quest/bounty stages."""
     waypoint = db.get_active_waypoint(session_id, quest_id, sub_obj_id)
     if not waypoint:
         return None
@@ -1155,104 +1169,7 @@ def try_advance_on_arrival(session_id: int, quest_id: str, sub_obj_id: Optional[
                 mark_chapter_clock_engaged(session_id, quest_id)
             except Exception:
                 pass
-    if waypoint.get("completion_trigger") != "arrival":
-        return None
-    # Spatial Graph & Hierarchy Matching
-    session = db.get_session_meta(session_id)
-    curr_min = session.get("current_minute", 480) if session else 480
-    from mechanics.narrative.quests.blueprints import evaluate_waypoint_time_window
-    from mechanics.system.time_engine import resolve_session_season_key
-
-    _wp_season = resolve_session_season_key(dict(session) if isinstance(session, dict) else None)
-    time_eval = evaluate_waypoint_time_window(curr_min, waypoint.get("valid_time_phases"), season=_wp_season)
-    if not time_eval.get("is_valid", True):
-        return None
-
-    curr_node = session.get("current_node_id") if session else None
-    target_node = waypoint.get("target_node_id")
-    target_loc = resolve_effective_waypoint_location(session_id, waypoint)
-    static_target_loc = waypoint.get("static_target_location") or waypoint.get("target_location", "")
-    target_npc = resolve_waypoint_target_npc(session_id, waypoint) or waypoint.get("target_npc", "")
-
-    if not target_node and target_loc:
-        try:
-            target_node = db.resolve_node_id_from_location(session_id, target_loc)
-        except Exception:
-            target_node = None
-
-    matched = False
-    if curr_node and target_node:
-        matched = (
-            curr_node == target_node
-            or db.is_descendant_of(session_id, curr_node, target_node)
-            or db.is_descendant_of(session_id, target_node, curr_node)
-        )
-    if not matched and target_loc:
-        matched = check_location_matches_waypoint(current_location, target_loc)
-    if not matched and static_target_loc:
-        matched = check_location_matches_waypoint(current_location, static_target_loc)
-    if not matched and target_npc and can_waypoint_match_via_npc_presence(target_npc, waypoint=waypoint) and is_waypoint_npc_present_in_scene(session_id, target_npc):
-        matched = True
-    elif not matched and not curr_node and not target_loc and not target_npc:
-        matched = True
-
-    # Spared deception guaranteed turn-in arrival check
-    if not matched:
-        quest = db.get_quest_by_id(session_id, quest_id)
-        if quest and quest.get("resolution_approach") == "spared_deception":
-            c_npc = quest.get("client_npc", "")
-            c_loc = quest.get("client_location", "")
-            if (c_loc and check_location_matches_waypoint(current_location, c_loc)) or (
-                c_npc and is_waypoint_npc_present_in_scene(session_id, c_npc)
-            ):
-                matched = True
-
-    if not matched:
-        # Check if the player traveled directly to the immediately following stage's location,
-        # bypassing an 'arrival'-only scouting waypoint.
-        all_wps = db.get_quest_waypoints(session_id, quest_id, sub_obj_id) or []
-        next_stage = next(
-            (w for w in all_wps if w.get("stage_index") == waypoint.get("stage_index", 1) + 1 and w.get("status") == "locked"),
-            None
-        )
-        if not next_stage:
-            return None
-        next_target_node = next_stage.get("target_node_id")
-        next_target_loc = next_stage.get("target_location", "")
-        if not next_target_node and next_target_loc:
-            try:
-                next_target_node = db.resolve_node_id_from_location(session_id, next_target_loc)
-            except Exception:
-                next_target_node = None
-        next_matched = False
-        if curr_node and next_target_node:
-            next_matched = db.is_descendant_of(session_id, curr_node, next_target_node) or db.is_descendant_of(session_id, next_target_node, curr_node)
-        elif next_target_loc:
-            next_matched = check_location_matches_waypoint(current_location, next_target_loc)
-        if not next_matched:
-            return None
-
-    next_wp = db.advance_waypoint(session_id, quest_id, waypoint["stage_index"], sub_obj_id)
-    stage_complete = next_wp is None
-
-    notice = {
-        "quest_id": quest_id,
-        "sub_obj_id": sub_obj_id,
-        "stage_completed": waypoint["stage_index"],
-        "stage_label": waypoint.get("stage_label", ""),
-        "next_waypoint": dict(next_wp) if next_wp else None,
-        "all_stages_complete": stage_complete,
-        "trigger": "arrival",
-    }
-
-    if stage_complete:
-        if sub_obj_id is not None:
-            db.mark_sub_objective_completed_in_quest(session_id, quest_id, sub_obj_id)
-            notice["sub_obj_completed"] = True
-        else:
-            notice["quest_completed"] = True
-
-    return notice
+    return None
 
 
 def _extract_keyword_stems(words: list[str] | set[str]) -> set[str]:
@@ -1383,7 +1300,7 @@ def does_action_target_waypoint(
     _act_ctype = str(action_contract_type or "").strip().lower()
     if _act_int in ("movement", "travel", "fast_travel", "move") or _act_ctype == "travel":
         return None
-    if action_text and str(waypoint.get("completion_trigger") or "").lower() != "arrival":
+    if action_text:
         from mechanics.narrative.scene.intent import is_travel_action
         if is_travel_action(action_text):
             return None
@@ -1392,7 +1309,11 @@ def does_action_target_waypoint(
         and str(quest_id).startswith(("MNR-", "RMR-"))
         and (str(action_quest_id) == str(quest_id))
     )
-    if waypoint.get("completion_trigger") not in ("skill_check", "inspect_prop", "talk_to_npc", "resource_progress", "defeat_target", "action", "key_clue"):
+    eff_trigger = normalize_waypoint_trigger(
+        waypoint.get("completion_trigger"),
+        target_npc=str(waypoint.get("target_npc") or ""),
+    )
+    if eff_trigger not in ("skill_check", "inspect_prop", "talk_to_npc", "resource_progress", "defeat_target", "action", "key_clue"):
         if not is_rumor_inq_act:
             return None
 

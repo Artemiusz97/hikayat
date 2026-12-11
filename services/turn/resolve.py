@@ -329,6 +329,7 @@ def _commit_scene_in_active_uow(
                 current_npcs=effective_npcs,
                 session_id=session_id,
                 departed_npcs=_departed_arg,
+                session=sess_dict,
             )
             or []
         )
@@ -791,6 +792,9 @@ async def _resolve_action_inner(
                 "calendar_state": copy.deepcopy(
                     sess_obj.get("calendar_state") if isinstance(sess_obj.get("calendar_state"), dict) else {}
                 ),
+                "merchant": copy.deepcopy(
+                    sess_obj.get("merchant") if isinstance(sess_obj.get("merchant"), dict) else {}
+                ),
                 "in_boss_combat": bool(pt_in_boss_pre),
                 "active_realm_id": str(sess_obj.get("active_realm_id") or "").strip(),
                 "autosave_periodic": bool(autosave_periodic),
@@ -881,14 +885,30 @@ async def _resolve_action_inner(
                 from mechanics.phone import scenario_has_smartphone as _snap_has_phone
 
                 if _snap_has_phone(str(sess_obj.get("scenario") or "")):
+                    _snap_day = max(1, int(sess_obj.get("current_day") or 1))
                     with db.get_conn() as _pm_conn:
                         _pm_row = _pm_conn.execute(
                             "SELECT COALESCE(MAX(id), 0) AS max_id FROM phone_messages WHERE session_id = ?",
                             (int(session_id),),
                         ).fetchone()
                         snap_obj["pre_turn"]["pre_phone_msg_max_id"] = int(_pm_row["max_id"] or 0) if _pm_row else 0
+                        _pg_row = _pm_conn.execute(
+                            "SELECT COALESCE(MAX(id), 0) AS max_id FROM phone_gossip_feed WHERE session_id = ?",
+                            (int(session_id),),
+                        ).fetchone()
+                        snap_obj["pre_turn"]["pre_phone_gossip_max_id"] = int(_pg_row["max_id"] or 0) if _pg_row else 0
+                        _pd_rows = _pm_conn.execute(
+                            """SELECT npc_id, current_day, intent, attempt_count, success_count,
+                                      over_limit_count, last_outcome, metadata_json, updated_at
+                               FROM phone_daily_interactions
+                               WHERE session_id = ? AND current_day = ?""",
+                            (int(session_id), _snap_day),
+                        ).fetchall()
+                        snap_obj["pre_turn"]["pre_phone_daily_rows"] = [dict(r) for r in (_pd_rows or [])]
                 else:
                     snap_obj["pre_turn"]["pre_phone_msg_max_id"] = 0
+                    snap_obj["pre_turn"]["pre_phone_gossip_max_id"] = 0
+                    snap_obj["pre_turn"]["pre_phone_daily_rows"] = []
             except Exception:
                 pass
         db.set_turn_snapshot(session_id, snap_obj)
@@ -1069,13 +1089,35 @@ async def _resolve_action_inner(
                     snap_obj_local["pre_turn"]["active_realm_id"] = _resolve_session_realm_id_safe(session_id, sess_local)
                 if isinstance(snap_obj_local.get("pre_turn"), dict) and session_id:
                     try:
-                        _pm_row_l = uow_conn.execute(
-                            "SELECT COALESCE(MAX(id), 0) AS max_id FROM phone_messages WHERE session_id = ?",
-                            (int(session_id),),
-                        ).fetchone()
-                        snap_obj_local["pre_turn"]["pre_phone_msg_max_id"] = (
-                            int(_pm_row_l["max_id"] or 0) if _pm_row_l else 0
-                        )
+                        from mechanics.phone import scenario_has_smartphone as _snap_has_phone_l
+                        if _snap_has_phone_l(str(sess_local.get("scenario") or "")):
+                            _snap_day_l = max(1, int(sess_local.get("current_day") or 1))
+                            _pm_row_l = uow_conn.execute(
+                                "SELECT COALESCE(MAX(id), 0) AS max_id FROM phone_messages WHERE session_id = ?",
+                                (int(session_id),),
+                            ).fetchone()
+                            snap_obj_local["pre_turn"]["pre_phone_msg_max_id"] = (
+                                int(_pm_row_l["max_id"] or 0) if _pm_row_l else 0
+                            )
+                            _pg_row_l = uow_conn.execute(
+                                "SELECT COALESCE(MAX(id), 0) AS max_id FROM phone_gossip_feed WHERE session_id = ?",
+                                (int(session_id),),
+                            ).fetchone()
+                            snap_obj_local["pre_turn"]["pre_phone_gossip_max_id"] = (
+                                int(_pg_row_l["max_id"] or 0) if _pg_row_l else 0
+                            )
+                            _pd_rows_l = uow_conn.execute(
+                                """SELECT npc_id, current_day, intent, attempt_count, success_count,
+                                          over_limit_count, last_outcome, metadata_json, updated_at
+                                   FROM phone_daily_interactions
+                                   WHERE session_id = ? AND current_day = ?""",
+                                (int(session_id), _snap_day_l),
+                            ).fetchall()
+                            snap_obj_local["pre_turn"]["pre_phone_daily_rows"] = [dict(r) for r in (_pd_rows_l or [])]
+                        else:
+                            snap_obj_local["pre_turn"]["pre_phone_msg_max_id"] = 0
+                            snap_obj_local["pre_turn"]["pre_phone_gossip_max_id"] = 0
+                            snap_obj_local["pre_turn"]["pre_phone_daily_rows"] = []
                     except Exception:
                         pass
                 db.set_turn_snapshot(session_id, snap_obj_local)
@@ -1227,6 +1269,8 @@ async def _resolve_action_inner(
                 session["season_length"] = int(snapshot["pre_turn"]["season_length"])
             if isinstance(snapshot["pre_turn"].get("calendar_state"), dict):
                 session["calendar_state"] = copy.deepcopy(snapshot["pre_turn"]["calendar_state"])
+            if isinstance(snapshot["pre_turn"].get("merchant"), dict):
+                session["merchant"] = copy.deepcopy(snapshot["pre_turn"]["merchant"])
             # Transient etiquette / forced-exit state staged by pre_turn must not survive a failed turn.
             session.pop("_etiquette_breach_turn", None)
             session.pop("_pre_turn_social_res", None)
@@ -1260,6 +1304,7 @@ async def _resolve_action_inner(
             "current_minute": int(480 if snapshot["pre_turn"].get("current_minute") is None else snapshot["pre_turn"].get("current_minute")),
             "season_length": int(snapshot["pre_turn"].get("season_length") or 14),
             "calendar_state": copy.deepcopy(snapshot["pre_turn"].get("calendar_state") or {}),
+            "merchant_json": json.dumps(snapshot["pre_turn"].get("merchant") or {}, default=str),
             "history_json": json.dumps(pre_turn_history_snapshot, default=str),
             "current_location": snapshot["pre_turn"].get("location", ""),
             "current_node_id": snapshot["pre_turn"].get("current_node_id", ""),
@@ -2032,6 +2077,7 @@ async def _resolve_action_inner(
 
         history_entry = {
             "type": "action",
+            "turn_number": target_turn,
             "character_name": char_name,
             "label": label,
             "tier": check.tier if hasattr(check, "tier") else action.get("tier", "action"),
@@ -2274,6 +2320,11 @@ async def _resolve_action_inner(
         except Exception as _prune_err:
             log.warning("Turn snapshot prune failed for session %s: %s", session_id, _prune_err)
 
+        try:
+            db.save_turn_outcome_log(session_id, target_turn, history_entry)
+        except Exception as _outcome_log_err:
+            log.warning("save_turn_outcome_log failed for session %s turn %s: %s", session_id, target_turn, _outcome_log_err)
+
         committed_scene_local: Optional[Tuple[str, str, List[Dict[str, Any]], bool, List[Any], Any]] = None
         _fin_scene_fn = _get_turn_service()._finalize_and_save_scene
         _fin_is_default = (
@@ -2515,6 +2566,73 @@ async def _resolve_action_inner(
                 await adb(db.set_turn_snapshot, session_id, snapshot)
                 outcome["fallback_reason"] = "empty_prose"
 
+    if (
+        committed_scene is not None
+        and isinstance(outcome, dict)
+        and not outcome.get("_is_fallback_narrative")
+        and not outcome.get("_anatomy_retry_done")
+        and snapshot.get("status") == "completed"
+    ):
+        _prose_for_anat = "\n".join(
+            str(outcome.get(k) or "")
+            for k in ("outcome_narrative", "next_narrative", "narrative")
+        )
+        _npcs_for_anat = (
+            outcome.get("npcs_present")
+            or (fresh_session.get("current_npcs") if isinstance(fresh_session, dict) else None)
+            or []
+        )
+        _party_npcs_for_anat = (
+            fresh_session.get("party_npcs")
+            if isinstance(fresh_session, dict) and isinstance(fresh_session.get("party_npcs"), list)
+            else []
+        )
+        _anat_violations = game_engine.detect_beastfolk_anatomy_mismatch(
+            _prose_for_anat,
+            list(_npcs_for_anat) + list(_party_npcs_for_anat),
+            party=party,
+        )
+        if _anat_violations:
+            log.info(
+                "Triggering bounded beastfolk anatomy retry for session %s: %s",
+                session_id,
+                "; ".join(_anat_violations),
+            )
+            try:
+                snapshot["anatomy_correction_directive"] = " ".join(_anat_violations)
+                await adb(db.set_turn_snapshot, session_id, snapshot)
+                recovered_response = await _get_turn_service().retry_narration(
+                    session_id,
+                    user_id,
+                    stream_callback=stream_callback,
+                    autosave_periodic=bool(autosave_periodic),
+                )
+                if isinstance(recovered_response.outcome, dict):
+                    recovered_response.outcome["_anatomy_retry_done"] = True
+                recovered_hist = list((recovered_response.session or {}).get("history") or new_hist)
+                await _run_finalize_memory_after_prose(recovered_hist, recovered_response.outcome)
+                refreshed_sess = await adb(db.get_session, session_id)
+                if isinstance(refreshed_sess, dict):
+                    refreshed_sess["world_pulse"] = await adb(_build_wp_payload, session_id)
+                    try:
+                        if is_anomalous_realty_scenario(str(refreshed_sess.get("scenario") or "")):
+                            refreshed_sess["realty"] = await adb(build_realty_payload, session_id, user_id)
+                    except Exception:
+                        pass
+                    recovered_response.session = refreshed_sess
+                recovered_response.actions = actions
+                recovered_response.items_gained_by_user = items_gained
+                recovered_response.xp_gained = xp_gained
+                recovered_response.levels_gained = levels_gained
+                recovered_response.xp_by_user = xp_by_user
+                recovered_response.levels_by_user = levels_by_user
+                recovered_response.season_arrival_toast = _season_toast_holder[0]
+                return recovered_response
+            except (NameError, UnboundLocalError, ImportError, asyncio.CancelledError):
+                raise
+            except Exception as _anat_err:
+                log.warning("Bounded anatomy correction retry failed (keeping committed turn): %s", _anat_err)
+
     if committed_scene is not None:
         scene_title, next_narrative, cleaned_choices, _healed_exit_fin, _pre_labels_fin, _eff_partner_log = committed_scene
         if _healed_exit_fin:
@@ -2646,6 +2764,8 @@ async def retry_narration(
 
     # Narration pass (cast_events on retry output are strictly ignored per D13)
     new_outcome = await run_narration_pass(session, snapshot, attempt=attempt, stream_callback=stream_callback)
+    if isinstance(snapshot, dict):
+        snapshot.pop("anatomy_correction_directive", None)
     if isinstance(new_outcome, dict):
         new_outcome.pop("cast_events", None)
 
@@ -2709,6 +2829,18 @@ async def retry_narration(
                             db.resync_latest_digest_turn(session_id, raw_hist)
                     except Exception as _resync_err:
                         log.warning("resync_latest_digest_turn during retry_narration failed (non-fatal): %s", _resync_err)
+                    try:
+                        with db.savepoint(uow_conn, "sp_retry_resync_outcome_log"):
+                            latest_turn_num = int(
+                                raw_hist[-1].get("turn_number")
+                                or snapshot.get("turn_number")
+                                or session.get("turn_count")
+                                or len(raw_hist)
+                                or 1
+                            )
+                            db.update_turn_outcome_log_narrative(session_id, latest_turn_num, raw_hist[-1])
+                    except Exception as _resync_ol_err:
+                        log.warning("update_turn_outcome_log_narrative during retry_narration failed (non-fatal): %s", _resync_ol_err)
 
                 snapshot["retry_attempts"] = attempt
                 snapshot["fallback_reason"] = None

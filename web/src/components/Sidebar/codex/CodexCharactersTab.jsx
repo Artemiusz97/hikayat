@@ -1,5 +1,6 @@
 import { Fragment, useId } from 'react';
 import {
+  Briefcase,
   ChevronDown,
   ChevronRight,
   Heart,
@@ -252,10 +253,24 @@ const CodexCharactersTab = ({
     );
 
     const isSavedContact = Boolean(npc.is_contact);
+    const recentMemories = Array.isArray(npc.recent_memories) ? npc.recent_memories.filter(Boolean) : [];
     const hasRoutine = Boolean(npc.known_routine || npc.known_schedule || npc.schedule_summary);
     const hasWardrobe = Boolean(npc.known_wardrobe || (isDebugRevealed && npc.debug_profile?.known_wardrobe));
     const hasOperational = Boolean(isInParty || isSpecialAgent || isCivilianTag);
-    const hasExpandableDetails = Boolean(hasOperational || isDebugRevealed || hasWardrobe || hasRoutine);
+    const hasPublicNotes = Boolean(
+      traits.length > 0 ||
+      preferences.length > 0 ||
+      dislikes.length > 0 ||
+      basic.description ||
+      npc.description ||
+      basic.mannerisms ||
+      npc.mannerisms ||
+      recentMemories.length > 0
+    );
+    const hasExpandableDetails = Boolean(hasOperational || isDebugRevealed || hasWardrobe || hasRoutine || hasPublicNotes);
+    const hasIntimateAnatomyReveal = Boolean(
+      isDebugRevealed || npc.revealed_flags?.intimate_revealed || appearance.intimate_revealed
+    );
 
     return (
       <div
@@ -327,9 +342,25 @@ const CodexCharactersTab = ({
                   </span>
                 )}
               </div>
-              <span className="text-[11px] text-gray-400 font-medium block truncate max-w-56">
-                {npc.public_role || basic.public_role || basic.role || basic.occupation || npc.standing || basic.standing || (basic.faction ? `${basic.faction} Member` : ((session?.scenario || '').toLowerCase().includes('school') ? 'Student' : 'Encountered'))}
-              </span>
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-gray-400 font-medium">
+                <span>
+                  {npc.public_role || basic.public_role || basic.role || basic.occupation || npc.standing || basic.standing || (basic.faction ? `${basic.faction} Member` : ((session?.scenario || '').toLowerCase().includes('school') ? 'Student' : 'Encountered'))}
+                </span>
+                {npc.workplace_label && (
+                  <>
+                    <span aria-hidden="true">•</span>
+                    <span className="inline-flex items-center gap-1 text-emerald-300/85">
+                      <Briefcase size={10} className="shrink-0" />
+                      <span>{npc.workplace_label}</span>
+                    </span>
+                  </>
+                )}
+                {isDebugRevealed && npc.origin && (
+                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-black/60 text-gray-400 border border-fantasy-border/50 font-mono">
+                    {String(npc.origin).replace(/_/g, ' ')}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 
@@ -420,7 +451,7 @@ const CodexCharactersTab = ({
               </span>
             )}
             {!isDebugRevealed && (basic.mannerisms || npc.mannerisms) && (
-              <span className="px-1.5 py-0.5 rounded bg-amber-950/30 text-amber-300/90 border border-amber-800/30 text-[10.5px] truncate max-w-full">
+              <span className="px-1.5 py-0.5 rounded bg-amber-950/30 text-amber-300/90 border border-amber-800/30 text-[10.5px]">
                 🎭 {basic.mannerisms || npc.mannerisms}
               </span>
             )}
@@ -448,7 +479,7 @@ const CodexCharactersTab = ({
                 {hairColor && <span>💇 <strong>{t('codex.hair', 'Hair:')}</strong> {formatTitle(hairColor)}</span>}
                 {coatColor && <span>✨ <strong>{t('codex.skin_coat', 'Skin/Coat:')}</strong> {formatTitle(coatColor)}</span>}
                 {!hasWardrobe && outfitStyle && <span>👔 <strong>{t('codex.outfit', 'Outfit:')}</strong> {formatTitle(outfitStyle)}</span>}
-                {isNsfwScenario && (isMale ? ((infoLevel >= 3 || isDebugRevealed) && appearance.penis_size && appearance.penis_size.toLowerCase() !== 'unknown') : appearance.breast_size) && (
+                {isNsfwScenario && (isMale ? (hasIntimateAnatomyReveal && appearance.penis_size && appearance.penis_size.toLowerCase() !== 'unknown') : appearance.breast_size) && (
                   <span className="text-pink-400/90 font-medium">
                     🔞 {isMale ? `Size: ${appearance.penis_size}` : `Bust: ${appearance.breast_size}`}
                   </span>
@@ -456,7 +487,7 @@ const CodexCharactersTab = ({
                 {isNsfwScenario && !feralRearExcluded && appearance.rear_size && (
                   <span className="text-pink-400/90 font-medium">
                     🍑 {t('contacts.rear_size_plain', 'Rear')}:{' '}
-                    {(infoLevel >= 3 || isDebugRevealed)
+                    {hasIntimateAnatomyReveal
                       ? (formatFusedRear(appearance.rear_size, appearance.rear_texture, t).label || formatTitle(appearance.rear_size))
                       : (formatFusedRear(stripRearTextureFromSizeClient(appearance.rear_size), '', t).sizeOnly || stripRearTextureFromSizeClient(appearance.rear_size))}
                   </span>
@@ -536,6 +567,73 @@ const CodexCharactersTab = ({
                   <UserMinus size={13} />
                   <span>{companionBusy === npc.name ? '...' : t('codex.dismiss', 'Dismiss')}</span>
                 </button>
+              </div>
+            )}
+
+            {!isDebugRevealed && hasPublicNotes && (
+              <div className="space-y-2.5 bg-black/35 p-2.5 rounded-lg border border-fantasy-border/40">
+                {(basic.description || appearance.summary || npc.description) && (
+                  <div className="text-gray-300 leading-relaxed">
+                    <span className="text-[10.5px] font-bold text-gray-400 uppercase tracking-wider block mb-0.5">
+                      {t('contacts.background_notes', '📖 Background & Notes')}
+                    </span>
+                    <p>{basic.description || appearance.summary || npc.description}</p>
+                  </div>
+                )}
+                {traits.length > 0 && (
+                  <div>
+                    <span className="text-[10.5px] font-bold text-gray-400 uppercase tracking-wider block mb-1">
+                      {t('contacts.known_traits', 'Known Traits')}
+                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      {traits.map((tr, idx) => (
+                        <span key={idx} className="text-[11px] px-2 py-0.5 rounded bg-black/60 text-gray-200 border border-fantasy-border">
+                          {typeof tr === 'string' ? tr : (tr.trait || tr.name)}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {preferences.length > 0 && (
+                  <div>
+                    <span className="text-[10.5px] font-bold text-gray-400 uppercase tracking-wider block mb-1">
+                      {t('contacts.likes_preferences', 'Likes & Preferences')}
+                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      {preferences.map((p, idx) => (
+                        <span key={idx} className="text-[11px] px-2 py-0.5 rounded bg-cyan-950/40 text-cyan-300 border border-cyan-800/40">
+                          {p}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {dislikes.length > 0 && (
+                  <div>
+                    <span className="text-[10.5px] font-bold text-gray-400 uppercase tracking-wider block mb-1">
+                      {t('contacts.dislikes_pet_peeves', 'Dislikes & Pet Peeves')}
+                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      {dislikes.map((d, idx) => (
+                        <span key={idx} className="text-[11px] px-2 py-0.5 rounded bg-red-950/40 text-red-300 border border-red-800/40">
+                          {d}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {recentMemories.length > 0 && (
+                  <div>
+                    <span className="text-[10.5px] font-bold text-gray-400 uppercase tracking-wider block mb-1">
+                      {t('contacts.recent_history', 'Recent Shared Interactions & History')}
+                    </span>
+                    <div className="space-y-1 text-[11px] text-gray-300">
+                      {recentMemories.map((mem, idx) => (
+                        <p key={idx}>• {typeof mem === 'string' ? mem : (mem.text || mem.summary || '')}</p>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -784,8 +882,8 @@ const CodexCharactersTab = ({
                     <IntimateDossierPanel
                       npc={npc}
                       t={t}
-                      infoLevel={npc.info_level ?? 3}
-                      isDebugRevealed={true}
+                      infoLevel={infoLevel}
+                      isDebugRevealed={isDebugRevealed}
                       renderBulletPoints={renderBulletPoints}
                       isNsfw={true}
                       compact={true}

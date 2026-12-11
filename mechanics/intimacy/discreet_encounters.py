@@ -16,6 +16,8 @@ from typing import Any, Dict, List, Optional, Tuple
 import db
 from content import namegen
 from content import scenario_data
+from mechanics.characters.rosters.origin_mode import is_child_player_profile
+from mechanics.characters.rosters.roster_tags import is_child_record
 from mechanics.social.relationships import relationship_graph as rg
 from mechanics.characters.physical_state import (
     apply_player_shower_refresh,
@@ -195,6 +197,42 @@ def _is_bold_or_uninhibited_npc(npc_or_contact: Dict[str, Any]) -> bool:
         kw in blob
         for kw in ("bold", "uninhibited", "shameless", "hedon", "flirt", "playful", "teas", "seduc", "rebel", "lewd")
     )
+
+
+def _is_child_safety_blocked(
+    session: Optional[Dict[str, Any]],
+    party: Optional[List[Any]] = None,
+    *,
+    npc: Optional[Dict[str, Any]] = None,
+    scen_key: str = "",
+) -> bool:
+    """Return True when child-player or child-NPC safety guards require suppressing NSFW intimacy."""
+    sess = session if isinstance(session, dict) else {}
+    eff_scen = str(scen_key or sess.get("scenario") or "high_school_drama")
+    if bool(sess.get("_has_child_romance_block")):
+        return True
+    if is_child_player_profile(sess):
+        return True
+    if party:
+        for entry in party:
+            cand = entry[0] if isinstance(entry, (tuple, list)) and entry else entry
+            if isinstance(cand, dict) and is_child_player_profile(sess, cand):
+                return True
+    elif isinstance(sess.get("player_character"), dict):
+        if is_child_player_profile(sess, sess["player_character"]):
+            return True
+    elif "_has_child_romance_block" not in sess and int(sess.get("id") or 0) > 0:
+        try:
+            for p_char in (db.get_session_characters(int(sess["id"])) or []):
+                if isinstance(p_char, dict) and is_child_player_profile(sess, p_char):
+                    return True
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            pass
+    if isinstance(npc, dict) and npc and is_child_record(npc, scen_key=eff_scen):
+        return True
+    return False
 
 
 # ---------------------------------------------------------------------------
@@ -541,8 +579,8 @@ def evaluate_gendered_room_hazard(
             }
         return None
 
-    # Opposite-gender entry! Check romantic partner exemption first
-    if sess_id and _has_consenting_partner_exemption(session, sess_id, target_gender, fac_id, location_str):
+    # Opposite-gender entry! Check romantic partner exemption first (never for child-blocked contexts)
+    if not _is_child_safety_blocked(session, party, scen_key=scen_key) and sess_id and _has_consenting_partner_exemption(session, sess_id, target_gender, fac_id, location_str):
         return {
             "event_type": "partner_accompanied_gendered_room",
             "directive": (
@@ -600,9 +638,15 @@ def evaluate_gendered_room_hazard(
     w_contact = db.get_contact(sess_id, w_npc_id, char_id) if sess_id else None
     w_score = int((w_contact or {}).get("relationship_score") or 0)
     is_nsfw = scenario_data.is_nsfw_scenario(scen_key)
+    child_safety_blocked = _is_child_safety_blocked(
+        session,
+        party,
+        npc=witness,
+        scen_key=scen_key,
+    ) or (isinstance(w_contact, dict) and is_child_record(w_contact, scen_key=scen_key))
 
     # NSFW teasing reaction when caught alone by a high-affinity or bold/uninhibited NPC
-    if is_nsfw and len(scheduled_occupants) <= 1 and (w_score >= 45 or _is_bold_or_uninhibited_npc(w_contact or witness)):
+    if not child_safety_blocked and is_nsfw and len(scheduled_occupants) <= 1 and (w_score >= 45 or _is_bold_or_uninhibited_npc(w_contact or witness)):
         return {
             "event_type": "gendered_room_teasing",
             "witness_name": w_name,
@@ -804,6 +848,8 @@ def evaluate_discreet_couple_encounter(
     scen_key = str(session.get("scenario") or "high_school_drama")
     if not sess_id or not scenario_data.is_nsfw_scenario(scen_key):
         return None
+    if _is_child_safety_blocked(session, party, scen_key=scen_key):
+        return None
 
     check_nid = node_id or fac_id
     if not is_discreet_venue(location_str, check_nid, session_id=sess_id):
@@ -874,9 +920,33 @@ def evaluate_discreet_couple_encounter(
     # Ensure canonical peer couples exist so we can draw authentic couples or secret affairs
     couples = rg.ensure_canonical_peer_couples(sess_id, scen_key=scen_key)
     roster = db.get_school_roster(sess_id) or []
+    roster_by_key = {
+        rg.canonical_person_key(str(r.get("name") or "")): r
+        for r in roster
+        if isinstance(r, dict) and r.get("name")
+    }
+    couples = [
+        cp for cp in (couples or [])
+        if isinstance(cp, dict)
+        and not is_child_record(
+            roster_by_key.get(str(cp.get("person_a_key") or "")) or {
+                "name": cp.get("person_a_name") or "",
+                "role": cp.get("person_a_role") or "",
+            },
+            scen_key=scen_key,
+        )
+        and not is_child_record(
+            roster_by_key.get(str(cp.get("person_b_key") or "")) or {
+                "name": cp.get("person_b_name") or "",
+                "role": cp.get("person_b_role") or "",
+            },
+            scen_key=scen_key,
+        )
+    ]
     peer_pool = [
         r for r in roster
         if str(r.get("grade") or "") in ("Freshman", "Sophomore", "Junior", "Senior", "Youth Peer")
+        and not is_child_record(r, scen_key=scen_key)
     ]
 
     affair_roll = affair_roll_override if affair_roll_override is not None else _det_float(f"discreet_affair:{sess_id}:{cache_key}")
@@ -1494,6 +1564,13 @@ def evaluate_high_school_turn_events(
         if hs_act_key == "gendered_tease_flirt":
             w_name = str(first_act.get("witness_name") or "them")
             w_npc_id = str(first_act.get("witness_npc_id") or w_name.lower().replace(" ", "_"))
+            w_contact_fl = db.get_contact(sess_id, w_npc_id, char_id) if sess_id else None
+            if _is_child_safety_blocked(session, party, npc=w_contact_fl, scen_key=scen_key):
+                sch_zone = get_session_school_name(sess_id, scen_key) or "Main Academic Building"
+                out["override_node_id"] = "loc_school_hallway"
+                out["override_location"] = f"{sch_zone} ➔ Main Corridor & Lockers"
+                out["directives"].append(f"[POLITE EXIT]: {player_name} excuses themselves and steps right back outside.")
+                return out
             if succeeded:
                 try:
                     db.upsert_contact(sess_id, w_npc_id, w_name, character_id=char_id, delta_score=6)

@@ -1240,3 +1240,69 @@ def _migrate_drop_result_display_v67(conn: sqlite3.Connection) -> dict[str, int]
             conn.execute(f"ALTER TABLE {tbl} DROP COLUMN result_display")
             stats["columns_dropped"] += 1
     return stats
+
+
+def _migrate_upgrade_legacy_arrival_triggers_v70(
+    conn: sqlite3.Connection,
+    session_id: int | None = None,
+) -> dict[str, int]:
+    """Idempotently upgrades legacy 'arrival' waypoint triggers to interactive triggers in DB rows and dossiers."""
+    stats = {"waypoints_upgraded": 0, "dossiers_upgraded": 0}
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='quest_waypoints' LIMIT 1").fetchone():
+        if session_id is not None:
+            cur_wp = conn.execute(
+                """UPDATE quest_waypoints
+                   SET completion_trigger = CASE
+                       WHEN TRIM(COALESCE(target_npc, '')) != '' THEN 'talk_to_npc'
+                       ELSE 'action'
+                   END
+                   WHERE session_id = ?
+                     AND LOWER(COALESCE(completion_trigger, '')) = 'arrival'
+                     AND LOWER(COALESCE(status, '')) IN ('active', 'locked')""",
+                (int(session_id),),
+            )
+        else:
+            cur_wp = conn.execute(
+                """UPDATE quest_waypoints
+                   SET completion_trigger = CASE
+                       WHEN TRIM(COALESCE(target_npc, '')) != '' THEN 'talk_to_npc'
+                       ELSE 'action'
+                   END
+                   WHERE LOWER(COALESCE(completion_trigger, '')) = 'arrival'
+                     AND LOWER(COALESCE(status, '')) IN ('active', 'locked')"""
+            )
+        stats["waypoints_upgraded"] = int(cur_wp.rowcount or 0)
+
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='quest_dossiers' LIMIT 1").fetchone():
+        if session_id is not None:
+            d_rows = conn.execute(
+                "SELECT id, climax_spec_json FROM quest_dossiers WHERE session_id = ? AND climax_spec_json LIKE '%arrival%'",
+                (int(session_id),),
+            ).fetchall()
+        else:
+            d_rows = conn.execute(
+                "SELECT id, climax_spec_json FROM quest_dossiers WHERE climax_spec_json LIKE '%arrival%'"
+            ).fetchall()
+        for dr in d_rows:
+            did = dr["id"] if isinstance(dr, sqlite3.Row) else dr[0]
+            raw_clx = dr["climax_spec_json"] if isinstance(dr, sqlite3.Row) else dr[1]
+            if not raw_clx:
+                continue
+            try:
+                clx = json.loads(raw_clx) if isinstance(raw_clx, str) else raw_clx
+            except (TypeError, ValueError, json.JSONDecodeError):
+                continue
+            if not isinstance(clx, dict):
+                continue
+            changed = False
+            for st in (clx.get("main_stages") or []):
+                if isinstance(st, dict) and str(st.get("completion_trigger") or "").strip().lower() == "arrival":
+                    st["completion_trigger"] = "talk_to_npc" if str(st.get("target_npc") or "").strip() else "action"
+                    changed = True
+            if changed:
+                conn.execute(
+                    "UPDATE quest_dossiers SET climax_spec_json = ? WHERE id = ?",
+                    (json.dumps(clx, ensure_ascii=False), did),
+                )
+                stats["dossiers_upgraded"] += 1
+    return stats

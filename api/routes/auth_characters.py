@@ -1214,6 +1214,7 @@ async def get_character(user_id: int, request: Request = None):
         active_session = None
 
     char_dict = _format_character_dict(char, session=active_session)
+    phys_st = None
     try:
         if active_sid:
             phys_st = await adb(db.get_session_physical_state, active_sid)
@@ -1223,6 +1224,8 @@ async def get_character(user_id: int, request: Request = None):
                 matched_key = find_player_actor_key(phys_actors, party=[(char_dict, [])], session_id=active_sid) or match_actor_key(char_dict.get("name", ""), phys_actors)
                 p_data = phys_actors.get(matched_key) or {}
                 char_dict["clothing_status"] = compute_clothing_summary_badge(p_data.get("clothing"), gender=char_dict.get("gender", "Male"))
+    except (NameError, UnboundLocalError, ImportError):
+        raise
     except Exception:
         pass
     char_dict.setdefault("clothing_status", "Fully Clothed 👕")
@@ -1237,28 +1240,68 @@ async def get_character(user_id: int, request: Request = None):
     is_non_combat = is_non_combat_scenario(char_scen)
     combat_attrs = cd.calculate_combat_attributes(char_dict, equipped_list, session_id=active_sid)
 
+    from mechanics.combat.attributes import compute_effective_special_modifiers
     from mechanics.magic.spells.awakened_kits import get_actor_spell
     known_sids = list(await adb(db.get_learned_spells, canonical_id))
+    _sc_bonuses: dict = {}
+    _wx_check_mods: dict = {}
+    _fest_cha_bonus = 0
     if active_sid:
         try:
-            from mechanics.magic.spells.spirit_court_perks import (
-                get_active_spirit_court_summon_spell_ids,
-                get_spirit_court_stat_bonuses,
-            )
-            _sc_bonuses = await adb(get_spirit_court_stat_bonuses, int(active_sid))
+            def _load_char_session_modifiers() -> tuple[dict, list, dict, int]:
+                from mechanics.magic.spells.spirit_court_perks import (
+                    get_active_spirit_court_summon_spell_ids,
+                    get_spirit_court_stat_bonuses,
+                )
+                from mechanics.system.calendar_context import resolve_session_seasonal_mechanics_context
+
+                with db.ReadUnitOfWork():
+                    sc_bon = dict(get_spirit_court_stat_bonuses(int(active_sid)) or {})
+                    sc_sids = list(get_active_spirit_court_summon_spell_ids(int(active_sid)) or ())
+                    wx_mods: dict = {}
+                    fest_cha = 0
+                    if isinstance(active_session, dict):
+                        s3_ctx = resolve_session_seasonal_mechanics_context(
+                            int(active_sid),
+                            active_session,
+                            user_id=canonical_id,
+                            equipped_items=equipped_list or (),
+                            inventory_items=items or (),
+                            physical_state=phys_st if isinstance(phys_st, dict) else {},
+                            actor_char=char_dict,
+                        )
+                        p_comf = s3_ctx.get("player_comfort") or {}
+                        wx_mods = dict(p_comf.get("check_modifiers") or {})
+                        fest_cha = int(p_comf.get("festival_cha_bonus") or 0)
+                    return sc_bon, sc_sids, wx_mods, fest_cha
+
+            _sc_bonuses, _sc_sids, _wx_check_mods, _fest_cha_bonus = await adb(_load_char_session_modifiers)
             if _sc_bonuses:
                 char_dict["spirit_court_stat_bonuses"] = _sc_bonuses
-            for _sc_sid in await adb(get_active_spirit_court_summon_spell_ids, int(active_sid)):
+            for _sc_sid in _sc_sids:
                 if _sc_sid not in known_sids:
                     known_sids.append(_sc_sid)
+        except (NameError, UnboundLocalError, ImportError):
+            raise
         except Exception:
             pass
+    special_modifiers = compute_effective_special_modifiers(
+        char_dict,
+        equipped_list,
+        weather_check_modifiers=_wx_check_mods,
+        festival_cha_bonus=_fest_cha_bonus,
+        spirit_court_bonuses=_sc_bonuses,
+    )
+    char_dict["special_modifiers"] = special_modifiers
+    if isinstance(combat_attrs, dict):
+        combat_attrs["special_modifiers"] = special_modifiers
     skill_prog = db.get_skill_progress(char_dict)
     known_spells = [sp for sid in known_sids if (sp := get_actor_spell(sid, skill_prog))]
 
     return {
         "character": char_dict,
         "combat_attributes": combat_attrs,
+        "special_modifiers": special_modifiers,
         "is_non_combat": is_non_combat,
         "learned_spells": known_spells,
         "inventory_capacity": capacity,

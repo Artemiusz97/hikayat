@@ -320,6 +320,27 @@ def reconcile_combat_results(
     dead_enemy_dicts_rec = precomputed.get("dead_enemy_dicts") or []
     surrendered_enemy_dicts_rec = precomputed.get("surrendered_enemy_dicts") or []
     total_xp_gain = precomputed.get("xp_gain", 0)
+    if dead_enemies or dead_enemy_dicts_rec:
+        _dead_hook_entries: List[Any] = []
+        _seen_dead_hook_low: set[str] = set()
+        for _de_rec in list(dead_enemy_dicts_rec or []) + list(dead_enemies or []):
+            _de_nm = (
+                str(
+                    _de_rec.get("name")
+                    or _de_rec.get("entity_name")
+                    or _de_rec.get("public_name")
+                    or ""
+                ).strip()
+                if isinstance(_de_rec, dict)
+                else str(_de_rec or "").strip()
+            )
+            _de_low = _de_nm.lower()
+            if not _de_low or _de_low in _seen_dead_hook_low:
+                continue
+            _seen_dead_hook_low.add(_de_low)
+            _dead_hook_entries.append(_de_rec)
+        if _dead_hook_entries:
+            llm_outcome["_dead_enemies"] = _dead_hook_entries
     total_gold_gain = precomputed.get("gold_gain", 0)
     confiscate_anomalous_loot = False
     suppress_non_hostile_loot = False

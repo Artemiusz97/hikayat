@@ -68,8 +68,10 @@ def _reduce_entities_and_gifts(session_id: int, session: dict, outcome: dict, pa
     first_char_id = party[0][0]["id"] if party else 0
     first_char_name = party[0][0].get("name", "Player") if party else "Player"
     # scen_key already fetched
+    _new_entities_list = outcome.get("new_entities", []) or []
+    _ent_coat_counts: dict | None = None
   
-    for entity in outcome.get("new_entities", []) or []:
+    for entity in _new_entities_list:
         if not entity or not isinstance(entity, dict):
             continue
         ent_type = str(entity.get("type", "person") or "person")
@@ -94,8 +96,22 @@ def _reduce_entities_and_gifts(session_id: int, session: dict, outcome: dict, pa
             continue
         import mechanics.characters.rosters.roster_tags as _rt_ent
 
-        raw_race = entity.get("race") or "" if ent_type.lower() == "person" else ""
+        raw_race = str(entity.get("race") or "").strip() if ent_type.lower() == "person" else ""
+        if ent_type.lower() == "person":
+            raw_species = str(entity.get("species") or "").strip()
+            if raw_species:
+                norm_r_tok = raw_race.lower().replace("-", "_")
+                if not raw_race:
+                    raw_race = f"beastfolk:{raw_species}"
+                elif norm_r_tok in ("beastfolk", "anthro", "furry", "half_beast", "hybrid", "demi_human", "beastkin"):
+                    raw_race = f"{raw_race}:{raw_species}"
         norm_race = normalize_race(raw_race, scen_key=scen_key) if raw_race else raw_race
+        if _ent_coat_counts is None and ent_type.lower() == "person":
+            from mechanics.characters.persona import is_beast_race, is_half_beast_race
+            _chk_r = norm_race or "human"
+            if is_beast_race(_chk_r) and not is_half_beast_race(_chk_r):
+                from mechanics.characters.rosters.population_seeder import collect_session_species_coat_counts
+                _ent_coat_counts = collect_session_species_coat_counts(int(session_id)) if session_id else {}
         raw_app = entity.get("appearance", {}) if ent_type.lower() == "person" else {}
         gender = entity.get("gender", "")
         ent_age_group = ""
@@ -119,7 +135,10 @@ def _reduce_entities_and_gifts(session_id: int, session: dict, outcome: dict, pa
             gender=gender,
             race=norm_race or "human",
             scen_key=scen_key,
+            desc=str(entity.get("description") or ""),
+            name=ent_name,
             age_group=eff_age_group,
+            used_coat_counts=_ent_coat_counts,
         )
   
         import mechanics.characters.persona as persona

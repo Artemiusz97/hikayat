@@ -1646,7 +1646,25 @@ def _sanitize_outcome_person_names(outcome: dict, session_id: int, scen_key: str
 
         pass
 
+    try:
 
+        wr_rows = db.get_world_roster(session_id, include_legacy_rosters=False) or []
+
+        for wr in wr_rows:
+
+            if isinstance(wr, dict):
+
+                wr_nm = str(wr.get("name") or "").strip()
+
+                wr_rl = str(wr.get("role") or (wr.get("basic_info") or {}).get("role") or "").strip().lower()
+
+                if wr_nm and wr_rl and wr_rl not in faction_leader_map and bool(wr.get("met_in_person")):
+
+                    faction_leader_map[wr_rl] = wr_nm
+
+    except Exception:
+
+        pass
 
     def _resolve_name(raw_name: str, gender: str = "") -> str | None:
 

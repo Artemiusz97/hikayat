@@ -1960,3 +1960,102 @@ def _sanitize_narrator_prose_impl(
         result["_hierarchy_audit_violations"] = _hier_violations
 
     return result
+
+
+_ANATOMY_SPECIES_SYNONYMS: dict[str, str] = {
+    "fox": "fox",
+    "kitsune": "fox",
+    "vulpine": "fox",
+    "cat": "cat",
+    "feline": "cat",
+    "kitty": "cat",
+    "neko": "cat",
+    "wolf": "wolf",
+    "lupine": "wolf",
+    "bunny": "rabbit",
+    "rabbit": "rabbit",
+    "bear": "bear",
+    "tiger": "tiger",
+    "lion": "lion",
+    "cheetah": "cheetah",
+    "fennec": "fennec",
+    "mouse": "mouse",
+    "rat": "mouse",
+}
+
+_ANATOMY_BODY_PART_RE = re.compile(
+    r"\b(fox|kitsune|vulpine|cat|feline|kitty|neko|wolf|lupine|bunny|rabbit|bear|tiger|lion|cheetah|fennec|mouse|rat)"
+    r"\s+(?:-\s*)?(ears?|ear\s+tips?|ear\s+base|tails?|muzzles?|snouts?|paws?)\b",
+    re.IGNORECASE,
+)
+_ANATOMY_NEGATION_RE = re.compile(
+    r"(?:\b(?:no|not|never|unlike|without)\s+|\brather\s+than\s+|\binstead\s+of\s+)$",
+    re.IGNORECASE,
+)
+
+
+def detect_beastfolk_anatomy_mismatch(
+    prose: str,
+    present_npcs: list | None = None,
+    party: list | None = None,
+) -> list[str]:
+    """
+    Detect explicit animal species ear/tail/muzzle/paw mentions in narration prose
+    that do not match any canonical beastfolk/half-beast species present in the scene.
+    """
+    if not prose or not isinstance(prose, str):
+        return []
+
+    from mechanics.characters.persona import get_species_key_from_race, is_beast_race
+
+    present_species: set[str] = set()
+    actors: list[dict] = []
+    if party:
+        for item in party:
+            char = item[0] if isinstance(item, (tuple, list)) and item else item
+            if isinstance(char, dict):
+                actors.append(char)
+    if present_npcs:
+        for npc in present_npcs:
+            if isinstance(npc, dict):
+                actors.append(npc)
+
+    for act in actors:
+        basic = act.get("basic_info") if isinstance(act.get("basic_info"), dict) else {}
+        race = str(act.get("race") or basic.get("race") or "").strip()
+        if not race or not is_beast_race(race):
+            continue
+        app = act.get("appearance") if isinstance(act.get("appearance"), dict) else {}
+        desc_parts = [
+            str(app.get("distinctive_features") or ""),
+            str(act.get("description") or ""),
+        ]
+        spec = get_species_key_from_race(race, desc=" ".join(desc_parts))
+        if spec:
+            canon_spec = _ANATOMY_SPECIES_SYNONYMS.get(spec.lower(), spec.lower())
+            present_species.add(canon_spec)
+
+    if not present_species:
+        return []
+
+    plain_prose = re.sub(r"<[^>]+>", "", prose)
+    violations: list[str] = []
+    seen_phrases: set[str] = set()
+    for m in _ANATOMY_BODY_PART_RE.finditer(plain_prose):
+        prefix = plain_prose[max(0, m.start() - 24):m.start()]
+        if _ANATOMY_NEGATION_RE.search(prefix):
+            continue
+        raw_spec = m.group(1).lower()
+        canon_spec = _ANATOMY_SPECIES_SYNONYMS.get(raw_spec, raw_spec)
+        if canon_spec in present_species:
+            continue
+        phrase = m.group(0).strip()
+        phrase_k = phrase.lower()
+        if phrase_k in seen_phrases:
+            continue
+        seen_phrases.add(phrase_k)
+        violations.append(
+            f"Prose mentioned '{phrase}' ({canon_spec}), but no {canon_spec}-species character is present "
+            f"(canonical present species: {', '.join(sorted(present_species))})."
+        )
+    return violations

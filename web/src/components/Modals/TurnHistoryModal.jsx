@@ -1,7 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowDown, Coins, Gift, Heart, History, PlayCircle, Search, Square, X } from 'lucide-react';
+import {
+  ArrowDown,
+  BookOpen,
+  Coins,
+  Gift,
+  Heart,
+  History,
+  MapPin,
+  PlayCircle,
+  ScrollText,
+  Search,
+  Square,
+  X,
+} from 'lucide-react';
 import HistoryCard, { getOutcomeTierTheme } from '../StoryFeed/HistoryCard';
+import { OutcomeDetailsBlock } from '../Sidebar/outcome/OutcomeDetailsBlock';
+import { apiCall } from '../../api/client';
 import { extractTurnOutcomes } from '../../utils/turnOutcomes';
 import { AcrylicModal, MotionButton } from '../Common/MotionPrimitives';
 import { formatScenarioCurrency } from '../../utils/currency';
@@ -25,13 +40,20 @@ const TurnHistoryModal = ({
   targetTurnNumber = null,
   targetTurnPulse = 0,
   initialQuery = '',
+  initialView = 'narration',
+  userId = null,
   onConsumeTargetTurn = null,
 }) => {
   const { t } = useTranslation();
+  const [activeView, setActiveView] = useState(
+    initialView === 'outcomes' ? 'outcomes' : 'narration'
+  );
   const [query, setQuery] = useState('');
   const [jumpHighlightQuery, setJumpHighlightQuery] = useState('');
   const [highlightedTurnNumber, setHighlightedTurnNumber] = useState(null);
-  const [activeFilter, setActiveFilter] = useState('all'); // 'all' | 'checks' | 'crits' | 'failures'
+  const [activeFilter, setActiveFilter] = useState('all'); // 'all' | 'checks' | 'crits' | 'failures' | 'combat'
+  const [fetchedOutcomes, setFetchedOutcomes] = useState(null);
+  const [outcomesLoading, setOutcomesLoading] = useState(false);
   const scrollRef = useRef(null);
   const turnCardRefs = useRef({});
   const skipAutoBottomRef = useRef(false);
@@ -138,29 +160,167 @@ const TurnHistoryModal = ({
     });
   }, [historyRows, trimmedQueryLow]);
 
+  const outcomeRows = useMemo(() => {
+    const histActionEntries = Array.isArray(rawHistory)
+      ? rawHistory.filter(
+          (entry) => entry && typeof entry === 'object' && entry.type !== 'scene'
+        )
+      : [];
+    const fetchedList = Array.isArray(fetchedOutcomes) ? fetchedOutcomes : [];
+    const mergedList = [];
+    const byTurn = new Map();
+
+    const pushEntry = (entry, fallbackNum, preferExisting = false) => {
+      if (!entry || typeof entry !== 'object' || entry.type === 'scene') return;
+      const explicitTurn = Number(entry.turn_number ?? entry.turn);
+      const key =
+        Number.isFinite(explicitTurn) && explicitTurn > 0
+          ? `t:${explicitTurn}`
+          : `idx:${fallbackNum}:${String(entry.label || '').slice(0, 40)}`;
+      if (byTurn.has(key)) {
+        if (!preferExisting) {
+          const idxAt = byTurn.get(key);
+          mergedList[idxAt] = entry;
+        }
+        return;
+      }
+      byTurn.set(key, mergedList.length);
+      mergedList.push(entry);
+    };
+
+    // Oldest-first chronological merge so quest clue/sub-obj dedup runs chronologically
+    const fetchedAsc = [...fetchedList].sort(
+      (a, b) => Number(a?.turn_number || 0) - Number(b?.turn_number || 0)
+    );
+    fetchedAsc.forEach((entry, i) => pushEntry(entry, i + 1, false));
+    histActionEntries.forEach((entry, i) =>
+      pushEntry(entry, fetchedAsc.length + i + 1, false)
+    );
+    mergedList.sort((a, b) => {
+      const ta = Number(a?.turn_number ?? a?.turn ?? 0);
+      const tb = Number(b?.turn_number ?? b?.turn ?? 0);
+      return ta - tb;
+    });
+
+    const seenClues = new Set();
+    const seenCompletedSubs = new Set();
+    const parsed = [];
+    mergedList.forEach((entry, idx) => {
+      const summary = extractTurnOutcomes(
+        entry,
+        idx + 1,
+        seenClues,
+        seenCompletedSubs
+      );
+      if (!summary) return;
+      const outcomeObj =
+        entry && typeof entry.outcome === 'object' && entry.outcome
+          ? entry.outcome
+          : {};
+      const rawCheck =
+        (entry && (entry.check || outcomeObj.check || outcomeObj.skill_check)) ||
+        {};
+      const rowTheme = getOutcomeTierTheme(
+        summary.checkTier,
+        summary.tierLabel,
+        summary.checkStat
+      );
+      const isSkillCheck = Boolean(
+        rowTheme &&
+          (rowTheme.key !== 'free' ||
+            entry?.check_breakdown ||
+            rawCheck?.breakdown)
+      );
+      const isCrit = Boolean(
+        isSkillCheck &&
+          (rowTheme?.key === 'crit_success' || rowTheme?.key === 'crit_fail')
+      );
+      const isFailure = Boolean(
+        isSkillCheck &&
+          (rowTheme?.key === 'fail' || rowTheme?.key === 'crit_fail')
+      );
+      const hasCombat = Boolean(summary.combatLines && summary.combatLines.length > 0);
+      parsed.push({
+        entry,
+        outcomeSummary: summary,
+        isSkillCheck,
+        isCrit,
+        isFailure,
+        hasCombat,
+      });
+    });
+
+    parsed.reverse();
+    return parsed;
+  }, [rawHistory, fetchedOutcomes]);
+
+  const queryMatchedOutcomeRows = useMemo(() => {
+    if (!trimmedQueryLow) return outcomeRows;
+    return outcomeRows.filter(({ entry, outcomeSummary }) => {
+      const hay = [
+        outcomeSummary.label,
+        outcomeSummary.characterName,
+        outcomeSummary.location,
+        outcomeSummary.checkStat,
+        outcomeSummary.tierLabel,
+        ...(outcomeSummary.combatLines || []),
+        ...(outcomeSummary.itemsGained || []),
+        ...(outcomeSummary.itemsLost || []),
+        ...(outcomeSummary.statusEffects || []),
+        ...(outcomeSummary.relUpdates || []).map((r) => `${r.npc} ${r.reason || ''}`),
+        ...(outcomeSummary.facUpdates || []).map((f) => `${f.faction} ${f.notes || ''}`),
+        ...(outcomeSummary.questUpdates || []).map((q) => `${q.title} ${q.status || ''}`),
+        entry?.scene_title,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(trimmedQueryLow);
+    });
+  }, [outcomeRows, trimmedQueryLow]);
+
+  const activeBaseRows =
+    activeView === 'outcomes' ? queryMatchedOutcomeRows : queryMatchedRows;
+
   const filterCounts = useMemo(() => {
     let checks = 0;
     let crits = 0;
     let failures = 0;
-    for (const row of queryMatchedRows) {
+    let combat = 0;
+    for (const row of activeBaseRows) {
       if (row.isSkillCheck) checks += 1;
       if (row.isCrit) crits += 1;
       if (row.isFailure) failures += 1;
+      if (row.hasCombat || (row.outcomeSummary?.combatLines || []).length > 0) {
+        combat += 1;
+      }
     }
     return {
-      all: queryMatchedRows.length,
+      all: activeBaseRows.length,
       checks,
       crits,
       failures,
+      combat,
     };
-  }, [queryMatchedRows]);
+  }, [activeBaseRows]);
 
   const filteredRows = useMemo(() => {
-    if (activeFilter === 'checks') return queryMatchedRows.filter((r) => r.isSkillCheck);
-    if (activeFilter === 'crits') return queryMatchedRows.filter((r) => r.isCrit);
-    if (activeFilter === 'failures') return queryMatchedRows.filter((r) => r.isFailure);
-    return queryMatchedRows;
-  }, [queryMatchedRows, activeFilter]);
+    if (activeFilter === 'checks') {
+      return activeBaseRows.filter((r) => r.isSkillCheck);
+    }
+    if (activeFilter === 'crits') {
+      return activeBaseRows.filter((r) => r.isCrit);
+    }
+    if (activeFilter === 'failures') {
+      return activeBaseRows.filter((r) => r.isFailure);
+    }
+    if (activeFilter === 'combat') {
+      return activeBaseRows.filter(
+        (r) => r.hasCombat || (r.outcomeSummary?.combatLines || []).length > 0
+      );
+    }
+    return activeBaseRows;
+  }, [activeBaseRows, activeFilter]);
 
   const wrappedEntityJump = useMemo(() => {
     if (!onEntityJump) return null;
@@ -186,6 +346,39 @@ const TurnHistoryModal = ({
       el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
     }
   };
+
+  useEffect(() => {
+    if (!isOpen) {
+      setFetchedOutcomes(null);
+      setOutcomesLoading(false);
+      return undefined;
+    }
+    setActiveView(initialView === 'outcomes' ? 'outcomes' : 'narration');
+    return undefined;
+  }, [isOpen, initialView, targetTurnPulse]);
+
+  useEffect(() => {
+    if (!isOpen || activeView !== 'outcomes' || !session?.id) return undefined;
+    let cancelled = false;
+    setOutcomesLoading(true);
+    const uQuery =
+      userId !== null && userId !== undefined && userId !== ''
+        ? `&user_id=${encodeURIComponent(userId)}`
+        : '';
+    apiCall(`/adventure/${session.id}/outcomes?limit=250${uQuery}`)
+      .then((res) => {
+        if (!cancelled && Array.isArray(res?.items)) {
+          setFetchedOutcomes(res.items);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setOutcomesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, activeView, session?.id, session?.turn_count, userId]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -223,14 +416,34 @@ const TurnHistoryModal = ({
     }
     const raf = requestAnimationFrame(() => {
       const el = scrollRef.current;
-      if (el && !trimmedQueryLow && activeFilter === 'all') {
+      if (el && activeView === 'narration' && !trimmedQueryLow && activeFilter === 'all') {
         el.scrollTop = el.scrollHeight;
       }
     });
     return () => cancelAnimationFrame(raf);
-  }, [isOpen, targetTurnNumber, targetTurnPulse, initialQuery, onConsumeTargetTurn, trimmedQueryLow, activeFilter]);
+  }, [isOpen, activeView, targetTurnNumber, targetTurnPulse, initialQuery, onConsumeTargetTurn, trimmedQueryLow, activeFilter]);
 
-  const totalActions = historyRows.filter((r) => r.outcomeSummary).length;
+  const totalActions =
+    activeView === 'outcomes'
+      ? outcomeRows.length
+      : historyRows.filter((r) => r.outcomeSummary).length;
+
+  const filterChips = useMemo(() => {
+    const base = [
+      { id: 'all', label: t('history.filter_all', 'All'), count: filterCounts.all },
+      { id: 'checks', label: t('history.filter_checks', 'Skill Checks'), count: filterCounts.checks },
+      { id: 'crits', label: t('history.filter_crits', 'Crits'), count: filterCounts.crits },
+      { id: 'failures', label: t('history.filter_failures', 'Failures'), count: filterCounts.failures },
+    ];
+    if (activeView === 'outcomes') {
+      base.push({
+        id: 'combat',
+        label: t('history.filter_combat', 'Combat'),
+        count: filterCounts.combat,
+      });
+    }
+    return base;
+  }, [activeView, filterCounts, t]);
 
   return (
     <AcrylicModal
@@ -240,10 +453,10 @@ const TurnHistoryModal = ({
       maxWidthClass="max-w-3xl"
     >
       {/* Header */}
-      <div className="px-5 py-3.5 border-b border-fantasy-border/35 flex items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <div className="px-5 py-3.5 border-b border-fantasy-border/35 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <History size={18} className="text-fantasy-accent shrink-0" />
-          <h2 className="hk-display font-bold text-base sm:text-lg text-gray-50 truncate">
+          <h2 className="hk-display font-bold text-base sm:text-lg text-gray-50">
             {t('history.title', 'Turn History')}
           </h2>
           <span className="hk-chip tabular-nums shrink-0">
@@ -256,8 +469,45 @@ const TurnHistoryModal = ({
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          {speechSupported && filteredRows.length > 0 && onPlayAllFromHistory && (
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          <div
+            role="tablist"
+            aria-label={t('history.title', 'Turn History')}
+            className="inline-flex flex-wrap items-center rounded-lg border border-fantasy-border/35 bg-black/25 p-0.5 gap-0.5"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeView === 'outcomes'}
+              onClick={() => setActiveView('outcomes')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                activeView === 'outcomes'
+                  ? 'bg-fantasy-accent/25 text-fantasy-accent'
+                  : 'text-gray-300 hover:text-gray-100'
+              }`}
+            >
+              <ScrollText size={13} />
+              <span>{t('history.tab_outcomes', 'Outcome Logs')}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeView === 'narration'}
+              onClick={() => {
+                setActiveView('narration');
+                if (activeFilter === 'combat') setActiveFilter('all');
+              }}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                activeView === 'narration'
+                  ? 'bg-fantasy-accent/25 text-fantasy-accent'
+                  : 'text-gray-300 hover:text-gray-100'
+              }`}
+            >
+              <BookOpen size={13} />
+              <span>{t('history.tab_narration', 'Narration')}</span>
+            </button>
+          </div>
+          {activeView === 'narration' && speechSupported && filteredRows.length > 0 && onPlayAllFromHistory && (
             speakingTurnId ? (
               <MotionButton
                 onClick={() => onStopSpeech?.()}
@@ -282,7 +532,7 @@ const TurnHistoryModal = ({
               </MotionButton>
             )
           )}
-          {filteredRows.length > 1 && (
+          {activeView === 'narration' && filteredRows.length > 1 && (
             <MotionButton
               onClick={jumpToLatest}
               className="hk-btn hk-btn-ghost h-8 px-2.5 text-xs"
@@ -306,7 +556,7 @@ const TurnHistoryModal = ({
       </div>
 
       {/* Filter Bar */}
-      {historyRows.length > 0 && (
+      {(activeView === 'outcomes' ? outcomeRows.length > 0 : historyRows.length > 0) && (
         <div className="px-5 py-2.5 border-b border-fantasy-border/25 shrink-0 space-y-2">
           <div className="relative">
             <Search
@@ -343,12 +593,7 @@ const TurnHistoryModal = ({
             aria-label={t('history.filter_label', 'Filter history turns')}
             className="flex flex-wrap items-center gap-1.5"
           >
-            {[
-              { id: 'all', label: t('history.filter_all', 'All'), count: filterCounts.all },
-              { id: 'checks', label: t('history.filter_checks', 'Skill Checks'), count: filterCounts.checks },
-              { id: 'crits', label: t('history.filter_crits', 'Crits'), count: filterCounts.crits },
-              { id: 'failures', label: t('history.filter_failures', 'Failures'), count: filterCounts.failures },
-            ].map((chip) => {
+            {filterChips.map((chip) => {
               const active = activeFilter === chip.id;
               return (
                 <button
@@ -379,7 +624,40 @@ const TurnHistoryModal = ({
         className="flex-1 min-h-0 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] custom-scrollbar px-5 sm:px-7 py-5"
       >
         <div className="max-w-[68ch] mx-auto">
-          {filteredRows.length === 0 ? (
+          {activeView === 'outcomes' ? (
+            outcomesLoading && filteredRows.length === 0 ? (
+              <div className="py-16 text-center text-sm text-gray-400">
+                {t('history.loading_outcomes', 'Loading campaign outcome logs...')}
+              </div>
+            ) : filteredRows.length === 0 ? (
+              <div className="py-16 text-center text-sm text-gray-400 space-y-2">
+                <ScrollText size={28} className="mx-auto opacity-40" />
+                <p>
+                  {outcomeRows.length > 0
+                    ? t('history.no_filter_matches', 'No turns match the active search or filter.')
+                    : t('history.no_outcomes', 'No past outcome logs recorded yet.')}
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {filteredRows.map(({ outcomeSummary }, rowIdx) => (
+                  <div
+                    key={`outcome-log-${outcomeSummary.turnNumber}-${rowIdx}`}
+                    data-testid={`outcome-log-turn-${outcomeSummary.turnNumber}`}
+                    className="rounded-xl border border-fantasy-border/30 bg-black/25 px-4 py-3 space-y-2"
+                  >
+                    {outcomeSummary.location && (
+                      <div className="flex items-center gap-1 text-[10.5px] text-gray-400">
+                        <MapPin size={11} className="text-fantasy-accent shrink-0" />
+                        <span>{outcomeSummary.location}</span>
+                      </div>
+                    )}
+                    <OutcomeDetailsBlock item={outcomeSummary} session={session} />
+                  </div>
+                ))}
+              </div>
+            )
+          ) : filteredRows.length === 0 ? (
             <div className="py-16 text-center text-sm text-gray-400 space-y-2">
               <History size={28} className="mx-auto opacity-40" />
               <p>

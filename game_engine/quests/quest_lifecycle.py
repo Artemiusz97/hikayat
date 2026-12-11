@@ -228,9 +228,9 @@ def sync_waypoints_from_dossier(
             0,
             {
                 "stage_index": 1,
-                "stage_label": f"Arrive at {climax_loc}",
+                "stage_label": f"Investigate {climax_loc} and inspect the perimeter",
                 "target_location": climax_loc.strip()[:DISPLAY_DESC_MAX_LEN].rstrip(),
-                "completion_trigger": "arrival",
+                "completion_trigger": "inspect_prop",
                 "status": "active",
             },
         )

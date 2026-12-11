@@ -1059,7 +1059,7 @@ def spawn_quest_world_scar(
                 session_id,
                 rem_qid,
                 [
-                    {"stage_index": 1, "stage_label": f"Assess fallout at {venue}", "target_location": venue, "completion_trigger": "arrival", "status": "active"},
+                    {"stage_index": 1, "stage_label": f"Assess fallout at {venue}", "target_location": venue, "completion_trigger": "inspect_prop", "status": "active"},
                     {"stage_index": 2, "stage_label": f"Resolve {title}", "target_location": venue, "completion_trigger": "skill_check", "status": "locked"},
                 ],
             )

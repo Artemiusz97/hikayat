@@ -64,7 +64,6 @@ const PartyMemberCard = ({
   dismissing,
   onKick,
   kicking = false,
-  onTriggerAction,
 }) => {
   const { t } = useTranslation();
   const name = member.name || (isNpc ? 'Companion' : 'Player');
@@ -262,45 +261,6 @@ const PartyMemberCard = ({
           </div>
         </div>
       )}
-
-      {/* Companion Quick-Interaction Buttons */}
-      {isNpc && onTriggerAction && (
-        <div className="grid grid-cols-3 gap-1 mt-1.5 pt-1.5 border-t border-fantasy-border/30">
-          <button
-            type="button"
-            onClick={() =>
-              onTriggerAction({
-                custom_action_text: `I chat with ${name} about our current situation and tactics.`,
-              })
-            }
-            className="px-1 py-0.5 rounded bg-black/60 hover:bg-purple-950/50 text-gray-300 hover:text-purple-200 border border-fantasy-border/60 hover:border-purple-700/60 text-[9.5px] font-semibold transition-colors truncate"
-          >
-            💬 Tactics
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              onTriggerAction({
-                custom_action_text: `I ask ${name} about their personal backstory and past memories.`,
-              })
-            }
-            className="px-1 py-0.5 rounded bg-black/60 hover:bg-cyan-950/50 text-gray-300 hover:text-cyan-200 border border-fantasy-border/60 hover:border-cyan-700/60 text-[9.5px] font-semibold transition-colors truncate"
-          >
-            📖 Lore
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              onTriggerAction({
-                custom_action_text: `I warmly compliment and flirt with ${name}.`,
-              })
-            }
-            className="px-1 py-0.5 rounded bg-black/60 hover:bg-pink-950/50 text-gray-300 hover:text-pink-200 border border-fantasy-border/60 hover:border-pink-700/60 text-[9.5px] font-semibold transition-colors truncate"
-          >
-            💕 Flirt
-          </button>
-        </div>
-      )}
     </div>
   );
 };
@@ -313,7 +273,6 @@ const PartyWidget = ({
   partyChatMessages = [],
   onSendPartyChat,
   onSessionUpdated,
-  onTriggerAction,
   onRegenerateInvite = null,
   onKickMember = null,
   onLeaveCoop = null,
@@ -427,7 +386,11 @@ const PartyWidget = ({
         }),
       });
       if (onSessionUpdated && Array.isArray(data.party_npcs)) {
-        onSessionUpdated({ ...session, party_npcs: data.party_npcs });
+        onSessionUpdated({
+          ...session,
+          party_npcs: data.party_npcs,
+          ...(Array.isArray(data.choices) ? { choices: data.choices } : {}),
+        });
       }
     } catch {
       // ignore
@@ -581,7 +544,6 @@ const PartyWidget = ({
             isNpc={true}
             onDismiss={handleDismissNpc}
             dismissing={dismissingNpc === npc.name}
-            onTriggerAction={onTriggerAction}
           />
         ))}
 

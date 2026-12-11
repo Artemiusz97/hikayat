@@ -808,6 +808,7 @@ def update_session(session_id: int, **kwargs):
         "combat_threat_ledger": "combat_threat_ledger_json",
         "combat_boss_telegraph": "combat_boss_telegraph_json",
         "calendar_state": "calendar_state_json",
+        "merchant": "merchant_json",
     }
 
     with UnitOfWork() as conn:
@@ -1145,11 +1146,20 @@ def set_turn_snapshot(
                         snap_entry["season_length"] = normalize_season_length(pre_t["season_length"])
                     if pre_t.get("calendar_state") is not None:
                         snap_entry["calendar_state"] = copy.deepcopy(parse_calendar_state(pre_t["calendar_state"]))
+                    if isinstance(pre_t.get("merchant"), dict):
+                        snap_entry["merchant"] = copy.deepcopy(pre_t["merchant"])
                     if pre_t.get("pre_phone_msg_max_id") is not None:
                         try:
                             snap_entry["pre_phone_msg_max_id"] = max(0, int(pre_t["pre_phone_msg_max_id"]))
                         except (TypeError, ValueError):
                             pass
+                    if pre_t.get("pre_phone_gossip_max_id") is not None:
+                        try:
+                            snap_entry["pre_phone_gossip_max_id"] = max(0, int(pre_t["pre_phone_gossip_max_id"]))
+                        except (TypeError, ValueError):
+                            pass
+                    if isinstance(pre_t.get("pre_phone_daily_rows"), list):
+                        snap_entry["pre_phone_daily_rows"] = copy.deepcopy(pre_t["pre_phone_daily_rows"])
                     snap_map[t_key] = snap_entry
                     if len(snap_map) > 50:
                         sorted_keys = sorted(snap_map.keys(), key=lambda k: int(k) if str(k).lstrip("-").isdigit() else -1)
@@ -1862,6 +1872,7 @@ def rollback_session_normalized_state_after_turn(
             "npc_memories_deleted": 0,
             "digests_deleted": 0,
             "chronicles_deleted": 0,
+            "turn_outcomes_deleted": 0,
             "session_clues_deleted": 0,
             "physical_actors_restored": 0,
             "garments_restored": 0,
@@ -2341,7 +2352,7 @@ def rollback_session_normalized_state_after_turn(
                     else (
                         loc_snap
                         if isinstance(loc_snap, dict)
-                        and any(k in loc_snap for k in ("current_day", "current_minute", "season_length", "calendar_state"))
+                        and any(k in loc_snap for k in ("current_day", "current_minute", "season_length", "calendar_state", "merchant"))
                         else None
                     )
                 )
@@ -2374,6 +2385,9 @@ def rollback_session_normalized_state_after_turn(
                                     )
                         cal_sets.append("calendar_state_json = ?")
                         cal_vals.append(json.dumps(cs_dict, default=str))
+                    if "merchant" in cal_snap and isinstance(cal_snap.get("merchant"), dict):
+                        cal_sets.append("merchant_json = ?")
+                        cal_vals.append(json.dumps(cal_snap["merchant"], default=str))
                     if cal_sets:
                         cal_sets.append("updated_at = ?")
                         cal_vals.extend([time.time(), session_id])
@@ -2381,19 +2395,85 @@ def rollback_session_normalized_state_after_turn(
                             f"UPDATE sessions SET {', '.join(cal_sets)} WHERE id = ?",
                             tuple(cal_vals),
                         )
-                eff_max_pm_id = (
-                    pre_t.get("pre_phone_msg_max_id")
-                    if (isinstance(pre_t, dict) and pre_tc == t_num)
-                    else (loc_snap.get("pre_phone_msg_max_id") if isinstance(loc_snap, dict) else None)
-                )
+                eff_phone_snap: dict[str, Any] = {}
+                if isinstance(pre_t, dict) and pre_tc == t_num:
+                    eff_phone_snap = pre_t
+                elif isinstance(cur_extra.get("_turn_location_snapshots"), dict):
+                    snap_map_ph = cur_extra["_turn_location_snapshots"]
+                    if str(t_num) in snap_map_ph and isinstance(snap_map_ph[str(t_num)], dict):
+                        eff_phone_snap = snap_map_ph[str(t_num)]
+                    else:
+                        later_keys = sorted(
+                            (
+                                k_str
+                                for k_str, k_val in snap_map_ph.items()
+                                if isinstance(k_val, dict)
+                                and str(k_str).lstrip("-").isdigit()
+                                and int(k_str) > t_num
+                            ),
+                            key=lambda k: int(k),
+                        )
+                        if later_keys:
+                            eff_phone_snap = snap_map_ph[later_keys[0]]
+                if not eff_phone_snap and isinstance(pre_t, dict) and pre_tc > t_num:
+                    eff_phone_snap = pre_t
+                eff_max_pm_id = eff_phone_snap.get("pre_phone_msg_max_id")
                 if eff_max_pm_id is not None:
                     try:
                         max_pm_id = max(0, int(eff_max_pm_id))
                         cur_pm_rb = conn.execute(
-                            "DELETE FROM phone_messages WHERE session_id = ? AND id > ? AND intent IN ('festival_greeting', 'birthday_nudge')",
+                            "DELETE FROM phone_messages WHERE session_id = ? AND id > ?",
                             (session_id, max_pm_id),
                         )
                         festival_dms_deleted += int(cur_pm_rb.rowcount or 0)
+                    except (TypeError, ValueError):
+                        pass
+                eff_max_pg_id = eff_phone_snap.get("pre_phone_gossip_max_id")
+                if eff_max_pg_id is not None:
+                    try:
+                        max_pg_id = max(0, int(eff_max_pg_id))
+                        cur_pg_rb = conn.execute(
+                            "DELETE FROM phone_gossip_feed WHERE session_id = ? AND id > ?",
+                            (session_id, max_pg_id),
+                        )
+                        festival_gossip_deleted += int(cur_pg_rb.rowcount or 0)
+                    except (TypeError, ValueError):
+                        pass
+                restored_day = cal_snap.get("current_day") if isinstance(cal_snap, dict) else None
+                if restored_day is not None:
+                    try:
+                        safe_rb_day = max(1, int(restored_day))
+                        conn.execute(
+                            "DELETE FROM phone_daily_interactions WHERE session_id = ? AND current_day > ?",
+                            (session_id, safe_rb_day),
+                        )
+                        eff_pd_rows = eff_phone_snap.get("pre_phone_daily_rows")
+                        if isinstance(eff_pd_rows, list):
+                            conn.execute(
+                                "DELETE FROM phone_daily_interactions WHERE session_id = ? AND current_day = ?",
+                                (session_id, safe_rb_day),
+                            )
+                            for pd_r in eff_pd_rows:
+                                if not isinstance(pd_r, dict) or not pd_r.get("npc_id") or not pd_r.get("intent"):
+                                    continue
+                                conn.execute(
+                                    """INSERT INTO phone_daily_interactions
+                                       (session_id, npc_id, current_day, intent, attempt_count, success_count,
+                                        over_limit_count, last_outcome, metadata_json, updated_at)
+                                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                    (
+                                        session_id,
+                                        str(pd_r["npc_id"]),
+                                        int(pd_r.get("current_day") or safe_rb_day),
+                                        str(pd_r["intent"]),
+                                        int(pd_r.get("attempt_count") or 0),
+                                        int(pd_r.get("success_count") or 0),
+                                        int(pd_r.get("over_limit_count") or 0),
+                                        str(pd_r.get("last_outcome") or ""),
+                                        str(pd_r.get("metadata_json") or "{}"),
+                                        float(pd_r.get("updated_at") or time.time()),
+                                    ),
+                                )
                     except (TypeError, ValueError):
                         pass
 
@@ -2541,6 +2621,7 @@ def rollback_session_normalized_state_after_turn(
         "npc_memories_deleted": simple_counts.get("npc_memories_deleted", 0),
         "digests_deleted": dg_cnt,
         "chronicles_deleted": ch_cnt,
+        "turn_outcomes_deleted": simple_counts.get("turn_outcomes_deleted", 0),
         "session_clues_deleted": simple_counts.get("session_clues_deleted", 0),
         "physical_actors_restored": phys_res.get("physical_actors_restored", 0),
         "garments_restored": phys_res.get("garments_restored", 0),

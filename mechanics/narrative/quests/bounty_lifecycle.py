@@ -28,6 +28,21 @@ from .bounty_scoping import (
     _should_wiretap_reveal_dossier,
 )
 
+_MAND_STATIC_SINGLE_LOC_LABELS: frozenset[str] = frozenset(
+    {
+        "Contain Anomalous Phenomenon",
+        "Quarantine Perimeter Defense",
+        "Consecrate Ley-Fracture Node",
+        "Investigate Anomalous Phenomenon",
+        "Spatial Distortion Mapping",
+        "Disrupt Cult Ritual / Clandestine Auction",
+        "Cognitohazard & Urban Legend Suppression",
+        "Harvest Unblemished Resonance Core",
+        "Invert Suppression Seal",
+        "Scrub Compromised Telemetry",
+    }
+)
+
 
 def replenish_daily_bounties_deterministic(
     session_id: int,
@@ -137,7 +152,7 @@ def replenish_daily_bounties_deterministic(
                 "reward_gold": 35,
                 "req_item": "Supply Crate",
                 "stages": [
-                    {"stage_index": 1, "stage_label": f"Scout the perimeter of {cur_short} for supply leads", "target_location": cur_loc, "completion_trigger": "arrival"},
+                    {"stage_index": 1, "stage_label": f"Scout the perimeter of {cur_short} for supply leads", "target_location": cur_loc, "completion_trigger": "inspect_prop"},
                     {"stage_index": 2, "stage_label": f"Collect the Supply Crate at {sec_short}", "target_location": sec_loc, "completion_trigger": "skill_check"},
                 ]
             },
@@ -150,7 +165,7 @@ def replenish_daily_bounties_deterministic(
                 "reward_gold": 40,
                 "req_item": "",
                 "stages": [
-                    {"stage_index": 1, "stage_label": f"Patrol the boundaries of {cur_short}", "target_location": cur_loc, "completion_trigger": "arrival"},
+                    {"stage_index": 1, "stage_label": f"Patrol the boundaries of {cur_short}", "target_location": cur_loc, "completion_trigger": "action"},
                     {"stage_index": 2, "stage_label": f"Examine physical clues and inspect the perimeter at {sec_short}", "target_location": sec_loc, "completion_trigger": "skill_check"},
                 ]
             },
@@ -163,7 +178,7 @@ def replenish_daily_bounties_deterministic(
                 "reward_gold": 45,
                 "req_item": "",
                 "stages": [
-                    {"stage_index": 1, "stage_label": f"Track the marauder's trail from {cur_short}", "target_location": cur_loc, "completion_trigger": "arrival"},
+                    {"stage_index": 1, "stage_label": f"Track the marauder's trail from {cur_short}", "target_location": cur_loc, "completion_trigger": "inspect_prop"},
                     {"stage_index": 2, "stage_label": f"Confront the marauder at {ter_short} and neutralize the threat", "target_location": ter_loc, "completion_trigger": "skill_check"},
                 ]
             },
@@ -433,6 +448,8 @@ def dispatch_anomalous_mandatory_daily_bounty(
     from mechanics.world.locations import format_clean_location_prose
     target_loc = candidate_locations[seed_idx % len(candidate_locations)]
     sec_loc = candidate_locations[(seed_idx + 3) % len(candidate_locations)]
+    is_static_mand = chosen_label in _MAND_STATIC_SINGLE_LOC_LABELS
+    eff_stage2_loc = target_loc if is_static_mand else sec_loc
     target_prose = format_clean_location_prose(target_loc, include_zone=True, preposition="in")
     target_short = format_clean_location_prose(target_loc, include_zone=False)
     entity_name = namegen.generate_anomalous_entity_name(hash_val=seed_idx)
@@ -534,12 +551,17 @@ def dispatch_anomalous_mandatory_daily_bounty(
         danger_tier=2,
         client_npc=f"{fac_label} Dispatch Officer",
         target_npc=entity_name,
-        preferred_location=sec_loc,
+        preferred_location=eff_stage2_loc,
         required_item=req_item,
         reward_gold=base_gold,
         scen_key=scen_key,
     )
 
+    stage_1_mand_lbl = (
+        f"Verify and stabilize anomaly readings at {target_short}"
+        if is_static_mand
+        else f"Scan {target_short} to trace '{entity_name}'s trail"
+    )
     stage_2_mand_lbl = (
         f"Encounter and contain non-hostile entity '{entity_name}' alive"
         if is_nh_mand
@@ -549,12 +571,13 @@ def dispatch_anomalous_mandatory_daily_bounty(
         mand_climax = dict(mand_dossier.get("climax_spec") or {})
         mand_stages = [dict(st) for st in (mand_climax.get("main_stages") or [])]
         if len(mand_stages) >= 2:
-            mand_stages[0]["stage_label"] = f"Deploy to {target_short} and verify anomaly readings"
+            mand_stages[0]["stage_label"] = stage_1_mand_lbl
             mand_stages[0]["target_location"] = target_loc
-            mand_stages[0]["completion_trigger"] = "arrival"
+            mand_stages[0]["completion_trigger"] = "inspect_prop"
             mand_stages[-1]["stage_label"] = stage_2_mand_lbl
-            mand_stages[-1]["target_location"] = sec_loc
+            mand_stages[-1]["target_location"] = eff_stage2_loc
             mand_stages[-1]["completion_trigger"] = "skill_check"
+            mand_climax["location"] = eff_stage2_loc
             mand_climax["main_stages"] = mand_stages
             saved_mand = db.upsert_quest_dossier(session_id, q_id, climax_spec=mand_climax)
             db.sync_quest_projection_from_dossier(session_id, q_id, dossier=saved_mand or mand_dossier)

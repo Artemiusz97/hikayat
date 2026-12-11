@@ -441,9 +441,6 @@ const CommandPaletteModal = ({
     (Array.isArray(codex?.contacts) ? codex.contacts : [])
       .filter((c) => c && !c.is_dispatch_channel)
       .forEach((c) => pushNpc(c, false));
-    (Array.isArray(codex?.acquaintances) ? codex.acquaintances : []).forEach((a) =>
-      pushNpc(a, false)
-    );
     (Array.isArray(codex?.lorebook?.entities) ? codex.lorebook.entities : [])
       .filter((e) => e && e.entity_type === 'person' && e.is_discovered !== false)
       .forEach((p) => pushNpc(p, false));

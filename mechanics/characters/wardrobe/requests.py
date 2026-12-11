@@ -93,23 +93,13 @@ _OUTFIT_REQUEST_RE = re.compile(
 
 
 def _parse_gift_item_meta(d_item: Mapping[str, Any] | None) -> dict[str, Any]:
-    if not isinstance(d_item, Mapping):
-        return {}
-    merged: dict[str, Any] = {}
-    eff = str(d_item.get("effect") or "").strip()
-    for prefix in ("[ITEM_JSON]", "[GEAR_JSON]", "[CONSUMABLE_JSON]"):
-        if eff.startswith(prefix):
-            try:
-                loaded = json.loads(eff[len(prefix):])
-                if isinstance(loaded, Mapping):
-                    merged.update(loaded)
-            except (ValueError, TypeError):
-                pass
-            break
-    raw_meta = d_item.get("metadata")
-    if isinstance(raw_meta, Mapping):
-        merged.update(raw_meta)
-    return merged
+    from mechanics.items.envelope import extract_item_envelope
+
+    return extract_item_envelope(
+        d_item,
+        prefixes=("[ITEM_JSON]", "[GEAR_JSON]", "[CONSUMABLE_JSON]"),
+        merge_effect_and_metadata=True,
+    )
 
 
 def _collect_gift_tags(d_item: Mapping[str, Any], parsed_meta: Mapping[str, Any]) -> set[str]:
@@ -153,9 +143,15 @@ def classify_wearable_gift_target(
     raw_slot = str(
         d.get("slot") or d.get("equip_slot") or parsed_meta.get("slot") or parsed_meta.get("equip_slot") or ""
     ).strip().lower()
+    item_tags_low = _collect_gift_tags(d, parsed_meta)
     probe = f"{low_name} {raw_type} {raw_slot}".strip()
 
-    if any(t in probe for t in _LINGERIE_TOKENS) or "lingerie" in raw_slot or "underwear" in raw_slot:
+    if (
+        any(t in probe for t in _LINGERIE_TOKENS)
+        or "lingerie" in raw_slot
+        or "underwear" in raw_slot
+        or ("lingerie" in item_tags_low and raw_type != "accessory" and "choker" not in low_name)
+    ):
         return "lingerie", "Lingerie"
     if any(t in probe for t in _ACCESSORY_TOKENS) or "accessory" in raw_slot or "accessories" in raw_type:
         return "accessory", "Accessory"
@@ -217,6 +213,42 @@ def _has_explicit_minor_or_youth_marker(npc: Mapping[str, Any] | None) -> bool:
     return False
 
 
+_SPICY_WEARABLE_TOKENS = (
+    "lingerie",
+    "babydoll",
+    "thong",
+    "g-string",
+    "sheer",
+    "provocative",
+    "panties",
+    "bralette",
+    "garter",
+)
+
+
+def is_spicy_wearable_gift(
+    item_dict: Mapping[str, Any] | None,
+    item_name: str,
+    target_bucket: str = "",
+) -> bool:
+    """Return True when a wearable gift is NSFW / lingerie / provocative attire."""
+    d_item = item_dict if isinstance(item_dict, Mapping) else {}
+    parsed_meta = _parse_gift_item_meta(d_item)
+    item_tags_low = _collect_gift_tags(d_item, parsed_meta)
+    gift_desc = str(d_item.get("description") or parsed_meta.get("description") or "").strip()
+    probe_nsfw = f"{item_name} {gift_desc}".lower()
+    return bool(
+        target_bucket == "lingerie"
+        or d_item.get("requires_nsfw")
+        or d_item.get("is_nsfw")
+        or parsed_meta.get("requires_nsfw")
+        or parsed_meta.get("is_nsfw")
+        or ("nsfw" in item_tags_low)
+        or ("lingerie" in item_tags_low)
+        or any(tok in probe_nsfw for tok in _SPICY_WEARABLE_TOKENS)
+    )
+
+
 def route_wearable_gift_to_preset(
     item_dict: Mapping[str, Any] | None,
     item_name: str,
@@ -228,6 +260,7 @@ def route_wearable_gift_to_preset(
     current_day: int = 1,
     current_minute: int = 480,
     current_active_preset: str = "",
+    child_romance_blocked: bool = False,
 ) -> dict[str, Any]:
     """
     Spec #6: Routes wearable gifts into matching preset buckets (`casual`, `sleepwear`,
@@ -252,18 +285,8 @@ def route_wearable_gift_to_preset(
     parsed_meta = _parse_gift_item_meta(d_item)
     item_tags_low = _collect_gift_tags(d_item, parsed_meta)
     gift_desc = str(d_item.get("description") or parsed_meta.get("description") or "").strip()
-    probe_nsfw = f"{item_name} {gift_desc}".lower()
-    item_is_spicy = bool(
-        target_bucket == "lingerie"
-        or d_item.get("requires_nsfw")
-        or d_item.get("is_nsfw")
-        or parsed_meta.get("requires_nsfw")
-        or parsed_meta.get("is_nsfw")
-        or ("nsfw" in item_tags_low)
-        or ("lingerie" in item_tags_low)
-        or any(tok in probe_nsfw for tok in ("lingerie", "babydoll", "thong", "g-string", "sheer", "provocative"))
-    )
-    if _is_youth_safety_npc(npc, scen_key=scen_key) and item_is_spicy:
+    item_is_spicy = is_spicy_wearable_gift(d_item, item_name, target_bucket=target_bucket)
+    if (child_romance_blocked or _is_youth_safety_npc(npc, scen_key=scen_key)) and item_is_spicy:
         return {
             "routed": False,
             "target_preset": "",

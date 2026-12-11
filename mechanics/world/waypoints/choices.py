@@ -404,7 +404,12 @@ def generate_quest_action_choices(
         if not loc_matched:
             continue
 
-        trigger = wp.get("completion_trigger", "skill_check")
+        from .matching import normalize_waypoint_trigger
+
+        trigger = normalize_waypoint_trigger(
+            wp.get("completion_trigger"),
+            target_npc=str(target_npc or ""),
+        )
         if trigger not in ("skill_check", "inspect_prop", "talk_to_npc", "resource_progress", "defeat_target", "action", "key_clue"):
             continue
 

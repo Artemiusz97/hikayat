@@ -401,6 +401,77 @@ def generate_dynamic_act_preferences(
     }
 
 
+PARTNER_CONTEXT_LABELS: Dict[str, str] = {
+    "ex_partner": "Ex-Partner",
+    "current_partner": "Current Partner",
+    "fwb": "FWB",
+    "casual_hookup": "Casual Hookup",
+    "secret_affair": "Secret Affair",
+}
+CASUAL_PARTNER_CONTEXTS: frozenset[str] = frozenset({"fwb", "casual_hookup"})
+
+
+def extract_partner_context(
+    partner_role: str = "",
+    narrative_summary: str = "",
+    is_secret_affair: bool = False,
+) -> str:
+    """Extracts normalized partner context from `partner_role` / `narrative_summary`."""
+    if is_secret_affair:
+        return "secret_affair"
+    combined = f"{partner_role or ''} {narrative_summary or ''}".lower()
+    if "secret affair" in combined or "behind partner's back" in combined:
+        return "secret_affair"
+    if "casual hookup" in combined or "hookup" in combined or "one-night" in combined or "fling" in combined:
+        return "casual_hookup"
+    if (
+        "friends with benefits" in combined
+        or "friends-with-benefits" in combined
+        or re.search(r"\bfwb\b", combined)
+    ):
+        return "fwb"
+    if "current partner" in combined or "current relationship" in combined:
+        return "current_partner"
+    return "ex_partner"
+
+
+def is_casual_past_partner_role(
+    partner_role: str = "",
+    narrative_summary: str = "",
+    is_secret_affair: bool = False,
+) -> bool:
+    """True when a past history entry represents FWB / Casual Hookup rather than a romantic ex."""
+    return extract_partner_context(partner_role, narrative_summary, is_secret_affair) in CASUAL_PARTNER_CONTEXTS
+
+
+def strip_partner_context_from_role(partner_role: str = "") -> str:
+    """Strips appended partner context tags from `partner_role` for display in `social_persons`."""
+    raw = str(partner_role or "").strip()
+    for suffix in (
+        "Secret Affair",
+        "Casual Hookup",
+        "Current Partner",
+        "Ex-Partner",
+        "FWB",
+    ):
+        raw = re.sub(rf"\s*,\s*{re.escape(suffix)}\b", "", raw, flags=re.IGNORECASE).strip()
+    return raw or "Former Acquaintance"
+
+
+def _roll_openness_base_experience(hash_val: int, openness: str = "moderate") -> tuple[bool, str, str]:
+    """Determines `(has_any_experience, intercourse_state, tier)` grounded in openness tier."""
+    h_int = abs(int(hash_val or 0))
+    tier = _openness_tier(openness)
+    any_rates = {"prude": 13, "moderate": 30, "bold": 60, "shameless": 82}
+    ic_shares = {"prude": 77, "moderate": 80, "bold": 85, "shameless": 90}
+    has_any = (h_int % 100) < any_rates.get(tier, 30)
+    if not has_any:
+        return (False, "virgin", tier)
+    ic_roll = (h_int * 37 + 13) % 100
+    ic_val = "non_virgin" if ic_roll < ic_shares.get(tier, 80) else "virgin"
+    return (True, ic_val, tier)
+
+
 def generate_dynamic_intimate_experience(
     hash_val: int,
     openness: str = "moderate",
@@ -411,34 +482,19 @@ def generate_dynamic_intimate_experience(
     turn_offs: str = "",
     dynamic: str = "",
     intercourse_override: str = "",
+    has_experience_override: Optional[bool] = None,
 ) -> Dict[str, str]:
     """
-    Computes decoupled 4-track experience (Intercourse, Oral, Manual, Anal),
-    correlating track odds and give/receive directions with liked/disliked acts, turn-offs, and dynamic
-    while preserving biological invariants and openness scaling.
+    Computes openness-grounded 4-track experience (Intercourse, Oral, Manual, Anal),
+    ensuring inexperienced NPCs remain clean across all tracks and experienced Bold/Shameless
+    NPCs progress coherently across intercourse, oral, and manual acts without manual-only anomalies.
     """
-    o_low = str(openness or "moderate").lower()
-    if "prude" in o_low or "modest" in o_low or "chaste" in o_low:
-        exp_rate = 10  # 90% virgin
-        anal_rate = 3
-    elif "shameless" in o_low or "lewd" in o_low:
-        exp_rate = 40  # 60% virgin
-        anal_rate = 20
-    elif "bold" in o_low or "uninhibited" in o_low:
-        exp_rate = 30  # 70% virgin
-        anal_rate = 12
-    else:  # moderate
-        exp_rate = 20  # 80% virgin
-        anal_rate = 7
+    h_int = abs(int(hash_val or 0))
+    base_has_exp, base_ic, tier = _roll_openness_base_experience(h_int, openness)
 
-    # 1. Intercourse Track (preserves exact openness scaling roll)
-    if intercourse_override in ("virgin", "non_virgin"):
-        intercourse_val = intercourse_override
-    else:
-        roll_intercourse = hash_val % 100
-        intercourse_val = "non_virgin" if roll_intercourse < exp_rate else "virgin"
+    anal_rates = {"prude": 3, "moderate": 9, "bold": 18, "shameless": 28}
+    anal_rate = anal_rates.get(tier, 9)
 
-    is_non_virgin = intercourse_val == "non_virgin"
     liked_ids = _act_tokens_to_ids(act_likes)
     disliked_ids = _act_tokens_to_ids(act_dislikes)
     to_l = str(turn_offs or "").lower()
@@ -446,31 +502,72 @@ def generate_dynamic_intimate_experience(
     is_service = "service" in dyn_l
     is_female = _is_female_gender(gender)
 
-    # 2. Oral Intimacy Track
     likes_oral_give = bool(liked_ids & {"giving_oral", "swallowing"})
     likes_oral_rec = bool(liked_ids & {"receiving_oral", "facial"})
     dislikes_oral = bool(disliked_ids & {"giving_oral", "receiving_oral"}) and not (likes_oral_give or likes_oral_rec)
 
-    if is_non_virgin:
-        oral_rate = max(exp_rate + 25, 45)
-        if likes_oral_give or likes_oral_rec or is_service:
-            oral_rate = 82
-        elif dislikes_oral:
-            oral_rate = max(5, exp_rate // 3)
+    if intercourse_override == "non_virgin":
+        intercourse_val = "non_virgin"
+        has_any_exp = True
+    elif intercourse_override == "virgin":
+        intercourse_val = "virgin"
+        has_any_exp = base_has_exp if has_experience_override is None else bool(has_experience_override)
     else:
-        oral_rate = exp_rate
-        if likes_oral_give or likes_oral_rec:
-            oral_rate = min(55, exp_rate + 18)
-        elif dislikes_oral:
-            oral_rate = max(2, exp_rate // 3)
+        has_any_exp = base_has_exp if has_experience_override is None else bool(has_experience_override)
+        intercourse_val = base_ic if has_any_exp else "virgin"
 
-    roll_oral = (hash_val // 7) % 100
+    if not has_any_exp and intercourse_val == "virgin":
+        return {
+            "intercourse": "virgin",
+            "oral": "inexperienced",
+            "manual": "inexperienced",
+            "anal": "inexperienced",
+        }
+
+    # Shameless technical-virgin cannot occur if oral is disliked (would leave manual-only)
+    if tier == "shameless" and intercourse_val == "virgin" and dislikes_oral:
+        intercourse_val = "non_virgin"
+
+    is_non_virgin = intercourse_val == "non_virgin"
+
+    # 2. Oral Intimacy Track
+    if is_non_virgin:
+        if tier == "shameless":
+            oral_rate = 92 if (likes_oral_give or likes_oral_rec or is_service) else 88
+        elif tier == "bold":
+            oral_rate = 86 if (likes_oral_give or likes_oral_rec or is_service) else 76
+        elif tier == "moderate":
+            oral_rate = 82 if (likes_oral_give or likes_oral_rec or is_service) else 65
+        else:
+            oral_rate = 78 if (likes_oral_give or likes_oral_rec or is_service) else 52
+        if dislikes_oral and tier != "shameless":
+            oral_rate = 12
+        elif dislikes_oral:
+            oral_rate = 25
+    else:
+        if tier == "shameless":
+            oral_rate = 100
+        elif tier == "bold":
+            oral_rate = 0 if dislikes_oral else 92
+        elif tier == "moderate":
+            oral_rate = 20 if dislikes_oral else (80 if (likes_oral_give or likes_oral_rec) else 62)
+        else:
+            oral_rate = 10 if dislikes_oral else (75 if (likes_oral_give or likes_oral_rec) else 50)
+
+    roll_oral = (h_int // 7) % 100
     if roll_oral < oral_rate:
-        sub_oral = (hash_val // 11) % 100
+        sub_oral = (h_int // 11) % 100
         if (likes_oral_give or is_service) and not likes_oral_rec:
             oral_val = "has_done_and_received_oral" if sub_oral >= 70 else "has_done_oral"
         elif likes_oral_rec and not likes_oral_give:
             oral_val = "has_done_and_received_oral" if sub_oral >= 70 else "has_received_oral"
+        elif tier in ("shameless", "bold"):
+            if sub_oral < 25:
+                oral_val = "has_done_oral"
+            elif sub_oral < 50:
+                oral_val = "has_received_oral"
+            else:
+                oral_val = "has_done_and_received_oral"
         elif sub_oral < 40:
             oral_val = "has_done_oral"
         elif sub_oral < 80:
@@ -482,19 +579,30 @@ def generate_dynamic_intimate_experience(
 
     # 3. Manual Intimacy Track
     if is_non_virgin:
-        manual_rate = max(exp_rate + 30, 52)
-        if is_service or "prolonged_teasing" in liked_ids:
+        if tier == "shameless":
+            manual_rate = 92
+        elif tier == "bold":
             manual_rate = 85
+        else:
+            manual_rate = 85 if (is_service or "prolonged_teasing" in liked_ids) else 72
     else:
-        manual_rate = exp_rate
-        if "prolonged_teasing" in liked_ids:
-            manual_rate = min(55, exp_rate + 15)
+        if tier in ("shameless", "bold"):
+            manual_rate = 100
+        else:
+            manual_rate = 82 if (is_service or "prolonged_teasing" in liked_ids) else 72
 
-    roll_manual = (hash_val // 13) % 100
+    roll_manual = (h_int // 13) % 100
     if roll_manual < manual_rate:
-        sub_man = (hash_val // 17) % 100
+        sub_man = (h_int // 17) % 100
         if is_service:
             manual_val = "has_done_and_received_manual" if sub_man >= 65 else "has_done_manual"
+        elif tier in ("shameless", "bold"):
+            if sub_man < 22:
+                manual_val = "has_done_manual"
+            elif sub_man < 44:
+                manual_val = "has_received_manual"
+            else:
+                manual_val = "has_done_and_received_manual"
         elif sub_man < 40:
             manual_val = "has_done_manual"
         elif sub_man < 80:
@@ -504,33 +612,46 @@ def generate_dynamic_intimate_experience(
     else:
         manual_val = "inexperienced"
 
+    # Guarantee experienced virgins have coherent foreplay (and shameless always have oral+manual if virgin)
+    if has_any_exp and not is_non_virgin:
+        if tier == "shameless":
+            if oral_val == "inexperienced":
+                oral_val = "has_done_and_received_oral"
+            if manual_val == "inexperienced":
+                manual_val = "has_done_and_received_manual"
+        elif oral_val == "inexperienced" and manual_val == "inexperienced":
+            if not dislikes_oral and (h_int % 2 == 0):
+                oral_val = "has_done_and_received_oral" if tier == "bold" else "has_received_oral"
+            else:
+                manual_val = "has_done_and_received_manual" if tier == "bold" else "has_received_manual"
+
     # 4. Anal Intimacy Track
     anal_aversion = ("anal" in to_l) or ("backdoor" in to_l)
     likes_anal_give = ("giving_anal" in liked_ids) and not is_female
     likes_anal_rec = "receiving_anal" in liked_ids
     dislikes_anal = bool(disliked_ids & {"giving_anal", "receiving_anal"}) and not (likes_anal_give or likes_anal_rec)
 
-    if anal_aversion or dislikes_anal:
+    if anal_aversion or dislikes_anal or (tier == "prude" and not is_non_virgin):
         eff_anal_rate = 0
     elif likes_anal_give or likes_anal_rec:
-        eff_anal_rate = 60 if is_non_virgin else (0 if _openness_tier(openness) == "prude" else max(anal_rate + 12, 18))
+        eff_anal_rate = 62 if is_non_virgin else max(anal_rate + 12, 22)
     elif is_non_virgin:
         eff_anal_rate = anal_rate + 8
     else:
-        eff_anal_rate = anal_rate
+        eff_anal_rate = max(0, anal_rate - 6)
 
-    roll_anal = (hash_val // 19) % 100
+    roll_anal = (h_int // 19) % 100
     if roll_anal < eff_anal_rate:
         if is_female:
             anal_val = "has_received_anal"
         elif likes_anal_give and not likes_anal_rec:
-            sub_anal = (hash_val // 23) % 100
+            sub_anal = (h_int // 23) % 100
             anal_val = "has_done_and_received_anal" if sub_anal >= 75 else "has_done_anal"
         elif likes_anal_rec and not likes_anal_give:
-            sub_anal = (hash_val // 23) % 100
+            sub_anal = (h_int // 23) % 100
             anal_val = "has_done_and_received_anal" if sub_anal >= 75 else "has_received_anal"
         else:
-            sub_anal = (hash_val // 23) % 100
+            sub_anal = (h_int // 23) % 100
             if sub_anal < 40:
                 anal_val = "has_done_anal"
             elif sub_anal < 80:
@@ -756,16 +877,7 @@ def generate_dynamic_body_preferences(
 
 def generate_dynamic_intimate_attributes(hash_val: int, race: str = "", gender: str = "", dynamic: str = "", openness: str = "moderate", traits: List[str] = None) -> Dict[str, Any]:
     """Dynamically generates coherent sensitive spots, desires & kinks, turn-offs, symmetrical act preferences, 4-track experience, body preferences, and undergarments."""
-    o_low = str(openness or "moderate").lower()
-    if "prude" in o_low or "modest" in o_low or "chaste" in o_low:
-        exp_rate = 10
-    elif "shameless" in o_low or "lewd" in o_low:
-        exp_rate = 40
-    elif "bold" in o_low or "uninhibited" in o_low:
-        exp_rate = 30
-    else:
-        exp_rate = 20
-    intercourse_val = "non_virgin" if (abs(int(hash_val or 0)) % 100) < exp_rate else "virgin"
+    has_any_exp, intercourse_val, _ = _roll_openness_base_experience(hash_val, openness)
 
     turn_offs_str = generate_dynamic_turn_offs(hash_val, dynamic=dynamic, openness=openness, traits=traits)
     fetish_str = generate_dynamic_fetish(hash_val, race=race, dynamic=dynamic, openness=openness, turn_offs=turn_offs_str)
@@ -795,6 +907,7 @@ def generate_dynamic_intimate_attributes(hash_val: int, race: str = "", gender: 
         turn_offs=turn_offs_str,
         dynamic=dynamic,
         intercourse_override=intercourse_val,
+        has_experience_override=has_any_exp,
     )
     undergarments = generate_procedural_undergarments(gender=gender, openness=openness, dynamic=dynamic, hash_val=hash_val)
     body_prefs = generate_dynamic_body_preferences(hash_val)
@@ -921,31 +1034,36 @@ def generate_past_intimate_history(
     if is_char_female and a_state in ("has_done_anal", "has_done_and_received_anal"):
         a_state = "has_received_anal"
 
-    open_l = str(openness or "moderate").lower()
+    open_tier = _openness_tier(openness)
+    is_shameless = open_tier == "shameless"
+    is_prude = open_tier == "prude"
+    is_bold = open_tier == "bold"
+    h_int = abs(int(hash_val or 0))
 
-    # 4-Tier Past Partner Scaling
-    if "prude" in open_l or "modest" in open_l:
-        partner_count = 1 + ((hash_val // 19) % 2)  # 1 to 2
-        base_enc_min, base_enc_max = 1, 3
-    elif "shameless" in open_l or "lewd" in open_l:
-        partner_count = 2 + ((hash_val // 19) % 4)  # 2 to 5
-        base_enc_min, base_enc_max = 5, 15
-    elif "bold" in open_l or "uninhibited" in open_l:
-        partner_count = 1 + ((hash_val // 19) % 4)  # 1 to 4
-        base_enc_min, base_enc_max = 3, 8
-    else:
-        partner_count = 1 + ((hash_val // 19) % 2)  # 1 to 2
+    # 4-Tier Past Partner Scaling grounded in openness
+    if is_prude:
+        partner_count = 1
         base_enc_min, base_enc_max = 1, 4
+    elif is_shameless:
+        partner_count = 2 + ((h_int // 19) % 4)  # 2 to 5
+        base_enc_min, base_enc_max = 5, 15
+    elif is_bold:
+        partner_count = 1 + ((h_int // 19) % 4)  # 1 to 4
+        base_enc_min, base_enc_max = 3, 9
+    else:
+        partner_count = 1 + ((h_int // 19) % 2)  # 1 to 2
+        base_enc_min, base_enc_max = 2, 6
 
-    is_shameless = "shameless" in open_l or "lewd" in open_l
-    has_affair = is_shameless and (has_existing_partner or (((hash_val // 31) % 100) < 70 and partner_count >= 2))
+    # Secret affair ONLY when NPC actually has an existing partner
+    has_affair = is_shameless and bool(has_existing_partner) and partner_count >= 2 and (((h_int // 31) % 100) < 70)
 
     entries = []
     partners_data = []
     structured_events = []
+    romantic_ex_assigned = 0
 
     for p_idx in range(partner_count):
-        p_hash = hash_val + p_idx * 79 + 17
+        p_hash = h_int + p_idx * 79 + 17
 
         # Partner gender determination:
         # Females have male partners.
@@ -962,44 +1080,109 @@ def generate_past_intimate_history(
         if preferred_ex_partners and p_idx < len(preferred_ex_partners) and isinstance(preferred_ex_partners[p_idx], dict):
             pref_p = preferred_ex_partners[p_idx]
             partner_name = str(pref_p.get("name") or "").strip() or generate_past_partner_name(scenario=scenario, partner_gender=partner_gender, hash_val=p_hash)
-            role = str(pref_p.get("role") or "").strip() or generate_past_partner_role(scenario=scenario, hash_val=p_hash)
+            role = strip_partner_context_from_role(str(pref_p.get("role") or "").strip() or generate_past_partner_role(scenario=scenario, hash_val=p_hash))
         else:
             partner_name = generate_past_partner_name(scenario=scenario, partner_gender=partner_gender, hash_val=p_hash)
-            role = generate_past_partner_role(scenario=scenario, hash_val=p_hash)
-
-        enc_range = max(1, base_enc_max - base_enc_min + 1)
-        count = base_enc_min + (p_hash % enc_range)
-        count_str = "1 time" if count == 1 else f"{count} times"
+            role = strip_partner_context_from_role(generate_past_partner_role(scenario=scenario, hash_val=p_hash))
 
         is_this_affair = has_affair and p_idx >= 1
-        role_label = f"{role}, Secret Affair" if is_this_affair else role
+        if is_this_affair:
+            partner_context = "secret_affair"
+        elif preferred_ex_partners and p_idx < len(preferred_ex_partners) and isinstance(preferred_ex_partners[p_idx], dict):
+            partner_context = str(preferred_ex_partners[p_idx].get("partner_context") or "ex_partner").strip().lower()
+            if partner_context not in PARTNER_CONTEXT_LABELS:
+                partner_context = "ex_partner"
+        elif is_prude:
+            ctx_roll = (p_hash // 29) % 100
+            if ctx_roll < 5 and not has_existing_partner:
+                partner_context = "fwb" if ctx_roll < 3 else "casual_hookup"
+            elif has_existing_partner:
+                partner_context = "current_partner"
+            else:
+                partner_context = "ex_partner"
+        elif is_shameless:
+            if p_idx == 0 and has_existing_partner and ((p_hash // 41) % 100) < 35:
+                partner_context = "current_partner"
+            else:
+                ctx_roll = (p_hash // 29) % 100
+                if ctx_roll < 75 or romantic_ex_assigned >= 2:
+                    partner_context = "fwb" if ((p_hash // 13) % 2 == 0) else "casual_hookup"
+                else:
+                    partner_context = "ex_partner"
+                    romantic_ex_assigned += 1
+        elif is_bold:
+            if p_idx == 0 and has_existing_partner and ((p_hash // 41) % 100) < 40:
+                partner_context = "current_partner"
+            else:
+                ctx_roll = (p_hash // 29) % 100
+                if ctx_roll < 50 or romantic_ex_assigned >= 2:
+                    partner_context = "fwb" if ((p_hash // 13) % 2 == 0) else "casual_hookup"
+                else:
+                    partner_context = "ex_partner"
+                    romantic_ex_assigned += 1
+        else:  # moderate
+            if p_idx == 0 and has_existing_partner and ((p_hash // 41) % 100) < 55:
+                partner_context = "current_partner"
+            else:
+                ctx_roll = (p_hash // 29) % 100
+                if ctx_roll < 18:
+                    partner_context = "fwb" if ((p_hash // 13) % 2 == 0) else "casual_hookup"
+                else:
+                    partner_context = "ex_partner"
+                    romantic_ex_assigned += 1
+
+        eff_min = base_enc_min
+        eff_max = base_enc_max
+        if is_prude and partner_context in CASUAL_PARTNER_CONTEXTS:
+            eff_min, eff_max = 1, 2
+        elif partner_context == "casual_hookup":
+            eff_min = max(1, base_enc_min // 2)
+            eff_max = max(eff_min + 1, min(base_enc_max, 5 if is_shameless else 3))
+
+        enc_range = max(1, eff_max - eff_min + 1)
+        count = eff_min + (p_hash % enc_range)
+        count_str = "1 time" if count == 1 else f"{count} times"
+
+        ctx_label = PARTNER_CONTEXT_LABELS[partner_context]
+        role_label = f"{role}, {ctx_label}"
 
         liked_ids_ph = _act_tokens_to_ids(act_likes)
         has_intercourse = (i_state == "non_virgin") and (
-            p_idx == 0 or (is_shameless and (p_hash % 2 == 0)) or (o_state == "inexperienced" and m_state == "inexperienced" and a_state == "inexperienced") or (p_hash % 2 == 0)
+            p_idx == 0 or is_shameless or (o_state == "inexperienced" and m_state == "inexperienced" and a_state == "inexperienced") or (p_hash % 2 == 0)
         )
         oral_favored_ph = bool(liked_ids_ph & {"giving_oral", "receiving_oral", "swallowing", "facial"})
         anal_favored_ph = bool(liked_ids_ph & {"giving_anal", "receiving_anal"})
         has_oral = (o_state != "inexperienced") and (
-            p_idx == 0 or partner_count <= 2 or oral_favored_ph or ((p_hash // 3) % 100) < 75
+            p_idx == 0 or partner_count <= 2 or is_shameless or oral_favored_ph or ((p_hash // 3) % 100) < 75
         )
         has_manual = (m_state != "inexperienced") and (
-            p_idx == 0 or partner_count <= 2 or ((p_hash // 5) % 100) < 75
+            p_idx == 0 or partner_count <= 2 or is_shameless or ((p_hash // 5) % 100) < 75
         )
         has_anal = (a_state != "inexperienced") and (
             p_idx == 0 or partner_count <= 2 or anal_favored_ph or ((p_hash // 7) % 100) < 60
         )
 
+        # Ensure every partner has at least 1 active structured act
+        if not (has_intercourse or has_oral or has_manual or has_anal):
+            if i_state == "non_virgin":
+                has_intercourse = True
+            elif o_state != "inexperienced":
+                has_oral = True
+            elif a_state != "inexperienced":
+                has_anal = True
+            else:
+                has_manual = True
+
         ic_count = count
         ic_str = "1 time" if ic_count == 1 else f"{ic_count} times"
 
-        o_count = base_enc_min + ((p_hash // 7) % enc_range)
+        o_count = eff_min + ((p_hash // 7) % enc_range)
         o_str = "1 time" if o_count == 1 else f"{o_count} times"
 
-        m_count = base_enc_min + ((p_hash // 11) % enc_range)
+        m_count = eff_min + ((p_hash // 11) % enc_range)
         m_str = "1 time" if m_count == 1 else f"{m_count} times"
 
-        a_count = base_enc_min + ((p_hash // 13) % enc_range)
+        a_count = eff_min + ((p_hash // 13) % enc_range)
         a_str = "1 time" if a_count == 1 else f"{a_count} times"
 
         oral_act = ""
@@ -1042,6 +1225,7 @@ def generate_past_intimate_history(
                 anal_participle = f"engaging in anal intimacy ({a_str})"
 
         # Collect structured events for this partner
+        partner_ev_start = len(structured_events)
         if has_intercourse:
             structured_events.append({
                 "act_type": "intercourse",
@@ -1049,6 +1233,7 @@ def generate_past_intimate_history(
                 "count": ic_count,
                 "partner_name": partner_name,
                 "partner_role": role_label,
+                "partner_context": partner_context,
                 "is_secret_affair": is_this_affair,
                 "is_physical": True,
                 "partner_gender": partner_gender,
@@ -1063,6 +1248,7 @@ def generate_past_intimate_history(
                 "count": o_count,
                 "partner_name": partner_name,
                 "partner_role": role_label,
+                "partner_context": partner_context,
                 "is_secret_affair": is_this_affair,
                 "is_physical": True,
                 "partner_gender": partner_gender,
@@ -1077,6 +1263,7 @@ def generate_past_intimate_history(
                 "count": m_count,
                 "partner_name": partner_name,
                 "partner_role": role_label,
+                "partner_context": partner_context,
                 "is_secret_affair": is_this_affair,
                 "is_physical": True,
                 "partner_gender": partner_gender,
@@ -1098,6 +1285,7 @@ def generate_past_intimate_history(
                 "count": a_count,
                 "partner_name": partner_name,
                 "partner_role": role_label,
+                "partner_context": partner_context,
                 "is_secret_affair": is_this_affair,
                 "is_physical": True,
                 "partner_gender": partner_gender,
@@ -1105,131 +1293,143 @@ def generate_past_intimate_history(
                 "event_origin": "past_history"
             })
 
+        _ctx_phrase_map = {
+            "ex_partner": "during a past relationship with",
+            "current_partner": "with current partner",
+            "fwb": "in a FWB arrangement with",
+            "casual_hookup": "in a casual hookup with",
+        }
+        _ctx_prep = _ctx_phrase_map.get(partner_context, "during a past relationship with")
+
         # Multi-act synthesis
         if has_intercourse and has_oral and has_manual and has_anal:
             if is_this_affair:
-                entry = f"Past History: Secret affair ({count_str}) by having intercourse ({ic_str}), {oral_participle}, {manual_participle} & {anal_participle} with '{partner_name}' ({role}) behind partner's back"
-            elif ic_count == 1 and p_idx == 0:
-                entry = f"Past History: Lost virginity & had intercourse (1 time), {oral_act}, {manual_act} and {anal_act} during a relationship with '{partner_name}' ({role})"
+                entry = f"Past History: Secret affair ({count_str}) by having intercourse ({ic_str}), {oral_participle}, {manual_participle} & {anal_participle} with '{partner_name}' ({role_label}) behind partner's back"
+            elif ic_count == 1 and p_idx == 0 and partner_context in ("ex_partner", "current_partner"):
+                entry = f"Past History: Lost virginity & had intercourse (1 time), {oral_act}, {manual_act} and {anal_act} {_ctx_prep} '{partner_name}' ({role_label})"
             else:
-                entry = f"Past History: Had intercourse ({ic_str}), {oral_act}, {manual_act} & {anal_act} during a relationship with '{partner_name}' ({role})"
+                entry = f"Past History: Had intercourse ({ic_str}), {oral_act}, {manual_act} & {anal_act} {_ctx_prep} '{partner_name}' ({role_label})"
         elif has_intercourse and has_oral and has_anal:
             if is_this_affair:
-                entry = f"Past History: Secret affair ({count_str}) by having intercourse ({ic_str}), {oral_participle} & {anal_participle} with '{partner_name}' ({role}) behind partner's back"
-            elif ic_count == 1 and p_idx == 0:
-                entry = f"Past History: Lost virginity & had intercourse (1 time), {oral_act} and {anal_act} during a relationship with '{partner_name}' ({role})"
+                entry = f"Past History: Secret affair ({count_str}) by having intercourse ({ic_str}), {oral_participle} & {anal_participle} with '{partner_name}' ({role_label}) behind partner's back"
+            elif ic_count == 1 and p_idx == 0 and partner_context in ("ex_partner", "current_partner"):
+                entry = f"Past History: Lost virginity & had intercourse (1 time), {oral_act} and {anal_act} {_ctx_prep} '{partner_name}' ({role_label})"
             else:
-                entry = f"Past History: Had intercourse ({ic_str}), {oral_act} & {anal_act} during a relationship with '{partner_name}' ({role})"
+                entry = f"Past History: Had intercourse ({ic_str}), {oral_act} & {anal_act} {_ctx_prep} '{partner_name}' ({role_label})"
         elif has_intercourse and has_oral and has_manual:
             if is_this_affair:
-                entry = f"Past History: Secret affair ({count_str}) by having intercourse ({ic_str}), {oral_participle} & {manual_participle} with '{partner_name}' ({role}) behind partner's back"
-            elif ic_count == 1 and p_idx == 0:
-                entry = f"Past History: Lost virginity & had intercourse (1 time), {oral_act} and {manual_act} during a relationship with '{partner_name}' ({role})"
+                entry = f"Past History: Secret affair ({count_str}) by having intercourse ({ic_str}), {oral_participle} & {manual_participle} with '{partner_name}' ({role_label}) behind partner's back"
+            elif ic_count == 1 and p_idx == 0 and partner_context in ("ex_partner", "current_partner"):
+                entry = f"Past History: Lost virginity & had intercourse (1 time), {oral_act} and {manual_act} {_ctx_prep} '{partner_name}' ({role_label})"
             else:
-                entry = f"Past History: Had intercourse ({ic_str}), {oral_act} & {manual_act} during a relationship with '{partner_name}' ({role})"
+                entry = f"Past History: Had intercourse ({ic_str}), {oral_act} & {manual_act} {_ctx_prep} '{partner_name}' ({role_label})"
         elif has_intercourse and has_anal and has_manual:
             if is_this_affair:
-                entry = f"Past History: Secret affair ({count_str}) by having intercourse ({ic_str}), {manual_participle} & {anal_participle} with '{partner_name}' ({role}) behind partner's back"
-            elif ic_count == 1 and p_idx == 0:
-                entry = f"Past History: Lost virginity & had intercourse (1 time), {manual_act} and {anal_act} during a relationship with '{partner_name}' ({role})"
+                entry = f"Past History: Secret affair ({count_str}) by having intercourse ({ic_str}), {manual_participle} & {anal_participle} with '{partner_name}' ({role_label}) behind partner's back"
+            elif ic_count == 1 and p_idx == 0 and partner_context in ("ex_partner", "current_partner"):
+                entry = f"Past History: Lost virginity & had intercourse (1 time), {manual_act} and {anal_act} {_ctx_prep} '{partner_name}' ({role_label})"
             else:
-                entry = f"Past History: Had intercourse ({ic_str}), {manual_act} & {anal_act} during a relationship with '{partner_name}' ({role})"
+                entry = f"Past History: Had intercourse ({ic_str}), {manual_act} & {anal_act} {_ctx_prep} '{partner_name}' ({role_label})"
         elif has_intercourse and has_oral:
             if is_this_affair:
-                entry = f"Past History: Secret affair ({count_str}) by having intercourse ({ic_str}) & {oral_participle} with '{partner_name}' ({role}) behind partner's back"
-            elif ic_count == 1 and p_idx == 0:
-                entry = f"Past History: Lost virginity & had intercourse (1 time) and {oral_act} during a relationship with '{partner_name}' ({role})"
+                entry = f"Past History: Secret affair ({count_str}) by having intercourse ({ic_str}) & {oral_participle} with '{partner_name}' ({role_label}) behind partner's back"
+            elif ic_count == 1 and p_idx == 0 and partner_context in ("ex_partner", "current_partner"):
+                entry = f"Past History: Lost virginity & had intercourse (1 time) and {oral_act} {_ctx_prep} '{partner_name}' ({role_label})"
             else:
-                entry = f"Past History: Had intercourse ({ic_str}) & {oral_act} during a relationship with '{partner_name}' ({role})"
+                entry = f"Past History: Had intercourse ({ic_str}) & {oral_act} {_ctx_prep} '{partner_name}' ({role_label})"
         elif has_intercourse and has_anal:
             if is_this_affair:
-                entry = f"Past History: Secret affair ({count_str}) by having intercourse ({ic_str}) & {anal_participle} with '{partner_name}' ({role}) behind partner's back"
-            elif ic_count == 1 and p_idx == 0:
-                entry = f"Past History: Lost virginity & had intercourse (1 time) and {anal_act} during a relationship with '{partner_name}' ({role})"
+                entry = f"Past History: Secret affair ({count_str}) by having intercourse ({ic_str}) & {anal_participle} with '{partner_name}' ({role_label}) behind partner's back"
+            elif ic_count == 1 and p_idx == 0 and partner_context in ("ex_partner", "current_partner"):
+                entry = f"Past History: Lost virginity & had intercourse (1 time) and {anal_act} {_ctx_prep} '{partner_name}' ({role_label})"
             else:
-                entry = f"Past History: Had intercourse ({ic_str}) & {anal_act} during a relationship with '{partner_name}' ({role})"
+                entry = f"Past History: Had intercourse ({ic_str}) & {anal_act} {_ctx_prep} '{partner_name}' ({role_label})"
         elif has_intercourse and has_manual:
             if is_this_affair:
-                entry = f"Past History: Secret affair ({count_str}) by having intercourse ({ic_str}) & {manual_participle} with '{partner_name}' ({role}) behind partner's back"
-            elif ic_count == 1 and p_idx == 0:
-                entry = f"Past History: Lost virginity & had intercourse (1 time) and {manual_act} during a relationship with '{partner_name}' ({role})"
+                entry = f"Past History: Secret affair ({count_str}) by having intercourse ({ic_str}) & {manual_participle} with '{partner_name}' ({role_label}) behind partner's back"
+            elif ic_count == 1 and p_idx == 0 and partner_context in ("ex_partner", "current_partner"):
+                entry = f"Past History: Lost virginity & had intercourse (1 time) and {manual_act} {_ctx_prep} '{partner_name}' ({role_label})"
             else:
-                entry = f"Past History: Had intercourse ({ic_str}) & {manual_act} during a relationship with '{partner_name}' ({role})"
+                entry = f"Past History: Had intercourse ({ic_str}) & {manual_act} {_ctx_prep} '{partner_name}' ({role_label})"
         elif has_intercourse:
             if is_this_affair:
-                entry = f"Past History: Secret affair ({count_str}) by having intercourse ({ic_str}) with '{partner_name}' ({role}) behind partner's back"
-            elif ic_count == 1 and p_idx == 0:
-                entry = f"Past History: Lost virginity and had intercourse 1 time with '{partner_name}' ({role})"
+                entry = f"Past History: Secret affair ({count_str}) by having intercourse ({ic_str}) with '{partner_name}' ({role_label}) behind partner's back"
+            elif ic_count == 1 and p_idx == 0 and partner_context in ("ex_partner", "current_partner"):
+                entry = f"Past History: Lost virginity and had intercourse 1 time with '{partner_name}' ({role_label})"
             else:
-                entry = f"Past History: Had intercourse {count_str} during a relationship with '{partner_name}' ({role})"
+                entry = f"Past History: Had intercourse {count_str} {_ctx_prep} '{partner_name}' ({role_label})"
         elif has_oral and has_anal and has_manual:
             if is_this_affair:
-                entry = f"Past History: Secret affair ({count_str}) through {oral_participle}, {manual_participle} & {anal_participle} with '{partner_name}' ({role}) behind partner's back"
+                entry = f"Past History: Secret affair ({count_str}) through {oral_participle}, {manual_participle} & {anal_participle} with '{partner_name}' ({role_label}) behind partner's back"
             else:
-                entry = f"Past History: Engaged in {oral_act}, {manual_act} & {anal_act} during a relationship with '{partner_name}' ({role})"
+                entry = f"Past History: Engaged in {oral_act}, {manual_act} & {anal_act} {_ctx_prep} '{partner_name}' ({role_label})"
         elif has_oral and has_anal:
             if is_this_affair:
-                entry = f"Past History: Secret affair ({count_str}) by {oral_participle} & {anal_participle} with '{partner_name}' ({role}) behind partner's back"
+                entry = f"Past History: Secret affair ({count_str}) by {oral_participle} & {anal_participle} with '{partner_name}' ({role_label}) behind partner's back"
             else:
-                entry = f"Past History: Engaged in {oral_act} & {anal_act} during a relationship with '{partner_name}' ({role})"
+                entry = f"Past History: Engaged in {oral_act} & {anal_act} {_ctx_prep} '{partner_name}' ({role_label})"
         elif has_oral and has_manual:
             if is_this_affair:
-                entry = f"Past History: Secret affair ({count_str}) through {oral_participle} & {manual_participle} with '{partner_name}' ({role}) behind partner's back"
+                entry = f"Past History: Secret affair ({count_str}) through {oral_participle} & {manual_participle} with '{partner_name}' ({role_label}) behind partner's back"
             else:
-                entry = f"Past History: Engaged in {oral_act} & {manual_act} during a relationship with '{partner_name}' ({role})"
+                entry = f"Past History: Engaged in {oral_act} & {manual_act} {_ctx_prep} '{partner_name}' ({role_label})"
         elif has_anal and has_manual:
             if is_this_affair:
-                entry = f"Past History: Secret affair ({count_str}) through {manual_participle} & {anal_participle} with '{partner_name}' ({role}) behind partner's back"
+                entry = f"Past History: Secret affair ({count_str}) through {manual_participle} & {anal_participle} with '{partner_name}' ({role_label}) behind partner's back"
             else:
-                entry = f"Past History: Engaged in {manual_act} & {anal_act} during a relationship with '{partner_name}' ({role})"
+                entry = f"Past History: Engaged in {manual_act} & {anal_act} {_ctx_prep} '{partner_name}' ({role_label})"
         elif has_oral:
             if o_state == "has_done_oral":
                 if is_this_affair:
-                    entry = f"Past History: Secret affair ({count_str}) by performing oral ({count_str}) with '{partner_name}' ({role}) behind partner's back"
+                    entry = f"Past History: Secret affair ({count_str}) by performing oral ({count_str}) with '{partner_name}' ({role_label}) behind partner's back"
                 else:
-                    entry = f"Past History: Performed oral {count_str} with '{partner_name}' ({role})"
+                    entry = f"Past History: Performed oral {count_str} {_ctx_prep} '{partner_name}' ({role_label})"
             elif o_state == "has_received_oral":
                 if is_this_affair:
-                    entry = f"Past History: Secret affair ({count_str}) by receiving oral ({count_str}) from '{partner_name}' ({role}) behind partner's back"
+                    entry = f"Past History: Secret affair ({count_str}) by receiving oral ({count_str}) from '{partner_name}' ({role_label}) behind partner's back"
                 else:
-                    entry = f"Past History: Received oral {count_str} from '{partner_name}' ({role})"
+                    entry = f"Past History: Received oral {count_str} {_ctx_prep} '{partner_name}' ({role_label})"
             else:
                 if is_this_affair:
-                    entry = f"Past History: Secret affair ({count_str}) through mutual oral intimacy ({count_str}) with '{partner_name}' ({role}) behind partner's back"
+                    entry = f"Past History: Secret affair ({count_str}) through mutual oral intimacy ({count_str}) with '{partner_name}' ({role_label}) behind partner's back"
                 else:
-                    entry = f"Past History: Engaged in mutual oral intimacy ({count_str}) with '{partner_name}' ({role})"
+                    entry = f"Past History: Engaged in mutual oral intimacy ({count_str}) {_ctx_prep} '{partner_name}' ({role_label})"
         elif has_anal:
             if is_char_female or a_state == "has_received_anal":
                 if is_this_affair:
-                    entry = f"Past History: Secret affair ({count_str}) by receiving anal ({count_str}) from '{partner_name}' ({role}) behind partner's back"
+                    entry = f"Past History: Secret affair ({count_str}) by receiving anal ({count_str}) from '{partner_name}' ({role_label}) behind partner's back"
                 else:
-                    entry = f"Past History: Received anal {count_str} from '{partner_name}' ({role})"
+                    entry = f"Past History: Received anal {count_str} {_ctx_prep} '{partner_name}' ({role_label})"
             elif a_state == "has_done_anal":
                 if is_this_affair:
-                    entry = f"Past History: Secret affair ({count_str}) by performing anal ({count_str}) with '{partner_name}' ({role}) behind partner's back"
+                    entry = f"Past History: Secret affair ({count_str}) by performing anal ({count_str}) with '{partner_name}' ({role_label}) behind partner's back"
                 else:
-                    entry = f"Past History: Performed anal {count_str} with '{partner_name}' ({role})"
+                    entry = f"Past History: Performed anal {count_str} {_ctx_prep} '{partner_name}' ({role_label})"
             else:
                 if is_this_affair:
-                    entry = f"Past History: Secret affair ({count_str}) through anal intimacy ({count_str}) with '{partner_name}' ({role}) behind partner's back"
+                    entry = f"Past History: Secret affair ({count_str}) through anal intimacy ({count_str}) with '{partner_name}' ({role_label}) behind partner's back"
                 else:
-                    entry = f"Past History: Engaged in anal intimacy ({count_str}) with '{partner_name}' ({role})"
+                    entry = f"Past History: Engaged in anal intimacy ({count_str}) {_ctx_prep} '{partner_name}' ({role_label})"
         elif has_manual:
             if is_this_affair:
-                entry = f"Past History: Secret affair ({count_str}) through manual intimacy with '{partner_name}' ({role}) behind partner's back"
+                entry = f"Past History: Secret affair ({count_str}) through manual intimacy with '{partner_name}' ({role_label}) behind partner's back"
             elif m_state == "has_done_manual":
-                entry = f"Past History: Manually stimulated '{partner_name}' ({role}) {count_str}"
+                entry = f"Past History: Manually stimulated '{partner_name}' ({role_label}) {count_str}"
             elif m_state == "has_received_manual":
-                entry = f"Past History: Received manual stimulation from '{partner_name}' ({role}) {count_str}"
+                entry = f"Past History: Received manual stimulation from '{partner_name}' ({role_label}) {count_str}"
             else:
-                entry = f"Past History: Mutual manual petting & foreplay ({count_str}) with '{partner_name}' ({role})"
+                entry = f"Past History: Mutual manual petting & foreplay ({count_str}) {_ctx_prep} '{partner_name}' ({role_label})"
         else:
-            entry = f"Past History: Prior intimate encounter ({count_str}) with '{partner_name}' ({role})"
+            entry = f"Past History: Prior intimate encounter ({count_str}) {_ctx_prep} '{partner_name}' ({role_label})"
+
+        for _ev_added in structured_events[partner_ev_start:]:
+            _ev_added["narrative_summary"] = entry
 
         entries.append(entry)
         partners_data.append({
             "partner_name": partner_name,
             "partner_role": role_label,
+            "partner_context": partner_context,
             "count": count,
             "is_affair": is_this_affair
         })

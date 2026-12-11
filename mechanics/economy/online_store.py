@@ -14,7 +14,8 @@ from typing import Any, Mapping, Sequence
 
 from content import scenario_data
 from mechanics.items.consumables.metadata import serialize_consumable_metadata
-from mechanics.items.envelope import serialize_item
+from mechanics.items.envelope import extract_item_envelope, serialize_item
+from mechanics.items.seasonal_badges import extract_seasonal_badge_labels
 from mechanics.items.tags import derive_clothing_tags
 
 STORE_MODE_ONLINE_GENERAL = "online_general"
@@ -145,20 +146,12 @@ def get_eligible_phone_store_categories(
 
 
 def compute_phone_item_badges(item: Mapping[str, Any]) -> list[str]:
-    """Compute concise player-facing effect badges (<=3) for an online store item card."""
+    """Compute concise player-facing effect badges (<=4) for an online store item card."""
     badges: list[str] = []
-    meta = item.get("metadata") if isinstance(item.get("metadata"), Mapping) else {}
-    eff = str(item.get("effect") or "")
-    if not meta and eff.startswith("[CONSUMABLE_JSON]"):
-        try:
-            meta = json.loads(eff[len("[CONSUMABLE_JSON]"):])
-        except Exception:
-            meta = {}
-    elif not meta and eff.startswith("[ITEM_JSON]"):
-        try:
-            meta = json.loads(eff[len("[ITEM_JSON]"):])
-        except Exception:
-            meta = {}
+    meta = extract_item_envelope(
+        item,
+        prefixes=("[CONSUMABLE_JSON]", "[ITEM_JSON]", "[GEAR_JSON]", "[SPELLBOOK_JSON]"),
+    )
 
     hp = int(item.get("hp_restore") or meta.get("hp_restore") or 0)
     mp = int(item.get("mp_restore") or meta.get("mp_restore") or 0)
@@ -166,17 +159,17 @@ def compute_phone_item_badges(item: Mapping[str, Any]) -> list[str]:
         badges.append(f"+{hp} HP")
     if mp > 0:
         badges.append(f"+{mp} MP")
-    dmg_mult = meta.get("damage_mult") or meta.get("atk_mult")
+    dmg_mult = meta.get("multiplier") if meta.get("multiplier") is not None else (meta.get("damage_mult") or meta.get("atk_mult"))
     if dmg_mult:
         try:
             badges.append(f"{float(dmg_mult):.2g}x DMG")
         except (TypeError, ValueError):
             pass
-    elif meta.get("attack") or meta.get("atk"):
-        atk_v = int(meta.get("attack") or meta.get("atk") or 0)
+    elif meta.get("attack") or meta.get("atk") or (meta.get("stat_modifiers") or {}).get("atk"):
+        atk_v = int(meta.get("attack") or meta.get("atk") or (meta.get("stat_modifiers") or {}).get("atk") or 0)
         if atk_v > 0:
             badges.append(f"+{atk_v} ATK")
-    dt_val = int(meta.get("dt") or meta.get("base_dt") or meta.get("defense") or 0)
+    dt_val = int(meta.get("base_dt") or meta.get("dt") or meta.get("defense") or 0)
     if dt_val > 0:
         badges.append(f"+{dt_val} DT")
 
@@ -192,16 +185,25 @@ def compute_phone_item_badges(item: Mapping[str, Any]) -> list[str]:
     if buffs.get("int") or stat_mods.get("int"):
         val = int(buffs.get("int") or stat_mods.get("int") or 1)
         badges.append(f"+{val} INT")
+    if buffs.get("luk") or stat_mods.get("luk") or stat_mods.get("luck"):
+        val = int(buffs.get("luk") or stat_mods.get("luk") or stat_mods.get("luck") or 1)
+        badges.append(f"+{val} LUK")
+    if buffs.get("end") or stat_mods.get("end"):
+        val = int(buffs.get("end") or stat_mods.get("end") or 1)
+        badges.append(f"+{val} END")
     if buffs.get("eva") or stat_mods.get("eva") or social_mods.get("eva"):
         val = int(buffs.get("eva") or stat_mods.get("eva") or social_mods.get("eva") or 1)
         badges.append(f"+{val}% EVA")
     if meta.get("cure_status"):
         badges.append("Cleanse")
+    for s_badge in extract_seasonal_badge_labels(item, eq_meta=meta):
+        if s_badge not in badges:
+            badges.append(s_badge)
     if str(item.get("category") or "").lower() == "adult" or str(item.get("item_type") or "").lower() in ("lingerie", "novelty"):
         badges.append("NSFW")
     if str(item.get("item_type") or "").lower() == "spellbook":
         badges.append("Spell")
-    return list(dict.fromkeys(badges))[:3]
+    return list(dict.fromkeys(badges))[:4]
 
 
 def is_legacy_flat_phone_stock(inventory: list[dict] | None) -> bool:
@@ -321,26 +323,48 @@ def _make_equipment_entry(
     social_affinity_bonus: int = 0,
     social_flags: list[str] | None = None,
     style: str = "casual",
+    handedness: str | None = None,
+    archetype: str | None = None,
+    extra_tags: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     clamped_tier = 2 if int(tier or 3) <= 2 else 3
-    mods = dict(stat_modifiers or {})
+    base_dt_val = int(dt or 0)
+    mods = {
+        str(k): v
+        for k, v in (stat_modifiers or {}).items()
+        if not (base_dt_val > 0 and str(k).lower() == "dt")
+    }
+    if item_type in ("Clothing", "Lingerie"):
+        tags_list = list(derive_clothing_tags(style=style, social_vibe=list(social_flags or [])) or [])
+        if item_type == "Lingerie" and "lingerie" not in {str(t).lower() for t in tags_list}:
+            tags_list.append("lingerie")
+    else:
+        tags_list = [item_type.lower(), f"tier_{clamped_tier}"]
+    for et in (extra_tags or ()):
+        clean_et = str(et or "").strip()
+        if clean_et and clean_et.lower() not in {str(t).lower() for t in tags_list}:
+            tags_list.append(clean_et)
+
     meta: dict[str, Any] = {
         "name": name,
+        "description": description,
         "tier": clamped_tier,
         "tier_name": "Superior" if clamped_tier == 2 else "Standard",
         "slot": slot,
         "item_type": item_type,
-        "base_dt": int(dt or 0),
-        "dt": int(dt or 0),
+        "base_dt": base_dt_val,
+        "dt": base_dt_val,
         "type_dt": {},
         "stat_modifiers": mods,
-        "social_modifiers": dict(mods),
-        "tags": derive_clothing_tags(style=style, social_vibe=list(social_flags or []))
-        if item_type in ("Clothing", "Lingerie")
-        else [item_type.lower(), f"tier_{clamped_tier}"],
+        "social_modifiers": {},
+        "tags": tags_list,
     }
     if damage_mult is not None:
-        meta["damage_mult"] = float(damage_mult)
+        meta["multiplier"] = float(damage_mult)
+    if handedness:
+        meta["handedness"] = handedness
+    if archetype:
+        meta["archetype"] = archetype
     if social_affinity_bonus:
         meta["social_affinity_bonus"] = int(social_affinity_bonus)
     if social_flags:
@@ -475,16 +499,16 @@ def _build_general_theme_pools(
             _make_equipment_entry("Leather Scout Satchel Belt", category="accessories", item_type="Accessory", slot="Accessory 2", description="Organized belt pouch keeping potions quick to draw.", tier=3, price=36, quantity=3, stat_modifiers={"eva": 2}),
         ]
         weapons_pool = [
-            _make_equipment_entry("Tempered Steel Longsword", category="weapons", item_type="Weapon", slot="Weapon", description="Well-balanced courier-delivered guild blade.", tier=3, price=75, quantity=2, damage_mult=1.15, stat_modifiers={"atk": 4}),
-            _make_equipment_entry("Runed Finewood Hunter Bow", category="weapons", item_type="Weapon", slot="Weapon", description="Recurve longbow braced with etched brass tips.", tier=2, price=155, quantity=1, damage_mult=1.28, stat_modifiers={"atk": 8, "acc": 4}),
-            _make_equipment_entry("Silver-Inlaid Duelist Sabre", category="weapons", item_type="Weapon", slot="Weapon", description="Swift curved sabre suited for tight alley skirmishes.", tier=2, price=160, quantity=1, damage_mult=1.28, stat_modifiers={"atk": 7, "eva": 3}),
-            _make_equipment_entry("Oak-Shafted Iron Halberd", category="weapons", item_type="Weapon", slot="Weapon", description="Reliable polearm shipped in disassembled crate sections.", tier=3, price=82, quantity=2, damage_mult=1.18, stat_modifiers={"atk": 5}),
+            _make_equipment_entry("Tempered Steel Longsword", category="weapons", item_type="Weapon", slot="Weapon", description="Well-balanced courier-delivered guild blade.", tier=3, price=75, quantity=2, damage_mult=1.15, stat_modifiers={"atk": 4}, handedness="Versatile", archetype="sword"),
+            _make_equipment_entry("Runed Finewood Hunter Bow", category="weapons", item_type="Weapon", slot="Weapon", description="Recurve longbow braced with etched brass tips.", tier=2, price=155, quantity=1, damage_mult=1.28, stat_modifiers={"atk": 8, "acc": 4}, handedness="2H", archetype="bow"),
+            _make_equipment_entry("Silver-Inlaid Duelist Sabre", category="weapons", item_type="Weapon", slot="Weapon", description="Swift curved sabre suited for tight alley skirmishes.", tier=2, price=160, quantity=1, damage_mult=1.28, stat_modifiers={"atk": 7, "eva": 3}, handedness="1H", archetype="sword"),
+            _make_equipment_entry("Oak-Shafted Iron Halberd", category="weapons", item_type="Weapon", slot="Weapon", description="Reliable polearm shipped in disassembled crate sections.", tier=3, price=82, quantity=2, damage_mult=1.18, stat_modifiers={"atk": 5}, handedness="2H", archetype="polearm"),
         ]
         armor_pool = [
-            _make_equipment_entry("Studded Leather Brigandine", category="armor", item_type="Armor", slot="Armor", description="Flexible boiled-leather chestpiece with iron rivets.", tier=3, price=70, quantity=2, dt=4, stat_modifiers={"dt": 4}),
-            _make_equipment_entry("Artisan Scale-Mail Hauberk", category="armor", item_type="Armor", slot="Armor", description="Interlocking bronze-steel scales balancing protection and poise.", tier=2, price=150, quantity=1, dt=7, stat_modifiers={"dt": 7, "eva": 2}),
-            _make_equipment_entry("Padded Ranger Gambeson", category="armor", item_type="Armor", slot="Armor", description="Quilted linen coat absorbing blunt blows cleanly.", tier=3, price=62, quantity=2, dt=3, stat_modifiers={"dt": 3, "eva": 2}),
-            _make_equipment_entry("Oak-Core Kite Shield", category="armor", item_type="Shield", slot="Shield", description="Iron-rimmed shield strapped for courier freight.", tier=2, price=125, quantity=1, dt=6, stat_modifiers={"dt": 6}),
+            _make_equipment_entry("Studded Leather Brigandine", category="armor", item_type="Armor", slot="Armor", description="Flexible boiled-leather chestpiece with iron rivets.", tier=3, price=70, quantity=2, dt=4),
+            _make_equipment_entry("Artisan Scale-Mail Hauberk", category="armor", item_type="Armor", slot="Armor", description="Interlocking bronze-steel scales balancing protection and poise.", tier=2, price=150, quantity=1, dt=7, stat_modifiers={"eva": 2}),
+            _make_equipment_entry("Padded Ranger Gambeson", category="armor", item_type="Armor", slot="Armor", description="Quilted linen coat absorbing blunt blows cleanly.", tier=3, price=62, quantity=2, dt=3, stat_modifiers={"eva": 2}),
+            _make_equipment_entry("Oak-Core Kite Shield", category="armor", item_type="Shield", slot="Shield", description="Iron-rimmed shield strapped for courier freight.", tier=2, price=125, quantity=1, dt=6),
         ]
     elif theme in ("cyberpunk", "sci_fi", "steampunk", "post_apocalypse"):
         # Distinct sci-fi / tech / industrial retail flavor
@@ -526,16 +550,16 @@ def _build_general_theme_pools(
             _make_equipment_entry(f"{prefix_f} Weatherproof Courier Sling", category="accessories", item_type="Accessory", slot="Accessory 2", description="Compact cross-body pouch keeping med-patches handy.", tier=3, price=34, quantity=3, stat_modifiers={"eva": 2}),
         ]
         weapons_pool = [
-            _make_equipment_entry(f"{prefix_f} Compact Sidearm Pistol", category="weapons", item_type="Weapon", slot="Weapon", description="Standard retail personal-defense sidearm.", tier=3, price=78, quantity=2, damage_mult=1.15, stat_modifiers={"atk": 4}),
-            _make_equipment_entry(f"{prefix_f} High-Velocity Carbine", category="weapons", item_type="Weapon", slot="Weapon", description="Modular commercial security carbine in padded case.", tier=2, price=165, quantity=1, damage_mult=1.28, stat_modifiers={"atk": 8, "acc": 4}),
-            _make_equipment_entry(f"{prefix_f} Monomolecular Combat Knife", category="weapons", item_type="Weapon", slot="Weapon", description="Balanced Alloy survival blade for close quarters.", tier=2, price=145, quantity=2, damage_mult=1.25, stat_modifiers={"atk": 7, "eva": 3}),
-            _make_equipment_entry(f"{prefix_f} Stun-Shock Baton", category="weapons", item_type="Weapon", slot="Weapon", description="Rechargeable security baton for non-lethal defense.", tier=3, price=70, quantity=2, damage_mult=1.12, stat_modifiers={"atk": 4}),
+            _make_equipment_entry(f"{prefix_f} Compact Sidearm Pistol", category="weapons", item_type="Weapon", slot="Weapon", description="Standard retail personal-defense sidearm.", tier=3, price=78, quantity=2, damage_mult=1.15, stat_modifiers={"atk": 4}, handedness="1H", archetype="pistol"),
+            _make_equipment_entry(f"{prefix_f} High-Velocity Carbine", category="weapons", item_type="Weapon", slot="Weapon", description="Modular commercial security carbine in padded case.", tier=2, price=165, quantity=1, damage_mult=1.28, stat_modifiers={"atk": 8, "acc": 4}, handedness="2H", archetype="rifle"),
+            _make_equipment_entry(f"{prefix_f} Monomolecular Combat Knife", category="weapons", item_type="Weapon", slot="Weapon", description="Balanced Alloy survival blade for close quarters.", tier=2, price=145, quantity=2, damage_mult=1.25, stat_modifiers={"atk": 7, "eva": 3}, handedness="1H", archetype="dagger"),
+            _make_equipment_entry(f"{prefix_f} Stun-Shock Baton", category="weapons", item_type="Weapon", slot="Weapon", description="Rechargeable security baton for non-lethal defense.", tier=3, price=70, quantity=2, damage_mult=1.12, stat_modifiers={"atk": 4}, handedness="1H", archetype="mace"),
         ]
         armor_pool = [
-            _make_equipment_entry(f"{prefix_f} Kevlar-Weave Street Vest", category="armor", item_type="Armor", slot="Armor", description="Concealable civilian ballistic vest.", tier=3, price=72, quantity=2, dt=4, stat_modifiers={"dt": 4}),
-            _make_equipment_entry(f"{prefix_f} Composite Tactical Rig", category="armor", item_type="Armor", slot="Armor", description="Segmented ceramic-polymer torso plate.", tier=2, price=155, quantity=1, dt=7, stat_modifiers={"dt": 7, "eva": 2}),
-            _make_equipment_entry(f"{prefix_f} Reinforced Hazard Coat", category="armor", item_type="Armor", slot="Armor", description="Abrasion-resistant trench liner with padded plates.", tier=3, price=65, quantity=2, dt=3, stat_modifiers={"dt": 3, "eva": 2}),
-            _make_equipment_entry(f"{prefix_f} Collapsible Ballistic Buckler", category="armor", item_type="Shield", slot="Shield", description="Lightweight folding shield built for urban extraction.", tier=2, price=130, quantity=1, dt=6, stat_modifiers={"dt": 6}),
+            _make_equipment_entry(f"{prefix_f} Kevlar-Weave Street Vest", category="armor", item_type="Armor", slot="Armor", description="Concealable civilian ballistic vest.", tier=3, price=72, quantity=2, dt=4),
+            _make_equipment_entry(f"{prefix_f} Composite Tactical Rig", category="armor", item_type="Armor", slot="Armor", description="Segmented ceramic-polymer torso plate.", tier=2, price=155, quantity=1, dt=7, stat_modifiers={"eva": 2}),
+            _make_equipment_entry(f"{prefix_f} Reinforced Hazard Coat", category="armor", item_type="Armor", slot="Armor", description="Abrasion-resistant trench liner with padded plates.", tier=3, price=65, quantity=2, dt=3, stat_modifiers={"eva": 2}),
+            _make_equipment_entry(f"{prefix_f} Collapsible Ballistic Buckler", category="armor", item_type="Shield", slot="Shield", description="Lightweight folding shield built for urban extraction.", tier=2, price=130, quantity=1, dt=6),
         ]
     else:
         # Modern / Anomalous / High School city online retail (MetroMart / QuickMart / City Online Store)
@@ -580,16 +604,16 @@ def _build_general_theme_pools(
             _make_equipment_entry("Chronograph Steel Wristwatch", category="accessories", item_type="Accessory", slot="Accessory 2", description="Waterproof quartz timepiece prized for clean punctuation.", tier=2, price=84, quantity=2, stat_modifiers={"cha": 1, "per": 1}, social_affinity_bonus=1),
         ]
         weapons_pool = [
-            _make_equipment_entry("Reinforced Tactical Service Pistol", category="weapons", item_type="Weapon", slot="Weapon", description="Commercial licensed 9mm defense pistol shipped via bonded courier.", tier=3, price=82, quantity=2, damage_mult=1.15, stat_modifiers={"atk": 4}),
-            _make_equipment_entry("Tungsten Collapsible Strike Baton", category="weapons", item_type="Weapon", slot="Weapon", description="Concealable hardened steel baton locking cleanly on snap.", tier=3, price=68, quantity=2, damage_mult=1.14, stat_modifiers={"atk": 4, "eva": 2}),
-            _make_equipment_entry("Resonance-Edge Combat Tanto", category="weapons", item_type="Weapon", slot="Weapon", description="Precision alloy blade balanced for rapid field containment.", tier=2, price=155, quantity=1, damage_mult=1.28, stat_modifiers={"atk": 8, "eva": 2}),
-            _make_equipment_entry("Precision Suppressed Marksman Carbine", category="weapons", item_type="Weapon", slot="Weapon", description="Commercial field carbine packed in discreet foam hardcase.", tier=2, price=175, quantity=1, damage_mult=1.30, stat_modifiers={"atk": 9, "acc": 4}),
+            _make_equipment_entry("Reinforced Tactical Service Pistol", category="weapons", item_type="Weapon", slot="Weapon", description="Commercial licensed 9mm defense pistol shipped via bonded courier.", tier=3, price=82, quantity=2, damage_mult=1.15, stat_modifiers={"atk": 4}, handedness="1H", archetype="pistol"),
+            _make_equipment_entry("Tungsten Collapsible Strike Baton", category="weapons", item_type="Weapon", slot="Weapon", description="Concealable hardened steel baton locking cleanly on snap.", tier=3, price=68, quantity=2, damage_mult=1.14, stat_modifiers={"atk": 4, "eva": 2}, handedness="1H", archetype="mace"),
+            _make_equipment_entry("Resonance-Edge Combat Tanto", category="weapons", item_type="Weapon", slot="Weapon", description="Precision alloy blade balanced for rapid field containment.", tier=2, price=155, quantity=1, damage_mult=1.28, stat_modifiers={"atk": 8, "eva": 2}, handedness="1H", archetype="dagger"),
+            _make_equipment_entry("Precision Suppressed Marksman Carbine", category="weapons", item_type="Weapon", slot="Weapon", description="Commercial field carbine packed in discreet foam hardcase.", tier=2, price=175, quantity=1, damage_mult=1.30, stat_modifiers={"atk": 9, "acc": 4}, handedness="2H", archetype="rifle"),
         ]
         armor_pool = [
-            _make_equipment_entry("Concealed Kevlar Courier Jacket", category="armor", item_type="Armor", slot="Armor", description="Discreet everyday jacket lined with Tier 3 aramid weave.", tier=3, price=74, quantity=2, dt=4, stat_modifiers={"dt": 4}),
-            _make_equipment_entry("Ballistic Containment Trench Plate", category="armor", item_type="Armor", slot="Armor", description="Superior modular trauma liner built beneath street attire.", tier=2, price=158, quantity=1, dt=7, stat_modifiers={"dt": 7, "eva": 2}),
-            _make_equipment_entry("Padded Metro Riot Vest", category="armor", item_type="Armor", slot="Armor", description="Sturdy shock-absorbing vest for dangerous district runs.", tier=3, price=66, quantity=2, dt=4, stat_modifiers={"dt": 4}),
-            _make_equipment_entry("Compact Polycarbonate Buckler", category="armor", item_type="Shield", slot="Shield", description="Clear forearm shield rated against sudden ambushes.", tier=2, price=125, quantity=1, dt=6, stat_modifiers={"dt": 6}),
+            _make_equipment_entry("Concealed Kevlar Courier Jacket", category="armor", item_type="Armor", slot="Armor", description="Discreet everyday jacket lined with Tier 3 aramid weave.", tier=3, price=74, quantity=2, dt=4),
+            _make_equipment_entry("Ballistic Containment Trench Plate", category="armor", item_type="Armor", slot="Armor", description="Superior modular trauma liner built beneath street attire.", tier=2, price=158, quantity=1, dt=7, stat_modifiers={"eva": 2}),
+            _make_equipment_entry("Padded Metro Riot Vest", category="armor", item_type="Armor", slot="Armor", description="Sturdy shock-absorbing vest for dangerous district runs.", tier=3, price=66, quantity=2, dt=4),
+            _make_equipment_entry("Compact Polycarbonate Buckler", category="armor", item_type="Shield", slot="Shield", description="Clear forearm shield rated against sudden ambushes.", tier=2, price=125, quantity=1, dt=6),
         ]
 
     pools: dict[str, list[dict[str, Any]]] = {
@@ -650,7 +674,7 @@ def _build_general_theme_pools(
                 "Sheer Midnight Lace Lingerie Set",
                 category="adult",
                 item_type="Lingerie",
-                slot="Lingerie",
+                slot="Top",
                 description="Delicate scalloped black lace lingerie set boxed in discreet velvet packaging.",
                 tier=2,
                 price=145,
@@ -659,6 +683,7 @@ def _build_general_theme_pools(
                 social_affinity_bonus=2,
                 social_flags=["seductive", "intimate"],
                 style="lingerie",
+                extra_tags=["lingerie"],
             ),
             _make_equipment_entry(
                 "Satin Ribbon Wrist Restraints",
@@ -690,7 +715,7 @@ def _build_general_theme_pools(
                 "Silk Halter Babydoll & Garter Set",
                 category="adult",
                 item_type="Lingerie",
-                slot="Lingerie",
+                slot="Top",
                 description="Lightweight blush silk set packed discreetly for doorstep drop.",
                 tier=3,
                 price=85,
@@ -699,6 +724,7 @@ def _build_general_theme_pools(
                 social_affinity_bonus=1,
                 social_flags=["seductive", "delicate"],
                 style="lingerie",
+                extra_tags=["lingerie"],
             ),
             _make_consumable(
                 "Velvet Rose Aphrodisiac Cordial",
@@ -736,13 +762,14 @@ def build_phone_store_catalog(
     shop_cache_bust_token: str = "",
     season_length: int | None = None,
     calendar_state: Any = None,
+    is_child_player: bool = False,
 ) -> dict[str, Any]:
     """Build deterministic categorized online store stock (`online_general` or `school_mart`)."""
     del currency  # Reserved for future scaling hooks
     nsfw_on = scenario_data.is_nsfw_scenario(scen_key) if is_nsfw is None else bool(is_nsfw)
     furry_on = bool(scenario_data.has_tag(scen_key, "furry")) if is_furry is None else bool(is_furry)
     mode = STORE_MODE_SCHOOL_MART if store_mode == STORE_MODE_SCHOOL_MART else STORE_MODE_ONLINE_GENERAL
-    eff_nsfw = False if mode == STORE_MODE_SCHOOL_MART else nsfw_on
+    eff_nsfw = False if (mode == STORE_MODE_SCHOOL_MART or bool(is_child_player)) else nsfw_on
     categories = get_eligible_phone_store_categories(scen_key, store_mode=mode, is_nsfw=eff_nsfw)
 
     if mode == STORE_MODE_SCHOOL_MART:
@@ -788,6 +815,7 @@ def build_phone_store_catalog(
         include_spirit_bazaar=False,
         lang=lang or "en",
         day=eff_day,
+        is_child_player=bool(is_child_player),
     )
     disc_mult = float(seasonal_bundle.get("discount_multiplier") or 1.0)
     seasonal_items = list(seasonal_bundle.get("items") or ())

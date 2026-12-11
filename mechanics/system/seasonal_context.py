@@ -11,6 +11,7 @@ from mechanics.characters.physical_state import (
     find_player_actor_key,
     match_actor_key,
 )
+from mechanics.characters.rosters.origin_mode import is_child_player_profile
 from mechanics.characters.rosters.roster_tags import is_child_record
 from mechanics.world.calendar import (
     DEFAULT_SEASONAL_INTENSITY,
@@ -477,6 +478,11 @@ def resolve_session_seasonal_mechanics_context(
         if scenario_data.is_nsfw_scenario(scen_key) and eff_scene_npcs
         else False
     )
+    strip_nsfw_ctx = bool(
+        sess.get("_has_child_romance_block")
+        or child_in_scene
+        or is_child_player_profile(sess, actor_char)
+    )
 
     if isinstance(festival_ctx, Mapping):
         eff_fest_ctx = dict(festival_ctx)
@@ -488,7 +494,7 @@ def resolve_session_seasonal_mechanics_context(
             lang=eff_lang,
             nodes=nodes,
             contacts=contacts,
-            strip_nsfw=child_in_scene,
+            strip_nsfw=strip_nsfw_ctx,
             include_birthdays=False,
             is_temporal_stasis=stasis,
             calendar_state=cal_state,
@@ -621,7 +627,31 @@ def resolve_session_seasonal_mechanics_context(
         equipped_items=equipped_items,
         inventory_items=inventory_items,
     )
-    p_key = find_player_actor_key(dict(phys_actors), party=list(party or ()), session_id=sid) if phys_actors else None
+    p_key: Optional[str] = None
+    if phys_actors:
+        phys_map = dict(phys_actors)
+        eff_name = str((eff_char or {}).get("name") or "").strip()
+        if eff_name:
+            matched_eff = match_actor_key(eff_name, phys_map)
+            if matched_eff in phys_map:
+                p_key = matched_eff
+        is_coop_multi = int(sess.get("capacity") or 1) > 1 or len(party or ()) > 1
+        if not p_key:
+            if not is_coop_multi or not eff_name:
+                p_key = find_player_actor_key(
+                    phys_map,
+                    party=[eff_char] if eff_char else list(party or ()),
+                    session_id=sid if not is_coop_multi else 0,
+                )
+            else:
+                host_uid = int(sess.get("host_user_id") or 0)
+                eff_char_uid = int(user_id or (eff_char or {}).get("user_id") or 0)
+                if host_uid and eff_char_uid == host_uid:
+                    for generic_k in ("player", "you", "user"):
+                        matched_gen = match_actor_key(generic_k, phys_map)
+                        if matched_gen in phys_map:
+                            p_key = matched_gen
+                            break
     player_phys = dict(phys_actors.get(p_key) or {}) if p_key and isinstance(phys_actors.get(p_key), Mapping) else {}
     player_readiness = inspect_actor_weather_readiness(
         eff_eq,
@@ -663,7 +693,7 @@ def resolve_session_seasonal_mechanics_context(
         active_festival_ids=visible_festival_ids,
     )
     player_comfort["is_wet_db"] = bool(player_phys.get("is_wet"))
-    player_comfort["is_wet"] = bool(player_phys.get("is_wet") or player_comfort.get("should_be_wet"))
+    player_comfort["is_wet"] = False if stasis else bool(player_phys.get("is_wet") or player_comfort.get("should_be_wet"))
 
     companion_comforts: List[Dict[str, Any]] = []
     companion_cue_added = False
@@ -683,7 +713,7 @@ def resolve_session_seasonal_mechanics_context(
             species=str(comp_entry.get("species") or ""),
             active_festival_ids=visible_festival_ids,
         )
-        c_wet_flag = bool(c_phys.get("is_wet") or c_comfort.get("should_be_wet"))
+        c_wet_flag = False if stasis else bool(c_phys.get("is_wet") or c_comfort.get("should_be_wet"))
         if duo_umbrella.get("shared") and duo_umbrella.get("sheltered_npc_key") in (
             comp_entry.get("npc_key"),
             comp_entry.get("actor_key"),

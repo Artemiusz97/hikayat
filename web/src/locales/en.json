@@ -87,7 +87,15 @@
     "add": "Add",
     "combat_tactical_stats": "Combat & Tactical Stats",
     "status_effect": "Status Effect",
-    "status_none": "None"
+    "status_none": "None",
+    "modifier_source": {
+      "equipment": "Equipment",
+      "status_effect": "Status Effects",
+      "weather_exposure": "Weather & Comfort",
+      "festival_attire": "Festival Attire",
+      "spirit_court": "Spirit Court",
+      "domain": "Domain"
+    }
   },
   "combat": {
     "attack": "Attack",
@@ -171,7 +179,20 @@
     "inspect_tooltip": "Inspect Item Details & Stat Comparison",
     "confirm_drop": "Confirm Drop",
     "cancel_drop": "Cancel",
-    "drop_item": "Drop Item"
+    "drop_item": "Drop Item",
+    "seasonal_badge": {
+      "passive_pack": "Active in Pack",
+      "rainproof": "Rainproof",
+      "winter_insulated": "Winter Insulated",
+      "breathable": "Breathable",
+      "rad_sealed": "Hazard Sealed",
+      "dries_wet": "Dries Wetness",
+      "festival_limited": "Festival Limited",
+      "spirit_bazaar": "Spirit Bazaar",
+      "festival_attire": "Festival Attire",
+      "festival_gift": "Festival Keepsake",
+      "mystery_item": "Mystery"
+    }
   },
   "quests": {
     "journal": "Quest Journal",
@@ -424,7 +445,7 @@
     "cancel_commitment": "Cancel",
     "cancelled_commitment": "Cancelled \"{{title}}\".",
     "profile_locked": "Personal Dossier Locked",
-    "profile_locked_desc": "Reach Friend standing (100+ Affinity) or recruit them into your party to view their full profile.",
+    "profile_locked_desc": "Ask about their background directly or deepen your bond in conversation to uncover personal records.",
     "special_agent": "Special Agent",
     "civilian": "Civilian",
     "anomaly_entity": "Anomaly",
@@ -671,7 +692,9 @@
     "anchor_template_cover": "Take cover behind {{prop}}",
     "anchor_template_step_out": "Step out from {{prop}}",
     "anchor_template_prefill": "At {{prop}}, ",
-    "threshold_barrier_badge": "Locked Threshold"
+    "threshold_barrier_badge": "Locked Threshold",
+    "prev_turn": "Prev",
+    "next_turn": "Next"
   },
   "conditions": {
     "aroused": "Aroused",
@@ -1272,7 +1295,13 @@
     "filter_checks": "Skill Checks",
     "filter_crits": "Crits",
     "filter_failures": "Failures",
-    "no_filter_matches": "No turns match the active search or filter."
+    "no_filter_matches": "No turns match the active search or filter.",
+    "tab_outcomes": "Outcome Logs",
+    "tab_narration": "Narration",
+    "filter_combat": "Combat",
+    "no_outcomes": "No past outcome logs recorded yet.",
+    "loading_outcomes": "Loading campaign outcome logs...",
+    "showing_turn_x_of_y": "Turn #{{current}} / {{total}}"
   },
   "auth": {
     "title": "Hikayat",
@@ -1435,7 +1464,7 @@
     "count": "{{count}} Saved",
     "search_placeholder": "Search Contacts...",
     "no_contacts": "No personal contacts unlocked yet.",
-    "unlock_hint": "Ask for someone's number in conversation, add them on PeerPulse, or reach Friend standing (100+).",
+    "unlock_hint": "Ask to add someone in conversation or connect via PeerPulse. Starting household family members appear here automatically.",
     "message_btn": "Message",
     "blocked_badge": "Blocked",
     "loading": "Loading saved contacts...",
@@ -1453,7 +1482,7 @@
     "secret_affair": "Secret Affair",
     "past_ex_partners": "Past Ex-Partner(s)",
     "no_ex_partners": "None (No prior romantic partners)",
-    "locked_info_level": "🔒 Locked (Requires Info Level 2+)",
+    "locked_info_level": "🔒 Not yet shared in conversation",
     "no_friends": "No close friends recorded.",
     "no_rivals": "No known rivals recorded.",
     "tactile_feature": "Tactile Feature",
@@ -1473,17 +1502,8 @@
     "aversions_dislikes": "Aversions / Dislikes",
     "virgin_history": "• Virgin (No prior intimate history before meeting you)",
     "romantic_milestones": "Shared Romantic Milestones",
-    "tab_contacts": "Contacts",
-    "tab_acquaintances": "Acquaintances",
-    "acquaintances_count": "{{count}} Met",
-    "no_acquaintances": "No met acquaintances yet.",
-    "acquaintances_hint": "Characters you briefly meet or converse with appear here until your bond deepens enough for Saved Contacts.",
-    "acquaintance_badge": "Acquaintance",
-    "promotion_hint": "Promote to Saved Contacts by reaching +15 Affinity, -10 Rivalry, exchanging numbers in person, forming a quest link, or recruiting them into your party.",
     "dm_locked_badge": "DM Locked",
     "dm_locked_tooltip": "Direct Messaging is locked. Ask for their number in person or connect via PeerPulse first; Affinity alone does not unlock DMs.",
-    "search_acquaintances": "Search Acquaintances...",
-    "no_acquaintances_match": "No matching acquaintances found.",
     "background_notes": "📖 Background & Notes",
     "known_traits": "Known Traits",
     "info_level_badge": "Info Level: {{level}}/3",
@@ -1529,7 +1549,7 @@
     "desires_turnoffs_header": "🔥 Desires & Turn-Offs",
     "act_preferences_header": "❤️ Act & Position Preferences",
     "past_intimate_history": "Past Intimate History",
-    "locked_intimate_history": "🔒 Locked — Requires Confidant / Soulmate standing (Info Level 3/3) to uncover.",
+    "locked_intimate_history": "🔒 Locked — Uncovered naturally through personal conversation or direct inquiry.",
     "no_romantic_milestones": "No romantic milestones shared with this character yet.",
     "disclosure_footer_intimate": "Information Disclosure Level: {{level}}/3 • Intimate Dossier",
     "chemistry_synergy_header": "Chemistry & Synergy",
@@ -1551,7 +1571,12 @@
     "comfortTrustingPrivate": "Trusting in Private",
     "comfortDeeplyBonded": "Deeply Bonded",
     "contrastHiddenFire": "Hidden Fire",
-    "contrastAllTalkTease": "All-Talk Tease"
+    "contrastAllTalkTease": "All-Talk Tease",
+    "partner_context_ex": "Ex-Partner",
+    "partner_context_current": "Current Partner",
+    "partner_context_fwb": "FWB",
+    "partner_context_hookup": "Casual Hookup",
+    "partner_context_affair": "Secret Affair"
   },
   "phone": {
     "load_older_messages": "Load older messages",

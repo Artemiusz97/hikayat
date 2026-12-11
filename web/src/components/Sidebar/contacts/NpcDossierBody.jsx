@@ -344,7 +344,7 @@ const NpcDossierBody = ({
 
             const canShowMaleSize =
               isMale &&
-              (infoLevel >= 3 || isDebugRevealed) &&
+              Boolean(isDebugRevealed || npc.revealed_flags?.intimate_revealed || appearance.intimate_revealed) &&
               Boolean(appearance.penis_size) &&
               appearance.penis_size.toLowerCase() !== 'unknown';
             const hasPhysicalAttributes = Boolean(
@@ -768,7 +768,7 @@ const NpcDossierBody = ({
                           </Fragment>
                         ))}
                       </span>
-                    ) : romData.revealed || infoLevel >= 2 || isDebugRevealed ? (
+                    ) : romData.revealed || isDebugRevealed ? (
                       <span className="text-gray-400 italic">{t('contacts.no_ex_partners', 'None (No prior romantic partners)')}</span>
                     ) : (
                       <span className="text-gray-500 italic">{t('contacts.locked_info_level', '🔒 Locked (Requires Info Level 2+)')}</span>

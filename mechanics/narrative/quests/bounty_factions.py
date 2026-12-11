@@ -56,7 +56,7 @@ FACTION_BOUNTY_SCHEMA = """{
           "stage_label": "string, specific 1-sentence task for this stage",
           "target_location": "string, Zone -> Primary Place format",
           "target_npc": "string, NPC name to meet/contact, or empty string",
-          "completion_trigger": "arrival OR skill_check",
+          "completion_trigger": "action OR skill_check",
           "resource_target": 0
         }
       ]
@@ -260,7 +260,7 @@ async def generate_faction_bounty_board(session: dict, faction: dict,
                 "reward_item": "Faction Commendation",
                 "faction_rep_reward": 10,
                 "waypoints": [
-                    {"stage_index": 1, "stage_label": f"Patrol the perimeter at {field_short}", "target_location": target_field_loc, "completion_trigger": "arrival"}
+                    {"stage_index": 1, "stage_label": f"Patrol the perimeter at {field_short}", "target_location": target_field_loc, "completion_trigger": "action"}
                 ]
             },
             {
@@ -275,7 +275,7 @@ async def generate_faction_bounty_board(session: dict, faction: dict,
                 "reward_item": "Supply Ration",
                 "faction_rep_reward": 10,
                 "waypoints": [
-                    {"stage_index": 1, "stage_label": f"Deliver supplies to {loc_short}", "target_location": loc, "completion_trigger": "arrival"}
+                    {"stage_index": 1, "stage_label": f"Deliver supplies to {loc_short}", "target_location": loc, "completion_trigger": "action"}
                 ]
             },
             {
@@ -289,7 +289,7 @@ async def generate_faction_bounty_board(session: dict, faction: dict,
                 "reward_item": "Ciphered Scroll",
                 "faction_rep_reward": 15,
                 "waypoints": [
-                    {"stage_index": 1, "stage_label": f"Scout area near {field_short}", "target_location": target_field_loc, "completion_trigger": "arrival"}
+                    {"stage_index": 1, "stage_label": f"Scout area near {field_short}", "target_location": target_field_loc, "completion_trigger": "inspect_prop"}
                 ]
             }
         ]
@@ -606,7 +606,7 @@ def build_consequence_followup_bounty(session_id: int, session: dict = None) -> 
         scen_key=scen_key,
     )
 
-    # Waypoints: 2 stages (Stage 1 arrival/investigate, Stage 2 confront/resolve)
+    # Waypoints: 2 stages (Stage 1 investigate, Stage 2 confront/resolve)
     from mechanics.world.waypoints import ensure_multi_stage_waypoints
     from mechanics.world.locations import get_discovered_primary_locations, format_clean_location_prose
     zones_dict = get_discovered_primary_locations(session_id, scen_key) or {}
@@ -617,7 +617,7 @@ def build_consequence_followup_bounty(session_id: int, session: dict = None) -> 
     cur_loc_short = format_clean_location_prose(cur_loc, include_zone=False)
 
     raw_wps = [
-        {"stage_index": 1, "stage_label": f"Investigate rumors of {new_target} at {cur_loc_short}", "target_location": cur_loc, "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": f"Investigate rumors of {new_target} at {cur_loc_short}", "target_location": cur_loc, "completion_trigger": "inspect_prop"},
         {"stage_index": 2, "stage_label": f"Confront {new_target} and settle the matter", "target_location": sec_loc, "target_npc": new_target, "completion_trigger": "skill_check"},
     ]
     wps = ensure_multi_stage_waypoints(
@@ -765,7 +765,7 @@ def seed_contact_commission_if_eligible(session_id: int, session: dict = None) -
     c_loc_short = format_clean_location_prose(c_loc, include_zone=False)
 
     raw_wps = [
-        {"stage_index": 1, "stage_label": f"Meet with {c_name} at {c_loc_short} to discuss the matter", "target_location": c_loc, "target_npc": c_name, "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": f"Meet with {c_name} at {c_loc_short} to discuss the matter", "target_location": c_loc, "target_npc": c_name, "completion_trigger": "talk_to_npc"},
         {"stage_index": 2, "stage_label": f"Resolve the confidential matter for {c_name}", "target_location": sec_loc, "completion_trigger": "skill_check"},
     ]
     wps = ensure_multi_stage_waypoints(

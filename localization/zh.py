@@ -120,8 +120,11 @@ DIALOGUE_EXIT_PHRASES = (
 )
 
 DIALOGUE_INIT_PREFIXES = (
+    "与同伴交谈：",
     "上前交谈", "走近交谈", "打招呼", "询问", "走近并交谈", "商讨", "拜访", "搭话"
 )
+
+SPEAK_WITH_COMPANION_TEMPLATE = "与同伴交谈：{name}"
 
 MOVEMENT_PREFIXES = (
     "前往", "去往", "走进", "进入", "动身前往", "返回", "穿过", "深入", "下到"
@@ -322,3 +325,18 @@ SEASONAL_UI_LABELS = {
     "festival_stall_keeper": "当季摊主",
     "festival_stall_open_msg": "广场上的当季庆典摊位已开放。",
 }
+
+CONTACT_EXCHANGE_TEMPLATES = {
+    "phone": "📱 向{name}询问电话号码/联系方式",
+    "correspondence": "📜 将{name}加入通讯录 / 交换联络方式",
+    "spirit_relay": "🎐 与{name}调谐灵界传讯（添加联系人）",
+}
+
+CONTACT_EXCHANGE_KEYWORDS = (
+    "电话号码",
+    "联系方式",
+    "加入通讯录",
+    "交换联络方式",
+    "添加联系人",
+    "调谐灵界传讯",
+)

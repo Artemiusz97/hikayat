@@ -87,7 +87,15 @@
     "add": "Dodaj",
     "combat_tactical_stats": "Statystyki Bojowe i Taktyczne",
     "status_effect": "Efekt statusu",
-    "status_none": "Brak"
+    "status_none": "Brak",
+    "modifier_source": {
+      "equipment": "Ekwipunek",
+      "status_effect": "Efekty statusu",
+      "weather_exposure": "Pogoda i komfort",
+      "festival_attire": "Strój festiwalowy",
+      "spirit_court": "Dwór Duchów",
+      "domain": "Domena"
+    }
   },
   "combat": {
     "attack": "Atak",
@@ -171,7 +179,20 @@
     "inspect_tooltip": "Zbadaj szczegóły przedmiotu i porównaj statystyki",
     "confirm_drop": "Potwierdź upuszczenie",
     "cancel_drop": "Anuluj",
-    "drop_item": "Upuść przedmiot"
+    "drop_item": "Upuść przedmiot",
+    "seasonal_badge": {
+      "passive_pack": "Aktywne w plecaku",
+      "rainproof": "Wodoodporne",
+      "winter_insulated": "Ocieplone na zimę",
+      "breathable": "Przewiewne",
+      "rad_sealed": "Uszczelnione",
+      "dries_wet": "Osusza wilgoć",
+      "festival_limited": "Limitowane (festiwal)",
+      "spirit_bazaar": "Bazar Duchów",
+      "festival_attire": "Strój festiwalowy",
+      "festival_gift": "Pamiątka festiwalowa",
+      "mystery_item": "Tajemniczy przedmiot"
+    }
   },
   "quests": {
     "journal": "Dziennik Zadań",
@@ -424,7 +445,7 @@
     "cancel_commitment": "Anuluj",
     "cancelled_commitment": "Anulowano „{{title}}”.",
     "profile_locked": "Osobiste akta zablokowane",
-    "profile_locked_desc": "Osiągnij status Przyjaciela (100+ Sympatii) lub zrekrutuj postać do drużyny, aby zobaczyć pełny profil.",
+    "profile_locked_desc": "Zapytaj bezpośrednio o przeszłość lub pogłębiaj więź w rozmowie, aby odkryć osobiste akta.",
     "special_agent": "Agent Specjalny",
     "civilian": "Cywil",
     "anomaly_entity": "Anomalia",
@@ -671,7 +692,9 @@
     "anchor_template_cover": "Ukryj się za: {{prop}}",
     "anchor_template_step_out": "Wyjdź zza: {{prop}}",
     "anchor_template_prefill": "Przy {{prop}}, ",
-    "threshold_barrier_badge": "Zamknięty Próg"
+    "threshold_barrier_badge": "Zamknięty Próg",
+    "prev_turn": "Poprz.",
+    "next_turn": "Nast."
   },
   "conditions": {
     "aroused": "Podekscytowany",
@@ -1272,7 +1295,13 @@
     "filter_checks": "Testy",
     "filter_crits": "Krytyki",
     "filter_failures": "Porażki",
-    "no_filter_matches": "Żadna tura nie pasuje do wyszukiwania ani filtra."
+    "no_filter_matches": "Żadna tura nie pasuje do wyszukiwania ani filtra.",
+    "tab_outcomes": "Dziennik wyników",
+    "tab_narration": "Narracja",
+    "filter_combat": "Walka",
+    "no_outcomes": "Brak zapisanych dzienników wyników.",
+    "loading_outcomes": "Ładowanie dzienników wyników kampanii...",
+    "showing_turn_x_of_y": "Tura #{{current}} / {{total}}"
   },
   "auth": {
     "title": "Hikayat",
@@ -1435,7 +1464,7 @@
     "count": "Zapisane: {{count}}",
     "search_placeholder": "Szukaj w kontaktach...",
     "no_contacts": "Nie odblokowano jeszcze żadnych kontaktów osobistych.",
-    "unlock_hint": "Poproś o numer w rozmowie, dodaj znajomego w PeerPulse lub osiągnij poziom Przyjaciela (100+).",
+    "unlock_hint": "Poproś o dodanie do kontaktów w rozmowie lub połącz się przez PeerPulse. Członkowie rodziny startowej pojawiają się tu automatycznie.",
     "message_btn": "Napisz",
     "blocked_badge": "Zablokowany",
     "loading": "Wczytywanie zapisanych kontaktów...",
@@ -1453,7 +1482,7 @@
     "secret_affair": "Sekretny romans",
     "past_ex_partners": "Byli partnerzy",
     "no_ex_partners": "Brak (brak wcześniejszych partnerów romantycznych)",
-    "locked_info_level": "🔒 Zablokowane (Wymaga poziomu wiedzy 2+)",
+    "locked_info_level": "🔒 Jeszcze nieujawnione w rozmowie",
     "no_friends": "Brak bliskich przyjaciół w rejestrze.",
     "no_rivals": "Brak znanych rywali w rejestrze.",
     "tactile_feature": "Cecha dotykowa",
@@ -1473,17 +1502,8 @@
     "aversions_dislikes": "Awersje / Nielubiane",
     "virgin_history": "• Dziewica/prawiczek (brak wcześniejszych doświadczeń intymnych przed spotkaniem z tobą)",
     "romantic_milestones": "Wspólne romantyczne kamienie milowe",
-    "tab_contacts": "Kontakty",
-    "tab_acquaintances": "Znajomi",
-    "acquaintances_count": "Poznano: {{count}}",
-    "no_acquaintances": "Nie poznano jeszcze żadnych znajomych.",
-    "acquaintances_hint": "Postacie, z którymi krótko rozmawiasz lub które spotykasz, pojawiają się tutaj, dopóki więź nie wystarczy na Zapisane Kontakty.",
-    "acquaintance_badge": "Znajomy",
-    "promotion_hint": "Awansuj do Zapisanych Kontaktów przez +15 Sympatii, -10 Rywalizacji, wymianę numerów, wątek zadania lub dołączenie do drużyny.",
     "dm_locked_badge": "Czat zablokowany",
     "dm_locked_tooltip": "Wiadomości prywatne są zablokowane. Poproś o numer osobiście lub połącz się przez PeerPulse — sama sympatia nie odblokowuje czatu.",
-    "search_acquaintances": "Szukaj znajomych...",
-    "no_acquaintances_match": "Nie znaleziono pasujących znajomych.",
     "background_notes": "📖 Tło i notatki",
     "known_traits": "Znane cechy",
     "info_level_badge": "Poziom wiedzy: {{level}}/3",
@@ -1529,7 +1549,7 @@
     "desires_turnoffs_header": "🔥 Pragnienia i antypatie",
     "act_preferences_header": "❤️ Preferencje aktów i pozycji",
     "past_intimate_history": "Wcześniejsza historia intymna",
-    "locked_intimate_history": "🔒 Zablokowane — wymaga rangi Powiernika / Bratniej Duszy (Poziom wiedzy 3/3), aby odkryć.",
+    "locked_intimate_history": "🔒 Zablokowane — Odkrywane naturalnie w osobistej rozmowie lub przez bezpośrednie pytanie.",
     "no_romantic_milestones": "Brak wspólnych romantycznych kamieni milowych z tą postacią.",
     "disclosure_footer_intimate": "Poziom ujawnienia informacji: {{level}}/3 • Akta intymne",
     "chemistry_synergy_header": "Chemia i synergia",
@@ -1551,7 +1571,12 @@
     "comfortTrustingPrivate": "Ufna na osobności",
     "comfortDeeplyBonded": "Głęboka więź",
     "contrastHiddenFire": "Ukryty żar",
-    "contrastAllTalkTease": "Mocna w gębie"
+    "contrastAllTalkTease": "Mocna w gębie",
+    "partner_context_ex": "Były partner",
+    "partner_context_current": "Obecny partner",
+    "partner_context_fwb": "Przyjaciele z korzyściami",
+    "partner_context_hookup": "Przelotny romans",
+    "partner_context_affair": "Sekretny romans"
   },
   "phone": {
     "load_older_messages": "Wczytaj starsze wiadomości",

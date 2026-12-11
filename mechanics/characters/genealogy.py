@@ -534,9 +534,15 @@ def reverse_generate_parents(
     mother_status = "Alive" if mother_alive else "Deceased"
 
     # Color palettes & traits consistency
-    child_eyes = child_appearance.get("eyes") or "Amber"
-    child_hair = child_appearance.get("hair") or "Golden-Blonde"
-    child_fur = child_appearance.get("fur") or child_appearance.get("coat") or "Golden-Blonde Fur"
+    child_eyes = child_appearance.get("eye_color") or child_appearance.get("eyes") or "Amber"
+    child_hair = child_appearance.get("hair_color") or child_appearance.get("hair") or "Golden-Blonde"
+    child_fur = (
+        child_appearance.get("coat_color")
+        or child_appearance.get("fur_color")
+        or child_appearance.get("fur")
+        or child_appearance.get("coat")
+        or "Golden-Blonde Fur"
+    )
 
     parent_age_group = _scale_parent_age_group(child_age_group, scenario=scenario)
 
@@ -701,9 +707,15 @@ def generate_siblings(
     s_culture = namegen.infer_surname_culture(family_surname)
     base_species = extract_species_from_race(father.get("race", "")) or extract_species_from_race(mother.get("race", "")) or "fox"
 
-    child_eyes = child_appearance.get("eyes") or "Amber"
-    child_hair = child_appearance.get("hair") or "Golden-Blonde"
-    child_fur = child_appearance.get("fur") or child_appearance.get("coat") or "Golden-Blonde Fur"
+    child_eyes = child_appearance.get("eye_color") or child_appearance.get("eyes") or "Amber"
+    child_hair = child_appearance.get("hair_color") or child_appearance.get("hair") or "Golden-Blonde"
+    child_fur = (
+        child_appearance.get("coat_color")
+        or child_appearance.get("fur_color")
+        or child_appearance.get("fur")
+        or child_appearance.get("coat")
+        or "Golden-Blonde Fur"
+    )
 
     from content.scenario_data import has_tag
     is_school = (
@@ -877,17 +889,27 @@ def generate_relationship_status(
     is_char_male = is_male_gender(contact_gender)
     partner_gender = "female" if is_char_male else "male"
 
-    # 1. Check if contact has established past intimate partner in intimate_memories
+    # 1. Collect romantic ex-partners (never FWB / Casual Hookup / Secret Affair) from intimate_memories or generated history
+    from mechanics.intimacy.generation import (
+        compute_past_history_seed,
+        extract_partner_context,
+        generate_past_intimate_history,
+        strip_partner_context_from_role,
+    )
+
     memories = list(contact.get("intimate_memories", []))
-    past_partner_name = ""
-    past_partner_role = "Former Classmate"
+    past_ex_partners: list[dict[str, str]] = []
+    seen_ex_names: set[str] = set()
     for m in memories:
-        if "with '" in str(m) or "from '" in str(m):
-            m_match = re.search(r"['\"]([^'\"]+)['\"]\s*\(([^)]+)\)", str(m))
+        m_str = str(m or "")
+        if "with '" in m_str or "from '" in m_str:
+            m_match = re.search(r"['\"]([^'\"]+)['\"]\s*\(([^)]+)\)", m_str)
             if m_match:
-                past_partner_name = m_match.group(1).strip()
-                past_partner_role = m_match.group(2).strip()
-                break
+                p_nm = m_match.group(1).strip()
+                p_rl = m_match.group(2).strip()
+                if extract_partner_context(p_rl, m_str) == "ex_partner" and p_nm.lower() not in seen_ex_names:
+                    seen_ex_names.add(p_nm.lower())
+                    past_ex_partners.append({"name": p_nm, "role": strip_partner_context_from_role(p_rl)})
 
     # If not in memories, check predetermined past intimate history
     app_data = contact.get("appearance", {})
@@ -895,8 +917,7 @@ def generate_relationship_status(
     p_oral = app_data.get("oral_experience") or "inexperienced"
     p_manual = app_data.get("manual_experience") or "inexperienced"
     p_anal = app_data.get("anal_experience") or "inexperienced"
-    if not past_partner_name and ((p_intercourse and p_intercourse != "virgin") or p_oral != "inexperienced" or p_manual != "inexperienced" or p_anal != "inexperienced") and not app_data.get("had_first_time_with_player"):
-        from mechanics.intimacy import compute_past_history_seed, generate_past_intimate_history
+    if not past_ex_partners and ((p_intercourse and p_intercourse != "virgin") or p_oral != "inexperienced" or p_manual != "inexperienced" or p_anal != "inexperienced") and not app_data.get("had_first_time_with_player"):
         c_race_val = str(contact.get("race") or app_data.get("race") or "human")
         sess_seed = contact.get("session_id") or 0
         seed_str = compute_past_history_seed(name, race=c_race_val, session_seed=str(sess_seed)).encode("utf-8")
@@ -915,8 +936,15 @@ def generate_relationship_status(
             scenario=scenario,
         )
         if past_data:
-            past_partner_name = past_data.get("partner_name", "")
-            past_partner_role = past_data.get("partner_role", "Former Classmate")
+            for pd in (past_data.get("partners") or []):
+                if not isinstance(pd, dict):
+                    continue
+                p_nm = str(pd.get("partner_name") or "").strip()
+                p_rl = str(pd.get("partner_role") or "Former Classmate").strip()
+                p_ctx = str(pd.get("partner_context") or extract_partner_context(p_rl))
+                if p_nm and p_ctx == "ex_partner" and p_nm.lower() not in seen_ex_names:
+                    seen_ex_names.add(p_nm.lower())
+                    past_ex_partners.append({"name": p_nm, "role": strip_partner_context_from_role(p_rl)})
 
     # Check if contact is an active romantic interest of the player or established as single
     is_romantic_track = str(contact.get("track") or "").strip().lower() == "romantic"
@@ -999,16 +1027,17 @@ def generate_relationship_status(
             "relationship_type": "Secret Affair / Lover"
         }
 
-    # 4. Ex-Partners roll (openness-scaled chance, or guaranteed if past intimate history exists)
-    has_ex = ((abs(hash_val) * 37 + 19) % 100) < ex_partner_rate or bool(past_partner_name)
+    # 4. Ex-Partners roll (openness-scaled chance for non-sexual exes, or all romantic exes from past history)
+    has_ex = ((abs(hash_val) * 37 + 19) % 100) < ex_partner_rate or bool(past_ex_partners)
     ex_partners = []
-    if past_partner_name:
-        ex_partners.append({
-            "name": past_partner_name,
-            "role": past_partner_role,
-            "notes": "Past Romantic / Intimate Partner"
-        })
-    elif has_ex:
+    if past_ex_partners:
+        for pep in past_ex_partners:
+            ex_partners.append({
+                "name": pep["name"],
+                "role": pep["role"],
+                "notes": "Past Romantic / Intimate Partner"
+            })
+    elif has_ex and not ((p_intercourse and p_intercourse != "virgin") or p_oral != "inexperienced" or p_manual != "inexperienced" or p_anal != "inexperienced"):
         ex_name = generate_deterministic_full_name(scenario, partner_gender, hash_val * 67 + 31)
         ex_role = namegen.generate_role(scenario, hash_val=hash_val * 73 + 41)
         ex_partners.append({

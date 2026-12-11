@@ -18,6 +18,38 @@ from ...security import verify_session_participant
 router = APIRouter()
 
 
+def sync_companion_speak_choices_on_session(
+    session_id: int,
+    session: dict,
+    *,
+    current_companions: list | None = None,
+) -> list[dict]:
+    """Recompute open-hub companion speak choices for an updated party roster outside ReadUnitOfWork."""
+    from content import scenario_data as _scen_mod
+
+    sess_copy = dict(session or {})
+    if current_companions is not None:
+        sess_copy["party_npcs"] = list(current_companions)
+    elif "party_npcs" not in sess_copy or sess_copy.get("party_npcs") is None:
+        sess_copy["party_npcs"] = list(db.get_session_party_npcs(session_id) or [])
+
+    char_id = sess_copy.get("character_id")
+    char = db.get_character(char_id) if char_id else None
+    partners = sess_copy.get("dialogue_partners") or sess_copy.get("dialogue_partner")
+    raw_choices = list(sess_copy.get("choices") or [])
+    updated = game_engine.sanitize_and_diversify_choices(
+        raw_choices,
+        scenario=_scen_mod.resolve_scenario_key(sess_copy.get("scenario")),
+        location=str(sess_copy.get("current_location") or ""),
+        char=char,
+        dialogue_partner=partners,
+        current_npcs=sess_copy.get("current_npcs") or [],
+        session_id=session_id,
+        session=sess_copy,
+    )
+    return game_engine.order_choices_canonically(list(updated or []), in_dialogue=bool(partners))
+
+
 @router.post("/api/party/companion")
 async def manage_party_companion(req: CompanionPartyRequest, request: Request = None):
     """Recruits a high-affinity NPC into the active party (max 2 companions) or dismisses them."""
@@ -43,15 +75,31 @@ async def _execute_manage_party_companion(req: CompanionPartyRequest):
         from ..adventure import enrich_session_for_client
 
         updated_sess = await adb(db.get_session, req.session_id) or {}
+        current_companions = await adb(db.get_session_party_npcs, req.session_id)
+        updated_choices = await adb(
+            sync_companion_speak_choices_on_session,
+            req.session_id,
+            updated_sess,
+            current_companions=current_companions,
+        )
+        if updated_choices != (updated_sess.get("choices") or []):
+            await adb(db.update_session, req.session_id, choices=updated_choices)
+            updated_sess["choices"] = updated_choices
         enriched_sess = await adb(enrich_session_for_client, updated_sess, req.user_id)
         party_npcs = (
             enriched_sess.get("party_npcs")
             if isinstance(enriched_sess, dict)
-            else await adb(db.get_session_party_npcs, req.session_id)
+            else current_companions
+        )
+        returned_choices = (
+            enriched_sess.get("choices", updated_choices)
+            if isinstance(enriched_sess, dict)
+            else updated_choices
         )
         return {
             "success": True,
             "status": "dismissed",
+            "choices": returned_choices,
             "action": "dismissed",
             "npc_name": npc_name,
             "message": f"{npc_name} has left your party.",
@@ -121,6 +169,26 @@ async def _execute_manage_party_companion(req: CompanionPartyRequest):
         )
 
     basic_info = (matched_contact or {}).get("basic_info") or {}
+    from mechanics.world.events.anomalous import (
+        is_anomalous_scene_entity,
+        is_quest_or_disguised_anomaly_name,
+    )
+    _c_dict = matched_contact or {}
+    _is_anom_target = bool(
+        _c_dict.get("is_anomalous_entity")
+        or basic_info.get("is_anomalous_entity")
+        or str(_c_dict.get("npc_type") or basic_info.get("npc_type") or "").strip().lower() == "anomaly"
+        or str(_c_dict.get("anomalous_npc_tag") or basic_info.get("anomalous_npc_tag") or "").strip().lower() == "anomaly_entity"
+        or is_anomalous_scene_entity(_c_dict, session=session)
+        or is_anomalous_scene_entity(npc_name, session=session)
+    )
+    if not _is_anom_target and req.session_id:
+        _is_anom_target = bool(
+            await adb(is_quest_or_disguised_anomaly_name, int(req.session_id), npc_name, session=session)
+        )
+    if _is_anom_target:
+        raise HTTPException(status_code=400, detail=f"{npc_name} is an anomalous entity and cannot be recruited.")
+
     role_check = str(basic_info.get("role") or basic_info.get("occupation") or matched_contact.get("role") or "").lower()
     if any(m in role_check or m in npc_name.lower() for m in ("merchant", "shopkeeper", "vendor", "apothecary", "peddler", "trader")):
         raise HTTPException(status_code=400, detail=f"{npc_name} is a merchant and cannot be recruited.")
@@ -272,11 +340,26 @@ async def _execute_manage_party_companion(req: CompanionPartyRequest):
         )
     except Exception:
         pass
+    refreshed_companions = await adb(db.get_session_party_npcs, req.session_id)
+    updated_choices = await adb(
+        sync_companion_speak_choices_on_session,
+        req.session_id,
+        updated_sess,
+        current_companions=refreshed_companions,
+    )
+    if updated_choices != (updated_sess.get("choices") or []):
+        await adb(db.update_session, req.session_id, choices=updated_choices)
+        updated_sess["choices"] = updated_choices
     enriched_sess = await adb(enrich_session_for_client, updated_sess, req.user_id)
     party_npcs = (
         enriched_sess.get("party_npcs")
         if isinstance(enriched_sess, dict)
-        else await adb(db.get_session_party_npcs, req.session_id)
+        else refreshed_companions
+    )
+    returned_choices = (
+        enriched_sess.get("choices", updated_choices)
+        if isinstance(enriched_sess, dict)
+        else updated_choices
     )
     return {
         "success": True,
@@ -285,4 +368,5 @@ async def _execute_manage_party_companion(req: CompanionPartyRequest):
         "npc_name": npc_payload["name"],
         "message": f"{npc_payload['name']} joined your party!",
         "party_npcs": party_npcs,
+        "choices": returned_choices,
     }

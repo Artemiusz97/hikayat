@@ -1357,8 +1357,7 @@
                 "directive": "Open Hub Exploration (07:00 AM Morning Prep): Establish crisp early morning atmosphere at home before school begins at 08:00 AM, checking smartphone notifications or family/neighbor interactions, and heading out toward campus.",
                 "focal_point": "Sitting on the edge of your bed reviewing morning phone messages",
                 "scheduled_roles": [
-                    "Family Member",
-                    "Morning Commuter"
+                    "Family Member"
                 ],
                 "initial_physical_state": {
                     "posture": "sitting",

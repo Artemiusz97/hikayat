@@ -600,7 +600,89 @@ def _outfit_hint_for_npc(npc: Mapping[str, Any], basic: Mapping[str, Any], scen_
     return f"Everyday urban clothing suited to a {role or 'local resident'} in {scen_key.replace('_', ' ')}"
 
 
-def hydrate_roster_npc_on_scene(npc: Mapping[str, Any], scen_key: str) -> dict[str, Any] | None:
+def collect_session_species_coat_counts(
+    session_id: int = 0,
+    *,
+    extra_records: list[Mapping[str, Any]] | None = None,
+    include_rosters: bool = True,
+) -> dict[str, dict[str, int]]:
+    """
+    Aggregate existing `(species -> coat_color -> family_count)` usage across a session's
+    hydrated NPCs (deduplicating siblings/household pairs so relatives share 1 slot).
+    """
+    from mechanics.intimacy import record_coat_usage
+
+    counts: dict[str, dict[str, int]] = {}
+    records: list[Mapping[str, Any]] = []
+    if extra_records:
+        records.extend(r for r in extra_records if isinstance(r, Mapping))
+
+    sid = int(session_id or 0)
+    if sid > 0:
+        for fn_name in (
+            "get_world_roster",
+            "get_anomalous_agent_roster",
+            "get_school_roster",
+            "get_lorebook",
+        ):
+            fn = getattr(db, fn_name, None)
+            if not callable(fn):
+                continue
+            try:
+                rows = fn(sid) or []
+                if isinstance(rows, list):
+                    records.extend(r for r in rows if isinstance(r, Mapping))
+            except Exception:
+                pass
+        if include_rosters and callable(getattr(db, "get_contacts", None)):
+            try:
+                c_rows = db.get_contacts(sid, ensure_scene=False) or []
+                if isinstance(c_rows, list):
+                    records.extend(r for r in c_rows if isinstance(r, Mapping))
+            except Exception:
+                pass
+
+    seen_keys: set[str] = set()
+    seen_sibling_pairs: set[frozenset[str]] = set()
+    for rec in records:
+        if str(rec.get("entity_type") or "person").strip().lower() not in ("person", ""):
+            continue
+        nm = str(rec.get("name") or "").strip().lower()
+        nid = str(rec.get("npc_id") or "").strip().lower()
+        dedup_k = nm or nid
+        if not dedup_k or dedup_k in seen_keys:
+            continue
+        seen_keys.add(dedup_k)
+
+        app = rec.get("appearance")
+        if not isinstance(app, Mapping):
+            raw_app = rec.get("appearance_json")
+            app = parse_json_dict(raw_app) if raw_app else {}
+        if not isinstance(app, Mapping) or not app:
+            continue
+
+        basic = rec.get("basic_info")
+        if not isinstance(basic, Mapping):
+            basic = parse_json_dict(rec.get("basic_info_json")) if rec.get("basic_info_json") else {}
+        sib = str(rec.get("sibling_name") or (basic.get("sibling_name") if isinstance(basic, Mapping) else "") or "").strip().lower()
+        if sib and nm:
+            pair = frozenset((nm, sib))
+            if pair in seen_sibling_pairs:
+                continue
+            seen_sibling_pairs.add(pair)
+
+        race = str(rec.get("race") or (basic.get("race") if isinstance(basic, Mapping) else "") or "").strip()
+        if race:
+            record_coat_usage(counts, race, app)
+
+    return counts
+
+
+def hydrate_roster_npc_on_scene(
+    npc: Mapping[str, Any],
+    scen_key: str,
+    used_coat_counts: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
     """
     Stage-1 zero-LLM visual & trait hydration invoked the first time a `seeded`
     `world_roster` NPC shares a location with the player.
@@ -654,6 +736,7 @@ def hydrate_roster_npc_on_scene(npc: Mapping[str, Any], scen_key: str) -> dict[s
         role=role,
         name=name,
         age_group=npc_age_group,
+        used_coat_counts=used_coat_counts,
     )
     quirk = ROLE_QUIRK_POOLS[_deterministic_idx(f"quirk:{slot_seed}", len(ROLE_QUIRK_POOLS))]
     drive = ROLE_DRIVE_POOLS[_deterministic_idx(f"drive:{slot_seed}", len(ROLE_DRIVE_POOLS))]

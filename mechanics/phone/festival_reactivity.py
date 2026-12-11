@@ -6,7 +6,7 @@ import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 import db
-from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
+from mechanics.characters.rosters.origin_mode import is_child_player_profile, resolve_player_age_profile
 from mechanics.system.calendar_context import resolve_session_festival_context
 from mechanics.world.calendar import parse_calendar_state, prune_year_keyed_map
 
@@ -131,7 +131,17 @@ def dispatch_festival_phone_reactivity(
             "message_row_ids": [],
         }
 
-    strip_nsfw = bool(sess.get("_has_child_romance_block"))
+    strip_nsfw = bool(sess.get("_has_child_romance_block") or is_child_player_profile(sess))
+    if not strip_nsfw and "_has_child_romance_block" not in sess:
+        try:
+            for _pchar in (db.get_session_characters(int(session_id)) or []):
+                if isinstance(_pchar, Mapping) and is_child_player_profile(sess, _pchar):
+                    strip_nsfw = True
+                    break
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            pass
     contacts = db.get_contacts(int(session_id), ensure_scene=False) or []
     fest_ctx = resolve_session_festival_context(
         int(session_id),

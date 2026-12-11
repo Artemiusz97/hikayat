@@ -561,7 +561,7 @@ def _enrich_quest_dict(
                         "text": w.get("stage_label", ""),
                         "target_location": w.get("target_location", ""),
                         "target_npc": w.get("target_npc", ""),
-                        "completion_trigger": w.get("completion_trigger", "arrival"),
+                        "completion_trigger": w.get("completion_trigger") or "action",
                         "status": w.get("status", "locked"),
                         "completed": w.get("status") in ("completed", "bypassed"),
                     }
@@ -652,7 +652,7 @@ def _enrich_quest_dict(
                 "text": w.get("stage_label", ""),
                 "target_location": w.get("target_location", ""),
                 "target_npc": w.get("target_npc", ""),
-                "completion_trigger": w.get("completion_trigger", "arrival"),
+                "completion_trigger": w.get("completion_trigger") or "action",
                 "resource_target": int(w.get("resource_target", 0) or 0),
                 "resource_collected": int(w.get("resource_collected", 0) or 0),
                 "status": w.get("status", "locked"),

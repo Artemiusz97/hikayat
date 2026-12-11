@@ -1673,15 +1673,13 @@ def seed_contact_social_graph(
             conn=c,
         )
 
-        # 2. Check if this person's non-player social circle is already seeded in this session
+        # 2. Check existing ties and sync romantic ex-partners from Intimacy Ledger even if friend/rival ties exist
         existing = get_ties(session_id, c_key, active_only=False, conn=c)
         has_friend_or_rival_ties = any(
             not is_player_person_key(t.get("other_person_key", ""))
             and t.get("tie_type") in (PLATONIC_TYPES | ANTAGONISTIC_TYPES)
             for t in existing
         )
-        if has_friend_or_rival_ties:
-            return
         player_rom = any(
             is_player_person_key(t.get("other_person_key", ""))
             and t.get("tie_type") in ROMANTIC_TYPES
@@ -1712,25 +1710,36 @@ def seed_contact_social_graph(
                 except Exception:
                     pass
 
-        # 4. Sinks exes from Intimacy Ledger (insert directly as ended so pre-seeded active partners are preserved)
+        # 4. Sinks ONLY romantic exes from Intimacy Ledger (never FWB / Casual Hookup / Secret Affair / Current Partner)
+        from mechanics.intimacy.generation import extract_partner_context, strip_partner_context_from_role
+
         existing_partner = get_current_partner(session_id, c_key, conn=c)
         ledger_rows = c.execute(
-            """SELECT DISTINCT partner_name, partner_role FROM intimate_events
+            """SELECT DISTINCT partner_name, partner_role, narrative_summary, is_secret_affair
+               FROM intimate_events
                WHERE session_id = ? AND character_id = ? AND event_origin = 'past_history'""",
             (session_id, c_npc_id or c_key),
         ).fetchall()
         now_ex_ts = time.time()
         for lr in ledger_rows:
             p_name = lr["partner_name"]
+            p_ctx = extract_partner_context(
+                lr["partner_role"] or "",
+                lr["narrative_summary"] or "",
+                bool(lr["is_secret_affair"]),
+            )
+            if p_ctx != "ex_partner":
+                continue
             if p_name and p_name.lower().strip() not in ("player", "you") and p_name.lower().strip() not in family_names:
                 ex_key = canonical_person_key(p_name)
                 if existing_partner and existing_partner.get("person_key") == ex_key:
                     continue
+                clean_ex_role = strip_partner_context_from_role(lr["partner_role"] or "")
                 get_or_create_person(
                     session_id,
                     p_name,
                     person_key=ex_key,
-                    role=lr["partner_role"] or "Former Lover",
+                    role=clean_ex_role or "Former Lover",
                     origin="procedural",
                     conn=c,
                 )
@@ -1750,6 +1759,8 @@ def seed_contact_social_graph(
                            VALUES (?, ?, ?, ?, 0, 'ended', 50, 'public', 'procedural', 0, 0, 'past_relationship', '{}', ?, ?)""",
                         (session_id, ex_a, ex_b, TIETYPE_DATING, now_ex_ts, now_ex_ts),
                     )
+        if has_friend_or_rival_ties:
+            return
 
         # 5. Background or Provided Romantic Partner
         provided_partner = None

@@ -853,20 +853,29 @@ def advance_time(
     if is_outdoor_travel and delta_minutes >= 45 and party_uids:
         if travel_fatigue_delta is not None:
             eff_travel_fatigue = max(0, int(travel_fatigue_delta))
+            if eff_travel_fatigue > 0:
+                fatigue_notices.extend(_apply_outdoor_travel_fatigue(session_id, party_uids))
         else:
-            try:
-                from mechanics.system.calendar_context import resolve_session_seasonal_mechanics_context
+            from mechanics.system.calendar_context import resolve_session_seasonal_mechanics_context
 
-                sc_ctx = resolve_session_seasonal_mechanics_context(
-                    session_id,
-                    user_id=party_uids[0] if party_uids else None,
-                    is_indoor=False,
-                )
-                eff_travel_fatigue = max(0, int((sc_ctx.get("player_comfort") or {}).get("travel_fatigue_delta") or 0))
-            except Exception:
-                eff_travel_fatigue = 0
-        if eff_travel_fatigue > 0:
-            fatigue_notices.extend(_apply_outdoor_travel_fatigue(session_id, party_uids))
+            fatigued_uids: List[int] = []
+            for uid in party_uids:
+                try:
+                    sc_ctx = resolve_session_seasonal_mechanics_context(
+                        session_id,
+                        user_id=uid,
+                        is_indoor=False,
+                    )
+                    uid_delta = max(0, int((sc_ctx.get("player_comfort") or {}).get("travel_fatigue_delta") or 0))
+                    if uid_delta > 0:
+                        eff_travel_fatigue = max(eff_travel_fatigue, uid_delta)
+                        fatigued_uids.append(uid)
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception:
+                    continue
+            if fatigued_uids:
+                fatigue_notices.extend(_apply_outdoor_travel_fatigue(session_id, fatigued_uids))
 
     threat_clock_tick = None
     try:

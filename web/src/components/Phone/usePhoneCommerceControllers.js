@@ -10,6 +10,7 @@ export function usePhoneCommerceControllers({
   onRefreshInventory,
   onRefreshCharacter,
   onRefreshCodex,
+  onSessionPatch = null,
   commsOffline = false,
   t,
 }) {
@@ -53,6 +54,8 @@ export function usePhoneCommerceControllers({
   sessionRef.current = session;
   const tRef = useRef(t);
   tRef.current = t;
+  const onSessionPatchRef = useRef(onSessionPatch);
+  onSessionPatchRef.current = onSessionPatch;
   const shopSeqRef = useRef(0);
   const shopAbortRef = useRef(null);
   const realtySeqRef = useRef(0);
@@ -161,26 +164,33 @@ export function usePhoneCommerceControllers({
         }),
       });
       if ((sessionRef.current?.id ?? null) !== reqSid) return;
-      if (storeModeRef.current === reqStoreMode && shopSeqRef.current === reqSeq) {
+      if (data && (data.weather_comfort || data.active_conditions)) {
+        onSessionPatchRef.current?.(data);
+      }
+      if (storeModeRef.current === reqStoreMode) {
         setShopFeedback({ type: 'ok', text: data.message || `Ordered ${item.name}!` });
-        setShopData((prev) =>
-          prev
-            ? {
-                ...prev,
-                gold: data.gold ?? prev.gold,
-                inventory: Array.isArray(data.stock) ? data.stock : prev.inventory,
-                stock: Array.isArray(data.stock) ? data.stock : prev.stock,
-              }
-            : prev
-        );
+        if (shopSeqRef.current === reqSeq) {
+          setShopData((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  gold: data.gold ?? prev.gold,
+                  inventory: Array.isArray(data.stock) ? data.stock : prev.inventory,
+                  stock: Array.isArray(data.stock) ? data.stock : prev.stock,
+                }
+              : prev
+          );
+        } else {
+          preserveFeedbackOnReloadRef.current = true;
+        }
       }
       if (onRefreshInventory) onRefreshInventory();
       if (onRefreshCharacter) onRefreshCharacter();
     } catch (err) {
       if ((sessionRef.current?.id ?? null) !== reqSid) return;
-      if (storeModeRef.current === reqStoreMode && shopSeqRef.current === reqSeq) {
+      if (storeModeRef.current === reqStoreMode) {
         setShopFeedback({ type: 'error', text: err.message || 'Order failed.' });
-        if (err?.status === 409) {
+        if (err?.status === 409 && shopSeqRef.current === reqSeq) {
           preserveFeedbackOnReloadRef.current = true;
           setShopReloadNonce((n) => n + 1);
         }

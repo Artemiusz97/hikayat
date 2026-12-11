@@ -344,6 +344,9 @@ class RelationshipUpdate(DictAccessibleModel):
     new_dynamic: Optional[str] = None
     new_traits: List[str] = Field(default_factory=list)
     new_preferences: List[str] = Field(default_factory=list)
+    disclosed_likes: List[str] = Field(default_factory=list)
+    disclosed_dislikes: List[str] = Field(default_factory=list)
+    disclosed_intimate_facts: List[str] = Field(default_factory=list)
 
     @field_validator("delta_score", mode="before")
     @classmethod
@@ -370,6 +373,25 @@ class RelationshipUpdate(DictAccessibleModel):
             return None
         s = str(v).lower().strip()
         return s if s in ("resonated", "clashed", "none") else None
+
+    @field_validator("disclosed_likes", "disclosed_dislikes", "disclosed_intimate_facts", mode="before")
+    @classmethod
+    def coerce_disclosed_fact_lists(cls, v: Any) -> List[str]:
+        if not v:
+            return []
+        if isinstance(v, str):
+            return [x.strip() for x in v.split(",") if x.strip()]
+        if isinstance(v, (list, tuple)):
+            return [str(x).strip() for x in v if str(x or "").strip()]
+        if isinstance(v, dict):
+            out: List[str] = []
+            for val in v.values():
+                if isinstance(val, str):
+                    out.extend(x.strip() for x in val.split(",") if x.strip())
+                elif isinstance(val, (list, tuple)):
+                    out.extend(str(x).strip() for x in val if str(x or "").strip())
+            return out
+        return []
 
 class FactionUpdate(DictAccessibleModel):
     faction_name: str

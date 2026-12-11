@@ -230,10 +230,17 @@ export const extractTurnOutcomes = (
     entry._refractory_recovered_notice ||
     null;
 
+  const explicitTurn = Number(entry.turn_number ?? entry.turn);
+  const resolvedTurnNumber =
+    Number.isFinite(explicitTurn) && explicitTurn > 0
+      ? explicitTurn
+      : turnNumber;
+
   return {
-    turnNumber,
+    turnNumber: resolvedTurnNumber,
     label: entry.label || entry.summary || 'Action',
     characterName: entry.character_name || 'Hero',
+    location: entry.location || outcome.location || '',
     checkTier,
     tierLabel,
     checkStat,

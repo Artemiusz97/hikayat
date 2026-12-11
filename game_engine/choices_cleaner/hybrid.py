@@ -127,7 +127,8 @@ def _collect_priority_engine_buttons(
         can_player_dm_contact,
         is_contact_eligible,
     )
-    from mechanics.phone import scenario_has_smartphone
+    from localization import format_contact_exchange_label, get_contact_exchange_keywords
+    from mechanics.phone import resolve_contact_exchange_mode, scenario_supports_contact_exchange
     from mechanics.world.locations.access_gate import get_privacy_nudge_choice
 
     priority_buttons: list[dict] = []
@@ -215,9 +216,43 @@ def _collect_priority_engine_buttons(
         except Exception:
             pass
 
-    # Smartphone Contact Request Priority Button
-    if scenario_has_smartphone(scen_key) and in_active_dialogue_turn:
+    # Explicit Contact Addition Priority Button (Phone, Correspondence, or Spirit Relay)
+    if scenario_supports_contact_exchange(scen_key) and in_active_dialogue_turn:
         try:
+            eff_lang = (
+                str(
+                    (session or {}).get("narration_language")
+                    or (session or {}).get("ui_language")
+                    or (session or {}).get("language")
+                    or ""
+                )
+                .strip()
+                .lower()[:2]
+            )
+            if not eff_lang and isinstance(session, dict) and session.get("host_user_id"):
+                eff_lang = (
+                    str((db.get_settings(session["host_user_id"]) or {}).get("ui_language") or "en")
+                    .strip()
+                    .lower()[:2]
+                )
+            if not eff_lang:
+                eff_lang = "en"
+            ce_keywords = get_contact_exchange_keywords()
+
+            def _matches_ce_choice(choice_obj: Any, p_low: str, p_first_tok: str, allow_single: bool = False) -> bool:
+                c_lbl = str(choice_obj.get("label", "") if isinstance(choice_obj, dict) else choice_obj).lower()
+                c_intent = str(choice_obj.get("intent", "") if isinstance(choice_obj, dict) else "").lower()
+                has_kw = c_intent == "phone_contact_exchange" or any(kw in c_lbl for kw in ce_keywords)
+                if not has_kw:
+                    return False
+                c_target = str(choice_obj.get("target_npc", "") if isinstance(choice_obj, dict) else "").lower().strip()
+                return bool(
+                    (c_target and (c_target in p_low or p_low in c_target))
+                    or p_low in c_lbl
+                    or (p_first_tok and p_first_tok in c_lbl)
+                    or allow_single
+                )
+
             party_names_lower = {
                 str(p[0].get("name", "")).strip().lower()
                 if isinstance(p, (tuple, list))
@@ -286,14 +321,11 @@ def _collect_priority_engine_buttons(
                     preloaded_session=session,
                 ):
                     continue
-                if (
-                    can_player_dm_contact(
-                        existing_c,
-                        party_names_lower,
-                        scenario=scen_key,
-                        preloaded_session=session,
-                    )
-                    or p_lower in party_names_lower
+                if can_player_dm_contact(
+                    existing_c,
+                    party_names_lower,
+                    scenario=scen_key,
+                    preloaded_session=session,
                 ):
                     continue
 
@@ -306,7 +338,7 @@ def _collect_priority_engine_buttons(
                     a_intent = str(a.get("intent") or "").lower()
                     t_npc = str(a.get("target_npc") or "").lower().strip()
                     is_contact_act = a_intent == "phone_contact_exchange" or any(
-                        kw in a_lbl for kw in ("phone number", "contact info", "line id")
+                        kw in a_lbl for kw in ce_keywords
                     )
                     if is_contact_act:
                         matches = (
@@ -339,21 +371,8 @@ def _collect_priority_engine_buttons(
                     cleaned = [
                         c
                         for c in cleaned
-                        if not (
-                            any(
-                                kw in str(c.get("label", "") if isinstance(c, dict) else c).lower()
-                                for kw in ("phone number", "contact info", "line id")
-                            )
-                            and (
-                                p_lower
-                                in str(c.get("label", "") if isinstance(c, dict) else c).lower()
-                                or (
-                                    p_first
-                                    and p_first
-                                    in str(c.get("label", "") if isinstance(c, dict) else c).lower()
-                                )
-                                or len(new_partners) == 1
-                            )
+                        if not _matches_ce_choice(
+                            c, p_lower, p_first, allow_single=(len(new_partners) == 1)
                         )
                     ]
                     continue
@@ -363,38 +382,13 @@ def _collect_priority_engine_buttons(
                     cleaned = [
                         c
                         for c in cleaned
-                        if not (
-                            any(
-                                kw in str(c.get("label", "") if isinstance(c, dict) else c).lower()
-                                for kw in ("phone number", "contact info", "line id")
-                            )
-                            and (
-                                p_lower
-                                in str(c.get("label", "") if isinstance(c, dict) else c).lower()
-                                or (
-                                    p_first
-                                    and p_first
-                                    in str(c.get("label", "") if isinstance(c, dict) else c).lower()
-                                )
-                                or len(new_partners) == 1
-                            )
+                        if not _matches_ce_choice(
+                            c, p_lower, p_first, allow_single=(len(new_partners) == 1)
                         )
                     ]
                 else:
                     already_has = any(
-                        any(
-                            kw in str(c.get("label", "") if isinstance(c, dict) else c).lower()
-                            for kw in ("phone number", "contact info", "line id")
-                        )
-                        and (
-                            p_lower
-                            in str(c.get("label", "") if isinstance(c, dict) else c).lower()
-                            or (
-                                p_first
-                                and p_first
-                                in str(c.get("label", "") if isinstance(c, dict) else c).lower()
-                            )
-                        )
+                        _matches_ce_choice(c, p_lower, p_first, allow_single=False)
                         for c in (priority_buttons + cleaned)
                     )
                     if not already_has:
@@ -405,12 +399,18 @@ def _collect_priority_engine_buttons(
                             if (not existing_c and session_id)
                             else None
                         )
+                        partner_rec = existing_c or wr_ent or lore_ent or scene_ent
                         dc = calculate_contact_exchange_dc(
                             existing_c or wr_ent or lore_ent, scenario=scen_key
                         )
+                        ce_mode = resolve_contact_exchange_mode(
+                            scen_key, partner_record=partner_rec, session=session
+                        )
                         priority_buttons.append(
                             {
-                                "label": f"📱 Ask for {partner}'s Phone Number / Contact Info",
+                                "label": format_contact_exchange_label(
+                                    partner, mode=ce_mode, language=eff_lang
+                                ),
                                 "stat": "CHA",
                                 "requirement": dc,
                                 "mp_cost": 0,
@@ -728,7 +728,12 @@ def _build_hybrid_turn_choices_impl(
         merged_choices = deduplicate_redundant_choices(
             merged_choices,
             ignore_names=list(new_partners or [])
-            + [game_engine._get_npc_name(n) for n in (eff_npcs or []) if n],
+            + [game_engine._get_npc_name(n) for n in (eff_npcs or []) if n]
+            + [
+                str(c.get("target_npc") or "").strip()
+                for c in merged_choices
+                if isinstance(c, dict) and c.get("_companion_speak_choice") and c.get("target_npc")
+            ],
         )
         merged_choices = _scale_open_exploration_choices(merged_choices, eff_npcs)
 

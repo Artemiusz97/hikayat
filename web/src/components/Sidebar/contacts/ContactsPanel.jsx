@@ -8,7 +8,6 @@ import { apiCall } from '../../../api/client';
 import { StatusEffectBadge } from '../character/CharacterSheet';
 import { getRelationshipTier } from '../codex/CodexPanel';
 import { formatCleanLocation } from '../../../utils/locationFormat';
-import AcquaintancesView from './AcquaintancesView';
 import NpcDossierBody, {
   defaultBulletRenderer as renderBulletPoints,
   formatPersonEntity,
@@ -40,8 +39,7 @@ const ContactsPanel = ({
   onConsumeTargetContact = null,
 }) => {
   const { t } = useTranslation();
-  const { contacts = [], acquaintances = [], lorebook = {}, loading } = codexHook || {};
-  const [activeSubTab, setActiveSubTab] = useState('contacts');
+  const { contacts = [], lorebook = {}, loading } = codexHook || {};
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedNpc, setExpandedNpc] = useState(null);
   const [highlightedNpcKey, setHighlightedNpcKey] = useState(null);
@@ -74,7 +72,6 @@ const ContactsPanel = ({
     if (matched) {
       lastHandledTargetPulseRef.current = targetContactPulse;
       setSearchQuery('');
-      setActiveSubTab('contacts');
       setContactTab('persona');
       const key = matched.id || matched.name;
       setExpandedNpc(key);
@@ -91,25 +88,12 @@ const ContactsPanel = ({
       onConsumeTargetContact?.();
       return undefined;
     }
-    const acqList = Array.isArray(acquaintances) ? acquaintances : [];
-    const matchedAcq = acqList.find(a =>
-      String(a.name ?? '').trim().toLowerCase() === targetLow ||
-      String(a.id ?? '').trim().toLowerCase() === targetLow ||
-      String(a.npc_id ?? '').trim().toLowerCase() === targetLow ||
-      String(a.npc_key ?? '').trim().toLowerCase() === targetLow
-    );
-    if (matchedAcq) {
-      lastHandledTargetPulseRef.current = targetContactPulse;
-      setSearchQuery('');
-      setActiveSubTab('acquaintances');
-      return undefined;
-    }
     if (!loading) {
       lastHandledTargetPulseRef.current = targetContactPulse;
       onConsumeTargetContact?.();
     }
     return undefined;
-  }, [targetContactName, targetContactPulse, personalContacts, acquaintances, loading, onConsumeTargetContact]);
+  }, [targetContactName, targetContactPulse, personalContacts, loading, onConsumeTargetContact]);
 
   const partyNpcNames = useMemo(
     () => new Set((session?.party_npcs || []).map(p => (p.name || '').toLowerCase())),
@@ -132,7 +116,11 @@ const ContactsPanel = ({
       });
       setCompanionFeedback({ type: 'ok', text: data.message || 'Party updated.' });
       if (onSessionUpdated && Array.isArray(data.party_npcs)) {
-        onSessionUpdated({ ...session, party_npcs: data.party_npcs });
+        onSessionUpdated({
+          ...session,
+          party_npcs: data.party_npcs,
+          ...(Array.isArray(data.choices) ? { choices: data.choices } : {}),
+        });
       }
     } catch (err) {
       setCompanionFeedback({ type: 'error', text: err.message || 'Could not update party.' });
@@ -154,21 +142,6 @@ const ContactsPanel = ({
       return name.includes(q) || role.includes(q) || faction.includes(q) || grade.includes(q) || club.includes(q) || anomTag.includes(q);
     });
   }, [personalContacts, searchQuery]);
-
-  const filteredAcquaintances = useMemo(() => {
-    const list = Array.isArray(acquaintances) ? acquaintances : [];
-    const q = searchQuery.toLowerCase().trim();
-    if (!q) return list;
-    return list.filter(a => {
-      const name = (a.name || '').toLowerCase();
-      const role = (a.public_role || a.basic_info?.role || a.role || '').toLowerCase();
-      const workplace = (a.workplace_label || '').toLowerCase();
-      const origin = (a.origin || '').toLowerCase();
-      const faction = (a.faction_affiliation || a.basic_info?.faction || a.faction || '').toLowerCase();
-      const anomTag = (a.anomalous_tag_label || a.anomalous_npc_tag || a.basic_info?.anomalous_npc_tag || '').toLowerCase();
-      return name.includes(q) || role.includes(q) || workplace.includes(q) || origin.includes(q) || faction.includes(q) || anomTag.includes(q);
-    });
-  }, [acquaintances, searchQuery]);
 
   const findLinkedPerson = (itemOrName) =>
     findLinkedPersonInRoster(itemOrName, personalContacts, lorebook?.entities || []);
@@ -219,67 +192,21 @@ const ContactsPanel = ({
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <Smartphone size={16} className="text-fantasy-accent shrink-0" />
-            <h3 className="font-rpg font-bold text-xs sm:text-sm text-gray-100 uppercase tracking-wider truncate">
-              {activeSubTab === 'acquaintances'
-                ? t('contacts.tab_acquaintances', 'Acquaintances')
-                : t('contacts.title', 'Contacts')}
+            <h3 className="font-rpg font-bold text-xs sm:text-sm text-gray-100 uppercase tracking-wider">
+              {t('contacts.title', 'Contacts')}
             </h3>
           </div>
           <span className="text-[10px] font-mono text-gray-400 shrink-0">
-            {activeSubTab === 'acquaintances'
-              ? t('contacts.acquaintances_count', { count: filteredAcquaintances.length, defaultValue: `${filteredAcquaintances.length} Met` })
-              : t('contacts.count', { count: filteredContacts.length, defaultValue: `${filteredContacts.length} Saved` })}
+            {t('contacts.count', { count: filteredContacts.length, defaultValue: `${filteredContacts.length} Saved` })}
           </span>
-        </div>
-
-        {/* Contacts | Acquaintances Segmented Toggle */}
-        <div
-          role="tablist"
-          aria-label={t('contacts.title', 'Contacts')}
-          className="grid grid-cols-2 gap-1"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeSubTab === 'contacts'}
-            onClick={() => setActiveSubTab('contacts')}
-            className={`py-1 px-2 rounded text-[11px] font-bold transition-all cursor-pointer truncate ${
-              activeSubTab === 'contacts'
-                ? 'bg-fantasy-accent/20 text-fantasy-accent border border-fantasy-accent/40 shadow-sm'
-                : 'text-gray-400 hover:text-gray-200 border border-transparent'
-            }`}
-          >
-            {t('contacts.tab_contacts', 'Contacts')} ({filteredContacts.length})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeSubTab === 'acquaintances'}
-            onClick={() => setActiveSubTab('acquaintances')}
-            className={`py-1 px-2 rounded text-[11px] font-bold transition-all cursor-pointer truncate ${
-              activeSubTab === 'acquaintances'
-                ? 'bg-fantasy-accent/20 text-fantasy-accent border border-fantasy-accent/40 shadow-sm'
-                : 'text-gray-400 hover:text-gray-200 border border-transparent'
-            }`}
-          >
-            {t('contacts.tab_acquaintances', 'Acquaintances')} ({filteredAcquaintances.length})
-          </button>
         </div>
 
         <div className="relative">
           <Search size={12} className="absolute left-2.5 top-2 text-gray-500" />
           <input
             type="text"
-            aria-label={
-              activeSubTab === 'acquaintances'
-                ? t('contacts.search_acquaintances', 'Search Acquaintances...')
-                : t('contacts.search_placeholder', 'Search Contacts...')
-            }
-            placeholder={
-              activeSubTab === 'acquaintances'
-                ? t('contacts.search_acquaintances', 'Search Acquaintances...')
-                : t('contacts.search_placeholder', 'Search Contacts...')
-            }
+            aria-label={t('contacts.search_placeholder', 'Search Contacts...')}
+            placeholder={t('contacts.search_placeholder', 'Search Contacts...')}
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
             className="w-full bg-black/60 border border-fantasy-border/60 pl-7 pr-2.5 py-1 rounded text-xs text-gray-200 placeholder-gray-500 focus:outline-none focus:border-fantasy-accent/50"
@@ -307,25 +234,14 @@ const ContactsPanel = ({
       )}
 
       {/* Content View */}
-      {activeSubTab === 'acquaintances' ? (
-        <AcquaintancesView
-          acquaintances={filteredAcquaintances}
-          loading={loading}
-          searchQuery={searchQuery}
-          onMessageContact={onMessageContact}
-          targetAcquaintanceName={targetContactName}
-          targetAcquaintancePulse={targetContactPulse}
-          onConsumeTargetContact={onConsumeTargetContact}
-          t={t}
-        />
-      ) : loading && personalContacts.length === 0 ? (
+      {loading && personalContacts.length === 0 ? (
         <p className="text-xs text-gray-500 italic text-center py-8">{t('contacts.loading', 'Loading saved contacts...')}</p>
       ) : filteredContacts.length === 0 ? (
         <div className="text-center py-8 px-3 text-gray-500 border border-dashed border-fantasy-border/50 rounded-md">
           <Users size={24} className="mx-auto mb-1.5 opacity-40" />
           <p className="text-xs">{t('contacts.no_contacts', 'No personal contacts unlocked yet.')}</p>
           <p className="text-[10px] text-gray-500 mt-1">
-            {t('contacts.unlock_hint', 'Ask for someone\'s number in conversation, add them on PeerPulse, or reach Friend standing (100+).')}
+            {t('contacts.unlock_hint', 'Ask to add someone in conversation or connect via PeerPulse. Starting household family members appear here automatically.')}
           </p>
         </div>
       ) : (

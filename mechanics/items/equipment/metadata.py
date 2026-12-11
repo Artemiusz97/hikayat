@@ -6,6 +6,7 @@ import json
 import random
 from typing import Dict, Any, Tuple
 
+from mechanics.items.envelope import extract_item_envelope, normalize_legacy_item_metadata
 from .tables import *
 
 def roll_tier() -> int:
@@ -136,24 +137,16 @@ def parse_equipment_metadata(item: Dict[str, Any]) -> Dict[str, Any]:
     if not item or not isinstance(item, dict):
         return {}
 
-    if "metadata" in item and isinstance(item["metadata"], dict):
-        return normalize_dual_tier_metadata(item["metadata"])
+    parsed = extract_item_envelope(
+        item,
+        prefixes=("[ITEM_JSON]", "[GEAR_JSON]", "[SPELLBOOK_JSON]"),
+        normalize=False,
+    )
+    if parsed:
+        return normalize_dual_tier_metadata(normalize_legacy_item_metadata(parsed, item))
 
-    effect_raw = str(item.get("effect", "") or "")
-    parsed = None
-    for prefix in ("[ITEM_JSON]", "[GEAR_JSON]", "[SPELLBOOK_JSON]"):
-        if effect_raw.startswith(prefix):
-            try:
-                parsed = json.loads(effect_raw[len(prefix):])
-                break
-            except Exception:
-                pass
-
-    if parsed is not None and isinstance(parsed, dict):
-        return normalize_dual_tier_metadata(parsed)
-
-    if "base_dt" in item or "multiplier" in item or "type_dt" in item:
-        return normalize_dual_tier_metadata(dict(item))
+    if "base_dt" in item or "multiplier" in item or "damage_mult" in item or "type_dt" in item:
+        return normalize_dual_tier_metadata(normalize_legacy_item_metadata(dict(item), item))
 
     # Minimal default for unknown un-encoded items
     default_meta = {

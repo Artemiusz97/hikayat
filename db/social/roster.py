@@ -587,6 +587,33 @@ def hydrate_world_roster_visuals(
                     int(row["id"]),
                 ),
             )
+            # Mirror hydrated visuals onto any already-existing lorebook person row (never insert unmet NPCs)
+            try:
+                _ex_lore = c.execute(
+                    "SELECT id FROM lorebook WHERE session_id = ? AND entity_type = 'person' AND lower(name) = lower(?) LIMIT 1",
+                    (sid, str(row["name"] or "")),
+                ).fetchone()
+                if _ex_lore is not None:
+                    c.execute(
+                        """UPDATE lorebook
+                           SET appearance_json = ?,
+                               traits = COALESCE(NULLIF(?, '[]'), traits),
+                               gender = COALESCE(NULLIF(gender, ''), ?),
+                               race = CASE WHEN TRIM(COALESCE(race, '')) IN ('', 'unknown', 'human') AND TRIM(COALESCE(?, '')) NOT IN ('', 'unknown') THEN ? ELSE race END,
+                               updated_at = ?
+                           WHERE id = ?""",
+                        (
+                            json.dumps(merged_app),
+                            json.dumps(merged_traits),
+                            str(row["gender"] or ""),
+                            str(row["race"] or ""),
+                            str(row["race"] or ""),
+                            now,
+                            int(_ex_lore["id"]),
+                        ),
+                    )
+            except sqlite3.OperationalError:
+                pass
             updated += 1
         return updated
 
@@ -1535,7 +1562,7 @@ def batch_commit_opening_npcs(
                         cid,
                         n_name,
                         promo_reason or "opening_scene",
-                        has_contact_info=bool(is_family or in_party or b_info.get("exchanged_contact") or b_info.get("added_via_peerpulse")),
+                        has_contact_info=bool(is_family or b_info.get("exchanged_contact") or b_info.get("added_via_peerpulse")),
                         turn_number=0,
                         narrative_text=narrative,
                         scenario=scenario_key,

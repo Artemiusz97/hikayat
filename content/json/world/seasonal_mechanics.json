@@ -1219,7 +1219,8 @@
           "waterproof",
           "stormproof",
           "slicker",
-          "sealed_coat"
+          "sealed_coat",
+          "weatherproof"
         ],
         "keywords": [
           "raincoat",
@@ -1229,6 +1230,7 @@
           "slicker",
           "mackintosh",
           "waterproof",
+          "weatherproof",
           "storm cloak",
           "waxed cloak",
           "oilskin",
@@ -1277,7 +1279,6 @@
           "faraday",
           "vacuum_sealed",
           "environmental_seal",
-          "heavy",
           "power_armor"
         ],
         "keywords": [
@@ -1303,7 +1304,6 @@
           "containment suit",
           "nbcd",
           "faraday",
-          "heavy plate",
           "environmental suit"
         ]
       },
@@ -3415,8 +3415,8 @@
           "autumn",
           "winter"
         ],
-        "item_type": "Accessory",
-        "slot": "Accessory 2",
+        "item_type": "Misc",
+        "slot": "",
         "price": 28,
         "tier": 3,
         "tags": [
@@ -3450,11 +3450,12 @@
           "autumn"
         ],
         "item_type": "Clothing",
-        "slot": "Outerwear",
+        "slot": "Top",
         "price": 45,
         "tier": 3,
         "tags": [
-          "rainproof"
+          "rainproof",
+          "outerwear"
         ],
         "names": {
           "en": "Waterproof Commuter Raincoat",
@@ -3483,11 +3484,12 @@
           "autumn"
         ],
         "item_type": "Clothing",
-        "slot": "Outerwear",
+        "slot": "Top",
         "price": 72,
         "tier": 2,
         "tags": [
-          "winter_insulated"
+          "winter_insulated",
+          "outerwear"
         ],
         "names": {
           "en": "Insulated Down Winter Parka",
@@ -3553,7 +3555,7 @@
           "autumn"
         ],
         "item_type": "Misc",
-        "slot": "Accessory 2",
+        "slot": "",
         "price": 22,
         "tier": 3,
         "tags": [
@@ -3586,8 +3588,8 @@
           "summer",
           "spring"
         ],
-        "item_type": "Accessory",
-        "slot": "Accessory 2",
+        "item_type": "Misc",
+        "slot": "",
         "price": 34,
         "tier": 3,
         "tags": [
@@ -3656,12 +3658,13 @@
           "winter"
         ],
         "item_type": "Clothing",
-        "slot": "Outerwear",
+        "slot": "Top",
         "price": 64,
         "tier": 2,
         "tags": [
           "rad_sealed",
-          "rainproof"
+          "rainproof",
+          "outerwear"
         ],
         "names": {
           "en": "Hermetic Hazard Rad-Poncho",
@@ -4172,7 +4175,8 @@
         },
         "tags": [
           "festival_accessory",
-          "breathable"
+          "breathable",
+          "dries_wet"
         ],
         "store_category": "accessories",
         "combat_only": false,
@@ -4310,6 +4314,14 @@
         "kind": "weapon",
         "item_type": "Weapon",
         "slot": "Weapon",
+        "archetype": "sword",
+        "handedness": "Versatile",
+        "crit_bonus": 4,
+        "damage_types": {
+          "physical": 1.0
+        },
+        "elem_convert_pct": 0.25,
+        "elem_convert_type": "fire",
         "price": 145,
         "tier": 2,
         "names": {
@@ -4344,7 +4356,8 @@
           "atk": 5,
           "cha": 1
         },
-        "base_damage_mult": 1.22,
+        "multiplier": 1.2,
+        "base_damage_mult": 1.2,
         "base_dt": 0,
         "social_affinity_bonus": 0,
         "mystery_kind": ""
@@ -4359,6 +4372,7 @@
         "kind": "armor",
         "item_type": "Armor",
         "slot": "Armor",
+        "armor_class": "medium",
         "price": 155,
         "tier": 2,
         "names": {
@@ -4391,8 +4405,8 @@
         "purpose_tags": [],
         "effect_tags": [],
         "stat_modifiers": {
-          "dt": 6,
-          "end": 1
+          "end": 1,
+          "ice_res": 15
         },
         "base_damage_mult": null,
         "base_dt": 6,
@@ -4440,7 +4454,8 @@
         "effect_tags": [],
         "stat_modifiers": {
           "int": 1,
-          "luk": 1
+          "luk": 1,
+          "aether_res": 10
         },
         "base_damage_mult": null,
         "base_dt": 0,
@@ -4505,8 +4520,8 @@
           "modern_valentines_day"
         ],
         "kind": "gear",
-        "item_type": "Lingerie",
-        "slot": "Lingerie",
+        "item_type": "Accessory",
+        "slot": "Accessory 1",
         "price": 96,
         "tier": 2,
         "names": {
@@ -4525,6 +4540,9 @@
         },
         "tags": [
           "festival_outfit",
+          "festival_accessory",
+          "choker",
+          "lingerie",
           "nsfw"
         ],
         "store_category": "adult",
@@ -4552,8 +4570,8 @@
           "mod_furry_nsfw_vernal_bloom"
         ],
         "kind": "gear",
-        "item_type": "Lingerie",
-        "slot": "Lingerie",
+        "item_type": "Clothing",
+        "slot": "Top",
         "price": 105,
         "tier": 2,
         "names": {
@@ -4572,6 +4590,7 @@
         },
         "tags": [
           "festival_outfit",
+          "lingerie",
           "furry",
           "nsfw"
         ],

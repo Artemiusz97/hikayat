@@ -100,12 +100,15 @@ DIALOGUE_EXIT_PHRASES = (
 )
 
 DIALOGUE_INIT_PREFIXES = (
+    "speak with companion: ",
     "speak with ", "speak to ", "talk to ", "talk with ", "consult the ", "consult with ",
     "address the ", "converse with ", "greet ", "chat with ",
     "strike up a conversation with ", "approach and speak with ", "approach and talk to ",
     "approach and greet ", "say hello to ", "say hi to ", "say hello", "say hi",
     "wave to ", "wave at ", "wave towards ", "wave toward ", "call over "
 )
+
+SPEAK_WITH_COMPANION_TEMPLATE = "Speak with companion: {name}"
 
 MOVEMENT_PREFIXES = (
     "travel to ", "travel toward ", "travel towards ", "travel through ", "travel into ",
@@ -313,3 +316,21 @@ SEASONAL_UI_LABELS = {
     "festival_stall_keeper": "Seasonal Stallholder",
     "festival_stall_open_msg": "Seasonal festival stalls are open in the square.",
 }
+
+CONTACT_EXCHANGE_TEMPLATES = {
+    "phone": "📱 Ask for {name}'s Phone Number / Contact Info",
+    "correspondence": "📜 Add {name} to Contacts / Exchange Correspondence Details",
+    "spirit_relay": "🎐 Attune Spirit Relay with {name} (Add Contact)",
+}
+
+CONTACT_EXCHANGE_KEYWORDS = (
+    "phone number",
+    "contact info",
+    "line id",
+    "exchange contacts",
+    "add as contact",
+    "add to contacts",
+    "correspondence details",
+    "attune spirit relay",
+    "add contact",
+)

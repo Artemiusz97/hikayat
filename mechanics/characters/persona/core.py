@@ -261,6 +261,64 @@ def infer_natural_hair_color_from_coat(coat_color: str, race: str = "") -> str:
         return "midnight raven"
     return "natural"
 
+
+_EXOTIC_BEASTFOLK_COAT_MARKERS = (
+    "sakura", "pink", "azure", "sky-blue", "cobalt", "cyan", "ice-blue",
+    "powder-blue", "sapphire", "cerulean", "mint", "jade", "emerald",
+    "lavender", "lilac", "violet", "amethyst", "indigo", "rose-gold",
+    "pastel rose", "cotton-candy", "peach-blush", "prismatic", "iridescent",
+    "frost-blue", "sunburst-red", "diamond-bright", "royal-blue", "opal",
+)
+
+
+def is_exotic_beastfolk_coat(coat: str) -> bool:
+    """Return True when a fur/scale/feather coat is an exotic/pastel/fantasy shade."""
+    low = str(coat or "").strip().lower()
+    if not low:
+        return False
+    return any(marker in low for marker in _EXOTIC_BEASTFOLK_COAT_MARKERS)
+
+
+def select_weighted_beastfolk_coat(
+    spec: str,
+    coats: List[str],
+    hash_val: int,
+    used_coat_counts: Dict[str, int] | None = None,
+) -> str:
+    """
+    Deterministically select a coat color with ~85% natural / ~15% exotic weighting
+    and optional session-level diversity balancing (capping exotic coats at 1 per
+    unrelated NPC/family per species).
+    """
+    if not coats:
+        return ""
+    natural_coats = [c for c in coats if not is_exotic_beastfolk_coat(c)]
+    exotic_coats = [c for c in coats if is_exotic_beastfolk_coat(c)]
+    if not natural_coats:
+        natural_coats = list(coats)
+        exotic_coats = []
+
+    counts = used_coat_counts if isinstance(used_coat_counts, dict) else None
+    if counts is not None:
+        available_exotic = [c for c in exotic_coats if int(counts.get(c, 0) or 0) < 1]
+    else:
+        available_exotic = exotic_coats
+
+    bucket = abs(int(hash_val)) % 1000
+    use_exotic = bool(available_exotic) and bucket >= 850
+
+    if use_exotic:
+        return available_exotic[(abs(int(hash_val)) // 1000) % len(available_exotic)]
+
+    pool = natural_coats
+    if counts is not None and len(natural_coats) > 1:
+        min_cnt = min(int(counts.get(c, 0) or 0) for c in natural_coats)
+        least_used = [c for c in natural_coats if int(counts.get(c, 0) or 0) == min_cnt]
+        if least_used:
+            pool = least_used
+    return pool[(abs(int(hash_val)) // 1000) % len(pool)]
+
+
 SPECIES_TEMPLATES = {
     "cat": {
         "eyes": ["Emerald Green", "Slit Amber", "Sapphire Blue", "Glistening Topaz", "Jade Green", "Dichroic Violet-Gold", "Amethyst"],
@@ -268,10 +326,17 @@ SPECIES_TEMPLATES = {
         "coats": [
             "Silky Midnight-Black Fur", "Snow-White Fur", "Calico Pattern Fur", "Golden Tabby Fur",
             "Silver-Gray Mackerel Fur", "Smoky Charcoal Fur", "Cream Pointed Fur",
+            "Tuxedo Black-and-White Fur", "Warm Ginger Tabby Fur", "Tortoiseshell Pattern Fur",
+            "Bicolor Cream-and-Brown Fur", "Russet Cinnamon Fur", "Silver-Spotted Tabby Fur",
             "Pastel Sakura-Pink Fur", "Vibrant Azure-Blue Fur", "Soft Mint-Green Fur",
             "Silky Lavender Fur", "Midnight-Violet Fur"
         ],
-        "beastfolk_features": ["Feline Tail & Pointed Cat Ears", "Sleek Feline Tail & Twitching Ears", "Fluffy Plumed Tail & Cat Ears", "Long Slender Tail & Soft Pointed Ears"],
+        "beastfolk_features": [
+            "Feline Tail & Pointed Cat Ears",
+            "Sleek Feline Tail & Twitching Cat Ears",
+            "Fluffy Plumed Tail & Cat Ears",
+            "Long Slender Feline Tail & Soft Pointed Cat Ears",
+        ],
         "hybrid_features": [
             "Soft White Cat Ears & Matching Sleek White Tail",
             "Midnight-Black Cat Ears & Long Sleek Black Tail",
@@ -296,9 +361,10 @@ SPECIES_TEMPLATES = {
         "coats": [
             "Dense Ash-Gray Fur", "Midnight Timber Black Fur", "Frost White Fur",
             "Grizzled Silver-Black Fur", "Warm Tawny Wolf Fur",
+            "Smoky Charcoal Wolf Fur", "Russet Timber Fur",
             "Midnight Cobalt-Blue Fur", "Frost-Cyan Fur", "Ghostly Lilac Fur", "Deep Indigo Timber Fur"
         ],
-        "beastfolk_features": ["Wolf Tail & Pointed Ears", "Thick Bushy Wolf Tail & Alert Ears", "Sturdy Timber Wolf Tail & Broad Ears"],
+        "beastfolk_features": ["Wolf Tail & Pointed Wolf Ears", "Thick Bushy Wolf Tail & Alert Wolf Ears", "Sturdy Timber Wolf Tail & Broad Wolf Ears"],
         "hybrid_features": [
             "Ash-Gray Wolf Ears & Matching Bushy Gray Tail",
             "Midnight-Black Wolf Ears & Matching Sleek Black Timber Tail",
@@ -321,11 +387,11 @@ SPECIES_TEMPLATES = {
         "hair": ["Flame Auburn", "Silky Snow White", "Golden Apricot", "Midnight with Silver Highlights", "Pastel Copper", "Rose-Gold", "Sky-Blue Silk", "Luminous Violet"],
         "coats": [
             "Vibrant Rust-Red Fur", "Snow-White Kitsune Fur", "Silver-Tipped Black Fur",
-            "Golden-Cream Fur", "Pastel Rose-Gold Fur",
-            "Ethereal Sky-Blue Fox Fur", "Pastel Sakura-Pink Fur", "Luminous Violet Fox Fur",
-            "Jade-Green Kitsune Fur", "Frost-Cyan Fox Fur"
+            "Golden-Cream Fur", "Warm Amber-Russet Fur", "Smoky Cross-Fox Fur", "Silver-Ash Fox Fur",
+            "Pastel Rose-Gold Fur", "Ethereal Sky-Blue Fox Fur", "Pastel Sakura-Pink Fur",
+            "Luminous Violet Fox Fur", "Jade-Green Kitsune Fur", "Frost-Cyan Fox Fur"
         ],
-        "beastfolk_features": ["Fluffy Fox Tail & Twitching Ears", "Bushy Plumed Fox Tail & Alert Ears", "Tapered Brush Fox Tail & Soft Ears"],
+        "beastfolk_features": ["Fluffy Fox Tail & Twitching Fox Ears", "Bushy Plumed Fox Tail & Alert Fox Ears", "Tapered Brush Fox Tail & Soft Fox Ears"],
         "hybrid_features": [
             "Snow-White Fox Ears & Matching Bushy White Fox Tail",
             "Rust-Red Fox Ears & Matching Fluffy Rust-Red Tail with White Tip",
@@ -349,9 +415,10 @@ SPECIES_TEMPLATES = {
         "coats": [
             "Velvety Snow-White Fur", "Soft Ash-Brown Fur", "Pastel Cream Fur",
             "Dutch Spotted Fur", "Warm Caramel Fur", "Silver Marten Fur",
+            "Cinnamon Lop Fur", "Obsidian Velvet Fur",
             "Pastel Cotton-Candy Pink Fur", "Sky-Blue Angora Fur", "Mint-Green Fur", "Lavender Lop Fur"
         ],
-        "beastfolk_features": ["Long Bunny Ears & Soft Puff Tail", "Velvety Lop Ears & Fluffy Cotton Tail", "Upright Rabbit Ears & Soft Tufted Tail"],
+        "beastfolk_features": ["Long Bunny Ears & Soft Puff Tail", "Velvety Lop Rabbit Ears & Fluffy Cotton Tail", "Upright Rabbit Ears & Soft Tufted Tail"],
         "hybrid_features": [
             "Snow-White Bunny Ears & Matching Fluffy White Cotton Tail",
             "Ash-Brown Rabbit Ears & Matching Soft Brown Puff Tail",
@@ -374,10 +441,10 @@ SPECIES_TEMPLATES = {
         "hair": ["Thick Chestnut Waves", "Shaggy Charcoal Brown", "Frost Blonde", "Coarse Dark Chocolate", "Warm Umber", "Frost-Blue Shag"],
         "coats": [
             "Dense Cinnamon Brown Fur", "Deep Charcoal Grizzly Fur", "Polar White Fur",
-            "Warm Golden-Brown Fur", "Dark Chocolate Fur",
+            "Warm Golden-Brown Fur", "Dark Chocolate Fur", "Silver-Tipped Grizzly Fur",
             "Glacial Frost-Blue Fur", "Mossy Forest-Green Fur", "Twilight Violet Fur"
         ],
-        "beastfolk_features": ["Rounded Bear Ears & Stubby Bear Tail", "Broad Furry Ears & Short Fuzzy Tail", "Sturdy Bear Ears & Thick Short Tail"],
+        "beastfolk_features": ["Rounded Bear Ears & Stubby Bear Tail", "Broad Furry Bear Ears & Short Fuzzy Bear Tail", "Sturdy Bear Ears & Thick Short Bear Tail"],
         "hybrid_features": [
             "Cinnamon-Brown Bear Ears & Matching Short Fuzzy Brown Tail",
             "Charcoal Grizzly Ears & Matching Short Charcoal Tail",
@@ -401,9 +468,10 @@ SPECIES_TEMPLATES = {
         "coats": [
             "Flame-Orange Fur with Black Stripes", "Snow-White Fur with Charcoal Stripes",
             "Golden Tabby Striped Fur", "Midnight Black with Shadow Stripes", "Amber-Ochre Striped Fur",
+            "Tawny Russet Striped Fur",
             "Ice-Blue Fur with Charcoal Stripes", "Amethyst-Violet Striped Fur", "Jade-Green Striped Fur"
         ],
-        "beastfolk_features": ["Rounded Tiger Ears & Powerful Ringed Tail", "Ringed Tiger Tail & Twitching Ears", "Broad Tiger Ears & Sleek Ringed Tail"],
+        "beastfolk_features": ["Rounded Tiger Ears & Powerful Ringed Tail", "Ringed Tiger Tail & Twitching Tiger Ears", "Broad Tiger Ears & Sleek Ringed Tiger Tail"],
         "hybrid_features": [
             "Flame-Orange Striped Tiger Ears & Matching Ringed Tiger Tail",
             "Snow-White Striped Tiger Ears & Matching White-and-Charcoal Ringed Tail",
@@ -426,7 +494,7 @@ SPECIES_TEMPLATES = {
         "hair": ["Thick Voluminous Golden Mane", "Sun-Bleached Tawny Waves", "Coarse Sandy Blonde", "Rich Golden Amber Locks", "Tawny Caramel", "Radiant Crimson Mane"],
         "coats": [
             "Sun-Drenched Golden Fur", "Sandy Tawny Coat", "Desert Cream Fur",
-            "Pale Ash-Gold Fur", "Warm Tawny Ochre Fur",
+            "Pale Ash-Gold Fur", "Warm Tawny Ochre Fur", "Burnished Savanna Gold Fur",
             "Radiant Sunburst-Red Fur", "Sapphire-Blue Lion Fur", "Ember-Gold Fur"
         ],
         "beastfolk_features": ["Rounded Lion Ears & Majestic Tufted Tail", "Proud Lion Ears & Fluffy Tufted Tail", "Alert Lion Ears & Long Tufted Tail"],
@@ -453,9 +521,10 @@ SPECIES_TEMPLATES = {
         "coats": [
             "Tawny Fur with Crisp Black Spots", "Golden Coat with Distinct Spot Patterns",
             "Pale Cream with Cheetah Spots", "Warm Amber Spotted Fur", "Sand-Gold Spotted Fur",
+            "Smoky King-Cheetah Spotted Fur",
             "Azure-Blue with Obsidian Spots", "Pastel Rose with Cheetah Spots"
         ],
-        "beastfolk_features": ["Small Rounded Cheetah Ears & Long Sleek Balancing Tail", "Facial Tear-Line Contours & Slender Rudder Tail", "Aerodynamic Cheetah Ears & Long Counter-Balancing Tail"],
+        "beastfolk_features": ["Small Rounded Cheetah Ears & Long Sleek Balancing Tail", "Small Rounded Cheetah Ears & Facial Tear-Line Contours with Slender Rudder Tail", "Aerodynamic Cheetah Ears & Long Counter-Balancing Tail"],
         "hybrid_features": [
             "Spotted Tawny Cheetah Ears & Matching Long Spotted Balancing Tail",
             "Pale Cream Spotted Cheetah Ears & Matching Spotted Tail",
@@ -477,7 +546,7 @@ SPECIES_TEMPLATES = {
         "hair": ["Soft Pale Sand Blonde", "Creamy Fawn", "Silky Desert Peach", "Fluffy Pale Apricot", "Fine Champagne Blonde", "Sky-Blue Silk"],
         "coats": [
             "Pale Sandy Cream Fur", "Soft Fawn Fur", "Silky Pale Apricot Fur",
-            "Desert Dune Cream Fur", "Warm Sand-Gold Fur",
+            "Desert Dune Cream Fur", "Warm Sand-Gold Fur", "Toasted Honey-Sand Fur",
             "Pastel Peach-Blush Fur", "Sky-Blue Desert Fur", "Soft Lilac Fur"
         ],
         "beastfolk_features": ["Enormous Alert Fennec Ears & Bushy Feathered Tail", "Oversized Fluffy Fennec Ears & Soft Bushy Tail", "Large Radiating Fennec Ears & Slender Brush Tail"],
@@ -502,10 +571,10 @@ SPECIES_TEMPLATES = {
         "hair": ["Silky Ash Brown", "Slate Gray Bob", "Fine Chestnut Locks", "Soft Cocoa Brown", "Dusty Gray-Blonde", "Powder-Blue Silk"],
         "coats": [
             "Soft Ash-Gray Fur", "Silky Chestnut-Brown Fur", "Warm Mouse-Brown Fur",
-            "Slate-Blue Fur", "Dusty Cocoa Fur",
+            "Slate-Blue Fur", "Dusty Cocoa Fur", "Cream-Pied Mouse Fur",
             "Powder-Blue Fur", "Pastel Rose-Pink Fur", "Lavender-Gray Fur"
         ],
-        "beastfolk_features": ["Round Mouse Ears & Slender Whip Tail", "Large Rounded Ears & Whiskered Cheeks", "Delicate Cupped Mouse Ears & Long Flexible Tail"],
+        "beastfolk_features": ["Round Mouse Ears & Slender Whip Tail", "Large Rounded Mouse Ears & Whiskered Cheeks with Slender Tail", "Delicate Cupped Mouse Ears & Long Flexible Tail"],
         "hybrid_features": [
             "Soft Ash-Gray Mouse Ears & Matching Slender Gray-Pink Tail",
             "Chestnut-Brown Mouse Ears & Matching Slender Brown Tail",
@@ -1127,9 +1196,11 @@ def infer_natural_hair_color(
             return infer_natural_hair_color_from_coat(coat_color, race=clean_race)
         spec = get_species_key_from_race(clean_race)
         if spec and spec in SPECIES_TEMPLATES:
-            coats = SPECIES_TEMPLATES[spec].get("coats", [])
+            coats = SPECIES_TEMPLATES[spec].get("coats") or SPECIES_TEMPLATES[spec].get("scales") or []
             if coats:
-                return infer_natural_hair_color_from_coat(coats[rng.randint(0, len(coats)-1)], race=clean_race)
+                coat_hash = h if h is not None else rng.randint(0, 10**9)
+                chosen_coat = select_weighted_beastfolk_coat(spec, coats, coat_hash)
+                return infer_natural_hair_color_from_coat(chosen_coat, race=clean_race)
         return infer_natural_hair_color_from_coat("", race=clean_race)
 
     # 2. Half-Beast: 50% chance to match ear/tail fur color, 50% chance to match human heritage
@@ -1656,13 +1727,7 @@ def infer_contact_gender(contact: Dict[str, Any]) -> str:
     has_f = bool(words.intersection(female_kws)) or has_breast or has_female_surname_inflection
     has_m = bool(words.intersection(male_kws)) or has_penis
 
-    # Self-healing: if an unambiguous male name (e.g. Ronald, Robert) was saved with gender 'female'
-    # due to the uninitialized fallback, but has no explicit female indicators in appearance or text:
-    if (g == "female" or bg == "female") and known_male and not known_female and not has_f:
-        return "male"
-    if (g == "male" or bg == "male") and known_female and not known_male and not has_m:
-        return "female"
-
+    # Always trust explicitly persisted binary/valid gender before name heuristics
     if g and g not in ("unknown", "none", "n/a", "null", ""):
         return g
     if bg and bg not in ("unknown", "none", "n/a", "null", ""):
@@ -1781,23 +1846,25 @@ def format_persona_summary(app_dict: Dict[str, Any], scen_key: str = "fantasy", 
             parts.append(f"Traits: {', '.join(clean_traits)}")
 
     if is_nsfw_scenario(scen_key):
+        _rf = revealed_flags if isinstance(revealed_flags, dict) else {}
+        _intimate_all = bool(include_intimate or _rf.get("intimate_revealed") or _rf.get("all_revealed"))
         if app_dict.get("breast_size"):
             parts.append(f"{app_dict['breast_size'].title()} breasts")
-        if app_dict.get("penis_size"):
+        if (_intimate_all or _rf.get("penis_revealed")) and app_dict.get("penis_size"):
             parts.append(f"{app_dict['penis_size'].title()} penis")
-        if app_dict.get("intercourse_experience") and app_dict["intercourse_experience"] != "unknown":
+        if (_intimate_all or _rf.get("intercourse_revealed")) and app_dict.get("intercourse_experience") and app_dict["intercourse_experience"] != "unknown":
             parts.append(f"Intercourse: {app_dict['intercourse_experience'].replace('_', ' ').title()}")
-        if app_dict.get("oral_experience") and app_dict["oral_experience"] not in ("unknown", "inexperienced"):
+        if (_intimate_all or _rf.get("oral_revealed")) and app_dict.get("oral_experience") and app_dict["oral_experience"] not in ("unknown", "inexperienced"):
             parts.append(f"Oral: {app_dict['oral_experience'].replace('_', ' ').title()}")
-        if app_dict.get("intimate_demeanor"):
+        if (_intimate_all or _rf.get("demeanor_revealed")) and app_dict.get("intimate_demeanor"):
             parts.append(f"Intimate Demeanor: {app_dict['intimate_demeanor']}")
-        if app_dict.get("intimate_dynamic"):
+        if (_intimate_all or _rf.get("dynamic_revealed")) and app_dict.get("intimate_dynamic"):
             parts.append(f"Intimate Dynamic: {app_dict['intimate_dynamic']}")
-        if app_dict.get("sensitive_spots"):
+        if (_intimate_all or _rf.get("sensitive_spots_revealed")) and app_dict.get("sensitive_spots"):
             parts.append(f"Sensitive Spots: {app_dict['sensitive_spots']}")
-        if app_dict.get("turn_ons"):
+        if (_intimate_all or _rf.get("turn_ons_revealed")) and app_dict.get("turn_ons"):
             parts.append(f"Turn-Ons: {app_dict['turn_ons']}")
-        if app_dict.get("fetishes"):
+        if (_intimate_all or _rf.get("fetishes_revealed")) and app_dict.get("fetishes"):
             parts.append(f"Fetishes: {app_dict['fetishes']}")
 
     return ", ".join(parts)

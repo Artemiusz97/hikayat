@@ -146,6 +146,8 @@ class _PresenceContext:
     )
     synthetic_npcs_by_key: dict[str, dict[str, Any]] = field(default_factory=dict)
     quest_cast_by_key: dict[str, dict[str, Any]] = field(default_factory=dict)
+    inactive_quest_ids: set[str] = field(default_factory=set)
+    defeated_quest_target_keys: set[str] = field(default_factory=set)
     persist_db: bool = True
 
     def find_linked(self, name_or_id: Any) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
@@ -608,16 +610,48 @@ def preload_presence_context(
     active_events = (db.get_world_events(sid, entity_type="macro_event") or []) if sid > 0 else []
     synthetic_npcs_by_key: dict[str, dict[str, Any]] = {}
     quest_cast_by_key: dict[str, dict[str, Any]] = {}
+    inactive_quest_ids: set[str] = set()
+    defeated_quest_target_keys: set[str] = set()
     if sid > 0:
         try:
+            for q_p in (db.get_session_quests(sid, resolve_schedule=False) or []):
+                if not isinstance(q_p, Mapping):
+                    continue
+                qid_qp = str(q_p.get("quest_id") or "").strip()
+                q_stat_low = str(q_p.get("status") or "").strip().lower()
+                if qid_qp and q_stat_low and q_stat_low != "active":
+                    inactive_quest_ids.add(qid_qp)
             for dos_p in (db.get_session_quest_dossiers(sid, status_stage="compiled") or []):
                 if not isinstance(dos_p, Mapping):
                     continue
                 qid_p = str(dos_p.get("quest_id") or "")
+                clx_p = dos_p.get("climax_spec") or {}
                 cast_p = dos_p.get("cast_bindings") or {}
+                is_inactive_dos = bool(
+                    (qid_p and qid_p in inactive_quest_ids)
+                    or clx_p.get("boss_defeated")
+                    or clx_p.get("completed")
+                )
+                if is_inactive_dos:
+                    if qid_p:
+                        inactive_quest_ids.add(qid_p)
+                    tgt_b = cast_p.get("target") if isinstance(cast_p, Mapping) else None
+                    if isinstance(tgt_b, Mapping):
+                        t_nm = str(tgt_b.get("name") or "").strip()
+                        if t_nm:
+                            defeated_quest_target_keys.add(t_nm.lower())
+                            t_slug = slugify_key(t_nm)
+                            if t_slug:
+                                defeated_quest_target_keys.add(t_slug)
+                    continue
                 if isinstance(cast_p, Mapping):
                     for slot_k, bind_v in cast_p.items():
                         if not isinstance(bind_v, Mapping):
+                            continue
+                        if (
+                            bind_v.get("is_anomalous_entity")
+                            or str(bind_v.get("npc_type") or "").strip().lower() == "anomaly"
+                        ):
                             continue
                         b_name = str(bind_v.get("name") or "").strip()
                         if not b_name:
@@ -635,7 +669,6 @@ def preload_presence_context(
                         for k_cb in {b_name.lower(), slugify_key(b_name)}:
                             if k_cb and k_cb not in quest_cast_by_key:
                                 quest_cast_by_key[k_cb] = b_rec
-                clx_p = dos_p.get("climax_spec") or {}
                 for sn in (clx_p.get("synthetic_npcs") or []):
                     if not isinstance(sn, Mapping):
                         continue
@@ -710,6 +743,8 @@ def preload_presence_context(
         staged_roster_ops=staged_roster_ops,
         synthetic_npcs_by_key=synthetic_npcs_by_key,
         quest_cast_by_key=quest_cast_by_key,
+        inactive_quest_ids=inactive_quest_ids,
+        defeated_quest_target_keys=defeated_quest_target_keys,
         persist_db=bool(persist_db),
     )
 

@@ -10,6 +10,7 @@ from .templates import ensure_multi_stage_waypoints
 from .matching import (
     check_location_matches_waypoint,
     get_story_quest_climax_location,
+    normalize_waypoint_trigger,
     resolve_effective_waypoint_location,
     is_waypoint_npc_present_in_scene,
     resolve_waypoint_target_npc,
@@ -122,7 +123,7 @@ def build_waypoint_prompt_block(session_id: int, current_location: str, destinat
         sub_obj_id = wp.get("sub_obj_id")
         target_loc = resolve_effective_waypoint_location(session_id, wp)
         target_npc = resolve_waypoint_target_npc(session_id, wp) or wp.get("target_npc", "")
-        trigger = wp.get("completion_trigger", "arrival")
+        trigger = normalize_waypoint_trigger(wp.get("completion_trigger"), target_npc=str(target_npc or ""))
         label = wp.get("stage_label", "")
         resource_target = int(wp.get("resource_target", 0))
         resource_collected = int(wp.get("resource_collected", 0))
@@ -174,9 +175,7 @@ def build_waypoint_prompt_block(session_id: int, current_location: str, destinat
         lines.append(f"    Player: {current_location or '(unknown)'} {'(AT TARGET)' if at_target else '(NOT at target)'}")
 
         if at_target:
-            if trigger == "arrival":
-                lines.append("    => ARRIVAL TRIGGER: Auto-completes. Narrate arrival scene and what player finds/meets.")
-            elif trigger in ("skill_check", "action", "talk_to_npc", "inspect_prop", "defeat_target", "resource_progress", "key_clue"):
+            if trigger in ("skill_check", "action", "talk_to_npc", "inspect_prop", "defeat_target", "resource_progress", "key_clue"):
                 if resource_target > 0:
                     remaining = resource_target - resource_collected
                     lines.append(f"    => RESOURCE GATHER: {resource_collected}/{resource_target} collected. {remaining} more needed.")

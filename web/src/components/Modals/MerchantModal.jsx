@@ -6,7 +6,21 @@ import CurrencyBadge from '../Common/CurrencyBadge';
 import { formatScenarioCurrency } from '../../utils/currency';
 import { AcrylicModal, MotionButton } from '../Common/MotionPrimitives';
 
-const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, onRefreshCodex }) => {
+const isSeasonalPinnedItem = (item) => {
+  if (!item || typeof item !== 'object') return false;
+  const meta = item.metadata && typeof item.metadata === 'object' ? item.metadata : {};
+  return Boolean(
+    item.festival_limited ||
+      item.seasonal_tag ||
+      item.pinned_section ||
+      item.requires_spirit_bazaar ||
+      meta.festival_limited ||
+      meta.seasonal_tag ||
+      meta.requires_spirit_bazaar
+  );
+};
+
+const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, onRefreshCodex, onSessionPatch = null }) => {
   const { t } = useTranslation();
   const [shop, setShop] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -71,6 +85,7 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
     if (isOpen) {
       setFeedback(null);
       setSelectedStoreType(null);
+      setShop(null);
       loadShop('');
     } else {
       loadAbortRef.current?.abort();
@@ -136,15 +151,14 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
               stock: Array.isArray(res.stock) ? res.stock : prev.stock,
               inventory: Array.isArray(res.stock) ? res.stock : prev.inventory,
               pinned_seasonal_items: Array.isArray(res.stock)
-                ? res.stock.filter(
-                    (it) =>
-                      it &&
-                      (it.festival_limited || it.seasonal_tag || it.pinned_section)
-                  )
+                ? res.stock.filter((it) => isSeasonalPinnedItem(it))
                 : prev.pinned_seasonal_items,
             }
           : prev
       );
+      if (res && (res.weather_comfort || res.active_conditions)) {
+        onSessionPatch?.(res);
+      }
       sellTabStaleRef.current = true;
       if (activeTab === 'sell') {
         await loadShop(shop?.merchant_type || selectedStoreType);
@@ -194,6 +208,9 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
             }
           : prev
       );
+      if (res && (res.weather_comfort || res.active_conditions)) {
+        onSessionPatch?.(res);
+      }
       if (onTransactionComplete) onTransactionComplete();
     } catch (err) {
       setFeedback({ type: 'error', text: err.message || t('merchant.sale_failed', 'Sale failed') });
@@ -230,11 +247,7 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
               stock: Array.isArray(res.stock) ? res.stock : prev.stock,
               inventory: Array.isArray(res.stock) ? res.stock : prev.inventory,
               pinned_seasonal_items: Array.isArray(res.stock)
-                ? res.stock.filter(
-                    (it) =>
-                      it &&
-                      (it.festival_limited || it.seasonal_tag || it.pinned_section)
-                  )
+                ? res.stock.filter((it) => isSeasonalPinnedItem(it))
                 : prev.pinned_seasonal_items,
             }
           : prev
@@ -312,17 +325,7 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
     const regular = [];
     for (const item of merged) {
       if (!item || typeof item !== 'object') continue;
-      const meta = item.metadata && typeof item.metadata === 'object' ? item.metadata : {};
-      const isSeasonal = Boolean(
-        item.festival_limited ||
-          item.seasonal_tag ||
-          item.pinned_section ||
-          item.requires_spirit_bazaar ||
-          meta.festival_limited ||
-          meta.seasonal_tag ||
-          meta.requires_spirit_bazaar
-      );
-      if (isSeasonal) pinned.push(item);
+      if (isSeasonalPinnedItem(item)) pinned.push(item);
       else regular.push(item);
     }
     return { pinnedSeasonalItems: pinned, regularStockItems: regular };
@@ -371,6 +374,33 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
           {item.description && (
             <p className="text-xs text-gray-400 mt-1 leading-snug">{item.description}</p>
           )}
+          {(() => {
+            const extraSeasonal = (Array.isArray(item.seasonal_badges) ? item.seasonal_badges : []).filter(
+              (b) => b && b.key && b.key !== 'festival_limited' && b.key !== 'spirit_bazaar'
+            );
+            const statBadges = Array.isArray(item.stat_badges) ? item.stat_badges.filter(Boolean) : [];
+            if (extraSeasonal.length === 0 && statBadges.length === 0) return null;
+            return (
+              <div className="flex flex-wrap gap-1 mt-1.5">
+                {extraSeasonal.map((b) => (
+                  <span
+                    key={`${keyPrefix}-${item.name}-sb-${b.key}`}
+                    className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-200 border border-sky-400/35 font-semibold leading-snug"
+                  >
+                    {t(`inventory.seasonal_badge.${b.key}`, b.label || b.key)}
+                  </span>
+                ))}
+                {statBadges.map((stLabel, sIdx) => (
+                  <span
+                    key={`${keyPrefix}-${item.name}-st-${sIdx}`}
+                    className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-950/60 text-cyan-200 border border-cyan-700/45 font-mono leading-snug"
+                  >
+                    {stLabel}
+                  </span>
+                ))}
+              </div>
+            );
+          })()}
         </div>
 
         <MotionButton

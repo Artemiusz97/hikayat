@@ -81,6 +81,7 @@ _PRESERVED_EXTRA_CHOICE_KEYS = (
     "trap_choice_kind",
     "is_anomaly_inquiry",
     "_npc_speak_choice",
+    "_companion_speak_choice",
     "_pinned_dialogue_exit",
     "sapience",
     "dossier_revealed",
@@ -522,6 +523,222 @@ def _parse_and_normalize_raw_choices(
     return cleaned, partners_list
 
 
+def _extract_waiting_outside_low(session_obj: dict | None) -> set[str]:
+    """Return lowercased companion names/IDs waiting outside the current restricted area."""
+    if not isinstance(session_obj, dict):
+        return set()
+    raw_wait = (
+        session_obj.get("waiting_outside_companions")
+        if "waiting_outside_companions" in session_obj
+        else (session_obj.get("extra") or {}).get("waiting_outside_companions")
+    )
+    wait_set: set[str] = set()
+    for w_item in (raw_wait or ()):
+        if isinstance(w_item, dict):
+            for key in ("name", "npc_id"):
+                val = str(w_item.get(key) or "").strip().lower()
+                if val:
+                    wait_set.add(val)
+        elif isinstance(w_item, str) and w_item.strip():
+            wait_set.add(w_item.strip().lower())
+    return wait_set
+
+
+def _get_companion_speak_prefixes_low() -> tuple[str, ...]:
+    """Collect localized lowercased 'Speak with companion:' prefixes from all loaded locales."""
+    import localization
+
+    prefixes: list[str] = []
+    for mod in (getattr(localization, "LOCALES", None) or {}).values():
+        tmpl = str(getattr(mod, "SPEAK_WITH_COMPANION_TEMPLATE", "") or "")
+        if "{name}" in tmpl:
+            pfx = tmpl.split("{name}", 1)[0].strip().lower()
+            if pfx and pfx not in prefixes:
+                prefixes.append(pfx)
+    if "speak with companion:" not in prefixes:
+        prefixes.insert(0, "speak with companion:")
+    return tuple(prefixes)
+
+
+def _is_companion_unavailable(comp: dict, waiting_low: set[str]) -> bool:
+    """Return True if a companion is waiting outside, dead/fallen, or anomalous."""
+    if (
+        comp.get("is_anomalous_entity")
+        or comp.get("non_hostile_anomaly")
+        or comp.get("anomalous_npc_tag") == "anomaly"
+        or comp.get("deceased")
+        or comp.get("is_deceased")
+    ):
+        return True
+    nm_low = str(comp.get("name") or "").strip().lower()
+    nid_low = str(comp.get("npc_id") or "").strip().lower()
+    if (nm_low and nm_low in waiting_low) or (nid_low and nid_low in waiting_low):
+        return True
+    if "hp" in comp and comp.get("hp") is not None:
+        try:
+            if int(comp.get("hp") or 0) <= 0:
+                return True
+        except (TypeError, ValueError):
+            pass
+    status_list = comp.get("status_effects") or []
+    if isinstance(status_list, str):
+        status_low = status_list.lower()
+    else:
+        status_low = " ".join(
+            str(s.get("name", s) if isinstance(s, dict) else s)
+            for s in status_list
+        ).lower()
+    return any(tok in status_low for tok in ("unconscious", "fallen", "dead", "deceased", "defeated"))
+
+
+def _resolve_eligible_party_companions(
+    cleaned: list[dict],
+    *,
+    location: str,
+    char: dict | None,
+    partners_list: List[str],
+    session_id: int | None,
+    session: dict | None = None,
+    is_active_intimate: bool = False,
+) -> tuple[list[str], str]:
+    """Return up to 2 eligible companion names plus active language, or ([], lang) when suppressed."""
+    sess_obj = (
+        dict(session)
+        if isinstance(session, dict)
+        else (dict(db.get_session(session_id) or {}) if session_id else {})
+    )
+    lang = str(sess_obj.get("narration_language") or sess_obj.get("language") or "en").strip().lower()[:2] or "en"
+
+    # Suppress in active dialogue or active combat
+    if partners_list:
+        return [], lang
+    from mechanics.combat import is_in_combat
+
+    if game_engine.get_active_enemies(sess_obj) or is_in_combat(sess_obj):
+        return [], lang
+
+    # Suppress during active threshold barriers
+    stage_st = sess_obj.get("scene_stage_state") if isinstance(sess_obj.get("scene_stage_state"), dict) else {}
+    barrier = stage_st.get("active_threshold_barrier")
+    if isinstance(barrier, dict) and (barrier.get("barrier_node_id") or barrier.get("label")):
+        return [], lang
+    if any(isinstance(c, dict) and c.get("_access_barrier") for c in (cleaned or ())):
+        return [], lang
+
+    # Suppress during active intimate scenes or grappled/restrained states
+    from mechanics.characters.physical_state import _match_actor_key, is_erotic_intimate_contact
+
+    phys = (
+        sess_obj.get("_physical_state")
+        or (db.get_session_physical_state(session_id) if session_id else None)
+        or sess_obj.get("physical_state")
+        or {}
+    )
+    if is_active_intimate:
+        return [], lang
+    if isinstance(phys, dict):
+        ic_str = str(phys.get("intimate_contact", "") or "")
+        if is_erotic_intimate_contact(ic_str) or "aftercare" in ic_str.lower():
+            return [], lang
+        actors = phys.get("actors")
+        char_nm = str((char or {}).get("name") or "").strip() if isinstance(char, dict) else ""
+        if isinstance(actors, dict) and char_nm:
+            m_key = _match_actor_key(char_nm, actors)
+            lead_phys = actors.get(m_key) if m_key in actors else None
+            if isinstance(lead_phys, dict):
+                tether = str(lead_phys.get("tether") or "").strip()
+                tether_low = tether.lower()
+                if tether and tether_low not in ("none", "false", "") and not any(
+                    w in tether_low for w in ("carry", "holding", "carrying")
+                ):
+                    return [], lang
+
+    # Suppress in companion-restricted realms or nodes
+    if session_id:
+        eff_nid = str(sess_obj.get("current_node_id") or "").strip()
+        if not eff_nid and location:
+            try:
+                eff_nid = str(db.resolve_node_id_from_location(session_id, location) or "").strip()
+            except Exception:
+                eff_nid = ""
+        if eff_nid:
+            try:
+                from mechanics.world.locations.realms import get_realm_rules_for_node, parse_node_state_json
+
+                if (get_realm_rules_for_node(session_id, eff_nid) or {}).get("restrict_companions"):
+                    return [], lang
+                wn = db.get_world_node(session_id, eff_nid)
+                if isinstance(wn, dict):
+                    wn_state = parse_node_state_json(wn.get("state_json"))
+                    if wn.get("restrict_companions") or wn_state.get("restrict_companions"):
+                        return [], lang
+            except Exception:
+                pass
+
+    if "party_npcs" in sess_obj and sess_obj.get("party_npcs") is not None:
+        raw_party_npcs = sess_obj.get("party_npcs") or []
+    elif session_id:
+        try:
+            raw_party_npcs = db.get_session_party_npcs(session_id) or []
+        except Exception:
+            raw_party_npcs = []
+    else:
+        raw_party_npcs = []
+
+    waiting_low = _extract_waiting_outside_low(sess_obj)
+    eligible: list[str] = []
+    seen_lows: set[str] = set()
+    for comp in raw_party_npcs:
+        if isinstance(comp, str):
+            c_name = comp.strip()
+            c_low = c_name.lower()
+            if c_name and c_low not in waiting_low and c_low not in seen_lows:
+                seen_lows.add(c_low)
+                eligible.append(c_name)
+        elif isinstance(comp, dict):
+            if _is_companion_unavailable(comp, waiting_low):
+                continue
+            c_name = str(comp.get("name") or "").strip()
+            c_low = c_name.lower()
+            if c_name and c_low not in seen_lows:
+                seen_lows.add(c_low)
+                eligible.append(c_name)
+        if len(eligible) >= 2:
+            break
+    return eligible, lang
+
+
+def _is_generic_companion_speak_choice(
+    ch: dict,
+    companion_lows: set[str],
+    companion_names: list[str],
+) -> bool:
+    """Return True when a non-quest choice duplicates generic dialogue initiation for an active companion."""
+    if not isinstance(ch, dict) or not companion_lows:
+        return False
+    if ch.get("is_quest_action") or ch.get("is_story_quest") or ch.get("_quest_dialogue_handoff"):
+        return False
+    t_npc_low = str(ch.get("target_npc") or "").strip().lower()
+    c_intent = str(ch.get("intent") or "").strip().lower()
+    c_lbl_low = str(ch.get("label") or "").strip().lower()
+    if ch.get("_npc_speak_choice") and (
+        t_npc_low in companion_lows
+        or any(re.search(rf"\b{re.escape(cn.lower())}\b", c_lbl_low) for cn in companion_names)
+    ):
+        return True
+    if c_intent == "dialogue_init" and t_npc_low in companion_lows:
+        return True
+    for c_nm in companion_names:
+        c_esc = re.escape(c_nm.strip().lower())
+        if re.match(
+            rf"^(?:speak|talk|converse|chat|greet)\s*(?:with\s+|to\s+)?{c_esc}(?:\s*\(.*?\))?[.!?]?$",
+            c_lbl_low,
+            re.IGNORECASE,
+        ):
+            return True
+    return False
+
+
 def _normalize_and_inject_open_hub_choices(
     cleaned: list[dict],
     *,
@@ -531,6 +748,8 @@ def _normalize_and_inject_open_hub_choices(
     current_npcs: list | None,
     partners_list: List[str],
     session_id: int | None,
+    session: dict | None = None,
+    is_active_intimate: bool = False,
 ) -> list[dict]:
     """Open Hub Free-Action Normalizer + present-NPC Speak auto-injector."""
     from mechanics.narrative.scene.intent import IntentContext
@@ -551,6 +770,25 @@ def _normalize_and_inject_open_hub_choices(
                 lbl, default_stat="CHA", default_dc=6, char=char
             )
 
+    cleaned = [c for c in cleaned if not (isinstance(c, dict) and c.get("_companion_speak_choice"))]
+    companion_names, sess_lang = _resolve_eligible_party_companions(
+        cleaned,
+        location=location,
+        char=char,
+        partners_list=partners_list,
+        session_id=session_id,
+        session=session,
+        is_active_intimate=is_active_intimate,
+    )
+    companion_lows = {nm.strip().lower() for nm in companion_names if nm}
+    if companion_lows:
+        cleaned = [
+            c
+            for c in cleaned
+            if not _is_generic_companion_speak_choice(c, companion_lows, companion_names)
+        ]
+
+    missing_npc_choices: list[dict] = []
     if current_npcs and isinstance(current_npcs, list):
         active_npcs = []
         for n in current_npcs:
@@ -577,9 +815,10 @@ def _normalize_and_inject_open_hub_choices(
                 active_npcs.append((n.strip(), ""))
 
         all_active_npc_names = [nm for nm, _ in active_npcs]
-        missing_npc_choices = []
         for n_name, n_role in active_npcs:
             n_low = n_name.lower()
+            if n_low in companion_lows:
+                continue
             unique_tokens = [
                 t.lower()
                 for t in namegen.get_unique_person_tokens(n_name, peer_names=all_active_npc_names)
@@ -659,85 +898,102 @@ def _normalize_and_inject_open_hub_choices(
                     }
                 )
 
-        if missing_npc_choices:
-            if len(cleaned) + len(missing_npc_choices) > 5:
-                travel_choices = []
-                non_travel_choices = []
-                observe_choices = []
-                active_wp_leaves: set[str] = set()
-                if session_id:
-                    try:
-                        raw_wp_locs: list[str] = []
-                        for wp_row in db.get_all_session_active_waypoints(session_id) or []:
-                            if isinstance(wp_row, dict) and wp_row.get("target_location"):
-                                raw_wp_locs.append(str(wp_row["target_location"]))
-                        _, climax_loc_tr = get_story_quest_climax_location(session_id)
-                        if climax_loc_tr:
-                            raw_wp_locs.append(str(climax_loc_tr))
-                        for r_loc in raw_wp_locs:
-                            for part in r_loc.replace("->", "➔").split("➔"):
-                                p_clean = part.strip().lower()
-                                if len(p_clean) >= 4 and p_clean not in ("main area", "area"):
-                                    active_wp_leaves.add(p_clean)
-                    except Exception:
-                        pass
-                for c in cleaned:
-                    raw_l = c.get("label", "").lower()
-                    if "observe your surroundings" in raw_l:
-                        observe_choices.append(c)
-                        continue
-                    is_tr = any(
-                        k in raw_l
-                        for k in [
-                            "travel ",
-                            "head for ",
-                            "head to ",
-                            "head toward ",
-                            "leave the ",
-                            "slip through ",
-                        ]
-                    )
-                    if is_tr:
-                        travel_choices.append(c)
-                    else:
-                        non_travel_choices.append(c)
-                protected_tr = []
-                other_tr = []
-                for tc in travel_choices:
-                    tc_lbl = str(tc.get("label") or "").lower()
-                    is_protected_tr = bool(
-                        tc.get("is_quest_action")
-                        or tc.get("is_story_quest")
-                        or tc.get("quest_id")
-                        or any(leaf in tc_lbl for leaf in active_wp_leaves)
-                    )
-                    if is_protected_tr:
-                        protected_tr.append(tc)
-                    else:
-                        other_tr.append(tc)
-                travel_choices = protected_tr + other_tr[:2]
-                cleaned = non_travel_choices + travel_choices + observe_choices
+    from localization import format_speak_with_companion_label
 
-            if cleaned and (
-                any(
-                    k in cleaned[0].get("label", "").lower()
-                    for k in (
-                        "step through",
-                        "enter the",
-                        "breach the",
-                        "investigate the",
-                        "set out toward",
-                        "travel toward",
-                        "head toward",
-                        "journey toward",
-                        "scout deeper",
-                    )
+    companion_speak_choices = [
+        {
+            "label": format_speak_with_companion_label(c_nm, language=sess_lang)
+            or f"Speak with companion: {c_nm}",
+            "stat": "NONE",
+            "requirement": 0,
+            "mp_cost": 0,
+            "intent": "dialogue_init",
+            "target_npc": c_nm,
+            "_companion_speak_choice": True,
+            "_server_stamped": True,
+        }
+        for c_nm in companion_names
+    ]
+    injected_social_choices = missing_npc_choices + companion_speak_choices
+    if injected_social_choices:
+        if len(cleaned) + len(injected_social_choices) > 5:
+            travel_choices = []
+            non_travel_choices = []
+            observe_choices = []
+            active_wp_leaves: set[str] = set()
+            if session_id:
+                try:
+                    raw_wp_locs: list[str] = []
+                    for wp_row in db.get_all_session_active_waypoints(session_id) or []:
+                        if isinstance(wp_row, dict) and wp_row.get("target_location"):
+                            raw_wp_locs.append(str(wp_row["target_location"]))
+                    _, climax_loc_tr = get_story_quest_climax_location(session_id)
+                    if climax_loc_tr:
+                        raw_wp_locs.append(str(climax_loc_tr))
+                    for r_loc in raw_wp_locs:
+                        for part in r_loc.replace("->", "➔").split("➔"):
+                            p_clean = part.strip().lower()
+                            if len(p_clean) >= 4 and p_clean not in ("main area", "area"):
+                                active_wp_leaves.add(p_clean)
+                except Exception:
+                    pass
+            for c in cleaned:
+                raw_l = c.get("label", "").lower()
+                if "observe your surroundings" in raw_l:
+                    observe_choices.append(c)
+                    continue
+                is_tr = any(
+                    k in raw_l
+                    for k in [
+                        "travel ",
+                        "head for ",
+                        "head to ",
+                        "head toward ",
+                        "leave the ",
+                        "slip through ",
+                    ]
                 )
-                or cleaned[0].get("stat") in ("PER", "INT", "STR", "END", "AGI", "CHA", "LUK")
-            ):
-                cleaned = [cleaned[0]] + missing_npc_choices + cleaned[1:]
-            else:
-                cleaned = missing_npc_choices + cleaned
+                if is_tr:
+                    travel_choices.append(c)
+                else:
+                    non_travel_choices.append(c)
+            protected_tr = []
+            other_tr = []
+            for tc in travel_choices:
+                tc_lbl = str(tc.get("label") or "").lower()
+                is_protected_tr = bool(
+                    tc.get("is_quest_action")
+                    or tc.get("is_story_quest")
+                    or tc.get("quest_id")
+                    or any(leaf in tc_lbl for leaf in active_wp_leaves)
+                )
+                if is_protected_tr:
+                    protected_tr.append(tc)
+                else:
+                    other_tr.append(tc)
+            travel_choices = protected_tr + other_tr[:2]
+            cleaned = non_travel_choices + travel_choices + observe_choices
+
+        if cleaned and (
+            any(
+                k in cleaned[0].get("label", "").lower()
+                for k in (
+                    "step through",
+                    "enter the",
+                    "breach the",
+                    "investigate the",
+                    "set out toward",
+                    "travel toward",
+                    "head toward",
+                    "journey toward",
+                    "scout deeper",
+                )
+            )
+            or cleaned[0].get("stat") in ("PER", "INT", "STR", "END", "AGI", "CHA", "LUK")
+        ):
+            cleaned = [cleaned[0]] + injected_social_choices + cleaned[1:]
+        else:
+            cleaned = injected_social_choices + cleaned
 
     if session_id:
         try:
@@ -857,6 +1113,9 @@ def _prune_absent_completed_and_unowned(
         if known_absent_names:
             filtered_absent_choices = []
             for c in cleaned:
+                if isinstance(c, dict) and c.get("_companion_speak_choice"):
+                    filtered_absent_choices.append(c)
+                    continue
                 lbl = c.get("label", "").lower()
                 is_phone = any(
                     pkw in lbl
@@ -1083,9 +1342,15 @@ def _prune_absent_completed_and_unowned(
     cleaned = filtered_inventory_choices
 
     # Deduplication & Speak-Choice Consolidation Pass
+    companion_choice_names = [
+        str(c.get("target_npc") or "").strip()
+        for c in (cleaned or [])
+        if isinstance(c, dict) and c.get("_companion_speak_choice") and c.get("target_npc")
+    ]
     dedup_ignore_names = list(partners_list or []) + [
         game_engine._get_npc_name(n) for n in (current_npcs or []) if n
-    ]
+    ] + companion_choice_names
+    companion_prefixes_low = _get_companion_speak_prefixes_low()
     if cleaned:
         unique_choices = []
         seen_labels = set()
@@ -1097,16 +1362,26 @@ def _prune_absent_completed_and_unowned(
             lbl_norm = lbl.lower()
             if lbl_norm in seen_labels:
                 continue
-            speak_match = re.match(
-                r"^(?:speak|talk|converse)\s+(?:with|to)\s+([A-Za-z0-9_\-'\s]+?)(?:\s*\(.*?\))?$",
-                lbl_norm,
-                re.IGNORECASE,
-            )
-            if speak_match:
-                target_npc = speak_match.group(1).strip().lower()
-                if target_npc in seen_speak_npcs:
+            target_npc_key = ""
+            if c.get("_companion_speak_choice"):
+                target_npc_key = str(c.get("target_npc") or "").strip().lower()
+            if not target_npc_key:
+                for pfx in companion_prefixes_low:
+                    if lbl_norm.startswith(pfx):
+                        target_npc_key = lbl_norm[len(pfx):].strip().lower()
+                        break
+            if not target_npc_key:
+                speak_match = re.match(
+                    r"^(?:speak|talk|converse)\s+(?:with|to)\s+([A-Za-z0-9_\-'\s]+?)(?:\s*\(.*?\))?$",
+                    lbl_norm,
+                    re.IGNORECASE,
+                )
+                if speak_match:
+                    target_npc_key = speak_match.group(1).strip().lower()
+            if target_npc_key:
+                if target_npc_key in seen_speak_npcs:
                     continue
-                seen_speak_npcs.add(target_npc)
+                seen_speak_npcs.add(target_npc_key)
             seen_labels.add(lbl_norm)
             unique_choices.append(c)
         cleaned = deduplicate_redundant_choices(unique_choices, ignore_names=dedup_ignore_names)
@@ -1786,6 +2061,8 @@ def clean_choices_impl(
             current_npcs=current_npcs,
             partners_list=partners_list,
             session_id=session_id,
+            session=session,
+            is_active_intimate=bool(intimate_ctx["is_active_intimate"]),
         )
 
     cleaned = _prune_absent_completed_and_unowned(

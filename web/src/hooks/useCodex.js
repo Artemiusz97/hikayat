@@ -5,7 +5,6 @@ import { isValidSessionId, isAnomalousScenarioKey } from '../utils/session';
 
 export const useCodex = (sessionId, user, session = null, onSessionRefresh = null) => {
   const [contacts, setContacts] = useState([]);
-  const [acquaintances, setAcquaintances] = useState([]);
   const [factions, setFactions] = useState([]);
   const [agentDossier, setAgentDossier] = useState(null);
   const [lorebook, setLorebook] = useState({ categories: {}, entities: [] });
@@ -38,7 +37,6 @@ export const useCodex = (sessionId, user, session = null, onSessionRefresh = nul
 
   const resetCodexState = useCallback(() => {
     setContacts([]);
-    setAcquaintances([]);
     setFactions([]);
     setAgentDossier(null);
     setLorebook({ categories: {}, entities: [] });
@@ -107,11 +105,6 @@ export const useCodex = (sessionId, user, session = null, onSessionRefresh = nul
       if (contactsRes.status === 'fulfilled') {
         const contactsData = contactsRes.value || {};
         setContacts(contactsData.contacts || []);
-        if (contactsData?.acquaintances) {
-          setAcquaintances(contactsData.acquaintances);
-        } else {
-          setAcquaintances([]);
-        }
       }
       if (factionsRes.status === 'fulfilled') {
         const fData = factionsRes.value || {};
@@ -372,7 +365,6 @@ export const useCodex = (sessionId, user, session = null, onSessionRefresh = nul
 
   return {
     contacts,
-    acquaintances,
     factions,
     agentDossier,
     lorebook,

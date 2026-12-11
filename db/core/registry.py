@@ -159,15 +159,18 @@ SESSION_TABLE_REGISTRY: tuple[SessionTableSpec, ...] = (
     ),
     SessionTableSpec(
         name="phone_messages",
-        rollback_mode="none",
+        rollback_mode="handler",
+        rollback_handler="db.sessions.sessions_repo.rollback_session_normalized_state_after_turn",
     ),
     SessionTableSpec(
         name="phone_daily_interactions",
-        rollback_mode="none",
+        rollback_mode="handler",
+        rollback_handler="db.sessions.sessions_repo.rollback_session_normalized_state_after_turn",
     ),
     SessionTableSpec(
         name="phone_gossip_feed",
-        rollback_mode="none",
+        rollback_mode="handler",
+        rollback_handler="db.sessions.sessions_repo.rollback_session_normalized_state_after_turn",
     ),
     SessionTableSpec(
         name="commitments_ledger",
@@ -194,6 +197,14 @@ SESSION_TABLE_REGISTRY: tuple[SessionTableSpec, ...] = (
         rollback_mode="delete_gt_turn",
         rollback_turn_col="turn_index",
         rollback_result_key="npc_memories_deleted",
+    ),
+    SessionTableSpec(
+        name="session_turn_outcomes",
+        purge_order=30,
+        load_tier=30,
+        rollback_mode="delete_gt_turn",
+        rollback_turn_col="turn_number",
+        rollback_result_key="turn_outcomes_deleted",
     ),
     SessionTableSpec(
         name="session_members",

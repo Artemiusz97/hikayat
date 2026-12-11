@@ -132,6 +132,7 @@ async def _execute_action_locked_impl(
             dialogue_partner=session.get("dialogue_partner"),
             current_npcs=session.get("current_npcs", []),
             session_id=session.get("id"),
+            session=session,
         )
     else:
         choices = [dict(c) for c in raw_db_choices if isinstance(c, dict)]

@@ -7,167 +7,167 @@ import db
 
 ARCHETYPE_WAYPOINT_TEMPLATES: dict[str, list[dict]] = {
     "escort": [
-        {"stage_index": 1, "stage_label": "Rendezvous with your client at the meeting point", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Rendezvous with your client at the meeting point", "target_location": "", "target_npc": "", "completion_trigger": "talk_to_npc"},
         {"stage_index": 2, "stage_label": "Guide and protect your client through hazardous territory", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
         {"stage_index": 3, "stage_label": "Safely deliver your client to the sanctuary destination", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "monster hunting": [
-        {"stage_index": 1, "stage_label": "Track the creature's spoor and locate its territory", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Track the creature's spoor and locate its territory", "target_location": "", "target_npc": "", "completion_trigger": "inspect_prop"},
         {"stage_index": 2, "stage_label": "Bypass local hazards and corner the beast at its lair", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
         {"stage_index": 3, "stage_label": "Confront and eliminate the creature", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "extermination": [
-        {"stage_index": 1, "stage_label": "Travel to the infestation threshold", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Scout the infestation threshold and locate nesting signs", "target_location": "", "target_npc": "", "completion_trigger": "inspect_prop"},
         {"stage_index": 2, "stage_label": "Infiltrate the nesting grounds and destroy the spawn", "target_location": "", "target_npc": "", "completion_trigger": "skill_check", "resource_target": 3},
         {"stage_index": 3, "stage_label": "Eliminate the broodmaster and secure the perimeter", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "bounty hunting": [
-        {"stage_index": 1, "stage_label": "Track the bounty target to their last known hideout", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Track the bounty target to their last known hideout", "target_location": "", "target_npc": "", "completion_trigger": "inspect_prop"},
         {"stage_index": 2, "stage_label": "Breach the hideout and cut off their escape routes", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
         {"stage_index": 3, "stage_label": "Capture or neutralize the target", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "investigation": [
-        {"stage_index": 1, "stage_label": "Travel to the scene and locate the initial leads", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Inspect the scene and locate the initial leads", "target_location": "", "target_npc": "", "completion_trigger": "inspect_prop"},
         {"stage_index": 2, "stage_label": "Investigate anomalies and uncover the 3 key clues or evidence fragments", "target_location": "", "target_npc": "", "completion_trigger": "skill_check", "resource_target": 3},
         {"stage_index": 3, "stage_label": "Analyze the findings and secure the critical proof", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "infiltration": [
-        {"stage_index": 1, "stage_label": "Scout the perimeter and identify an entry point", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Scout the perimeter and identify an entry point", "target_location": "", "target_npc": "", "completion_trigger": "action"},
         {"stage_index": 2, "stage_label": "Bypass security systems and slip into the inner sector", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
         {"stage_index": 3, "stage_label": "Execute the objective inside and extract safely", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "rescue": [
-        {"stage_index": 1, "stage_label": "Locate where the captive is being held", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Scout the perimeter to confirm where the captive is held", "target_location": "", "target_npc": "", "completion_trigger": "inspect_prop"},
         {"stage_index": 2, "stage_label": "Neutralize the guards and unlock the holding cell", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
         {"stage_index": 3, "stage_label": "Extract the captive safely to a secure extraction point", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "gathering": [
-        {"stage_index": 1, "stage_label": "Travel to the resource harvest territory", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Survey the resource harvest territory for rich veins", "target_location": "", "target_npc": "", "completion_trigger": "inspect_prop"},
         {"stage_index": 2, "stage_label": "Harvest the required rare materials from the site", "target_location": "", "target_npc": "", "completion_trigger": "skill_check", "resource_target": 3},
         {"stage_index": 3, "stage_label": "Secure and preserve the collected resources", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "alchemy": [
-        {"stage_index": 1, "stage_label": "Travel to the rare reagent source territory", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Survey the rare reagent source territory for fresh growth", "target_location": "", "target_npc": "", "completion_trigger": "inspect_prop"},
         {"stage_index": 2, "stage_label": "Harvest the volatile essential reagents", "target_location": "", "target_npc": "", "completion_trigger": "skill_check", "resource_target": 3},
         {"stage_index": 3, "stage_label": "Refine, brew, and stabilize the concoction at the alchemy station", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "allure": [
-        {"stage_index": 1, "stage_label": "Locate your target at their usual social venue", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Engage your target at their usual social venue", "target_location": "", "target_npc": "", "completion_trigger": "talk_to_npc"},
         {"stage_index": 2, "stage_label": "Engage the target and establish an intimate rapport", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
         {"stage_index": 3, "stage_label": "Proceed with the decisive encounter", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "seduction": [
-        {"stage_index": 1, "stage_label": "Find your target at the social haunt", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Approach your target at the social haunt", "target_location": "", "target_npc": "", "completion_trigger": "talk_to_npc"},
         {"stage_index": 2, "stage_label": "Draw the target into a private setting and charm them", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
         {"stage_index": 3, "stage_label": "Execute the seduction successfully", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "espionage": [
-        {"stage_index": 1, "stage_label": "Reach the intelligence source undetected", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Infiltrate the intelligence contact site undetected", "target_location": "", "target_npc": "", "completion_trigger": "action"},
         {"stage_index": 2, "stage_label": "Infiltrate the archives and extract the 3 classified intelligence fragments", "target_location": "", "target_npc": "", "completion_trigger": "skill_check", "resource_target": 3},
         {"stage_index": 3, "stage_label": "Retreat through the escape corridor without raising alarms", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "heist": [
-        {"stage_index": 1, "stage_label": "Infiltrate the perimeter and identify vault security", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Infiltrate the perimeter and identify vault security", "target_location": "", "target_npc": "", "completion_trigger": "inspect_prop"},
         {"stage_index": 2, "stage_label": "Disable the 3 security countermeasures and crack the vault", "target_location": "", "target_npc": "", "completion_trigger": "skill_check", "resource_target": 3},
         {"stage_index": 3, "stage_label": "Secure the payload and execute the escape plan", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "secret admirer": [
-        {"stage_index": 1, "stage_label": "Rendezvous with the admirer to receive the discreet note and delivery instructions", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Rendezvous with the admirer to receive the discreet note and delivery instructions", "target_location": "", "target_npc": "", "completion_trigger": "talk_to_npc"},
         {"stage_index": 2, "stage_label": "Infiltrate the recipient's location and slip the note into place undetected", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
         {"stage_index": 3, "stage_label": "Return to the admirer or observe from the shadows to confirm the delivery", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "matchmaking": [
-        {"stage_index": 1, "stage_label": "Meet with your client to learn about their crush and devise a plan", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Meet with your client to learn about their crush and devise a plan", "target_location": "", "target_npc": "", "completion_trigger": "talk_to_npc"},
         {"stage_index": 2, "stage_label": "Travel to the crush's location and orchestrate the romantic opportunity", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
         {"stage_index": 3, "stage_label": "Facilitate their private conversation and secure a positive connection", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "romance": [
-        {"stage_index": 1, "stage_label": "Meet with your contact to discuss the romantic endeavor", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Meet with your contact to discuss the romantic endeavor", "target_location": "", "target_npc": "", "completion_trigger": "talk_to_npc"},
         {"stage_index": 2, "stage_label": "Travel to the rendezvous point and prepare the romantic gesture", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
         {"stage_index": 3, "stage_label": "Confront the moment and secure an intimate bond", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "courier": [
-        {"stage_index": 1, "stage_label": "Collect the package or parcel from the sender at the pickup point", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Collect the package or parcel from the sender at the pickup point", "target_location": "", "target_npc": "", "completion_trigger": "action"},
         {"stage_index": 2, "stage_label": "Transport the goods safely through the area and locate the recipient", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
         {"stage_index": 3, "stage_label": "Safely hand over the delivery and secure confirmation of receipt", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "delivery": [
-        {"stage_index": 1, "stage_label": "Receive the items and delivery instructions from the client", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Receive the items and delivery instructions from the client", "target_location": "", "target_npc": "", "completion_trigger": "action"},
         {"stage_index": 2, "stage_label": "Navigate the route to the drop-off location and find the recipient", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
         {"stage_index": 3, "stage_label": "Deliver the consignment safely into the recipient's hands", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "academic rescue": [
-        {"stage_index": 1, "stage_label": "Meet with the struggling student to review the coursework crisis", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Meet with the struggling student to review the coursework crisis", "target_location": "", "target_npc": "", "completion_trigger": "talk_to_npc"},
         {"stage_index": 2, "stage_label": "Relocate to the study grounds and conduct an intensive tutoring session", "target_location": "", "target_npc": "", "completion_trigger": "skill_check", "resource_target": 3},
         {"stage_index": 3, "stage_label": "Test comprehension with practice problems and finalize the study plan", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "academic": [
-        {"stage_index": 1, "stage_label": "Consult with the instructor or peer regarding the academic task", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Consult with the instructor or peer regarding the academic task", "target_location": "", "target_npc": "", "completion_trigger": "talk_to_npc"},
         {"stage_index": 2, "stage_label": "Analyze the research materials or missed syllabus coursework", "target_location": "", "target_npc": "", "completion_trigger": "skill_check", "resource_target": 3},
         {"stage_index": 3, "stage_label": "Complete and submit the finalized academic assignment", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "exam heist": [
-        {"stage_index": 1, "stage_label": "Meet your co-conspirator to review the faculty layout and shift schedules", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Meet your co-conspirator to review the faculty layout and shift schedules", "target_location": "", "target_npc": "", "completion_trigger": "talk_to_npc"},
         {"stage_index": 2, "stage_label": "Bypass hallway supervision and pick the lock to the examination archives", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
         {"stage_index": 3, "stage_label": "Extract the test copies and deliver them safely to the drop point", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "gossip control": [
-        {"stage_index": 1, "stage_label": "Locate the rumor's source and discreetly gather details on who is spreading it", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Gather details at the rumor's source on who is spreading it", "target_location": "", "target_npc": "", "completion_trigger": "inspect_prop"},
         {"stage_index": 2, "stage_label": "Confront the source or plant compelling counter-evidence to dispel the rumor", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
         {"stage_index": 3, "stage_label": "Verify with your client that the gossip has subsided and reputation is restored", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "gossip": [
-        {"stage_index": 1, "stage_label": "Eavesdrop on conversations at the local gathering spot to trace the rumor", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Eavesdrop on conversations at the local gathering spot to trace the rumor", "target_location": "", "target_npc": "", "completion_trigger": "action"},
         {"stage_index": 2, "stage_label": "Uncover the secret truth or evidence behind the circulating rumors", "target_location": "", "target_npc": "", "completion_trigger": "skill_check", "resource_target": 3},
         {"stage_index": 3, "stage_label": "Report the verified findings back to your client", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "rumor": [
-        {"stage_index": 1, "stage_label": "Follow up on the rumor lead at the designated meeting area", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Follow up on the rumor lead at the designated meeting area", "target_location": "", "target_npc": "", "completion_trigger": "action"},
         {"stage_index": 2, "stage_label": "Separate fact from fiction through investigation and inquiry", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
         {"stage_index": 3, "stage_label": "Resolve the situation sparked by the rumors", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "club showdown": [
-        {"stage_index": 1, "stage_label": "Rendezvous with the club representatives to assess the rival challenge", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Rendezvous with the club representatives to assess the rival challenge", "target_location": "", "target_npc": "", "completion_trigger": "talk_to_npc"},
         {"stage_index": 2, "stage_label": "Travel to the competition arena and represent the club in the showdown event", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
         {"stage_index": 3, "stage_label": "Secure the decisive club victory and formalize the standing agreement", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "club": [
-        {"stage_index": 1, "stage_label": "Visit the club room and discuss current operations with members", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Discuss current club operations with members inside the club room", "target_location": "", "target_npc": "", "completion_trigger": "talk_to_npc"},
         {"stage_index": 2, "stage_label": "Tackle the primary club dispute, challenge, or preparation", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
         {"stage_index": 3, "stage_label": "Achieve the club objective and celebrate the milestone", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "campus infiltration": [
-        {"stage_index": 1, "stage_label": "Scout campus security routes and rendezvous near the target wing", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Scout campus security routes and check patrol blind spots near the wing", "target_location": "", "target_npc": "", "completion_trigger": "inspect_prop"},
         {"stage_index": 2, "stage_label": "Slip past hall monitors and security cameras into the restricted facility", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
         {"stage_index": 3, "stage_label": "Complete the covert campus task and extract cleanly before detection", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "secure non-hostile anomalous entity": [
-        {"stage_index": 1, "stage_label": "Arrive at the anomaly coordinates and observe the entity's temperament", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Scan the anomaly coordinates and observe the entity's temperament", "target_location": "", "target_npc": "", "completion_trigger": "inspect_prop"},
         {"stage_index": 2, "stage_label": "Encounter and contain the non-hostile anomalous entity alive without provoking or losing it", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
         {"stage_index": 3, "stage_label": "Deliver the sealed containment unit to your client for vault intake", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "non-hostile": [
-        {"stage_index": 1, "stage_label": "Arrive at the anomaly coordinates and observe the entity's temperament", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Scan the anomaly coordinates and observe the entity's temperament", "target_location": "", "target_npc": "", "completion_trigger": "inspect_prop"},
         {"stage_index": 2, "stage_label": "Encounter and contain the non-hostile anomalous entity alive without provoking or losing it", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
         {"stage_index": 3, "stage_label": "Deliver the sealed containment unit to your client for vault intake", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "rift sealing": [
-        {"stage_index": 1, "stage_label": "Reach the dimensional access threshold", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Inspect the dimensional access threshold and check rift readings", "target_location": "", "target_npc": "", "completion_trigger": "inspect_prop"},
         {"stage_index": 2, "stage_label": "Cross the threshold and stabilize or clear the rift core", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
         {"stage_index": 3, "stage_label": "Return through the access point and confirm containment", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "off-world hunt": [
-        {"stage_index": 1, "stage_label": "Plot a jump or transit via the starport toward the target sector", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Plot a jump or transit via the starport toward the target sector", "target_location": "", "target_npc": "", "completion_trigger": "action"},
         {"stage_index": 2, "stage_label": "Track and engage the quarry across the off-world sector", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
         {"stage_index": 3, "stage_label": "Recover proof of completion and return via the orbital dock", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "abyssal purge": [
-        {"stage_index": 1, "stage_label": "Descend through the planar gate toward the abyssal perimeter", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Probe the planar gate perimeter and survey abyssal manifestations", "target_location": "", "target_npc": "", "completion_trigger": "inspect_prop"},
         {"stage_index": 2, "stage_label": "Purge the hostile vanguard and break the planar anchor", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
         {"stage_index": 3, "stage_label": "Escape back to the overworld gate before collapse", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "default": [
-        {"stage_index": 1, "stage_label": "Travel to the quest objective threshold", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Survey the objective threshold and assess initial leads", "target_location": "", "target_npc": "", "completion_trigger": "action"},
         {"stage_index": 2, "stage_label": "Investigate the site and overcome the local obstacle", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
         {"stage_index": 3, "stage_label": "Complete and secure the objective", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
@@ -176,37 +176,37 @@ ARCHETYPE_WAYPOINT_TEMPLATES: dict[str, list[dict]] = {
 
 SCHOOL_ARCHETYPE_WAYPOINT_TEMPLATES: dict[str, list[dict]] = {
     "investigation": [
-        {"stage_index": 1, "stage_label": "Head to the disturbance site and inspect the area", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Inspect the disturbance site and gather initial traces", "target_location": "", "target_npc": "", "completion_trigger": "inspect_prop"},
         {"stage_index": 2, "stage_label": "Search for misplaced notes, discarded belongings, or witness clues", "target_location": "", "target_npc": "", "completion_trigger": "skill_check", "resource_target": 3},
         {"stage_index": 3, "stage_label": "Analyze the findings and identify who was behind the incident", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "infiltration": [
-        {"stage_index": 1, "stage_label": "Slip past hall monitors and staff toward the restricted wing", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Check hall monitor schedules near the restricted wing", "target_location": "", "target_npc": "", "completion_trigger": "action"},
         {"stage_index": 2, "stage_label": "Search quiet archives or student lockers for confidential records", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
         {"stage_index": 3, "stage_label": "Secure the evidence and slip away before staff notice", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "diplomacy": [
-        {"stage_index": 1, "stage_label": "Seek out key student witnesses and representatives", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Seek out key student witnesses and representatives", "target_location": "", "target_npc": "", "completion_trigger": "talk_to_npc"},
         {"stage_index": 2, "stage_label": "De-escalate tension and press for honest testimonies", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
         {"stage_index": 3, "stage_label": "Negotiate a formal understanding or club cooperation agreement", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "academic": [
-        {"stage_index": 1, "stage_label": "Consult with the instructor or study lead regarding the coursework issue", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Consult with the instructor or study lead regarding the coursework issue", "target_location": "", "target_npc": "", "completion_trigger": "talk_to_npc"},
         {"stage_index": 2, "stage_label": "Gather syllabus materials and review curriculum archives", "target_location": "", "target_npc": "", "completion_trigger": "skill_check", "resource_target": 3},
         {"stage_index": 3, "stage_label": "Complete the practical demonstration and submit the finalized work", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "gossip control": [
-        {"stage_index": 1, "stage_label": "Trace the circulating rumors back to their campus origin", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Trace the circulating rumors back to their campus origin", "target_location": "", "target_npc": "", "completion_trigger": "inspect_prop"},
         {"stage_index": 2, "stage_label": "Uncover counter-evidence or confront the student spreading rumors", "target_location": "", "target_npc": "", "completion_trigger": "skill_check", "resource_target": 3},
         {"stage_index": 3, "stage_label": "Dispel the rumors and restore your peer standing", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "club showdown": [
-        {"stage_index": 1, "stage_label": "Rendezvous with club representatives to assess the rival challenge", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Rendezvous with club representatives to assess the rival challenge", "target_location": "", "target_npc": "", "completion_trigger": "talk_to_npc"},
         {"stage_index": 2, "stage_label": "Represent the club in the showdown trial against your rivals", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
         {"stage_index": 3, "stage_label": "Secure the decisive club victory and formalize terms", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "romance": [
-        {"stage_index": 1, "stage_label": "Arrange a discreet rendezvous at a quiet campus spot", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Meet quietly at the rendezvous spot on campus", "target_location": "", "target_npc": "", "completion_trigger": "action"},
         {"stage_index": 2, "stage_label": "Engage in genuine conversation and overcome awkward tension", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
         {"stage_index": 3, "stage_label": "Share a meaningful moment and deepen your bond", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
@@ -214,17 +214,17 @@ SCHOOL_ARCHETYPE_WAYPOINT_TEMPLATES: dict[str, list[dict]] = {
 
 CYBER_ARCHETYPE_WAYPOINT_TEMPLATES: dict[str, list[dict]] = {
     "investigation": [
-        {"stage_index": 1, "stage_label": "Jack into the local subnet and scan for altered forensic logs", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Jack into the local subnet and scan for altered forensic logs", "target_location": "", "target_npc": "", "completion_trigger": "inspect_prop"},
         {"stage_index": 2, "stage_label": "Decrypt corrupted data shards and isolate biometric signatures", "target_location": "", "target_npc": "", "completion_trigger": "skill_check", "resource_target": 3},
         {"stage_index": 3, "stage_label": "Reconstruct the breach timeline and identify the operative", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "infiltration": [
-        {"stage_index": 1, "stage_label": "Bypass perimeter ICE and reach the service conduit", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Bypass perimeter ICE at the service conduit", "target_location": "", "target_npc": "", "completion_trigger": "action"},
         {"stage_index": 2, "stage_label": "Slice corporate lockouts and slip into the terminal core", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
         {"stage_index": 3, "stage_label": "Extract the unencrypted datapad and sever the trace", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
     "diplomacy": [
-        {"stage_index": 1, "stage_label": "Meet the fixer in the back booths of the neon lounge", "target_location": "", "target_npc": "", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "Meet the fixer in the back booths of the neon lounge", "target_location": "", "target_npc": "", "completion_trigger": "talk_to_npc"},
         {"stage_index": 2, "stage_label": "Barter encrypted credentials and establish trust with the syndicate", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
         {"stage_index": 3, "stage_label": "Lock in the contract terms and receive the decryption key", "target_location": "", "target_npc": "", "completion_trigger": "skill_check"},
     ],
@@ -361,7 +361,7 @@ def ensure_multi_stage_waypoints(
                 "target_npc": t_npc,
                 "follow_npc_schedule": int(bool(wp.get("follow_npc_schedule", 1 if t_npc else 0))),
                 "required_item": str(wp.get("required_item", "") or "")[:100],
-                "completion_trigger": str(wp.get("completion_trigger", "skill_check" if idx > 1 else "arrival")),
+                "completion_trigger": str(wp.get("completion_trigger", "skill_check" if idx > 1 else "action")),
                 "resource_target": _safe_resource_target(wp.get("resource_target")) if any(k in str(wp.get("stage_label", "")).lower() for k in ("harvest", "gather", "collect", "fragments", "clues", "countermeasures", "destroy the spawn", "samples", "parts", "items", "ore", "herbs")) else 0,
             })
 
@@ -377,10 +377,10 @@ def ensure_multi_stage_waypoints(
 
         stage1 = {
             "stage_index": 1,
-            "stage_label": f"Travel to and scout {place_name1}",
+            "stage_label": f"Inspect and scout {place_name1}",
             "target_location": loc1,
             "target_npc": single.get("target_npc", ""),
-            "completion_trigger": "arrival",
+            "completion_trigger": "action",
             "resource_target": 0
         }
         stage2 = {
@@ -486,7 +486,7 @@ def ensure_multi_stage_waypoints(
         final_st["follow_npc_schedule"] = 1
         if client_location:
             final_st["target_location"] = client_location
-        final_st["completion_trigger"] = "arrival"
+        final_st["completion_trigger"] = "talk_to_npc"
         from mechanics.world.locations import format_clean_location_prose
         c_short = format_clean_location_prose(client_location, include_zone=False) if client_location else "the client"
         if not any(k in str(final_st.get("stage_label", "")).lower() for k in ("report", "deliver", "return", "hand in", "hand over", "collect reward", "inform")):

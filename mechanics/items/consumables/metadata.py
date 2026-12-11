@@ -559,6 +559,10 @@ def classify_consumable_usage_mode(item: Dict[str, Any]) -> str:
 
     if is_key_item(item) or is_digital_item(item):
         return "non_consumable"
+    from mechanics.items.seasonal_badges import can_item_dry_wet
+
+    if can_item_dry_wet(item):
+        return "mechanical"
     if (
         item_type == "spellbook"
         or eff_raw.startswith("[SPELLBOOK_JSON]")

@@ -147,7 +147,7 @@ def save_quest_waypoints(
                     target_loc,
                     target_node,
                     str(wp.get("target_npc", "") or "").strip()[:DISPLAY_TITLE_MAX_LEN].rstrip(),
-                    str(wp.get("completion_trigger", "arrival")),
+                    str(wp.get("completion_trigger") or "action"),
                     int(wp.get("resource_target", 0)),
                     0,
                     status,
@@ -904,7 +904,7 @@ def reconcile_structured_quest_split_brain(
             and any(
                 w.get("sub_obj_id") is None
                 and int(w.get("stage_index") if w.get("stage_index") is not None else -1) == 0
-                and str(w.get("completion_trigger") or "").strip().lower() == "arrival"
+                and str(w.get("completion_trigger") or "").strip().lower() in ("arrival", "action", "talk_to_npc", "inspect_prop")
                 for w in wp_rows
             )
         )
@@ -1045,7 +1045,7 @@ def sync_quest_projection_from_dossier(
         wp_stage0_arrival = c.execute(
             """SELECT id, status FROM quest_waypoints
                WHERE session_id=? AND quest_id=? AND sub_obj_id IS NULL AND stage_index=0
-                 AND LOWER(COALESCE(completion_trigger, ''))='arrival'
+                 AND LOWER(COALESCE(completion_trigger, '')) IN ('arrival', 'action', 'talk_to_npc', 'inspect_prop')
                LIMIT 1""",
             (session_id, quest_id),
         ).fetchone()

@@ -629,7 +629,7 @@ BOUNTY_BOARD_SCHEMA = """{
           "stage_label": "string, specific 1-sentence task for this stage",
           "target_location": "string, Zone -> Primary Place format (use existing world locations if possible)",
           "target_npc": "string, NPC name to meet/contact, or empty string",
-          "completion_trigger": "arrival OR skill_check",
+          "completion_trigger": "action OR skill_check",
           "resource_target": 0
         }
       ]
@@ -657,7 +657,7 @@ def build_bounty_system_prompt(
         f"Include reward_xp (100-300), reward_gold (20-150), and optional reward_item (equipment/weapons/consumables).\n"
         f"IMPORTANT: Each bounty MUST include a `waypoints` array (2-3 progressive stages) that tell the player WHERE to travel.\n"
         f"  - MULTI-LOCATION PROGRESSION: Bounties (except stationary siege/defense/ritual) MUST span 2 or 3 distinct locations across their stages!\n"
-        f"  - Stage 1: Meet the quest-giver/client at Location A to receive details/item (`completion_trigger: 'arrival'`, specify `target_npc`).\n"
+        f"  - Stage 1: Meet the quest-giver/client at Location A to receive details/item (`completion_trigger: 'talk_to_npc'`, specify `target_npc`).\n"
         f"  - Stage 2: Travel to target destination (Location B) to harvest/investigate/confront (`completion_trigger: 'skill_check'`).\n"
         f"  - Stage 3: Return to the client at Location A to turn in the item/report (`completion_trigger: 'skill_check'`).\n"
         f"  - target_location MUST use 'Zone -> Primary Place' format matching the session's world.\n"
