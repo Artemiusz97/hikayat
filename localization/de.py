@@ -125,8 +125,11 @@ DIALOGUE_EXIT_PHRASES = (
 )
 
 DIALOGUE_INIT_PREFIXES = (
+    "sprich mit gefährte: ",
     "sprich mit ", "spreche mit ", "rede mit ", "grüße ", "ansprechen ", "nähere dich "
 )
+
+SPEAK_WITH_COMPANION_TEMPLATE = "Sprich mit Gefährte: {name}"
 
 MOVEMENT_PREFIXES = (
     "gehe zu ", "gehe nach ", "gehe durch ", "schreite durch ", "reise nach ", "reise zu ",
@@ -328,3 +331,18 @@ SEASONAL_UI_LABELS = {
     "festival_stall_keeper": "Saisonaler Standbetreiber",
     "festival_stall_open_msg": "Saisonale Feststände sind auf dem Platz geöffnet.",
 }
+
+CONTACT_EXCHANGE_TEMPLATES = {
+    "phone": "📱 Nach {name}s Telefonnummer / Kontaktdaten fragen",
+    "correspondence": "📜 {name} zu Kontakten hinzufügen / Korrespondenz austauschen",
+    "spirit_relay": "🎐 Geister-Relais mit {name} abstimmen (Kontakt hinzufügen)",
+}
+
+CONTACT_EXCHANGE_KEYWORDS = (
+    "telefonnummer",
+    "kontaktdaten",
+    "zu kontakten hinzufügen",
+    "kontakt hinzufügen",
+    "korrespondenz austauschen",
+    "geister-relais abstimmen",
+)

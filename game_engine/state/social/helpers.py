@@ -52,6 +52,8 @@ class _SocialPostTurnContext:
     pending_passive_ops: list[tuple[str, Any]] = field(default_factory=list)
     seasonal_context: dict[str, Any] | None = None
     _seasonal_context_loaded: bool = False
+    cached_player_inventory: list[Any] | None = None
+    _player_inventory_loaded: bool = False
 
 
 @dataclass

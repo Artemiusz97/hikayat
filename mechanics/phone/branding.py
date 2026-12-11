@@ -199,6 +199,54 @@ def scenario_has_smartphone(scen_key: str) -> bool:
     return is_mechanic_enabled(scen_key, "smartphone_hub")
 
 
+def scenario_supports_contact_exchange(scen_key: str) -> bool:
+    """Checks if the scenario supports explicit Contact addition (phone, correspondence, or spirit relay)."""
+    if not scen_key:
+        return False
+    if scenario_has_smartphone(scen_key):
+        return True
+    from content.scenario_data import is_mechanic_enabled
+
+    return is_mechanic_enabled(scen_key, "contact_list")
+
+
+def resolve_contact_exchange_mode(
+    scen_key: str,
+    *,
+    partner_record: dict[str, Any] | None = None,
+    session: dict[str, Any] | None = None,
+) -> str:
+    """Resolves explicit contact-addition mode: 'spirit_relay', 'phone', or 'correspondence'."""
+    rec = partner_record if isinstance(partner_record, dict) else {}
+    b_info = rec.get("basic_info") if isinstance(rec.get("basic_info"), dict) else {}
+    is_folklore = bool(
+        rec.get("is_folklore_villager")
+        or rec.get("is_crossroads_npc")
+        or rec.get("folklore_village")
+        or b_info.get("is_folklore_villager")
+        or b_info.get("is_crossroads_npc")
+        or b_info.get("folklore_village")
+    )
+    if not is_folklore and isinstance(session, dict):
+        curr_nid = str(session.get("current_node_id") or session.get("effective_node_id") or "").strip()
+        sess_id = int(session.get("id") or 0)
+        if curr_nid:
+            try:
+                from mechanics.world.locations.spirit_realm.folklore_spirit_realm import (
+                    is_node_in_spirit_realm,
+                )
+
+                if is_node_in_spirit_realm(sess_id, curr_nid):
+                    is_folklore = True
+            except Exception:
+                pass
+    if is_folklore:
+        return "spirit_relay"
+    if scenario_has_smartphone(scen_key):
+        return "phone"
+    return "correspondence"
+
+
 def _localize_phone_branding(entry: dict, language: str | None = None) -> dict:
     """Returns a copy of a branding entry with localized device_name and localized_device_label."""
     result = dict(entry)

@@ -8,7 +8,7 @@ TRACKER_ENTITY_FIELD = """{"name": "string", "descriptor": "string (optional: sh
 
 MERCHANT_ENCOUNTER_FIELD = """{"present": boolean, "name": "string (token if new)", "description": "short flavor sentence"}"""
 
-RELATIONSHIP_UPDATE_FIELD = """{"npc_name": "string", "delta_score": integer (-10 to +10, scale: +1..+3 minor chat, +4..+6 helpful/check success, +7..+10 major bond moment), "interaction_tone": "warm|neutral|hostile|flirtatious|prying", "trait_alignment": "resonated|clashed|none", "memory_summary": "string (1 short evocative sentence describing notable bond moment, or empty)", "revealed_attributes": ["sensitive_spots", "turn_ons", "fetishes", "demeanor", "dynamic"], "new_sensitive_spots": "string or empty", "new_turn_ons": "string or empty", "new_fetishes": "string or empty", "new_demeanor": "string or empty", "new_dynamic": "string or empty", "new_traits": ["short 1-2 word personality trait"], "new_preferences": ["short 1-3 word preference tag"]}"""
+RELATIONSHIP_UPDATE_FIELD = """{"npc_name": "string", "delta_score": integer (-10 to +10, scale: +1..+3 minor chat, +4..+6 helpful/check success, +7..+10 major bond moment), "interaction_tone": "warm|neutral|hostile|flirtatious|prying", "trait_alignment": "resonated|clashed|none", "memory_summary": "string (1 short evocative sentence describing notable bond moment, or empty)", "revealed_attributes": ["only attributes explicitly mentioned or answered this turn: sensitive_spots, turn_ons, turn_offs, fetishes, demeanor, dynamic, openness"], "disclosed_likes": ["exact canonical liked item explicitly stated by the NPC in dialogue or asked this turn, else empty"], "disclosed_dislikes": ["exact canonical disliked item explicitly stated by the NPC in dialogue or asked this turn, else empty"], "disclosed_intimate_facts": ["exact intimate spot, turn-on, kink, turn-off, openness, or preference explicitly mentioned or answered in dialogue this turn, else empty"], "new_sensitive_spots": "string or empty", "new_turn_ons": "string or empty", "new_fetishes": "string or empty", "new_demeanor": "string or empty", "new_dynamic": "string or empty", "new_traits": ["short 1-2 word personality trait"], "new_preferences": ["short 1-3 word preference tag"]}"""
 
 FACTION_UPDATE_FIELD = """{"faction_name": "string", "delta_score": integer, "notes": "string"}"""
 
@@ -144,7 +144,7 @@ NEXT_STORY_QUEST_SCHEMA = """{
       "archetype": "string, creative sub-quest archetype 1 (e.g. Forensics / Infiltration / Escort)",
       "text": "string, specific concrete sub-quest goal 1",
       "waypoints": [
-        {"stage_index": 1, "stage_label": "string, arrival/lead task", "target_location": "Zone -> Primary Place A", "target_node_id": "string, exact node ID if known or empty", "target_npc": "string or empty", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "string, arrival/lead task", "target_location": "Zone -> Primary Place A", "target_node_id": "string, exact node ID if known or empty", "target_npc": "string or empty", "completion_trigger": "action"},
         {"stage_index": 2, "stage_label": "string, investigation/obstacle task", "target_location": "Zone -> Primary Place B", "target_node_id": "string, exact node ID if known or empty", "target_npc": "string or empty", "completion_trigger": "skill_check"},
         {"stage_index": 3, "stage_label": "string, resolution/extraction/delivery task", "target_location": "Zone -> Primary Place C", "target_node_id": "string, exact node ID if known or empty", "target_npc": "string or empty", "completion_trigger": "skill_check"}
       ]
@@ -154,7 +154,7 @@ NEXT_STORY_QUEST_SCHEMA = """{
       "archetype": "string, creative sub-quest archetype 2 (e.g. Investigation / Alchemy / Heist)",
       "text": "string, specific concrete sub-quest goal 2",
       "waypoints": [
-        {"stage_index": 1, "stage_label": "string, arrival/lead task", "target_location": "Zone -> Primary Place D", "target_node_id": "string, exact node ID if known or empty", "target_npc": "string or empty", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "string, arrival/lead task", "target_location": "Zone -> Primary Place D", "target_node_id": "string, exact node ID if known or empty", "target_npc": "string or empty", "completion_trigger": "action"},
         {"stage_index": 2, "stage_label": "string, investigation/obstacle task", "target_location": "Zone -> Primary Place D", "target_node_id": "string, exact node ID if known or empty", "target_npc": "string or empty", "completion_trigger": "skill_check"},
         {"stage_index": 3, "stage_label": "string, resolution/extraction/delivery task", "target_location": "Zone -> Primary Place E", "target_node_id": "string, exact node ID if known or empty", "target_npc": "string or empty", "completion_trigger": "skill_check"}
       ]
@@ -164,7 +164,7 @@ NEXT_STORY_QUEST_SCHEMA = """{
       "archetype": "string, creative sub-quest archetype 3 (e.g. Diplomacy / Monster Hunting / Interception)",
       "text": "string, specific concrete sub-quest goal 3",
       "waypoints": [
-        {"stage_index": 1, "stage_label": "string, arrival/lead task", "target_location": "Zone -> Primary Place F", "target_node_id": "string, exact node ID if known or empty", "target_npc": "string or empty", "completion_trigger": "arrival"},
+        {"stage_index": 1, "stage_label": "string, arrival/lead task", "target_location": "Zone -> Primary Place F", "target_node_id": "string, exact node ID if known or empty", "target_npc": "string or empty", "completion_trigger": "action"},
         {"stage_index": 2, "stage_label": "string, investigation/obstacle task", "target_location": "Zone -> Primary Place F", "target_node_id": "string, exact node ID if known or empty", "target_npc": "string or empty", "completion_trigger": "skill_check"},
         {"stage_index": 3, "stage_label": "string, resolution/extraction/delivery task", "target_location": "Zone -> Primary Place F", "target_node_id": "string, exact node ID if known or empty", "target_npc": "string or empty", "completion_trigger": "skill_check"}
       ]

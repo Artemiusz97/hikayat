@@ -545,20 +545,20 @@ def generate_scenario_enemy(scenario: str, location: str, chapter: int, custom_n
     tier_type = semantic_tiers.get(tier_rank, "standard")
 
     if tier_rank >= 5:
-        max_hp = 150 + (level * 25)
+        max_hp = 260 + (level * 40)
     elif tier_rank == 4:
-        max_hp = 100 + (level * 20)
+        max_hp = 190 + (level * 30)
     elif tier_rank == 3:
-        max_hp = 65 + (level * 15)
+        max_hp = 135 + (level * 22)
     elif tier_rank == 2:
-        max_hp = 35 + (level * 8)
+        max_hp = 70 + (level * 12)
     else:
-        max_hp = 25 + (level * 5)
+        max_hp = 35 + (level * 7)
         
     variance = random.uniform(0.9, 1.1)
     max_hp = int(max_hp * variance)
     if scenario_lower == "highschool":
-        max_hp = int(max_hp * 1.55)
+        max_hp = int(max_hp * 1.15)
     max_mp = 10 + (level * 3)
     
     role_tier = TIER_RANK_TO_ROLE.get(int(tier_rank or 2), "standard")
@@ -793,6 +793,11 @@ def generate_balanced_encounter(
             final_base = f"{e_obj['name']} #{idx}"
         e_obj["name"] = final_base
         
+        if count >= 2:
+            pack_hp_mult = 0.88 if count == 2 else 0.75
+            scaled_hp = max(25, int(round(int(e_obj.get("max_hp") or 50) * pack_hp_mult)))
+            e_obj["max_hp"] = scaled_hp
+            e_obj["hp"] = scaled_hp
         e_obj["xp_multiplier"] = xp_multiplier
         enemies.append(e_obj)
 

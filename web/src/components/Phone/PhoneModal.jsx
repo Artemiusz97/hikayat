@@ -50,6 +50,7 @@ const PhoneModal = ({
   onRefreshInventory,
   onRefreshCodex,
   onRefreshCharacter,
+  onSessionPatch = null,
 }) => {
   const { t } = useTranslation();
   const {
@@ -152,6 +153,7 @@ const PhoneModal = ({
     onRefreshInventory,
     onRefreshCharacter,
     onRefreshCodex,
+    onSessionPatch,
     commsOffline,
     t,
   });

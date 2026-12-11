@@ -20,7 +20,6 @@ from mechanics.characters.physical_state import (
     is_erotic_intimate_contact,
     match_actor_key,
 )
-from mechanics.intimacy import get_erotic_openness_label, normalize_openness_tier
 from mechanics.intimacy.intimate_excitement import (
     calculate_refractory_duration,
     check_and_resolve_refractory_clock,
@@ -848,18 +847,13 @@ def _record_intimacy_dossier_discoveries(
         if _tnpc and _tcat and _tval:
             _add_rec(_int_by_npc, _seen_int_pairs, _tnpc, _tcat, _tkey or f"{_tcat}:{_tval.lower()}", _tval)
 
-    # Detect exposed/displaced undergarments & organic Openness unlock on partners
+    # Detect exposed/displaced undergarments on partners (openness requires explicit inquiry/disclosure)
     _actors_u = pctx.updated_phys.get("actors") or {}
     _disp_kws = ("displaced", "disheveled", "removed", "stripped", "pulled aside", "exposed", "bare")
     for _pc_u in (partner_contacts or ([partner_contact] if partner_contact else [])):
         if not isinstance(_pc_u, dict) or not _pc_u.get("name"):
             continue
         _unm = str(_pc_u["name"]).strip()
-        _pc_app_u = _pc_u.get("appearance") if isinstance(_pc_u.get("appearance"), dict) else {}
-        _raw_op_u = _pc_app_u.get("erotic_openness") or _pc_app_u.get("openness")
-        if _raw_op_u not in (None, ""):
-            _op_t_u = normalize_openness_tier(_raw_op_u)
-            _add_rec(_int_by_npc, _seen_int_pairs, _unm, "openness", f"openness:{_op_t_u}", get_erotic_openness_label(_op_t_u).split("(")[0].strip())
         _umk = match_actor_key(_unm, _actors_u)
         _ucl = (_actors_u.get(_umk) or {}).get("clothing") if _umk and isinstance(_actors_u.get(_umk), dict) else None
         if not isinstance(_ucl, dict):

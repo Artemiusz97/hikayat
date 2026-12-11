@@ -572,7 +572,7 @@ async def generate_story_quest(session_id: int, session: dict, chapter_num: int,
         f"1. You MUST output EXACTLY 3 distinct, independent sub-quests in the `sub_quests` JSON array (id: 1, id: 2, id: 3).\n"
         f"2. The 3 sub-quests MUST target DIFFERENT locations across the region (e.g. {avail_locs_text}).\n"
         f"3. Each sub-quest MUST include EXACTLY 3 progressive waypoints:\n"
-        f"   - Stage 1: Arrival / Travel to the lead or site threshold (`completion_trigger: 'arrival'`).\n"
+        f"   - Stage 1: Scout, investigate leads, or speak with a local contact at Location A (`completion_trigger: 'action'` or `'inspect_prop'`).\n"
         f"   - Stage 2: Investigation, bypassing barriers, or harvesting/infiltrating (`completion_trigger: 'skill_check'`).\n"
         f"   - Stage 3: Resolving, securing evidence/relic, or confronting/delivering (`completion_trigger: 'skill_check'`).\n"
         f"   - Sub-quests MAY span across multiple distinct locations across their 3 stages (e.g. Stage 1 @ Location A -> Stage 2 @ Location B -> Stage 3 @ Location C).\n"

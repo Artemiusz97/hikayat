@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { apiCall } from '../api/client';
 
-export const useInventory = (user) => {
+export const useInventory = (user, sessionId = null, options = {}) => {
   const [items, setItems] = useState([]);
   const [equipment, setEquipment] = useState({});
   const [capacity, setCapacity] = useState(10);
@@ -12,6 +12,14 @@ export const useInventory = (user) => {
   const [error, setError] = useState(null);
   const fetchSeqRef = useRef(0);
   const abortRef = useRef(null);
+  const onSessionPatchRef = useRef(options?.onSessionPatch);
+  onSessionPatchRef.current = options?.onSessionPatch;
+
+  const applyComfortPatch = useCallback((res) => {
+    if (res && (res.weather_comfort || res.active_conditions)) {
+      onSessionPatchRef.current?.(res);
+    }
+  }, []);
 
   const fetchInventory = useCallback(async () => {
     if (!user) {
@@ -43,7 +51,11 @@ export const useInventory = (user) => {
     try {
       setLoading(true);
       setError(null);
-      const data = await apiCall(`/api/inventory/${user.user_id}`, {
+      const qs =
+        sessionId !== null && sessionId !== undefined && sessionId !== ''
+          ? `?session_id=${encodeURIComponent(sessionId)}`
+          : '';
+      const data = await apiCall(`/api/inventory/${user.user_id}${qs}`, {
         signal: controller.signal,
       });
       if (seq !== fetchSeqRef.current) return;
@@ -65,7 +77,7 @@ export const useInventory = (user) => {
         }
       }
     }
-  }, [user]);
+  }, [user, sessionId]);
 
   useEffect(() => {
     fetchInventory();
@@ -81,17 +93,20 @@ export const useInventory = (user) => {
   }, [fetchInventory]);
 
   const equipItem = async (itemId, slot) => {
-    if (!user) return;
+    if (!user) return null;
     try {
-      await apiCall('/api/inventory/equip', {
+      const res = await apiCall('/api/inventory/equip', {
         method: 'POST',
         body: JSON.stringify({
           user_id: user.user_id,
           item_id: itemId,
-          slot: slot
+          slot: slot,
+          session_id: sessionId || null,
         })
       });
+      applyComfortPatch(res);
       await fetchInventory();
+      return res;
     } catch (err) {
       console.error("Failed to equip item:", err);
       throw err;
@@ -99,16 +114,19 @@ export const useInventory = (user) => {
   };
 
   const unequipSlot = async (slot) => {
-    if (!user) return;
+    if (!user) return null;
     try {
-      await apiCall('/api/inventory/unequip', {
+      const res = await apiCall('/api/inventory/unequip', {
         method: 'POST',
         body: JSON.stringify({
           user_id: user.user_id,
-          slot: slot
+          slot: slot,
+          session_id: sessionId || null,
         })
       });
+      applyComfortPatch(res);
       await fetchInventory();
+      return res;
     } catch (err) {
       console.error("Failed to unequip slot:", err);
       throw err;
@@ -116,16 +134,19 @@ export const useInventory = (user) => {
   };
 
   const dropItem = async (itemId) => {
-    if (!user) return;
+    if (!user) return null;
     try {
-      await apiCall('/api/inventory/drop', {
+      const res = await apiCall('/api/inventory/drop', {
         method: 'POST',
         body: JSON.stringify({
           user_id: user.user_id,
-          item_id: itemId
+          item_id: itemId,
+          session_id: sessionId || null,
         })
       });
+      applyComfortPatch(res);
       await fetchInventory();
+      return res;
     } catch (err) {
       console.error("Failed to drop item:", err);
       throw err;
@@ -134,12 +155,13 @@ export const useInventory = (user) => {
 
   const useItem = async (
     itemId,
-    sessionId = null,
+    itemSessionId = null,
     targetType = 'self',
     targetName = 'self',
     targetUserId = null
   ) => {
     if (!user) return null;
+    const effSid = itemSessionId ?? sessionId ?? null;
     const res = await apiCall('/api/inventory/use', {
       method: 'POST',
       body: JSON.stringify({
@@ -148,9 +170,10 @@ export const useInventory = (user) => {
         target_type: targetType,
         target_name: targetName,
         target_user_id: targetUserId,
-        session_id: sessionId
+        session_id: effSid
       })
     });
+    applyComfortPatch(res);
     await fetchInventory();
     return res;
   };

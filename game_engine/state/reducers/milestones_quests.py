@@ -92,27 +92,17 @@ def _evaluate_npc_milestones(
         nonlocal is_intimate_act
         is_intimate_act = True
 
-        app_dict["demeanor_revealed"] = True
-        app_dict["dynamic_revealed"] = True
-
+        # Strictly reveal only the specific experience track / undergarment involved in the act
         if act_type in ("confession", "kiss", "first_kiss", "date"):
             return
 
-        app_dict["turn_ons_revealed"] = True
-        app_dict["sensitive_spots_revealed"] = True
-        app_dict["act_preferences_revealed"] = True
-        app_dict["intimate_revealed"] = True
-
         if act_type == "intercourse":
             app_dict["intercourse_revealed"] = True
-            app_dict["oral_revealed"] = True
-            app_dict["manual_revealed"] = True
-            app_dict["fetishes_revealed"] = True
             app_dict["underwear_revealed"] = True
-            app_dict["intimate_revealed"] = True
         elif act_type in ("oral_give", "oral_receive"):
             app_dict["oral_revealed"] = True
-            app_dict["underwear_revealed"] = True
+            if act_type == "oral_receive":
+                app_dict["underwear_revealed"] = True
         elif act_type in ("manual_give", "manual_receive"):
             app_dict["manual_revealed"] = True
         elif act_type in ("anal_give", "anal_receive", "anal"):

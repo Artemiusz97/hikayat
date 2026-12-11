@@ -180,8 +180,9 @@ def _run_pre_turn_phase_impl(
 
             first_act = actions[0] if actions else {}
             first_lbl = str(first_act.get("label") or "") if isinstance(first_act, dict) else str(first_act)
-            explicit_skip = max(
-                [int((a.get("skip_minutes") or 0) if isinstance(a, dict) else 0) for a in (actions or [])] or [0]
+            explicit_skip = min(
+                1440,
+                max(0, max([int((a.get("skip_minutes") or 0) if isinstance(a, dict) else 0) for a in (actions or [])] or [0])),
             )
             sleep_mode = ""
             for a_sm in (actions or []):
@@ -422,7 +423,7 @@ def _run_pre_turn_phase_impl(
                 session["current_day"] = new_day
                 session["current_minute"] = new_min
             elif explicit_skip > 0 or sleep_mode == "wait":
-                raw_skip_m = explicit_skip if explicit_skip > 0 else 60
+                raw_skip_m = min(1440, explicit_skip) if explicit_skip > 0 else 60
                 skip_m = _scale_realm_minutes(raw_skip_m, realm_time_scale)
                 new_day = prev_day + ((prev_min + skip_m) // 1440)
                 new_min = (prev_min + skip_m) % 1440

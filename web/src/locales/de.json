@@ -87,7 +87,15 @@
     "add": "Hinzufügen",
     "combat_tactical_stats": "Kampf- & Taktikwerte",
     "status_effect": "Status-Effekt",
-    "status_none": "Keine"
+    "status_none": "Keine",
+    "modifier_source": {
+      "equipment": "Ausrüstung",
+      "status_effect": "Statuseffekte",
+      "weather_exposure": "Wetter & Komfort",
+      "festival_attire": "Festtagskleidung",
+      "spirit_court": "Geisterhof",
+      "domain": "Domäne"
+    }
   },
   "combat": {
     "attack": "Angriff",
@@ -171,7 +179,20 @@
     "inspect_tooltip": "Gegenstandsdetails untersuchen & Werte vergleichen",
     "confirm_drop": "Wegwerfen bestätigen",
     "cancel_drop": "Abbrechen",
-    "drop_item": "Gegenstand wegwerfen"
+    "drop_item": "Gegenstand wegwerfen",
+    "seasonal_badge": {
+      "passive_pack": "Im Rucksack aktiv",
+      "rainproof": "Regenfest",
+      "winter_insulated": "Winterisoliert",
+      "breathable": "Atmungsaktiv",
+      "rad_sealed": "Gefahrensicher",
+      "dries_wet": "Trocknet Nässe",
+      "festival_limited": "Festival-Edition",
+      "spirit_bazaar": "Geisterbasar",
+      "festival_attire": "Festtagskleidung",
+      "festival_gift": "Festival-Andenken",
+      "mystery_item": "Mysterium"
+    }
   },
   "quests": {
     "journal": "Quest-Tagebuch",
@@ -424,7 +445,7 @@
     "cancel_commitment": "Absagen",
     "cancelled_commitment": "„{{title}}“ abgesagt.",
     "profile_locked": "Persönliches Dossier gesperrt",
-    "profile_locked_desc": "Erreiche Freund-Status (100+ Zuneigung) oder rekrutiere sie in deine Gruppe, um das vollständige Profil anzusehen.",
+    "profile_locked_desc": "Frage direkt nach ihrer Vergangenheit oder vertiefe eure Bindung im Gespräch, um persönliche Akten freizulegen.",
     "special_agent": "Spezialagent",
     "civilian": "Zivilist",
     "anomaly_entity": "Anomalie",
@@ -671,7 +692,9 @@
     "anchor_template_cover": "Deckung suchen hinter {{prop}}",
     "anchor_template_step_out": "Hervortreten von {{prop}}",
     "anchor_template_prefill": "Bei {{prop}}, ",
-    "threshold_barrier_badge": "Verschlossene Schwelle"
+    "threshold_barrier_badge": "Verschlossene Schwelle",
+    "prev_turn": "Zurück",
+    "next_turn": "Weiter"
   },
   "conditions": {
     "aroused": "Erregt",
@@ -1272,7 +1295,13 @@
     "filter_checks": "Proben",
     "filter_crits": "Krits",
     "filter_failures": "Misserfolge",
-    "no_filter_matches": "Keine Züge entsprechen der Suche oder dem Filter."
+    "no_filter_matches": "Keine Züge entsprechen der Suche oder dem Filter.",
+    "tab_outcomes": "Ergebnisprotokolle",
+    "tab_narration": "Erzählung",
+    "filter_combat": "Kampf",
+    "no_outcomes": "Noch keine Ergebnisprotokolle aufgezeichnet.",
+    "loading_outcomes": "Kampagnen-Ergebnisprotokolle werden geladen...",
+    "showing_turn_x_of_y": "Zug #{{current}} / {{total}}"
   },
   "auth": {
     "title": "Hikayat",
@@ -1435,7 +1464,7 @@
     "count": "{{count}} gespeichert",
     "search_placeholder": "Kontakte durchsuchen...",
     "no_contacts": "Noch keine persönlichen Kontakte freigeschaltet.",
-    "unlock_hint": "Frage im Gespräch nach der Nummer, füge sie auf PeerPulse hinzu oder erreiche Freund-Status (100+).",
+    "unlock_hint": "Bitte im Gespräch darum, jemanden hinzuzufügen, oder verbinde dich über PeerPulse. Haushalts-Familienmitglieder erscheinen automatisch hier.",
     "message_btn": "Nachricht",
     "blocked_badge": "Blockiert",
     "loading": "Gespeicherte Kontakte werden geladen...",
@@ -1453,7 +1482,7 @@
     "secret_affair": "Heimliche Affäre",
     "past_ex_partners": "Ehemalige Partner",
     "no_ex_partners": "Keine (Keine früheren romantischen Partner)",
-    "locked_info_level": "🔒 Gesperrt (Erfordert Infostufe 2+)",
+    "locked_info_level": "🔒 Noch nicht im Gespräch geteilt",
     "no_friends": "Keine engen Freunde verzeichnet.",
     "no_rivals": "Keine bekannten Rivalen verzeichnet.",
     "tactile_feature": "Taktiles Merkmal",
@@ -1473,17 +1502,8 @@
     "aversions_dislikes": "Aversionen / Ungemocht",
     "virgin_history": "• Jungfräulich (Keine früheren intimen Erfahrungen vor der Begegnung mit dir)",
     "romantic_milestones": "Gemeinsame romantische Meilensteine",
-    "tab_contacts": "Kontakte",
-    "tab_acquaintances": "Bekannte",
-    "acquaintances_count": "{{count}} Getroffen",
-    "no_acquaintances": "Noch keine Bekannten getroffen.",
-    "acquaintances_hint": "Charaktere, denen du kurz begegnest, erscheinen hier, bis eure Bindung für Gespeicherte Kontakte ausreicht.",
-    "acquaintance_badge": "Bekanntschaft",
-    "promotion_hint": "Steige durch +15 Zuneigung, -10 Rivalität, Nummerntausch vor Ort, Quest-Verbindung oder Gruppenbeitritt in Gespeicherte Kontakte auf.",
     "dm_locked_badge": "DM gesperrt",
     "dm_locked_tooltip": "Direktnachrichten sind gesperrt. Frage persönlich nach der Nummer oder verbinde dich über PeerPulse — Zuneigung allein schaltet keine DMs frei.",
-    "search_acquaintances": "Bekannte suchen...",
-    "no_acquaintances_match": "Keine passenden Bekannten gefunden.",
     "background_notes": "📖 Hintergrund & Notizen",
     "known_traits": "Bekannte Merkmale",
     "info_level_badge": "Infostufe: {{level}}/3",
@@ -1529,7 +1549,7 @@
     "desires_turnoffs_header": "🔥 Vorlieben & Abneigungen",
     "act_preferences_header": "❤️ Praktiken- & Positionsvorlieben",
     "past_intimate_history": "Frühere intime Vergangenheit",
-    "locked_intimate_history": "🔒 Gesperrt — Erfordert den Rang Vertrauter / Seelenverwandter (Infostufe 3/3) zum Aufdecken.",
+    "locked_intimate_history": "🔒 Gesperrt — Wird natürlich im persönlichen Gespräch oder durch direktes Nachfragen aufgedeckt.",
     "no_romantic_milestones": "Noch keine gemeinsamen romantischen Meilensteine mit diesem Charakter.",
     "disclosure_footer_intimate": "Informationsfreigabestufe: {{level}}/3 • Intimes Dossier",
     "chemistry_synergy_header": "Chemie & Synergie",
@@ -1551,7 +1571,12 @@
     "comfortTrustingPrivate": "Vertraut unter vier Augen",
     "comfortDeeplyBonded": "Tief verbunden",
     "contrastHiddenFire": "Verborgenes Feuer",
-    "contrastAllTalkTease": "Große Klappe, weicher Kern"
+    "contrastAllTalkTease": "Große Klappe, weicher Kern",
+    "partner_context_ex": "Ex-Partner",
+    "partner_context_current": "Aktueller Partner",
+    "partner_context_fwb": "Freundschaft Plus",
+    "partner_context_hookup": "Lockeres Abenteuer",
+    "partner_context_affair": "Heimliche Affäre"
   },
   "phone": {
     "load_older_messages": "Ältere Nachrichten laden",

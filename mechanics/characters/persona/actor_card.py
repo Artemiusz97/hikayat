@@ -25,6 +25,7 @@ import re
 from mechanics.characters.persona.core import (
     categorize_likes_and_dislikes,
     format_mannerisms_list,
+    is_beast_race,
     is_nsfw_scenario,
     is_contrasting_shade,
     infer_natural_hair_color_from_coat,
@@ -613,6 +614,7 @@ def build_actor_direction_card(
     score = int(npc.get("relationship_score") or 0)
     track = str(npc.get("track") or "platonic").strip().lower()
     race = str(npc.get("race") or basic.get("race") or "human").strip()
+    race_display = format_race_display(race)
     gender = str(npc.get("gender") or basic.get("gender") or "").strip().lower()
     scen_key = (session or {}).get("scenario", "fantasy")
     is_nsfw = is_nsfw_scenario(scen_key)
@@ -703,7 +705,7 @@ def build_actor_direction_card(
     faction_k = basic.get("faction") or basic.get("faction_affiliation") or basic.get("club") or npc.get("faction")
     fac_str = f" | Faction: {faction_k}" if (faction_k and str(faction_k).lower() != "none") else ""
 
-    lines.append(f"ACTOR DIRECTION CARD — {name} [{role} | {format_race_display(race)}{fac_str}]:")
+    lines.append(f"ACTOR DIRECTION CARD — {name} [{role} | {race_display}{fac_str}]:")
 
     # ── Layer 1: Situational Presence & Agency ──
     activity = derive_scene_activity(npc, location=curr_loc, current_minute=curr_min, scen_key=scen_key)
@@ -1009,6 +1011,10 @@ def build_actor_direction_card(
 
     # Canon Visual Appearance Guardrail
     key_features = []
+    if is_beast_race(race):
+        key_features.append(f"species: {race_display}")
+        if feat and feat.lower() not in ("none", "unknown", "n/a"):
+            key_features.append(f"anatomy: {feat}")
     if coat and coat.lower() not in ("none", "unknown", "n/a"):
         key_features.append(f"coat/fur: {coat}")
     elif skin and skin.lower() not in ("none", "unknown", "n/a"):
@@ -1027,7 +1033,7 @@ def build_actor_direction_card(
         lines.append(
             f"  * 🎨 CANON VISUAL APPEARANCE GUARDRAIL ({name}): "
             f"Canonical physical appearance is strictly established ({'; '.join(key_features)}). "
-            f"Maintain strict descriptive fidelity; NEVER contradict, alter, or confuse their coat/fur, skin, or hair colors in narration."
+            f"Maintain strict descriptive fidelity; NEVER contradict, alter, or confuse their species anatomy (ears/tail), coat/fur, skin, or hair colors in narration — NEVER substitute another animal's ears or tail."
         )
 
     # ── Behavioral Cues & Mannerisms ──
@@ -1154,9 +1160,13 @@ def build_actor_direction_card(
         ex_partners = rom_info.get("ex_partners") or []
         curr_partner = rom_info.get("current_partner")
         has_no_dating_history = len(ex_partners) == 0 and not curr_partner
+        has_non_ic_exp = any(
+            v not in ("inexperienced", "unknown", "none", "")
+            for v in (c_or_exp, c_man_exp, c_an_exp)
+        )
         pl_name = (player_char.get("name") if player_char else "") or "the player"
 
-        if c_ic_exp == "virgin":
+        if c_ic_exp == "virgin" and not has_non_ic_exp:
             dating_note = (
                 f"{name} has ZERO prior dating, relationship, or suitor history (no ex-partners, has never dated anyone, no past suitors). "
                 f"When asked about past lovers, suitors, dating experience, sexual experience, or 'handling partners/guys', {name} MUST NEVER claim to have had past sexual partners, "
@@ -1172,8 +1182,23 @@ def build_actor_direction_card(
                 f"  * CANON VIRGINITY & PAST EXPERIENCE GROUNDING ({name}): {name} is canonically a VIRGIN with NO prior intercourse experience "
                 f"(Intercourse: virgin, Oral: {c_or_exp}, Manual: {c_man_exp}, Anal: {c_an_exp}). {dating_note}"
             )
+        elif c_ic_exp == "virgin" and has_non_ic_exp:
+            rel_note = (
+                f"Ex-partners: {', '.join(str(ep) for ep in ex_partners)}"
+                if ex_partners
+                else "No formal past romantic relationships (prior intimacy was casual / FWB)"
+            )
+            lines.append(
+                f"  * CANON VIRGINITY & PAST FOREPLAY EXPERIENCE ({name}): {name} has NEVER had penetrative intercourse (Intercourse: virgin), "
+                f"but has prior non-intercourse experience (Oral: {c_or_exp}, Manual: {c_man_exp}, Anal: {c_an_exp}). {rel_note}. "
+                f"When asked about past experience, {name} must affirm they are still an intercourse virgin while reflecting only these canonical experiences and never inventing unlisted partners."
+            )
         elif c_ic_exp not in ("unknown", "none", ""):
-            ex_str = f"Ex-partners: {', '.join(str(ep) for ep in ex_partners)}" if ex_partners else "No past long-term relationships"
+            ex_str = (
+                f"Ex-partners: {', '.join(str(ep) for ep in ex_partners)}"
+                if ex_partners
+                else "No past formal romantic relationships (prior experience was casual / FWB)"
+            )
             lines.append(
                 f"  * CANON PAST INTIMACY & RELATIONSHIP EXPERIENCE ({name}): Intercourse: {c_ic_exp}, Oral: {c_or_exp}, Manual: {c_man_exp}, Anal: {c_an_exp}. {ex_str}. "
                 f"When asked about past experience, {name} strictly reflects these canon attributes and cannot invent unlisted partners or experiences."

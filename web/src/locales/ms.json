@@ -87,7 +87,15 @@
     "add": "Tambah",
     "combat_tactical_stats": "Statistik Tempur & Taktikal",
     "status_effect": "Kesan Status",
-    "status_none": "Tiada"
+    "status_none": "Tiada",
+    "modifier_source": {
+      "equipment": "Kelengkapan",
+      "status_effect": "Kesan Status",
+      "weather_exposure": "Cuaca & Keselesaan",
+      "festival_attire": "Busana Perayaan",
+      "spirit_court": "Istana Roh",
+      "domain": "Domain"
+    }
   },
   "combat": {
     "attack": "Serang",
@@ -171,7 +179,20 @@
     "inspect_tooltip": "Periksa Butiran Item & Perbandingan Statistik",
     "confirm_drop": "Sahkan Buang",
     "cancel_drop": "Batal",
-    "drop_item": "Buang Item"
+    "drop_item": "Buang Item",
+    "seasonal_badge": {
+      "passive_pack": "Aktif dalam Beg",
+      "rainproof": "Kalis Hujan",
+      "winter_insulated": "Tebat Musim Sejuk",
+      "breathable": "Bernafas & Sejuk",
+      "rad_sealed": "Kedap Bahaya",
+      "dries_wet": "Mengeringkan Basah",
+      "festival_limited": "Terhad Perayaan",
+      "spirit_bazaar": "Bazar Roh",
+      "festival_attire": "Busana Perayaan",
+      "festival_gift": "Cenderamata Perayaan",
+      "mystery_item": "Misteri"
+    }
   },
   "quests": {
     "journal": "Jurnal Misi",
@@ -424,7 +445,7 @@
     "cancel_commitment": "Batal",
     "cancelled_commitment": "Membatalkan \"{{title}}\".",
     "profile_locked": "Fail Peribadi Dikunci",
-    "profile_locked_desc": "Capai tahap Rakan (100+ Afiniti) atau rekrut mereka ke dalam kumpulan anda untuk melihat profil penuh.",
+    "profile_locked_desc": "Tanya tentang latar belakang mereka secara langsung atau dalami hubungan dalam perbualan untuk membuka rekod peribadi.",
     "special_agent": "Ejen Khas",
     "civilian": "Orang Awam",
     "anomaly_entity": "Anomali",
@@ -671,7 +692,9 @@
     "anchor_template_cover": "Berlindung di sebalik {{prop}}",
     "anchor_template_step_out": "Keluar dari {{prop}}",
     "anchor_template_prefill": "Di {{prop}}, ",
-    "threshold_barrier_badge": "Pintu Berkunci"
+    "threshold_barrier_badge": "Pintu Berkunci",
+    "prev_turn": "Sebelum",
+    "next_turn": "Seterus"
   },
   "conditions": {
     "aroused": "Terangsang",
@@ -1272,7 +1295,13 @@
     "filter_checks": "Ujian Kemahiran",
     "filter_crits": "Kritikal",
     "filter_failures": "Kegagalan",
-    "no_filter_matches": "Tiada giliran yang sepadan dengan carian atau penapis aktif."
+    "no_filter_matches": "Tiada giliran yang sepadan dengan carian atau penapis aktif.",
+    "tab_outcomes": "Log Hasil",
+    "tab_narration": "Naratif",
+    "filter_combat": "Pertempuran",
+    "no_outcomes": "Tiada log hasil lepas direkodkan lagi.",
+    "loading_outcomes": "Memuatkan log hasil kempen...",
+    "showing_turn_x_of_y": "Giliran #{{current}} / {{total}}"
   },
   "auth": {
     "title": "Hikayat",
@@ -1435,7 +1464,7 @@
     "count": "{{count}} Disimpan",
     "search_placeholder": "Cari Kenalan...",
     "no_contacts": "Tiada kenalan peribadi dibuka kunci lagi.",
-    "unlock_hint": "Minta nombor telefon dalam perbualan, tambah di PeerPulse, atau capai tahap Rakan (100+).",
+    "unlock_hint": "Minta untuk menambah kenalan dalam perbualan atau sambung melalui PeerPulse. Ahli keluarga permulaan muncul di sini secara automatik.",
     "message_btn": "Mesej",
     "blocked_badge": "Disekat",
     "loading": "Memuatkan kenalan yang disimpan...",
@@ -1453,7 +1482,7 @@
     "secret_affair": "Hubungan Rahsia",
     "past_ex_partners": "Bekas Pasangan",
     "no_ex_partners": "Tiada (Tiada pasangan romantik sebelumnya)",
-    "locked_info_level": "🔒 Dikunci (Memerlukan Tahap Maklumat 2+)",
+    "locked_info_level": "🔒 Belum dikongsi dalam perbualan",
     "no_friends": "Tiada sahabat rapat direkodkan.",
     "no_rivals": "Tiada saingan yang diketahui direkodkan.",
     "tactile_feature": "Ciri Sentuhan",
@@ -1473,17 +1502,8 @@
     "aversions_dislikes": "Kebencian / Ketidaksukaan",
     "virgin_history": "• Dara/Teruna (Tiada sejarah intim sebelum bertemu anda)",
     "romantic_milestones": "Pencapaian Romantis Bersama",
-    "tab_contacts": "Kenalan",
-    "tab_acquaintances": "Kenalan Sekilas",
-    "acquaintances_count": "{{count}} Ditemui",
-    "no_acquaintances": "Belum ada kenalan yang ditemui.",
-    "acquaintances_hint": "Watak yang anda temui atau berbual seketika akan muncul di sini sehingga ikatan cukup erat untuk Kenalan Tersimpan.",
-    "acquaintance_badge": "Kenalan Sekilas",
-    "promotion_hint": "Naikkan ke Kenalan Tersimpan dengan mencapai +15 Kemesraan, -10 Perseteruan, bertukar nombor secara bersemuka, pautan misi, atau menyertai kumpulan.",
     "dm_locked_badge": "DM Dikunci",
     "dm_locked_tooltip": "Mesej terus dikunci. Minta nombor secara bersemuka atau sambung melalui PeerPulse dahulu; kemesraan sahaja tidak membuka kunci DM.",
-    "search_acquaintances": "Cari Kenalan Sekilas...",
-    "no_acquaintances_match": "Tiada kenalan sekilas yang sepadan ditemui.",
     "background_notes": "📖 Latar Belakang & Nota",
     "known_traits": "Sifat Diketahui",
     "info_level_badge": "Tahap Maklumat: {{level}}/3",
@@ -1529,7 +1549,7 @@
     "desires_turnoffs_header": "🔥 Keinginan & Pantang Larang",
     "act_preferences_header": "❤️ Pilihan Aksi & Posisi",
     "past_intimate_history": "Sejarah Intim Lampau",
-    "locked_intimate_history": "🔒 Dikunci — Memerlukan tahap Sahabat Karib / Pasangan Jiwa (Tahap Maklumat 3/3) untuk dibongkar.",
+    "locked_intimate_history": "🔒 Dikunci — Dibongkar secara semula jadi melalui perbualan peribadi atau pertanyaan langsung.",
     "no_romantic_milestones": "Belum ada pencapaian romantis dikongsi bersama watak ini.",
     "disclosure_footer_intimate": "Tahap Pendedahan Maklumat: {{level}}/3 • Dossier Intim",
     "chemistry_synergy_header": "Keserasian & Sinergi",
@@ -1551,7 +1571,12 @@
     "comfortTrustingPrivate": "Percaya Secara Peribadi",
     "comfortDeeplyBonded": "Ikatan Mendalam",
     "contrastHiddenFire": "Api Tersembunyi",
-    "contrastAllTalkTease": "Berani di Mulut"
+    "contrastAllTalkTease": "Berani di Mulut",
+    "partner_context_ex": "Bekas Pasangan",
+    "partner_context_current": "Pasangan Semasa",
+    "partner_context_fwb": "Rakan Mesra",
+    "partner_context_hookup": "Hubungan Kasual",
+    "partner_context_affair": "Hubungan Rahsia"
   },
   "phone": {
     "load_older_messages": "Muat mesej lebih lama",

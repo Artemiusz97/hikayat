@@ -2191,12 +2191,20 @@ def hydrate_school_character(session_id: int, char_dict: dict) -> bool:
                 for k in ("coat_color", "distinctive_features", "hair_color", "skin_type"):
                     if c_app.get(k):
                         base_app[k] = c_app[k]
+        from mechanics.characters.rosters.population_seeder import collect_session_species_coat_counts
+        used_coat_counts = (
+            collect_session_species_coat_counts(session_id)
+            if session_id and not base_app.get("coat_color")
+            else None
+        )
         char_app = normalize_appearance(
             base_app,
             gender=char_gender,
             race=char_race,
             scen_key=scen_key,
-            desc=full_desc
+            desc=full_desc,
+            name=name,
+            used_coat_counts=used_coat_counts,
         )
         if base_app.get("social_flags"):
             char_app["social_flags"] = list(base_app["social_flags"])

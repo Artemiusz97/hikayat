@@ -2,7 +2,7 @@ import { formatTitle } from '../../../utils/npcDemographics';
 
 /**
  * Shared bottom-aligned Combat Dossier (Special Agents) and Civilian Classification card
- * rendered consistently across Scene Side Card, Contacts, Acquaintances, and Known Characters.
+ * rendered consistently across Scene Side Card, Contacts, and Known Characters.
  */
 export default function OperativeCombatDossierCard({
   npc,

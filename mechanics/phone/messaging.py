@@ -1665,11 +1665,26 @@ async def generate_contact_dm_reply(
                 contact_name,
                 category=dm_cat,
                 topic_id=f"dm_{intent or 'chat'}",
+                action_text=str(user_message or ""),
                 outcome_tier="success",
                 contact_obj=contact,
                 scenario=scen_key,
                 turn_number=turn_dm_idx,
             )
+            dm_natural_facts = await db.adb(
+                _soc_conseq.extract_natural_dialogue_discoveries,
+                session_id,
+                char_id_val,
+                contact_name,
+                contact_obj=contact,
+                narrative_text=str(reply_text or ""),
+                action_text=str(user_message or ""),
+                check_succeeded=True,
+                scenario=scen_key,
+                turn_number=turn_dm_idx,
+            )
+            if dm_natural_facts:
+                dm_discovered_facts = list(dm_discovered_facts or []) + list(dm_natural_facts)
 
     # Update affinity score — guard against ineligible NPCs (teachers, parents, store clerks) slipping through
     if affinity_delta != 0 or _dm_trust_delta != 0:
@@ -1712,8 +1727,13 @@ async def generate_contact_dm_reply(
                 _dm_recs_to_save.append({"fact_category": "undergarment", "fact_key": "undergarment:bra", "fact_value": "bra"})
             if und_str:
                 _dm_recs_to_save.append({"fact_category": "undergarment", "fact_key": "undergarment:underwear", "fact_value": "underwear"})
-        if app_data.get("erotic_openness") or app_data.get("openness"):
-            if intent in ("flirt", "nsfw_photo", "nsfw_video", "spicy_ask", "ask_spicy", "spicy_send", "send_spicy") or (is_prude and is_intimate):
+        if (
+            check_result.succeeded
+            and (app_data.get("erotic_openness") or app_data.get("openness"))
+            and any(w in msg_lower for w in ("openness", "how bold", "how adventurous", "shy in bed", "prude", "boundaries"))
+        ):
+            _can_dm_op = (not is_prude) or (dm_comfort["stage"] in ("warming_up", "trusting_private") and score >= 40)
+            if _can_dm_op:
                 _dm_recs_to_save.append({
                     "fact_category": "openness",
                     "fact_key": f"openness:{op_tier}",

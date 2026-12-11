@@ -9,6 +9,7 @@ from fastapi import APIRouter, Query, Request
 import db
 from db import adb
 import game_engine
+from mechanics.characters.physical_state import match_actor_key
 from mechanics.world.events.engine import build_client_world_pulse_payload
 from ...security import resolve_debug_reveal_all, verify_session_participant
 from .common import (
@@ -17,9 +18,131 @@ from .common import (
     _infer_school_grade_badge,
     _verify_missing_session_codex_auth,
 )
-from .contacts import _enrich_contact_record, _preload_fog_of_war_context
+from .contacts import _build_acquaintance_input_dict, _enrich_contact_record, _preload_fog_of_war_context
 
 router = APIRouter()
+
+
+def _parse_json_obj(val: Any, default: Any) -> Any:
+    if isinstance(val, type(default)):
+        return type(default)(val)
+    if isinstance(val, str) and val.strip():
+        try:
+            parsed = json.loads(val)
+            if isinstance(parsed, type(default)):
+                return parsed
+        except (TypeError, ValueError):
+            pass
+    return type(default)()
+
+
+def _find_wr_entry(
+    name: str,
+    wr_by_name: dict[str, dict[str, Any]],
+    wr_rows: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    low = str(name or "").strip().lower()
+    if not low:
+        return None
+    direct = wr_by_name.get(low)
+    if direct:
+        return direct
+    matched_key = match_actor_key(name, wr_by_name)
+    if matched_key and matched_key in wr_by_name:
+        return wr_by_name[matched_key]
+    canon = db.canon_social_npc_id(name)
+    for row in wr_rows:
+        if not isinstance(row, dict):
+            continue
+        for k in (row.get("npc_key"), row.get("npc_id"), row.get("name")):
+            if canon and db.canon_social_npc_id(k or "") == canon:
+                return row
+    return None
+
+
+def _overlay_wr_identity_and_workplace(
+    target: dict[str, Any],
+    wr_ent: dict[str, Any] | None,
+    nodes_by_id: dict[str, dict[str, Any]],
+    *,
+    has_contact_row: bool,
+    dir_entry: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Overlays canonical world_roster visual/demographic/workplace fields onto a Known Character record."""
+    if not isinstance(wr_ent, dict):
+        return target
+    wb = _parse_json_obj(wr_ent.get("basic_info"), {})
+    wr_app = _parse_json_obj(wr_ent.get("appearance"), {})
+    wr_traits = _parse_json_obj(wr_ent.get("traits"), [])
+    cur_bi = _parse_json_obj(target.get("basic_info"), {})
+    merged_bi = {**wb, **cur_bi}
+    target["basic_info"] = merged_bi
+
+    cur_app = _parse_json_obj(target.get("appearance"), {})
+    merged_app = {**wr_app, **{k: v for k, v in cur_app.items() if v not in (None, "", "Unknown", "unknown")}}
+    target["appearance"] = merged_app
+    target["appearance_json"] = json.dumps(merged_app)
+
+    cur_tr = _parse_json_obj(target.get("unlocked_traits") or target.get("traits"), [])
+    seen_tr = {str(t).strip().lower() for t in cur_tr if str(t or "").strip()}
+    for t in wr_traits:
+        ts = str(t or "").strip()
+        if ts and ts.lower() not in seen_tr:
+            seen_tr.add(ts.lower())
+            cur_tr.append(ts)
+    target["traits"] = list(cur_tr)
+    target["unlocked_traits"] = list(cur_tr)
+
+    if not dir_entry:
+        wr_g = str(wr_ent.get("gender") or wb.get("gender") or "").strip()
+        cur_g = str(target.get("gender") or "").strip().lower()
+        if wr_g and (not cur_g or cur_g in ("unknown", "none") or not has_contact_row):
+            target["gender"] = wr_g
+        wr_r = str(wr_ent.get("race") or wb.get("race") or "").strip()
+        cur_r = str(target.get("race") or "").strip().lower()
+        if wr_r and wr_r.lower() not in ("", "unknown") and (not has_contact_row or cur_r in ("", "unknown", "human")):
+            target["race"] = wr_r
+
+    if not target.get("age_group") and (wr_ent.get("age_group") or wb.get("age_group")):
+        target["age_group"] = str(wr_ent.get("age_group") or wb.get("age_group"))
+    if not target.get("grade") and wb.get("grade"):
+        target["grade"] = wb["grade"]
+    if not target.get("club") and wb.get("club"):
+        target["club"] = wb["club"]
+    if not target.get("role") or str(target.get("role")).lower() in ("none", "unknown", "acquaintance", "contact"):
+        target["role"] = str(wr_ent.get("role") or wb.get("role") or target.get("role") or "")
+    if not target.get("description") and (wr_ent.get("personality_summary") or wb.get("description")):
+        target["description"] = str(wr_ent.get("personality_summary") or wb.get("description") or "")
+
+    work_nid = str(wr_ent.get("workplace_node_id") or wb.get("workplace_node_id") or target.get("workplace_node_id") or "").strip()
+    work_node = nodes_by_id.get(work_nid) if work_nid else None
+    work_lbl = str(
+        (work_node or {}).get("name")
+        or wb.get("workplace_label")
+        or wb.get("workplace")
+        or wb.get("primary_facility")
+        or target.get("workplace_label")
+        or ""
+    ).strip()
+    target["workplace_node_id"] = work_nid
+    target["workplace_label"] = work_lbl
+    target["home_node_id"] = str(wr_ent.get("home_node_id") or target.get("home_node_id") or "")
+    target["hangout_node_id"] = str(wr_ent.get("hangout_node_id") or target.get("hangout_node_id") or "")
+    target["shift_profile"] = str(wr_ent.get("shift_profile") or target.get("shift_profile") or "")
+    target["residence_unlocked"] = bool(wr_ent.get("residence_unlocked") or target.get("residence_unlocked"))
+    if not target.get("discovered_slots") and wr_ent.get("discovered_slots"):
+        target["discovered_slots"] = wr_ent["discovered_slots"]
+    if not target.get("origin") and wr_ent.get("origin"):
+        target["origin"] = str(wr_ent.get("origin") or "")
+    if not target.get("npc_key") and wr_ent.get("npc_key"):
+        target["npc_key"] = str(wr_ent.get("npc_key") or "")
+    if not target.get("npc_id") and (wr_ent.get("npc_id") or wr_ent.get("npc_key")):
+        target["npc_id"] = str(wr_ent.get("npc_id") or wr_ent.get("npc_key") or "")
+    if not has_contact_row and wr_ent.get("affinity_score") is not None:
+        wr_sc = int(wr_ent.get("affinity_score") or 0)
+        target["affinity_score"] = wr_sc
+        target["relationship_score"] = wr_sc
+    return target
 
 
 def _format_world_lore_entity_for_ui(ent: dict[str, Any]) -> dict[str, Any]:
@@ -153,6 +276,7 @@ async def get_lorebook(session_id: int, user_id: int | None = Query(None), reque
         char_row if isinstance(char_row, dict) else None,
     )
 
+    nodes_by_id = (codex_fow_ctx or {}).get("nodes_by_id") or {}
     discovered_people_names = set()
     all_entities = []
 
@@ -169,9 +293,12 @@ async def get_lorebook(session_id: int, user_id: int | None = Query(None), reque
                         continue
                     c = contact_map.get(p_name)
                     dir_entry = dir_by_name.get(p_name)
+                    wr_ent = _find_wr_entry(it_dict.get("name") or p_name, wr_by_name, wr_rows_codex)
                     score = int(it_dict.get("relationship_score", 0) or 0)
                     if c:
                         score = int(c.get("relationship_score", 0) or 0)
+                    elif wr_ent and wr_ent.get("affinity_score") is not None:
+                        score = int(wr_ent.get("affinity_score") or 0)
 
                     is_discovered = is_npc_discovered_by_player(
                         p_name,
@@ -185,18 +312,13 @@ async def get_lorebook(session_id: int, user_id: int | None = Query(None), reque
 
                     it_dict["relationship_score"] = score
                     if c:
-                        b_info = c.get("basic_info") or {}
-                        if isinstance(b_info, str):
-                            try:
-                                b_info = json.loads(b_info)
-                            except (json.JSONDecodeError, TypeError, ValueError):
-                                b_info = {}
+                        b_info = _parse_json_obj(c.get("basic_info"), {})
                         it_dict["grade"] = it_dict.get("grade") or b_info.get("grade") or ""
                         it_dict["club"] = it_dict.get("club") or b_info.get("club") or ""
                         it_dict["mannerisms"] = it_dict.get("mannerisms") or b_info.get("mannerisms") or ""
                         it_dict["description"] = it_dict.get("description") or b_info.get("description") or ""
-                        it_dict["race"] = it_dict.get("race") or c.get("race") or b_info.get("race") or "human"
-                        it_dict["gender"] = it_dict.get("gender") or c.get("gender") or b_info.get("gender") or ""
+                        it_dict["race"] = c.get("race") or it_dict.get("race") or b_info.get("race") or "human"
+                        it_dict["gender"] = c.get("gender") or it_dict.get("gender") or b_info.get("gender") or ""
                         it_dict["role"] = it_dict.get("role") or b_info.get("role") or b_info.get("occupation") or ""
                         if c.get("appearance"):
                             it_dict["appearance"] = c["appearance"]
@@ -209,14 +331,16 @@ async def get_lorebook(session_id: int, user_id: int | None = Query(None), reque
                         it_dict["race"] = dir_entry["race"] if dir_entry.get("race") else (it_dict.get("race") or "human")
                         it_dict["gender"] = dir_entry["gender"] if dir_entry.get("gender") else (it_dict.get("gender") or "")
                         it_dict["role"] = it_dict.get("role") or dir_entry.get("role") or ""
-                    elif p_name in wr_by_name:
-                        wr_ent = wr_by_name[p_name]
-                        wb_ent = wr_ent.get("basic_info") or {}
-                        it_dict["grade"] = it_dict.get("grade") or wb_ent.get("grade") or ""
-                        it_dict["club"] = it_dict.get("club") or wb_ent.get("club") or ""
-                        it_dict["race"] = it_dict.get("race") or wr_ent.get("race") or "human"
-                        it_dict["gender"] = it_dict.get("gender") or wr_ent.get("gender") or ""
-                        it_dict["role"] = it_dict.get("role") or wr_ent.get("role") or wb_ent.get("role") or ""
+                    if wr_ent:
+                        _overlay_wr_identity_and_workplace(
+                            it_dict,
+                            wr_ent,
+                            nodes_by_id,
+                            has_contact_row=bool(c),
+                            dir_entry=dir_entry,
+                        )
+                    if not c and wr_ent:
+                        it_dict["tier_status"] = str(wr_ent.get("tier_status") or "acquaintance")
 
                     matched_curr_npc = next(
                         (n for n in curr_npcs if isinstance(n, dict) and str(n.get("name", "")).strip().lower() == p_name),
@@ -291,6 +415,9 @@ async def get_lorebook(session_id: int, user_id: int | None = Query(None), reque
                     it_basic.setdefault("mannerisms", it_dict.get("mannerisms") or "")
                     it_dict["basic_info"] = it_basic
 
+                    pre_work_lbl = str(it_dict.get("workplace_label") or "")
+                    pre_work_nid = str(it_dict.get("workplace_node_id") or "")
+                    pre_origin = str(it_dict.get("origin") or "")
                     enriched_person = _enrich_contact_record(
                         it_dict,
                         session_id,
@@ -301,6 +428,12 @@ async def get_lorebook(session_id: int, user_id: int | None = Query(None), reque
                         fow_context=codex_fow_ctx,
                     )
                     it_dict.update(enriched_person)
+                    if pre_work_lbl and not it_dict.get("workplace_label"):
+                        it_dict["workplace_label"] = pre_work_lbl
+                    if pre_work_nid and not it_dict.get("workplace_node_id"):
+                        it_dict["workplace_node_id"] = pre_work_nid
+                    if pre_origin and not it_dict.get("origin"):
+                        it_dict["origin"] = pre_origin
                     it_dict["is_contact"] = bool(
                         c is not None and is_unlocked_contact(c, party_names, met_in_story_names=met_in_story_names)
                     )
@@ -332,62 +465,73 @@ async def get_lorebook(session_id: int, user_id: int | None = Query(None), reque
             if not is_discovered_c:
                 continue
 
-            b_info = c.get("basic_info") or {}
-            if isinstance(b_info, str):
-                try:
-                    b_info = json.loads(b_info)
-                except (json.JSONDecodeError, TypeError, ValueError):
-                    b_info = {}
-
+            b_info = _parse_json_obj(c.get("basic_info"), {})
             dir_entry_c = dir_by_name.get(c_name_lower)
+            wr_ent_c = _find_wr_entry(c_name, wr_by_name, wr_rows_codex)
+            p_dict = dict(c)
+            p_dict["name"] = c_name
+            p_dict["basic_info"] = b_info
+            if wr_ent_c:
+                _overlay_wr_identity_and_workplace(
+                    p_dict,
+                    wr_ent_c,
+                    nodes_by_id,
+                    has_contact_row=True,
+                    dir_entry=dir_entry_c,
+                )
+            p_bi = p_dict.get("basic_info") or {}
             c_gender = (
                 (dir_entry_c.get("gender") if dir_entry_c else None)
-                or c.get("gender")
-                or b_info.get("gender")
-                or infer_contact_gender({"name": c_name, "basic_info": b_info})
+                or p_dict.get("gender")
+                or p_bi.get("gender")
+                or (wr_ent_c.get("gender") if wr_ent_c else None)
+                or infer_contact_gender({"name": c_name, "basic_info": p_bi})
                 or "female"
             )
-            c_race = (dir_entry_c.get("race") if dir_entry_c else None) or c.get("race") or b_info.get("race") or "human"
-            c_app = c.get("appearance")
-            if isinstance(c_app, str):
-                try:
-                    c_app = json.loads(c_app)
-                except (json.JSONDecodeError, TypeError, ValueError):
-                    c_app = {}
-            if not isinstance(c_app, dict) or not (c_app.get("eye_color") and c_app.get("hair_color")):
+            c_race = (
+                (dir_entry_c.get("race") if dir_entry_c else None)
+                or p_dict.get("race")
+                or p_bi.get("race")
+                or (wr_ent_c.get("race") if wr_ent_c else None)
+                or "human"
+            )
+            c_app = _parse_json_obj(p_dict.get("appearance"), {})
+            if not (c_app.get("eye_color") and c_app.get("hair_color")):
                 c_app = normalize_appearance(
                     c_app or {},
                     gender=c_gender,
                     race=c_race,
                     scen_key=scen_key,
-                    desc=b_info.get("description", ""),
+                    desc=p_bi.get("description", ""),
                     name=c_name,
                 )
 
-            p_dict = dict(c)
-            p_dict["name"] = c_name
             p_dict["role"] = (
-                b_info.get("role")
-                or b_info.get("occupation")
+                p_bi.get("role")
+                or p_bi.get("occupation")
                 or (dir_entry_c.get("role") if dir_entry_c else None)
+                or p_dict.get("role")
                 or "Contact"
             )
             p_dict["race"] = c_race
             p_dict["gender"] = c_gender
-            raw_c_grade = b_info.get("grade") or (dir_entry_c.get("grade") if dir_entry_c else "") or ""
+            raw_c_grade = p_bi.get("grade") or (dir_entry_c.get("grade") if dir_entry_c else "") or ""
             p_dict["grade"] = _infer_school_grade_badge(p_dict["role"], raw_c_grade, scen_key)
-            p_dict["club"] = b_info.get("club") or (dir_entry_c.get("club") if dir_entry_c else "") or ""
-            p_dict["mannerisms"] = b_info.get("mannerisms") or (dir_entry_c.get("mannerisms") if dir_entry_c else "") or ""
+            p_dict["club"] = p_bi.get("club") or (dir_entry_c.get("club") if dir_entry_c else "") or ""
+            p_dict["mannerisms"] = p_bi.get("mannerisms") or (dir_entry_c.get("mannerisms") if dir_entry_c else "") or ""
             p_dict["description"] = (
-                b_info.get("description") or (dir_entry_c.get("personality_summary") if dir_entry_c else "") or ""
+                p_bi.get("description") or (dir_entry_c.get("personality_summary") if dir_entry_c else "") or ""
             )
             p_dict["appearance"] = c_app
             p_dict["appearance_json"] = json.dumps(c_app)
             p_dict["entity_type"] = "person"
-            p_dict["basic_info"] = b_info
+            p_dict["basic_info"] = p_bi
             p_dict["relationship_score"] = score
             p_dict["is_contact"] = bool(is_unlocked_contact(c, party_names, met_in_story_names=met_in_story_names))
             p_dict["is_discovered"] = True
+            c_work_lbl = str(p_dict.get("workplace_label") or "")
+            c_work_nid = str(p_dict.get("workplace_node_id") or "")
+            c_origin = str(p_dict.get("origin") or "")
 
             enriched_p = _enrich_contact_record(
                 p_dict,
@@ -399,6 +543,12 @@ async def get_lorebook(session_id: int, user_id: int | None = Query(None), reque
                 fow_context=codex_fow_ctx,
             )
             p_dict.update(enriched_p)
+            if c_work_lbl and not p_dict.get("workplace_label"):
+                p_dict["workplace_label"] = c_work_lbl
+            if c_work_nid and not p_dict.get("workplace_node_id"):
+                p_dict["workplace_node_id"] = c_work_nid
+            if c_origin and not p_dict.get("origin"):
+                p_dict["origin"] = c_origin
             grouped.setdefault("person", []).append(p_dict)
             all_entities.append(p_dict)
             discovered_people_names.add(c_name_lower)
@@ -406,7 +556,8 @@ async def get_lorebook(session_id: int, user_id: int | None = Query(None), reque
         for met_name_lower in met_in_story_names:
             if met_name_lower in discovered_people_names or met_name_lower == player_char_name:
                 continue
-            r_entry = dir_by_name.get(met_name_lower) or wr_by_name.get(met_name_lower)
+            wr_entry_m = _find_wr_entry(met_name_lower, wr_by_name, wr_rows_codex)
+            r_entry = dir_by_name.get(met_name_lower) or wr_entry_m
             matched_curr_npc = None
             for n in curr_npcs:
                 if isinstance(n, dict) and str(n.get("name", "")).strip().lower() == met_name_lower:
@@ -448,18 +599,24 @@ async def get_lorebook(session_id: int, user_id: int | None = Query(None), reque
                 or (matched_curr_npc.get("description") if matched_curr_npc else "")
                 or ""
             )
-            synth_app = normalize_appearance(
-                (
-                    matched_curr_npc.get("appearance")
-                    if isinstance(matched_curr_npc, dict) and isinstance(matched_curr_npc.get("appearance"), dict)
-                    else {}
-                ),
-                gender=synth_gender,
-                race=synth_race,
-                scen_key=scen_key,
-                desc=synth_desc,
-                name=display_name,
+            r_app = _parse_json_obj(r_entry.get("appearance") if r_entry else None, {})
+            scene_app = (
+                matched_curr_npc.get("appearance")
+                if isinstance(matched_curr_npc, dict) and isinstance(matched_curr_npc.get("appearance"), dict)
+                else {}
             )
+            seed_app = {**r_app, **{k: v for k, v in scene_app.items() if v not in (None, "", "Unknown", "unknown")}}
+            if not (seed_app.get("eye_color") and seed_app.get("hair_color")):
+                synth_app = normalize_appearance(
+                    seed_app,
+                    gender=synth_gender,
+                    race=synth_race,
+                    scen_key=scen_key,
+                    desc=synth_desc,
+                    name=display_name,
+                )
+            else:
+                synth_app = seed_app
             p_dict = {
                 "name": display_name,
                 "formal_title": (r_entry.get("formal_title") if r_entry else "") or "",
@@ -484,6 +641,19 @@ async def get_lorebook(session_id: int, user_id: int | None = Query(None), reque
                 "is_contact": False,
                 "is_discovered": True,
             }
+            if wr_entry_m:
+                _overlay_wr_identity_and_workplace(
+                    p_dict,
+                    wr_entry_m,
+                    nodes_by_id,
+                    has_contact_row=False,
+                    dir_entry=dir_by_name.get(met_name_lower),
+                )
+                p_dict["tier_status"] = str(wr_entry_m.get("tier_status") or "acquaintance")
+            m_work_lbl = str(p_dict.get("workplace_label") or "")
+            m_work_nid = str(p_dict.get("workplace_node_id") or "")
+            m_origin = str(p_dict.get("origin") or "")
+            m_tier = str(p_dict.get("tier_status") or "")
             enriched_p = _enrich_contact_record(
                 p_dict,
                 session_id,
@@ -494,10 +664,85 @@ async def get_lorebook(session_id: int, user_id: int | None = Query(None), reque
                 fow_context=codex_fow_ctx,
             )
             p_dict.update(enriched_p)
+            if m_work_lbl and not p_dict.get("workplace_label"):
+                p_dict["workplace_label"] = m_work_lbl
+            if m_work_nid and not p_dict.get("workplace_node_id"):
+                p_dict["workplace_node_id"] = m_work_nid
+            if m_origin and not p_dict.get("origin"):
+                p_dict["origin"] = m_origin
+            if m_tier:
+                p_dict["tier_status"] = m_tier
             p_dict["is_discovered"] = True
             grouped.setdefault("person", []).append(p_dict)
             all_entities.append(p_dict)
             discovered_people_names.add(met_name_lower)
+
+        for wr in wr_rows_codex:
+            if not isinstance(wr, dict):
+                continue
+            wr_name = str(wr.get("name") or "").strip()
+            wr_name_low = wr_name.lower()
+            if not wr_name or wr_name_low == player_char_name or wr_name_low in discovered_people_names:
+                continue
+            wr_tier = str(wr.get("tier_status") or "").strip().lower()
+            if not (bool(wr.get("met_in_person")) or wr_tier in ("acquaintance", "promoted")):
+                continue
+            wr_bi_d = _parse_json_obj(wr.get("basic_info"), {})
+            if wr_bi_d.get("is_anomalous_entity") or wr_bi_d.get("non_hostile_anomaly"):
+                continue
+            if wr_bi_d.get("offscreen_ripple_only") and not wr.get("met_in_person"):
+                continue
+
+            wr_in = _build_acquaintance_input_dict(wr, session_id, nodes_by_id)
+            wr_in["tier_status"] = wr_tier or "acquaintance"
+            wr_gender = str(
+                wr_in.get("gender")
+                or infer_contact_gender({"name": wr_name, "basic_info": wr_in.get("basic_info") or {}})
+                or "female"
+            )
+            wr_race = str(wr_in.get("race") or "human")
+            wr_in["gender"] = wr_gender
+            if not (wr_in["appearance"].get("eye_color") and wr_in["appearance"].get("hair_color")):
+                wr_in["appearance"] = normalize_appearance(
+                    wr_in["appearance"] or {},
+                    gender=wr_gender,
+                    race=wr_race,
+                    scen_key=scen_key,
+                    desc=str((wr_in.get("basic_info") or {}).get("description") or ""),
+                    name=wr_name,
+                )
+            wr_in["appearance_json"] = json.dumps(wr_in["appearance"])
+            wr_in["grade"] = _infer_school_grade_badge(
+                wr_in.get("role") or "", str((wr_in.get("basic_info") or {}).get("grade") or ""), scen_key
+            )
+            wr_in["entity_type"] = "person"
+            wr_in["is_contact"] = False
+            wr_in["is_discovered"] = True
+            wr_work_lbl = str(wr_in.get("workplace_label") or "")
+            wr_work_nid = str(wr_in.get("workplace_node_id") or "")
+            wr_origin = str(wr_in.get("origin") or "")
+            enriched_wr = _enrich_contact_record(
+                wr_in,
+                session_id,
+                scen_key,
+                debug_reveal_all,
+                phys_st=phys_st,
+                party_names=party_names,
+                fow_context=codex_fow_ctx,
+            )
+            wr_in.update(enriched_wr)
+            if wr_work_lbl and not wr_in.get("workplace_label"):
+                wr_in["workplace_label"] = wr_work_lbl
+            if wr_work_nid and not wr_in.get("workplace_node_id"):
+                wr_in["workplace_node_id"] = wr_work_nid
+            if wr_origin and not wr_in.get("origin"):
+                wr_in["origin"] = wr_origin
+            wr_in["tier_status"] = wr_tier or "acquaintance"
+            wr_in["is_contact"] = False
+            wr_in["is_discovered"] = True
+            grouped.setdefault("person", []).append(wr_in)
+            all_entities.append(wr_in)
+            discovered_people_names.add(wr_name_low)
 
         grouped["person"] = [e for e in all_entities if e.get("entity_type") == "person"]
 

@@ -302,7 +302,7 @@ def _build_anomalous_fallback_bounties(
                         "stage_index": 1,
                         "stage_label": f"Enter {tgt_l.split('➔')[-1].strip()} and secure the perimeter",
                         "target_location": tgt_l,
-                        "completion_trigger": "arrival",
+                        "completion_trigger": "action",
                     },
                     {
                         "stage_index": 2,
@@ -446,7 +446,7 @@ def _build_anomalous_fallback_bounties(
             "anomaly_blueprint": bp,
             "entity_name": entity_name,
             "waypoints": [
-                {"stage_index": 1, "stage_label": stage_1_lbl, "target_location": tgt_loc, "completion_trigger": "arrival"},
+                {"stage_index": 1, "stage_label": stage_1_lbl, "target_location": tgt_loc, "completion_trigger": "inspect_prop"},
                 {"stage_index": 2, "stage_label": stage_2_lbl, "target_location": sec_loc, "completion_trigger": "skill_check"},
             ],
         }

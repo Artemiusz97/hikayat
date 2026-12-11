@@ -606,7 +606,7 @@ def _build_contacts_and_acquaintances_payload(
     preloaded_session: dict[str, Any] | None = None,
     preloaded_player_char: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    from mechanics.social.relationships.relationships_engine import can_player_dm_contact, get_relationship_tier
+    from mechanics.social.relationships.relationships_engine import can_player_dm_contact
 
     fow = _preload_fog_of_war_context(
         session_id,
@@ -641,73 +641,12 @@ def _build_contacts_and_acquaintances_payload(
         for c in unlocked_raw
     ]
 
-    contact_keys = _collect_contact_identity_keys(list(contacts or []) + list(unlocked_raw or []))
-    nodes_by_id = fow.get("nodes_by_id") or {}
-    seen_acq_keys: set[str] = set()
-    enriched_acquaintances: list[dict[str, Any]] = []
-
-    for r in (fow.get("roster_rows") or []):
-        if not isinstance(r, dict):
-            continue
-        if str(r.get("tier_status") or "").strip().lower() != "acquaintance":
-            continue
-        r_keys: set[str] = set()
-        for raw_k in (r.get("npc_key"), r.get("npc_id"), r.get("name")):
-            s_val = str(raw_k or "").strip()
-            if not s_val:
-                continue
-            r_keys.add(s_val.lower())
-            canon_k = db.canon_social_npc_id(s_val)
-            if canon_k:
-                r_keys.add(canon_k)
-        if not r_keys or (r_keys & contact_keys) or (r_keys & seen_acq_keys):
-            continue
-        seen_acq_keys.update(r_keys)
-
-        acq_in = _build_acquaintance_input_dict(r, session_id, nodes_by_id)
-        acq_enriched = _enrich_contact_record(
-            acq_in,
-            session_id,
-            scen_key,
-            debug_reveal_all,
-            phys_st=phys_st,
-            party_names=party_names,
-            fow_context=fow,
-        )
-        score = int(acq_in["affinity_score"])
-        tier_obj = get_relationship_tier(
-            score,
-            track=str(acq_enriched.get("track") or "platonic"),
-            scenario=scen_key,
-        )
-        acq_enriched["npc_id"] = str(acq_enriched.get("npc_id") or acq_in["npc_id"])
-        acq_enriched["npc_key"] = acq_in["npc_key"]
-        acq_enriched["tier_status"] = "acquaintance"
-        acq_enriched["origin"] = acq_in["origin"]
-        acq_enriched["affinity_score"] = score
-        acq_enriched["relationship_score"] = score
-        acq_enriched["relationship_tier"] = str(
-            (tier_obj or {}).get("name") or acq_enriched.get("standing") or "Acquaintance"
-        )
-        acq_enriched["first_met_turn"] = acq_in["first_met_turn"]
-        acq_enriched["staff_status"] = acq_in["staff_status"]
-        acq_enriched["workplace_label"] = acq_in["workplace_label"]
-        acq_enriched["can_dm"] = False
-        enriched_acquaintances.append(acq_enriched)
-
-    enriched_acquaintances.sort(
-        key=lambda a: (
-            -int(a.get("affinity_score") or 0),
-            -int(a.get("first_met_turn") or 0),
-            str(a.get("name") or "").lower(),
-        )
-    )
-    return enriched_contacts, enriched_acquaintances
+    return enriched_contacts, []
 
 
 @router.get("/api/contacts/{session_id}")
 async def get_contacts(session_id: int, user_id: int | None = Query(None), request: Request = None):
-    """Fetches NPC contacts and met acquaintances with progressive routine disclosure."""
+    """Fetches explicitly added NPC contacts and starting family (`acquaintances` retired to Known Characters)."""
     user_id = user_id if isinstance(user_id, (int, str)) and not isinstance(user_id, bool) else None
     raw_sess = await adb(db.get_session, session_id)
     if raw_sess:

@@ -18,9 +18,239 @@ Unified FNV DT + DR Defense System (Option A):
 
 unified DR → DT → Floor pipeline in mechanics/combat.py.
 """
-from typing import Dict, Any, List, Optional
+from typing import Any, Dict, List, Mapping, Optional, Sequence
+import json
 import re
 from content import character_data as cd
+
+_SPECIAL_STAT_KEYS: tuple[tuple[str, str, str], ...] = (
+    ("STR", "str_", "str"),
+    ("PER", "per_", "per"),
+    ("END", "end_", "end"),
+    ("CHA", "cha", "cha"),
+    ("INT", "int_", "int"),
+    ("AGI", "agi", "agi"),
+    ("LUK", "luk", "luck"),
+)
+_STATUS_SPECIAL_RE = re.compile(r"\[([+-]?\d+)\s*(STR|PER|END|CHA|INT|AGI|LUK)\]", re.IGNORECASE)
+
+
+def _safe_int_attr(val: Any, default: int = 0) -> int:
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return default
+
+
+def _detect_combat_armor_and_clothing(item: Mapping[str, Any], meta: Mapping[str, Any]) -> tuple[bool, bool]:
+    """Return (is_combat_armor_piece, is_civilian_clothing_item) consistently."""
+    from mechanics.items.clothing import CLOTHING_BOTTOMS, CLOTHING_TOPS
+
+    civilian_archs = set(CLOTHING_TOPS.keys()) | set(CLOTHING_BOTTOMS.keys()) | {"clothes"}
+    raw_col_slot = str(item.get("slot") or "").strip()
+    meta_slot = str(meta.get("slot") or "").strip()
+    slot_name = (
+        meta_slot
+        if (meta_slot and raw_col_slot.lower() in ("", "outerwear", "lingerie"))
+        else (raw_col_slot or meta_slot)
+    )
+    raw_col_type = str(item.get("item_type") or "").strip().lower()
+    meta_type = str(meta.get("item_type") or "").strip().lower()
+    item_type_str = (
+        meta_type
+        if (meta_type and raw_col_type in ("", "lingerie", "outerwear"))
+        else (raw_col_type or meta_type)
+    )
+    arch_str = str(meta.get("archetype") or "").lower()
+    is_armor = bool(
+        slot_name == "Armor"
+        or item_type_str == "armor"
+        or (
+            arch_str
+            and arch_str not in civilian_archs
+            and (int(meta.get("base_dt", 0) or 0) > 2 or "armor" in item_type_str)
+        )
+    )
+    is_clothing = bool(
+        (
+            item_type_str in ("clothing", "lingerie")
+            or slot_name in ("Top", "Bottom")
+            or arch_str in civilian_archs
+        )
+        and slot_name != "Armor"
+        and item_type_str != "armor"
+    )
+    return is_armor, is_clothing
+
+
+def _collect_item_special_mods(meta: Mapping[str, Any]) -> Dict[str, int]:
+    """Merge stat_modifiers and non-overlapping social_modifiers for one gear item."""
+    mods_raw = meta.get("stat_modifiers") if isinstance(meta.get("stat_modifiers"), Mapping) else {}
+    soc_raw = meta.get("social_modifiers") if isinstance(meta.get("social_modifiers"), Mapping) else {}
+    merged: Dict[str, Any] = dict(mods_raw)
+    is_store_or_seasonal = bool(
+        meta.get("seasonal_tag") or meta.get("festival_limited") or meta.get("store_category")
+    )
+    for sk, sv in soc_raw.items():
+        if sk in merged and (merged[sk] == sv or is_store_or_seasonal):
+            continue
+        merged[sk] = _safe_int_attr(merged.get(sk, 0)) + _safe_int_attr(sv)
+
+    out: Dict[str, int] = {}
+    for stat_upper, col_key, alt_key in _SPECIAL_STAT_KEYS:
+        if stat_upper == "LUK":
+            val = _safe_int_attr(merged.get("luk", 0)) + _safe_int_attr(merged.get("luck", 0))
+        else:
+            val = _safe_int_attr(merged.get(alt_key, merged.get(col_key, 0)))
+        if stat_upper == "PER" and val < 0:
+            val = max(-1, val)
+        if val != 0:
+            out[stat_upper] = val
+    return out
+
+
+def compute_effective_special_modifiers(
+    character: Mapping[str, Any] | None,
+    equipped_items: Optional[Sequence[Mapping[str, Any]]] = None,
+    *,
+    weather_check_modifiers: Optional[Mapping[str, Any]] = None,
+    festival_cha_bonus: int = 0,
+    ranged_per_delta: int = 0,
+    spirit_court_bonuses: Optional[Mapping[str, Any]] = None,
+    domain_bonuses: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Compute base/effective S.P.E.C.I.A.L. stats and source deltas without mutating saved character stats."""
+    char_map = dict(character or {})
+    nested = char_map.get("stats") if isinstance(char_map.get("stats"), Mapping) else {}
+
+    def _base_stat(col_key: str, up_key: str) -> int:
+        for src in (char_map, nested):
+            for k in (col_key, up_key):
+                val = src.get(k)
+                if val is not None:
+                    try:
+                        return int(val)
+                    except (ValueError, TypeError):
+                        pass
+        return int(cd.BASE_STAT_VALUE)
+
+    base_stats: Dict[str, int] = {
+        up_key: _base_stat(col_key, up_key) for up_key, col_key, _ in _SPECIAL_STAT_KEYS
+    }
+    if char_map.get("_spirit_court_bonuses_applied") and isinstance(char_map.get("_spirit_court_stat_bonuses"), Mapping):
+        applied_sc = char_map["_spirit_court_stat_bonuses"]
+        for up_key, _, _ in _SPECIAL_STAT_KEYS:
+            base_stats[up_key] -= _safe_int_attr(applied_sc.get(up_key, 0))
+
+    from mechanics.items.equipment import parse_equipment_metadata
+
+    has_combat_armor = False
+    clothing_suppressed = False
+    parsed_items: List[tuple[Mapping[str, Any], Dict[str, Any], bool]] = []
+    for item in (equipped_items or ()):
+        if not isinstance(item, Mapping):
+            continue
+        meta = parse_equipment_metadata(dict(item))
+        is_armor, is_clothing = _detect_combat_armor_and_clothing(item, meta)
+        if is_armor:
+            has_combat_armor = True
+        parsed_items.append((item, meta, is_clothing))
+
+    gear_deltas: Dict[str, int] = {up_key: 0 for up_key, _, _ in _SPECIAL_STAT_KEYS}
+    for _item, meta, is_clothing in parsed_items:
+        is_anom_item = bool(meta.get("is_anomalous"))
+        if has_combat_armor and is_clothing and not is_anom_item:
+            clothing_suppressed = True
+            continue
+        item_mods = _collect_item_special_mods(meta)
+        for stat_k, delta_v in item_mods.items():
+            gear_deltas[stat_k] = gear_deltas.get(stat_k, 0) + int(delta_v)
+
+    status_deltas: Dict[str, int] = {up_key: 0 for up_key, _, _ in _SPECIAL_STAT_KEYS}
+    raw_effects = char_map.get("status_effects")
+    if isinstance(raw_effects, str):
+        s_eff = raw_effects.strip()
+        if s_eff.startswith("["):
+            try:
+                raw_effects = json.loads(s_eff)
+            except (ValueError, TypeError):
+                raw_effects = [p.strip() for p in s_eff.split(",") if p.strip()]
+        elif s_eff:
+            raw_effects = [p.strip() for p in s_eff.split(",") if p.strip()]
+        else:
+            raw_effects = []
+    if not isinstance(raw_effects, (list, tuple, set)):
+        raw_effects = []
+    for eff in raw_effects:
+        if isinstance(eff, Mapping):
+            eff_str = str((eff.get("metadata") or {}).get("raw_tag") or eff.get("name") or "").strip()
+        else:
+            eff_str = str(eff).strip()
+        if not eff_str:
+            continue
+        for match in _STATUS_SPECIAL_RE.finditer(eff_str):
+            stat_k = str(match.group(2) or "").upper()
+            if stat_k in status_deltas:
+                status_deltas[stat_k] += _safe_int_attr(match.group(1), 0)
+
+    breakdown: Dict[str, List[Dict[str, Any]]] = {up_key: [] for up_key, _, _ in _SPECIAL_STAT_KEYS}
+    total_deltas: Dict[str, int] = {up_key: 0 for up_key, _, _ in _SPECIAL_STAT_KEYS}
+
+    sc_map = spirit_court_bonuses if isinstance(spirit_court_bonuses, Mapping) else {}
+    dom_map = domain_bonuses if isinstance(domain_bonuses, Mapping) else {}
+    wx_map = weather_check_modifiers if isinstance(weather_check_modifiers, Mapping) else {}
+
+    for up_key, _, _ in _SPECIAL_STAT_KEYS:
+        parts: List[tuple[str, int]] = [
+            ("equipment", int(gear_deltas.get(up_key, 0))),
+            ("status_effect", int(status_deltas.get(up_key, 0))),
+            ("spirit_court", _safe_int_attr(sc_map.get(up_key, 0))),
+            ("domain", _safe_int_attr(dom_map.get(up_key, 0))),
+            ("weather_exposure", _safe_int_attr(wx_map.get(up_key, 0))),
+        ]
+        if up_key == "CHA" and int(festival_cha_bonus or 0) != 0:
+            parts.append(("festival_attire", int(festival_cha_bonus)))
+        if up_key == "PER" and int(ranged_per_delta or 0) != 0:
+            parts.append(("weather_exposure", int(ranged_per_delta)))
+        for src_name, d_val in parts:
+            if d_val != 0:
+                breakdown[up_key].append({"source": src_name, "delta": int(d_val)})
+                total_deltas[up_key] += int(d_val)
+
+    effective_stats = {
+        up_key: max(1, int(base_stats[up_key]) + int(total_deltas[up_key]))
+        for up_key, _, _ in _SPECIAL_STAT_KEYS
+    }
+    return {
+        "base": base_stats,
+        "effective": effective_stats,
+        "deltas": total_deltas,
+        "gear_deltas": gear_deltas,
+        "status_deltas": status_deltas,
+        "breakdown": breakdown,
+        "clothing_suppressed": clothing_suppressed,
+    }
+
+
+_ARCANE_FOCUS_NAME_RE = re.compile(
+    r"\b(?:wand|staff|stave|rod|catalyst|grimoire|tome|athame|orb|focus|scepter|talisman)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_magic_channel_weapon(w_meta: Dict[str, Any], item: Dict[str, Any]) -> bool:
+    """Return True when a weapon is an arcane catalyst/wand/staff rather than physical/ballistic gear."""
+    atk_types = [str(t or "").strip().lower() for t in (w_meta.get("attack_types") or [])]
+    if "magic_channel" in atk_types:
+        return True
+    def_dmg = w_meta.get("default_damage")
+    if isinstance(def_dmg, dict) and float(def_dmg.get("magical", 0) or 0) > 0:
+        return True
+    arch = str(w_meta.get("archetype") or "").strip().lower()
+    if arch in ("wand", "staff", "catalyst", "athame", "focus", "orb", "tome", "grimoire"):
+        return True
+    item_name = str(item.get("name") or "").strip()
+    return bool(item_name and _ARCANE_FOCUS_NAME_RE.search(item_name))
 
 
 def calculate_combat_attributes(
@@ -46,7 +276,8 @@ def calculate_combat_attributes(
             "base_atk": 0, "base_matk": 0,
             "base_acc": 0, "base_macc": 0, "base_eva": 0,
             "innate_phys_dt": 0, "innate_magic_dt": 0, "innate_magic_dr": 0.0,
-            "is_non_combat": True
+            "is_non_combat": True,
+            "special_modifiers": compute_effective_special_modifiers(character, equipped_items),
         }
 
     spirit_bonuses: Dict[str, int] = {}
@@ -120,7 +351,7 @@ def calculate_combat_attributes(
     flat_matk, mult_matk = 0, 0.0
     flat_mdef, mult_mdef = 0, 0.0
     flat_acc, flat_macc, flat_eva = 0, 0, 0
-    flat_per, flat_cha = 0, 0
+    flat_str, flat_per, flat_end, flat_cha, flat_int, flat_agi, flat_luk = 0, 0, 0, 0, 0, 0, 0
     flat_crit = 0.0
     block_chance = 0
 
@@ -147,16 +378,12 @@ def calculate_combat_attributes(
     clothing_suppressed = False
     if equipped_items:
         from mechanics.items.equipment import parse_equipment_metadata
-        from mechanics.items.clothing import CLOTHING_TOPS, CLOTHING_BOTTOMS
-        civilian_archs = set(CLOTHING_TOPS.keys()) | set(CLOTHING_BOTTOMS.keys()) | {"clothes"}
         for item in equipped_items:
             if not isinstance(item, dict):
                 continue
-            s = item.get("slot", "") or ""
-            t = (item.get("item_type") or "").lower()
             m = parse_equipment_metadata(item)
-            arch = (m.get("archetype") or "").lower()
-            if s == "Armor" or t == "armor" or (arch and arch not in civilian_archs and (m.get("base_dt", 0) > 2 or "armor" in t)):
+            is_armor, _ = _detect_combat_armor_and_clothing(item, m)
+            if is_armor:
                 has_combat_armor = True
                 break
 
@@ -164,8 +391,6 @@ def calculate_combat_attributes(
     anom_passives: Dict[str, Any] = {}
     if equipped_items:
         from mechanics.items.equipment import parse_equipment_metadata
-        from mechanics.items.clothing import CLOTHING_TOPS, CLOTHING_BOTTOMS
-        civilian_archs = set(CLOTHING_TOPS.keys()) | set(CLOTHING_BOTTOMS.keys()) | {"clothes"}
         gear_tags = set()
         for item in equipped_items:
             if not isinstance(item, dict):
@@ -174,14 +399,7 @@ def calculate_combat_attributes(
             is_anom_item = bool(meta.get("is_anomalous"))
             if is_anom_item:
                 has_anomalous_gear = True
-            slot_name = item.get("slot", "") or meta.get("slot", "")
-            item_type_str = (item.get("item_type") or meta.get("item_type") or "").lower()
-            arch_str = (meta.get("archetype") or "").lower()
-            is_clothing_item = (
-                item_type_str == "clothing"
-                or slot_name in ("Top", "Bottom")
-                or arch_str in civilian_archs
-            ) and slot_name != "Armor" and item_type_str != "armor"
+            _, is_clothing_item = _detect_combat_armor_and_clothing(item, meta)
 
             if has_combat_armor and is_clothing_item and not is_anom_item:
                 clothing_suppressed = True
@@ -192,12 +410,17 @@ def calculate_combat_attributes(
                 mods = meta.get("stat_modifiers") or {}
                 social_mods = meta.get("social_modifiers") or {}
 
-            # Fold in clothing social_modifiers if present (eva, luck, cha)
+            # Fold in clothing social_modifiers if present (eva, luck, cha), skipping legacy duplicates
             if isinstance(mods, dict) or isinstance(social_mods, dict):
                 m_dict = dict(mods) if isinstance(mods, dict) else {}
                 if isinstance(social_mods, dict):
+                    is_store_or_seasonal = bool(
+                        meta.get("seasonal_tag") or meta.get("festival_limited") or meta.get("store_category")
+                    )
                     for sk, sv in social_mods.items():
-                        m_dict[sk] = m_dict.get(sk, 0) + sv
+                        if sk in m_dict and (m_dict[sk] == sv or is_store_or_seasonal):
+                            continue
+                        m_dict[sk] = _safe_int_attr(m_dict.get(sk, 0)) + _safe_int_attr(sv)
                 mods = m_dict
 
                 flat_atk += mods.get("atk", 0)
@@ -220,11 +443,14 @@ def calculate_combat_attributes(
                 flat_eva += (eva_val or 0)
 
                 flat_crit += mods.get("crit", 0.0)
-                if "luck" in mods:
-                    luk += mods["luck"]
+                flat_str += _safe_int_attr(mods.get("str", mods.get("str_", 0)))
+                flat_end += _safe_int_attr(mods.get("end", mods.get("end_", 0)))
+                flat_int += _safe_int_attr(mods.get("int", mods.get("int_", 0)))
+                flat_agi += _safe_int_attr(mods.get("agi", 0))
+                flat_luk += _safe_int_attr(mods.get("luk", 0)) + _safe_int_attr(mods.get("luck", 0))
 
                 # Perception modifier from gear (helmets, visors, eyewear)
-                item_per = mods.get("per", 0)
+                item_per = _safe_int_attr(mods.get("per", mods.get("per_", 0)))
                 if item_per < 0:
                     # Enforce strict maximum penalty of -1 PER for full-face helmets / sensory occlusion
                     flat_per += max(-1, item_per)
@@ -232,7 +458,7 @@ def calculate_combat_attributes(
                     flat_per += item_per
 
                 # Charisma modifier from gear (formal clothing, jewelry)
-                flat_cha += mods.get("cha", 0)
+                flat_cha += _safe_int_attr(mods.get("cha", 0))
 
                 for e_k in elem_atks:
                     elem_atks[e_k] += mods.get(e_k, 0)
@@ -328,15 +554,24 @@ def calculate_combat_attributes(
         if eva_m:
             flat_eva += int(eva_m.group(1))
 
-        # Parse patterns like "Torn / Scorched Clothes [-1 CHA] [2 turns]"
-        cha_m = re.search(r"\[([+-]?\d+)\s*CHA\]", eff_str, re.IGNORECASE)
-        if cha_m:
-            flat_cha += int(cha_m.group(1))
-
-        # Parse patterns like "Sensory Daze [-1 PER] [2 turns]"
-        per_m = re.search(r"\[([+-]?\d+)\s*PER\]", eff_str, re.IGNORECASE)
-        if per_m:
-            flat_per += int(per_m.group(1))
+        # Parse temporary S.P.E.C.I.A.L. status modifiers: "[+2 LUK]", "[-1 CHA]", "[+1 END]", etc.
+        for sp_match in _STATUS_SPECIAL_RE.finditer(eff_str):
+            sp_val = int(sp_match.group(1))
+            sp_key = str(sp_match.group(2) or "").upper()
+            if sp_key == "CHA":
+                flat_cha += sp_val
+            elif sp_key == "PER":
+                flat_per += sp_val
+            elif sp_key == "STR":
+                flat_str += sp_val
+            elif sp_key == "END":
+                flat_end += sp_val
+            elif sp_key == "INT":
+                flat_int += sp_val
+            elif sp_key == "AGI":
+                flat_agi += sp_val
+            elif sp_key == "LUK":
+                flat_luk += sp_val
 
 
     # Check if a shield or off-hand weapon is equipped
@@ -362,6 +597,7 @@ def calculate_combat_attributes(
 
     # Weapon Multiplier Resolution
     weapon_mult = 1.0
+    magic_weapon_mult = 1.0
     crit_bonus_from_weapon = 0.0
     versatile_bonus_applied = False
     equipped_weapon_handedness = None
@@ -381,8 +617,16 @@ def calculate_combat_attributes(
             if "multiplier" in w_meta:
                 weapon_mult = float(w_meta["multiplier"])
                 tier = w_meta.get("tier", 3)
-                if tier == 2: weapon_mult *= 1.20
-                elif tier == 1: weapon_mult *= 1.45
+                if tier == 2:
+                    weapon_mult *= 1.20
+                elif tier == 1:
+                    weapon_mult *= 1.45
+                if _is_magic_channel_weapon(w_meta, item):
+                    magic_weapon_mult = float(w_meta["multiplier"])
+                    if tier == 2:
+                        magic_weapon_mult *= 1.15
+                    elif tier == 1:
+                        magic_weapon_mult *= 1.30
             else:
                 weapon_mult = 1.0
             crit_bonus_from_weapon = float(w_meta.get("crit_bonus", 0.0))
@@ -413,27 +657,41 @@ def calculate_combat_attributes(
         finesse_single_wield_applied = True
 
     # Effective SPECIAL after gear and temporary status effects
+    effective_str = max(1, str_ + flat_str)
     effective_per = max(1, per_ + flat_per)
+    effective_end = max(1, end_ + flat_end)
     effective_cha = max(1, cha + flat_cha)
+    effective_int = max(1, int_ + flat_int)
+    effective_agi = max(1, agi + flat_agi)
+    effective_luk = max(1, luk + flat_luk)
 
-    # Recalculate base accuracy and arcane power using effective perception
-    base_acc = 60 + (effective_per * 4) + (agi * 2)
-    base_macc = 60 + (effective_per * 4) + (agi * 2)
+    innate_phys_dt = int(effective_end // 3) + int(level // 5)
+    innate_magic_dt = int(effective_int // 3) + int(level // 5)
+    innate_magic_dr = min(0.85, effective_int * 0.015)
 
-    # Recalculate ATK using multiplier (base from SPECIAL + level scaling + flat bonuses)
+    # Recalculate base accuracy, evasion, and attack power using effective SPECIAL
+    base_acc_eff = 60 + (effective_per * 4) + (effective_agi * 2)
+    base_macc_eff = 60 + (effective_per * 4) + (effective_agi * 2)
+    base_eva_eff = 5 + (effective_agi * 4) + (effective_luk * 2)
+
     level_bonus = max(0, (level - 1) * 2)
-    base_strike_power = 10 + (str_ * 10) + (agi * 2) + level_bonus
-    base_arcane_power = 10 + (int_ * 10) + (effective_per * 2) + level_bonus
+    base_strike_power = 10 + (effective_str * 10) + (effective_agi * 2) + level_bonus
+    base_arcane_power = 10 + (effective_int * 10) + (effective_per * 2) + level_bonus
     final_atk = int(round((base_strike_power + flat_atk) * weapon_mult * (1.0 + mult_atk)))
-    final_matk = int(round((base_arcane_power + flat_matk) * weapon_mult * (1.0 + mult_matk)))
+    final_matk = int(round((base_arcane_power + flat_matk) * magic_weapon_mult * (1.0 + mult_matk)))
 
+    final_acc = int(round(base_acc_eff + flat_acc))
+    final_macc = int(round(base_macc_eff + flat_macc))
+    final_eva = int(round(base_eva_eff + flat_eva))
 
-    final_acc = int(round(base_acc + flat_acc))
-    final_macc = int(round(base_macc + flat_macc))
-    final_eva = int(round(base_eva + flat_eva))
-
-    base_crit_success, crit_fail = cd.crit_chances(luk)
+    base_crit_success, crit_fail = cd.crit_chances(effective_luk)
     final_crit_success = round(base_crit_success + flat_crit + crit_bonus_from_weapon, 1)
+
+    special_modifiers = compute_effective_special_modifiers(
+        character,
+        equipped_items,
+        spirit_court_bonuses=spirit_bonuses,
+    )
 
     # DT Aggregation from Armor, Shield, Accessories, and Affixes (gear-provided)
     total_base_dt = 0
@@ -544,8 +802,14 @@ def calculate_combat_attributes(
         "innate_magic_dr": final_innate_magic_dr,
         "gear_dr": gear_dr,
         "clothing_suppressed": clothing_suppressed,
+        "str": effective_str,
         "per": effective_per,
+        "end": effective_end,
         "cha": effective_cha,
+        "int": effective_int,
+        "agi": effective_agi,
+        "luk": effective_luk,
+        "special_modifiers": special_modifiers,
         "anomalous_passives": anom_passives,
         "elemental_amp": dict(anom_passives.get("elemental_amp") or {}),
         "on_hit_debuffs": list(anom_passives.get("on_hit_debuffs") or []),

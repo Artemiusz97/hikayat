@@ -182,7 +182,30 @@ const GameView = ({
     () => partyChatMessages.length
   );
 
-  const inventory = useInventory(user);
+  const activeSessionIdRef = useRef(session?.id ?? null);
+  activeSessionIdRef.current = session?.id ?? null;
+  const handleSessionComfortPatch = useCallback(
+    (patch) => {
+      if (!patch || !setSession) return;
+      const nextComfort = patch.weather_comfort;
+      const nextConditions = patch.active_conditions;
+      if (!nextComfort && !nextConditions) return;
+      const expectedSid = activeSessionIdRef.current;
+      setSession((prev) => {
+        if (!prev || (expectedSid != null && prev.id !== expectedSid)) return prev;
+        return {
+          ...prev,
+          ...(nextComfort ? { weather_comfort: nextComfort } : {}),
+          ...(nextConditions ? { active_conditions: nextConditions } : {}),
+        };
+      });
+    },
+    [setSession]
+  );
+
+  const inventory = useInventory(user, session?.id ?? null, {
+    onSessionPatch: handleSessionComfortPatch,
+  });
   const codex = useCodex(session?.id, user, session, refreshSession);
   const phone = usePhone(session?.id, user);
   const settings = useSettings(user?.user_id);
@@ -910,7 +933,6 @@ const GameView = ({
         session,
         codex: {
           contacts: codex.contacts,
-          acquaintances: codex.acquaintances,
           lorebook: codex.lorebook,
           clues: codex.clues,
           factions: codex.factions,
@@ -921,7 +943,6 @@ const GameView = ({
     [
       session,
       codex.contacts,
-      codex.acquaintances,
       codex.lorebook,
       codex.clues,
       codex.factions,
@@ -1190,6 +1211,7 @@ const GameView = ({
         onRefreshInventory={inventory.refreshInventory}
         onRefreshCodex={codex.refreshCodex}
         onRefreshCharacter={refreshCharacter}
+        onSessionPatch={handleSessionComfortPatch}
       />
     </LazyMount>
   );
@@ -1503,7 +1525,7 @@ const GameView = ({
                       session={session}
                       collapsed={hud.outcomeCollapsed}
                       onToggleCollapse={() => toggleHudField('outcomeCollapsed')}
-                      onOpenHistory={() => ui.openHistoryAtTurn()}
+                      onOpenHistory={() => ui.openHistoryAtTurn(null, '', 'outcomes')}
                       className="max-h-full"
                     />
                   </div>
@@ -1706,7 +1728,7 @@ const GameView = ({
                         isSheet
                         onOpenHistory={() => {
                           ui.setMobileSheet(null);
-                          ui.openHistoryAtTurn();
+                          ui.openHistoryAtTurn(null, '', 'outcomes');
                         }}
                         className="flex-1"
                       />
@@ -1760,6 +1782,7 @@ const GameView = ({
         handleSessionLoaded={turnActions.handleSessionLoaded}
         handleCheckpointLoaded={handleCheckpointLoadedWithToastReset}
         refreshCharacter={refreshCharacter}
+        onSessionPatch={handleSessionComfortPatch}
         onCharacterImported={handleCharacterImported}
         onOpenOfflineReader={onOpenOfflineReader}
         tapestry={chronicleTapestry}
@@ -1768,6 +1791,7 @@ const GameView = ({
         historyTargetTurn={ui.historyTargetTurn}
         historyTargetPulse={ui.historyTargetPulse}
         historyInitialQuery={ui.historyInitialQuery}
+        historyInitialView={ui.historyInitialView}
         onConsumeHistoryTarget={ui.handleConsumeHistoryTarget}
         worldMapExpandedOpen={ui.worldMapExpandedOpen}
         setWorldMapExpandedOpen={ui.setWorldMapExpandedOpen}

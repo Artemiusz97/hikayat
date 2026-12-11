@@ -835,7 +835,8 @@ def infer_choice_action_lens(choice: dict[str, Any]) -> str:
         return "travel"
 
     if (
-        choice.get("_npc_speak_choice")
+        choice.get("_companion_speak_choice")
+        or choice.get("_npc_speak_choice")
         or choice.get("target_npc")
         or choice.get("ends_dialogue")
         or choice.get("dismisses_npc")
@@ -1396,7 +1397,7 @@ class ActionRequest(BaseModel):
     target_prop_slug: Optional[str] = None
     prop_action: Optional[str] = None
     sub_intent: Optional[str] = None
-    skip_minutes: Optional[int] = None
+    skip_minutes: Optional[int] = Field(None, ge=0, le=1440)
     sleep_mode: Optional[str] = None
     is_stealth: Optional[bool] = False
     stance: Optional[str] = None

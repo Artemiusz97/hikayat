@@ -238,13 +238,11 @@ def hydrate_folklore_villager_on_encounter(
             if not merged_rel.get("family"):
                 merged_rel["family"] = folklore_relations["family"]
             merged_bi = {**old_bi, **basic_info}
-            ghoul_met_relay = str(village_key or "").strip().lower() == "ghoul"
-            if old_bi.get("contact_added") or is_befriended or ghoul_met_relay:
+            explicit_added = bool(old_bi.get("exchanged_contact") or old_bi.get("added_via_peerpulse"))
+            if explicit_added:
                 merged_bi["contact_added"] = True
                 merged_bi["is_contact"] = True
                 merged_bi["has_contact_info"] = True
-                if is_befriended or old_bi.get("unlocked_via_friendship"):
-                    merged_bi["unlocked_via_friendship"] = True
                 merged_bi["spirit_relay_unlocked"] = True
             conn.execute(
                 """UPDATE contacts
@@ -388,14 +386,9 @@ def befriend_folklore_villager(
         score = max(int(ct.get("relationship_score") or 0), 30)
         row = conn.execute("SELECT id, basic_info_json FROM contacts WHERE id = ?", (ct["id"],)).fetchone()
         if row:
-            bi = json.loads(row["basic_info_json"] or "{}")
-            bi["contact_added"] = True
-            bi["is_contact"] = True
-            bi["unlocked_via_friendship"] = True
-            bi["spirit_relay_unlocked"] = True
             conn.execute(
-                "UPDATE contacts SET relationship_score = ?, basic_info_json = ?, updated_at = ? WHERE id = ?",
-                (score, json.dumps(bi), time.time(), row["id"]),
+                "UPDATE contacts SET relationship_score = ?, updated_at = ? WHERE id = ?",
+                (score, time.time(), row["id"]),
             )
         roster = ensure_folklore_villager_roster(session_id, persist_db=True)
         v_key_grant = ""
@@ -443,10 +436,10 @@ def hydrate_crossroads_cast_for_node(
             if existing:
                 old_bi = json.loads(existing["basic_info_json"] or "{}") if existing["basic_info_json"] else {}
                 merged_bi = {**old_bi, **bi}
-                if old_bi.get("contact_added") or is_bef:
+                if old_bi.get("exchanged_contact") or old_bi.get("added_via_peerpulse"):
                     merged_bi["contact_added"] = True
                     merged_bi["is_contact"] = True
-                    merged_bi["unlocked_via_friendship"] = True
+                    merged_bi["has_contact_info"] = True
                     merged_bi["spirit_relay_unlocked"] = True
                 conn.execute(
                     "UPDATE contacts SET npc_id = ?, basic_info_json = ?, updated_at = ? WHERE id = ?",
@@ -515,15 +508,10 @@ def befriend_crossroads_npc(
             (session_id, spec["npc_id"], str(spec["name"]).lower()),
         ).fetchone()
         if row:
-            bi = json.loads(row["basic_info_json"] or "{}") if row["basic_info_json"] else {}
-            bi["contact_added"] = True
-            bi["is_contact"] = True
-            bi["unlocked_via_friendship"] = True
-            bi["spirit_relay_unlocked"] = True
             new_score = max(30, min(100, int(row["relationship_score"] or 0) + int(affinity_delta or 0)))
             conn.execute(
-                "UPDATE contacts SET relationship_score = ?, basic_info_json = ?, updated_at = ? WHERE id = ?",
-                (new_score, json.dumps(bi), time.time(), row["id"]),
+                "UPDATE contacts SET relationship_score = ?, updated_at = ? WHERE id = ?",
+                (new_score, time.time(), row["id"]),
             )
         roster_now = ensure_spirit_crossroads_roster(session_id, persist_db=True)
         for r_ent in roster_now:

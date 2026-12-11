@@ -239,6 +239,38 @@ def evaluate_bystander_openness_flavor(
     return cues
 
 
+def _has_explicit_topic_intent(query_low: str, keywords: tuple[str, ...], *, exclusions: tuple[str, ...] = ()) -> bool:
+    if not query_low:
+        return False
+    if exclusions and any(ex in query_low for ex in exclusions):
+        return False
+    return any(
+        bool(re.search(rf"\b{re.escape(kw)}\b", query_low)) if kw.isascii() else (kw in query_low)
+        for kw in keywords
+    )
+
+
+_SCHEDULE_INQUIRY_KEYWORDS: tuple[str, ...] = (
+    "routine", "schedule", "daily life", "shift", "working hours", "free time",
+    "harmonogram", "rutyna", "rutin", "jadual", "zeitplan", "tagesablauf", "日程", "作息",
+)
+_LIKES_INQUIRY_KEYWORDS: tuple[str, ...] = (
+    "like", "likes", "favorite", "favorites", "favourite", "favourites", "enjoy",
+    "hobby", "hobbies", "interest", "interests", "passion", "fond of",
+    "lubi", "ulubion", "zainteresowania", "suka", "kegemaran", "hobi",
+    "mögen", "magst", "liebling", "hobbys", "喜欢", "爱好", "喜好",
+)
+_DISLIKES_INQUIRY_KEYWORDS: tuple[str, ...] = (
+    "dislike", "dislikes", "hate", "hates", "pet peeve", "can't stand", "bother",
+    "averse", "aversion", "annoy", "nie lubi", "nienawidzi", "benci", "tidak suka",
+    "abneigung", "hasst", "讨厌", "厌恶",
+)
+_INTIMATE_INQUIRY_EXCLUSIONS: tuple[str, ...] = (
+    "in bed", "likes oral", "likes anal", "dislikes oral", "dislikes anal",
+    "turn on", "turn-on", "turn off", "turn-off", "fetish", "kink", "sensitive spot",
+)
+
+
 def select_and_record_dialogue_discoveries(
     session_id: int,
     character_id: int,
@@ -246,18 +278,18 @@ def select_and_record_dialogue_discoveries(
     *,
     category: str,
     topic_id: str = "",
+    action_text: str = "",
     outcome_tier: str = "success",
     contact_obj: dict[str, Any] | None = None,
     scenario: str = "fantasy",
     turn_number: int = 0,
     earshot_character_ids: list[int] | None = None,
 ) -> list[dict[str, str]]:
-    """Unlocks 1 (success) or 2 (crit_success) previously unrevealed Dossier facts on relevant checks."""
+    """Unlocks observable traits on passing dialogue, and only unlocks likes/dislikes/schedule when explicitly asked."""
     tier = str(outcome_tier or "").strip().lower()
     cat = str(category or "").strip().lower()
     is_pass = tier in ("success", "crit_success", "critical_success", "partial_success", "mixed_success")
 
-    # Guarded trait slip on Friction crit_success or high-tension clash
     allows_reveal = is_pass and cat in ("get_to_know", "friendly_situational", "callbacks_history", "friction_rivalry", "flirt_chemistry")
     if not allows_reveal or not session_id:
         return []
@@ -267,23 +299,26 @@ def select_and_record_dialogue_discoveries(
     known_keys = {f"{d['fact_category']}:{str(d['fact_value']).lower()}" for d in existing}
     has_sched = any(d["fact_category"] == "schedule" for d in existing)
 
+    query_low = f"{topic_id or ''} {action_text or ''}".strip().lower()
+    asked_schedule = _has_explicit_topic_intent(query_low, _SCHEDULE_INQUIRY_KEYWORDS)
+    asked_likes = _has_explicit_topic_intent(query_low, _LIKES_INQUIRY_KEYWORDS, exclusions=_INTIMATE_INQUIRY_EXCLUSIONS)
+    asked_dislikes = _has_explicit_topic_intent(query_low, _DISLIKES_INQUIRY_KEYWORDS, exclusions=_INTIMATE_INQUIRY_EXCLUSIONS)
+
     candidates: list[dict[str, str]] = []
-    t_low = str(topic_id or "").lower()
-    if "routine" in t_low or "schedule" in t_low:
-        if not has_sched:
-            candidates.append({"fact_category": "schedule", "fact_key": "schedule:all", "fact_value": "Daily Routine"})
+    if asked_schedule and not has_sched:
+        candidates.append({"fact_category": "schedule", "fact_key": "schedule:all", "fact_value": "Daily Routine"})
+    if asked_likes:
+        for lk in canon_facts["likes"]:
+            if f"like:{lk.lower()}" not in known_keys:
+                candidates.append({"fact_category": "like", "fact_key": f"like:{lk.lower()}", "fact_value": lk})
+    if asked_dislikes:
+        for dl in canon_facts["dislikes"]:
+            if f"dislike:{dl.lower()}" not in known_keys:
+                candidates.append({"fact_category": "dislike", "fact_key": f"dislike:{dl.lower()}", "fact_value": dl})
 
     for tr in canon_facts["traits"]:
         if f"trait:{tr.lower()}" not in known_keys:
             candidates.append({"fact_category": "trait", "fact_key": f"trait:{tr.lower()}", "fact_value": tr})
-    for lk in canon_facts["likes"]:
-        if f"like:{lk.lower()}" not in known_keys:
-            candidates.append({"fact_category": "like", "fact_key": f"like:{lk.lower()}", "fact_value": lk})
-    for dl in canon_facts["dislikes"]:
-        if f"dislike:{dl.lower()}" not in known_keys:
-            candidates.append({"fact_category": "dislike", "fact_key": f"dislike:{dl.lower()}", "fact_value": dl})
-    if not has_sched:
-        candidates.append({"fact_category": "schedule", "fact_key": "schedule:all", "fact_value": "Daily Routine"})
 
     if not candidates:
         return []
@@ -306,6 +341,149 @@ def select_and_record_dialogue_discoveries(
     return chosen
 
 
+def extract_natural_dialogue_discoveries(
+    session_id: int,
+    character_id: int,
+    npc_name: str,
+    *,
+    contact_obj: dict[str, Any] | None = None,
+    narrative_text: str = "",
+    rel_update: dict[str, Any] | None = None,
+    action_text: str = "",
+    check_succeeded: bool = True,
+    scenario: str = "fantasy",
+    turn_number: int = 0,
+    earshot_character_ids: list[int] | None = None,
+) -> list[dict[str, str]]:
+    """Records canonical likes, dislikes, and intimate facts actually mentioned by an NPC in dialogue."""
+    if not session_id or not npc_name or not check_succeeded:
+        return []
+    contact = dict(contact_obj or {"name": npc_name})
+    canon_facts = resolve_canonical_npc_dossier_facts(contact, scenario=scenario)
+    app = contact.get("appearance") if isinstance(contact.get("appearance"), dict) else {}
+    prof = contact.get("intimate_profile") if isinstance(contact.get("intimate_profile"), dict) else {}
+
+    existing = db.get_contact_dossier_discoveries(session_id, int(character_id or 0), npc_name)
+    known_keys = {f"{d['fact_category']}:{str(d['fact_value']).lower()}" for d in existing}
+
+    rel = rel_update if isinstance(rel_update, dict) else {}
+
+    def _to_list(val: Any) -> list[str]:
+        if isinstance(val, (list, tuple)):
+            return [str(x).strip() for x in val if str(x or "").strip()]
+        if isinstance(val, str) and val.strip():
+            return [x.strip() for x in val.split(",") if x.strip()]
+        return []
+
+    disc_likes_in = {x.lower() for x in _to_list(rel.get("disclosed_likes"))}
+    disc_dislikes_in = {x.lower() for x in _to_list(rel.get("disclosed_dislikes"))}
+    disc_intimate_in = {x.lower() for x in _to_list(rel.get("disclosed_intimate_facts"))}
+
+    prose_str = str(narrative_text or "").strip()
+    quoted_segments = re.findall(r'["“\']([^"”\']{3,})["”\']', prose_str)
+    speech_low = (" ".join(quoted_segments) if quoted_segments else "").lower()
+    prose_low = prose_str.lower()
+    act_low = str(action_text or "").lower()
+
+    _STOP = {"likes", "dislikes", "prefers", "loves", "enjoys", "hates", "avoids", "with", "that", "this", "very", "much", "into"}
+
+    def _core(raw: str) -> str:
+        s = re.sub(r"\([^)]*\)", "", str(raw or "")).strip()
+        s = re.sub(r"^(likes|dislikes|prefers|loves|enjoys|hates|fears|avoids)\s+", "", s, flags=re.IGNORECASE).strip()
+        return s
+
+    def _matches_claim(core: str, raw: str, llm_claims: set[str]) -> bool:
+        c_low = core.lower()
+        r_low = raw.lower()
+        if len(c_low) < 4:
+            return False
+        matched_llm = any(cl == r_low or cl == c_low or (len(cl) >= 4 and (cl in c_low or c_low in cl)) for cl in llm_claims)
+        if matched_llm:
+            if not prose_low or len(prose_low) < 20:
+                return True
+            sig_toks = [t for t in re.findall(r"[a-z0-9]{4,}", c_low) if t not in _STOP]
+            if not sig_toks:
+                return c_low in prose_low or c_low in act_low
+            return any(t in prose_low or t in act_low for t in sig_toks)
+        if speech_low and re.search(rf"\b{re.escape(c_low)}\b", speech_low):
+            return True
+        return False
+
+    matched: list[dict[str, str]] = []
+
+    for lk in canon_facts["likes"]:
+        core = _core(lk)
+        fk = f"like:{lk.lower()}"
+        if fk not in known_keys and _matches_claim(core, lk, disc_likes_in):
+            matched.append({"fact_category": "like", "fact_key": fk, "fact_value": lk})
+
+    for dl in canon_facts["dislikes"]:
+        core = _core(dl)
+        fk = f"dislike:{dl.lower()}"
+        if fk not in known_keys and _matches_claim(core, dl, disc_dislikes_in):
+            matched.append({"fact_category": "dislike", "fact_key": fk, "fact_value": dl})
+
+    from content.scenario_data import is_nsfw_scenario as _is_nsfw_nat
+    if _is_nsfw_nat(scenario):
+        def _app_val(key: str) -> Any:
+            return app.get(key) or prof.get(key) or contact.get(key)
+
+        _int_sources: list[tuple[str, Any]] = [
+            ("sensitive_spot", _app_val("sensitive_spots") or _app_val("erogenous_zones")),
+            ("desire", _app_val("desires_and_kinks") or _app_val("turn_ons")),
+            ("kink", _app_val("fetishes")),
+            ("turn_off", _app_val("turn_offs")),
+            ("act_pref", _app_val("act_likes")),
+            ("act_pref", _app_val("act_dislikes")),
+        ]
+        for cat_i, raw_field in _int_sources:
+            items_i = [x.strip() for x in raw_field] if isinstance(raw_field, list) else [x.strip() for x in str(raw_field or "").split(",") if x.strip()]
+            for raw_it in items_i:
+                core_i = _core(raw_it)
+                if not core_i or core_i.lower() in ("none", "unknown", "none (vanilla)"):
+                    continue
+                fk_i = f"{cat_i}:{core_i.lower()}"
+                if fk_i not in known_keys and _matches_claim(core_i, raw_it, disc_intimate_in):
+                    matched.append({"fact_category": cat_i, "fact_key": fk_i, "fact_value": core_i})
+
+        raw_op = str(_app_val("erotic_openness") or _app_val("openness") or "").strip()
+        if raw_op:
+            from mechanics.intimacy import get_erotic_openness_label, normalize_openness_tier
+            op_tier = normalize_openness_tier(raw_op)
+            op_disp = get_erotic_openness_label(op_tier).split("(")[0].strip()
+            fk_op = f"openness:{op_tier}"
+            if f"openness:{op_disp.lower()}" not in known_keys and any(
+                any(tok in cl for tok in ("openness", op_tier, "prude", "modest", "reserved", "bold", "shameless"))
+                for cl in disc_intimate_in
+            ):
+                matched.append({"fact_category": "openness", "fact_key": fk_op, "fact_value": op_disp})
+
+    if not matched:
+        return []
+
+    deduped: list[dict[str, str]] = []
+    seen_k: set[str] = set()
+    for item in matched:
+        if item["fact_key"] not in seen_k:
+            seen_k.add(item["fact_key"])
+            deduped.append(item)
+
+    char_targets = list(earshot_character_ids) if earshot_character_ids else [int(character_id or 0)]
+    if int(character_id or 0) not in char_targets:
+        char_targets.insert(0, int(character_id or 0))
+
+    db.record_contact_dossier_discoveries(
+        session_id,
+        npc_name,
+        deduped,
+        character_ids=char_targets,
+        discovered_turn=turn_number,
+        primary_character_id=int(character_id or 0),
+        discovery_source="dialogue_mention",
+    )
+    return deduped
+
+
 def evaluate_social_turn_consequences(
     session_id: int,
     character_id: int,
@@ -314,6 +492,7 @@ def evaluate_social_turn_consequences(
     stat: str = "CHA",
     category: str = "friendly_situational",
     topic_id: str = "",
+    action_text: str = "",
     outcome_tier: str = "success",
     base_affinity_delta: int = 0,
     is_cruel: bool = False,
@@ -418,13 +597,14 @@ def evaluate_social_turn_consequences(
         present_bystanders=present_bystanders,
     )
 
-    # 6. Unlock Dossier facts on passing check
+    # 6. Unlock Dossier facts on passing check (only traits unless player explicitly asked topic)
     discoveries = select_and_record_dialogue_discoveries(
         session_id=session_id,
         character_id=character_id,
         npc_name=npc_name,
         category=cat,
         topic_id=topic_id,
+        action_text=action_text,
         outcome_tier=tier,
         contact_obj=contact_obj,
         scenario=scenario,
@@ -528,24 +708,16 @@ def is_contact_exempt_from_fog_of_war(
         or basic.get("is_household_member")
         or any(k in rel_role for k in ("sister", "brother", "mother", "father", "sibling", "parent", "cousin", "spouse", "wife", "husband"))
     )
-    is_comp = bool((party_npc_keys and nid in party_npc_keys) or basic.get("is_starting_companion") or c.get("is_party_member"))
-    is_rom = bool(
-        (romantic_npc_keys and nid in romantic_npc_keys)
-        or (track == "romantic" and score >= 180)
-        or any(k in rel_role for k in ("girlfriend", "boyfriend", "lover", "fiance", "fiancee", "wife", "husband", "spouse"))
-    )
 
-    if session_id and nid and not (is_kin or is_comp or is_rom):
+    if session_id and nid and not is_kin:
         try:
             ex_sets = db.get_player_fow_exemption_sets(int(session_id))
-            is_comp = is_comp or (nid in ex_sets.get("party_npc_keys", set()))
             is_kin = is_kin or (nid in ex_sets.get("kin_npc_keys", set()))
-            is_rom = is_rom or (nid in ex_sets.get("romantic_npc_keys", set()))
         except Exception:
             pass
 
-    has_intimate_encounter = bool(c.get("gameplay_intimate_events")) or bool((c.get("appearance") or {}).get("had_first_time_with_player"))
-    return (is_kin or is_comp or is_rom), (is_rom or has_intimate_encounter)
+    # Only starting household/kin keep basic profile visible; intimate prefs require natural mention/inquiry/action
+    return bool(is_kin), False
 
 
 INTIMATE_DISCOVERY_CATEGORIES: tuple[str, ...] = (
@@ -613,6 +785,23 @@ def build_intimate_discovery_pills(
     return [locales.format_feedback_pill("intimate_insights_bundle", detail, lang=eff_lang)]
 
 
+def extract_discovered_body_prefs(disc_rows: list[dict[str, Any]] | None) -> set[str]:
+    """Extract normalized canonical keys and display values for discovered `body_pref` records."""
+    found: set[str] = set()
+    for d in (disc_rows or ()):
+        if not isinstance(d, dict) or str(d.get("fact_category") or "").strip().lower() != "body_pref":
+            continue
+        fval = str(d.get("fact_value") or "").strip().lower()
+        if fval:
+            found.add(fval)
+        fkey = str(d.get("fact_key") or "").strip().lower()
+        if fkey.startswith("body_pref:") and ":" in fkey:
+            suffix = fkey.split(":", 1)[1].strip()
+            if suffix:
+                found.add(suffix)
+    return found
+
+
 def apply_fog_of_war_to_enriched_contact(
     enriched_contact: dict[str, Any],
     *,
@@ -629,6 +818,8 @@ def apply_fog_of_war_to_enriched_contact(
     c = dict(enriched_contact or {})
     if c.get("debug_revealed"):
         return c
+    # Never expose unmasked debug_profile over HTTP when debug mode is disabled
+    c.pop("debug_profile", None)
 
     sid = int(session_id or c.get("session_id") or 0)
     cid = int(character_id or c.get("character_id") or 0)
@@ -656,11 +847,7 @@ def apply_fog_of_war_to_enriched_contact(
     known_traits = {str(d["fact_value"]).strip().lower() for d in disc_rows if d.get("fact_category") == "trait"}
     known_likes = {str(d["fact_value"]).strip().lower() for d in disc_rows if d.get("fact_category") == "like"}
     known_dislikes = {str(d["fact_value"]).strip().lower() for d in disc_rows if d.get("fact_category") == "dislike"}
-    discovered_body_prefs = {
-        str(d.get("fact_value") or "").strip().lower()
-        for d in disc_rows
-        if d.get("fact_category") == "body_pref" and str(d.get("fact_value") or "").strip()
-    }
+    discovered_body_prefs = extract_discovered_body_prefs(disc_rows)
     discovered_intimate: dict[str, set[str]] = {cat: set() for cat in INTIMATE_DISCOVERY_CATEGORIES}
     for _dr in disc_rows:
         if not isinstance(_dr, dict):
@@ -696,17 +883,28 @@ def apply_fog_of_war_to_enriched_contact(
     if _is_child_fow_contact(c, scen_key=str(c.get("scenario") or "")):
         _is_nsfw_fow = False
     c["is_nsfw"] = bool(_is_nsfw_fow)
+    _rf_pre_fow = c.get("revealed_flags") if isinstance(c.get("revealed_flags"), dict) else {}
+    _app_pre_fow = c.get("appearance") if isinstance(c.get("appearance"), dict) else {}
     openness_unlocked = bool(
         _is_nsfw_fow
         and (
             intimate_known
             or ("openness" in wildcards)
             or bool(discovered_intimate.get("openness"))
-            or int(c.get("info_level") or 0) >= 2
+            or bool(_rf_pre_fow.get("openness_revealed"))
+            or bool(c.get("openness_revealed"))
+            or bool(_app_pre_fow.get("openness_revealed"))
         )
     )
     from mechanics.intimacy.constants import HEIGHT_PREFERENCE_KEYS
-    height_pref_unlocked = bool(intimate_known or exempt_basic or int(c.get("info_level") or 0) >= 2)
+    height_pref_unlocked = bool(
+        intimate_known
+        or ("body_pref" in wildcards)
+        or bool(discovered_body_prefs)
+        or bool(_rf_pre_fow.get("body_preferences_revealed"))
+        or bool(c.get("body_preferences_revealed"))
+        or bool(_app_pre_fow.get("body_preferences_revealed"))
+    )
 
     slot_mask = locales.get_masked_placeholder("slot", lang=lang)
     sched_mask = locales.get_masked_placeholder("schedule", lang=lang)
@@ -1325,6 +1523,7 @@ def apply_v50_social_turn_for_npc(
             stat=act_stat if act_stat not in ("NONE", "FREE", "ITEM") else "CHA",
             category=cat,
             topic_id=topic_id,
+            action_text=str((action or {}).get("label") or ""),
             outcome_tier=tier,
             base_affinity_delta=final_delta,
             is_cruel=bool((action or {}).get("is_cruel")),

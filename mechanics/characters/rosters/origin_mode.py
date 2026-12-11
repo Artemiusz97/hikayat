@@ -17,6 +17,7 @@ import db
 from content import scenario_data
 
 from .roster_tags import (
+    AGE_GROUP_CHILD,
     AGE_GROUP_LABELS,
     AGE_GROUP_TEEN,
     AGE_GROUP_YOUNG_ADULT,
@@ -134,6 +135,34 @@ def _parse_appearance_dict(char_dict: Mapping[str, Any]) -> dict[str, Any]:
         except (TypeError, ValueError, json.JSONDecodeError):
             return {}
     return {}
+
+
+def is_child_player_profile(
+    session: Mapping[str, Any] | int | None = None,
+    char: Mapping[str, Any] | None = None,
+) -> bool:
+    """Return True strictly when raw session/character age metadata specifies 'child'."""
+    char_dict = dict(char) if isinstance(char, Mapping) else {}
+    sess_dict = dict(session) if isinstance(session, Mapping) else {}
+    app_dict = _parse_appearance_dict(char_dict)
+    if not app_dict and isinstance(char_dict.get("appearance_json"), str) and char_dict["appearance_json"].strip():
+        try:
+            parsed = json.loads(char_dict["appearance_json"])
+            if isinstance(parsed, Mapping):
+                app_dict = dict(parsed)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            app_dict = {}
+
+    for raw_val in (
+        char_dict.get("age_group"),
+        app_dict.get("age_group"),
+        sess_dict.get("player_age_group"),
+        sess_dict.get("age_group"),
+    ):
+        text = str(raw_val or "").strip()
+        if text:
+            return normalize_age_group(text) == AGE_GROUP_CHILD
+    return False
 
 
 def _resolve_player_adult_age_group(

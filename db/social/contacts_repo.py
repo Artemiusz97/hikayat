@@ -119,6 +119,11 @@ def _apply_child_contact_read_guard(d: dict[str, Any], scen_key: str) -> None:
         app.pop("shared_romantic_milestones", None)
         app.pop("openness", None)
 
+def _escape_sql_like(val: str) -> str:
+    """Escapes SQLite LIKE metacharacters (`\\`, `%`, `_`) for literal prefix matching."""
+    return val.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 0,
                    basic_info: dict = None, delta_score: int = 0, track: str = None,
                    new_traits: list = None, new_preferences: list = None, race: str = "", gender: str = "", appearance: dict = None,
@@ -242,29 +247,60 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
             basic_info["description"] = persona.sanitize_npc_description(basic_info["description"], appearance if isinstance(appearance, dict) else None)
 
     with get_conn() as conn:
+        _fuzzy_matched = False
+        _esc_nid = _escape_sql_like(npc_id)
+        _esc_name = _escape_sql_like(name.lower())
         if character_id:
             existing = conn.execute(
                 "SELECT * FROM contacts WHERE session_id=? AND (character_id=? OR character_id=0) AND (npc_id=? OR lower(name)=?)",
                 (session_id, character_id, npc_id, name.lower())).fetchone()
             if not existing:
+                _fuzzy_matched = True
                 existing = conn.execute(
                     """SELECT * FROM contacts WHERE session_id=? AND (character_id=? OR character_id=0)
-                       AND (npc_id LIKE ? OR lower(name) LIKE ? OR ? LIKE (lower(name) || '%'))
+                       AND (npc_id LIKE ? ESCAPE '\\' OR lower(name) LIKE ? ESCAPE '\\' OR ? LIKE (lower(name) || ' %'))
                        ORDER BY id ASC LIMIT 1""",
-                    (session_id, character_id, f"{npc_id}_%", f"{name.lower()} %", name.lower())).fetchone()
+                    (session_id, character_id, f"{_esc_nid}\\_%", f"{_esc_name} %", name.lower())).fetchone()
         else:
             existing = conn.execute(
                 "SELECT * FROM contacts WHERE session_id=? AND (npc_id=? OR lower(name)=?)",
                 (session_id, npc_id, name.lower())).fetchone()
             if not existing:
+                _fuzzy_matched = True
                 existing = conn.execute(
                     """SELECT * FROM contacts WHERE session_id=?
-                       AND (npc_id LIKE ? OR lower(name) LIKE ? OR ? LIKE (lower(name) || '%'))
+                       AND (npc_id LIKE ? ESCAPE '\\' OR lower(name) LIKE ? ESCAPE '\\' OR ? LIKE (lower(name) || ' %'))
                        ORDER BY id ASC LIMIT 1""",
-                    (session_id, f"{npc_id}_%", f"{name.lower()} %", name.lower())).fetchone()
+                    (session_id, f"{_esc_nid}\\_%", f"{_esc_name} %", name.lower())).fetchone()
+
+        if existing and _fuzzy_matched:
+            _in_g_chk = str(gender or "").strip().lower()
+            _ex_g_chk = str(dict(existing).get("gender") or "").strip().lower()
+            if (
+                _in_g_chk in ("female", "male")
+                and _ex_g_chk in ("female", "male")
+                and _in_g_chk != _ex_g_chk
+            ):
+                existing = None
 
         if existing:
-            final_name = existing["name"] if (len(existing["name"].split()) > len(name.split()) and name.lower() in existing["name"].lower()) else name
+            _ex_name_str = str(existing["name"] or "")
+            _ex_low = _ex_name_str.strip().lower()
+            _in_low = name.strip().lower()
+            if _ex_low == _in_low:
+                final_name = _ex_name_str
+            elif (
+                len(_ex_low.split()) > len(_in_low.split())
+                and (_ex_low.startswith(f"{_in_low} ") or _ex_low.endswith(f" {_in_low}"))
+            ):
+                final_name = _ex_name_str
+            elif len(_ex_low.split()) >= 2 and not (
+                _in_low.startswith(f"{_ex_low} ") or _in_low.endswith(f" {_ex_low}")
+            ):
+                # Never overwrite an established multi-word contact name via fuzzy collision
+                final_name = _ex_name_str
+            else:
+                final_name = name
             final_npc_id = existing["npc_id"]
             existing_dict = dict(existing)
             existing_gender = existing_dict.get("gender")
@@ -276,8 +312,6 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
 
             raw_cur_info = json.loads(existing["basic_info_json"] or "{}")
             cur_info = _merge_basic_info_safely(raw_cur_info, basic_info)
-            if current_score >= 100:
-                cur_info["unlocked_via_friendship"] = True
             if race and not _is_empty_info_val(race):
                 cur_info["race"] = race
             cur_info = _enrich_contact_basic_info(
@@ -580,6 +614,14 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                 )
                 if has_non_baseline and not existing_evs and not cur_prof.get("had_first_time_with_player"):
                     from mechanics.intimacy.generation import generate_past_intimate_history, persist_generated_past_history
+                    try:
+                        _ex_rels = json.loads(existing_dict.get("relations_json") or "{}")
+                        if not isinstance(_ex_rels, dict):
+                            _ex_rels = {}
+                    except (ValueError, TypeError):
+                        _ex_rels = {}
+                    _ex_rom = (_ex_rels.get("romance") or {}) if isinstance(_ex_rels, dict) else {}
+                    _has_ep = bool(cur_track == "romantic" or _ex_rom.get("current_partner"))
                     h_seed = int(hashlib.md5(f"{final_name}_{cur_race or 'human'}_{session_id}".encode("utf-8")).hexdigest(), 16)
                     past_hist = generate_past_intimate_history(
                         hash_val=h_seed,
@@ -591,6 +633,7 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                         oral=cur_prof["tracks"].get("oral", "inexperienced"),
                         manual=cur_prof["tracks"].get("manual", "inexperienced"),
                         anal=cur_prof["tracks"].get("anal", "inexperienced"),
+                        has_existing_partner=_has_ep,
                     )
                     if past_hist:
                         persist_generated_past_history(
@@ -714,8 +757,6 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
             final_npc_id = str(npc_id or name.lower().replace(" ", "_")).strip()
             initial_score = relationships.clamp_score(delta_score)
             info = _merge_basic_info_safely({}, basic_info)
-            if initial_score >= 100:
-                info["unlocked_via_friendship"] = True
             if race and not _is_empty_info_val(race):
                 info["race"] = race
             info = _enrich_contact_basic_info(
@@ -952,6 +993,7 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                         oral=prof_dict["tracks"].get("oral", "inexperienced"),
                         manual=prof_dict["tracks"].get("manual", "inexperienced"),
                         anal=prof_dict["tracks"].get("anal", "inexperienced"),
+                        has_existing_partner=(cur_track == "romantic"),
                     )
                     if past_hist:
                         persist_generated_past_history(
@@ -1749,6 +1791,7 @@ def get_contacts(session_id: int, character_id: int = 0, resolve_relations: bool
                 except Exception:
                     pass
         for d in contacts:
+            _hh_family_pres = None
             if d.get("household_id"):
                 import mechanics.characters.genealogy as genealogy
                 hh_id_int = int(d["household_id"])
@@ -1763,20 +1806,25 @@ def get_contacts(session_id: int, character_id: int = 0, resolve_relations: bool
                     )
                     if not isinstance(d.get("relations"), dict):
                         d["relations"] = {}
-                    d["relations"]["family"] = genealogy.build_family_tree_from_household(
+                    _hh_family_pres = genealogy.build_family_tree_from_household(
                         hydrated_hh,
                         d.get("name", ""),
                         scenario=scen_key,
                         member_role=d.get("household_role"),
                     )
+                    d["relations"]["family"] = _hh_family_pres
                     _apply_contact_household_residence(session_id, d, hh, scen_key)
                     d["household_id"] = hh["id"]
-            elif (not d.get("relations") or not d["relations"].get("family")) and not is_in_readonly_uow():
+            if (not d.get("relations") or not d["relations"].get("family") or not d["relations"].get("romance")) and not is_in_readonly_uow():
                 resolving_set = _get_resolving_contacts_set()
                 resolving_set.add(session_id)
                 try:
                     import mechanics.characters.genealogy as genealogy
-                    d["relations"] = genealogy.ensure_contact_relations(d, session_id=session_id, scenario=scen_key)
+                    ensured_rels = genealogy.ensure_contact_relations(d, session_id=session_id, scenario=scen_key)
+                    if isinstance(ensured_rels, dict):
+                        if _hh_family_pres is not None:
+                            ensured_rels["family"] = _hh_family_pres
+                        d["relations"] = ensured_rels
                     if session_id and d.get("id") and not is_in_readonly_uow():
                         try:
                             with get_conn() as conn:
@@ -1815,24 +1863,6 @@ def update_contact_score(session_id: int, npc_id: str, new_score: int, character
     npc_raw_name = str(npc_id or "").strip().lower()
     character_id = int(character_id or 0)
     with get_conn() as conn:
-        if clamped_score >= 100:
-            rows_to_stamp = conn.execute(
-                """SELECT id, basic_info_json FROM contacts
-                   WHERE session_id=? AND (? = 0 OR character_id=? OR character_id=0)
-                   AND (npc_id=? OR lower(npc_id)=? OR lower(name)=? OR lower(name)=?)""",
-                (session_id, character_id, character_id, npc_clean_id, npc_raw_name, npc_raw_name, npc_clean_id),
-            ).fetchall()
-            for r_st in rows_to_stamp:
-                try:
-                    b_st = json.loads(r_st["basic_info_json"] or "{}")
-                except Exception:
-                    b_st = {}
-                if isinstance(b_st, dict) and not b_st.get("unlocked_via_friendship"):
-                    b_st["unlocked_via_friendship"] = True
-                    conn.execute(
-                        "UPDATE contacts SET basic_info_json=? WHERE id=?",
-                        (json.dumps(b_st), r_st["id"]),
-                    )
         conn.execute(
             """UPDATE contacts SET relationship_score=?, updated_at=?
                WHERE session_id=? AND (? = 0 OR character_id=? OR character_id=0)
@@ -2085,21 +2115,11 @@ def _contact_matches_like_fallback(
     c_nm = str(c_item.get("name") or "").lower()
     if "%" in c_nm or "_" in c_nm:
         return None
-    if "_" in clean_id:
-        if len(c_nid) > len(clean_id) and all(a == "_" or a == b for a, b in zip(clean_id, c_nid)):
-            return True
-    elif len(c_nid) > len(clean_id) and c_nid.startswith(clean_id):
+    if clean_id and c_nid.startswith(f"{clean_id}_"):
         return True
-    if "_" in clean_name:
-        if (
-            len(c_nm) > len(clean_name)
-            and c_nm[len(clean_name)] == " "
-            and all(a == "_" or a == b for a, b in zip(clean_name, c_nm))
-        ):
-            return True
-    elif c_nm.startswith(f"{clean_name} "):
+    if clean_name and c_nm.startswith(f"{clean_name} "):
         return True
-    if c_nm and clean_name.startswith(c_nm):
+    if c_nm and clean_name.startswith(f"{c_nm} "):
         return True
     return False
 
@@ -2175,6 +2195,8 @@ def get_contact(session_id: int, npc_id: str, character_id: int = 0) -> dict | N
                 ):
                     return uow_fast_copy(matched_cl)
     with get_conn() as conn:
+        _esc_cid = _escape_sql_like(clean_id)
+        _esc_cname = _escape_sql_like(clean_name)
         if character_id:
             r = conn.execute(
                 "SELECT * FROM contacts WHERE session_id=? AND (character_id=? OR character_id=0) AND (npc_id=? OR lower(name)=?) ORDER BY id DESC",
@@ -2182,9 +2204,9 @@ def get_contact(session_id: int, npc_id: str, character_id: int = 0) -> dict | N
             if not r:
                 r = conn.execute(
                     """SELECT * FROM contacts WHERE session_id=? AND (character_id=? OR character_id=0)
-                       AND (npc_id LIKE ? OR lower(name) LIKE ? OR ? LIKE (lower(name) || '%'))
+                       AND (npc_id LIKE ? ESCAPE '\\' OR lower(name) LIKE ? ESCAPE '\\' OR ? LIKE (lower(name) || ' %'))
                        ORDER BY id DESC LIMIT 1""",
-                    (session_id, character_id, f"{clean_id}_%", f"{clean_name} %", clean_name)).fetchone()
+                    (session_id, character_id, f"{_esc_cid}\\_%", f"{_esc_cname} %", clean_name)).fetchone()
         else:
             r = conn.execute(
                 "SELECT * FROM contacts WHERE session_id=? AND (npc_id=? OR lower(name)=?) ORDER BY id DESC",
@@ -2192,9 +2214,9 @@ def get_contact(session_id: int, npc_id: str, character_id: int = 0) -> dict | N
             if not r:
                 r = conn.execute(
                     """SELECT * FROM contacts WHERE session_id=?
-                       AND (npc_id LIKE ? OR lower(name) LIKE ? OR ? LIKE (lower(name) || '%'))
+                       AND (npc_id LIKE ? ESCAPE '\\' OR lower(name) LIKE ? ESCAPE '\\' OR ? LIKE (lower(name) || ' %'))
                        ORDER BY id DESC LIMIT 1""",
-                    (session_id, f"{clean_id}_%", f"{clean_name} %", clean_name)).fetchone()
+                    (session_id, f"{_esc_cid}\\_%", f"{_esc_cname} %", clean_name)).fetchone()
     if not r:
         if session_id and clean_id:
             uow_cache_set(cache_key, None)

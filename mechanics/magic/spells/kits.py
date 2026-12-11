@@ -246,7 +246,7 @@ def calculate_spell_damage(
     if spell.get("duplicate_empowered"):
         power_mult *= 1.20
     damage_type = spell.get("damage_type", "magical")
-    raw_damage = max(1.0, float(caster_matk) * power_mult * affinity_multiplier)
+    raw_damage = max(1.0, float(caster_matk) * power_mult * affinity_multiplier * 0.75)
 
     # Check taxonomy immunities, resistances, and weaknesses
     if defender_attrs:

@@ -131,11 +131,14 @@ def is_contact_eligible(
                 if scenario_data.is_anomalous_incursions_scenario(eff_scen):
                     from mechanics.world.events.anomalous import (
                         is_anomalous_scene_entity,
+                        is_quest_or_disguised_anomaly_name,
                         _resolve_active_non_hostile_anomaly_context,
                     )
-                    if is_anomalous_scene_entity(name, session=sess_chk):
+                    if is_anomalous_scene_entity(raw_entity_dict or name, session=sess_chk):
                         return False
                     if not skip_session_lookup and session_id:
+                        if is_quest_or_disguised_anomaly_name(int(session_id), str(name), session=sess_chk):
+                            return False
                         if _resolve_active_non_hostile_anomaly_context(int(session_id), session=sess_chk, entity_name=str(name)):
                             return False
         except Exception:
@@ -1406,6 +1409,20 @@ def should_promote_roster_npc_to_contact(
     if npc_dict and _is_non_personal_contact_entity(npc_dict, b_info):
         return (False, "")
 
+    eff_scen = str(scenario or npc_dict.get("scenario") or b_info.get("scenario") or "fantasy")
+    eff_sess = int(session_id if session_id is not None else (npc_dict.get("session_id") or 0))
+    if npc_dict:
+        from content import scenario_data
+        if scenario_data.is_anomalous_incursions_scenario(eff_scen):
+            from mechanics.world.events.anomalous import (
+                is_anomalous_scene_entity,
+                is_quest_or_disguised_anomaly_name,
+            )
+            if is_anomalous_scene_entity(npc_dict):
+                return (False, "")
+            if eff_sess > 0 and is_quest_or_disguised_anomaly_name(eff_sess, str(npc_dict.get("name") or "")):
+                return (False, "")
+
     eff_family = bool(
         is_family
         or _is_promoted_family_or_cohabitant(npc_dict, b_info)
@@ -1415,8 +1432,6 @@ def should_promote_roster_npc_to_contact(
     if eff_family:
         return (True, "family")
 
-    eff_scen = str(scenario or npc_dict.get("scenario") or b_info.get("scenario") or "fantasy")
-    eff_sess = int(session_id if session_id is not None else (npc_dict.get("session_id") or 0))
     if not is_contact_eligible(
         npc_dict if npc_dict.get("name") else str(npc_dict.get("name") or ""),
         role=str(npc_dict.get("role") or b_info.get("role") or ""),
@@ -1480,65 +1495,27 @@ def is_unlocked_contact(
     Determines whether a contact record is eligible to be displayed in the player's
     personal Contacts List (Sidebar Contacts tab and World Codex Contacts).
 
-    Visible when:
-      1. Player succeeded in-person phone exchange (`exchanged_contact: True`), PeerPulse (`added_via_peerpulse: True`),
-         or reached Friend tier (`relationship_score >= 100` / `unlocked_via_friendship: True`), OR
-      2. NPC passed the 3-step promotion threshold (`promoted_from_roster_turn is not None`) and is contact-eligible
-         or promoted family.
-    Legacy unpromoted rows (`promoted_from_roster_turn is None`) with < 100 affinity and no exchange/PeerPulse
-    flags keep the legacy contract unless `contact_added` / `is_contact` was explicitly granted on non-special-agents.
+    Visible only when:
+      1. `include_party=True` opt-in for internal resolvers (`archive_search`, etc.), OR
+      2. Starting household immediate family / household cohabitant (`_is_promoted_family_or_cohabitant`), OR
+      3. Player explicitly exchanged contact info or connected via PeerPulse (`exchanged_contact` / `added_via_peerpulse`).
     """
     if not contact or not isinstance(contact, dict):
         return False
     b_info = _parse_contact_basic_info(contact)
     if _is_non_personal_contact_entity(contact, b_info):
         return False
-    if include_party and party_names:
-        c_nm = str(contact.get("name") or "").strip().lower()
-        if c_nm in {str(p).strip().lower() for p in party_names}:
-            return True
-    score = int(contact.get("relationship_score", 0) or 0)
-    if (
-        score >= 100
-        or b_info.get("exchanged_contact")
-        or b_info.get("added_via_peerpulse")
-        or b_info.get("unlocked_via_friendship")
-        or b_info.get("spirit_relay_unlocked")
-    ):
-        return True
     if b_info.get("offscreen_ripple_only") and not b_info.get("met_in_person"):
         return False
     if is_unmet_preseeded_special_agent(contact, met_in_story_names=met_in_story_names, party_names=party_names):
         return False
-
-    promoted_turn = contact.get("promoted_from_roster_turn")
-    if promoted_turn is None:
-        promoted_turn = b_info.get("promoted_from_roster_turn")
-    if promoted_turn is not None:
-        if _is_promoted_family_or_cohabitant(contact, b_info):
+    if include_party and party_names:
+        c_nm = str(contact.get("name") or "").strip().lower()
+        if c_nm in {str(p).strip().lower() for p in party_names}:
             return True
-        scen_val = str(contact.get("scenario") or b_info.get("scenario") or "fantasy")
-        sess_val = int(contact.get("session_id") or 0)
-        return bool(
-            is_contact_eligible(
-                contact,
-                scenario=scen_val,
-                session_id=(0 if skip_session_lookup else sess_val),
-                preloaded_session=preloaded_session,
-                skip_session_lookup=skip_session_lookup,
-            )
-        )
-
-    is_special_agent = bool(
-        b_info.get("is_special_agent")
-        or contact.get("is_special_agent")
-        or b_info.get("anomalous_npc_tag") == "special_agent"
-    )
-    if is_special_agent:
-        # Pre-seeded Special Agents at < 100 affinity require explicit provenance (1-3 above),
-        # never bare legacy contact_added: True.
-        return False
-    if b_info.get("contact_added") or b_info.get("is_contact") or contact.get("contact_added"):
+    if _is_promoted_family_or_cohabitant(contact, b_info):
+        return True
+    if b_info.get("exchanged_contact") or b_info.get("added_via_peerpulse"):
         return True
     return False
 
@@ -1552,9 +1529,9 @@ def can_player_dm_contact(
     skip_session_lookup: bool = False,
 ) -> bool:
     """
-    Step 3 Messaging Gate: determines whether the player has unlocked two-way phone/DM
-    messaging with an NPC (`has_contact_info=True`, contact exchange, PeerPulse connection,
-    Friend >= 100, active party companion, or verified immediate family / household cohabitant).
+    Step 3 Messaging Gate: determines whether the player has unlocked two-way remote
+    messaging with an NPC (`exchanged_contact`, PeerPulse connection, or verified
+    immediate family / household cohabitant).
     Requires an eligible, non-deceased, non-dispatch, non-blocked contact.
     """
     if not contact or not isinstance(contact, dict):
@@ -1568,11 +1545,9 @@ def can_player_dm_contact(
         return False
 
     is_family = _is_promoted_family_or_cohabitant(contact, b_info)
-    c_nm = str(contact.get("name") or "").strip().lower()
-    in_party = bool(party_names and c_nm and c_nm in {str(p).strip().lower() for p in party_names})
     eff_scen = str(scenario or contact.get("scenario") or b_info.get("scenario") or "fantasy")
     sess_val = int(contact.get("session_id") or 0)
-    if not is_family and not in_party:
+    if not is_family:
         if not is_contact_eligible(
             contact,
             scenario=eff_scen,
@@ -1582,46 +1557,16 @@ def can_player_dm_contact(
         ):
             return False
 
-    score = int(contact.get("relationship_score", 0) or 0)
-    if "has_contact_info" in contact:
-        raw_hci = contact.get("has_contact_info")
-    else:
-        raw_hci = b_info.get("has_contact_info")
-
     if (
-        raw_hci is True
+        is_family
         or bool(b_info.get("exchanged_contact"))
         or bool(b_info.get("added_via_peerpulse"))
-        or bool(b_info.get("unlocked_via_friendship"))
-        or bool(b_info.get("spirit_relay_unlocked"))
-        or score >= 100
-        or in_party
-        or is_family
     ):
         if b_info.get("offscreen_ripple_only") and not b_info.get("met_in_person"):
             return False
         return True
 
-    promoted_turn = contact.get("promoted_from_roster_turn")
-    if promoted_turn is None:
-        promoted_turn = b_info.get("promoted_from_roster_turn")
-    if promoted_turn is not None:
-        # Step 2 promoted NPC (e.g. affinity >= 15, <= -10, or quest_link) still requires
-        # contact exchange, PeerPulse acceptance, or Friend >= 100 before DMing.
-        return False
-
-    if raw_hci is False:
-        return False
-
-    return bool(
-        is_unlocked_contact(
-            contact,
-            party_names,
-            include_party=bool(party_names),
-            preloaded_session=preloaded_session,
-            skip_session_lookup=skip_session_lookup,
-        )
-    )
+    return False
 
 
 def is_npc_discovered_by_player(
@@ -2028,8 +1973,12 @@ def enrich_contact_dossier(
     else:
         info_level = get_unlocked_info_level(score)
 
-    c_gender = infer_contact_gender(c) or str(c.get("gender") or (c.get("basic_info") or {}).get("gender") or "female")
     c_basic = c.get("basic_info") or {}
+    _stored_g = str(c.get("gender") or c_basic.get("gender") or "").strip().lower()
+    if _stored_g and _stored_g not in ("unknown", "none", "n/a", "null", ""):
+        c_gender = _stored_g
+    else:
+        c_gender = infer_contact_gender(c) or "female"
     c_race = str(c.get("race") or c_basic.get("race") or (c.get("appearance") or {}).get("race") or "")
     c_desc = c_basic.get("description", "")
     if isinstance(c_desc, dict):
@@ -2094,7 +2043,36 @@ def enrich_contact_dossier(
             and isinstance(existing_rels, dict)
             and (existing_rels.get("family") is not None or existing_rels.get("romance") is not None)
         ):
-            relations = existing_rels
+            relations = dict(existing_rels)
+            # In-memory read-only sync of romantic ex_partners from intimate_events (excluding FWB / Casual Hookup / Secret Affair)
+            _rom_cur = dict(relations.get("romance") or {}) if isinstance(relations.get("romance"), dict) else {}
+            _ex_list = list(_rom_cur.get("ex_partners") or [])
+            _seen_ex_n = {
+                str(ep.get("name") if isinstance(ep, dict) else ep).strip().lower()
+                for ep in _ex_list
+                if ep
+            }
+            _p_evs = c.get("past_intimate_events") or []
+            if isinstance(_p_evs, list) and _p_evs:
+                from mechanics.intimacy.generation import extract_partner_context, strip_partner_context_from_role
+                for _ev in _p_evs:
+                    if not isinstance(_ev, dict):
+                        continue
+                    _p_nm = str(_ev.get("partner_name") or "").strip()
+                    _p_rl = str(_ev.get("partner_role") or "").strip()
+                    _p_ns = str(_ev.get("narrative_summary") or "").strip()
+                    if not _p_nm or _p_nm.lower() in _seen_ex_n:
+                        continue
+                    if extract_partner_context(_p_rl, _p_ns, bool(_ev.get("is_secret_affair"))) == "ex_partner":
+                        _seen_ex_n.add(_p_nm.lower())
+                        _ex_list.append({
+                            "name": _p_nm,
+                            "role": strip_partner_context_from_role(_p_rl),
+                            "notes": "Past Romantic / Intimate Partner",
+                        })
+                if _ex_list and _rom_cur.get("ex_partners") != _ex_list:
+                    _rom_cur["ex_partners"] = _ex_list
+                    relations["romance"] = _rom_cur
         else:
             rel_probe = (
                 {k: v for k, v in c.items() if k not in ("session_id", "character_id")}
@@ -2260,7 +2238,11 @@ def enrich_contact_dossier(
         app.pop("intimate_memories", None)
 
     # 3. Enrich appearance & Intimate Dossier for Web Codex / Phone display
-    from mechanics.social.relationships.consequences import INTIMATE_DISCOVERY_CATEGORIES, is_contact_exempt_from_fog_of_war
+    from mechanics.social.relationships.consequences import (
+        INTIMATE_DISCOVERY_CATEGORIES,
+        extract_discovered_body_prefs,
+        is_contact_exempt_from_fog_of_war,
+    )
     _ex_basic, _ex_intim = is_contact_exempt_from_fog_of_war(
         c,
         session_id=session_id if (party_npc_keys is None and kin_npc_keys is None and romantic_npc_keys is None) else None,
@@ -2282,11 +2264,7 @@ def enrich_contact_dossier(
         except Exception:
             _disc_source_rows = []
     _disc_intimate = (not debug_reveal_all) and any(d.get("fact_category") == "intimate" for d in _disc_source_rows)
-    _disc_body_prefs = {
-        str(d.get("fact_value") or "").strip().lower()
-        for d in _disc_source_rows
-        if d.get("fact_category") == "body_pref" and str(d.get("fact_value") or "").strip()
-    }
+    _disc_body_prefs = extract_discovered_body_prefs(_disc_source_rows)
     _disc_intimate_by_cat: dict[str, set[str]] = {cat: set() for cat in INTIMATE_DISCOVERY_CATEGORIES}
     for _dsr in _disc_source_rows:
         if not isinstance(_dsr, dict):
@@ -2297,8 +2275,8 @@ def enrich_contact_dossier(
             _disc_intimate_by_cat[_dcat].add(_dval)
     intimate_unlocked = _ex_intim or _disc_intimate or debug_reveal_all or c.get("intimate_revealed", False) or c.get("all_revealed", False) or app.get("intimate_revealed", False)
     i_rev = intimate_unlocked or debug_reveal_all or c.get("intercourse_revealed", False) or app.get("intercourse_revealed", False)
-    o_rev = intimate_unlocked or debug_reveal_all or c.get("oral_revealed", False) or app.get("oral_revealed", False) or i_rev
-    m_rev = intimate_unlocked or debug_reveal_all or c.get("manual_revealed", False) or app.get("manual_revealed", False) or i_rev
+    o_rev = intimate_unlocked or debug_reveal_all or c.get("oral_revealed", False) or app.get("oral_revealed", False)
+    m_rev = intimate_unlocked or debug_reveal_all or c.get("manual_revealed", False) or app.get("manual_revealed", False)
 
     revealed_flags = {
         "intimate_revealed": intimate_unlocked,
@@ -2309,7 +2287,7 @@ def enrich_contact_dossier(
         "manual_revealed": m_rev,
         "demeanor_revealed": intimate_unlocked or debug_reveal_all or c.get("demeanor_revealed", False) or app.get("demeanor_revealed", False),
         "dynamic_revealed": intimate_unlocked or debug_reveal_all or c.get("dynamic_revealed", False) or app.get("dynamic_revealed", False),
-        "openness_revealed": intimate_unlocked or debug_reveal_all or (info_level >= 2) or bool(_disc_intimate_by_cat.get("openness")) or c.get("openness_revealed", False) or app.get("openness_revealed", False),
+        "openness_revealed": intimate_unlocked or debug_reveal_all or bool(_disc_intimate_by_cat.get("openness")) or c.get("openness_revealed", False) or app.get("openness_revealed", False),
         "sensitive_spots_revealed": intimate_unlocked or debug_reveal_all or c.get("sensitive_spots_revealed", False) or app.get("sensitive_spots_revealed", False),
         "turn_ons_revealed": intimate_unlocked or debug_reveal_all or c.get("turn_ons_revealed", False) or app.get("turn_ons_revealed", False),
         "turn_offs_revealed": intimate_unlocked or debug_reveal_all or c.get("turn_offs_revealed", False) or app.get("turn_offs_revealed", False),
@@ -2506,7 +2484,7 @@ def enrich_contact_dossier(
         raw_b_likes = [k for k in raw_b_likes if k in HEIGHT_PREFERENCE_KEYS]
         raw_b_dislikes = [k for k in raw_b_dislikes if k in HEIGHT_PREFERENCE_KEYS]
     bp_rev = intimate_unlocked or debug_reveal_all or bool(c.get("body_preferences_revealed") or app.get("body_preferences_revealed"))
-    height_pref_unlocked = bool(bp_rev or _ex_basic or int(info_level or 0) >= 2)
+    height_pref_unlocked = bool(bp_rev or any(k in _disc_body_prefs for k in HEIGHT_PREFERENCE_KEYS))
     if bp_rev:
         app["body_likes"] = list(raw_b_likes)
         app["body_dislikes"] = list(raw_b_dislikes)
@@ -2880,26 +2858,27 @@ def enrich_contact_dossier(
     except Exception:
         _dbg_chemistry = {}
 
-    c["debug_profile"] = {
-        "unlocked_traits": c.get("unlocked_traits") or [],
-        "preferences": clean_likes or raw_prefs or [],
-        "dislikes": dislikes or [],
-        "family_tree": family_tree or [],
-        "relations": relations or {},
-        "disclosed_relations": debug_disclosed_rel or {},
-        "intimate_sections": debug_int_sections or {},
-        "intimate_structured": (debug_int_sections.get("structured") or {}) if is_nsfw_scen else {},
-        "intimate_chemistry": _dbg_chemistry,
-        "shared_intimacy_stats": _dbg_shared_stats,
-        "appearance": debug_app,
-        "past_intimate_history": (" • ".join(past_history) if isinstance(past_history, list) else str(past_history or "")) if is_nsfw_scen else "",
-        "past_intimate_entries": (past_history if isinstance(past_history, list) else ([str(past_history)] if past_history else [])) if is_nsfw_scen else [],
-        "shared_romantic_milestones": c.get("shared_romantic_milestones") or [],
-        "recent_memories": c.get("recent_memories") or [],
-        "known_wardrobe": debug_kw or (c.get("known_wardrobe") or {}),
-        "info_level": 3,
-        "debug_revealed": True,
-    }
+    if debug_reveal_all:
+        c["debug_profile"] = {
+            "unlocked_traits": c.get("unlocked_traits") or [],
+            "preferences": clean_likes or raw_prefs or [],
+            "dislikes": dislikes or [],
+            "family_tree": family_tree or [],
+            "relations": relations or {},
+            "disclosed_relations": debug_disclosed_rel or {},
+            "intimate_sections": debug_int_sections or {},
+            "intimate_structured": (debug_int_sections.get("structured") or {}) if is_nsfw_scen else {},
+            "intimate_chemistry": _dbg_chemistry,
+            "shared_intimacy_stats": _dbg_shared_stats,
+            "appearance": debug_app,
+            "past_intimate_history": (" • ".join(past_history) if isinstance(past_history, list) else str(past_history or "")) if is_nsfw_scen else "",
+            "past_intimate_entries": (past_history if isinstance(past_history, list) else ([str(past_history)] if past_history else [])) if is_nsfw_scen else [],
+            "shared_romantic_milestones": c.get("shared_romantic_milestones") or [],
+            "recent_memories": c.get("recent_memories") or [],
+            "known_wardrobe": debug_kw or (c.get("known_wardrobe") or {}),
+            "info_level": 3,
+            "debug_revealed": True,
+        }
     c["is_blocked_contact"] = is_contact_blocked(c)
     if not debug_reveal_all:
         from mechanics.social.relationships.consequences import apply_fog_of_war_to_enriched_contact

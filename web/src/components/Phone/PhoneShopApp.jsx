@@ -309,7 +309,10 @@ const PhoneShopApp = ({
             if (item.festival_gift || meta.festival_gift) {
               seasonalBadges.push(t('phone.shop.festival_gift_badge', 'Festival Gift'));
             }
-            const badges = [...new Set([...seasonalBadges, ...rawBadges])].slice(0, 3);
+            const structSeasonalLabels = (Array.isArray(item.seasonal_badges) ? item.seasonal_badges : [])
+              .filter((b) => b && b.key && b.key !== 'festival_limited' && b.key !== 'festival_gift')
+              .map((b) => t(`inventory.seasonal_badge.${b.key}`, b.label || b.key));
+            const badges = [...new Set([...seasonalBadges, ...structSeasonalLabels, ...rawBadges])].slice(0, 4);
             return (
               <div
                 key={`${item.name || 'item'}-${idx}`}
@@ -343,11 +346,11 @@ const PhoneShopApp = ({
                     </p>
                     {badges.length > 0 && (
                       <div className="flex items-center gap-1 flex-wrap mt-1">
-                        {badges.slice(0, 3).map((bText, bIdx) => (
+                        {badges.map((bText, bIdx) => (
                           <span
                             key={`${item.name}-b-${bIdx}`}
-                            className={`text-[9px] px-1.5 py-0.5 rounded font-mono ${
-                              seasonalBadges.includes(bText)
+                            className={`text-[9px] px-1.5 py-0.5 rounded font-mono leading-snug ${
+                              seasonalBadges.includes(bText) || structSeasonalLabels.includes(bText)
                                 ? 'bg-amber-950/70 text-amber-200 border border-amber-500/45 font-semibold'
                                 : 'bg-cyan-950/60 text-cyan-300 border border-cyan-800/50'
                             }`}

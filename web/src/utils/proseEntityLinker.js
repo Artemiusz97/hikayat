@@ -250,7 +250,7 @@ export function buildProseEntityIndex({
     });
   };
 
-  // 1. NPCs (present scene NPCs -> contacts -> acquaintances -> discovered person lore)
+  // 1. NPCs (present scene NPCs -> contacts -> discovered person lore / Known Characters)
   const presentNpcs = Array.isArray(session?.current_npcs) ? session.current_npcs : [];
   for (const npc of presentNpcs) {
     if (!npc || isAnomalousNpc(npc)) continue;
@@ -267,18 +267,6 @@ export function buildProseEntityIndex({
     if (!c || c.is_dispatch_channel) continue;
     if (c.is_discovered === false && !debugRevealAll) continue;
     const meta = resolveNpcPresenceAndPublicMeta(c, { isPresent: false, deceasedSet, debugRevealAll });
-    if (!meta.name) continue;
-    registerEntity({
-      type: 'npc',
-      ...meta,
-    });
-  }
-
-  const acquaintances = Array.isArray(codex?.acquaintances) ? codex.acquaintances : [];
-  for (const acq of acquaintances) {
-    if (!acq) continue;
-    if (acq.is_discovered === false && !debugRevealAll) continue;
-    const meta = resolveNpcPresenceAndPublicMeta(acq, { isPresent: false, deceasedSet, debugRevealAll });
     if (!meta.name) continue;
     registerEntity({
       type: 'npc',

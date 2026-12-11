@@ -126,9 +126,12 @@ DIALOGUE_EXIT_PHRASES = (
 )
 
 DIALOGUE_INIT_PREFIXES = (
+    "bercakap dengan rakan: ",
     "bercakap dengan ", "berbual dengan ", "sapa ", "tegur ", "hampiri dan bercakap dengan ",
     "berbincang dengan ", "temui "
 )
+
+SPEAK_WITH_COMPANION_TEMPLATE = "Bercakap dengan rakan: {name}"
 
 MOVEMENT_PREFIXES = (
     "pergi ke ", "menuju ke ", "berjalan ke ", "masuk ke ", "melangkah ke ",
@@ -330,3 +333,18 @@ SEASONAL_UI_LABELS = {
     "festival_stall_keeper": "Peniaga Gerai Bermusim",
     "festival_stall_open_msg": "Gerai perayaan bermusim dibuka di dataran.",
 }
+
+CONTACT_EXCHANGE_TEMPLATES = {
+    "phone": "📱 Minta Nombor Telefon / Maklumat Hubungan {name}",
+    "correspondence": "📜 Tambah {name} ke Kenalan / Tukar Alamat Surat-Menyurat",
+    "spirit_relay": "🎐 Selaraskan Perantara Roh dengan {name} (Tambah Kenalan)",
+}
+
+CONTACT_EXCHANGE_KEYWORDS = (
+    "nombor telefon",
+    "maklumat hubungan",
+    "ke kenalan",
+    "tambah kenalan",
+    "alamat surat-menyurat",
+    "selaraskan perantara roh",
+)

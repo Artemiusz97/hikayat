@@ -247,7 +247,8 @@ def _enrich_session_for_client_body(
             char={**char, "_preloaded_inventory": char_inv} if char else None,
             dialogue_partner=session.get("dialogue_partner"),
             current_npcs=session.get("current_npcs", []),
-            session_id=session.get("id")
+            session_id=session.get("id"),
+            session=session,
         )
     else:
         raw_choices = [dict(c) for c in raw_choices if isinstance(c, dict)]
@@ -756,7 +757,7 @@ def _enrich_session_for_client_body(
         lore_data = db.get_lorebook(sess_id) or {} if sess_id else {}
         lore_characters = {}
         if isinstance(lore_data, dict):
-            for l_cat in ("characters", "npcs", "people"):
+            for l_cat in ("person", "characters", "npcs", "people"):
                 for l_ent in (lore_data.get(l_cat) or []):
                     if isinstance(l_ent, dict):
                         l_name = str(l_ent.get("title") or l_ent.get("name") or "").strip().lower()
@@ -861,6 +862,9 @@ def _enrich_session_for_client_body(
                 m_l_key = match_actor_key(n_name, lore_characters)
                 matched_lore = lore_characters.get(m_l_key)
             matched_wr = world_roster_by_name.get(n_name.lower()) if world_roster_by_name else None
+            if not matched_wr and world_roster_by_name:
+                m_w_key = match_actor_key(n_name, world_roster_by_name)
+                matched_wr = world_roster_by_name.get(m_w_key)
             if isinstance(matched_wr, dict):
                 for _wk in ("origin", "tier_status", "role", "gender", "race"):
                     if not n_dict.get(_wk) and matched_wr.get(_wk):
@@ -871,6 +875,15 @@ def _enrich_session_for_client_body(
                 if isinstance(matched_wr.get("basic_info"), dict):
                     _cur_bi = n_dict.get("basic_info") if isinstance(n_dict.get("basic_info"), dict) else {}
                     n_dict["basic_info"] = {**matched_wr["basic_info"], **_cur_bi}
+                if isinstance(matched_wr.get("appearance"), dict) and matched_wr["appearance"]:
+                    _cur_app = n_dict.get("appearance") if isinstance(n_dict.get("appearance"), dict) else {}
+                    if not (_cur_app.get("eye_color") and _cur_app.get("hair_color")):
+                        n_dict["appearance"] = {**matched_wr["appearance"], **_cur_app}
+                if isinstance(matched_wr.get("traits"), list) and matched_wr["traits"]:
+                    if not n_dict.get("traits"):
+                        n_dict["traits"] = list(matched_wr["traits"])
+                    if not n_dict.get("unlocked_traits"):
+                        n_dict["unlocked_traits"] = list(matched_wr["traits"][:2])
             matched_agent = agent_roster_by_name.get(n_name.lower()) if agent_roster_by_name else None
             if not matched_agent and agent_roster_by_name:
                 m_a_key = match_actor_key(n_name, agent_roster_by_name)

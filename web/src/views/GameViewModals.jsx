@@ -42,6 +42,7 @@ const GameViewModals = ({
   handleSessionLoaded,
   handleCheckpointLoaded = null,
   refreshCharacter,
+  onSessionPatch = null,
   onCharacterImported = null,
   onOpenOfflineReader = null,
   tapestry = null,
@@ -50,6 +51,7 @@ const GameViewModals = ({
   historyTargetTurn = null,
   historyTargetPulse = 0,
   historyInitialQuery = '',
+  historyInitialView = 'narration',
   onConsumeHistoryTarget = null,
   worldMapExpandedOpen,
   setWorldMapExpandedOpen,
@@ -145,6 +147,8 @@ const GameViewModals = ({
           targetTurnNumber={historyTargetTurn}
           targetTurnPulse={historyTargetPulse}
           initialQuery={historyInitialQuery}
+          initialView={historyInitialView}
+          userId={user?.id ?? null}
           onConsumeTargetTurn={onConsumeHistoryTarget}
         />
       </LazyMount>
@@ -174,6 +178,7 @@ const GameViewModals = ({
           session={session}
           user={user}
           onRefreshCodex={codex.refreshCodex}
+          onSessionPatch={onSessionPatch}
           onTransactionComplete={() => {
             refreshCharacter();
             inventory.refreshInventory();
@@ -203,6 +208,7 @@ const GameViewModals = ({
           onRefreshInventory={inventory.refreshInventory}
           onRefreshCodex={codex.refreshCodex}
           onRefreshCharacter={refreshCharacter}
+          onSessionPatch={onSessionPatch}
         />
       </LazyMount>
 

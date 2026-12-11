@@ -499,6 +499,7 @@ def plan_pre_turn(
                     and intent_cat in ("", "general_action")
                     and (
                         a.get("_npc_speak_choice") is True
+                        or a.get("_companion_speak_choice") is True
                         or _TARGETED_CONVERSATIONAL_RE.search(a_label)
                         or (a_stat == "CHA" and not _NON_DIALOGUE_GENERAL_VERBS_RE.search(a_label))
                     )
@@ -554,6 +555,74 @@ def plan_pre_turn(
                                         current_partners.append(p_canon)
                                     idle_turns[p_canon.lower()] = 0
                                     disengaged_at_turn.pop(p_canon.lower(), None)
+
+                    if not matched_any_for_action and isinstance(session, dict):
+                        raw_wait_cp = (
+                            session.get("waiting_outside_companions")
+                            if "waiting_outside_companions" in session
+                            else (session.get("extra") or {}).get("waiting_outside_companions")
+                        )
+                        wait_cp_low = {
+                            str(w.get(k) if isinstance(w, dict) else w).strip().lower()
+                            for w in (raw_wait_cp or ())
+                            for k in (("name", "npc_id") if isinstance(w, dict) else ("_",))
+                            if (w.get(k) if isinstance(w, dict) else w)
+                        }
+                        cp_realm_restricted = bool(
+                            isinstance(stage_info, dict)
+                            and isinstance(stage_info.get("dest_r_rules"), dict)
+                            and stage_info["dest_r_rules"].get("restrict_companions")
+                        )
+                        if not cp_realm_restricted and session.get("id") and (effective_node_id or session.get("current_node_id")):
+                            try:
+                                from mechanics.world.locations.realms import get_realm_rules_for_node
+
+                                _cp_nid = str(effective_node_id or session.get("current_node_id") or "").strip()
+                                if (get_realm_rules_for_node(session["id"], _cp_nid) or {}).get("restrict_companions"):
+                                    cp_realm_restricted = True
+                            except Exception:
+                                pass
+                        if not cp_realm_restricted:
+                            cand_companions = list(session.get("party_npcs") or [])
+                            if not cand_companions and session.get("id"):
+                                try:
+                                    cand_companions = list(db.get_session_party_npcs(session["id"]) or [])
+                                except Exception:
+                                    cand_companions = []
+                            for comp in cand_companions:
+                                comp_dict = dict(comp) if isinstance(comp, dict) else {"name": str(comp)}
+                                c_name = game_engine._get_npc_name(comp_dict).strip()
+                                c_low = c_name.lower()
+                                cid_low = str(comp_dict.get("npc_id") or "").strip().lower()
+                                if (
+                                    not c_name
+                                    or c_low in wait_cp_low
+                                    or (cid_low and cid_low in wait_cp_low)
+                                    or comp_dict.get("deceased")
+                                    or comp_dict.get("is_deceased")
+                                    or comp_dict.get("is_anomalous_entity")
+                                    or comp_dict.get("non_hostile_anomaly")
+                                ):
+                                    continue
+                                matches_comp_target = bool(
+                                    target_npc and (
+                                        c_low == target_npc.lower()
+                                        or _matches_name_boundary(c_name, target_npc)
+                                        or _matches_name_boundary(target_npc, c_name)
+                                    )
+                                )
+                                appears_in_comp_lbl = bool(_matches_name_boundary(c_name, a_label))
+                                if matches_comp_target or appears_in_comp_lbl:
+                                    matched_any_for_action = True
+                                    if c_low not in npcs_by_low:
+                                        current_npcs.append(comp_dict)
+                                        npcs_by_low[c_low] = comp_dict
+                                    if c_name not in current_partners:
+                                        current_partners.append(c_name)
+                                    idle_turns[c_low] = 0
+                                    disengaged_at_turn.pop(c_low, None)
+                                    logger.info("[CastPlanner] Player initiated dialogue with party companion '%s'", c_name)
+                                    break
 
                 # Rule B: 1-on-1 untargeted direct speech act engages the sole talkable non-hostile NPC if off cooldown
                 if (

@@ -21,7 +21,10 @@ from content import scenario_data
 from mechanics.narrative.quests.campaign_spine import _PLACEHOLDER_ACTOR_RE
 from mechanics.social.conversation.activity_tags import resolve_actor_activity_bundle
 from mechanics.intimacy.ledger import normalize_gender
-from mechanics.characters.rosters.population_seeder import hydrate_roster_npc_on_scene
+from mechanics.characters.rosters.population_seeder import (
+    collect_session_species_coat_counts,
+    hydrate_roster_npc_on_scene,
+)
 from mechanics.characters.races import roll_scenario_npc_race
 from mechanics.world.presence.anchor_schedule import resolve_anchor_schedule_nodes
 from mechanics.world.locations import location_has_merchant_shop
@@ -909,6 +912,17 @@ def _resolve_tier5_schedules(ctx: _PresenceContext) -> None:
         status_val = str(r_row.get("staff_status") or "active").strip().lower()
         if origin_val == "legacy_adapter" or status_val != "active":
             continue
+        r_bi = r_row.get("basic_info") if isinstance(r_row.get("basic_info"), dict) else {}
+        if (
+            r_bi.get("is_anomalous_entity")
+            or str(r_row.get("npc_type") or r_bi.get("npc_type") or "").strip().lower() == "anomaly"
+            or str(r_bi.get("anomalous_npc_tag") or "").strip().lower() == "anomaly_entity"
+        ):
+            continue
+        if origin_val == "quest_seed":
+            r_qid = str(r_bi.get("quest_id") or "").strip()
+            if (r_qid and r_qid in ctx.inactive_quest_ids) or (aliases & ctx.defeated_quest_target_keys):
+                continue
         if origin_val == "roaming_merchant" and not allow_roamers_here:
             continue
         if (aliases & ctx.casualty_keys) or (aliases & ctx.blocked_sleeping_keys) or any(ak in ctx.staged_by_key for ak in aliases):
@@ -1211,11 +1225,32 @@ def resolve_node_presence(
 
     present_list = [ctx.staged_by_key[k] for k in ctx.staged_order]
     visual_patches: list[dict[str, Any]] = []
+    needs_hydration = any(
+        (
+            str(npc_entry.get("origin") or "").strip().lower()
+            in ("district_merchant", "civic_staff", "roaming_citizen", "campus_seed", "roaming_merchant", "seeded", "quest_seed")
+            or (npc_entry.get("basic_info") if isinstance(npc_entry.get("basic_info"), dict) else {}).get("visual_hydrated") is False
+        )
+        for npc_entry in present_list
+    )
+    session_coat_counts = (
+        collect_session_species_coat_counts(
+            0,
+            extra_records=[m for _, _, m, _ in ctx.unified_records] + list(ctx.raw_legacy_entries),
+            include_rosters=False,
+        )
+        if needs_hydration
+        else None
+    )
     for npc_entry in present_list:
         r_origin = str(npc_entry.get("origin") or "").strip().lower()
         r_basic = npc_entry.get("basic_info") if isinstance(npc_entry.get("basic_info"), dict) else {}
         if r_origin in ("district_merchant", "civic_staff", "roaming_citizen", "campus_seed", "roaming_merchant", "seeded", "quest_seed") or r_basic.get("visual_hydrated") is False:
-            patch = hydrate_roster_npc_on_scene(npc_entry, ctx.scen_key)
+            patch = hydrate_roster_npc_on_scene(
+                npc_entry,
+                ctx.scen_key,
+                used_coat_counts=session_coat_counts,
+            )
             if isinstance(patch, dict):
                 npc_entry["appearance"] = dict(patch["appearance"])
                 npc_entry["traits"] = list(patch["traits"])

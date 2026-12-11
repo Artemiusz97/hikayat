@@ -46,6 +46,8 @@ def _resolve_partner_affinity_and_disclosures(
     """Compute per-partner deterministic affinity deltas, D6 gates, and canonical disclosures."""
     _cached_social_seasonal_ctx: dict[str, Any] | None = None
     _loaded_social_seasonal_ctx = False
+    _cached_player_inv_pre: list[Any] | None = None
+    _loaded_player_inv_pre = False
     for npc_name in sess_dps:
         scen_str_soc = str(session.get("scenario") or "fantasy")
         try:
@@ -166,6 +168,58 @@ def _resolve_partner_affinity_and_disclosures(
             target_npc_name=npc_name,
             seasonal_ctx=_cached_social_seasonal_ctx or {},
         )
+        _pre_intent_low = str(npc_action.get("intent") or "").lower().strip()
+        _pre_sub_low = str(npc_action.get("sub_intent") or "").lower().strip()
+        _gifted_meta_pre = None
+        try:
+            from mechanics.narrative.scene.intent import (
+                IntentCategory as _GiftIntentPreCat,
+                classify_action_intent as _classify_gift_pre_intent,
+            )
+            from mechanics.social.relationships.affinity_engine import resolve_owned_gift_item_metadata
+
+            _is_gift_pre = bool(
+                _pre_intent_low == "gift_offer"
+                or _pre_sub_low == "gift_offer"
+                or bool(_npc_eval_act.get("item_name"))
+                or (npc_act_label and _classify_gift_pre_intent(npc_act_label).category == _GiftIntentPreCat.GIFT_OFFER)
+            )
+            _staged_inv_pre = {
+                str(x).strip().lower()
+                for x in ((session or {}).get("_staged_inventory_gift_targets") or ())
+                if str(x).strip()
+            }
+            _pre_c_id = str((contact or {}).get("npc_id") or "").strip().lower()
+            _pre_c_slug = re.sub(r"[\s_]+", "_", n_low) if n_low else ""
+            _pre_already_staged = bool(
+                n_low in _staged_inv_pre
+                or (_pre_c_slug and _pre_c_slug in _staged_inv_pre)
+                or (_pre_c_id and (_pre_c_id in _staged_inv_pre or _pre_c_id.replace("_", " ") in _staged_inv_pre))
+            )
+            if _is_gift_pre and is_target and not _pre_already_staged:
+                if not _loaded_player_inv_pre:
+                    _loaded_player_inv_pre = True
+                    if party and isinstance(party[0], (tuple, list)) and len(party[0]) > 1 and isinstance(party[0][1], list):
+                        _cached_player_inv_pre = party[0][1]
+                    elif first_char_id or (party and isinstance(party[0], (tuple, list)) and isinstance(party[0][0], dict)):
+                        _p0 = party[0][0] if (party and isinstance(party[0], (tuple, list)) and isinstance(party[0][0], dict)) else (party[0] if (party and isinstance(party[0], dict)) else {})
+                        _p0_uid = int(_p0.get("user_id") or 0)
+                        if _p0_uid:
+                            _p0_char_arg = (
+                                _p0
+                                if (_p0 and _p0.get("id"))
+                                else ({"id": first_char_id} if first_char_id else None)
+                            )
+                            _cached_player_inv_pre = db.get_inventory(
+                                _p0_uid,
+                                char=_p0_char_arg,
+                                session_id=session_id or None,
+                            )
+                _gifted_meta_pre = resolve_owned_gift_item_metadata(_cached_player_inv_pre, _npc_eval_act)
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            _gifted_meta_pre = None
         delta, reasons, breakdown = calculate_social_affinity_delta(
             action=_npc_eval_act,
             npc_name=npc_name,
@@ -173,8 +227,8 @@ def _resolve_partner_affinity_and_disclosures(
             is_target_npc=is_target,
             social_impression_bonus=_imp_b,
             social_impression_reason=_imp_r,
+            gifted_item_meta=_gifted_meta_pre,
         )
-        _pre_intent_low = str(npc_action.get("intent") or "").lower().strip()
         if is_target and session_id and first_char_id and delta > 0 and _pre_intent_low not in ("romantic_confession", "gift_offer", "intimate_act"):
             try:
                 from mechanics.social.conversation import pacing as _pre_pacing
@@ -297,44 +351,90 @@ def _resolve_partner_affinity_and_disclosures(
             if npc_mentioned:
                 revealed_for_npc = []
                 if not is_child_pre:
-                    if any(kw in npc_act_low for kw in ("sensitive spot", "erogenous", "touch where", "tickle", "turn on", "turn-on", "turns her on", "turns him on", "arousal trigger")):
-                        app_dict["sensitive_spots_revealed"] = True
-                        app_dict["turn_ons_revealed"] = True
-                        revealed_for_npc.extend(["sensitive_spots", "turn_ons"])
-                    if any(kw in npc_act_low for kw in ("fetish", "kink", "fantasy", "roleplay in bed", "bondage")):
-                        app_dict["fetishes_revealed"] = True
-                        revealed_for_npc.append("fetishes")
-                    if any(kw in npc_act_low for kw in ("like in bed", "preferred position", "bedroom preference", "likes oral", "dislikes")):
-                        app_dict["act_preferences_revealed"] = True
-                        revealed_for_npc.append("act_preferences")
-                    if any(kw in npc_act_low for kw in ("virgin", "virginity", "first time", "experienced", "past partner", "done oral", "received oral", "manual")):
-                        app_dict["intercourse_revealed"] = True
-                        app_dict["oral_revealed"] = True
-                        app_dict["manual_revealed"] = True
-                        revealed_for_npc.extend(["intercourse_experience", "oral_experience"])
-                    if any(kw in npc_act_low for kw in ("bedroom demeanor", "intimate demeanor", "in private", "in bed")):
-                        app_dict["demeanor_revealed"] = True
-                        revealed_for_npc.append("intimate_demeanor")
+                    _asked_spots = any(kw in npc_act_low for kw in ("sensitive spot", "erogenous", "touch where", "tickle"))
+                    _asked_turnons = any(kw in npc_act_low for kw in ("turn on", "turn-on", "turns her on", "turns him on", "arousal trigger", "desires"))
+                    _asked_fetishes = any(kw in npc_act_low for kw in ("fetish", "kink", "fantasy", "roleplay in bed", "bondage"))
+                    _asked_acts = any(kw in npc_act_low for kw in ("like in bed", "preferred position", "bedroom preference", "likes oral", "dislikes in bed", "act dislike", "act preference", "turn off", "turn-off"))
+                    _asked_ic = any(kw in npc_act_low for kw in ("virgin", "virginity", "first time", "experienced", "past partner"))
+                    _asked_oral = any(kw in npc_act_low for kw in ("done oral", "received oral", "oral experience"))
+                    _asked_manual = any(kw in npc_act_low for kw in ("manual intimacy", "manual experience", "handjob", "fingering"))
+                    _asked_demeanor = any(kw in npc_act_low for kw in ("bedroom demeanor", "intimate demeanor", "demeanor in bed"))
+                    _asked_dynamic = any(kw in npc_act_low for kw in ("intimate dynamic", "dynamic in bed", "dominant or submissive"))
+                    _asked_openness = any(kw in npc_act_low for kw in ("erotic openness", "intimate openness", "openness in bed", "how adventurous"))
+                    _asked_any_intimate = any((
+                        _asked_spots, _asked_turnons, _asked_fetishes, _asked_acts,
+                        _asked_ic, _asked_oral, _asked_manual, _asked_demeanor,
+                        _asked_dynamic, _asked_openness,
+                    ))
+                    _can_disclose_intimate = True
+                    if _asked_any_intimate:
+                        from mechanics.intimacy import compute_with_you_comfort, normalize_openness_tier
+                        _pre_raw_op = app_dict.get("erotic_openness") or app_dict.get("openness") or "moderate"
+                        _pre_tier = normalize_openness_tier(_pre_raw_op)
+                        _pre_score = int(contact.get("relationship_score", 0) or 0)
+                        _pre_shared = len(contact.get("gameplay_intimate_events") or [])
+                        _pre_comfort = compute_with_you_comfort(
+                            _pre_tier,
+                            relationship_score=_pre_score,
+                            relationship_track=str(contact.get("track") or "platonic"),
+                            shared_intimate_count=_pre_shared,
+                            is_hostile=(str(contact.get("disposition") or "").strip().lower() == "hostile"),
+                            for_dm_or_inquiry=True,
+                        )
+                        if _pre_tier == "prude":
+                            _can_disclose_intimate = bool(
+                                _pre_comfort.get("stage") in ("warming_up", "trusting_private") and _pre_score >= 40
+                            )
+                        elif _pre_tier == "moderate":
+                            _can_disclose_intimate = bool(_pre_score >= 15 or _pre_shared > 0)
+                        else:
+                            _can_disclose_intimate = bool(_pre_score >= -15)
+                        if not _can_disclose_intimate:
+                            directives.append(
+                                f"[GUARDED INTIMATE BOUNDARY]: {npc_name} is unwilling to share intimate details at their current openness/comfort level and deflects or sets a polite boundary."
+                            )
+
+                    if _asked_any_intimate and _can_disclose_intimate:
+                        if _asked_spots:
+                            app_dict["sensitive_spots_revealed"] = True
+                            revealed_for_npc.append("sensitive_spots")
+                        if _asked_turnons:
+                            app_dict["turn_ons_revealed"] = True
+                            revealed_for_npc.append("turn_ons")
+                        if _asked_fetishes:
+                            app_dict["fetishes_revealed"] = True
+                            revealed_for_npc.append("fetishes")
+                        if _asked_acts:
+                            app_dict["act_preferences_revealed"] = True
+                            if any(kw in npc_act_low for kw in ("turn off", "turn-off")):
+                                app_dict["turn_offs_revealed"] = True
+                                revealed_for_npc.append("turn_offs")
+                            revealed_for_npc.append("act_likes")
+                        if _asked_ic:
+                            app_dict["intercourse_revealed"] = True
+                            revealed_for_npc.append("intercourse_experience")
+                        if _asked_oral:
+                            app_dict["oral_revealed"] = True
+                            revealed_for_npc.append("oral_experience")
+                        if _asked_manual:
+                            app_dict["manual_revealed"] = True
+                            revealed_for_npc.append("manual_experience")
+                        if _asked_demeanor:
+                            app_dict["demeanor_revealed"] = True
+                            revealed_for_npc.append("intimate_demeanor")
+                        if _asked_dynamic:
+                            app_dict["dynamic_revealed"] = True
+                            revealed_for_npc.append("intimate_dynamic")
+                        if _asked_openness:
+                            app_dict["openness_revealed"] = True
+                            revealed_for_npc.append("erotic_openness")
                 if any(kw in npc_act_low for kw in ("observe", "watch closely", "study expression", "study her expression", "study his expression", "notice body language", "watch body language", "scrutinize", "gauge reaction")):
                     app_dict["mannerisms_revealed"] = True
                     revealed_for_npc.append("mannerisms")
-                if not is_child_pre and any(kw in npc_act_low for kw in ("personal detail", "intimate detail", "intimate secret", "bedroom preference", "intimate preference", "ask about preference", "inquire about preference", "confess preference", "admit preference", "whisper preference")):
-                    app_dict["intimate_revealed"] = True
-                    app_dict["sensitive_spots_revealed"] = True
-                    app_dict["turn_ons_revealed"] = True
-                    app_dict["fetishes_revealed"] = True
-                    app_dict["act_preferences_revealed"] = True
-                    app_dict["demeanor_revealed"] = True
-                    app_dict["intercourse_revealed"] = True
-                    app_dict["oral_revealed"] = True
-                    app_dict["manual_revealed"] = True
-                    revealed_for_npc.extend(["sensitive_spots", "turn_ons", "fetishes", "intimate_demeanor"])
 
                 if revealed_for_npc:
                     revealed_attributes.extend(revealed_for_npc)
                     scen_key = str(session.get("scenario") or "fantasy")
-                    if not is_child_pre and any(rk != "mannerisms" for rk in revealed_for_npc):
-                        app_dict["intimate_revealed"] = True
                     if not is_child_pre and any(not app_dict.get(rk) for rk in revealed_for_npc):
                         try:
                             from mechanics.intimacy import normalize_appearance

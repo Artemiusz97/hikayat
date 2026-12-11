@@ -554,6 +554,8 @@ async def save_debug_settings(user_id: int, req: DebugUpdateRequest, request: Re
                     sess = db.get_session(debug_sid)
                     if not sess:
                         raise LookupError("Session not found")
+                    if _is_session_in_temporal_stasis(debug_sid, sess):
+                        raise ValueError("Cannot override weather while in a temporal stasis realm")
                     cal_state = dict(sess.get("calendar_state") or {})
                     cal_state["weather_override"] = w_ov
                     db.update_session(debug_sid, calendar_state=cal_state)
@@ -565,6 +567,8 @@ async def save_debug_settings(user_id: int, req: DebugUpdateRequest, request: Re
                     updated_raw = await adb(_apply_set_weather)
                 except LookupError as exc:
                     raise HTTPException(status_code=404, detail=str(exc)) from exc
+                except ValueError as exc:
+                    raise HTTPException(status_code=400, detail=str(exc)) from exc
                 extra_payload["session"] = await _finalize_debug_session_update(
                     debug_sid,
                     user_id,
@@ -803,7 +807,17 @@ async def websocket_session(websocket: WebSocket, session_id: int, user_id: int 
                         },
                     )
                     continue
-                char_row = await adb(db.get_character, verified_uid)
+                char_row = await adb(db.get_character, verified_uid, session_id=session_id)
+                if not char_row:
+                    fb_char = await adb(db.get_character, verified_uid)
+                    if fb_char:
+                        bound_sid = int(fb_char.get("active_session_id") or 0)
+                        if not bound_sid or bound_sid == int(session_id):
+                            char_row = fb_char
+                elif int(char_row.get("active_session_id") or 0) not in (0, int(session_id)):
+                    sess_meta = await adb(db.get_session_meta, session_id)
+                    if int((sess_meta or {}).get("character_id") or 0) != int(char_row.get("id") or 0):
+                        char_row = None
                 sender_name = (char_row.get("name") if isinstance(char_row, dict) else None) or f"User {verified_uid}"
                 await manager.broadcast(session_id, {
                     "type": "CHAT_MESSAGE",

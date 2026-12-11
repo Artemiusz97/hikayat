@@ -556,7 +556,7 @@ def calculate_tactical_damage(
             raw_attack = max(2.0, adjusted_stat * (elem_mult if is_magical else phys_mult))
             net_after_dt, is_glancing = _apply_dt(raw_attack, chosen_dmg_type, active_proj=proj_type)
 
-        base_dmg = max(6.0, net_after_dt * 0.75 + (attacker_level * 2.2))
+        base_dmg = max(6.0, net_after_dt * 0.72 + (attacker_level * 2.1))
 
         # Modern Combat Stances (Offensive, Defensive, 2H, Dual-Wield, Stealth)
         if stance in ("offensive", "aggressive"):

@@ -20,6 +20,7 @@ export function useGameViewUiState({
   const [historyTargetTurn, setHistoryTargetTurn] = useState(null);
   const [historyTargetPulse, setHistoryTargetPulse] = useState(0);
   const [historyInitialQuery, setHistoryInitialQuery] = useState('');
+  const [historyInitialView, setHistoryInitialView] = useState('narration');
   const [worldMapExpandedOpen, setWorldMapExpandedOpen] = useState(false);
   const [worldMapTargetLocation, setWorldMapTargetLocation] = useState(null);
 
@@ -67,17 +68,21 @@ export function useGameViewUiState({
     setSettingsModalOpen(true);
   }, []);
 
-  const openHistoryAtTurn = useCallback((turnNumber = null, initialQuery = '') => {
-    const hasTurn =
-      turnNumber !== null && turnNumber !== undefined && turnNumber !== '';
-    const parsed = hasTurn ? Number(turnNumber) : NaN;
-    setHistoryTargetTurn(
-      Number.isFinite(parsed) && parsed >= 0 ? parsed : null
-    );
-    setHistoryInitialQuery(String(initialQuery || ''));
-    setHistoryTargetPulse((prev) => prev + 1);
-    setHistoryModalOpen(true);
-  }, []);
+  const openHistoryAtTurn = useCallback(
+    (turnNumber = null, initialQuery = '', initialView = 'narration') => {
+      const hasTurn =
+        turnNumber !== null && turnNumber !== undefined && turnNumber !== '';
+      const parsed = hasTurn ? Number(turnNumber) : NaN;
+      setHistoryTargetTurn(
+        Number.isFinite(parsed) && parsed >= 0 ? parsed : null
+      );
+      setHistoryInitialQuery(String(initialQuery || ''));
+      setHistoryInitialView(initialView === 'outcomes' ? 'outcomes' : 'narration');
+      setHistoryTargetPulse((prev) => prev + 1);
+      setHistoryModalOpen(true);
+    },
+    []
+  );
 
   const handleConsumeHistoryTarget = useCallback(() => {
     setHistoryTargetTurn(null);
@@ -155,33 +160,25 @@ export function useGameViewUiState({
       setTargetContactName(name);
       setTargetContactPulse((prev) => prev + 1);
       const needle = String(name ?? '').trim().toLowerCase();
-      const isPersonalOrAcq =
+      const isPersonalContact =
         preferredTarget === 'contacts' ||
-        preferredTarget === 'acquaintances' ||
         (preferredTarget !== 'codex' &&
           needle &&
-          ((codex.contacts || []).some(
+          (codex.contacts || []).some(
             (c) =>
               !c.is_dispatch_channel &&
               (String(c.name ?? '').trim().toLowerCase() === needle ||
                 String(c.id ?? '').trim().toLowerCase() === needle ||
                 String(c.npc_id ?? '').trim().toLowerCase() === needle)
-          ) ||
-            (codex.acquaintances || []).some(
-              (a) =>
-                String(a.name ?? '').trim().toLowerCase() === needle ||
-                String(a.id ?? '').trim().toLowerCase() === needle ||
-                String(a.npc_id ?? '').trim().toLowerCase() === needle ||
-                String(a.npc_key ?? '').trim().toLowerCase() === needle
-            )));
+          ));
       if (isDesktop && hud.zenFocus) {
         setHudField('zenFocus', false);
       }
-      setActiveUtilityTab(isPersonalOrAcq ? 'contacts' : 'codex');
+      setActiveUtilityTab(isPersonalContact ? 'contacts' : 'codex');
       setMobileSheet(null);
       setHudField('leftPanel', 'utility');
     },
-    [codex.contacts, codex.acquaintances, isDesktop, hud.zenFocus, setHudField]
+    [codex.contacts, isDesktop, hud.zenFocus, setHudField]
   );
 
   const handleInspectSceneNpc = useCallback((name) => {
@@ -416,6 +413,7 @@ export function useGameViewUiState({
     historyTargetTurn,
     historyTargetPulse,
     historyInitialQuery,
+    historyInitialView,
     openHistoryAtTurn,
     handleConsumeHistoryTarget,
     worldMapExpandedOpen,

@@ -1,6 +1,13 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, History, ScrollText, Sparkles } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  History,
+  ScrollText,
+  Sparkles,
+} from 'lucide-react';
 import {
   AcrylicPanel,
   CollapsibleSection,
@@ -22,7 +29,21 @@ export const LatestOutcomeCard = ({
     () => computeTurnOutcomesList(session),
     [session]
   );
-  const latest = turnOutcomes[0] || null;
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const newestTurnNumber = turnOutcomes[0]?.turnNumber ?? null;
+
+  useEffect(() => {
+    setSelectedIndex(0);
+  }, [newestTurnNumber, turnOutcomes.length]);
+
+  const safeIndex =
+    turnOutcomes.length > 0
+      ? Math.max(0, Math.min(selectedIndex, turnOutcomes.length - 1))
+      : 0;
+  const displayedOutcome = turnOutcomes[safeIndex] || null;
+  const hasMultiple = turnOutcomes.length > 1;
+  const canStepOlder = hasMultiple && safeIndex < turnOutcomes.length - 1;
+  const canStepNewer = hasMultiple && safeIndex > 0;
 
   const header = (
     <div
@@ -32,7 +53,7 @@ export const LatestOutcomeCard = ({
     >
       <div className="flex items-center gap-1.5 min-w-0">
         <ScrollText size={14} className="text-fantasy-accent shrink-0" />
-        <span className="text-xs font-semibold uppercase tracking-wider text-gray-200 truncate">
+        <span className="text-xs font-semibold uppercase tracking-wider text-gray-200">
           {t('scene.outcomes_title', 'Outcomes')}
         </span>
       </div>
@@ -73,9 +94,47 @@ export const LatestOutcomeCard = ({
     </div>
   );
 
+  const stepper = hasMultiple && (
+    <div className="px-3.5 py-1.5 border-b border-fantasy-border/20 flex flex-wrap items-center justify-between gap-1.5 bg-white/[0.02] shrink-0">
+      <MotionButton
+        onClick={() =>
+          setSelectedIndex((prev) =>
+            Math.min(turnOutcomes.length - 1, prev + 1)
+          )
+        }
+        disabled={!canStepOlder}
+        data-testid="outcome-prev-turn"
+        className="hk-btn hk-btn-ghost h-6 px-2 text-[11px] disabled:opacity-40"
+        title={t('scene.prev_turn', 'Prev')}
+        aria-label={t('scene.prev_turn', 'Prev')}
+      >
+        <ChevronLeft size={12} />
+        <span>{t('scene.prev_turn', 'Prev')}</span>
+      </MotionButton>
+      <span className="text-[10.5px] font-mono text-gray-400 tabular-nums">
+        {t('history.showing_turn_x_of_y', {
+          current: displayedOutcome?.turnNumber ?? turnOutcomes.length - safeIndex,
+          total: turnOutcomes.length,
+          defaultValue: `Turn #${displayedOutcome?.turnNumber ?? 1}`,
+        })}
+      </span>
+      <MotionButton
+        onClick={() => setSelectedIndex((prev) => Math.max(0, prev - 1))}
+        disabled={!canStepNewer}
+        data-testid="outcome-next-turn"
+        className="hk-btn hk-btn-ghost h-6 px-2 text-[11px] disabled:opacity-40"
+        title={t('scene.next_turn', 'Next')}
+        aria-label={t('scene.next_turn', 'Next')}
+      >
+        <span>{t('scene.next_turn', 'Next')}</span>
+        <ChevronRight size={12} />
+      </MotionButton>
+    </div>
+  );
+
   const body = (
     <div className="overflow-y-auto overscroll-contain [scrollbar-gutter:stable] custom-scrollbar px-3.5 py-2.5 flex-1 min-h-0">
-      {!latest ? (
+      {!displayedOutcome ? (
         <div className="text-center py-4 px-2 text-xs text-gray-400 space-y-1">
           <Sparkles size={15} className="text-fantasy-accent mx-auto" />
           <p className="font-semibold text-gray-200">
@@ -89,7 +148,7 @@ export const LatestOutcomeCard = ({
           </p>
         </div>
       ) : (
-        <OutcomeDetailsBlock item={latest} session={session} />
+        <OutcomeDetailsBlock item={displayedOutcome} session={session} />
       )}
     </div>
   );
@@ -98,6 +157,7 @@ export const LatestOutcomeCard = ({
     return (
       <div className={`flex flex-col min-h-0 flex-1 ${className}`.trim()}>
         {header}
+        {stepper}
         {body}
       </div>
     );
@@ -114,6 +174,7 @@ export const LatestOutcomeCard = ({
         isOpen={!collapsed}
         className="min-h-0 flex-1 flex flex-col"
       >
+        {stepper}
         {body}
       </CollapsibleSection>
     </AcrylicPanel>

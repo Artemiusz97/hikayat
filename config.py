@@ -9,7 +9,7 @@ _IS_TEST_MODE = os.getenv("HIKAYAT_TEST_MODE", "").strip().lower() in ("1", "tru
 if not _IS_TEST_MODE:
     load_dotenv()
 
-APP_VERSION = "4.3.0"
+APP_VERSION = "4.4.0"
 
 # Any OpenAI-compatible chat endpoint: OpenAI itself, OpenRouter, Groq, a local
 # llama.cpp/vLLM/Ollama server, etc. Just point LLM_BASE_URL at it.

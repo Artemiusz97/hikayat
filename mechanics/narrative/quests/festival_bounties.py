@@ -476,7 +476,7 @@ def sync_festival_bounties_for_session(
                         "stage_index": 1,
                         "stage_label": f"Head to {primary_loc.split('➔')[-1].strip()} for {title_text}",
                         "target_location": primary_loc,
-                        "completion_trigger": "arrival",
+                        "completion_trigger": "action",
                     },
                     {
                         "stage_index": 2,
@@ -744,7 +744,7 @@ def sync_seasonal_apex_contract_for_session(
                 "stage_index": 1,
                 "stage_label": f"Travel to {primary_loc.split('➔')[-1].strip()} for {title_text}",
                 "target_location": primary_loc,
-                "completion_trigger": "arrival",
+                "completion_trigger": "action",
             },
             {
                 "stage_index": 2,

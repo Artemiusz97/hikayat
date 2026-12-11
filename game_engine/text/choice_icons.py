@@ -160,6 +160,12 @@ def get_choice_skill_emoji(choice: dict[str, Any]) -> str:
             or is_conversational_exit(raw_l)
         ):
             return "🚪"
+        if (
+            choice.get("_companion_speak_choice")
+            or choice.get("_npc_speak_choice")
+            or str(choice.get("intent") or "").lower() == "dialogue_init"
+        ):
+            return "💬"
         if any(
             k in raw_l
             for k in (

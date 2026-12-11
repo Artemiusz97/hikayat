@@ -209,6 +209,32 @@ def normalize_status_list(effects: Any, source: str = "") -> List[StatusEffectIn
     return normalized
 
 
+MAX_ACTIVE_STATUS_EFFECTS = 6
+
+
+def _evict_oldest_status_if_full(effects_list: List[Any], max_count: int = MAX_ACTIVE_STATUS_EFFECTS) -> None:
+    """Keep active status effects bounded to `max_count` by evicting oldest expendable turn-based tags."""
+    while len(effects_list) >= max_count:
+        evict_idx = -1
+        for i, item in enumerate(effects_list):
+            inst = normalize_status_effect(item)
+            nm_low = inst["name"].lower()
+            if inst.get("duration_type") == "turns" and not any(
+                prot in nm_low for prot in ("enraged", "breached", "staggered", "stunned", "paralyzed", "frozen", "asleep")
+            ):
+                evict_idx = i
+                break
+        if evict_idx < 0:
+            for i, item in enumerate(effects_list):
+                inst = normalize_status_effect(item)
+                if inst.get("duration_type") == "turns" and "enraged" not in inst["name"].lower():
+                    evict_idx = i
+                    break
+        if evict_idx < 0:
+            evict_idx = 0
+        effects_list.pop(evict_idx)
+
+
 def apply_status_effect(
     entity: Dict[str, Any],
     effect: Union[str, Dict[str, Any], StatusEffectInstance],
@@ -289,7 +315,8 @@ def apply_status_effect(
             effects_list[idx] = existing_inst
             return True
 
-    # New condition: append normalized instance
+    # New condition: enforce max active status cap before appending normalized instance
+    _evict_oldest_status_if_full(effects_list, MAX_ACTIVE_STATUS_EFFECTS)
     effects_list.append(instance)
     return True
 

@@ -165,12 +165,12 @@ def rollback_folklore_roster_state_after_turn(
                             bi = json.loads(ct_r["basic_info_json"] or "{}")
                         except Exception:
                             bi = {}
-                        keep_ghoul_relay = str(entry.get("folklore_village") or "").strip().lower() == "ghoul"
-                        bi["contact_added"] = keep_ghoul_relay
-                        bi["is_contact"] = keep_ghoul_relay
-                        bi["has_contact_info"] = keep_ghoul_relay
+                        keep_explicit = bool(bi.get("exchanged_contact") or bi.get("added_via_peerpulse"))
+                        bi["contact_added"] = keep_explicit
+                        bi["is_contact"] = keep_explicit
+                        bi["has_contact_info"] = keep_explicit
                         bi["unlocked_via_friendship"] = False
-                        bi["spirit_relay_unlocked"] = keep_ghoul_relay
+                        bi["spirit_relay_unlocked"] = keep_explicit
                         c.execute(
                             "UPDATE contacts SET basic_info_json = ? WHERE id = ?",
                             (json.dumps(bi), ct_r["id"]),

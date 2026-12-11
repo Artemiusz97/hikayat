@@ -34,6 +34,7 @@ from mechanics.intimacy import (
 from mechanics.characters.persona import (
     format_persona_summary,
     heal_physique_for_context,
+    is_beast_race,
     is_female_gender,
     is_male_gender,
 )
@@ -122,21 +123,6 @@ def _character_sheet_text(char: dict, inventory: list | None = None, *, session:
         gender_line = f" | Gender: {gender_raw}"
         pronoun_rule = f"Pronouns: {gender_raw} | Use canonical pronouns for this protagonist."
 
-    # Species & Canonical Biology Boundaries
-    r_low = str(raw_race).strip().lower()
-    is_beast = any(kw in r_low for kw in ("beast", "fur", "half_beast", "hybrid", "kitsune", "neko", "cat", "fox", "wolf", "rabbit", "bunny", "bear", "tiger", "lion", "cheetah", "fennec", "mouse", "reptile", "dragon", "snake", "bird", "avian"))
-    if not is_beast:
-        biology_rule = (
-            f"CANONICAL BIOLOGY: 100% {race_display} (Humanoid). Standard humanoid anatomy.\n"
-            f"STRICTLY FORBIDDEN: This character has NO animal ears (NO fox ears, NO cat ears, NO wolf ears), "
-            f"NO tail (NO fox tail, NO wagging tail, NO swishing tail), NO fur, NO claws, NO whiskers, NO muzzle/snout, NO scales. "
-            f"NEVER narrate this character twitching animal ears, wagging a tail, purring, or exhibiting beastfolk traits!"
-        )
-    else:
-        biology_rule = (
-            f"CANONICAL BIOLOGY: {race_display}. Follow this specific species traits strictly; do not mix unassigned animal features."
-        )
-
     # Intimate Anatomy Tracking
     app = char.get("appearance")
     if not app:
@@ -149,6 +135,24 @@ def _character_sheet_text(char: dict, inventory: list | None = None, *, session:
         elif isinstance(raw_app, dict):
             app = raw_app
     app = app or {}
+
+    # Species & Canonical Biology Boundaries
+    r_low = str(raw_race).strip().lower()
+    is_beast = any(kw in r_low for kw in ("beast", "fur", "half_beast", "hybrid", "kitsune", "neko", "cat", "fox", "wolf", "rabbit", "bunny", "bear", "tiger", "lion", "cheetah", "fennec", "mouse", "reptile", "dragon", "snake", "bird", "avian"))
+    if not is_beast:
+        biology_rule = (
+            f"CANONICAL BIOLOGY: 100% {race_display} (Humanoid). Standard humanoid anatomy.\n"
+            f"STRICTLY FORBIDDEN: This character has NO animal ears (NO animal ears of any species), "
+            f"NO tail (NO wagging tail, NO swishing tail), NO fur, NO claws, NO whiskers, NO muzzle/snout, NO scales. "
+            f"NEVER narrate this character twitching animal ears, wagging a tail, purring, or exhibiting beastfolk traits!"
+        )
+    else:
+        feat_str = str(app.get("distinctive_features") or "").strip() if isinstance(app, dict) else ""
+        feat_clause = f" Canonical species anatomy: {feat_str}." if feat_str and feat_str.lower() not in ("none", "unknown") else ""
+        biology_rule = (
+            f"CANONICAL BIOLOGY: {race_display}. Follow this specific species traits strictly; do not mix unassigned animal features.{feat_clause} "
+            f"NEVER substitute another animal species' ears or tail."
+        )
     
     anatomy_line = ""
     scen_str = str(char.get("scenario") or "").strip()
@@ -1149,10 +1153,25 @@ def _scene_context_text(session_id: int, current_location: str,
                 gen_short = "F" if ("female" in gen_s or "woman" in gen_s) else ("M" if ("male" in gen_s or "man" in gen_s) else "NB")
                 b_age = _resolve_scene_npc_age_group(p, c_data_chk, live_src_chk, scen_key)
                 b_age_lbl = _format_age_group_label(b_age)
-                race_s = format_race_display(p.get("race") or src_b.get("race") or "Human")
+                race_raw_s = p.get("race") or src_b.get("race") or "Human"
+                race_s = format_race_display(race_raw_s)
                 app_s = p.get("appearance") or src_b.get("appearance") or {}
-                cue_parts = [str(app_s.get(k) or "").strip() for k in ("hair", "outfit_style") if isinstance(app_s, dict) and app_s.get(k)]
-                cue_s = ", ".join(cue_parts)[:48] if cue_parts else "everyday attire"
+                cue_parts = []
+                if isinstance(app_s, dict):
+                    if is_beast_race(race_raw_s):
+                        coat_b = str(app_s.get("coat_color") or app_s.get("fur_color") or "").strip()
+                        feat_b = str(app_s.get("distinctive_features") or "").strip()
+                        if coat_b and coat_b.lower() not in ("none", "unknown", "n/a"):
+                            cue_parts.append(coat_b)
+                        if feat_b and feat_b.lower() not in ("none", "unknown", "n/a"):
+                            cue_parts.append(feat_b)
+                    hair_b = str(app_s.get("hair") or app_s.get("hair_color") or "").strip()
+                    if hair_b and hair_b.lower() not in ("none", "unknown"):
+                        cue_parts.append(hair_b)
+                    outfit_b = str(app_s.get("outfit_style") or "").strip()
+                    if outfit_b and outfit_b.lower() not in ("none", "unknown"):
+                        cue_parts.append(outfit_b)
+                cue_s = ", ".join(cue_parts)[:96] if cue_parts else "everyday attire"
                 act_s = str(src_b.get("activity_tag") or p.get("activity_tag") or "").strip()
                 tell_s = ""
                 if src_b.get("telltale_revealed") and src_b.get("visible_tell_text"):

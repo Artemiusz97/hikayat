@@ -789,15 +789,38 @@ def apply_wearable_gift_to_npc(
         contact = db.get_contact(session_id, slug, character_id) or db.get_contact(session_id, slug, 0)
 
     s_row = {}
-    if session_id and (not location_str or current_day is None or current_minute is None or not scen_key):
+    if session_id:
         try:
             s_row = db.get_session(session_id) or {}
         except Exception:
             s_row = {}
 
+    child_blocked = False
+    try:
+        from mechanics.characters.rosters.origin_mode import is_child_player_profile
+
+        giver_char = None
+        if character_id:
+            giver_char = db.get_character_by_id(int(character_id))
+        if giver_char is None and session_id:
+            for cand_c in (db.get_session_characters(int(session_id)) or []):
+                if isinstance(cand_c, dict) and (
+                    not character_id or int(cand_c.get("id") or 0) == int(character_id)
+                ):
+                    giver_char = cand_c
+                    break
+        child_blocked = bool(
+            (isinstance(s_row, dict) and s_row.get("_has_child_romance_block"))
+            or is_child_player_profile(s_row, giver_char)
+        )
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        child_blocked = False
+
     loc_val = str(location_str or s_row.get("current_location") or "")
     nid_val = str(node_id or s_row.get("current_node_id") or "")
-    scen_val = str(scen_key or s_row.get("scenario_key") or "fantasy")
+    scen_val = str(scen_key or s_row.get("scenario") or s_row.get("scenario_key") or "fantasy")
     day_val = int(current_day if current_day is not None else (s_row.get("current_day") or 1))
     min_val = int(current_minute if current_minute is not None else (s_row.get("current_minute") if s_row.get("current_minute") is not None else 480))
 
@@ -810,6 +833,7 @@ def apply_wearable_gift_to_npc(
         if matched_key in state["actors"] and isinstance(state["actors"][matched_key], dict):
             cur_active_preset = str(state["actors"][matched_key].get("active_outfit_preset") or "")
 
+    routed_blocked = False
     try:
         from mechanics.characters.wardrobe.requests import route_wearable_gift_to_preset
 
@@ -823,16 +847,34 @@ def apply_wearable_gift_to_npc(
             current_day=day_val,
             current_minute=min_val,
             current_active_preset=cur_active_preset,
+            child_romance_blocked=child_blocked,
         )
         binfo = routed["basic_info"]
         should_equip_now = bool(routed.get("should_equip_now"))
+        routed_blocked = routed.get("defer_note") == "blocked_child_safety"
         slot_cat = routed.get("slot_category") or slot_cat
+    except (NameError, UnboundLocalError, ImportError):
+        raise
     except Exception:
         binfo = dict((contact or {}).get("basic_info") or {})
-        gw = dict(binfo.get("gifted_wardrobe") or {})
-        gw[slot_cat] = clean_item
-        binfo["gifted_wardrobe"] = gw
-        should_equip_now = True
+        try:
+            from mechanics.characters.wardrobe.requests import is_spicy_wearable_gift
+
+            is_spicy_fallback = is_spicy_wearable_gift(item_dict, clean_item)
+        except Exception:
+            is_spicy_fallback = slot_cat == "Lingerie"
+        if child_blocked or is_spicy_fallback:
+            # Fail closed on routing exceptions for spicy wearables or child-blocked contexts
+            should_equip_now = False
+            routed_blocked = True
+        else:
+            gw = dict(binfo.get("gifted_wardrobe") or {})
+            gw[slot_cat] = clean_item
+            binfo["gifted_wardrobe"] = gw
+            should_equip_now = True
+
+    if routed_blocked:
+        return None
 
     npc_id_val = str((contact or {}).get("npc_id") or npc_name.lower().strip().replace(" ", "_"))
     db.upsert_contact(

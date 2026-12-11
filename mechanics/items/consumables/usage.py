@@ -523,7 +523,7 @@ def evaluate_gift_reaction(
             or bool(item.get("festival_gift") or raw_meta_gift.get("festival_gift"))
         ):
             fest_gift_bonus = 2
-        fest_gift_bonus = min(4, max(0, fest_gift_bonus))
+        fest_gift_bonus = min(5, max(0, fest_gift_bonus))
         if fest_gift_bonus > 0:
             score_delta += fest_gift_bonus
             reaction_text += f" 🎁 (+{fest_gift_bonus} Seasonal festival keepsake bonus)"
@@ -684,6 +684,92 @@ def apply_item_to_target(
         return True, f"✨ **Spell Learned!** You studied **{item_name}** and mastered **{sp_name}** ({tier_str} {disc_str} Magic)!{warning_note}"
 
     eff_sid_use = int((session or {}).get("id") or 0) or None
+
+    # Reusable drying utility (e.g., Undokai Sports Towel): clears is_wet without consuming the item.
+    if mode != "gift" and target_type in ("self", "companion", "player", "npc", "contact"):
+        from mechanics.items.seasonal_badges import can_item_dry_wet
+
+        if can_item_dry_wet(item):
+            dried_any = False
+            display_tgt = "yourself"
+            eff_target_uid = int(target_user_id) if target_type == "player" and target_user_id else user_id
+            if target_type == "self" or target_name.lower() in ("yourself", "self", "me"):
+                tgt_char = (
+                    (db.get_character(user_id, session_id=eff_sid_use) if eff_sid_use else None)
+                    or db.get_character(user_id)
+                )
+                tgt_actor_name = str((tgt_char or {}).get("name") or "").strip()
+                tgt_cid = (tgt_char or {}).get("id")
+                display_tgt = tgt_actor_name or "yourself"
+            elif target_type == "player":
+                tgt_char = (
+                    (db.get_character(eff_target_uid, session_id=eff_sid_use) if eff_sid_use else None)
+                    or db.get_character(eff_target_uid)
+                )
+                if not tgt_char:
+                    return False, "❌ Target player not found."
+                tgt_actor_name = str(tgt_char.get("name") or target_name).strip()
+                tgt_cid = tgt_char.get("id")
+                display_tgt = tgt_actor_name or target_name
+            else:
+                tgt_char = None
+                tgt_actor_name = str(target_name or "").strip()
+                tgt_cid = None
+                display_tgt = tgt_actor_name or "companion"
+
+            if tgt_char is not None:
+                for st_entry in (db.get_status_effects(eff_target_uid, character_id=tgt_cid, session_id=eff_sid_use) or []):
+                    st_label = (
+                        str((st_entry.get("metadata") or {}).get("raw_tag") or st_entry.get("name") or "").strip()
+                        if isinstance(st_entry, dict)
+                        else str(st_entry or "").strip()
+                    )
+                    if st_label and any(tok in st_label.lower() for tok in ("soaked", "drenched", "wet")):
+                        db.remove_status_effect(eff_target_uid, st_label, character_id=tgt_cid, session_id=eff_sid_use)
+                        dried_any = True
+            if eff_sid_use and tgt_actor_name:
+                try:
+                    from mechanics.characters.physical_state import canonical_actor_key, match_actor_key
+
+                    phys_st = db.get_session_physical_state(eff_sid_use)
+                    if isinstance(phys_st, dict) and isinstance(phys_st.get("actors"), dict):
+                        actors_map = phys_st["actors"]
+                        matched_k = next(
+                            (
+                                ak
+                                for ak, av in actors_map.items()
+                                if isinstance(av, dict)
+                                and str(av.get("name") or ak).strip().lower() == tgt_actor_name.lower()
+                            ),
+                            None,
+                        )
+                        if matched_k is None:
+                            if tgt_char is not None:
+                                c_key = canonical_actor_key(tgt_actor_name)
+                                matched_k = c_key if c_key in actors_map else None
+                                if matched_k is None:
+                                    p_keys = [
+                                        ak
+                                        for ak, av in actors_map.items()
+                                        if isinstance(av, dict) and av.get("actor_type") == "player"
+                                    ]
+                                    if len(p_keys) == 1:
+                                        matched_k = p_keys[0]
+                            else:
+                                cand = match_actor_key(tgt_actor_name, actors_map)
+                                matched_k = cand if cand in actors_map else None
+                        if matched_k and isinstance(actors_map.get(matched_k), dict):
+                            if actors_map[matched_k].get("is_wet"):
+                                actors_map[matched_k]["is_wet"] = 0
+                                db.update_session_physical_state(eff_sid_use, phys_st)
+                                dried_any = True
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception:
+                    pass
+            if dried_any:
+                return True, f"🧴 Used **{item_name}** to dry **{display_tgt}** cleanly (keepsake remains in pack)."
+            return True, f"🧴 **{item_name}** is ready — **{display_tgt}** is already dry (keepsake remains in pack)."
 
     # 1. Target: SELF
     if target_type == "self" or target_name.lower() in ("yourself", "self", "me"):

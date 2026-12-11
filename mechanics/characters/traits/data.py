@@ -305,7 +305,7 @@ TRAIT_REGISTRY: Dict[str, Dict[str, Any]] = {
             "Presses an index finger to lips with a secretive, conspiratorial wink",
             "Hides an amused chuckle behind a hand while looking around the room",
             "Taps pocket where a clever hidden trinket or prank is stashed",
-            "Tilts head with a fox-like grin when a chaotic idea strikes"
+            "Tilts head with a sly, knowing grin when a chaotic idea strikes"
         ],
         "dc_modifiers": {"AGI": -1, "LUK": -1, "CHA": 0, "INT": 0, "PER": 0, "STR": 0, "END": 0},
         "affinity_gain_mult": 1.2,

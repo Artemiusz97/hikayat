@@ -503,14 +503,25 @@ PHONE_NEGATION_GUARD_RE = re.compile(
     re.I
 )
 
-# --- SMARTPHONE CONTACT EXCHANGE ---
+# --- SMARTPHONE / CORRESPONDENCE / SPIRIT RELAY CONTACT EXCHANGE ---
 CONTACT_EXCHANGE_RE = re.compile(
-    r'\b(?:ask\s+for|exchange|request|trade|add|give\s+me|get|have|share)\b.*?\b(?:contact(?:s)?|phone\s+number|phone|number|line(?:\s+id)?|contact\s+info)\b|'
-    r'\b(?:phone\s+number|contact\s+info|line\s+id)\b.*?\b(?:exchange|request|add|ask|share|get|give)\b|'
-    r'\b(?:ask\s+for\s+[A-Za-z0-9_\-\s\']+?\'s\s+(?:contact|phone\s+number|number|line(?:\s+id)?))\b|'
+    r'\b(?:ask\s+for|exchange|request|trade|add|give\s+me|get|have|share|attune)\b.*?\b(?:contact(?:s)?|phone\s+number|phone|number|line(?:\s+id)?|contact\s+info|correspondence(?:\s+details)?|spirit\s+relay)\b|'
+    r'\b(?:phone\s+number|contact\s+info|line\s+id|correspondence\s+details|spirit\s+relay)\b.*?\b(?:exchange|request|add|ask|share|get|give|attune)\b|'
+    r'\b(?:ask\s+for\s+[A-Za-z0-9_\-\s\']+?\'s\s+(?:contact|phone\s+number|number|line(?:\s+id)?|correspondence))\b|'
     r'\b(?:add\s+(?:her|him|them|you|[A-Za-z0-9_\-\s\']+?)\s+(?:as\s+(?:a\s+)?contact|on\s+line|to\s+contacts|to\s+phone))\b',
     re.I
 )
+
+
+def _matches_localized_contact_exchange(act_lower: str) -> bool:
+    """Return True when `act_lower` matches English or localized contact-exchange phrases."""
+    if not act_lower:
+        return False
+    if CONTACT_EXCHANGE_RE.search(act_lower):
+        return True
+    from localization import get_contact_exchange_keywords
+
+    return any(kw in act_lower for kw in get_contact_exchange_keywords())
 
 
 # --- IN-PERSON RENDEZVOUS & SEPARATED APPOINTMENT PROPOSALS ---
@@ -771,9 +782,9 @@ def _classify_action_intent_impl(action_text: str, ctx: IntentContext) -> Action
                 )
 
         # ----------------------------------------------------------------------
-        # Priority 3.8: Smartphone Contact Exchange / Asking for Phone Number
+        # Priority 3.8: Contact Exchange (Phone, Correspondence, Spirit Relay)
         # ----------------------------------------------------------------------
-        if CONTACT_EXCHANGE_RE.search(act_lower):
+        if _matches_localized_contact_exchange(act_lower):
             target = _extract_target_npc(raw_text, ctx)
             return ActionIntent(
                 category=IntentCategory.PHONE_CONTACT_EXCHANGE,

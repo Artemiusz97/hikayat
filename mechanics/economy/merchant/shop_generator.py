@@ -48,10 +48,16 @@ def _resolve_shop_calendar_context(
     lang = str(sess.get("narration_language") or sess.get("language") or "en")
 
     p_lvl = 1
+    lead_char: Dict[str, Any] = {}
     if party:
         first_p = party[0][0] if isinstance(party[0], (tuple, list)) and party[0] else party[0]
         if isinstance(first_p, dict):
+            lead_char = first_p
             p_lvl = max(1, int(first_p.get("level") or 1))
+
+    from mechanics.characters.rosters.origin_mode import is_child_player_profile
+
+    is_child_player = is_child_player_profile(sess, lead_char)
 
     from mechanics.world.calendar import (
         compute_festival_shop_signature,
@@ -109,7 +115,7 @@ def _resolve_shop_calendar_context(
         ]
 
     clean_store = str(store_kind or "merchant").strip().lower() or "merchant"
-    is_nsfw = False if clean_store == "school_mart" else bool(scenario_data.is_nsfw_scenario(scen_key))
+    is_nsfw = False if (clean_store == "school_mart" or is_child_player) else bool(scenario_data.is_nsfw_scenario(scen_key))
     is_furry = bool(scenario_data.has_tag(scen_key, "furry"))
     eff_combat = False if clean_store == "school_mart" else bool(scenario_data.is_combat_enabled(scen_key))
     include_bazaar = bool("anomalous_dusk_confluence_bazaar" in fest_ids and not is_stasis and clean_store == "merchant")
@@ -125,6 +131,7 @@ def _resolve_shop_calendar_context(
         include_spirit_bazaar=include_bazaar,
         party_level=p_lvl,
         lang=lang,
+        is_child_player=is_child_player,
     )
     full_sig = f"{base_sig}|bust:{bust_token}" if bust_token else base_sig
     fest_disc_mult = get_festival_discount_multiplier(fest_ids, is_stasis=is_stasis)
@@ -137,6 +144,7 @@ def _resolve_shop_calendar_context(
         "active_festival_ids": fest_ids,
         "is_stasis": is_stasis,
         "is_nsfw": is_nsfw,
+        "is_child_player": is_child_player,
         "is_furry": is_furry,
         "include_spirit_bazaar": include_bazaar,
         "shop_cache_bust_token": bust_token,
@@ -439,6 +447,7 @@ async def generate_merchant_shop(
                 shop_cache_bust_token=cal_shop_ctx["shop_cache_bust_token"],
                 season_length=_slen_online,
                 calendar_state=_cal_st_online,
+                is_child_player=bool(cal_shop_ctx.get("is_child_player")),
             )
 
     archetype = MERCHANT_ARCHETYPES.get(merchant_type, MERCHANT_ARCHETYPES["general_merchant"])
@@ -954,6 +963,7 @@ async def generate_merchant_shop(
             include_spirit_bazaar=cal_shop_ctx["include_spirit_bazaar"],
             lang=cal_shop_ctx["lang"],
             day=cal_shop_ctx["day"],
+            is_child_player=bool(cal_shop_ctx.get("is_child_player")),
         )
         fest_discount_mult = float(s_res.get("discount_multiplier") or 1.0)
         if fest_discount_mult < 1.0 and not shop_ctx.get("is_monastic_free_shop"):

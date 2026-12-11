@@ -101,7 +101,6 @@ const NpcProfileSideCard = ({
 
   const findLinkedPerson = (itemOrName) =>
     findLinkedPersonInRoster(itemOrName, personalContacts, codexHook?.lorebook?.entities || [], {
-      acquaintances: codexHook?.acquaintances || [],
       sceneNpcs: session?.current_npcs || [],
     });
 
@@ -118,15 +117,11 @@ const NpcProfileSideCard = ({
       return;
     }
 
-    const nextRoster = matchObj.isSavedContact
-      ? 'contacts'
-      : matchObj.isAcquaintance
-        ? 'acquaintances'
-        : 'codex';
+    const nextRoster = matchObj.isSavedContact ? 'contacts' : 'codex';
     onOpenInRoster?.(targetName, nextRoster);
   };
 
-  const rosterIsContacts = rosterTarget === 'contacts' || rosterTarget === 'acquaintances';
+  const rosterIsContacts = rosterTarget === 'contacts';
   const rosterLabel = rosterIsContacts
     ? t('scene.open_in_contacts', 'Open in Contacts')
     : t('scene.open_in_codex', 'Open in Codex');
@@ -178,11 +173,6 @@ const NpcProfileSideCard = ({
               >
                 {npc.name}
               </h2>
-              {sourceKind === 'acquaintance' && (
-                <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-slate-800/90 text-slate-300 border border-slate-600/60 font-semibold">
-                  {t('contacts.acquaintance_badge', 'Acquaintance')}
-                </span>
-              )}
               {sourceKind === 'scene' && (
                 <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-emerald-950/70 text-emerald-300 border border-emerald-700/50 font-semibold">
                   {t('scene.scene_only_npc_badge', 'Just Met')}

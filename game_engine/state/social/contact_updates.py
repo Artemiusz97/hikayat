@@ -279,8 +279,7 @@ def track_scene_npcs_and_fallback_affinity(ctx: _SocialPostTurnContext) -> None:
                 )
                 if needs_wr_prom and wr_entry:
                     _prom_has_info = bool(
-                        is_party
-                        or is_promoted_parent
+                        is_promoted_parent
                         or c_binfo_sc.get("has_contact_info") is True
                         or c_binfo_sc.get("exchanged_contact")
                         or c_binfo_sc.get("added_via_peerpulse")
@@ -399,8 +398,7 @@ def track_scene_npcs_and_fallback_affinity(ctx: _SocialPostTurnContext) -> None:
                         wr_entry,
                         reason=promo_reason_sc or "scene",
                         has_contact_info=bool(
-                            is_party
-                            or is_promoted_parent
+                            is_promoted_parent
                             or (wr_entry.get("basic_info") or {}).get("has_contact_info") is True
                             or (wr_entry.get("basic_info") or {}).get("exchanged_contact")
                             or (wr_entry.get("basic_info") or {}).get("added_via_peerpulse")
@@ -436,16 +434,23 @@ def track_scene_npcs_and_fallback_affinity(ctx: _SocialPostTurnContext) -> None:
                     _dirty_contact_lows_sc.add(n_low_sc)
             elif wr_entry:
                 # Keep Step 1 world_roster NPC in Known Characters (Lorebook), NOT in contacts
+                wr_bi = wr_entry.get("basic_info") if isinstance(wr_entry.get("basic_info"), dict) else {}
+                lore_desc_sc = str(basic_info.get("description") or wr_bi.get("description") or "").strip()
+                lore_traits_sc = n_traits if n_traits else list(wr_entry.get("traits") or [])
+                lore_man_sc = str(basic_info.get("mannerisms") or wr_bi.get("mannerisms") or "").strip()
+                lore_race_sc = n_race or str(wr_entry.get("race") or wr_bi.get("race") or "").strip()
+                lore_app_sc = n_app if n_app else (wr_entry.get("appearance") if isinstance(wr_entry.get("appearance"), dict) else {})
+                lore_gender_sc = n_gender or str(wr_entry.get("gender") or wr_bi.get("gender") or "").strip()
                 db.upsert_lorebook_entity(
                     session_id=session_id,
                     entity_type="person",
                     name=n_name,
-                    description=basic_info.get("description", ""),
-                    traits=n_traits,
-                    mannerisms=str(basic_info.get("mannerisms") or ""),
-                    race=n_race,
-                    appearance=n_app if n_app else {},
-                    gender=n_gender,
+                    description=lore_desc_sc,
+                    traits=lore_traits_sc,
+                    mannerisms=lore_man_sc,
+                    race=lore_race_sc,
+                    appearance=lore_app_sc,
+                    gender=lore_gender_sc,
                 )
             if wr_entry and session_id and not _wr_promoted_sc:
                 _wr_key_end = wr_entry.get("npc_id") or n_name
@@ -724,12 +729,17 @@ def prepare_npc_relationship_update(
         aff_reasons = ["Pre-turn deterministic social resolution"] if rel.get("_pre_turn_resolved") else ["Direct outcome update"]
         aff_breakdown = {"base_delta": delta}
     else:
-        from mechanics.social.relationships.affinity_engine import calculate_social_affinity_delta
+        from mechanics.social.relationships.affinity_engine import (
+            calculate_social_affinity_delta,
+            resolve_owned_gift_item_metadata,
+        )
         from mechanics.social.conversation.conversation_choices import (
             resolve_partner_conversation_profile,
             get_partner_conversation_budget_state,
             is_non_quest_social_turn_action,
         )
+        from mechanics.narrative.scene.intent import is_gift_offer_action as _post_check_gift_offer
+
         _post_prof = resolve_partner_conversation_profile(session, npc_name, party=party, current_npcs=all_scene_npcs)
         _post_bstate = get_partner_conversation_budget_state(session, _post_prof)
         if _post_prof.get("is_private_meetup"):
@@ -740,6 +750,52 @@ def prepare_npc_relationship_update(
             target_npc_name=npc_name,
             seasonal_ctx=_get_or_load_social_seasonal_ctx(ctx),
         )
+        _eval_int = str(eval_action.get("intent") or "").lower().strip()
+        _post_sub_low = str(eval_action.get("sub_intent") or "").lower().strip()
+        _post_lbl_str = str(eval_action.get("label") or eval_action.get("action") or "")
+        _inv_targets_chk = {
+            str(x).strip().lower()
+            for x in ((session or {}).get("_staged_inventory_gift_targets") or ())
+            if str(x).strip()
+        }
+        _cid_chk = str((contact or {}).get("npc_id") or "").strip().lower()
+        _cslug_chk = re.sub(r"[\s_]+", "_", n_low) if n_low else ""
+        _already_staged_chk = bool(
+            n_low in _inv_targets_chk
+            or (_cslug_chk and _cslug_chk in _inv_targets_chk)
+            or (_cid_chk and (_cid_chk in _inv_targets_chk or _cid_chk.replace("_", " ") in _inv_targets_chk))
+        )
+        _is_gift_eval_post = bool(
+            _eval_int == "gift_offer"
+            or _post_sub_low == "gift_offer"
+            or bool(eval_action.get("item_name"))
+            or (_post_lbl_str and _post_check_gift_offer(_post_lbl_str))
+        )
+        _gifted_meta_post = None
+        if is_target_npc and _is_gift_eval_post and not _already_staged_chk:
+            if not ctx._player_inventory_loaded:
+                ctx._player_inventory_loaded = True
+                if party and isinstance(party[0], (tuple, list)) and len(party[0]) > 1 and isinstance(party[0][1], list):
+                    ctx.cached_player_inventory = party[0][1]
+                else:
+                    _p0 = party[0][0] if (party and isinstance(party[0], (tuple, list)) and isinstance(party[0][0], dict)) else (party[0] if (party and isinstance(party[0], dict)) else {})
+                    _p0_uid = int(_p0.get("user_id") or 0)
+                    if _p0_uid:
+                        _p0_char_arg = (
+                            _p0
+                            if (_p0 and _p0.get("id"))
+                            else ({"id": first_char_id} if first_char_id else None)
+                        )
+                        ctx.cached_player_inventory = db.get_inventory(
+                            _p0_uid,
+                            char=_p0_char_arg,
+                            session_id=session_id or None,
+                        )
+            _gifted_meta_post = resolve_owned_gift_item_metadata(
+                ctx.cached_player_inventory,
+                eval_action,
+                gift_name=str(gift_item_name or ""),
+            )
         delta, aff_reasons, aff_breakdown = calculate_social_affinity_delta(
             action=eval_action,
             npc_name=npc_name,
@@ -749,8 +805,8 @@ def prepare_npc_relationship_update(
             outcome_narrative=narrative_text,
             social_impression_bonus=_imp_b,
             social_impression_reason=_imp_r,
+            gifted_item_meta=_gifted_meta_post,
         )
-        _eval_int = str(eval_action.get("intent") or "").lower().strip()
         if (
             delta > 0
             and (
@@ -961,9 +1017,11 @@ def prepare_npc_relationship_update(
     revealed_set = {str(a).lower().strip() for a in revealed_attrs if a}
 
     if overall_check_success and not is_child_target:
-        if "sensitive_spots" in revealed_set or rel.get("sensitive_spots_revealed") or "turn_ons" in revealed_set or rel.get("turn_ons_revealed") or rel.get("turn_offs_revealed"):
+        if "sensitive_spots" in revealed_set or rel.get("sensitive_spots_revealed"):
             app_dict["sensitive_spots_revealed"] = True
+        if "turn_ons" in revealed_set or rel.get("turn_ons_revealed"):
             app_dict["turn_ons_revealed"] = True
+        if "turn_offs" in revealed_set or rel.get("turn_offs_revealed"):
             app_dict["turn_offs_revealed"] = True
         if "fetishes" in revealed_set or rel.get("fetishes_revealed"):
             app_dict["fetishes_revealed"] = True
@@ -977,7 +1035,6 @@ def prepare_npc_relationship_update(
             app_dict["openness_revealed"] = True
         if "intercourse" in revealed_set or rel.get("intercourse_revealed"):
             app_dict["intercourse_revealed"] = True
-            app_dict["oral_revealed"] = True
         if "oral" in revealed_set or rel.get("oral_revealed"):
             app_dict["oral_revealed"] = True
         if "manual" in revealed_set or rel.get("manual_revealed"):
@@ -986,17 +1043,6 @@ def prepare_npc_relationship_update(
             app_dict["anal_revealed"] = True
         if "all_intimate" in revealed_set or "intimate_profile" in revealed_set or intimate_rev:
             app_dict["intimate_revealed"] = True
-            app_dict["sensitive_spots_revealed"] = True
-            app_dict["turn_ons_revealed"] = True
-            app_dict["fetishes_revealed"] = True
-            app_dict["act_preferences_revealed"] = True
-            app_dict["demeanor_revealed"] = True
-            app_dict["dynamic_revealed"] = True
-            app_dict["openness_revealed"] = True
-            app_dict["intercourse_revealed"] = True
-            app_dict["oral_revealed"] = True
-            app_dict["manual_revealed"] = True
-            app_dict["anal_revealed"] = True
 
     if rel.get("mannerisms_revealed"):
         app_dict["mannerisms_revealed"] = True
@@ -1028,19 +1074,6 @@ def prepare_npc_relationship_update(
         if is_valid_persona_attribute_string(rel.get("new_openness")):
             if not is_valid_persona_attribute_string(app_dict.get("erotic_openness")):
                 app_dict["erotic_openness"] = str(rel.get("new_openness")).strip()
-
-        if app_dict.get("intimate_revealed"):
-            app_dict["intercourse_revealed"] = True
-            app_dict["oral_revealed"] = True
-            app_dict["manual_revealed"] = True
-            app_dict["anal_revealed"] = True
-            app_dict["demeanor_revealed"] = True
-            app_dict["dynamic_revealed"] = True
-            app_dict["openness_revealed"] = True
-            app_dict["sensitive_spots_revealed"] = True
-            app_dict["turn_ons_revealed"] = True
-            app_dict["fetishes_revealed"] = True
-            app_dict["act_preferences_revealed"] = True
 
     # Check player actions for successful intimate / personal inquiry targeting this NPC (no prose scraping)
     npc_toks = namegen.get_unique_person_tokens(npc_name, min_len=2) if npc_name else set()
@@ -1089,11 +1122,12 @@ def prepare_npc_relationship_update(
                         for_dm_or_inquiry=True,
                     )
                     _inq_can_explicit = (not _inq_is_prude) or (_inq_comfort["stage"] in ("warming_up", "trusting_private"))
-                    if any(kw in a_label for kw in ("sensitive spot", "erogenous", "touch where", "tickle", "turn on", "turn-on", "turns her on", "turns him on", "arousal trigger")):
+                    if _inq_can_explicit and any(kw in a_label for kw in ("sensitive spot", "erogenous", "touch where", "tickle")):
                         for _sp_i in [x.strip() for x in str(app_dict.get("sensitive_spots") or "").split(",") if x.strip()][:1]:
                             _sp_clean = re.sub(r'\([^)]*\)', '', _sp_i).strip()
                             if _sp_clean and _sp_clean.lower() not in ("none", "unknown"):
                                 _disc_recs.append({"fact_category": "sensitive_spot", "fact_key": f"sensitive_spot:{_sp_clean.lower()}", "fact_value": _sp_clean})
+                    if _inq_can_explicit and any(kw in a_label for kw in ("turn on", "turn-on", "turns her on", "turns him on", "arousal trigger", "desires")):
                         for _ds_i in [x.strip() for x in str(app_dict.get("desires_and_kinks") or app_dict.get("turn_ons") or "").split(",") if x.strip()][:1]:
                             _ds_clean = re.sub(r'\([^)]*\)', '', _ds_i).strip()
                             if _ds_clean and _ds_clean.lower() not in ("none", "unknown", "none (vanilla)"):
@@ -1102,27 +1136,24 @@ def prepare_npc_relationship_update(
                         _fet_v = str(app_dict.get("fetishes") or "").strip()
                         if _fet_v and _fet_v.lower() not in ("none", "unknown", "none (vanilla)"):
                             _disc_recs.append({"fact_category": "kink", "fact_key": f"kink:{_fet_v.lower()}", "fact_value": _fet_v})
-                    if _inq_can_explicit and any(kw in a_label for kw in ("like in bed", "preferred position", "bedroom preference", "likes oral", "dislikes", "turn off", "turn-off")):
+                    if _inq_can_explicit and any(kw in a_label for kw in ("like in bed", "preferred position", "bedroom preference", "likes oral", "dislikes in bed", "act dislike", "act preference", "turn off", "turn-off")):
                         for _al_i in [x.strip() for x in str(app_dict.get("act_likes") or "").split(",") if x.strip()][:1]:
                             if _al_i and _al_i.lower() not in ("none", "unknown"):
                                 _disc_recs.append({"fact_category": "act_pref", "fact_key": f"act_pref:{_al_i.lower()}", "fact_value": _al_i})
                         for _to_i in [x.strip() for x in str(app_dict.get("turn_offs") or "").split(",") if x.strip()][:1]:
                             if _to_i and _to_i.lower() not in ("none", "unknown"):
                                 _disc_recs.append({"fact_category": "turn_off", "fact_key": f"turn_off:{_to_i.lower()}", "fact_value": _to_i})
-                    if _inq_can_explicit and any(kw in a_label for kw in ("bedroom demeanor", "intimate demeanor", "in private", "in bed")):
+                    if _inq_can_explicit and any(kw in a_label for kw in ("bedroom demeanor", "intimate demeanor", "demeanor in bed")):
                         app_dict["demeanor_revealed"] = True
                         rel["demeanor_revealed"] = True
-                    if _inq_can_explicit and any(kw in a_label for kw in ("personal detail", "intimate detail", "intimate secret", "bedroom preference", "intimate preference", "ask about preference", "inquire about preference", "confess preference", "admit preference", "whisper preference")):
-                        # Progressive unlock: 1-2 items rather than dumping all flags before Info Level 3
-                        if not _disc_recs:
-                            for _sp_i in [x.strip() for x in str(app_dict.get("sensitive_spots") or "").split(",") if x.strip()][:1]:
-                                _sp_clean = re.sub(r'\([^)]*\)', '', _sp_i).strip()
-                                if _sp_clean and _sp_clean.lower() not in ("none", "unknown"):
-                                    _disc_recs.append({"fact_category": "sensitive_spot", "fact_key": f"sensitive_spot:{_sp_clean.lower()}", "fact_value": _sp_clean})
-                            for _ds_i in [x.strip() for x in str(app_dict.get("desires_and_kinks") or app_dict.get("turn_ons") or "").split(",") if x.strip()][:1]:
-                                _ds_clean = re.sub(r'\([^)]*\)', '', _ds_i).strip()
-                                if _ds_clean and _ds_clean.lower() not in ("none", "unknown", "none (vanilla)"):
-                                    _disc_recs.append({"fact_category": "desire", "fact_key": f"desire:{_ds_clean.lower()}", "fact_value": _ds_clean})
+                    if _inq_can_explicit and any(kw in a_label for kw in ("intimate dynamic", "dynamic in bed", "dominant or submissive")):
+                        app_dict["dynamic_revealed"] = True
+                        rel["dynamic_revealed"] = True
+                    if _inq_can_explicit and any(kw in a_label for kw in ("erotic openness", "intimate openness", "openness in bed", "how adventurous")):
+                        _raw_inq_op = app_dict.get("erotic_openness") or app_dict.get("openness")
+                        if _raw_inq_op:
+                            _op_t_inq = normalize_openness_tier(_raw_inq_op)
+                            _disc_recs.append({"fact_category": "openness", "fact_key": f"openness:{_op_t_inq}", "fact_value": _op_t_inq})
                     if _disc_recs and session_id:
                         try:
                             _seen_d_k: set[str] = set()
@@ -1144,6 +1175,47 @@ def prepare_npc_relationship_update(
                 if any(kw in a_label for kw in ("observe", "watch closely", "study expression", "study her expression", "study his expression", "notice body language", "watch body language", "scrutinize", "gauge reaction")):
                     app_dict["mannerisms_revealed"] = True
                     rel["mannerisms_revealed"] = True
+    if session_id and is_target_npc and overall_check_success:
+        try:
+            from mechanics.social.relationships.consequences import extract_natural_dialogue_discoveries
+            _nat_contact = dict(eval_contact or {})
+            if app_dict:
+                _nat_contact["appearance"] = dict(app_dict)
+            _nat_action_txt = str((primary_action or {}).get("label") or "")
+            _nat_discs = extract_natural_dialogue_discoveries(
+                int(session_id),
+                int(first_char_id or 0),
+                npc_name,
+                contact_obj=_nat_contact,
+                narrative_text=str(narrative_text or ""),
+                rel_update=rel,
+                action_text=_nat_action_txt,
+                check_succeeded=bool(overall_check_success),
+                scenario=scen_key,
+                turn_number=int(_v50_turn_num or 0),
+            )
+            if _nat_discs:
+                from mechanics.social.conversation import locales as _nat_loc
+                _nat_lang = str((session or {}).get("language") or "en")
+                _cat_pill = {
+                    "like": "like_unlocked",
+                    "dislike": "dislike_unlocked",
+                    "sensitive_spot": "sensitive_spot_unlocked",
+                    "desire": "desire_unlocked",
+                    "kink": "kink_unlocked",
+                    "turn_off": "turn_off_unlocked",
+                    "act_pref": "act_pref_unlocked",
+                    "openness": "openness_unlocked",
+                }
+                for _nd in _nat_discs[:2]:
+                    _pk = _cat_pill.get(str(_nd.get("fact_category") or ""), "trait_unlocked")
+                    _v50_pills.append(
+                        _nat_loc.build_turn_feedback_pill_payload(
+                            _pk, detail=str(_nd.get("fact_value") or ""), lang=_nat_lang, tone="positive"
+                        )
+                    )
+        except Exception as _nat_err:
+            log.debug("Natural dialogue discovery extraction skipped for %s: %s", npc_name, _nat_err)
     if _v50_latest_mood is not None:
         ctx.v50_latest_mood = _v50_latest_mood
     return _NpcRelUpdatePrep(

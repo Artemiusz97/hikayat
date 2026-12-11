@@ -105,6 +105,7 @@ export function resolveChoiceActionLens(choice) {
   }
 
   if (
+    choice._companion_speak_choice ||
     choice._npc_speak_choice ||
     Boolean(choice.target_npc) ||
     choice.ends_dialogue ||

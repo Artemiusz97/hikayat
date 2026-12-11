@@ -461,7 +461,7 @@ def _persist_event_bounty_claim(
             session_id, quest_id, stage_index, stage_label,
             target_location, target_node_id, completion_trigger, status,
             created_at, updated_at
-        ) VALUES (?, ?, 0, ?, ?, ?, 'arrival', 'active', ?, ?)""",
+        ) VALUES (?, ?, 0, ?, ?, ?, 'action', 'active', ?, ?)""",
         (
             session_id, quest_id, wp_label, loc_label,
             loc_node_id, now, now,
@@ -737,7 +737,7 @@ def convert_rumor_to_loyalty_quest(
                 session_id, quest_id, stage_index, stage_label,
                 target_location, target_node_id, completion_trigger, status,
                 created_at, updated_at
-            ) VALUES (?, ?, 0, 'Investigate Malicious Source', ?, ?, 'arrival', 'active', ?, ?)""",
+            ) VALUES (?, ?, 0, 'Investigate Malicious Source', ?, ?, 'action', 'active', ?, ?)""",
             (
                 session_id, new_qid, loc_label,
                 str(ev_dict["location_node_id"] or ""), now, now,
@@ -1131,7 +1131,7 @@ def create_witness_scandal_event(
                 session_id, quest_id, stage_index, stage_label,
                 target_location, target_node_id, completion_trigger, status,
                 created_at, updated_at
-            ) VALUES (?, ?, 0, 'Contain the Witness Gossip', ?, '', 'arrival', 'active', ?, ?)""",
+            ) VALUES (?, ?, 0, 'Contain the Witness Gossip', ?, '', 'action', 'active', ?, ?)""",
             (session_id, quest_id, zone_txt, now, now),
         )
         ev = create_world_event(

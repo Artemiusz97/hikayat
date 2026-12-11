@@ -1125,5 +1125,128 @@ def get_npc_memories_batch(
     return grouped
 
 
+def save_turn_outcome_log(session_id: int, turn_number: int, entry: dict) -> None:
+    """Persists a complete structured turn outcome entry for full-campaign history retrieval."""
+    sid = int(session_id or 0)
+    t_num = int(turn_number or 0)
+    if sid <= 0 or t_num <= 0 or not isinstance(entry, dict):
+        return
+
+    payload = dict(entry)
+    payload["turn_number"] = t_num
+    has_combat = 1 if (
+        payload.get("combat_log")
+        or payload.get("_combat_log")
+        or payload.get("enemy_attack_notice")
+        or payload.get("_enemy_attack_notice")
+        or payload.get("combat_resolved_notice")
+        or payload.get("_combat_resolved_notice")
+    ) else 0
+    char_name = str(payload.get("character_name") or "").strip()
+    action_label = str(payload.get("label") or payload.get("summary") or "Action").strip()
+    tier = str(payload.get("tier") or payload.get("check_tier") or "").strip()
+    tier_label = str(payload.get("tier_label") or "").strip()
+    stat = str(payload.get("stat") or "").strip()
+    payload_str = json.dumps(payload, default=str, ensure_ascii=False)
+    now = time.time()
+
+    with get_conn() as conn:
+        conn.execute(
+            """INSERT INTO session_turn_outcomes (
+                   session_id, turn_number, character_name, action_label,
+                   tier, tier_label, stat, has_combat, payload_json, created_at
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(session_id, turn_number) DO UPDATE SET
+                   character_name = excluded.character_name,
+                   action_label = excluded.action_label,
+                   tier = excluded.tier,
+                   tier_label = excluded.tier_label,
+                   stat = excluded.stat,
+                   has_combat = excluded.has_combat,
+                   payload_json = excluded.payload_json,
+                   created_at = excluded.created_at""",
+            (sid, t_num, char_name, action_label, tier, tier_label, stat, has_combat, payload_str, now),
+        )
+
+
+def get_session_turn_outcomes(
+    session_id: int,
+    limit: int = 200,
+    offset: int = 0,
+    order: str = "desc",
+) -> dict:
+    """Returns paginated full-campaign turn outcome logs for `session_id`."""
+    sid = int(session_id or 0)
+    eff_limit = max(1, min(500, int(limit or 200)))
+    eff_offset = max(0, int(offset or 0))
+    direction = "ASC" if str(order or "desc").strip().lower() == "asc" else "DESC"
+    if sid <= 0:
+        return {"items": [], "total": 0, "limit": eff_limit, "offset": eff_offset}
+
+    with get_conn() as conn:
+        total_row = conn.execute(
+            "SELECT COUNT(*) FROM session_turn_outcomes WHERE session_id = ?",
+            (sid,),
+        ).fetchone()
+        total = int(total_row[0] or 0) if total_row else 0
+        rows = conn.execute(
+            f"""SELECT turn_number, character_name, action_label, tier, tier_label, stat, has_combat, payload_json, created_at
+                FROM session_turn_outcomes
+                WHERE session_id = ?
+                ORDER BY turn_number {direction}, id {direction}
+                LIMIT ? OFFSET ?""",
+            (sid, eff_limit, eff_offset),
+        ).fetchall()
+
+    items: list[dict] = []
+    for r in rows:
+        raw_p = r["payload_json"]
+        try:
+            parsed = json.loads(raw_p) if isinstance(raw_p, str) else {}
+        except (TypeError, ValueError, json.JSONDecodeError):
+            parsed = {}
+        if not isinstance(parsed, dict):
+            parsed = {}
+        parsed.setdefault("type", "action")
+        parsed["turn_number"] = int(r["turn_number"] or 0)
+        parsed.setdefault("character_name", str(r["character_name"] or ""))
+        parsed.setdefault("label", str(r["action_label"] or "Action"))
+        parsed.setdefault("tier", str(r["tier"] or ""))
+        parsed.setdefault("tier_label", str(r["tier_label"] or ""))
+        parsed.setdefault("stat", str(r["stat"] or ""))
+        parsed["has_combat"] = bool(r["has_combat"])
+        items.append(parsed)
+    return {"items": items, "total": total, "limit": eff_limit, "offset": eff_offset}
+
+
+def update_turn_outcome_log_narrative(session_id: int, turn_number: int, updates: dict) -> None:
+    """Resyncs prose/scene_title fields of an existing turn outcome row after narration retry."""
+    sid = int(session_id or 0)
+    t_num = int(turn_number or 0)
+    if sid <= 0 or t_num <= 0 or not isinstance(updates, dict):
+        return
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT payload_json FROM session_turn_outcomes WHERE session_id = ? AND turn_number = ?",
+            (sid, t_num),
+        ).fetchone()
+        if not row:
+            return
+        try:
+            payload = json.loads(row["payload_json"]) if isinstance(row["payload_json"], str) else {}
+        except (TypeError, ValueError, json.JSONDecodeError):
+            payload = {}
+        if not isinstance(payload, dict):
+            payload = {}
+        for k in ("narrative", "outcome_narrative", "next_narrative", "scene_title", "is_fallback"):
+            if k in updates:
+                payload[k] = updates[k]
+        payload["turn_number"] = t_num
+        conn.execute(
+            "UPDATE session_turn_outcomes SET payload_json = ? WHERE session_id = ? AND turn_number = ?",
+            (json.dumps(payload, default=str, ensure_ascii=False), sid, t_num),
+        )
+
+
 
 

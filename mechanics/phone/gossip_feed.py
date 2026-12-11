@@ -125,15 +125,25 @@ async def generate_gossip_feed_posts(session: dict, force_refresh: bool = False)
     except Exception:
         pass
     try:
+        from mechanics.characters.rosters.origin_mode import is_child_player_profile
         from mechanics.system.calendar_context import resolve_session_festival_context
 
-        fest_ctx = await db.adb(
-            resolve_session_festival_context,
-            session_id,
-            session,
-            strip_nsfw=bool(session.get("_has_child_romance_block")),
-            include_birthdays=False,
-        )
+        def _resolve_gossip_fest_ctx() -> dict:
+            with db.ReadUnitOfWork():
+                strip_nsfw = bool(session.get("_has_child_romance_block") or is_child_player_profile(session))
+                if not strip_nsfw and "_has_child_romance_block" not in session and session_id:
+                    for _pc in (db.get_session_characters(int(session_id)) or []):
+                        if isinstance(_pc, dict) and is_child_player_profile(session, _pc):
+                            strip_nsfw = True
+                            break
+                return resolve_session_festival_context(
+                    session_id,
+                    session,
+                    strip_nsfw=strip_nsfw,
+                    include_birthdays=False,
+                )
+
+        fest_ctx = await db.adb(_resolve_gossip_fest_ctx)
         if not fest_ctx.get("is_temporal_stasis"):
             fest_lines = []
             for _fev in ((fest_ctx.get("festival_bundle") or {}).get("all_events") or ()):

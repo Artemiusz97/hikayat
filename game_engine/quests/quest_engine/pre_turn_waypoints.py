@@ -61,7 +61,7 @@ def resolve_top_level_quest_waypoint(
     """Resolve top-level single-track quest waypoints; return True to skip remaining passes for this quest."""
     from mechanics.world.waypoints import (
         does_action_target_waypoint,
-        try_advance_on_arrival,
+        normalize_waypoint_trigger,
         try_complete_on_skill_check,
     )
 
@@ -92,7 +92,10 @@ def resolve_top_level_quest_waypoint(
     # 1. Check top-level quest waypoints (bounties / single-track quests)
     active_wp = None if has_structured_main else db.get_active_waypoint(session_id, qid, None)
     if active_wp:
-        trig = active_wp.get("completion_trigger") or "arrival"
+        trig = normalize_waypoint_trigger(
+            active_wp.get("completion_trigger"),
+            target_npc=str(active_wp.get("target_npc") or ""),
+        )
         is_rumor_inquiry_on_this_quest = (
             is_success
             and bool(fa.get("_is_world_rumor_inquiry"))
@@ -119,33 +122,6 @@ def resolve_top_level_quest_waypoint(
             if stage_notice.get("all_stages_complete") and not ctx.should_defer_turn_in(session_id, q):
                 completed_quests.append(q)
                 return True
-        elif trig == "arrival":
-            if act_approach in ("wait_for_window", "wait_until_morning"):
-                return True
-            res_adv = try_advance_on_arrival(session_id, qid, None, cur_loc)
-            if res_adv:
-                advanced_stages.append({"quest_id": qid, "res": res_adv})
-                advanced_keys.append((qid, None))
-                waypoint_notices.append(res_adv)
-                if not res_adv.get("all_stages_complete"):
-                    if ("anomaly_bp:" in str(q.get("quest_notes") or "") or "anomaly_blueprint:" in str(q.get("quest_notes") or "")) and "dossier_revealed:1" not in str(q.get("quest_notes") or ""):
-                        try:
-                            from mechanics.world.events.anomalous import reveal_anomaly_dossier
-                            reveal_anomaly_dossier(session_id, quest_id=qid)
-                        except Exception:
-                            pass
-                    grant_stage_acquisition_item_if_needed(
-                        session_id=session_id,
-                        quest=q,
-                        completed_stage_index=res_adv.get("completed_stage_index", 1),
-                        total_stages=res_adv.get("total_stages", 2),
-                        party_user_ids=party_uids,
-                    )
-                    dm_dir2 = trigger_stage2_midquest_comms_if_eligible(session_id, q, session=session)
-                    if dm_dir2:
-                        directives.append(dm_dir2)
-                if res_adv.get("all_stages_complete") and not ctx.should_defer_turn_in(session_id, q):
-                    completed_quests.append(q)
         elif trig in ("skill_check", "action", "inspect_prop", "talk_to_npc", "resource_progress", "defeat_target", "key_clue"):
             wp_match = does_action_target_waypoint(
                 session_id=session_id,
@@ -267,6 +243,12 @@ def resolve_top_level_quest_waypoint(
                         if appr_eff.get("directive"):
                             directives.append(appr_eff["directive"])
                         if not res_adv.get("all_stages_complete"):
+                            if ("anomaly_bp:" in str(q.get("quest_notes") or "") or "anomaly_blueprint:" in str(q.get("quest_notes") or "")) and "dossier_revealed:1" not in str(q.get("quest_notes") or ""):
+                                try:
+                                    from mechanics.world.events.anomalous import reveal_anomaly_dossier
+                                    reveal_anomaly_dossier(session_id, quest_id=qid)
+                                except Exception:
+                                    pass
                             grant_stage_acquisition_item_if_needed(
                                 session_id=session_id,
                                 quest=q,
@@ -329,7 +311,7 @@ def resolve_sub_objective_waypoints(
     """Resolve multi-stage sub-objective waypoints, dossiers, and objective clue leads for a quest."""
     from mechanics.world.waypoints import (
         does_action_target_waypoint,
-        try_advance_on_arrival,
+        normalize_waypoint_trigger,
         try_complete_on_skill_check,
     )
 
@@ -374,43 +356,11 @@ def resolve_sub_objective_waypoints(
             so_wp = db.get_active_waypoint(session_id, qid, so_id)
             so_done = False
             if so_wp:
-                so_trig = so_wp.get("completion_trigger") or "arrival"
-                if so_trig == "arrival":
-                    if act_approach in ("wait_for_window", "wait_until_morning"):
-                        continue
-                    res_so = try_advance_on_arrival(session_id, qid, so_id, cur_loc)
-                    if res_so:
-                        advanced_stages.append({"quest_id": qid, "sub_obj_id": so_id, "res": res_so})
-                        advanced_keys.append((qid, so_id))
-                        waypoint_notices.append(res_so)
-                        if not res_so.get("all_stages_complete"):
-                            if ("anomaly_bp:" in str(q.get("quest_notes") or "") or "anomaly_blueprint:" in str(q.get("quest_notes") or "")) and "dossier_revealed:1" not in str(q.get("quest_notes") or ""):
-                                try:
-                                    from mechanics.world.events.anomalous import reveal_anomaly_dossier
-                                    reveal_anomaly_dossier(session_id, quest_id=qid)
-                                except Exception:
-                                    pass
-                            grant_stage_acquisition_item_if_needed(
-                                session_id=session_id,
-                                quest=q,
-                                completed_stage_index=res_so.get("completed_stage_index", 1),
-                                total_stages=res_so.get("total_stages", 2),
-                                party_user_ids=party_uids,
-                                sub_obj=so,
-                            )
-                            comp_st = int(res_so.get("completed_stage_index") or res_so.get("stage_completed") or 1)
-                            nxt_wp = res_so.get("next_waypoint") or {}
-                            nxt_lbl = nxt_wp.get("stage_label") or "Proceed to next waypoint"
-                            nxt_st = int(nxt_wp.get("stage_index") or (comp_st + 1))
-                            tot_st = int(res_so.get("total_stages") or 3)
-                            directives.append(
-                                f"[QUEST STAGE ADVANCEMENT]: Sub-objective '{so.get('text', '')}' for quest '{q.get('title')}' "
-                                f"advanced to Stage {nxt_st}/{tot_st}: '{nxt_lbl}'. "
-                                f"Narrate this arrival milestone vividly and set up the immediate challenge."
-                            )
-                        if res_so.get("all_stages_complete"):
-                            so_done = True
-                elif so_trig in ("skill_check", "action", "inspect_prop", "talk_to_npc", "resource_progress", "defeat_target", "key_clue"):
+                so_trig = normalize_waypoint_trigger(
+                    so_wp.get("completion_trigger"),
+                    target_npc=str(so_wp.get("target_npc") or ""),
+                )
+                if so_trig in ("skill_check", "action", "inspect_prop", "talk_to_npc", "resource_progress", "defeat_target", "key_clue"):
                     wp_match_so = does_action_target_waypoint(
                         session_id=session_id,
                         quest_id=qid,
@@ -536,6 +486,12 @@ def resolve_sub_objective_waypoints(
                                 if appr_eff.get("directive"):
                                     directives.append(appr_eff["directive"])
                                 if not res_so.get("all_stages_complete"):
+                                    if ("anomaly_bp:" in str(q.get("quest_notes") or "") or "anomaly_blueprint:" in str(q.get("quest_notes") or "")) and "dossier_revealed:1" not in str(q.get("quest_notes") or ""):
+                                        try:
+                                            from mechanics.world.events.anomalous import reveal_anomaly_dossier
+                                            reveal_anomaly_dossier(session_id, quest_id=qid)
+                                        except Exception:
+                                            pass
                                     grant_stage_acquisition_item_if_needed(
                                         session_id=session_id,
                                         quest=q,

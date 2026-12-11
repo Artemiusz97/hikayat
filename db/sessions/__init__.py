@@ -37,7 +37,10 @@ from .memory import (
     remove_oldest_chapter_digest_bullets,
     resync_latest_digest_turn,
     run_deterministic_tier3_compaction,
+    save_turn_outcome_log,
     search_chapter_digests,
+    get_session_turn_outcomes,
+    update_turn_outcome_log_narrative,
 )
 from .saves import (
     AUTOSAVE_SLOT_PREFIX,
@@ -200,6 +203,7 @@ __all__ = [
     "get_session_party_npcs",
     "get_session_physical_state",
     "get_session_time",
+    "get_session_turn_outcomes",
     "get_settings",
     "get_temporary_companions",
     "get_turn_snapshot",
@@ -231,7 +235,9 @@ __all__ = [
     "save_adventure_slot",
     "save_auto_checkpoint",
     "save_session_scene",
+    "save_turn_outcome_log",
     "save_user_settings",
+    "update_turn_outcome_log_narrative",
     "search_chapter_digests",
     "search_session_archive",
     "set_pending_pick",

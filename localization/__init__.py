@@ -443,6 +443,53 @@ def is_dialogue_focal_label(text: str) -> bool:
     return False
 
 
+def format_speak_with_companion_label(name: str, language: str = "en") -> str:
+    """Format the localized 'Speak with companion: <name>' persistent action choice label."""
+    clean_name = str(name or "").strip()
+    if not clean_name:
+        return ""
+    lang = (language or "en").lower().strip()[:2]
+    mod = LOCALES.get(lang, en)
+    tmpl = getattr(mod, "SPEAK_WITH_COMPANION_TEMPLATE", None) or getattr(
+        en, "SPEAK_WITH_COMPANION_TEMPLATE", "Speak with companion: {name}"
+    )
+    return str(tmpl).replace("{name}", clean_name)
+
+
+def format_contact_exchange_label(name: str, mode: str = "phone", language: str = "en") -> str:
+    """Format an explicit contact-addition choice label across phone, correspondence, and spirit relay modes."""
+    clean_name = str(name or "").strip()
+    if not clean_name:
+        return ""
+    lang = (language or "en").lower().strip()[:2]
+    mod = LOCALES.get(lang, en)
+    norm_mode = str(mode or "phone").strip().lower()
+    mod_map = getattr(mod, "CONTACT_EXCHANGE_TEMPLATES", {}) or {}
+    en_map = getattr(en, "CONTACT_EXCHANGE_TEMPLATES", {}) or {}
+    tmpl = mod_map.get(norm_mode) or en_map.get(norm_mode) or en_map.get("phone", "Ask for {name}'s Contact Info")
+    return str(tmpl).replace("{name}", clean_name)
+
+
+def get_contact_exchange_keywords(language: str | None = None) -> tuple[str, ...]:
+    """Return localized contact-exchange phrases across all 5 languages (or one locale + English)."""
+    seen: set[str] = set()
+    items: list[str] = []
+    if language:
+        lang = str(language).lower().strip()[:2]
+        mods = [LOCALES.get(lang, en)]
+        if lang != "en":
+            mods.append(en)
+    else:
+        mods = list(LOCALES.values())
+    for mod in mods:
+        for kw in getattr(mod, "CONTACT_EXCHANGE_KEYWORDS", ()) or ():
+            clean_kw = str(kw or "").strip().lower()
+            if clean_kw and clean_kw not in seen:
+                seen.add(clean_kw)
+                items.append(clean_kw)
+    return tuple(items)
+
+
 def get_phone_device_name(device_key: str, language: str = "en") -> str:
     """Return the localized display name for a scenario phone/hub device key."""
     norm = str(device_key or "").strip().lower().replace("-", "_").replace(" ", "_")
@@ -483,6 +530,9 @@ __all__ = [
     "get_all_item_lemmas",
     "ALL_DIALOGUE_EXIT_PHRASES",
     "ALL_DIALOGUE_INIT_PREFIXES",
+    "format_speak_with_companion_label",
+    "format_contact_exchange_label",
+    "get_contact_exchange_keywords",
     "ALL_MOVEMENT_PREFIXES",
     "get_all_dialogue_exit_phrases",
     "get_all_dialogue_init_prefixes",

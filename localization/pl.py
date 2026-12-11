@@ -126,9 +126,12 @@ DIALOGUE_EXIT_PHRASES = (
 )
 
 DIALOGUE_INIT_PREFIXES = (
+    "porozmawiaj z towarzyszem: ",
     "porozmawiaj z ", "porozmawiaj ze ", "pogadaj z ", "pogadaj ze ", "odezwij się do ",
     "przywitaj się z ", "podejdź do ", "zagadaj do ", "skonsultuj się z "
 )
+
+SPEAK_WITH_COMPANION_TEMPLATE = "Porozmawiaj z towarzyszem: {name}"
 
 MOVEMENT_PREFIXES = (
     "udaj się do ", "idź do ", "podróżuj do ", "kieruj się do ", "wejdź do ",
@@ -330,3 +333,18 @@ SEASONAL_UI_LABELS = {
     "festival_stall_keeper": "Sprzedawca sezonowy",
     "festival_stall_open_msg": "Sezonowe stoiska festiwalowe są otwarte na placu.",
 }
+
+CONTACT_EXCHANGE_TEMPLATES = {
+    "phone": "📱 Poproś {name} o numer telefonu / kontakt",
+    "correspondence": "📜 Dodaj {name} do kontaktów / Wymień adres do korespondencji",
+    "spirit_relay": "🎐 Zestroj Przekaźnik Duchów z {name} (Dodaj kontakt)",
+}
+
+CONTACT_EXCHANGE_KEYWORDS = (
+    "numer telefonu",
+    "dane kontaktowe",
+    "do kontaktów",
+    "dodaj kontakt",
+    "adres do korespondencji",
+    "zestroj przekaźnik duchów",
+)

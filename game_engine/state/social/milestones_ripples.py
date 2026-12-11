@@ -462,11 +462,9 @@ def apply_npc_milestones_persistence_and_ripples(
             )
             if do_promote:
                 has_ci = bool(
-                    is_p_member
-                    or is_fam_wr
+                    is_fam_wr
                     or exch_wr
                     or peer_wr
-                    or int(upd_wr.get("affinity_score") or 0) >= 100
                     or wr_binfo.get("has_contact_info") is True
                     or c_binfo_wr.get("has_contact_info") is True
                 )

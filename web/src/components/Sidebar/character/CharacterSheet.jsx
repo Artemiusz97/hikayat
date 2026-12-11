@@ -424,6 +424,7 @@ const CharacterSheet = ({
   const tempHp = Number(character.temp_hp || character.combat_attributes?.temp_hp || 0);
   const isNonCombat = Boolean(character.is_non_combat || character.combat_attributes?.is_non_combat);
   const ca = character.combat_attributes || {};
+  const specialMods = character.special_modifiers || ca.special_modifiers || null;
 
   const handleAllocate = async (stat) => {
     if (!onAllocateStat || allocating) return;
@@ -803,37 +804,77 @@ const CharacterSheet = ({
         </button>
         <CollapsibleSection isOpen={specialOpen}>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(5.6rem,1fr))] gap-2 pt-0.5">
-            {coreStats.map(st => (
-              <div 
-                key={st.key}
-                className="bg-gradient-to-b from-black/55 to-black/80 p-2.5 rounded-lg border border-fantasy-border/70 hover:border-fantasy-accent/60 transition-all flex flex-col justify-between min-h-[5.25rem] shadow-sm relative group"
-              >
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-gray-200 uppercase tracking-wider">{st.label}</span>
-                    <span className="text-[11px] opacity-75">{st.icon}</span>
+            {coreStats.map((st) => {
+              const statDelta = Number(specialMods?.deltas?.[st.name] ?? 0);
+              const effectiveVal =
+                specialMods?.effective?.[st.name] ??
+                Math.max(1, Number(st.val ?? 1) + statDelta);
+              const breakdownList = Array.isArray(specialMods?.breakdown?.[st.name])
+                ? specialMods.breakdown[st.name]
+                : [];
+              const breakdownLines = breakdownList
+                .filter((entry) => entry && Number(entry.delta || 0) !== 0)
+                .map((entry) => {
+                  const srcLabel = t(`stats.modifier_source.${entry.source}`, entry.source);
+                  const dNum = Number(entry.delta);
+                  return `${srcLabel}: ${dNum > 0 ? `+${dNum}` : dNum}`;
+                });
+              const tileTooltip =
+                statDelta !== 0
+                  ? [
+                      `${st.fullLabel}: ${st.val} -> ${effectiveVal} (${statDelta > 0 ? `+${statDelta}` : statDelta})`,
+                      ...breakdownLines,
+                    ].join(' | ')
+                  : st.desc;
+
+              return (
+                <div
+                  key={st.key}
+                  data-testid={`special-stat-${st.name.toLowerCase()}`}
+                  title={tileTooltip}
+                  className="bg-gradient-to-b from-black/55 to-black/80 p-2.5 rounded-lg border border-fantasy-border/70 hover:border-fantasy-accent/60 transition-all flex flex-col justify-between min-h-[5.25rem] shadow-sm relative group"
+                >
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-gray-200 uppercase tracking-wider">{st.label}</span>
+                      <span className="text-[11px] opacity-75">{st.icon}</span>
+                    </div>
+                    <div className="text-[10.5px] text-gray-400 font-medium leading-tight break-words" title={st.desc}>
+                      {st.fullLabel}
+                    </div>
                   </div>
-                  <div className="text-[10.5px] text-gray-400 font-medium truncate max-w-full" title={st.desc}>
-                    {st.fullLabel}
+
+                  <div className="flex items-baseline justify-center gap-1 my-0.5 flex-wrap">
+                    <span className="font-mono tabular-nums text-xl font-bold text-amber-300">{st.val}</span>
+                    {statDelta !== 0 && (
+                      <span
+                        data-testid={`special-delta-${st.name.toLowerCase()}`}
+                        className={`font-mono tabular-nums text-xs font-bold px-1 py-0.5 rounded border leading-none ${
+                          statDelta > 0
+                            ? 'text-emerald-300 bg-emerald-950/70 border-emerald-600/50'
+                            : 'text-rose-300 bg-rose-950/70 border-rose-600/50'
+                        }`}
+                      >
+                        {statDelta > 0 ? `+${statDelta}` : statDelta}
+                      </span>
+                    )}
                   </div>
+
+                  {/* Stat Allocation Plus Button */}
+                  {pendingPoints > 0 && (
+                    <button
+                      onClick={() => handleAllocate(st.name)}
+                      disabled={allocating !== null}
+                      className="mt-0.5 flex items-center justify-center gap-0.5 w-full py-0.5 bg-amber-500/25 hover:bg-amber-500/40 text-amber-300 border border-amber-500/50 rounded text-[10px] font-bold transition-all disabled:opacity-50"
+                      title={`Add +1 to ${st.fullLabel}`}
+                    >
+                      <Plus size={10} />
+                      <span>{t('stats.add', 'Add')}</span>
+                    </button>
+                  )}
                 </div>
-                
-                <div className="font-mono tabular-nums text-xl font-bold text-amber-300 my-0.5 text-center">{st.val}</div>
-                
-                {/* Stat Allocation Plus Button */}
-                {pendingPoints > 0 && (
-                  <button
-                    onClick={() => handleAllocate(st.name)}
-                    disabled={allocating !== null}
-                    className="mt-0.5 flex items-center justify-center gap-0.5 w-full py-0.5 bg-amber-500/25 hover:bg-amber-500/40 text-amber-300 border border-amber-500/50 rounded text-[10px] font-bold transition-all disabled:opacity-50"
-                    title={`Add +1 to ${st.fullLabel}`}
-                  >
-                    <Plus size={10} />
-                    <span>{t('stats.add', 'Add')}</span>
-                  </button>
-                )}
-              </div>
-            ))}
+              );
+            })}
 
             {/* Capacity stat tile */}
             <div className="bg-gradient-to-b from-black/55 to-black/80 p-2.5 rounded-lg border border-fantasy-border/70 flex flex-col justify-between min-h-[5.25rem] shadow-sm text-center">

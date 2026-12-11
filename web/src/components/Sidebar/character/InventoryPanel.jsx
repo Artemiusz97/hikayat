@@ -41,7 +41,28 @@ const getItemCategory = (item) => {
   return 'Misc';
 };
 
+const SEASONAL_BADGE_TONE_CLASSES = {
+  sky: 'bg-sky-950/75 text-sky-200 border-sky-700/60',
+  cyan: 'bg-cyan-950/75 text-cyan-200 border-cyan-700/60',
+  emerald: 'bg-emerald-950/75 text-emerald-200 border-emerald-700/60',
+  amber: 'bg-amber-950/75 text-amber-200 border-amber-700/60',
+  teal: 'bg-teal-950/75 text-teal-200 border-teal-700/60',
+  violet: 'bg-violet-950/75 text-violet-200 border-violet-700/60',
+  rose: 'bg-rose-950/75 text-rose-200 border-rose-700/60',
+  pink: 'bg-pink-950/75 text-pink-200 border-pink-700/60',
+  purple: 'bg-purple-950/75 text-purple-200 border-purple-700/60',
+};
+
 const getInferredValidSlots = (item) => {
+  if (!item || typeof item !== 'object') return [];
+  if (
+    !item?.equipped &&
+    (item?.is_passive_pack ||
+      item?.inspect_data?.is_passive_pack ||
+      item?.inspect_data?.is_equippable === false)
+  ) {
+    return [];
+  }
   if (Array.isArray(item.valid_slots) && item.valid_slots.length > 0) {
     return item.valid_slots;
   }
@@ -55,17 +76,32 @@ const getInferredValidSlots = (item) => {
       : [targetSlot];
   }
   const type = (item.type || item.item_type || '').toLowerCase();
+  const nameLow = String(item.name || '').toLowerCase();
   if (type.includes('spellbook')) return [];
+  if (type.includes('lingerie')) {
+    return nameLow.includes('choker')
+      ? ['Accessory 1', 'Accessory 2', 'Accessory 3', 'Accessory 4']
+      : ['Top'];
+  }
+  if (type.includes('clothing') || type.includes('outerwear')) {
+    return ['Top'];
+  }
   if (type.includes('weapon')) return ['Weapon'];
   if (type.includes('armor')) return ['Armor'];
   if (type.includes('shield')) return ['Shield'];
-  if (type.includes('helm')) return ['Head'];
+  if (type.includes('helm') || type.includes('head')) return ['Head'];
   if (type.includes('boot')) return ['Shoes'];
   if (type.includes('glove')) return ['Gloves'];
   if (type.includes('top')) return ['Top'];
   if (type.includes('bottom')) return ['Bottom'];
   if (type.includes('ring') || type.includes('accessory')) {
     return ['Accessory 1', 'Accessory 2', 'Accessory 3', 'Accessory 4'];
+  }
+  if (/(raincoat|parka|poncho|yukata|kimono|coat|jacket|wrap)/.test(nameLow)) {
+    return ['Top'];
+  }
+  if (/(mask|hat|hood|headwear|circlet)/.test(nameLow)) {
+    return ['Head'];
   }
   return [];
 };
@@ -235,6 +271,40 @@ const InventoryPanel = ({
     } finally {
       setActionInProgress(null);
     }
+  };
+
+  const renderSeasonalBadges = (targetItem, keyPrefix) => {
+    const rawList = Array.isArray(targetItem?.seasonal_badges)
+      ? targetItem.seasonal_badges
+      : Array.isArray(targetItem?.inspect_data?.seasonal_badges)
+        ? targetItem.inspect_data.seasonal_badges
+        : [];
+    if (rawList.length === 0) return null;
+    const seenKeys = new Set();
+    const deduped = [];
+    for (const badge of rawList) {
+      if (!badge || !badge.key || seenKeys.has(badge.key)) continue;
+      seenKeys.add(badge.key);
+      deduped.push(badge);
+    }
+    if (deduped.length === 0) return null;
+    return (
+      <div className="flex flex-wrap gap-1 mt-1">
+        {deduped.map((badge) => {
+          const toneCls =
+            SEASONAL_BADGE_TONE_CLASSES[badge.tone] || SEASONAL_BADGE_TONE_CLASSES.amber;
+          return (
+            <span
+              key={`${keyPrefix}-${badge.key}`}
+              data-testid={`item-seasonal-badge-${badge.key}`}
+              className={`text-[9.5px] px-1.5 py-0.5 rounded border font-semibold leading-snug ${toneCls}`}
+            >
+              {t(`inventory.seasonal_badge.${badge.key}`, badge.label || badge.key)}
+            </span>
+          );
+        })}
+      </div>
+    );
   };
 
   const categories = ['All', 'Weapons', 'Armor', 'Usables', 'Digital', 'Quest', 'Misc'];
@@ -452,6 +522,7 @@ const InventoryPanel = ({
                         {cleanEffect && (
                           <p className="text-[11px] text-gray-400 mt-0.5 truncate">{cleanEffect}</p>
                         )}
+                        {renderSeasonalBadges(item, `bp-${item.id}`)}
                       </div>
 
                       {/* Item Actions */}
@@ -574,6 +645,7 @@ const InventoryPanel = ({
                         ) : (
                           <p className="text-gray-500 italic">{t('inventory.no_stat_mods')}</p>
                         )}
+                        {renderSeasonalBadges(item, `insp-${item.id}`)}
 
                         {isSpellbook && inspectData.arcane_compatible === false && (
                           <div className="p-1.5 rounded bg-amber-950/60 border border-amber-700/60 text-amber-200 text-[10px]">
@@ -600,7 +672,7 @@ const InventoryPanel = ({
                                     }`}
                                     title={display || undefined}
                                   >
-                                    <span className="uppercase truncate">{statName}</span>
+                                    <span className="uppercase leading-tight break-words">{statName}</span>
                                     <span className="font-bold shrink-0">
                                       {isUp ? `🔺 +${num}` : `🔻 ${num}`}
                                     </span>
@@ -799,6 +871,7 @@ const InventoryPanel = ({
                         {eqCleanEffect && (
                           <span className="text-[10px] text-gray-400 block truncate">{eqCleanEffect}</span>
                         )}
+                        {renderSeasonalBadges(equippedItem, `eq-${slot}`)}
                       </div>
                     ) : (
                       <span className="text-xs text-gray-600 italic">{t('inventory.empty_slot')}</span>

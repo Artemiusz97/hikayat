@@ -1077,7 +1077,6 @@ def build_intimate_chemistry_summary(
         or intimate_unlocked
         or _is_unlocked("openness_revealed", "openness")
         or bool(disc.get("openness"))
-        or int(npc_contact.get("info_level") or 0) >= 2
     )
     eff_contrast = contrast
     if eff_contrast is None and op_known and dyn and dem:
@@ -1112,9 +1111,8 @@ def build_intimate_chemistry_summary(
 
     # Qualitative Body & Stature Match (zero numbers)
     body_match: List[str] = []
-    info_lvl = int(npc_contact.get("info_level") or 0)
     bp_unlocked = _is_unlocked("body_preferences_revealed", "body_pref")
-    height_unlocked = bool(bp_unlocked or info_lvl >= 2)
+    height_unlocked = bool(bp_unlocked or any(k in disc_bp for k in HEIGHT_PREFERENCE_KEYS))
     from .generation import normalize_body_preferences
     raw_b_likes, raw_b_dislikes = normalize_body_preferences(app.get("body_likes"), app.get("body_dislikes"))
     vis_b_likes = [k for k in raw_b_likes if bp_unlocked or k in disc_bp or (height_unlocked and k in HEIGHT_PREFERENCE_KEYS)]
@@ -1322,7 +1320,7 @@ def format_intimate_profile_sections(
 
     app_dict = enforce_intimacy_safeguard_invariants(dict(app_dict or {}), gender=gender)
     revealed_flags = revealed_flags or {}
-    intimate_unlocked = (info_level >= 3) or revealed_flags.get("intimate_revealed", False) or revealed_flags.get("all_revealed", False) or app_dict.get("intimate_revealed", False)
+    intimate_unlocked = bool(revealed_flags.get("intimate_revealed", False) or revealed_flags.get("all_revealed", False) or app_dict.get("intimate_revealed", False))
 
     raw_g = gender.strip().lower()
     is_male = is_male_gender(raw_g)
@@ -1359,7 +1357,7 @@ def format_intimate_profile_sections(
         else:
             anatomy_lines.append("• **Breast Size**: *Unknown*")
     elif is_male:
-        if (intimate_unlocked or info_level >= 3) and p_size:
+        if intimate_unlocked and p_size:
             fused_p = fuse_asset_size_and_texture(p_size, tex_val, gender="male") if tex_val else p_size
             anatomy_lines.append(f"• **Penis Size**: {fused_p}")
             discovered["size"] = fused_p
@@ -1373,7 +1371,7 @@ def format_intimate_profile_sections(
                 fused_b = strip_asset_texture_from_size(str(b_size), gender="female") or str(b_size)
             anatomy_lines.append(f"• **Breast Size**: {fused_b}")
             discovered["size"] = fused_b
-        if (intimate_unlocked or info_level >= 3) and p_size:
+        if intimate_unlocked and p_size:
             fused_p = fuse_asset_size_and_texture(p_size, tex_val, gender="male") if tex_val else p_size
             anatomy_lines.append(f"• **Penis Size**: {fused_p}")
             discovered["penis_size"] = fused_p
@@ -1405,7 +1403,7 @@ def format_intimate_profile_sections(
 
     # 3. Oral Intimacy Track
     oral = app_dict.get("oral_experience", "unknown")
-    oral_revealed = intimate_unlocked or revealed_flags.get("oral_revealed", False) or app_dict.get("oral_revealed", False) or intercourse_revealed
+    oral_revealed = intimate_unlocked or revealed_flags.get("oral_revealed", False) or app_dict.get("oral_revealed", False)
     if oral_revealed and oral != "unknown":
         oral_map = {
             "inexperienced": "Inexperienced",
@@ -1421,7 +1419,7 @@ def format_intimate_profile_sections(
 
     # 4. Manual Intimacy Track
     manual = app_dict.get("manual_experience", "unknown")
-    manual_revealed = intimate_unlocked or revealed_flags.get("manual_revealed", False) or app_dict.get("manual_revealed", False) or intercourse_revealed
+    manual_revealed = intimate_unlocked or revealed_flags.get("manual_revealed", False) or app_dict.get("manual_revealed", False)
     if manual_revealed and manual != "unknown":
         man_map = {
             "inexperienced": "Inexperienced",
@@ -1437,7 +1435,7 @@ def format_intimate_profile_sections(
 
     # 5. Anal Intimacy Track
     anal = app_dict.get("anal_experience", "unknown")
-    anal_revealed = intimate_unlocked or revealed_flags.get("anal_revealed", False) or app_dict.get("anal_revealed", False) or intercourse_revealed
+    anal_revealed = intimate_unlocked or revealed_flags.get("anal_revealed", False) or app_dict.get("anal_revealed", False)
     if anal_revealed and anal != "unknown":
         anal_map = {
             "inexperienced": "Inexperienced",
@@ -1466,7 +1464,7 @@ def format_intimate_profile_sections(
     dynamic = app_dict.get("intimate_dynamic") or app_dict.get("dynamic")
     if not is_valid_persona_attribute_string(dynamic):
         dynamic = None
-    dynamic_revealed = intimate_unlocked or revealed_flags.get("dynamic_revealed", False) or app_dict.get("dynamic_revealed", False) or demeanor_revealed
+    dynamic_revealed = intimate_unlocked or revealed_flags.get("dynamic_revealed", False) or app_dict.get("dynamic_revealed", False)
     if dynamic_revealed and dynamic:
         dynamic_lines.append(f"• **Dynamic**: {dynamic}")
         discovered["dynamic"] = dynamic
@@ -1481,9 +1479,7 @@ def format_intimate_profile_sections(
         intimate_unlocked
         or revealed_flags.get("openness_revealed", False)
         or app_dict.get("openness_revealed", False)
-        or dynamic_revealed
         or bool(_disc_open_set)
-        or int(info_level or 0) >= 2
     )
     eff_shared_cnt = max(0, int(shared_intimate_count or 0))
     eff_ic_exp = str(app_dict.get("intercourse_experience") or app_dict.get("predetermined_intercourse") or "").strip().lower()
@@ -1574,13 +1570,15 @@ def format_intimate_profile_sections(
     desires_revealed = (
         intimate_unlocked
         or revealed_flags.get("turn_ons_revealed", False)
-        or revealed_flags.get("turn_offs_revealed", False)
         or app_dict.get("turn_ons_revealed", False)
+    )
+    turn_offs_revealed = (
+        intimate_unlocked
+        or revealed_flags.get("turn_offs_revealed", False)
         or app_dict.get("turn_offs_revealed", False)
     )
     fetishes_revealed = (
         intimate_unlocked
-        or desires_revealed
         or revealed_flags.get("fetishes_revealed", False)
         or app_dict.get("fetishes_revealed", False)
     )
@@ -1655,24 +1653,20 @@ def format_intimate_profile_sections(
         _to_clean = strip_internal_item_tags(_to)
         if not _to_clean:
             continue
-        if desires_revealed or (_to_clean.lower() in disc_turn_offs_set) or (_to.lower() in disc_turn_offs_set):
+        if turn_offs_revealed or (_to_clean.lower() in disc_turn_offs_set) or (_to.lower() in disc_turn_offs_set):
             structured_turn_offs.append({"label": _to_clean, "masked": False})
         else:
             structured_turn_offs.append({"label": "???", "masked": True})
-    if not structured_turn_offs and not desires_revealed:
+    if not structured_turn_offs and not turn_offs_revealed:
         structured_turn_offs = [{"label": "???", "masked": True}]
 
     if desires_revealed:
         t_val = clean_turn_ons_for_lines if clean_turn_ons_for_lines else "None"
-        to_val = turn_offs if turn_offs else "None"
         desires_lines.append(f"• **Desires & Kinks**: {t_val}")
-        desires_lines.append(f"• **Turn-Offs**: {to_val}")
         if t_val != "None":
             discovered["turn_ons"] = t_val
             discovered["desires_and_kinks"] = t_val
-        if to_val != "None":
-            discovered["turn_offs"] = to_val
-        if fetishes and fetishes.lower() not in ("none", "none (vanilla)", "unknown", ""):
+        if fetishes_revealed and fetishes and fetishes.lower() not in ("none", "none (vanilla)", "unknown", ""):
             discovered["fetishes"] = fetishes
     else:
         _part_des = [x["label"] for x in structured_desires if not x["masked"]]
@@ -1684,6 +1678,12 @@ def format_intimate_profile_sections(
         else:
             desires_lines.append("• **Desires & Kinks**: *Unknown*")
 
+    if turn_offs_revealed:
+        to_val = turn_offs if turn_offs else "None"
+        desires_lines.append(f"• **Turn-Offs**: {to_val}")
+        if to_val != "None":
+            discovered["turn_offs"] = to_val
+    else:
         _part_to = [x["label"] for x in structured_turn_offs if not x["masked"]]
         if _part_to:
             _has_hidden_to = any(x["masked"] for x in structured_turn_offs)
@@ -1719,7 +1719,7 @@ def format_intimate_profile_sections(
         or revealed_flags.get("body_preferences_revealed", False)
         or app_dict.get("body_preferences_revealed", False)
     )
-    _height_unlocked = bool(_bp_unlocked or int(info_level or 0) >= 2)
+    _height_unlocked = bool(_bp_unlocked or any(k in _disc_bp for k in HEIGHT_PREFERENCE_KEYS))
     if (_bp_unlocked or _height_unlocked or _disc_bp) and not is_feral_rear_excluded(race):
         _vis_likes = [
             k for k in _raw_bp_likes
@@ -1837,26 +1837,24 @@ def format_intimate_profile_sections(
 
     bra_known = bool(
         underwear_revealed
-        or info_level >= 3
         or "bra" in disc_under_set
         or (bra_val and any(bra_val.lower() in x or x in bra_val.lower() for x in disc_under_set))
     )
     und_known = bool(
         underwear_revealed
-        or info_level >= 3
         or "underwear" in disc_under_set
         or (und_val and any(und_val.lower() in x or x in und_val.lower() for x in disc_under_set))
     )
 
     show_bra = is_female or (not is_male and bool(bra_val))
     if show_bra:
-        if bra_known and (bra_val or underwear_revealed or info_level >= 3):
+        if bra_known and (bra_val or underwear_revealed):
             _eff_bra = bra_val or "None (Bra-less)"
             undergarment_lines.append(f"• **Bra**: {_eff_bra}")
             discovered["bra"] = _eff_bra
         else:
             undergarment_lines.append("• **Bra**: *Unknown*")
-        if und_known and (und_val or underwear_revealed or info_level >= 3):
+        if und_known and (und_val or underwear_revealed):
             _eff_und = und_val or "None (Commando)"
             undergarment_lines.append(f"• **Underwear**: {_eff_und}")
             discovered["underwear"] = _eff_und
@@ -1915,10 +1913,10 @@ def format_intimate_profile_sections(
         "body_likes": structured_body_likes,
         "body_dislikes": structured_body_dislikes,
         "undergarments": {
-            "bra": (bra_val or "None (Bra-less)") if (show_bra and bra_known and (bra_val or underwear_revealed or info_level >= 3)) else ("???" if show_bra else ""),
-            "bra_masked": bool(show_bra and not (bra_known and (bra_val or underwear_revealed or info_level >= 3))),
-            "underwear": (und_val or "None (Commando)") if (und_known and (und_val or (show_bra and (underwear_revealed or info_level >= 3)))) else "???",
-            "underwear_masked": not bool(und_known and (und_val or (show_bra and (underwear_revealed or info_level >= 3)))),
+            "bra": (bra_val or "None (Bra-less)") if (show_bra and bra_known and (bra_val or underwear_revealed)) else ("???" if show_bra else ""),
+            "bra_masked": bool(show_bra and not (bra_known and (bra_val or underwear_revealed))),
+            "underwear": (und_val or "None (Commando)") if (und_known and (und_val or (show_bra and underwear_revealed))) else "???",
+            "underwear_masked": not bool(und_known and (und_val or (show_bra and underwear_revealed))),
         },
     }
 

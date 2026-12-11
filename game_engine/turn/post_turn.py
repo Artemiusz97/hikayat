@@ -20,6 +20,52 @@ from .generation import log
 from .phase_state import PreTurnState, PromptAssemblyState
 
 
+def _collect_dead_combatant_names_low(cur_res: Any, session: Any = None) -> tuple[set[str], list[str]]:
+    """Collects lowercase names and raw aliases for all enemies/NPCs killed this turn."""
+    dead_low: set[str] = set()
+    dead_raw: list[str] = []
+    if not isinstance(cur_res, dict):
+        return dead_low, dead_raw
+    raw_items: list[Any] = []
+    for k in ("_dead_enemies", "dead_enemies", "dead_npcs", "deceased_characters", "dead_monsters"):
+        vals = cur_res.get(k)
+        if isinstance(vals, list):
+            raw_items.extend(vals)
+    for item in raw_items:
+        cands: list[Any] = []
+        if isinstance(item, dict):
+            cands.extend(
+                [
+                    item.get("name"),
+                    item.get("entity_name"),
+                    item.get("public_name"),
+                    item.get("base_name"),
+                    item.get("canonical_name"),
+                ]
+            )
+            bp = item.get("anomaly_blueprint")
+            if isinstance(bp, dict):
+                ds = bp.get("disguise_state") if isinstance(bp.get("disguise_state"), dict) else {}
+                cands.extend(
+                    [
+                        bp.get("entity_name"),
+                        bp.get("name"),
+                        bp.get("public_name"),
+                        bp.get("canonical_name"),
+                        ds.get("disguise_alias"),
+                    ]
+                )
+        else:
+            cands.append(item)
+        for cand in cands:
+            c_str = str(cand or "").strip()
+            c_low = c_str.lower()
+            if c_low and c_low not in dead_low:
+                dead_low.add(c_low)
+                dead_raw.append(c_str)
+    return dead_low, dead_raw
+
+
 async def run_post_turn_phase(
     session: dict,
     party: list,
@@ -345,6 +391,19 @@ async def run_post_turn_phase(
 
             result["dead_monsters"] = result.get("dead_monsters", []) + dot_dead
 
+            _dot_hook_list = list(result.get("_dead_enemies") or [])
+            _dot_hook_low = {
+                str(d.get("name") if isinstance(d, dict) else d).strip().lower()
+                for d in _dot_hook_list
+            }
+            for _dd_ent in (dot_dead_dicts or dot_dead):
+                _dd_nm = str(_dd_ent.get("name") if isinstance(_dd_ent, dict) else _dd_ent).strip().lower()
+                if _dd_nm and _dd_nm not in _dot_hook_low:
+                    _dot_hook_low.add(_dd_nm)
+                    _dot_hook_list.append(_dd_ent)
+            if _dot_hook_list:
+                result["_dead_enemies"] = _dot_hook_list
+
             result["nearby_enemies"] = surviving_hostiles
 
             
@@ -472,11 +531,21 @@ async def run_post_turn_phase(
 
                 result["choices"] = c_list
 
-                # Despawn summons
-
-                session["current_npcs"] = [npc for npc in session.get("current_npcs", []) if not npc.get("is_summon")]
+                # Despawn summons and strip slain combatants from active scene & dialogue partners
+                _dot_dead_low, _ = _collect_dead_combatant_names_low(result, session)
+                session["current_npcs"] = [
+                    npc for npc in session.get("current_npcs", [])
+                    if not (isinstance(npc, dict) and npc.get("is_summon"))
+                    and game_engine._get_npc_name(npc).strip().lower() not in _dot_dead_low
+                ]
 
                 result["npcs_present"] = session["current_npcs"]
+                if _dot_dead_low and isinstance(result.get("dialogue_partners"), list):
+                    result["dialogue_partners"] = [
+                        p for p in result["dialogue_partners"]
+                        if str(p or "").strip().lower() not in _dot_dead_low
+                    ]
+                    result["dialogue_partner"] = result["dialogue_partners"][0] if result["dialogue_partners"] else None
 
 
 
@@ -1175,6 +1244,14 @@ async def run_post_turn_phase(
             except Exception:
                 pass
 
+        _b1_dead_low, _ = _collect_dead_combatant_names_low(b1_res, session)
+        if _b1_dead_low:
+            b1_res["npcs_present"] = [
+                n for n in (b1_res.get("npcs_present") or [])
+                if game_engine._get_npc_name(n).strip().lower() not in _b1_dead_low
+            ]
+            b1_partners = [p for p in b1_partners if str(p or "").strip().lower() not in _b1_dead_low]
+
         if cast_plan is not None:
             cast_plan.present_npcs = list(b1_res.get("npcs_present") or [])
             # If the player explicitly traveled to meet / speak with a named NPC and that NPC is present on arrival,
@@ -1240,9 +1317,21 @@ async def run_post_turn_phase(
                         if isinstance(n.get("micro_blocking"), dict) and n["micro_blocking"].get("proximity") == "conversational_distance":
                             n["micro_blocking"]["proximity"] = "across_room"
 
+            _b2_dead_low, _ = _collect_dead_combatant_names_low(b2_res, session)
+            if _b2_dead_low and isinstance(b2_res.get("npcs_present"), list):
+                b2_res["npcs_present"] = [
+                    n for n in b2_res["npcs_present"]
+                    if game_engine._get_npc_name(n).strip().lower() not in _b2_dead_low
+                ]
+                session["current_npcs"] = b2_res["npcs_present"]
+
             if b2_res.get("npcs_present") and b2_partners:
                 pres_names = [game_engine._get_npc_name(n) for n in b2_res["npcs_present"] if game_engine._get_npc_name(n)]
-                b2_partners = [p for p in b2_partners if any(game_engine.is_dialogue_partner(p, [pn]) for pn in pres_names)]
+                b2_partners = [
+                    p for p in b2_partners
+                    if str(p or "").strip().lower() not in _b2_dead_low
+                    and any(game_engine.is_dialogue_partner(p, [pn]) for pn in pres_names)
+                ]
             else:
                 b2_partners = []
 
@@ -1584,6 +1673,16 @@ async def run_post_turn_phase(
                         if session.get("id"):
                             eff_loc_sync = str(cur_res.get("location") or session.get("current_location") or "")
                             eff_nid_sync = str(cur_res.get("current_node_id") or session.get("current_node_id") or "")
+                            _b3_dead_low, _b3_dead_raw = _collect_dead_combatant_names_low(cur_res, session)
+                            if _b3_dead_raw:
+                                from mechanics.world.events.anomalous import prune_anomaly_from_scene_npcs as _prune_dead_anom
+                                _prune_dead_anom(
+                                    int(session["id"]),
+                                    _b3_dead_raw[0],
+                                    extra_names=_b3_dead_raw[1:],
+                                    session=session,
+                                    persist_db=True,
+                                )
                             synced_npcs = sync_non_hostile_anomaly_scene_presence(
                                 int(session["id"]),
                                 session=session,
@@ -1591,7 +1690,13 @@ async def run_post_turn_phase(
                                 node_id=eff_nid_sync,
                                 persist_db=True,
                             )
+                            if _b3_dead_low:
+                                synced_npcs = [
+                                    n for n in (synced_npcs or [])
+                                    if game_engine._get_npc_name(n).strip().lower() not in _b3_dead_low
+                                ]
                             cur_res["npcs_present"] = synced_npcs
+                            session["current_npcs"] = synced_npcs
                         cur_enemies_end = session.get("nearby_enemies") or []
                         lead_char_end = (party[0][0] if isinstance(party[0], (tuple, list)) else party[0]) if (party and party[0]) else None
                         if cur_res.get("has_exited_convo"):
@@ -1919,11 +2024,12 @@ async def run_post_turn_phase(
                     _p_obj_ch = _pm_ch[0] if isinstance(_pm_ch, (tuple, list)) and _pm_ch else _pm_ch
                     if isinstance(_p_obj_ch, dict) and _p_obj_ch.get("name"):
                         _pres_and_party_low.add(str(_p_obj_ch["name"]).strip().lower())
+                _dead_choice_low, _ = _collect_dead_combatant_names_low(cur_res, session)
                 _rej_target_low: set[str] = {
                     str(rj.get("npc") or "").strip().lower()
                     for rj in (cur_res.get("_cast_rejections") or [])
                     if isinstance(rj, dict) and rj.get("npc")
-                }
+                } | _dead_choice_low
                 _present_objs_for_pose = list(
                     cur_res.get("npcs_present") or session.get("current_npcs") or []
                 ) + list(cur_res.get("nearby_enemies") or session.get("nearby_enemies") or [])

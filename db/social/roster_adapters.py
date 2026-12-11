@@ -17,6 +17,7 @@ ALLOWED_ROSTER_ORIGINS: frozenset[str] = frozenset(
     {
         "venue_seed",
         "role_slot_fill",
+        "household",
         "roaming_merchant",
         "quest_seed",
         "replacement_hire",
