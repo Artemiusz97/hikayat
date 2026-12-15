@@ -1420,8 +1420,7 @@ def _remap_and_deduplicate_inventory_rows(
                     env_new["item_type"] = "Accessory"
             elif not env_keep_target and (
                 is_legacy_lingerie
-                or raw_env_slot.lower() in ("bra", "underwear", "lingerie")
-                or db_slot.lower() in ("bra", "underwear", "lingerie")
+                and raw_env_slot.lower() not in ("bra", "underwear")
             ):
                 env_new["slot"] = ""
             if env_new != env:

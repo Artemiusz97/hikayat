@@ -822,6 +822,8 @@ def equip_item(
     from mechanics.items.equipment import is_two_handed, parse_equipment_metadata
     from mechanics.items.equipment.slots import (
         classify_item_valid_slots,
+        is_full_body_garment,
+        is_full_undergarment_set,
         normalize_slot_alias,
         resolve_equip_conflicts,
         validate_accessory_uniqueness,
@@ -950,14 +952,29 @@ def equip_item(
             )
 
             # 2. Execute atomic unequip of all displaced items, then place candidate
+            slot_by_id = {
+                int(eq_row["id"]): eq_slot
+                for eq_slot, eq_row in equipment.items()
+                if isinstance(eq_row, dict) and eq_row.get("id") is not None
+            }
             extra_changed: set[str] = set()
             for disp_row in displaced:
                 disp_slot = str(disp_row.get("slot") or "").strip()
-                if disp_slot:
-                    extra_changed.add(disp_slot)
+                canon_disp_slot = slot_by_id.get(int(disp_row["id"]), disp_slot) if disp_row.get("id") is not None else disp_slot
+                if canon_disp_slot:
+                    extra_changed.add(canon_disp_slot)
+                if canon_disp_slot == "Bra" and is_full_undergarment_set(disp_row):
+                    extra_changed.add("Underwear")
+                if canon_disp_slot == "Inner Top" and is_full_body_garment(disp_row):
+                    extra_changed.add("Bottom")
                 conn.execute("UPDATE inventory SET equipped=0, slot=NULL WHERE id=?", (disp_row["id"],))
-            if orig_slot and orig_slot != canon_slot:
-                extra_changed.add(orig_slot)
+            orig_canon_slot = slot_by_id.get(int(item_id), orig_slot) if orig_slot else ""
+            if orig_canon_slot and orig_canon_slot != canon_slot:
+                extra_changed.add(orig_canon_slot)
+                if orig_canon_slot == "Bra" and is_full_undergarment_set(item_dict):
+                    extra_changed.add("Underwear")
+                if orig_canon_slot == "Inner Top" and is_full_body_garment(item_dict):
+                    extra_changed.add("Bottom")
 
             conn.execute(
                 "UPDATE inventory SET equipped=1, slot=?, character_id=? WHERE id=?",
@@ -990,7 +1007,11 @@ def unequip_slot(
     character_id: int | None = None,
     session_id: int | None = None,
 ) -> dict | None:
-    from mechanics.items.equipment.slots import normalize_slot_alias
+    from mechanics.items.equipment.slots import (
+        is_full_body_garment,
+        is_full_undergarment_set,
+        normalize_slot_alias,
+    )
 
     raw_slot = str(slot or "").strip()
     if not raw_slot:
@@ -1004,6 +1025,7 @@ def unequip_slot(
         if not char:
             return None
         char_id = int(char["id"])
+        extra_changed: set[str] = set()
         with get_conn() as conn:
             row = conn.execute(
                 "SELECT * FROM inventory WHERE (character_id=? OR (character_id IS NULL AND user_id=?)) "
@@ -1018,20 +1040,26 @@ def unequip_slot(
                 ).fetchone()
             if not row:
                 return None
-            if bool(row["is_pact_locked"]):
+            row_dict = dict(row)
+            if bool(row_dict["is_pact_locked"]):
                 raise ValueError(
-                    f"Pact-bound symbiotic gear '{row['name']}' cannot be unequipped while its contract is active."
+                    f"Pact-bound symbiotic gear '{row_dict['name']}' cannot be unequipped while its contract is active."
                 )
-            conn.execute("UPDATE inventory SET equipped=0, slot=NULL WHERE id=?", (row["id"],))
+            if canon_slot == "Bra" and is_full_undergarment_set(row_dict):
+                extra_changed.add("Underwear")
+            if canon_slot == "Inner Top" and is_full_body_garment(row_dict):
+                extra_changed.add("Bottom")
+            conn.execute("UPDATE inventory SET equipped=0, slot=NULL WHERE id=?", (row_dict["id"],))
         _sync_post_equipment_mutation(
             user_id,
             changed_slot=canon_slot,
+            extra_changed_slots=extra_changed,
             char=char,
             character_id=char_id,
             session_id=session_id,
             raise_on_error=True,
         )
-        return dict(row)
+        return row_dict
 
 
 def swap_weapon_hands(
@@ -1339,7 +1367,7 @@ def _sync_equipment_to_physical_state(
         elif bot:
             garments["bottom"] = {"state": "worn", "item_name": str(bot.get("name", ""))}
             eq_garment_tags["bottom"] = _extract_flat_item_tags(bot_meta, bot)
-        elif bool(mutated_slots & {"Bottom", "Inner Top"}) or changed_slot is None or not existing_actor:
+        elif "Bottom" in mutated_slots or changed_slot is None or not existing_actor:
             garments["bottom"] = {"state": "worn", "item_name": "Clothed"}
             eq_garment_tags.pop("bottom", None)
 
